@@ -1,0 +1,4 @@
+interface:
+  display_name: "Ubiquitous Language"
+  short_description: "Create a shared domain glossary"
+  default_prompt: "Use $ubiquitous-language to build a glossary for this project."

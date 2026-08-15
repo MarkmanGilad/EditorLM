@@ -1,0 +1,4 @@
+interface:
+  display_name: "Plan Review"
+  short_description: "Review a plan without implementing it"
+  default_prompt: "Use $plan-review to review this plan without modifying code."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Grill Me"
+  short_description: "Clarify requirements before planning"
+  default_prompt: "Use $grill-me to clarify this feature idea before planning."

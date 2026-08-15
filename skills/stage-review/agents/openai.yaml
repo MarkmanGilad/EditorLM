@@ -1,0 +1,4 @@
+interface:
+  display_name: "Stage Review"
+  short_description: "Review an implemented project stage"
+  default_prompt: "Use $stage-review to review the current stage without modifying files."

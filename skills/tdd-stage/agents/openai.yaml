@@ -1,0 +1,4 @@
+interface:
+  display_name: "TDD Stage"
+  short_description: "Implement a stage with test-driven development"
+  default_prompt: "Use $tdd-stage to implement the approved stage."
