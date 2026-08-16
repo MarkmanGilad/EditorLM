@@ -14,9 +14,20 @@ Treat requests to review, discuss, critique, or assess a plan as read-only. Do n
 
 ## Product principles
 
+- Apply a reuse-first rule: use existing Codex, VS Code, or Git capabilities before building an EditorLM equivalent. EditorLM's differentiated layer has two parts: Source Processing and source-grounded knowledge; and workflow guidance through curated, editable Codex skill artifacts that help the user create and review the right project artifacts. Do not build a duplicate skill runtime.
+- Treat the Project Subject as editable Markdown created by the user and Codex through their normal chat, skill, and file-writing workflow. EditorLM may select and read it before Source Processing, but must not add its own context questionnaire, planning chat, or artifact editor.
+- In an initialized EditorLM project, use root-level `PROJECT_CONTEXT.md` as Codex's source-grounded navigation entry point. It links the active Project Subject, corpus map, generated source knowledge, working-artifact folders, and available skills. Keep it current when EditorLM initializes the project or Source Processing changes those generated artifacts.
+- Initialization creates a project `AGENTS.md` language policy with independent conversation-language and artifact-language choices; English is the default for both. The workflow must be proactive in suggesting and initiating the next guided step, but may never bypass explicit Source Processing confirmation or Codex's normal file-edit approval flow.
+- Do not wrap normal Codex abilities in EditorLM methods. Codex reads files, summaries, and original sources with its existing file, workspace-search, Python, and shell capabilities. EditorLM supplies predictable local artifacts, source pointers, and only the persistent semantic retrieval capability that Codex does not already provide. Codex controls when to call it, its query, scope, requested result count, and any follow-up searches.
+- EditorLM owns non-Codex provider credentials. Keep those keys server-side behind the narrow EditorLM embedding gateway; users use an EditorLM account and never manage separate provider accounts or keys. Keep source files, knowledge artifacts, and vectors local.
+- The approved MVP embedding model is OpenAI `text-embedding-3-large`, behind a replaceable EditorLM gateway boundary. Change it only after evaluating the retrieval corpus, cost, and privacy requirements.
+- The approved MVP service access model is an invite-only EditorLM beta with server-configured allowances and rate limits, using passwordless email sign-in. Payment collection and a usage dashboard are later work.
+- The approved MVP local index is `.editorlm/index.sqlite`, with vector BLOBs and exact local dot-product ranking. Do not add a native SQLite vector-search extension unless evaluation shows it is needed at larger scale.
+- Treat RAG as source-version data, not context data. For an unchanged source corpus, a new work context triggers only Codex's context-directed summarization; it never rebuilds, adjusts, or duplicates normalized text, chunks, vectors, or the semantic index.
+- Treat root-level `excluded/` as a user-managed holding folder for documents deliberately outside the active corpus. EditorLM must not process, index, summarize, or raise placement alerts for its contents, and Codex must not use them as project evidence unless the user explicitly asks. This is not a persistent EditorLM processing state: moving a file into `sources/` makes it eligible for normal discovery and processing.
 - Treat documents as persistent projects, not one-shot chat outputs.
-- Keep source material, requirements, plans, outlines, drafts, reviews, and revisions inspectable and editable.
-- Support staged work: understand, research, plan, outline, approve, draft, verify, review, and revise.
+- Keep source material, Project Subjects, plans, drafts, reviews, and revisions inspectable and editable.
+- Support staged work: understand, research, plan, approve, draft, verify, review, and revise. The plan contains the document outline and section structure; do not require a separate outline artifact or outline skill.
 - Keep original sources available and ground substantive claims in retrievable evidence.
 - Design for human control and explicit review, especially for legal or other high-stakes writing.
 - Prefer a small, testable MVP over broad platform ambitions.
@@ -32,6 +43,7 @@ Treat requests to review, discuss, critique, or assess a plan as read-only. Do n
 ## File conventions
 
 - Keep product documentation in `Docs/` using Markdown.
+- Use `Docs/Repository_Context.md` as the repository documentation index. Update it in the same change whenever a Markdown document is added, deleted, renamed, or materially repurposed.
 - Use clear, durable filenames such as `MVP_Scope.md`, `Architecture.md`, `Roadmap.md`, and `Open_Questions.md` when those artifacts are requested.
 - Preserve user-authored text and make focused edits; do not rewrite whole documents unless asked.
 

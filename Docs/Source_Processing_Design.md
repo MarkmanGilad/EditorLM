@@ -1,0 +1,174 @@
+# EditorLM Source Processing Design
+
+## Contents
+
+- [Purpose](#purpose)
+- [What starts a processing run](#what-starts-a-processing-run)
+- [Processing scopes](#processing-scopes)
+- [Project Subject](#project-subject)
+- [Processing pipeline](#processing-pipeline)
+- [Format behavior](#format-behavior)
+- [Chunks and source pointers](#chunks-and-source-pointers)
+- [Generated artifacts](#generated-artifacts)
+- [Incremental processing and new contexts](#incremental-processing-and-new-contexts)
+- [Failures and user control](#failures-and-user-control)
+- [Responsibilities](#responsibilities)
+- [Acceptance criteria](#acceptance-criteria)
+- [Open decisions](#open-decisions)
+
+## Purpose
+
+Source Processing is EditorLM's main differentiated workflow. It turns a local collection of source files into reusable, context-directed knowledge that Codex can navigate while helping the user create a document.
+
+The product does not process sources automatically just because files appear in a folder. The user controls when processing begins, its scope, and the perspective used to direct the work.
+
+## What starts a processing run
+
+The user adds source files through Windows or VS Code into `sources/`, then selects **Process Sources** in the EditorLM panel. Documents in root-level `excluded/` are deliberately outside the corpus: they are not candidates for processing, do not create index or status records, and are not used as evidence unless the user explicitly moves or requests them.
+
+Before the first run for a corpus, the user and Codex create an editable **Project Subject** in their normal workflow. The user selects that saved Markdown artifact in EditorLM. The user can later choose another artifact, revise it with Codex, or process a different scope. The processing panel makes the active Project Subject visible without preventing the user from using Codex freely for ordinary work.
+
+Processing does not begin merely from a file watcher. EditorLM uses VS Code's existing workspace file watcher to identify added, changed, renamed, or deleted files and display their status; it never sends content to Codex or the embedding gateway without the user's command.
+
+The watcher is a fast change signal, not the final source-version decision. When the user selects **Process Sources**, EditorLM calculates a standard content hash for each candidate file and compares it to the hash stored beside that file's chunks and vectors in `.editorlm/index.sqlite`. Only a changed hash makes those retrieval records and dependent artifacts stale and requires reprocessing. This uses VS Code for detection, Node's standard cryptography for confirmation, and SQLite only for the vector index plus the minimum version metadata needed to keep it correct.
+
+Git is optional. When enabled, its status may be shown as a helpful signal, but Git is not the source of truth because users may not enable it, stage changes, or commit source files.
+
+## Processing scopes
+
+| Scope | Use |
+| --- | --- |
+| New or changed sources | Normal update after the user adds or edits files. |
+| Full corpus | Intentional rebuild of all generated source knowledge. |
+| Folder | Process one part of a corpus, such as `sources/cases/`. |
+| Selected files | Process or retry particular documents. |
+| New context | Reuse all unchanged RAG data; ask Codex to create context-directed summaries for another question, side, audience, or task. |
+
+Before a full rebuild or an action that replaces generated artifacts, EditorLM identifies what will change. Existing context-directed summaries remain available unless the user explicitly replaces or deletes them.
+
+## Project Subject
+
+The user and Codex build the Project Subject together using normal Codex chat, skills, and file-writing behavior. The artifact is editable Markdown, normally `planning/project_subject.md`, and can describe:
+
+- What the user wants to create;
+- The main question, thesis, or requested outcome;
+- The role, side, or perspective that applies;
+- The intended audience; and
+- Constraints, issues, evidence, or counterarguments that matter.
+
+EditorLM selects and reads the saved artifact. It supplies the artifact to Codex when Codex creates context-directed summaries. It guides Source Processing from the beginning; it is not merely later chat history. EditorLM does not collect this information in a custom form or edit it itself.
+
+## Processing pipeline
+
+```text
+User selects scope + active Project Subject
+  -> detect files and compare source-version fingerprints
+  -> Codex uses its existing document/workspace capabilities to extract or understand each source
+  -> save normalized text and location map locally
+  -> Codex creates general summary and high-recall context-directed summary
+  -> create deterministic document-aware chunks locally
+  -> EditorLM embedding gateway creates vectors for new or changed chunks
+  -> store records and vector BLOBs in .editorlm/index.sqlite
+  -> update CORPUS_MAP.md and processing status
+```
+
+The source version is the boundary for reusable global work. If it has not changed, EditorLM does not repeat extraction, chunks, embeddings, or general summary solely because the user creates a different work context.
+
+## Format behavior
+
+| Source type | MVP handling | Source pointer where available |
+| --- | --- | --- |
+| Markdown and plain text | Codex reads and normalizes the text. | File path, heading, paragraph/text range. |
+| Selectable-text PDF | Codex uses its existing PDF/document capabilities to read and normalize content. | File path and page; finer text range if available. |
+| DOCX | Codex uses its existing document capabilities to read and normalize content. | File path, heading or paragraph where available. |
+| PPTX | Codex uses its existing presentation capabilities to read slides, speaker notes, and visible content. | File path, slide, and speaker-note/element information where available. |
+| Image or scanned page | Codex/model vision produces labeled visual interpretation or visible-text transcription. | File path, image/page, and a label that the content is AI-derived. |
+
+Dedicated OCR for long text-heavy scans is not part of the MVP. A file that cannot be reliably processed is marked **not extractable** with the reason and retry options; EditorLM does not silently invent extracted text.
+
+## Chunks and source pointers
+
+Chunking is a local, deterministic preparation step, not a second agent. Its purpose is to give semantic retrieval useful, limited-size passages without losing the ability to return Codex to the original source.
+
+The proposed baseline is document-aware chunks of about **800 tokens** with modest overlap, keeping page, heading, paragraph, or slide boundaries whenever possible. For a legal document, a chunk should preserve the relevant page and paragraph range; for a paper, its heading and nearby paragraph range; for a slide deck, its slide boundary. Very short sections may remain a single chunk.
+
+Every chunk record contains:
+
+- stable chunk ID;
+- source ID, source path, and source-version fingerprint;
+- normalized text or a local text-range pointer;
+- the most precise original location available;
+- an AI-derived visual-content label when applicable;
+- chunking version and embedding model/dimension metadata.
+
+When `semantic_search_sources(query, scope?, limit?)` returns matches, it returns the requested number of short excerpts plus these pointers. Codex decides whether to call it, chooses the query, scope, and result count, and may issue additional refined searches. Codex opens the referenced source, summary, or normalized text itself and decides whether it supports the requested work.
+
+## Generated artifacts
+
+Source Processing produces local, inspectable artifacts:
+
+```text
+PROJECT_CONTEXT.md
+knowledge/
+  corpus/CORPUS_MAP.md
+  documents/<document_id>/GENERAL_SUMMARY.md
+  documents/<document_id>/task_summaries/<context_id>.md
+
+.editorlm/
+  sources/<source_id>/normalized-text.*
+  sources/<source_id>/location-map.*
+  index.sqlite
+```
+
+`PROJECT_CONTEXT.md` is Codex's root navigation entry point. It links the active Project Subject, corpus map, source-knowledge root, working-document folders, and skills. `CORPUS_MAP.md` is the navigation overview for the processed corpus. `GENERAL_SUMMARY.md` gives a context-neutral account of each source. Context-directed summaries are intentionally high recall: they preserve potentially relevant evidence, qualifications, counterarguments, gaps, and source pointers for the selected Project Subject.
+
+## Incremental processing and new contexts
+
+| Change | Work repeated |
+| --- | --- |
+| New source file | Process that source fully and update corpus-level artifacts. |
+| Changed source file | Reprocess that source and mark its dependent global/context artifacts stale. |
+| New work context, unchanged source | Codex creates new context-directed summaries only. Reuse normalized text, chunks, vectors, general summaries, and the unchanged semantic index. |
+| Full rebuild | Reprocess the selected corpus after user confirmation. |
+
+Old context-directed summaries remain available for comparison. The user may delete them explicitly, but EditorLM never deletes them just because a new perspective is created.
+
+RAG is source-version data, not context data. A new context never rebuilds, adjusts, or duplicates the RAG index. Codex combines the user’s current context/question with the existing summaries and semantic retrieval results when deciding what original material to read.
+
+## Failures and user control
+
+The panel shows the current state of each selected file: new, queued, processing, processed, stale, failed, or not extractable. It shows a concise reason for failure and provides retry for only the affected files.
+
+The panel also shows actual token usage where Codex or the embedding gateway makes it available. The MVP records usage but does not estimate cost or calculate a bill.
+
+The user can pause a run, cancel before the next file/batch begins, or return to normal Codex use while processing is not running. A canceled run keeps completed, valid artifacts and clearly marks unfinished work; it does not claim that the corpus is fully processed.
+
+## Responsibilities
+
+| Responsibility | Owner |
+| --- | --- |
+| Choosing context, scope, and whether to process | User |
+| File discovery and status | EditorLM, using VS Code's workspace watcher |
+| Extracting/understanding sources, vision, summaries, reasoning | Codex |
+| Normalized-text persistence, location maps, deterministic chunks, SQLite records, and semantic ranking | EditorLM |
+| Embedding new/changed chunks | EditorLM gateway with OpenAI `text-embedding-3-large` |
+| Reading original passages and deciding whether they support work | Codex |
+| Editing project Markdown documents | Codex through its normal proposal/approval flow |
+
+## Acceptance criteria
+
+- No source is sent for processing until the user chooses a scope and, on the first run, supplies a work context.
+- A processed source produces normalized local text, a location map where available, chunks, vectors, a general summary, and a context-directed summary.
+- A legal plaintiff/defendant context or a different academic thesis produces distinguishable context-directed summaries from the same unchanged corpus.
+- A semantic result contains a source pointer precise enough for Codex to open the original source itself.
+- A changed source reprocesses without rebuilding unrelated unchanged sources.
+- A failed or not-extractable file is visible and retryable; no unsupported extraction is presented as source text.
+- A user can work with Codex freely before, during, and after Source Processing.
+
+## Open decisions
+
+1. Approve or adjust the proposed initial chunking baseline: about 800 tokens, modest overlap, document boundaries preserved where possible.
+2. Define the exact source-version hash method and behavior for renamed or moved source files.
+3. Define the schema/format for normalized text and location maps.
+4. Define the exact process cancellation and resume rules.
+5. Build and evaluate a representative source corpus before finalizing chunk size, overlap, and retrieval-result count.

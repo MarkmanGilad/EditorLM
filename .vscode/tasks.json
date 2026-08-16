@@ -1,0 +1,13 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "type": "process",
+      "command": "C:\\Program Files\\nodejs\\npm.cmd",
+      "args": ["run", "compile"],
+      "group": "build",
+      "problemMatcher": ["$tsc"],
+      "label": "EditorLM: compile"
+    }
+  ]
+}

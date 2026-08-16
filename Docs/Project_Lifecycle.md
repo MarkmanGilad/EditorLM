@@ -1,0 +1,190 @@
+# EditorLM Project Lifecycle
+
+## Contents
+
+- [Purpose](#purpose)
+- [Project states](#project-states)
+- [Initialize a project](#initialize-a-project)
+- [Proactive guided workflow](#proactive-guided-workflow)
+- [Project Subject](#project-subject)
+- [Source Processing lifecycle](#source-processing-lifecycle)
+- [Contexts and reprocessing](#contexts-and-reprocessing)
+- [Local project layout](#local-project-layout)
+- [Responsibilities](#responsibilities)
+- [Acceptance criteria](#acceptance-criteria)
+
+## Purpose
+
+This lifecycle defines how a normal VS Code folder becomes an EditorLM project and how it remains usable as its sources, work contexts, and Markdown artifacts change. EditorLM proactively proposes the next appropriate workflow step instead of waiting for the user to discover it. It preserves user control: Source Processing is explicit, file moves are approved, and Codex/VS Code/Git retain their existing responsibilities.
+
+## Project states
+
+```text
+Normal folder
+    -> Initialized project
+    -> Context ready
+    -> Sources ready
+    -> Processed context
+    -> Research and writing
+```
+
+- **Normal folder:** any folder opened in VS Code; EditorLM has not created project artifacts.
+- **Initialized project:** project layout, default skills, and `AGENTS.md` exist. Sources may still be absent or unprocessed.
+- **Subject ready:** a Codex-created Project Subject is saved and selected to direct Source Processing.
+- **Sources ready:** source files are present in `sources/` or its subfolders; EditorLM has detected new or changed inputs.
+- **Processed context:** Global Processing and Context Processing have completed for the selected scope.
+- **Research and writing:** the user works with Codex; Source Processing can be rerun whenever sources or perspective change.
+
+The states are not a forced linear workflow. A user can open an already processed project, ask Codex questions immediately, add sources later, or create another context for the same corpus.
+
+For a new project, Stage 1 is complete when project setup is finished. Stage 2 is complete at **Subject ready**: the user has agreed and saved the Project Subject, normally `planning/project_subject.md`, and EditorLM has selected it. Root-level `PROJECT_CONTEXT.md` is created during Stage 1 as navigation setup; it is not itself the agreed Project Subject.
+
+## Initialize a project
+
+The user runs **Initialize EditorLM Project** in a VS Code folder.
+
+### New or empty folder
+
+EditorLM creates the standard folders, default project skills, and project `AGENTS.md`. During initialization it asks for **conversation language** and **artifact language**; both default to English. It writes those choices into the generated project `AGENTS.md` language policy. No processing begins until the user uses Codex to create or refine a Project Subject, selects it, adds sources, and selects **Process Sources**.
+
+### Existing folder
+
+EditorLM scans files and proposes an organization plan. It may propose moving research material into `sources/`, deliberately out-of-corpus material into `excluded/`, existing Markdown plans into `planning/`, and existing Markdown drafts into `draft/`.
+
+Before any file changes, the user sees a preview containing:
+
+- each proposed move and its destination;
+- files EditorLM could not classify confidently;
+- missing folders and generated project files;
+- optional Git setup and proposed `.gitignore` entries.
+
+The user can approve, reject, or adjust each proposed move. Ambiguous files remain in place unless the user classifies them. EditorLM does not initialize Git, create commits, or alter existing Git configuration without explicit approval.
+
+### Default project artifacts
+
+Initialization creates or offers:
+
+```text
+sources/
+excluded/
+knowledge/
+planning/
+draft/
+.editorlm/
+AGENTS.md
+PROJECT_CONTEXT.md
+skills/
+```
+
+`skills/` contains editable Codex skill folders. The default order is `project-context`, `source-processing`, research, plan, draft, review, and verify. `project-context` is the first guided-workflow skill: Codex uses it with the user to create or refine the Project Subject, normally `planning/project_subject.md`. `source-processing` follows it: it helps the user decide which new, changed, stale, failed, or selected sources should be processed, then directs the user to EditorLM's existing **Process Sources** control. The `plan` skill creates `planning/plan.md`, containing the document outline and section structure; it may follow research or be used directly. The `verify` skill opens original material to check that each reference identifies the intended source and location and that it supports the nearby claim. Each initialized project receives its own copies of the default skills in the selected conversation language; non-English choices therefore receive translated default `SKILL.md` instructions. EditorLM supplies the templates but does not implement a separate skill runtime or editor. Users may create a skill with Codex, edit its `SKILL.md`, and reuse it by copying the complete skill folder into another project's `skills/` folder through normal VS Code Explorer operations.
+
+Skills are ordinary files, not SQLite records. A future user-level “My Skills” library may add a file-copy convenience after Codex's supported user-level skill discovery is validated; it must not require a separate EditorLM skills database.
+
+`PROJECT_CONTEXT.md` is the root-level, readable entry point for Codex. `AGENTS.md` directs Codex to read it for source-grounded work. It links the active Project Subject, `planning/plan.md` when available, `knowledge/corpus/CORPUS_MAP.md` when available, the generated-source-knowledge root, `planning/`, `draft/`, `sources/`, `excluded/`, and available `skills/`. It states that `excluded/` is outside the active corpus and must not be used as evidence unless the user explicitly requests it. It is navigation, not a second chat history or database.
+
+## Proactive Guided Workflow
+
+The guided workflow is proactive but never compulsory. EditorLM's Workflow view identifies the next useful action, opens the corresponding Codex skill or file when supported, and explains the action briefly. The user may always dismiss it and use Codex freely.
+
+1. **After initialization:** EditorLM initiates the `project-context` step. Codex works with the user to create or refine the Project Subject.
+2. **After the context is agreed:** EditorLM asks the user to add source files through Windows or VS Code Explorer.
+3. **When ready:** the user clicks the Workflow view's single action button, **Process Sources**. This is the explicit confirmation required before any processing or provider use begins.
+4. **After processing completes:** EditorLM initiates the plan step. Codex creates a proposed first draft of `planning/plan.md`, based on the selected context and processed sources, then asks the user to approve, revise, or reject it through Codex's normal edit-approval flow.
+5. **After each approved milestone:** EditorLM suggests the next suitable skill—research, draft, review, or verify—without automatically writing artifacts or starting billable processing.
+
+EditorLM may initiate prompts, suggestions, and open the relevant workflow surface. It must not silently process files, send material to providers, or apply file edits without the existing user confirmation and Codex approval boundaries.
+
+## Project Subject
+
+Before the first Source Processing run, the user and Codex create an editable Markdown Project Subject through their normal chat, skill, and file-writing workflow. The artifact normally begins at `planning/project_subject.md`, though the user may select another Markdown artifact.
+
+The Project Subject can capture:
+
+- intended output;
+- central question, idea, or thesis;
+- role or perspective;
+- audience;
+- constraints such as length, language, deadline, or source limitations;
+- issues, claims, or questions to explore.
+
+EditorLM does not ask the substantive questions itself or edit the artifact. It records the selected artifact path and version with the processing run. Codex helps the user develop the context through its existing conversation flow. The artifact may refine the language requirements set in `AGENTS.md` for this particular deliverable.
+
+## Source Processing lifecycle
+
+Users add or change source files through Windows or the standard VS Code Explorer. EditorLM detects changes but does not process them automatically. Later additions are marked new or unprocessed in the Workflow view. When the user clicks the same **Process Sources** button, it defaults to new or changed sources; it does not rebuild the unchanged corpus.
+
+The **Process Sources** control requires two choices:
+
+1. **Processing type**
+   - Process new or changed sources
+   - Refresh Global Processing
+   - Run Context Processing
+   - Rebuild all generated processing data
+
+2. **Processing scope**
+   - Full corpus
+   - Selected folder
+   - Selected source files
+
+For the first run, a selected Project Subject is required. Source Processing records which source versions, context, processing type, and scope produced each result.
+
+Processing reports queued, running, completed, and failed files. A user can inspect failures and retry only the failed files. It reports token usage when Codex or an embedding provider makes that information available.
+
+## Contexts and reprocessing
+
+A user can create a new context for the same source corpus—for example, a different thesis, audience, role, or side of a dispute.
+
+Creating a new context:
+
+- preserves the existing source files, chunks, embeddings, corpus map, and general summaries when the source versions are unchanged;
+- asks Codex to create new context-directed summaries for the selected scope; it does not rebuild or adjust the RAG index;
+- preserves previous context-directed summaries for comparison and reuse;
+- never replaces or deletes previous context artifacts without explicit confirmation.
+
+A source-file change invalidates only the generated information derived from that source. EditorLM marks the affected artifacts as out of date and offers the smallest appropriate Source Processing operation.
+
+## Local project layout
+
+```text
+EditorLMProject/
+├── sources/                       # User-owned source inputs
+├── excluded/                      # User-managed documents intentionally outside the active corpus
+├── knowledge/                     # Readable generated knowledge artifacts
+│   ├── corpus/
+│   │   └── CORPUS_MAP.md
+│   └── documents/
+│       └── <document_id>/
+│           ├── GENERAL_SUMMARY.md
+│           └── task_summaries/
+│               └── <context_id>.md
+├── planning/                      # User/Codex Markdown working documents
+├── draft/                         # User/Codex Markdown working documents
+├── skills/                        # Editable Codex skills
+├── .editorlm/                     # Internal extracted text, index, mappings, logs
+└── AGENTS.md                      # Project instructions for Codex
+```
+
+Git is optional. If enabled, `.editorlm/` is ignored by default unless the user chooses otherwise. `knowledge/`, working documents, skills, and `AGENTS.md` remain ordinary project files that the user may choose to version.
+
+## Responsibilities
+
+| Capability | Owner |
+| --- | --- |
+| Folder and file editing | VS Code and the user |
+| Git status, history, commits, and reverts | Git and VS Code Source Control |
+| Agent chat, threads, skills, file-edit proposals, and approvals | Codex via App Server |
+| Project initialization, file-organization preview, Source Processing controls, semantic retrieval index, and knowledge artifacts | EditorLM |
+| Text extraction and source-location capture | Codex's existing document, PDF, presentation, and workspace-tool capabilities, orchestrated by EditorLM |
+
+## Acceptance criteria
+
+- An empty folder can be initialized without starting Source Processing.
+- An existing folder shows an approval preview before any file is moved or Git is initialized.
+- A user can add sources through the normal file system and see them marked as new or changed.
+- A user cannot start the first Source Processing run without a Codex-created, selected Project Subject.
+- Initialization records independent conversation and artifact language choices in project `AGENTS.md`, with English as the default for each.
+- The Workflow view proactively guides the user from context to source upload, explicit processing, proposed plan, and the next skill without processing or editing silently.
+- A user can process the full corpus, a folder, or selected files.
+- A second context produces separate context-directed summaries without re-embedding unchanged sources.
+- A changed source marks only its dependent artifacts out of date.
+- The project remains usable without Git; when Git is enabled, EditorLM does not replace the existing Git/VS Code version-control workflow.

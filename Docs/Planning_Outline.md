@@ -1,5 +1,24 @@
 # EditorLM Planning Outline
 
+## Contents
+
+- [Status](#status)
+- [Approved product direction](#approved-product-direction)
+- [The user experience to preserve](#the-user-experience-to-preserve)
+- [Ordered planning work](#ordered-planning-work)
+  - [1. Establish the shared language and MVP boundaries](#1-establish-the-shared-language-and-mvp-boundaries)
+  - [2. Design the project lifecycle](#2-design-the-project-lifecycle)
+  - [3. Specify the VS Code extension framework](#3-specify-the-vs-code-extension-framework)
+  - [4. Specify local project storage and security](#4-specify-local-project-storage-and-security)
+  - [5. Design source discovery and Source Processing](#5-design-source-discovery-and-source-processing)
+  - [6. Design corpus research and evidence grounding](#6-design-corpus-research-and-evidence-grounding)
+  - [7. Design Codex integration, skills, and agent behavior](#7-design-codex-integration-skills-and-agent-behavior)
+  - [8. Design the Markdown writing workflow](#8-design-the-markdown-writing-workflow)
+  - [9. Define quality, privacy, and evaluation criteria](#9-define-quality-privacy-and-evaluation-criteria)
+  - [10. Create the technical implementation plan](#10-create-the-technical-implementation-plan)
+  - [11. Plan later product stages without implementing them now](#11-plan-later-product-stages-without-implementing-them-now)
+- [Decisions intentionally deferred](#decisions-intentionally-deferred)
+
 ## Status
 
 The product concept has been approved. This document records the agreed direction and the order in which EditorLM should be planned. It is not yet an implementation specification or authorization to build the extension.
@@ -8,32 +27,40 @@ The product concept has been approved. This document records the agreed directio
 
 EditorLM is a local-first, source-grounded document workspace for students, academics, researchers, and industry professionals who write papers, reports, and other reference-heavy documents.
 
+**Reuse-first rule:** before adding a feature, use the existing Codex, VS Code, or Git capability if it already provides the required behavior. EditorLM builds two differentiated layers: Source Processing, source retrieval, context-directed knowledge artifacts, and the bridge that makes them available to Codex; and optional workflow guidance through curated, editable Codex skill artifacts and project templates. It does not build a separate skill runtime.
+
 - The first delivery is a VS Code extension written as one TypeScript/Node.js codebase.
 - It will be designed to later ship inside a free, EditorLM-branded desktop editor based on Code - OSS.
-- The working document format is Markdown. DOCX, PPTX, PDF, and other exports are later capabilities.
+- **Working documents are Markdown files.** Codex and the user plan, draft, review, and revise these `.md` files directly. DOCX, PDF, PPTX, and other formats are export deliverables, not editable working artifacts; users can ask Codex to create them using its existing capabilities, without EditorLM building a separate export feature.
 - Users retain normal control of a project folder and its files. EditorLM adds organization, research, writing, and verification workflows.
-- The initial source formats are selectable-text PDF, DOCX, Markdown, plain text, and images.
-- Source text is extracted and stored locally. Images and scanned pages can be sent to a model for visual description or text transcription; a separate OCR system is not part of the first version.
-- OpenAI API models provide summaries, embeddings, image understanding, and agent reasoning. Only material needed for a requested operation is sent to the API.
-- The first version uses the user's own OpenAI API key. It will offer Auto model selection and optional user-selected model and reasoning effort.
-- The later paid product will add EditorLM accounts, a usage dashboard, and pricing based on API usage plus an EditorLM margin.
+- Git is an optional local version-history layer. EditorLM can work with an existing repository or offer to initialize one for snapshots, diffs, and reverts, but Git is never required. EditorLM does not build a separate version database.
+- **Source files are separate input material.** The initial formats are selectable-text PDF, DOCX, PPTX, Markdown, plain text, and images. EditorLM processes these sources into extracted text, source locations, summaries, and retrieval data; it does not treat them as the project's editable working documents.
+- Source text is extracted and stored locally. In the MVP, images and scanned pages use model vision for description or visible-text transcription. Dedicated OCR for long text-heavy images and scanned documents is deferred; model vision also handles diagrams, layouts, charts, and other visual content.
+- Codex is the agent and performs all AI work: research decisions, general and context-directed summaries, image understanding, planning, drafting, reviewing, and revision.
+- Embeddings are a separate capability. The MVP uses EditorLM-paid OpenAI `text-embedding-3-large` embeddings through a narrow EditorLM gateway; regardless of where vectors are computed, the vectors and retrieval index are stored locally in the project. The provider boundary remains replaceable after evaluation.
+- The intended first-version model is that the user signs in to Codex with their own eligible ChatGPT account through Codex App Server's managed browser or device-code login. Codex owns and refreshes the authentication tokens; EditorLM adds Source Processing and project capabilities rather than a second writing agent.
+- A ChatGPT/Codex sign-in does not settle hosted-embedding billing. Users also create an EditorLM account, which authenticates only EditorLM-paid services. EditorLM owns all non-Codex provider keys and keeps them server-side; users do not manage extra provider accounts or keys.
+- The MVP opens as an invite-only beta with a server-configured processing allowance and rate limit. EditorLM account sign-in uses passwordless email through a one-time code or magic link.
+- The MVP validates the service before charging. Later paid plans will charge for EditorLM Source Processing and application value and add payment collection, usage dashboard, and quota policy separately from Codex subscription usage.
 
 ## The user experience to preserve
 
 ```text
-File Explorer             Markdown editor              EditorLM panel
-left                      center                       right
+Explorer + EditorLM       Markdown editor              Codex chat
+workflow view             center                       right
 
-sources/                  planning/outline.md          Chat sessions
-planning/                 or draft/article.md          Workflow buttons
-draft/                                                 Source/process status
+sources/                  planning/plan.md             Codex skills
+planning/                 or draft/article.md          Source/process status
+draft/                                                 Process Sources button
 ```
 
-The right panel contains free-form chat and shortcuts for common workflows such as Process Sources, Research, Plan, Outline, Draft, Review, and Verify. These are optional guides, not a forced linear workflow.
+The right panel is Codex's existing chat and review experience. EditorLM uses a lower **EditorLM Workflow** view within VS Code's left Explorer sidebar for processing status and its single action button, **Process Sources**. Research, planning, drafting, review, and verification are initiated by Codex skills rather than panel buttons. These are optional guides, not a forced linear workflow. EditorLM does not depend on adding controls to Codex's own view.
 
-Users can immediately ask questions about their processed sources. When they choose to write, EditorLM can offer planning and a `requirements.md` file, but users may skip, alter, or resume stages at any time.
+Before the first Source Processing run, the user and Codex create an editable Markdown **Project Subject**, normally `planning/project_subject.md`. The user can develop it freely in Codex chat; Codex asks useful questions and writes it through its normal approval flow. EditorLM only selects and reads the saved artifact; it does not collect the context in a custom form or planning chat. The Project Subject records the theme, intended output, central question or thesis, role/perspective, audience, constraints, and important issues. The user can then immediately ask questions about their processed sources.
 
-Answers normally stay in chat. EditorLM creates or changes a Markdown file only when the user requests it, then presents a diff for approval before writing the change.
+Source Processing is a staged, user-controlled workflow. Users can process new or changed sources, refresh Global Processing, or generate Context Processing for the full corpus, a folder, or individual documents. Existing context-directed summaries remain available for comparison unless the user deletes them.
+
+Answers normally stay in Codex chat. When the user asks Codex to create or change a Markdown file, Codex uses its existing edit proposal and approval flow; EditorLM does not build a duplicate write or diff system.
 
 ## Ordered planning work
 
@@ -41,7 +68,7 @@ Answers normally stay in chat. EditorLM creates or changes a Markdown file only 
 
 Create a project glossary before technical design. In particular, define and consistently use: workspace, project, source, corpus, source map, chunk, summary, retrieval, evidence, claim, source link, session, skill, draft, review, verify, and process.
 
-Define the first MVP in terms of user-visible outcomes, explicit non-goals, acceptance criteria, and the first supported operating systems. Keep formal citation styles, OCR, cloud accounts, billing, legal-specific workflows, and export formats outside the initial delivery unless later approved.
+Define the first MVP in terms of user-visible outcomes, explicit non-goals, acceptance criteria, and the first supported operating systems. Keep formal citation styles, dedicated OCR, payment collection, usage dashboard, legal-specific workflows, and custom EditorLM export features outside the initial delivery unless later approved. A narrow EditorLM account and embedding gateway are required to provide EditorLM-paid embeddings securely.
 
 ### 2. Design the project lifecycle
 
@@ -52,83 +79,103 @@ Specify the two entry points:
 
 Initialization must:
 
-- create missing standard folders such as `sources/`, `planning/`, and `draft/`;
+- create missing standard folders such as `sources/`, `excluded/`, `knowledge/`, `planning/`, and `draft/`;
 - create `.editorlm/` for generated local state;
 - add a project `AGENTS.md` and editable default workflow skills;
+- ask separately for conversation language and artifact language (English defaults), then write the choices into a generated, user-editable language policy in project `AGENTS.md`;
 - scan existing files and propose categorization/moves;
 - show all proposed moves for user approval before applying them;
 - leave ambiguous files in place and flag them for the user.
 
+Offer optional Git setup during initialization. If the folder is already a Git repository, preserve its configuration. If it is not, let the user initialize Git and preview the proposed `.gitignore` entries; do not initialize a repository, create commits, or revert files without the user's explicit request.
+
 Decide the exact default skill files and project templates. Define how users inspect, edit, duplicate, add, enable, and disable them.
+
+Define the initial work-context-artifact workflow before the first processing run. The user and Codex create and revise the artifact through their normal workflow; EditorLM asks only which saved Markdown artifact is active. It must contain enough information to direct evidence gathering without forcing the user to write a complete formal plan: intended output, central question or thesis, role/perspective, audience, constraints, and issues to explore. The user must be able to revise the artifact with Codex or create and select a new artifact when the same corpus is later used for a different purpose.
+
+Define a proactive, optional sequence: after initialization EditorLM initiates the project-context step; after context agreement it asks the user to add sources and confirm corpus readiness; it then explains and prompts the explicit **Process Sources** action. When processing completes, EditorLM initiates a proposed first `planning/plan.md` through Codex and asks the user to approve, update, or reject it. Each later approved milestone triggers a suggested next skill. These prompts must never silently process files, send material to providers, or bypass Codex's edit-approval flow.
+
+Define the processing controls and their scope: process new/changed files; rebuild global processing; create context-directed processing; and apply any of these operations to the full corpus, a selected folder, or selected documents. Require clear confirmation before an operation replaces or deletes existing generated artifacts; otherwise preserve each context-directed summary as a separately identifiable result.
 
 ### 3. Specify the VS Code extension framework
 
 Plan the extension as a single TypeScript/Node.js application with three pieces:
 
-- **Extension host:** commands, workspace file access, project initialization, local persistence, processing orchestration, and OpenAI API access.
-- **EditorLM panel:** a right-side VS Code webview/sidebar for chat, sessions, source status, process controls, workflow shortcuts, model settings, and diffs.
+- **Extension host:** commands, workspace file access, project initialization, local persistence, processing orchestration, and authenticated access to the EditorLM embedding gateway.
+- **EditorLM Workflow view:** a lower view in VS Code's left Explorer sidebar for source status, context and processing controls, and shortcuts that invoke existing Codex skills or project workflows. It uses VS Code's public view-container APIs, rather than modifying Codex's chat view.
 - **Native VS Code editor and Explorer:** standard Markdown editing in the center and ordinary file management in the left Explorer.
 
 Design against the public VS Code extension APIs and avoid unnecessary Microsoft-branded or proprietary dependencies, so the same extension can later be bundled in Code - OSS.
 
-Explain the framework in plain language: VS Code supplies the editor, file tree, commands, and sidebar location; EditorLM is an add-on that reads the open project folder, displays its own right-hand panel, and writes only approved changes back to ordinary files.
+Explain the framework in plain language: VS Code supplies the editor, file tree, and Source Control view; Codex supplies the chat, reasoning, threads, skills, edit proposals, approvals, file reading, workspace search, Python, and file-writing behavior; Git supplies persistent history when enabled. EditorLM prepares the corpus, writes predictable local summaries and source pointers, and provides only persistent semantic retrieval when meaning-based search is useful. Do not add custom methods that duplicate ordinary Codex file or search operations.
+
+Use the local Codex App Server protocol as the supported deep-integration boundary. It is designed for products that need authentication, conversation history, approvals, and streamed agent events. The extension starts Codex-managed ChatGPT browser or device-code login and communicates with the local App Server; it does not collect account passwords or externally managed ChatGPT tokens. The experimental external-token mode is out of scope because EditorLM does not own the user's ChatGPT authentication lifecycle.
 
 ### 4. Specify local project storage and security
 
-Define the `.editorlm/` directory structure. It must hold only generated, project-scoped state: extracted text, source metadata, summaries, chunks, embeddings/indexes, session history, processing records, and logs appropriate for the user to inspect or remove.
+Define the boundary between readable knowledge artifacts and internal generated state. Root-level `PROJECT_CONTEXT.md` is Codex's navigation entry point and is linked from `AGENTS.md`; it points to the active Project Subject, corpus map, generated knowledge, working-document folders, and skills. `knowledge/` holds the user-inspectable corpus map, `GENERAL_SUMMARY.md` files, and task summaries. `.editorlm/` holds derived internal state such as extracted text, source metadata, chunks, embeddings/indexes, context-to-summary mappings, processing records, and removable logs. Do not duplicate Codex conversation history or thread storage.
 
-Plan the local database/index design. It needs to support source metadata, exact source locations, keyword search, semantic retrieval, incremental updates, and efficient lookup without requiring a separate installed service.
+Plan the local semantic-index design around one `.editorlm/index.sqlite` database for source metadata, exact source locations, chunks, processing records, and vector BLOBs. The MVP uses exact local dot-product ranking, not a separate vector database or SQLite vector extension. Validate it against the evaluation corpus before considering a native SQLite vector extension for larger scale. Do not build a duplicate keyword-search index: Codex uses its existing Python and workspace search tools against normalized extracted text.
 
 Define what is ignored by version control by default, how the user deletes or rebuilds generated data, and how an index stays tied to the source-file version that produced it.
 
-Store the OpenAI API key only in VS Code Secret Storage, never in workspace files, `.editorlm/`, settings shared with the project, generated Markdown, or logs.
+Define optional Git setup only: offer to initialize a repository and preview `.gitignore` entries during project initialization. Use VS Code's existing Source Control view and Git itself for status, diffs, commits, snapshots, and reverts. Without Git, rely on VS Code's ordinary undo and do not promise multi-version restore.
 
-### 5. Design source discovery and preprocessing
+Do not store a user's Codex/ChatGPT credentials or EditorLM credentials in the workspace, `.editorlm/`, generated Markdown, or logs. EditorLM-owned provider keys stay only on the EditorLM server; the extension stores only the minimum secure EditorLM-account credential needed to authenticate to the gateway.
 
-Users add files through Windows or the normal VS Code Explorer, including nested folders below `sources/`. EditorLM detects additions and changes but does no billable processing until the user selects **Process Sources**.
+### 5. Design source discovery and Source Processing
+
+Users add files through Windows or the normal VS Code Explorer, including nested folders below `sources/`. Documents deliberately outside the active corpus remain in root-level `excluded/`; they do not trigger placement alerts, enter a processing scope, or create persisted processing state. EditorLM detects additions and changes but does no billable processing until the user selects **Process Sources**. Its native VS Code scope-selection dialog offers new/changed sources (the default), the full corpus, a folder, or selected documents. The panel, button, and dialog are built as a no-op UI shell in Stage 1; later processing stages connect the selected scope to actual work.
+
+Before the first **Process Sources** run, the user creates or revises the Project Subject with Codex and selects it in EditorLM. This artifact is an input to Codex's Context Processing, not merely later chat history. For example, a legal corpus processed for a defendant should produce different context-directed summaries than the same corpus processed for a plaintiff. The RAG index remains source-version data and is unchanged.
 
 Specify this pipeline:
 
 ```text
-New/changed files
+Selected Project Subject + new/changed files
   -> local format detection and text extraction
   -> local source metadata and source locations
   -> chunking
-  -> OpenAI summaries and embeddings
-  -> local corpus source map and retrieval index
+  -> Codex general summaries and context-directed summaries
+  -> embedding-provider vectors
+  -> local corpus map and retrieval index
 ```
 
-Plan per-format behavior, including pages and locations for PDFs, headings/paragraphs for DOCX and Markdown, and a clear "not extractable locally" state. For images, define the explicit model-vision request path and mark resulting text as AI-extracted from an image.
+Plan per-format behavior, including pages and locations for PDFs, headings/paragraphs for DOCX and Markdown, slide and speaker-note locations for PPTX, and a clear "not extractable" state. Use Codex's existing document, PDF, presentation, and workspace-tool capabilities to extract normalized text; do not build a separate EditorLM extraction engine or select separate parsing libraries. Validate this workflow against representative source files and document fallbacks for unsupported variants. For images, scanned pages, diagrams, layouts, charts, and visual PPTX content, define the model-vision request path and mark its output as AI-derived visual interpretation or visible-text transcription. Dedicated OCR selection is a later product stage.
 
-Show processing progress, completed/failed files, actual token usage, and a retry/reprocess control. Do not add cost estimates in the first version.
+Separate source-version work from context work. Unchanged source files keep their normalized text, chunks, embeddings, corpus metadata, general summaries, and RAG index. When the user changes the initial context or creates a new context for the same corpus, Codex generates new context-directed summaries only; it does not rerun or adjust RAG. Preserve each context result unless the user explicitly replaces or deletes it.
+
+Show processing progress, completed/failed files, actual token usage where the provider reports it, and a retry/reprocess control. Do not add cost estimates in the first version.
 
 ### 6. Design corpus research and evidence grounding
 
-Define the corpus source map: a compact representation of what each source contains, used before opening original passages. For an ordinary question, the agent searches this map and the local retrieval index, then reads the relevant original passages before responding.
+Define the corpus source map: a compact representation of what each source contains, used before opening original passages. For an ordinary question, Codex searches this map and the local retrieval index, then reads the relevant original passages before responding.
 
-Define `@` mentions in chat. They must resolve individual files, folders, and project Markdown artifacts, for example `@Study.pdf`, `@sources/literature/`, `@planning/outline.md`, and `@draft/article.md`.
+Define two summary layers per source. `GENERAL_SUMMARY.md` is generated during Global Processing and helps Codex navigate the corpus. A context-directed summary is generated in the same initial Source Processing run from the source plus the selected Project Subject; it is deliberately high-recall and records relevant qualifications, counterarguments, and source locations. Context-directed summaries are cached in `task_summaries/` with the source version and Project Subject that produced them. A new summary is generated later only when the user starts a materially different task or changes the Project Subject.
 
-Specify the source-link format for chat answers and proposed Markdown text. It must lead to the original file and as precise a location as the format supports. Plan how the UI distinguishes direct source evidence, AI-extracted image text, and unsupported or uncertain claims.
+Validate whether the Codex App Server integration supports a native `@`-reference convenience for individual files, folders, and project Markdown artifacts, for example `@Study.pdf`, `@sources/literature/`, `@planning/plan.md`, and `@draft/article.md`. Do not build a second EditorLM chat composer for it. If native support is unavailable, use normal workspace-relative paths in Codex prompts instead; VS Code Explorer already provides **Copy Relative Path** from its context menu.
+
+Specify the source-link format for chat answers and proposed Markdown text. It must lead to the original file and as precise a location as the format supports. The verify skill must open the original material and check both that the reference identifies the intended source/location and that the cited material supports the nearby claim. Plan how the UI distinguishes direct source evidence, AI-extracted image text, incorrect or incomplete references, and unsupported or uncertain claims.
 
 Formal bibliography styles (APA, MLA, Chicago, and similar) are not a verified MVP feature. The agent may help generate them, but the product guarantee is evidence links and preserved source metadata.
 
-### 7. Design chat sessions, skills, and agent behavior
+### 7. Design Codex integration, skills, and agent behavior
 
-Define local, project-scoped sessions. Users can create, rename, reopen, and delete sessions, like Codex. A new session has access to the processed corpus and project files but does not inherit another session's conversational history unless the user explicitly refers to its artifacts.
+Use Codex threads and session history rather than creating a parallel EditorLM chat/session system. A new Codex thread can read the processed corpus and project files directly through ordinary Codex capabilities, and use EditorLM's semantic retrieval only when needed; it does not need a copied EditorLM conversation history.
 
-Define how a user chooses Auto or an explicit model and reasoning effort, and record the selection in the session history.
+Use Codex/App Server's managed sign-in and its existing model and reasoning-effort controls. Do not build a duplicate account, model-selection, or token-management interface.
 
-Define the default workflow skills and their scope. Typical starting skills are research, plan, outline, draft, review, and verify. They are visible as buttons/shortcuts and are also editable Markdown artifacts; free-form chat always remains available.
+Define the default workflow skills and their scope. The first guided-workflow skill is `project-context`: Codex uses it with the user to create or refine the Project Subject, normally `planning/project_subject.md`, and EditorLM initiates it after initialization. It is followed by `source-processing`, which helps the user decide whether all relevant files are processed and which scope to choose in EditorLM's existing **Process Sources** control. Research, plan, draft, review, and verify follow after processing. When processing finishes, EditorLM initiates a proposed first `planning/plan.md`; the user approves, updates, or rejects it through Codex's normal edit flow. The `plan` skill contains the document outline and section structure in one artifact and may be used after research or directly. Initialization copies these as editable complete skill folders into each project's `skills/` directory. Users can create or modify skills with Codex and reuse them by copying the folder to another project through VS Code Explorer. EditorLM may provide shortcuts to invoke them, but it does not build a separate skill runtime, editor, or skills database. A user-level library is later file-copy convenience only, subject to supported Codex discovery validation.
 
-Specify agent approval boundaries: it may read project files and answer in chat; it may prepare a proposed Markdown change when asked; it may write only after the user accepts the displayed diff. File moves during initialization also require the user's approval.
+Specify agent approval boundaries using Codex/App Server's existing approval behavior: Codex may read project files and prepare edits; its own review/approval flow governs file writes. File moves during EditorLM initialization remain an EditorLM-specific operation and require the user's approval.
 
 ### 8. Design the Markdown writing workflow
 
-Define the user actions for creating a new Markdown artifact, saving a chat answer as Markdown, and adding/replacing content in an existing artifact.
+Do not build a separate "save chat answer as Markdown" feature. The user asks Codex directly to create a Markdown file from its last answer or to add content to an existing artifact, using Codex's existing file-writing and approval flow.
 
-Specify diff presentation, accept/reject behavior, conflict handling when the user edits a file while a proposal is open, and how the agent links a drafted claim back to its supporting sources.
+EditorLM's responsibility is to make the relevant context-directed summaries, source pointers, and semantic retrieval available when Codex writes. Codex opens summaries and original sources with its normal tools. VS Code remains the Markdown editor, and Codex remains responsible for proposed file edits and conflict/review behavior.
 
-Plan optional structured planning artifacts such as `planning/requirements.md`, `planning/outline.md`, and section plans. These are offered when useful, not required before research or drafting.
+Provide default Markdown templates such as `planning/project_subject.md` and `planning/plan.md` as optional project artifacts. The plan contains its own outline and section structure. Codex creates or edits them only when the user asks.
 
 ### 9. Define quality, privacy, and evaluation criteria
 
@@ -136,26 +183,28 @@ Build a small representative evaluation corpus before implementation grows. It s
 
 - finding the correct source and passage for a research question;
 - accurate source links and locations;
+- reference verification: intended source, precise location, and actual support for the cited claim;
 - distinguishing supported, uncertain, and unsupported claims;
 - incremental processing after a file changes;
-- `@` mention scoping;
+- `@`-reference scoping when supported, and workspace-relative-path fallback behavior;
 - image-derived text/description labeling;
-- safe Markdown diffs and file-move approval.
+- Codex approval behavior for Markdown edits and EditorLM approval for file moves.
+- optional Git initialization; version history, snapshots, and restores remain Git/VS Code responsibilities.
 
-Define privacy disclosures clearly: local data remains in the project; selected text, chunks, and images are sent to OpenAI when an operation needs them; token usage is recorded locally. The first version should make this visible without blocking ordinary use after setup.
+Define privacy disclosures clearly: local project data remains in the project; selected source text, chunks, and images are sent to Codex or the selected embedding provider only when their respective operation needs them; token usage is recorded locally where it is available. The first version should make this visible without blocking ordinary use after setup.
 
 ### 10. Create the technical implementation plan
 
 Only after the previous decisions are documented, split the MVP into approved implementation stages. A sensible order is:
 
-1. Extension scaffold, right sidebar, commands, and project initialization preview.
+1. Extension scaffold, EditorLM Activity Bar icon, lower Explorer workflow view, commands, and project initialization preview. Validate the cleanest non-duplicative layout for the icon and Workflow view.
 2. Local source discovery and Markdown/plain-text processing.
-3. PDF/DOCX extraction and local persistence/indexing.
-4. OpenAI API setup, secure key handling, embeddings, summaries, and token reporting.
-5. Corpus research, `@` mentions, and evidence links.
-6. Chat sessions, workflow skills, model/effort selection, and prompt orchestration.
-7. Markdown proposal diffs and approved file writes.
-8. Image understanding path, reliability handling, and evaluation suite.
+3. Codex-assisted PDF/DOCX/PPTX extraction, normalized-text persistence, and source-location mapping.
+4. Codex App Server proof of integration: managed ChatGPT login, local interaction, skills/tools, project context, streamed events, permission boundaries, and whether native `@` references can be supported without a second chat composer.
+5. EditorLM account and gateway design, OpenAI embedding integration, SQLite-backed local vector storage and exact ranking, and token reporting.
+6. Codex-created Project Subjects, corpus research, context-directed summaries, validated `@` references or path fallback, and evidence links.
+7. Default project skill templates, local semantic retrieval, and Codex workflow integration without wrappers for normal Codex file operations.
+8. Image-understanding path, reliability handling, and evaluation suite.
 
 Each stage needs a narrow scope, acceptance criteria, tests, documentation updates, and a human review before the next stage.
 
@@ -164,21 +213,24 @@ Each stage needs a narrow scope, acceptance criteria, tests, documentation updat
 Keep these as separate future plans:
 
 - packaged Code - OSS desktop distribution with EditorLM branding, theme, icon, and bundled extension;
-- document export to DOCX, PPTX, PDF, and other formats;
+- a custom EditorLM export engine or export UI for DOCX, PPTX, PDF, and other formats;
 - formal citation formatting and reference-management integrations;
-- OCR and richer document import;
+- dedicated OCR for long text-heavy images and scanned documents, plus richer document import;
 - legal-specific workflows and data connectors;
-- accounts, hosted services, billing, usage dashboard, and API-cost-plus-margin pricing;
+- payment collection, usage dashboard, quotas, and EditorLM Source Processing/app pricing;
 - local embedding models and other privacy/cost options.
 
 ## Decisions intentionally deferred
 
 The next planning session must select or validate:
 
-- the exact local database/vector-index library that packages reliably with a cross-platform VS Code extension;
-- the exact local text-extraction libraries and their supported PDF/DOCX edge cases;
-- the default OpenAI models, processing prompts, and safe API request settings;
+- validation of the chosen SQLite runtime with the supported VS Code and future Code - OSS environments;
+- validation of Codex's existing source-extraction workflows and fallbacks for PDF/DOCX/PPTX variants;
+- Codex App Server packaging, authentication, licensing, usage-limit, and VS Code UI constraints;
+- the local-model feasibility, pricing, and data-handling policy for later alternatives to the approved OpenAI embedding model;
+- the EditorLM-account and embedding-gateway authentication, rate-limit, minimal usage-record, and deletion policy;
+- the default Codex models, processing prompts, and safe request settings where configurable;
 - the first operating-system support policy;
 - the exact default skills/templates and their file layout;
 - the source-link syntax and how it opens a file at a precise location;
-- the initial token-usage display and local history format.
+- the initial token-usage display and processing-record format.

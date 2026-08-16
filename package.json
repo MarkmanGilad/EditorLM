@@ -1,0 +1,65 @@
+{
+  "name": "editorlm",
+  "displayName": "EditorLM",
+  "description": "A source-grounded document-development environment for VS Code.",
+  "version": "0.0.1",
+  "publisher": "editorlm",
+  "private": true,
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./out/src/extension.js",
+  "activationEvents": [],
+  "extensionDependencies": [
+    "openai.chatgpt"
+  ],
+  "icon": "media/editorlm.svg",
+  "contributes": {
+    "commands": [
+      {
+        "command": "editorlm.initializeProject",
+        "title": "EditorLM: Initialize Project"
+      },
+      {
+        "command": "editorlm.processSources",
+        "title": "EditorLM: Process Sources"
+      }
+    ],
+    "views": {
+      "explorer": [
+        {
+          "id": "editorlm.workflow",
+          "name": "EditorLM Workflow"
+        }
+      ],
+      "editorlm": [
+        {
+          "id": "editorlm.home",
+          "name": "EditorLM"
+        }
+      ]
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "editorlm",
+          "title": "EditorLM",
+          "icon": "media/editorlm.svg"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "watch": "tsc -watch -p .",
+    "test": "npm run compile && node --test out/test/projectWorkflow.test.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.100.0",
+    "typescript": "^5.8.0"
+  }
+}
