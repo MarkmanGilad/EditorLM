@@ -108,7 +108,7 @@ When `semantic_search_sources(query, scope?, limit?)` returns matches, it return
 Source Processing produces local, inspectable artifacts:
 
 ```text
-PROJECT_CONTEXT.md
+PROJECT_MAP.md
 knowledge/
   corpus/CORPUS_MAP.md
   documents/<document_id>/GENERAL_SUMMARY.md
@@ -120,7 +120,7 @@ knowledge/
   index.sqlite
 ```
 
-`PROJECT_CONTEXT.md` is Codex's root navigation entry point. It links the active Project Subject, corpus map, source-knowledge root, working-document folders, and skills. `CORPUS_MAP.md` is the navigation overview for the processed corpus. `GENERAL_SUMMARY.md` gives a context-neutral account of each source. Context-directed summaries are intentionally high recall: they preserve potentially relevant evidence, qualifications, counterarguments, gaps, and source pointers for the selected Project Subject.
+`PROJECT_MAP.md` is Codex's root navigation entry point. It links the active Project Subject, corpus map, source-knowledge root, working-document folders, and skills. `CORPUS_MAP.md` is the navigation overview for the processed corpus. `GENERAL_SUMMARY.md` gives a context-neutral account of each source. Context-directed summaries are intentionally high recall: they preserve potentially relevant evidence, qualifications, counterarguments, gaps, and source pointers for the selected Project Subject.
 
 ## Incremental processing and new contexts
 

@@ -3,6 +3,9 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.defaultProjectFolders = void 0;
 exports.getProcessScopeOptions = getProcessScopeOptions;
 exports.getWorkflowState = getWorkflowState;
+exports.isProjectSubjectAgreed = isProjectSubjectAgreed;
+exports.canProcessSources = canProcessSources;
+exports.getPrimaryWorkflowAction = getPrimaryWorkflowAction;
 exports.defaultProjectFolders = [
     "sources",
     "excluded",
@@ -47,8 +50,33 @@ function getWorkflowState(snapshot) {
             message: "Initialize this folder as an EditorLM project.",
         };
     }
+    if (snapshot.projectSubject === "agreed") {
+        return {
+            nextStep: "add-sources",
+            message: "Add source documents to sources/ when you are ready.",
+        };
+    }
+    if (snapshot.projectSubject === "draft") {
+        return {
+            nextStep: "define-subject",
+            message: "Continue the Project Subject with Codex, then review and agree it.",
+        };
+    }
     return {
         nextStep: "define-subject",
-        message: "Define the Project Subject with Codex before processing sources.",
+        message: "In Codex, type Start Project Subject before processing sources.",
     };
+}
+function isProjectSubjectAgreed(markdown) {
+    const frontmatter = markdown.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+    return Boolean(frontmatter && /^editorlm_project_subject:\s*agreed\s*$/im.test(frontmatter[1]));
+}
+function canProcessSources(snapshot) {
+    return snapshot.initialized && snapshot.projectSubject === "agreed";
+}
+function getPrimaryWorkflowAction(snapshot) {
+    if (!snapshot.initialized) {
+        return { command: "editorlm.initializeProject", label: "Initialize EditorLM Project" };
+    }
+    return undefined;
 }

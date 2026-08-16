@@ -64,7 +64,7 @@ The TypeScript/Node.js extension host is the orchestration layer. It:
 - sends authenticated chunk batches to the EditorLM embedding gateway;
 - exposes the local semantic retrieval capability to Codex, with source pointers in its results;
 - installs default editable project skill folders and exposes optional shortcuts for them;
-- provides the small EditorLM Workflow view in the lower Explorer sidebar and its commands.
+- provides the EditorLM workflow section in the Explorer sidebar and its commands.
 
 It does not implement an LLM chat, document editor, custom skills runtime, skills database, version database, or custom Git client.
 
@@ -78,21 +78,19 @@ Codex performs all AI reasoning, including source reading, general summaries, co
 
 For the VS Code extension distribution, EditorLM declares the Codex IDE extension (`openai.chatgpt`) as an extension dependency. VS Code installs dependencies together with the EditorLM extension. When EditorLM activates, it activates Codex and opens Codex's existing sidebar. That sidebar remains Codex-owned: EditorLM does not implement a chat UI, manage ChatGPT authentication, or replace Codex thread history. The later App Server stage validates the deeper agent and skill integration boundary.
 
-### EditorLM Workflow view
+### EditorLM workflow section
 
-The Workflow view appears in the lower part of VS Code's left Explorer sidebar. It is not a second chat client. It contains only EditorLM-specific controls and status:
+The EditorLM panel appears below VS Code's native file tree in the Explorer sidebar by default. It is not a second chat client or a duplicate file tree. It contains only EditorLM-specific controls and status:
 
-- Initialize EditorLM Project
-- Active Project Subject (view/select only)
-- Process Sources and processing scope
-- New/changed/failed source status
-- Existing contexts and context-processing actions
+- Project initialization and current state
+- The next suggested guided step
+- **Process Sources** and its processing scope
+- New/changed/failed source status and placement alerts
 - Links to generated knowledge artifacts
-- Processing status and the single **Process Sources** action; Research, Plan, Draft, Review, and Verify remain Codex skills rather than panel controls.
 
-The Workflow view does not collect or edit the work context. The user and Codex create the selected Markdown artifact through Codex's ordinary conversation, skill, and file-writing workflow. Codex remains the independent right-side chat; EditorLM does not rely on modifying Codex's own view.
+Research, Plan, Draft, Review, and Verify remain Codex skills rather than panel controls.
 
-The Workflow view proactively highlights the next guided step: project context after initialization, source-upload readiness after context agreement, explicit processing after readiness, a proposed plan after processing, and an appropriate later skill after approval. It may never silently start processing, send source material to a provider, or apply a Codex edit.
+The panel does not collect or edit the work context. The user and Codex create the selected Markdown artifact through Codex's ordinary conversation, skill, and file-writing workflow. Codex remains the independent right-side chat; EditorLM does not rely on modifying Codex's own view. It may never silently start processing, send source material to a provider, or apply a Codex edit.
 
 Codex's chat, model selection, effort controls, edit proposals, and approvals remain Codex features.
 
@@ -152,7 +150,7 @@ Exact-word search is not an EditorLM feature. Codex uses its existing Python and
 | --- | --- | --- |
 | `sources/` | Original user source files | User |
 | `excluded/` | User-managed documents deliberately outside the active corpus; no processing or index records | User |
-| `PROJECT_CONTEXT.md` | Main Codex navigation file: links active context, corpus map, knowledge, working artifacts, and skills | EditorLM-generated, user-readable and editable |
+| `PROJECT_MAP.md` | Main Codex navigation file: links active Project Subject, corpus map, knowledge, working artifacts, and skills | EditorLM-generated, user-readable and editable |
 | `planning/plan.md` | Main user/Codex plan containing the document outline and section structure | User and Codex |
 | `planning/`, `draft/` | Markdown working documents | User and Codex |
 | `knowledge/` | Corpus map, general summaries, context-directed summaries | EditorLM-generated but user-readable |
@@ -182,13 +180,13 @@ EditorLM should expose only the local semantic retrieval capability that Codex d
 | --- | --- |
 | `semantic_search_sources(query, scope?, limit?)` | Return the requested number of semantically relevant normalized chunks and their source pointers: source path, source version, and the precise page, slide, heading, paragraph, or text range when available. |
 
-This result tells Codex where to look; it does not open or return the original source passage. Codex decides whether to retrieve, defines the query, scope, and result count, and can make additional refined calls. It then uses its normal file reading, Python, workspace search, and shell tools to read `CORPUS_MAP.md`, `GENERAL_SUMMARY.md`, context-directed summaries, normalized text, and the original source files. The EditorLM Workflow view shows processing status to the user; Codex does not need a separate processing-status method.
+This result tells Codex where to look; it does not open or return the original source passage. Codex decides whether to retrieve, defines the query, scope, and result count, and can make additional refined calls. It then uses its normal file reading, Python, workspace search, and shell tools to read `CORPUS_MAP.md`, `GENERAL_SUMMARY.md`, context-directed summaries, normalized text, and the original source files. The EditorLM panel shows processing status to the user; Codex does not need a separate processing-status method.
 
 ## Deliberate non-components
 
 - No custom LLM, chat service, or parallel thread/session database.
 - No custom document editor, Markdown diff system, Git interface, or version database.
-- No custom wrappers for reading source files, opening a source location, reading summaries, listing sources, or reporting status; these are ordinary Codex file operations or EditorLM Workflow-view information.
+- No custom wrappers for reading source files, opening a source location, reading summaries, listing sources, or reporting status; these are ordinary Codex file operations or EditorLM panel information.
 - No custom keyword index or duplicate file-search UI.
 - No custom PDF/DOCX/PPTX extraction engine in the MVP.
 - No dedicated OCR engine in the MVP.

@@ -16,7 +16,7 @@ Treat requests to review, discuss, critique, or assess a plan as read-only. Do n
 
 - Apply a reuse-first rule: use existing Codex, VS Code, or Git capabilities before building an EditorLM equivalent. EditorLM's differentiated layer has two parts: Source Processing and source-grounded knowledge; and workflow guidance through curated, editable Codex skill artifacts that help the user create and review the right project artifacts. Do not build a duplicate skill runtime.
 - Treat the Project Subject as editable Markdown created by the user and Codex through their normal chat, skill, and file-writing workflow. EditorLM may select and read it before Source Processing, but must not add its own context questionnaire, planning chat, or artifact editor.
-- In an initialized EditorLM project, use root-level `PROJECT_CONTEXT.md` as Codex's source-grounded navigation entry point. It links the active Project Subject, corpus map, generated source knowledge, working-artifact folders, and available skills. Keep it current when EditorLM initializes the project or Source Processing changes those generated artifacts.
+- In an initialized EditorLM project, use root-level `PROJECT_MAP.md` as Codex's source-grounded navigation entry point. It links the active Project Subject, corpus map, generated source knowledge, working-artifact folders, and available skills. Keep it current when EditorLM initializes the project or Source Processing changes those generated artifacts.
 - Initialization creates a project `AGENTS.md` language policy with independent conversation-language and artifact-language choices; English is the default for both. The workflow must be proactive in suggesting and initiating the next guided step, but may never bypass explicit Source Processing confirmation or Codex's normal file-edit approval flow.
 - Do not wrap normal Codex abilities in EditorLM methods. Codex reads files, summaries, and original sources with its existing file, workspace-search, Python, and shell capabilities. EditorLM supplies predictable local artifacts, source pointers, and only the persistent semantic retrieval capability that Codex does not already provide. Codex controls when to call it, its query, scope, requested result count, and any follow-up searches.
 - EditorLM owns non-Codex provider credentials. Keep those keys server-side behind the narrow EditorLM embedding gateway; users use an EditorLM account and never manage separate provider accounts or keys. Keep source files, knowledge artifacts, and vectors local.
@@ -34,6 +34,7 @@ Treat requests to review, discuss, critique, or assess a plan as read-only. Do n
 
 ## Planning guidance
 
+- Do not change an approved product plan, layout, workflow, or scope merely to work around an implementation difficulty. Report the limitation and ask the user for an explicit design decision; change the plan only after that approval.
 - When starting a genuinely new plan, use the `grill-me` skill to clarify the important decisions before producing the plan. This does not apply when correcting, adjusting, or continuing an already agreed plan.
 - Separate product vision, MVP scope, architecture, roadmap, and implementation tasks into distinct documents.
 - State assumptions, open questions, non-goals, and decision criteria plainly.

@@ -10,9 +10,9 @@ This is the navigation index for the repository. It lists every Markdown documen
 | --- | --- |
 | [EditorLM Project Summary](EditorLM_Project_Summary.md) | The enduring product vision, core differentiation, workflow, and principles. |
 | [Planning Outline](Planning_Outline.md) | Ordered planning work, approved decisions, and the remaining planning sequence. |
-| [Implementation Stages](Implementation/00_Overview.md) | Numbered implementation-stage documents, with Stage 1 in progress, Stages 2–4 approved, and later stages planned. |
-| [Stage 1 — Project Setup](Implementation/01_Project_Setup.md) | In-progress workspace, initialization, language-policy, and editable-skill shell. |
-| [Stage 2 — Project Subject](Implementation/02_Project_Subject.md) | Approved user-and-Codex agreement on the active Project Subject before sources are processed. |
+| [Implementation Stages](Implementation/00_Overview.md) | Numbered implementation-stage documents, with Stage 1 implemented, Stage 2 in progress, Stages 3–4 approved, and later stages planned. |
+| [Stage 1 — Project Setup](Implementation/01_Project_Setup.md) | Implemented workspace, initialization, language-policy, editable-skill shell, and local VSIX update workflow. |
+| [Stage 2 — Project Subject](Implementation/02_Project_Subject.md) | In-progress user-and-Codex agreement on the active Project Subject before sources are processed. |
 | [Stage 3 — Add Sources](Implementation/03_Add_Sources.md) | Approved guided addition using normal Windows or VS Code file operations. |
 | [Stage 4 — Source Discovery and Status](Implementation/04_Source_Discovery_and_Status.md) | Approved VS Code file discovery, visible status, and placement-alert behavior. |
 | [Implementation Log](Implementation/ImplementationLog.md) | Implemented work, deliberate deferrals, and verification results by stage. |
@@ -29,7 +29,7 @@ This is the navigation index for the repository. It lists every Markdown documen
 | [Semantic Retrieval Design](Semantic_Retrieval_Design.md) | The boundary, local data design, and pending decisions for EditorLM's semantic retrieval capability. |
 | [EditorLM Account and Embedding Gateway](EditorLM_Account_and_Gateway.md) | The minimal hosted account and embedding-service boundary that protects EditorLM-owned API keys. |
 | [Source Processing Design](Source_Processing_Design.md) | The user-controlled flow for turning sources into context-directed knowledge artifacts and local semantic retrieval data. |
-| [Project Context File Design](Project_Context_File_Design.md) | The root-level Markdown entry point that directs Codex through an initialized EditorLM project. |
+| [Project Map File Design](Project_Context_File_Design.md) | The root-level Markdown navigation entry point that directs Codex through an initialized EditorLM project. |
 | [Repository Context](Repository_Context.md) | This index of repository documentation. |
 | [Project Guide](../AGENTS.md) | Repository-wide working rules for people and agents. |
 

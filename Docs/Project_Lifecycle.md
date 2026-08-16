@@ -37,7 +37,7 @@ Normal folder
 
 The states are not a forced linear workflow. A user can open an already processed project, ask Codex questions immediately, add sources later, or create another context for the same corpus.
 
-For a new project, Stage 1 is complete when project setup is finished. Stage 2 is complete at **Subject ready**: the user has agreed and saved the Project Subject, normally `planning/project_subject.md`, and EditorLM has selected it. Root-level `PROJECT_CONTEXT.md` is created during Stage 1 as navigation setup; it is not itself the agreed Project Subject.
+For a new project, Stage 1 is complete when project setup is finished. Stage 2 is complete at **Subject ready**: the user has agreed and saved the Project Subject, normally `planning/project_subject.md`, and EditorLM has selected it. Root-level `PROJECT_MAP.md` is created during Stage 1 as navigation setup; it is not itself the agreed Project Subject.
 
 ## Initialize a project
 
@@ -72,7 +72,7 @@ planning/
 draft/
 .editorlm/
 AGENTS.md
-PROJECT_CONTEXT.md
+PROJECT_MAP.md
 skills/
 ```
 
@@ -80,15 +80,15 @@ skills/
 
 Skills are ordinary files, not SQLite records. A future user-level “My Skills” library may add a file-copy convenience after Codex's supported user-level skill discovery is validated; it must not require a separate EditorLM skills database.
 
-`PROJECT_CONTEXT.md` is the root-level, readable entry point for Codex. `AGENTS.md` directs Codex to read it for source-grounded work. It links the active Project Subject, `planning/plan.md` when available, `knowledge/corpus/CORPUS_MAP.md` when available, the generated-source-knowledge root, `planning/`, `draft/`, `sources/`, `excluded/`, and available `skills/`. It states that `excluded/` is outside the active corpus and must not be used as evidence unless the user explicitly requests it. It is navigation, not a second chat history or database.
+`PROJECT_MAP.md` is the root-level, readable entry point for Codex. `AGENTS.md` directs Codex to read it for source-grounded work. It links the active Project Subject, `planning/plan.md` when available, `knowledge/corpus/CORPUS_MAP.md` when available, the generated-source-knowledge root, `planning/`, `draft/`, `sources/`, `excluded/`, and available `skills/`. It states that `excluded/` is outside the active corpus and must not be used as evidence unless the user explicitly requests it. It is navigation, not a second chat history or database.
 
 ## Proactive Guided Workflow
 
-The guided workflow is proactive but never compulsory. EditorLM's Workflow view identifies the next useful action, opens the corresponding Codex skill or file when supported, and explains the action briefly. The user may always dismiss it and use Codex freely.
+The guided workflow is proactive but never compulsory. The EditorLM panel identifies the next useful action and gives the user the exact short phrase to type in Codex; generated project `AGENTS.md` maps that phrase to the relevant project skill. The user may always dismiss it and use Codex freely.
 
-1. **After initialization:** EditorLM initiates the `project-context` step. Codex works with the user to create or refine the Project Subject.
+1. **After initialization:** EditorLM tells the user to type **Start Project Subject** in Codex. Codex reads `skills/project-context/SKILL.md`, begins with the approved single question, and asks one focused follow-up at a time only if the subject is still unclear. It neither plans nor presents a questionnaire at this point, and creates a Project Subject draft only when the user explicitly requests one.
 2. **After the context is agreed:** EditorLM asks the user to add source files through Windows or VS Code Explorer.
-3. **When ready:** the user clicks the Workflow view's single action button, **Process Sources**. This is the explicit confirmation required before any processing or provider use begins.
+3. **When ready:** the user clicks the EditorLM panel's single action button, **Process Sources**. This is the explicit confirmation required before any processing or provider use begins.
 4. **After processing completes:** EditorLM initiates the plan step. Codex creates a proposed first draft of `planning/plan.md`, based on the selected context and processed sources, then asks the user to approve, revise, or reject it through Codex's normal edit-approval flow.
 5. **After each approved milestone:** EditorLM suggests the next suitable skill—research, draft, review, or verify—without automatically writing artifacts or starting billable processing.
 
@@ -96,7 +96,7 @@ EditorLM may initiate prompts, suggestions, and open the relevant workflow surfa
 
 ## Project Subject
 
-Before the first Source Processing run, the user and Codex create an editable Markdown Project Subject through their normal chat, skill, and file-writing workflow. The artifact normally begins at `planning/project_subject.md`, though the user may select another Markdown artifact.
+Before the first Source Processing run, the user and Codex create an editable Markdown Project Subject through their normal chat, skill, and file-writing workflow. The artifact normally begins at `planning/project_subject.md`, though the user may select another Markdown artifact. For the default path, Codex adds `editorlm_project_subject: agreed` to the Markdown frontmatter only after the user explicitly agrees; EditorLM uses that marker to recognize the active Project Subject.
 
 The Project Subject can capture:
 
@@ -111,7 +111,7 @@ EditorLM does not ask the substantive questions itself or edit the artifact. It 
 
 ## Source Processing lifecycle
 
-Users add or change source files through Windows or the standard VS Code Explorer. EditorLM detects changes but does not process them automatically. Later additions are marked new or unprocessed in the Workflow view. When the user clicks the same **Process Sources** button, it defaults to new or changed sources; it does not rebuild the unchanged corpus.
+Users add or change source files through Windows or the standard VS Code Explorer. EditorLM detects changes but does not process them automatically. Later additions are marked new or unprocessed in the EditorLM panel. When the user clicks the same **Process Sources** button, it defaults to new or changed sources; it does not rebuild the unchanged corpus.
 
 The **Process Sources** control requires two choices:
 
@@ -183,7 +183,7 @@ Git is optional. If enabled, `.editorlm/` is ignored by default unless the user 
 - A user can add sources through the normal file system and see them marked as new or changed.
 - A user cannot start the first Source Processing run without a Codex-created, selected Project Subject.
 - Initialization records independent conversation and artifact language choices in project `AGENTS.md`, with English as the default for each.
-- The Workflow view proactively guides the user from context to source upload, explicit processing, proposed plan, and the next skill without processing or editing silently.
+- The EditorLM panel proactively guides the user from context to source upload, explicit processing, proposed plan, and the next skill without processing or editing silently.
 - A user can process the full corpus, a folder, or selected files.
 - A second context produces separate context-directed summaries without re-embedding unchanged sources.
 - A changed source marks only its dependent artifacts out of date.

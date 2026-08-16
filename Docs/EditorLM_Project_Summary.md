@@ -263,7 +263,7 @@ The Codex agent then retrieves the relevant original passages, writes the sectio
 
 ## VS Code Interface
 
-EditorLM keeps the target design to three columns. Its **EditorLM Workflow** view occupies the lower part of VS Code's left Explorer sidebar; Codex remains the normal right-side chat:
+EditorLM keeps the target design to three columns. The left sidebar keeps VS Code's native Explorer file tree visible and shows the separate EditorLM workflow section below it; Codex remains the normal right-side chat:
 
 ```text
 ┌────────────────┬───────────────────────────┬─────────────────┐
@@ -283,7 +283,7 @@ EditorLM keeps the target design to three columns. Its **EditorLM Workflow** vie
 └────────────────┴───────────────────────────┴─────────────────┘
 ```
 
-In the illustration, the EditorLM controls belong in a lower **EditorLM Workflow** view beneath Explorer—not inside Codex chat. The Workflow view shows processing status and has one action button, **Process Sources**. Research, planning, drafting, review, and verification use Codex skills rather than panel buttons. EditorLM does not depend on adding controls to Codex's own view.
+In the illustration, EditorLM uses its own section below the Explorer tree—not Codex chat and not a duplicate file tree. The panel shows project and processing status and has one action button, **Process Sources**. Research, planning, drafting, review, and verification use Codex skills rather than panel buttons. EditorLM does not depend on adding controls to Codex's own view.
 
 ## Main Principle
 

@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { access, appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { defaultProjectFolders } from "../core/projectWorkflow.js";
@@ -28,7 +28,7 @@ export async function initializeProject(
 
   await Promise.all([
     writeIfMissing(join(rootPath, "AGENTS.md"), buildProjectAgents(languages)),
-    writeIfMissing(join(rootPath, "PROJECT_CONTEXT.md"), buildProjectContext()),
+    writeIfMissing(join(rootPath, "PROJECT_MAP.md"), buildProjectMap()),
     ...defaultSkillNames.map((skillName) =>
       writeIfMissing(
         join(rootPath, "skills", skillName, "SKILL.md"),
@@ -36,6 +36,34 @@ export async function initializeProject(
       ),
     ),
   ]);
+}
+
+export async function migrateProjectMapName(rootPath: string): Promise<void> {
+  const oldPath = join(rootPath, "PROJECT_CONTEXT.md");
+  const newPath = join(rootPath, "PROJECT_MAP.md");
+  if (await pathExists(newPath) || !await pathExists(oldPath)) {
+    return;
+  }
+  await rename(oldPath, newPath);
+}
+
+export async function upgradeProjectSubjectStartGuidance(rootPath: string): Promise<void> {
+  const agentsPath = join(rootPath, "AGENTS.md");
+  let content: string;
+  try {
+    content = await readFile(agentsPath, "utf8");
+  } catch (error: unknown) {
+    if (isNotFound(error)) {
+      return;
+    }
+    throw error;
+  }
+
+  if (content.includes("editorlm-project-subject-start: v2")) {
+    return;
+  }
+
+  await appendFile(agentsPath, `\n${projectSubjectStartGuidance()}\n`, "utf8");
 }
 
 async function writeIfMissing(path: string, content: string): Promise<void> {
@@ -54,6 +82,19 @@ function isAlreadyExists(error: unknown): error is NodeJS.ErrnoException {
   return typeof error === "object" && error !== null && (error as NodeJS.ErrnoException).code === "EEXIST";
 }
 
+function isNotFound(error: unknown): error is NodeJS.ErrnoException {
+  return typeof error === "object" && error !== null && (error as NodeJS.ErrnoException).code === "ENOENT";
+}
+
+async function pathExists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function buildProjectAgents(languages: ProjectLanguages): string {
   return `# EditorLM Project Guide
 
@@ -66,7 +107,9 @@ function buildProjectAgents(languages: ProjectLanguages): string {
 
 ## Project navigation
 
-Read \`PROJECT_CONTEXT.md\` before source-grounded work.
+Read \`PROJECT_MAP.md\` before source-grounded work.
+
+${projectSubjectStartGuidance()}
 
 ## Evidence and excluded documents
 
@@ -74,12 +117,19 @@ Use \`sources/\` as the active source corpus. \`excluded/\` contains documents d
 `;
 }
 
-function buildProjectContext(): string {
-  return `# Project Context
+function projectSubjectStartGuidance(): string {
+  return `<!-- editorlm-project-subject-start: v2 -->
+## EditorLM Project Subject start
+
+When the user says \`Start Project Subject\`, immediately read and follow \`skills/project-context/SKILL.md\`. Begin by asking exactly: **What are you writing, and what will be your sources?** Ask at most one focused follow-up question at a time, and only if the answer is not clear enough to direct Source Processing. Do not turn this step into planning, outlining, or a long questionnaire. When the subject is clear enough, briefly summarize it and ask whether the user wants a draft. Do not create \`planning/project_subject.md\` until the user has provided enough context and asks for a draft. Do not wait for the user to open or explain the skill file.`;
+}
+
+function buildProjectMap(): string {
+  return `# Project Map
 
 ## Active Project Subject
 
-- Create or select [Project Subject](planning/project_subject.md) with Codex.
+- [Project Subject](planning/project_subject.md) is the user-and-Codex working artifact. Create it only after the user has supplied enough context. It becomes active after the user agrees it and its top frontmatter contains \`editorlm_project_subject: agreed\`.
 
 ## Sources and processed knowledge
 
@@ -100,6 +150,29 @@ Use material in \`sources/\` as project evidence. Use \`excluded/\` only when th
 }
 
 function buildDefaultSkill(skillName: string, conversationLanguage: string): string {
+  if (skillName === "project-context") {
+    return `# Project Subject
+
+Converse with the user in ${conversationLanguage}.
+
+Help the user define or refine the active Project Subject before any Source Processing. Use normal Codex conversation and file-edit approval behavior; do not create a separate chat or workflow engine.
+
+Activation: when the user says \`Start Project Subject\`, begin this skill immediately. Do not create \`planning/project_subject.md\` yet. First ask exactly: **What are you writing, and what will be your sources?** Ask at most one focused follow-up question at a time, and only when the answer is not clear enough to direct Source Processing. Do not turn this step into planning, outlining, or a long questionnaire. When the subject is clear enough, briefly summarize your understanding and ask whether the user wants a draft. Create the first draft only after the user asks you to draft it.
+
+Work with the user to create or revise \`planning/project_subject.md\`. It should explain the intended output, central question or thesis, perspective or role, audience, constraints, and key issues to explore.
+
+Do not treat the subject as agreed until the user explicitly approves it. After that approval, add this frontmatter marker at the top of the file so EditorLM can recognize it as the active Project Subject:
+
+\`\`\`md
+---
+editorlm_project_subject: agreed
+---
+\`\`\`
+
+Do not add, organize, process, or summarize source files in this skill.
+`;
+  }
+
   return `# ${skillName}
 
 Converse with the user in ${conversationLanguage}.

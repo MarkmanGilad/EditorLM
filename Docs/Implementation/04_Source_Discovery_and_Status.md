@@ -4,7 +4,7 @@
 
 ## Intended goal
 
-After the user has completed Stage 3 by adding the first source corpus, use VS Code file discovery and workspace watching to keep the Workflow view's source list and scope-selection dialog accurate. This stage performs no extraction, summarization, hashing, embedding, database write, provider call, or source processing.
+After the user has completed Stage 3 by adding the first source corpus, use VS Code file discovery and workspace watching to keep the EditorLM panel's source status and scope-selection dialog accurate. This stage performs no extraction, summarization, hashing, embedding, database write, provider call, or source processing.
 
 ## Source discovery
 
@@ -20,7 +20,7 @@ VS Code watchers usually report a rename as a deletion and a creation. Stage 4 r
 
 EditorLM also watches the rest of the workspace for **possible source files outside `sources/`**. A supported source-format file in an unclassified user folder or at the workspace root is shown as **needs placement review**, with its relative path. This is an alert, not a claim that the file is definitely misplaced: Markdown and text can be either sources or working artifacts.
 
-Files in the initialized project locations—`sources/`, `excluded/`, `planning/`, `draft/`, `knowledge/`, `skills/`, and `.editorlm/`—and project files such as `AGENTS.md` and `PROJECT_CONTEXT.md` are excluded from these alerts. That prevents normal working documents, intentionally excluded documents, and generated artifacts from being treated as incorrectly stored sources.
+Files in the initialized project locations—`sources/`, `excluded/`, `planning/`, `draft/`, `knowledge/`, `skills/`, and `.editorlm/`—and project files such as `AGENTS.md` and `PROJECT_MAP.md` are excluded from these alerts. That prevents normal working documents, intentionally excluded documents, and generated artifacts from being treated as incorrectly stored sources.
 
 EditorLM never moves, copies, or reclassifies a flagged file. The user may leave it where it is or ask Codex to move it; Codex uses its normal file-edit proposal and approval flow. Only files under `sources/` appear in the **Process Sources** scope dialog.
 
@@ -28,7 +28,7 @@ Documents in `excluded/` never trigger a placement alert, appear in processing s
 
 ## Placement-alert presentation
 
-The alert is persistent in the left EditorLM Workflow view, not a fleeting message. It uses the current VS Code theme's warning/error color (normally red or amber) and includes a short explanation, for example:
+The alert is persistent in the EditorLM panel, not a fleeting message. It uses the current VS Code theme's warning/error color (normally red or amber) and includes a short explanation, for example:
 
 > **Possible source outside `sources/`**  
 > `Downloads/smith-paper.pdf` will not be included in Source Processing. Move it to `sources/` yourself, or ask Codex to propose the move.
@@ -63,7 +63,7 @@ After a choice, the panel shows the selected count and relative paths. Selecting
 
 ## Later-source workflow
 
-Adding a source during research, planning, drafting, review, or verification must not interrupt the user or rebuild the corpus. EditorLM marks the file as **unprocessed** in the Workflow view. When the user is ready, the existing **Process Sources** button opens its scope-selection dialog with **New or changed sources** as the default.
+Adding a source during research, planning, drafting, review, or verification must not interrupt the user or rebuild the corpus. EditorLM marks the file as **unprocessed** in the panel. When the user is ready, the existing **Process Sources** button opens its scope-selection dialog with **New or changed sources** as the default.
 
 When later processing stages are implemented, this same scope selection supports incremental work: it creates retrieval data, a general summary, and an active-Project-Subject context-directed summary only for new or changed source files. It leaves unchanged sources, their vectors and summaries, and all plans, drafts, reviews, and other user artifacts untouched.
 
@@ -83,9 +83,9 @@ VS Code provides file discovery and change notifications. EditorLM displays a co
 
 ## Acceptance criteria
 
-- The Workflow view lists supported files under `sources/`, identifies unsupported files, and flags possible source files outside `sources/` for placement review without changing the normal VS Code Explorer.
+- The EditorLM panel lists supported files under `sources/`, identifies unsupported files, and flags possible source files outside `sources/` for placement review without changing the normal VS Code Explorer.
 - A placement alert never moves or reclassifies a file. The user may ask Codex to move it through Codex's normal proposal and approval flow.
-- A placement alert remains visibly explained in the left Workflow view, using the active VS Code warning/error color, until the affected file is moved, removed, or no longer a possible source.
+- A placement alert remains visibly explained in the EditorLM panel, using the active VS Code warning/error color, until the affected file is moved, removed, or no longer a possible source.
 - Creating, modifying, deleting, or moving a file under `sources/` updates the displayed status during the open workspace session without reading file content or starting processing.
 - **Process Sources** remains the panel's only action button.
 - The scope dialog accurately offers new/changed sources, all sources, a folder, and selected files; in this stage it only displays the resulting candidate set.

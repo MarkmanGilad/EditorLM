@@ -23,13 +23,21 @@ export interface ProcessScopeOption {
 
 export interface WorkflowSnapshot {
   initialized: boolean;
+  projectSubject?: ProjectSubjectState;
 }
 
-export type WorkflowStep = "initialize-project" | "define-subject";
+export type ProjectSubjectState = "missing" | "draft" | "agreed";
+
+export type WorkflowStep = "initialize-project" | "define-subject" | "add-sources";
 
 export interface WorkflowState {
   nextStep: WorkflowStep;
   message: string;
+}
+
+export interface PrimaryWorkflowAction {
+  command: "editorlm.initializeProject";
+  label: string;
 }
 
 export function getProcessScopeOptions(): readonly ProcessScopeOption[] {
@@ -69,8 +77,39 @@ export function getWorkflowState(snapshot: WorkflowSnapshot): WorkflowState {
     };
   }
 
+  if (snapshot.projectSubject === "agreed") {
+    return {
+      nextStep: "add-sources",
+      message: "Add source documents to sources/ when you are ready.",
+    };
+  }
+
+  if (snapshot.projectSubject === "draft") {
+    return {
+      nextStep: "define-subject",
+      message: "Continue the Project Subject with Codex, then review and agree it.",
+    };
+  }
+
   return {
     nextStep: "define-subject",
-    message: "Define the Project Subject with Codex before processing sources.",
+    message: "In Codex, type Start Project Subject before processing sources.",
   };
+}
+
+export function isProjectSubjectAgreed(markdown: string): boolean {
+  const frontmatter = markdown.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  return Boolean(frontmatter && /^editorlm_project_subject:\s*agreed\s*$/im.test(frontmatter[1]));
+}
+
+export function canProcessSources(snapshot: WorkflowSnapshot): boolean {
+  return snapshot.initialized && snapshot.projectSubject === "agreed";
+}
+
+export function getPrimaryWorkflowAction(snapshot: WorkflowSnapshot): PrimaryWorkflowAction | undefined {
+  if (!snapshot.initialized) {
+    return { command: "editorlm.initializeProject", label: "Initialize EditorLM Project" };
+  }
+
+  return undefined;
 }

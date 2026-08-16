@@ -1,4 +1,4 @@
-# Project Context File Design
+# Project Map File Design
 
 ## Contents
 
@@ -11,7 +11,7 @@
 
 ## Purpose
 
-`PROJECT_CONTEXT.md` is the root-level Markdown navigation entry point for Codex in every initialized EditorLM project. It gives Codex a small, predictable map of the project instead of creating a parallel chat memory, source viewer, or project database.
+`PROJECT_MAP.md` is the root-level Markdown navigation entry point for Codex in every initialized EditorLM project. It gives Codex a small, predictable map of the project instead of creating a parallel chat memory, source viewer, or project database. It is intentionally distinct from the user-created Project Subject.
 
 It is distinct from:
 
@@ -21,8 +21,8 @@ It is distinct from:
 ## Project layout
 
 ```text
-PROJECT_CONTEXT.md                 # Codex navigation entry point
-AGENTS.md                          # Instructions that point Codex to PROJECT_CONTEXT.md
+PROJECT_MAP.md                     # Codex navigation entry point
+AGENTS.md                          # Instructions that point Codex to PROJECT_MAP.md
 sources/                           # Original user source files and subfolders
 excluded/                          # Documents deliberately outside the active corpus
 knowledge/
@@ -38,9 +38,9 @@ skills/                             # Editable per-project Codex workflow skills
 .editorlm/                          # Internal normalized text, maps, and index.sqlite
 ```
 
-Only `PROJECT_CONTEXT.md`, `AGENTS.md`, `knowledge/`, `planning/`, `draft/`, and `skills/` are normal Codex-facing Markdown/project locations. `excluded/` remains accessible in the workspace but is outside the active corpus; Codex uses it only when the user explicitly requests it. `.editorlm/` is EditorLM internal state; Codex does not need it for ordinary work.
+Only `PROJECT_MAP.md`, `AGENTS.md`, `knowledge/`, `planning/`, `draft/`, and `skills/` are normal Codex-facing Markdown/project locations. `excluded/` remains accessible in the workspace but is outside the active corpus; Codex uses it only when the user explicitly requests it. `.editorlm/` is EditorLM internal state; Codex does not need it for ordinary work.
 
-## `PROJECT_CONTEXT.md`
+## `PROJECT_MAP.md`
 
 The file should stay brief and link rather than duplicate content. Its required sections are:
 
@@ -56,7 +56,7 @@ The file should stay brief and link rather than duplicate content. Its required 
 An illustrative initial file is:
 
 ```md
-# Project Context
+# Project Map
 
 ## Active Project Subject
 
@@ -83,7 +83,7 @@ Use source pointers to locate material, then read original passages before relyi
 
 ## `AGENTS.md` direction
 
-The project `AGENTS.md` tells Codex to read `PROJECT_CONTEXT.md` at the start of source-grounded work. It must also state that Codex may use ordinary workspace search, Python, and file reading, and may call EditorLM semantic retrieval when meaning-based search helps.
+The project `AGENTS.md` tells Codex to read `PROJECT_MAP.md` at the start of source-grounded work. It must also state that Codex may use ordinary workspace search, Python, and file reading, and may call EditorLM semantic retrieval when meaning-based search helps.
 
 It contains a generated, user-editable language section such as:
 
@@ -102,7 +102,7 @@ The user may set the two languages independently during initialization or revise
 
 ## Update rules
 
-EditorLM creates `PROJECT_CONTEXT.md` during project initialization and updates its generated navigation/status links when:
+EditorLM creates `PROJECT_MAP.md` during project initialization and updates its generated navigation/status links when:
 
 - Source Processing creates, refreshes, or marks knowledge artifacts stale;
 - the selected Project Subject changes; or

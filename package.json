@@ -12,11 +12,12 @@
     "Other"
   ],
   "main": "./out/src/extension.js",
-  "activationEvents": [],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "extensionDependencies": [
     "openai.chatgpt"
   ],
-  "icon": "media/editorlm.svg",
   "contributes": {
     "commands": [
       {
@@ -26,28 +27,18 @@
       {
         "command": "editorlm.processSources",
         "title": "EditorLM: Process Sources"
+      },
+      {
+        "command": "editorlm.openWelcome",
+        "title": "EditorLM: Open Welcome"
       }
     ],
     "views": {
       "explorer": [
         {
-          "id": "editorlm.workflow",
-          "name": "EditorLM Workflow"
-        }
-      ],
-      "editorlm": [
-        {
           "id": "editorlm.home",
-          "name": "EditorLM"
-        }
-      ]
-    },
-    "viewsContainers": {
-      "activitybar": [
-        {
-          "id": "editorlm",
-          "title": "EditorLM",
-          "icon": "media/editorlm.svg"
+          "name": "EditorLM",
+          "type": "webview"
         }
       ]
     }
@@ -55,7 +46,9 @@
   "scripts": {
     "compile": "tsc -p .",
     "watch": "tsc -watch -p .",
-    "test": "npm run compile && node --test out/test/projectWorkflow.test.js"
+    "test": "npm run compile && node --test out/test/projectWorkflow.test.js",
+    "package:vsix": "npm test && npx.cmd --yes --package=@vscode/vsce vsce package --allow-missing-repository",
+    "install:local": "npm run package:vsix && code --install-extension editorlm-%npm_package_version%.vsix --force"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

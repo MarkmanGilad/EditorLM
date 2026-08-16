@@ -3,20 +3,38 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 
 import {
+  canProcessSources,
   getProcessScopeOptions,
+  getPrimaryWorkflowAction,
   getWorkflowState,
-  type ProcessScopeOption,
+  isProjectSubjectAgreed,
+  type ProjectSubjectState,
 } from "./core/projectWorkflow.js";
 import { codexExtensionId, ensureCodexSidebar } from "./integrations/codexSidebar.js";
-import { initializeProject, type ProjectLanguages } from "./project/projectInitializer.js";
-
-const workflowViewId = "editorlm.workflow";
+import {
+  initializeProject,
+  migrateProjectMapName,
+  type ProjectLanguages,
+  upgradeProjectSubjectStartGuidance,
+} from "./project/projectInitializer.js";
+import { getEditorLmPanelHtml, type PanelAction } from "./ui/panel.js";
+import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/welcome.js";
 
 export function activate(context: vscode.ExtensionContext): void {
-  const provider = new WorkflowProvider();
-  context.subscriptions.push(vscode.window.registerTreeDataProvider(workflowViewId, provider));
+  const provider = new EditorLmPanelProvider();
+  context.subscriptions.push(vscode.window.registerWebviewViewProvider("editorlm.home", provider));
+  const existingRoot = getWorkspaceRoot();
+  if (existingRoot) {
+    void migrateProjectMapName(existingRoot.fsPath)
+      .then(() => upgradeProjectSubjectStartGuidance(existingRoot.fsPath))
+      .then(() => provider.refresh());
+  }
+  const subjectWatcher = vscode.workspace.createFileSystemWatcher("**/planning/project_subject.md");
   context.subscriptions.push(
-    vscode.window.registerTreeDataProvider("editorlm.home", new HomeProvider()),
+    subjectWatcher,
+    subjectWatcher.onDidCreate(() => provider.refresh()),
+    subjectWatcher.onDidChange(() => provider.refresh()),
+    subjectWatcher.onDidDelete(() => provider.refresh()),
   );
 
   context.subscriptions.push(
@@ -37,6 +55,14 @@ export function activate(context: vscode.ExtensionContext): void {
       void vscode.window.showInformationMessage("EditorLM project setup is complete. Define the Project Subject with Codex next.");
     }),
     vscode.commands.registerCommand("editorlm.processSources", async () => {
+      const snapshot = await getWorkflowSnapshot();
+      if (!canProcessSources(snapshot)) {
+        void vscode.window.showWarningMessage(
+          "Agree the Project Subject with Codex before using Process Sources.",
+        );
+        return;
+      }
+
       const selected = await vscode.window.showQuickPick(getProcessScopeOptions(), {
         title: "EditorLM: Process Sources",
         placeHolder: "Choose the source scope to preview",
@@ -50,9 +76,93 @@ export function activate(context: vscode.ExtensionContext): void {
         `${selected.label} selected. Source Processing begins in Stage 5; no files were processed.`,
       );
     }),
+    vscode.commands.registerCommand("editorlm.openWelcome", () => openWelcome()),
   );
 
   void openCodexSidebar();
+  const welcomeTimer = setTimeout(() => {
+    void openWelcomeIfNeeded();
+  }, welcomeStartupDelayMs);
+  context.subscriptions.push(new vscode.Disposable(() => clearTimeout(welcomeTimer)));
+}
+
+async function openWelcomeIfNeeded(): Promise<void> {
+  const root = getWorkspaceRoot();
+  const initialized = root ? await pathExists(path.join(root.fsPath, "AGENTS.md")) : false;
+  if (shouldShowWelcome({ workspaceOpen: Boolean(root), initialized })) {
+    await openWelcome();
+  }
+}
+
+async function openWelcome(): Promise<void> {
+  const root = getWorkspaceRoot();
+  const panel = vscode.window.createWebviewPanel(
+    "editorlm.welcome",
+    "Welcome to EditorLM",
+    vscode.ViewColumn.Active,
+    { enableScripts: true },
+  );
+  panel.webview.html = getWelcomeHtml(Boolean(root));
+
+  panel.webview.onDidReceiveMessage(async (message: { command?: string }) => {
+    switch (message.command) {
+      case "open-folder":
+        await vscode.commands.executeCommand("vscode.openFolder", undefined, false);
+        break;
+      case "initialize":
+        await vscode.commands.executeCommand("editorlm.initializeProject");
+        break;
+      case "explorer":
+        await vscode.commands.executeCommand("workbench.view.explorer");
+        break;
+    }
+  });
+}
+
+class EditorLmPanelProvider implements vscode.WebviewViewProvider {
+  private view: vscode.WebviewView | undefined;
+
+  resolveWebviewView(view: vscode.WebviewView): void {
+    this.view = view;
+    view.webview.options = { enableScripts: true };
+    view.webview.onDidReceiveMessage(async (message: { command?: PanelAction }) => {
+      switch (message.command) {
+        case "initialize":
+          await vscode.commands.executeCommand("editorlm.initializeProject");
+          break;
+        case "process":
+          await vscode.commands.executeCommand("editorlm.processSources");
+          break;
+      }
+    });
+    this.refresh();
+  }
+
+  refresh(): void {
+    void this.render();
+  }
+
+  private async render(): Promise<void> {
+    if (!this.view) {
+      return;
+    }
+
+    const snapshot = await getWorkflowSnapshot();
+    const workflow = getWorkflowState(snapshot);
+    const primaryAction = getPrimaryWorkflowAction(snapshot);
+    const action: PanelAction | undefined = !snapshot.initialized
+      ? "initialize"
+      : canProcessSources(snapshot)
+          ? "process"
+          : undefined;
+
+    this.view.webview.html = getEditorLmPanelHtml({
+      initialized: snapshot.initialized,
+      nextMessage: workflow.message,
+      primaryAction: action,
+      codexPrompt: workflow.nextStep === "define-subject" ? "Start Project Subject" : undefined,
+    });
+  }
 }
 
 async function openCodexSidebar(): Promise<void> {
@@ -81,63 +191,33 @@ async function openCodexSidebar(): Promise<void> {
   }
 }
 
-class WorkflowProvider implements vscode.TreeDataProvider<WorkflowItem> {
-  private readonly onDidChangeTreeDataEmitter = new vscode.EventEmitter<WorkflowItem | undefined>();
-  readonly onDidChangeTreeData = this.onDidChangeTreeDataEmitter.event;
-
-  refresh(): void {
-    this.onDidChangeTreeDataEmitter.fire(undefined);
-  }
-
-  getTreeItem(element: WorkflowItem): vscode.TreeItem {
-    return element;
-  }
-
-  async getChildren(): Promise<WorkflowItem[]> {
-    const root = getWorkspaceRoot();
-    if (!root) {
-      return [new WorkflowItem("Open a folder to start an EditorLM project.", "info")];
-    }
-
-    const initialized = await pathExists(path.join(root.fsPath, "AGENTS.md"));
-    const state = getWorkflowState({ initialized });
-
-    const items = [
-      new WorkflowItem(initialized ? "Project: initialized" : "Project: not initialized", "project"),
-      new WorkflowItem(`Next: ${state.message}`, "next"),
-    ];
-
-    const processItem = new WorkflowItem("Process Sources", "process");
-    processItem.command = {
-      command: "editorlm.processSources",
-      title: "Process Sources",
-    };
-    items.push(processItem);
-    return items;
-  }
-}
-
-class WorkflowItem extends vscode.TreeItem {
-  constructor(label: string, contextValue: string) {
-    super(label, vscode.TreeItemCollapsibleState.None);
-    this.contextValue = contextValue;
-  }
-}
-
-class HomeProvider implements vscode.TreeDataProvider<WorkflowItem> {
-  getTreeItem(element: WorkflowItem): vscode.TreeItem {
-    return element;
-  }
-
-  getChildren(): WorkflowItem[] {
-    return [
-      new WorkflowItem("Project status and processing are in EditorLM Workflow under Explorer.", "info"),
-    ];
-  }
-}
-
 function getWorkspaceRoot(): vscode.Uri | undefined {
   return vscode.workspace.workspaceFolders?.[0]?.uri;
+}
+
+async function getWorkflowSnapshot(root = getWorkspaceRoot()): Promise<{
+  initialized: boolean;
+  projectSubject?: ProjectSubjectState;
+}> {
+  if (!root) {
+    return { initialized: false };
+  }
+
+  const initialized = await pathExists(path.join(root.fsPath, "AGENTS.md"));
+  if (!initialized) {
+    return { initialized };
+  }
+
+  const subjectPath = path.join(root.fsPath, "planning", "project_subject.md");
+  try {
+    const subject = await fs.readFile(subjectPath, "utf8");
+    return { initialized, projectSubject: isProjectSubjectAgreed(subject) ? "agreed" : "draft" };
+  } catch (error) {
+    if (isNotFound(error)) {
+      return { initialized, projectSubject: "missing" };
+    }
+    throw error;
+  }
 }
 
 async function selectLanguages(): Promise<ProjectLanguages | undefined> {
@@ -171,4 +251,8 @@ async function pathExists(target: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+function isNotFound(error: unknown): error is NodeJS.ErrnoException {
+  return typeof error === "object" && error !== null && (error as NodeJS.ErrnoException).code === "ENOENT";
 }
