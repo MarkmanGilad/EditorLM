@@ -2,7 +2,7 @@
   "name": "editorlm",
   "displayName": "EditorLM",
   "description": "A source-grounded document-development environment for VS Code.",
-  "version": "0.0.1",
+  "version": "0.0.15",
   "publisher": "editorlm",
   "private": true,
   "engines": {
@@ -16,7 +16,8 @@
     "onStartupFinished"
   ],
   "extensionDependencies": [
-    "openai.chatgpt"
+    "openai.chatgpt",
+    "KunalPathak.safe-pdf-viewer"
   ],
   "contributes": {
     "commands": [
@@ -47,8 +48,9 @@
     "compile": "tsc -p .",
     "watch": "tsc -watch -p .",
     "test": "npm run compile && node --test out/test/projectWorkflow.test.js",
-    "package:vsix": "npm test && npx.cmd --yes --package=@vscode/vsce vsce package --allow-missing-repository",
-    "install:local": "npm run package:vsix && code --install-extension editorlm-%npm_package_version%.vsix --force"
+    "package:vsix": "npm test && powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"New-Item -ItemType Directory -Force -Path release | Out-Null\" && npx.cmd --yes --package=@vscode/vsce vsce package --allow-missing-repository --no-dependencies --out release\\editorlm-%npm_package_version%.vsix",
+    "package:installer": "npm run package:vsix && powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\\build-installer.ps1 -Version %npm_package_version%",
+    "install:local": "npm run package:vsix && code --install-extension release\\editorlm-%npm_package_version%.vsix --force"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

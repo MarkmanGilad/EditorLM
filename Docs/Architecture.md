@@ -72,7 +72,7 @@ It does not implement an LLM chat, document editor, custom skills runtime, skill
 
 Codex App Server supplies the local Codex agent integration: managed ChatGPT sign-in, threads, streamed events, skills, agent approvals, and file-edit behavior. EditorLM communicates with this local process through the supported App Server protocol.
 
-Codex performs all AI reasoning, including source reading, general summaries, context-directed summaries, image understanding, planning, drafting, reviewing, and revision. For PDF, DOCX, and PPTX source content, EditorLM orchestrates Codex's existing document/PDF/presentation/workspace tools rather than implementing its own parser.
+Codex performs all AI reasoning, including source reading, general summaries, context-directed summaries, image understanding, planning, drafting, reviewing, and revision. For PDF, DOCX, and PPTX source content, EditorLM orchestrates Codex's existing document/PDF/presentation/workspace tools rather than implementing its own parser. CSV and Excel receive dedicated, deterministic format stages so their row, column, workbook, sheet, and cell locations remain usable evidence pointers.
 
 ### Codex IDE sidebar
 
@@ -102,9 +102,11 @@ Codex's chat, model selection, effort controls, edit proposals, and approvals re
 
 ```mermaid
 flowchart TD
-    A["Codex-created Project Subject"] --> C["Select processing type and scope"]
-    B["Source files"] --> C
-    C --> D["Codex-assisted text and location extraction"]
+    B["Source files added or changed"] --> L["Automatic local Basic Source Processing"]
+    L --> R["Ready local status / directly readable text"]
+    A["Codex-created Project Subject"] --> C["User selects AI processing scope"]
+    R --> C
+    C --> D["Codex-assisted extraction where needed"]
     D --> E["Normalized local source text"]
     E --> F["Global Processing: corpus map and general summaries"]
     E --> G["Context Processing: high-recall context summaries"]
@@ -115,12 +117,13 @@ flowchart TD
     I --> K[".editorlm/"]
 ```
 
-1. The user selects a processing type and scope after selecting a Codex-created editable Project Subject for the first run.
-2. Codex uses existing local capabilities to extract text and format-aware locations from the selected source files. For images and scanned pages in the MVP, Codex/model vision creates labeled visual interpretation or visible-text transcription.
-3. EditorLM writes normalized text and source-location mappings to local internal state.
-4. Codex creates a general summary and a context-directed summary; EditorLM saves them as readable knowledge artifacts.
-5. EditorLM sends only normalized text chunks to the EditorLM embedding gateway, which calls the selected provider; the extension stores returned vectors locally.
-6. EditorLM records the source version, context, processing type, and scope that produced each artifact.
+1. A supported file added or changed under `sources/` automatically receives only Basic Source Processing: watcher-backed detection, format/status records, and directly readable local-text validation where applicable. It makes no AI or network request.
+2. The user selects an AI processing scope after selecting a Codex-created editable Project Subject for the first run.
+3. Codex uses existing local capabilities to extract text and format-aware locations from the selected source files where extraction or vision is needed. For images and scanned pages in the MVP, Codex/model vision creates labeled visual interpretation or visible-text transcription.
+4. EditorLM writes normalized text and source-location mappings to local internal state.
+5. Codex creates a general summary and a context-directed summary; EditorLM saves them as readable knowledge artifacts.
+6. EditorLM sends only normalized text chunks to the EditorLM embedding gateway, which calls the selected provider; the extension stores returned vectors locally.
+7. EditorLM records the source version, context, processing type, and scope that produced each artifact.
 
 For unchanged sources, a new context asks Codex to create a context-directed summary only. It does not rerun RAG work: normalized text, general summaries, chunks, semantic vectors, and the semantic index remain unchanged.
 
@@ -150,7 +153,7 @@ Exact-word search is not an EditorLM feature. Codex uses its existing Python and
 | --- | --- | --- |
 | `sources/` | Original user source files | User |
 | `excluded/` | User-managed documents deliberately outside the active corpus; no processing or index records | User |
-| `PROJECT_MAP.md` | Main Codex navigation file: links active Project Subject, corpus map, knowledge, working artifacts, and skills | EditorLM-generated, user-readable and editable |
+| `docs/PROJECT_MAP.md` | Main Codex navigation file: links active Project Subject, corpus map, knowledge, working artifacts, and skills | EditorLM-generated, user-readable and editable |
 | `planning/plan.md` | Main user/Codex plan containing the document outline and section structure | User and Codex |
 | `planning/`, `draft/` | Markdown working documents | User and Codex |
 | `knowledge/` | Corpus map, general summaries, context-directed summaries | EditorLM-generated but user-readable |

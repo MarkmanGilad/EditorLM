@@ -3,6 +3,7 @@
 ## Contents
 
 - [Status](#status)
+- [Implementation status](#implementation-status)
 - [Approved product direction](#approved-product-direction)
 - [The user experience to preserve](#the-user-experience-to-preserve)
 - [Ordered planning work](#ordered-planning-work)
@@ -21,7 +22,20 @@
 
 ## Status
 
-The product concept has been approved. This document records the agreed direction and the order in which EditorLM should be planned. It is not yet an implementation specification or authorization to build the extension.
+The product concept and the numbered implementation-stage structure have been approved. This document records the enduring product direction, major decisions, and the remaining planning work. [Implementation Stages](Implementation/00_Overview.md) is the single authoritative build order and implementation-status record.
+
+## Implementation status
+
+Stages 1 through 4 are implemented locally:
+
+1. Project Setup
+2. Project Subject
+3. Add Sources
+4. Source Discovery and Status
+
+Stage 5 — Basic Source Processing has an implementation plan for review covering Markdown and plain-text sources. Stage 6 owns HTML and other extracted formats. Stage 10 remains the final packaging and release-readiness stage; current development and testing use the VSIX directly. The detailed status and acceptance criteria for every stage belong in [Implementation Stages](Implementation/00_Overview.md), not in a second sequence here.
+
+The draft [Corpus Navigation and Knowledge Architecture](Corpus_Navigation_and_Knowledge_Architecture.md) is the **central design document for EditorLM's main advantage**: it lets Codex understand and narrow a very large corpus without reading every source. It defines the Level A–D knowledge artifacts, progressive overview hierarchy, source-to-artifact links, and Codex reading order. All AI Source Processing, retrieval, summary, and verification decisions must follow this document; its open decisions must be resolved before AI Source Processing is implemented.
 
 ## Approved product direction
 
@@ -34,7 +48,7 @@ EditorLM is a local-first, source-grounded document workspace for students, acad
 - **Working documents are Markdown files.** Codex and the user plan, draft, review, and revise these `.md` files directly. DOCX, PDF, PPTX, and other formats are export deliverables, not editable working artifacts; users can ask Codex to create them using its existing capabilities, without EditorLM building a separate export feature.
 - Users retain normal control of a project folder and its files. EditorLM adds organization, research, writing, and verification workflows.
 - Git is an optional local version-history layer. EditorLM can work with an existing repository or offer to initialize one for snapshots, diffs, and reverts, but Git is never required. EditorLM does not build a separate version database.
-- **Source files are separate input material.** The initial formats are selectable-text PDF, DOCX, PPTX, Markdown, plain text, and images. EditorLM processes these sources into extracted text, source locations, summaries, and retrieval data; it does not treat them as the project's editable working documents.
+- **Source files are separate input material.** The initial formats are selectable-text PDF, DOCX, PPTX, Excel, CSV, Markdown, plain text, and images. EditorLM processes these sources into extracted text, source locations, summaries, and retrieval data; it does not treat them as the project's editable working documents.
 - Source text is extracted and stored locally. In the MVP, images and scanned pages use model vision for description or visible-text transcription. Dedicated OCR for long text-heavy images and scanned documents is deferred; model vision also handles diagrams, layouts, charts, and other visual content.
 - Codex is the agent and performs all AI work: research decisions, general and context-directed summaries, image understanding, planning, drafting, reviewing, and revision.
 - Embeddings are a separate capability. The MVP uses EditorLM-paid OpenAI `text-embedding-3-large` embeddings through a narrow EditorLM gateway; regardless of where vectors are computed, the vectors and retrieval index are stored locally in the project. The provider boundary remains replaceable after evaluation.
@@ -93,7 +107,7 @@ Decide the exact default skill files and project templates. Define how users ins
 
 Define the initial work-context-artifact workflow before the first processing run. The user and Codex create and revise the artifact through their normal workflow; EditorLM asks only which saved Markdown artifact is active. It must contain enough information to direct evidence gathering without forcing the user to write a complete formal plan: intended output, central question or thesis, role/perspective, audience, constraints, and issues to explore. The user must be able to revise the artifact with Codex or create and select a new artifact when the same corpus is later used for a different purpose.
 
-Define a proactive, optional sequence: after initialization EditorLM initiates the project-context step; after context agreement it asks the user to add sources and confirm corpus readiness; it then explains and prompts the explicit **Process Sources** action. When processing completes, EditorLM initiates a proposed first `planning/plan.md` through Codex and asks the user to approve, update, or reject it. Each later approved milestone triggers a suggested next skill. These prompts must never silently process files, send material to providers, or bypass Codex's edit-approval flow.
+Define a proactive, optional sequence: after initialization EditorLM initiates the project-context step; after context agreement it asks the user to add sources. Supported additions receive automatic, fast local Basic Source Processing, with no AI or provider request. EditorLM then shows ready/failed status and explains and prompts the explicit **Process Sources** action for AI Source Processing. When AI processing completes, EditorLM initiates a proposed first `planning/plan.md` through Codex and asks the user to approve, update, or reject it. Each later approved milestone triggers a suggested next skill. These prompts must never silently start AI processing, send material to providers, or bypass Codex's edit-approval flow.
 
 Define the processing controls and their scope: process new/changed files; rebuild global processing; create context-directed processing; and apply any of these operations to the full corpus, a selected folder, or selected documents. Require clear confirmation before an operation replaces or deletes existing generated artifacts; otherwise preserve each context-directed summary as a separately identifiable result.
 
@@ -113,7 +127,7 @@ Use the local Codex App Server protocol as the supported deep-integration bounda
 
 ### 4. Specify local project storage and security
 
-Define the boundary between readable knowledge artifacts and internal generated state. Root-level `PROJECT_MAP.md` is Codex's navigation entry point and is linked from `AGENTS.md`; it points to the active Project Subject, corpus map, generated knowledge, working-document folders, and skills. `knowledge/` holds the user-inspectable corpus map, `GENERAL_SUMMARY.md` files, and task summaries. `.editorlm/` holds derived internal state such as extracted text, source metadata, chunks, embeddings/indexes, context-to-summary mappings, processing records, and removable logs. Do not duplicate Codex conversation history or thread storage.
+Define the boundary between readable knowledge artifacts and internal generated state. `docs/PROJECT_MAP.md` is Codex's navigation entry point and is linked from `AGENTS.md`; it points to the active Project Subject, corpus map, generated knowledge, working-document folders, and skills. `knowledge/` holds the user-inspectable corpus map, `GENERAL_SUMMARY.md` files, and task summaries. `.editorlm/` holds derived internal state such as extracted text, source metadata, chunks, embeddings/indexes, context-to-summary mappings, processing records, and removable logs. Do not duplicate Codex conversation history or thread storage.
 
 Plan the local semantic-index design around one `.editorlm/index.sqlite` database for source metadata, exact source locations, chunks, processing records, and vector BLOBs. The MVP uses exact local dot-product ranking, not a separate vector database or SQLite vector extension. Validate it against the evaluation corpus before considering a native SQLite vector extension for larger scale. Do not build a duplicate keyword-search index: Codex uses its existing Python and workspace search tools against normalized extracted text.
 
@@ -125,23 +139,27 @@ Do not store a user's Codex/ChatGPT credentials or EditorLM credentials in the w
 
 ### 5. Design source discovery and Source Processing
 
-Users add files through Windows or the normal VS Code Explorer, including nested folders below `sources/`. Documents deliberately outside the active corpus remain in root-level `excluded/`; they do not trigger placement alerts, enter a processing scope, or create persisted processing state. EditorLM detects additions and changes but does no billable processing until the user selects **Process Sources** in Explorer's toolbar. Its native VS Code scope-selection dialog offers new/changed sources (the default), the full corpus, a folder, or selected documents. The toolbar action and dialog are built as a no-op UI shell in Stage 1; later processing stages connect the selected scope to actual work.
+Users add files through Windows or the normal VS Code Explorer, including nested folders below `sources/`. Documents deliberately outside the active corpus remain in root-level `excluded/`; they do not trigger placement alerts, enter a processing scope, or create persisted processing state. EditorLM detects additions and changes and automatically runs only fast, local Basic Source Processing: status/format records plus directly readable-text validation or local extraction where supported. It does no AI, provider, or billable work until the user selects **Process Sources** in Explorer's toolbar. Its native VS Code scope-selection dialog offers new/changed ready sources (the default), the full corpus, a folder, or selected documents. The toolbar action and dialog are built as a no-op UI shell in Stage 1; later AI processing stages connect the selected scope to actual work.
 
 Before the first **Process Sources** run, the user creates or revises the Project Subject with Codex and selects it in EditorLM. This artifact is an input to Codex's Context Processing, not merely later chat history. For example, a legal corpus processed for a defendant should produce different context-directed summaries than the same corpus processed for a plaintiff. The RAG index remains source-version data and is unchanged.
 
 Specify this pipeline:
 
 ```text
-Selected Project Subject + new/changed files
-  -> local format detection and text extraction
-  -> local source metadata and source locations
+New/changed files
+  -> automatic local format detection and Basic Source Processing
+  -> local source metadata and source locations where available
+  -> Ready for AI Processing
+
+Selected Project Subject + ready source scope
+  -> extraction/understanding where Codex is needed
   -> chunking
   -> Codex general summaries and context-directed summaries
   -> embedding-provider vectors
   -> local corpus map and retrieval index
 ```
 
-Plan per-format behavior, including pages and locations for PDFs, headings/paragraphs for DOCX and Markdown, slide and speaker-note locations for PPTX, and a clear "not extractable" state. Use Codex's existing document, PDF, presentation, and workspace-tool capabilities to extract normalized text; do not build a separate EditorLM extraction engine or select separate parsing libraries. Validate this workflow against representative source files and document fallbacks for unsupported variants. For images, scanned pages, diagrams, layouts, charts, and visual PPTX content, define the model-vision request path and mark its output as AI-derived visual interpretation or visible-text transcription. Dedicated OCR selection is a later product stage.
+Plan per-format behavior, including rows/columns for CSV, workbook/sheet/cell locations for Excel, pages for PDFs, headings/paragraphs for DOCX and Markdown, and slide/speaker-note locations for PPTX. Stage 6 is split into independently approved and tested sub-stages: HTML, CSV, Excel, PDF, DOCX, PPTX, and images. Use Codex's existing document, PDF, presentation, and workspace-tool capabilities where approved; do not build a separate EditorLM extraction engine. Validate each format against representative source files and document fallbacks for unsupported variants. For images, scanned pages, diagrams, layouts, charts, and visual PPTX content, define the model-vision request path and mark its output as AI-derived visual interpretation or visible-text transcription. Dedicated OCR selection is a later product stage.
 
 Separate source-version work from context work. Unchanged source files keep their normalized text, chunks, embeddings, corpus metadata, general summaries, and RAG index. When the user changes the initial context or creates a new context for the same corpus, Codex generates new context-directed summaries only; it does not rerun or adjust RAG. Preserve each context result unless the user explicitly replaces or deletes it.
 
@@ -149,9 +167,13 @@ Show processing progress, completed/failed files, actual token usage where the p
 
 ### 6. Design corpus research and evidence grounding
 
+Treat [Corpus Navigation and Knowledge Architecture](Corpus_Navigation_and_Knowledge_Architecture.md) as the authoritative design for how Codex enters, narrows, and verifies the corpus. Its Level A overview, Level B general summaries, Level C context summaries, and Level D source material are not incidental generated files: together they are the product capability that makes EditorLM substantially more useful than an ordinary Codex workspace for a large document collection.
+
 Define the corpus source map: a compact representation of what each source contains, used before opening original passages. For an ordinary question, Codex searches this map and the local retrieval index, then reads the relevant original passages before responding.
 
 Define two summary layers per source. `GENERAL_SUMMARY.md` is generated during Global Processing and helps Codex navigate the corpus. A context-directed summary is generated in the same initial Source Processing run from the source plus the selected Project Subject; it is deliberately high-recall and records relevant qualifications, counterarguments, and source locations. Context-directed summaries are cached in `task_summaries/` with the source version and Project Subject that produced them. A new summary is generated later only when the user starts a materially different task or changes the Project Subject.
+
+Before Codex proposes the first plan, require the `source-processing` skill to perform an **evidence-gap check**. It identifies material likely necessary for the active Project Subject but absent from the corpus, such as a law, contract, amendment, cited case, precedent, referenced paper, or primary source. Codex explains the gap and asks the user whether to add it, explicitly authorize a web search, or proceed without it. The same permission rule applies whenever a material gap arises during planning, drafting, review, or verification: Codex must never search, download, or use external material on its own.
 
 Validate whether the Codex App Server integration supports a native `@`-reference convenience for individual files, folders, and project Markdown artifacts, for example `@Study.pdf`, `@sources/literature/`, `@planning/plan.md`, and `@draft/article.md`. Do not build a second EditorLM chat composer for it. If native support is unavailable, use normal workspace-relative paths in Codex prompts instead; VS Code Explorer already provides **Copy Relative Path** from its context menu.
 
@@ -195,18 +217,22 @@ Define privacy disclosures clearly: local project data remains in the project; s
 
 ### 10. Create the technical implementation plan
 
-Only after the previous decisions are documented, split the MVP into approved implementation stages. A sensible order is:
+The detailed, authoritative build order is the numbered [Implementation Stages](Implementation/00_Overview.md):
 
-1. Extension scaffold, an EditorLM workflow section below the native Explorer file tree, commands, and project initialization preview. Use VS Code's Explorer as the only folder tree; do not add a duplicate file browser.
-2. Local source discovery and Markdown/plain-text processing.
-3. Codex-assisted PDF/DOCX/PPTX extraction, normalized-text persistence, and source-location mapping.
-4. Codex App Server proof of integration: managed ChatGPT login, local interaction, skills/tools, project context, streamed events, permission boundaries, and whether native `@` references can be supported without a second chat composer.
-5. EditorLM account and gateway design, OpenAI embedding integration, SQLite-backed local vector storage and exact ranking, and token reporting.
-6. Codex-created Project Subjects, corpus research, context-directed summaries, validated `@` references or path fallback, and evidence links.
-7. Default project skill templates, local semantic retrieval, and Codex workflow integration without wrappers for normal Codex file operations.
-8. Image-understanding path, reliability handling, and evaluation suite.
+1. [Project Setup](Implementation/01_Project_Setup.md) — implemented
+2. [Project Subject](Implementation/02_Project_Subject.md) — implemented
+3. [Add Sources](Implementation/03_Add_Sources.md) — implemented
+4. [Source Discovery and Status](Implementation/04_Source_Discovery_and_Status.md) — implemented
+5. [Basic Source Processing](Implementation/05_Basic_Source_Processing.md) — implemented for Markdown/plain text
+6. [Format Processing and Source Locations](Implementation/06_Format_Processing_and_Source_Locations.md)
+7. [Codex App Server Integration](Implementation/07_Codex_App_Server_Integration.md)
+8. [Embeddings and Semantic Retrieval](Implementation/08_Embeddings_and_Semantic_Retrieval.md)
+9. [Contextual Knowledge and Verification](Implementation/09_Contextual_Knowledge_and_Verification.md)
+10. [Evaluation, Privacy, and Packaging](Implementation/10_Evaluation_Privacy_and_Packaging.md)
 
-Each stage needs a narrow scope, acceptance criteria, tests, documentation updates, and a human review before the next stage.
+Each stage needs a narrow scope, acceptance criteria, tests, documentation updates, and human review before the next stage.
+
+The implementation stages do not replace the [Corpus Navigation and Knowledge Architecture](Corpus_Navigation_and_Knowledge_Architecture.md). That document is the cross-stage specification for EditorLM's core corpus advantage, and Stages 6, 8, and 9 must implement its artifact structure and Codex navigation behavior.
 
 ### 11. Plan later product stages without implementing them now
 

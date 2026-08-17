@@ -12,7 +12,7 @@ EditorLM discovers processing candidates under `sources/` and its subfolders, us
 
 This includes normal Windows File Explorer operations. When a user copies or moves a file into the open project folder, VS Code normally reports it as a creation; a move within the workspace normally appears as deletion of the old path and creation of the new path. A short operating-system watcher delay is acceptable. EditorLM relies on VS Code's documented file-system watcher events rather than requiring the user to add files through its panel. User-configured VS Code watcher exclusions can prevent events for excluded folders, so `sources/` must not be excluded by EditorLM's recommended workspace settings. See the [VS Code FileSystemWatcher API](https://code.visualstudio.com/api/references/vscode-api#FileSystemWatcher).
 
-The view recognizes the MVP source formats: Markdown, plain text, PDF, DOCX, PPTX, and common image files. Unsupported files remain in the normal Explorer but are labeled **unsupported** if shown in EditorLM; they are never silently treated as sources.
+The view recognizes the MVP source formats: Markdown, plain text, CSV, Excel (`.xls`, `.xlsx`), PDF, DOCX, PPTX, and common image files. Unsupported files remain in the normal Explorer but are labeled **unsupported** if shown in EditorLM; they are never silently treated as sources.
 
 VS Code watchers usually report a rename as a deletion and a creation. Stage 4 reports those events accurately rather than attempting to infer or record a separate rename history. File content is never read merely to update this status view.
 
@@ -20,7 +20,7 @@ VS Code watchers usually report a rename as a deletion and a creation. Stage 4 r
 
 EditorLM also watches the rest of the workspace for **possible source files outside `sources/`**. A supported source-format file in an unclassified user folder or at the workspace root is shown as **needs placement review**, with its relative path. This is an alert, not a claim that the file is definitely misplaced: Markdown and text can be either sources or working artifacts.
 
-Files in the initialized project locations—`sources/`, `excluded/`, `planning/`, `draft/`, `knowledge/`, `skills/`, and `.editorlm/`—and project files such as `AGENTS.md` and `PROJECT_MAP.md` are excluded from these alerts. That prevents normal working documents, intentionally excluded documents, and generated artifacts from being treated as incorrectly stored sources.
+Files in the initialized project locations—`sources/`, `excluded/`, `planning/`, `draft/`, `skills/`, and `.editorlm/`—and root `AGENTS.md` are excluded from these alerts. `docs/` and `knowledge/` are reserved for EditorLM-generated Markdown artifacts, so their `.md` and `.markdown` files are excluded; supported source-format files such as PDF, DOCX, PPTX, text, or images placed there are shown as **needs placement review**. This prevents normal working documents and generated artifacts from being treated as incorrectly stored sources while still catching original sources placed in the wrong folder.
 
 EditorLM never moves, copies, or reclassifies a flagged file. The user may leave it where it is or ask Codex to move it; Codex uses its normal file-edit proposal and approval flow. Only files under `sources/` appear in the **Process Sources** scope dialog.
 
@@ -67,7 +67,7 @@ Adding a source during research, planning, drafting, review, or verification mus
 
 When later processing stages are implemented, this same scope selection supports incremental work: it creates retrieval data, a general summary, and an active-Project-Subject context-directed summary only for new or changed source files. It leaves unchanged sources, their vectors and summaries, and all plans, drafts, reviews, and other user artifacts untouched.
 
-The user does not need a separate corpus-ready checkpoint for later additions; the **Process Sources** click remains the explicit processing confirmation. If the user changes the Project Subject rather than the source corpus, EditorLM reuses the unchanged retrieval index and creates new context-directed summaries; it does not rebuild RAG data.
+The user does not need a separate corpus-ready checkpoint for later additions; the **Process Sources** click remains the explicit **AI Source Processing** confirmation. Stage 5 automatically handles only the fast local Basic Source Processing. If the user changes the Project Subject rather than the source corpus, EditorLM reuses the unchanged retrieval index and creates new context-directed summaries; it does not rebuild RAG data.
 
 ## Boundary
 

@@ -24,9 +24,10 @@ Explorer keeps files and EditorLM workflow visible together in the left sidebar.
 - Initialize an empty or existing VS Code folder as an EditorLM project from the EditorLM panel; the welcome-page initialization button is optional convenience only.
 - Contribute an EditorLM workflow section below the native Explorer tree, without a duplicate folder browser.
 - Declare Codex (`openai.chatgpt`) as an extension dependency; when EditorLM activates, install it if needed and open its existing Codex sidebar.
+- Declare the read-only PDF Viewer (`KunalPathak.safe-pdf-viewer`) as an extension dependency so users can view original PDFs in a VS Code editor tab. It is a viewer only; it does not extract, process, upload, or send PDF content to AI services.
 - Explain in the welcome page that any Codex sign-in must be completed in Codex's own sidebar with the user's ChatGPT account; do not inspect, store, or attempt to infer account credentials or sign-in state.
 - Preview all proposed organization moves for existing files; apply none without user approval.
-- Create `sources/`, `excluded/`, `knowledge/`, `planning/`, `draft/`, `skills/`, `.editorlm/`, `PROJECT_MAP.md`, and `AGENTS.md`.
+- Create `sources/`, `excluded/`, `knowledge/`, `planning/`, `draft/`, `skills/`, `.editorlm/`, `docs/PROJECT_MAP.md`, and root `AGENTS.md`.
 - Install editable default project skill folders: `project-context`, `source-processing`, research, plan, draft, review, and verify.
 - Ask separately for conversation language and artifact language; English is the default for each.
 - Ask for those languages before creating the default skill folders. Translate the default project skills into the selected conversation language when it is not English. If the user selects one non-English language for both settings, skills and artifacts use that language by default.
@@ -35,6 +36,14 @@ Explorer keeps files and EditorLM workflow visible together in the left sidebar.
 - Open an EditorLM welcome tab, until a project is initialized, that explains Explorer, the EditorLM section below it, setup, and the next steps. Do not attempt to close or replace VS Code's built-in Welcome page through an unsupported command.
 - Open or focus relevant folders and Markdown artifacts when a workflow action is selected.
 - Create the EditorLM panel's single action, **Process Sources**, and its native VS Code scope-selection dialog.
+
+## Runtime dependencies and packaging
+
+EditorLM uses ordinary Node.js runtime dependencies only when the extension itself needs a deterministic local capability that neither VS Code nor Codex provides. Dependencies are declared in `package.json`, installed with `npm install` during extension development, included in the packaged `.vsix`, and run locally in the user's extension host. They are not MCP services and do not require a separate user account, API key, or hosted connection.
+
+Stage-specific documents must name and justify each new runtime dependency. Stage 6 will select a local HTML parser when its HTML extraction work is approved. Development-only tools remain in `devDependencies` and are not part of the installed extension runtime.
+
+The current Stage 1–5 extension has no runtime dependency, so its VSIX build explicitly excludes `node_modules`. Before a later stage adds an approved runtime dependency, it must update the packaging command and test that the exact required production dependencies—not stale development modules—are included in the VSIX.
 
 ## Skill setup
 
@@ -75,9 +84,11 @@ After a code change, run the following from the extension repository in PowerShe
 npm run install:local
 ```
 
-The script runs the tests, creates `editorlm-<version>.vsix`, and force-installs that package over the previous local EditorLM version. Then run **Developer: Reload Window** in each normal VS Code window that should use the updated extension. It does not modify user projects or source files.
+The script runs the tests, creates `release/editorlm-<version>.vsix`, and force-installs that package over the previous local EditorLM version. Then run **Developer: Reload Window** in each normal VS Code window that should use the updated extension. It does not modify user projects or source files.
 
-When upgrading an initialized project from an earlier EditorLM version, the extension renames `PROJECT_CONTEXT.md` to `PROJECT_MAP.md` only if the new file does not already exist. The file contents are preserved.
+The first package version is `0.0.1`. Before every later local VSIX update, increment the patch version in `package.json` (`0.0.2`, `0.0.3`, and so on). Completion of Stage 10 changes the package version to `0.1.0`.
+
+When upgrading an initialized project from an earlier EditorLM version, the extension moves either root `PROJECT_MAP.md` or legacy `PROJECT_CONTEXT.md` to `docs/PROJECT_MAP.md` only if that destination does not already exist. The file contents are preserved.
 
 ## Out of scope
 

@@ -6,6 +6,10 @@
 - [2026-08-16 — Stage 2 Project Subject](#2026-08-16--stage-2-project-subject)
 - [2026-08-16 — Stage 3 Add Sources](#2026-08-16--stage-3-add-sources)
 - [2026-08-16 — Stage 4 Source Discovery and Status](#2026-08-16--stage-4-source-discovery-and-status)
+- [2026-08-17 — Stage 5 Basic Source Processing](#2026-08-17--stage-5-basic-source-processing)
+- [2026-08-17 — Evidence-gap workflow rule](#2026-08-17--evidence-gap-workflow-rule)
+- [2026-08-17 — Stage 6 format plan and PDF viewer setup](#2026-08-17--stage-6-format-plan-and-pdf-viewer-setup)
+- [2026-08-17 — Stage 10 Windows installer foundation](#2026-08-17--stage-10-windows-installer-foundation)
 
 ## 2026-08-16 — Stage 1 foundation
 
@@ -21,15 +25,13 @@ Implemented the initial VS Code extension foundation for Stage 1 only.
 - Persistent local VS Code installation verified from `editorlm-0.0.1.vsix`; `npm run install:local` now tests, packages, and force-reinstalls later local updates.
 - Codex IDE extension dependency (`openai.chatgpt`) with automatic install/activation and opening of Codex's existing sidebar.
 - Native no-op source-scope Quick Pick with the approved four choices: new/changed sources, all sources, a folder, and selected files.
-- Safe project initialization that creates `sources/`, `excluded/`, `knowledge/`, `planning/`, `draft/`, `skills/`, and `.editorlm/`, plus user-editable `AGENTS.md`, `PROJECT_MAP.md`, and default skill folders.
+- Safe project initialization that creates `sources/`, `excluded/`, `knowledge/`, `planning/`, `draft/`, `skills/`, `.editorlm/`, and `docs/`, plus root `AGENTS.md`, user-editable `docs/PROJECT_MAP.md`, and default skill folders.
 - Independent conversation and artifact language capture, recorded in generated `AGENTS.md`.
 - Initial workflow guidance that directs an initialized project to the future Project Subject step.
 
 ### Deliberately not implemented yet
 
 - A later evaluation of Codex App Server integration. The VS Code MVP deliberately does not create a second Codex client or programmatically send prompts to Codex's existing sidebar.
-- Stage 3 source-addition flow and source-count guidance.
-- Live source-file watching and placement alerts: Stage 4.
 - Any source extraction, summarization, hashing, SQLite work, embeddings, provider request, or source processing: Stage 5 and later.
 - General translation of default skill instructions into arbitrary selected conversation languages. The current templates record and direct the selected conversation language; supported automated translation is deferred with Codex integration.
 
@@ -57,10 +59,10 @@ Ran `npm test` successfully:
 - Before initialization, the Welcome page shows a prominent Codex-setup card and the uninitialized EditorLM panel repeats the short instruction: complete Codex onboarding with **Next** and **Sign In** before creating the project.
 - The Project Subject guidance now requires Codex to ask for context before creating a draft; an agreement marker counts only in top Markdown frontmatter.
 - Existing initialized projects receive the clarified Project Subject-start rule as an appended, one-time `AGENTS.md` update that preserves their existing text.
-- `PROJECT_CONTEXT.md` was renamed to `PROJECT_MAP.md` to distinguish the stable navigation map from the user-created Project Subject; existing maps migrate only when no `PROJECT_MAP.md` is present.
+- The navigation map moved from the project root to `docs/PROJECT_MAP.md`, leaving root `AGENTS.md` as the only required root Markdown instruction file. Existing root `PROJECT_MAP.md` and legacy `PROJECT_CONTEXT.md` files migrate only when the new destination does not already exist.
 - The panel view is explicitly declared as a VS Code Webview View, so VS Code renders its workflow actions as buttons instead of requesting a Tree View data provider.
 - The panel shows **Add sources** after agreement and withholds **Process Sources** until agreement exists; the command also rejects premature processing attempts.
-- The generated `PROJECT_MAP.md` explains the active-subject agreement marker.
+- The generated `docs/PROJECT_MAP.md` explains the active-subject agreement marker.
 
 ### Verification
 
@@ -85,9 +87,58 @@ Ran `npm test` successfully with 17 passing tests, including Add Sources guidanc
 - EditorLM uses VS Code workspace file discovery and watcher events to refresh the local source inventory whenever files are created, changed, deleted, or moved in the open workspace.
 - The panel shows the count of supported, unprocessed files under `sources/` and of unsupported files found there. It never opens or reads their contents in this stage.
 - Supported possible-source files in unclassified folders or at the project root remain visible as a persistent warning. The warning explains that they are outside the processing corpus and can be moved by the user or through Codex's normal proposal flow.
-- Files in `excluded/`, `knowledge/`, `planning/`, `draft/`, `skills/`, and `.editorlm/` are deliberately not placement alerts. In particular, `knowledge/` is not a source-input folder.
+- Root `AGENTS.md` and generated Markdown artifacts in `docs/` or `knowledge/` are deliberately not placement alerts. Source-style files such as PDFs placed in either generated-artifact folder are flagged for placement review.
 - **Process Sources** now resolves the chosen scope to an on-screen list of supported candidate paths. Folder selection is validated under `sources/`; selected files use a native multi-select Quick Pick. A zero-candidate scope explains the outcome. No files are read, changed, or processed.
 
 ### Verification
 
 Ran `npm test` successfully with 19 passing tests, including supported/unsupported classification, excluded-folder handling, placement-review classification, panel warning rendering, source-folder reveal, and the existing no-processing boundaries.
+
+## 2026-08-17 — Stage 5 Basic Source Processing
+
+### Completed
+
+- Added automatic, debounced local processing for Markdown, Markdown variants, and plain-text files created or changed under `sources/` in an initialized project, plus a local scan of those files already present under `sources/` when a project is initialized or opened.
+- Each successful local attempt records modification time, size, character count, line count, and format in `.editorlm/source-registry.json`, and appends a content-free history entry to `.editorlm/processing-log.jsonl`.
+- The original source is never changed. The processing path makes no Codex, embedding, provider, SQLite, or other network request.
+- **Process Sources** remains a user-controlled AI-processing scope preview until the later AI integration stage; it does not trigger this automatic local work.
+
+### Verification
+
+Ran `npm test` successfully with 21 passing tests, including local registry/log creation and original-source preservation for a Markdown input.
+
+### Deliberately not implemented yet
+
+- Automatic special-format extraction for HTML, PDF, DOCX, PPTX, and images.
+- Rich per-file local-processing results in the EditorLM panel.
+- Codex summaries, embeddings, vectors, and semantic retrieval.
+
+## 2026-08-17 — Evidence-gap workflow rule
+
+- Added the `source-processing` skill rule requiring Codex to assess material gaps after AI Source Processing and before planning.
+- Codex must explain a likely missing source, then ask the user to add it, explicitly authorize a web search, or proceed without it.
+- The same rule applies when a material gap appears during research, planning, drafting, review, or verification. Codex never searches, downloads, or relies on external material without explicit permission.
+- Existing project `source-processing/SKILL.md` files receive the marked rule without replacing user-authored instructions.
+
+## 2026-08-17 — Stage 6 format plan and PDF viewer setup
+
+- Split Stage 6 into independently approved and tested sub-stages for HTML, CSV, Excel, PDF, DOCX, PPTX, and images.
+- Added CSV, `.xls`, and `.xlsx` to supported source discovery; format extraction remains planned Stage 6 work.
+- Added the read-only `KunalPathak.safe-pdf-viewer` VS Code extension as an EditorLM dependency for local viewing of original PDFs. It is not part of source processing and does not send documents to Codex or another provider.
+
+## 2026-08-17 — Stage 10 Windows installer foundation
+
+### Completed
+
+- Added a release-folder launcher, `Install-EditorLM.cmd`, for a user to double-click after extracting a Windows release archive.
+- Added a PowerShell installer that finds VS Code or downloads the official Windows x64 User Installer, validates its Windows signature, installs the adjacent EditorLM VSIX, and opens VS Code.
+- Added `npm run package:installer`, which creates a versioned release folder and ZIP containing the launcher and its matching VSIX.
+- The installer keeps credentials out of scope. Codex account sign-in remains in Codex's own panel.
+
+### Verification
+
+Ran `npm test` successfully with 20 passing tests, including the installer launch, VS Code discovery/bootstrap URL, adjacent VSIX, force-install, and launch behavior checks.
+
+### Deliberately not implemented yet
+
+- Code signing, macOS/Linux installers, offline installation, enterprise-managed installation, automatic updates, and a standalone Code - OSS app.

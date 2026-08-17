@@ -1,4 +1,5 @@
 import type { SourceInventory } from "../sources/sourceDiscovery.js";
+import type { BasicProcessingSummary } from "../sources/basicProcessing.js";
 
 export type PanelAction = "initialize" | "process";
 
@@ -8,6 +9,7 @@ export interface EditorLmPanelState {
   primaryAction?: PanelAction;
   codexPrompt?: string;
   sourceInventory?: SourceInventory;
+  basicProcessing?: BasicProcessingSummary;
   selectedSourcePaths?: readonly string[];
 }
 
@@ -45,7 +47,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
     <p class="next">${escapeHtml(state.nextMessage)}</p>
     ${!state.initialized ? '<div class="codex-setup"><p><strong>Before initializing, check the Codex panel on the right.</strong></p><p>If it shows Codex first-time setup, click <strong>Next</strong> and then <strong>Sign In</strong> with your ChatGPT account. Complete Codex setup there, then return here to initialize the project.</p></div>' : ""}
     ${state.codexPrompt ? `<div class="prompt"><p>In the Codex chat, type:</p><code>${escapeHtml(state.codexPrompt)}</code></div>` : ""}
-    ${state.sourceInventory ? getSourceInventoryHtml(state.sourceInventory) : ""}
+    ${state.sourceInventory ? getSourceInventoryHtml(state.sourceInventory, state.basicProcessing) : ""}
     ${state.selectedSourcePaths ? getSelectionPreviewHtml(state.selectedSourcePaths) : ""}
     ${action}
   </main>
@@ -59,16 +61,22 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
 </html>`;
 }
 
-function getSourceInventoryHtml(inventory: SourceInventory): string {
-  const sourceLabel = `${inventory.unprocessed.length} unprocessed source${inventory.unprocessed.length === 1 ? "" : "s"}`;
+function getSourceInventoryHtml(
+  inventory: SourceInventory,
+  basicProcessing?: BasicProcessingSummary,
+): string {
+  const sourceLabel = `${inventory.unprocessed.length} detected source${inventory.unprocessed.length === 1 ? "" : "s"} in <code>sources</code>`;
   const unsupportedLabel = `${inventory.unsupported.length} unsupported file${inventory.unsupported.length === 1 ? "" : "s"}`;
-  const summary = `<p class="source-status">${sourceLabel} in <code>sources/</code> · ${unsupportedLabel}</p>`;
+  const basicLines = basicProcessing
+    ? `<br>${basicProcessing.locallyPrepared} locally prepared text source${basicProcessing.locallyPrepared === 1 ? "" : "s"}<br>${basicProcessing.awaitingAi} source${basicProcessing.awaitingAi === 1 ? "" : "s"} awaiting AI processing${basicProcessing.failed > 0 ? `<br>${basicProcessing.failed} local processing failure${basicProcessing.failed === 1 ? "" : "s"}` : ""}`
+    : "";
+  const summary = `<p class="source-status">${sourceLabel}${basicLines}<br>${unsupportedLabel}</p>`;
 
   if (inventory.needsPlacementReview.length === 0) {
     return summary;
   }
 
-  return `${summary}<div class="warning"><strong>Possible source outside <code>sources/</code></strong><br>These files will not be included in Source Processing. Move them yourself, or ask Codex to propose the move.<ul class="paths">${getPathItems(inventory.needsPlacementReview.map((source) => source.path))}</ul></div>`;
+  return `${summary}<div class="warning"><strong>Possible source outside <code>sources</code></strong><br>These files will not be included in Source Processing. Move them yourself, or ask Codex to propose the move.<ul class="paths">${getPathItems(inventory.needsPlacementReview.map((source) => source.path))}</ul></div>`;
 }
 
 function getSelectionPreviewHtml(paths: readonly string[]): string {

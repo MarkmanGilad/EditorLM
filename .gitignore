@@ -1,0 +1,11 @@
+# Installed dependencies and package-manager state
+node_modules/
+.pnpm-store/
+
+# TypeScript build output and local extension packages
+out/
+release/
+*.vsix
+
+# Per-project local EditorLM processing state
+.editorlm/

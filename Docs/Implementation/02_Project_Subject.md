@@ -12,7 +12,7 @@ Stage 2 is complete only when the user has agreed and saved the Project Subject 
 
 The Project Subject is created by the user and Codex through normal chat, skill, and file-writing behavior. EditorLM must not build a second agent, custom questionnaire, planning chat, or artifact editor. It may open the file, surface the next guided step, and record the selected artifact.
 
-The root-level `PROJECT_MAP.md` created in Stage 1 is a navigation file; it is not the Project Subject.
+The `docs/PROJECT_MAP.md` file created in Stage 1 is a navigation file; it is not the Project Subject.
 
 ## Guided workflow
 

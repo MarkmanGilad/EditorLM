@@ -18,16 +18,28 @@ import {
   upgradeProjectSubjectStartGuidance,
 } from "./project/projectInitializer.js";
 import { collectSourceInventory, type SourceInventory } from "./sources/sourceDiscovery.js";
+import {
+  isBasicTextSource,
+  getBasicProcessingSummary,
+  processBasicTextSource,
+  processExistingBasicTextSources,
+} from "./sources/basicProcessing.js";
 import { getEditorLmPanelHtml, type PanelAction } from "./ui/panel.js";
 import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/welcome.js";
 
 export function activate(context: vscode.ExtensionContext): void {
   const provider = new EditorLmPanelProvider();
+  const basicProcessingTimers = new Map<string, ReturnType<typeof setTimeout>>();
   context.subscriptions.push(vscode.window.registerWebviewViewProvider("editorlm.home", provider));
   const existingRoot = getWorkspaceRoot();
   if (existingRoot) {
     void migrateProjectMapName(existingRoot.fsPath)
       .then(() => upgradeProjectSubjectStartGuidance(existingRoot.fsPath))
+      .then(async () => {
+        if (await pathExists(path.join(existingRoot.fsPath, "AGENTS.md"))) {
+          await processExistingBasicTextSources(existingRoot.fsPath);
+        }
+      })
       .then(() => provider.refresh());
   }
   const subjectWatcher = vscode.workspace.createFileSystemWatcher("**/planning/project_subject.md");
@@ -38,8 +50,14 @@ export function activate(context: vscode.ExtensionContext): void {
     subjectWatcher.onDidChange(() => provider.refresh()),
     subjectWatcher.onDidDelete(() => provider.refresh()),
     sourceWatcher,
-    sourceWatcher.onDidCreate(() => provider.refresh()),
-    sourceWatcher.onDidChange(() => provider.refresh()),
+    sourceWatcher.onDidCreate((uri) => {
+      provider.refresh();
+      scheduleBasicSourceProcessing(uri, provider, basicProcessingTimers);
+    }),
+    sourceWatcher.onDidChange((uri) => {
+      provider.refresh();
+      scheduleBasicSourceProcessing(uri, provider, basicProcessingTimers);
+    }),
     sourceWatcher.onDidDelete(() => provider.refresh()),
   );
 
@@ -57,6 +75,7 @@ export function activate(context: vscode.ExtensionContext): void {
       }
 
       await initializeProject(workspace.fsPath, languages);
+      await processExistingBasicTextSources(workspace.fsPath);
       provider.refresh();
       void vscode.window.showInformationMessage("EditorLM project setup is complete. Define the Project Subject with Codex next.");
     }),
@@ -109,6 +128,46 @@ export function activate(context: vscode.ExtensionContext): void {
     void openWelcomeIfNeeded();
   }, welcomeStartupDelayMs);
   context.subscriptions.push(new vscode.Disposable(() => clearTimeout(welcomeTimer)));
+  context.subscriptions.push(new vscode.Disposable(() => {
+    for (const timer of basicProcessingTimers.values()) {
+      clearTimeout(timer);
+    }
+  }));
+}
+
+function scheduleBasicSourceProcessing(
+  sourceUri: vscode.Uri,
+  provider: EditorLmPanelProvider,
+  timers: Map<string, ReturnType<typeof setTimeout>>,
+): void {
+  const root = getWorkspaceRoot();
+  if (!root) {
+    return;
+  }
+  const relativePath = vscode.workspace.asRelativePath(sourceUri, false).replace(/\\/g, "/");
+  if (!relativePath.startsWith("sources/") || !isBasicTextSource(relativePath)) {
+    return;
+  }
+  const existing = timers.get(relativePath);
+  if (existing) {
+    clearTimeout(existing);
+  }
+  timers.set(relativePath, setTimeout(() => {
+    timers.delete(relativePath);
+    void runBasicSourceProcessing(root, relativePath, provider);
+  }, 750));
+}
+
+async function runBasicSourceProcessing(
+  root: vscode.Uri,
+  relativePath: string,
+  provider: EditorLmPanelProvider,
+): Promise<void> {
+  if (!await pathExists(path.join(root.fsPath, "AGENTS.md"))) {
+    return;
+  }
+  await processBasicTextSource(root.fsPath, relativePath);
+  provider.refresh();
 }
 
 async function openWelcomeIfNeeded(): Promise<void> {
@@ -185,6 +244,9 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     const sourceInventory = snapshot.initialized && root
       ? await discoverSourceInventory(root)
       : undefined;
+    const basicProcessing = sourceInventory && root
+      ? await getBasicProcessingSummary(root.fsPath, sourceInventory.unprocessed.map((source) => source.path))
+      : undefined;
     if (workflow.nextStep === "add-sources") {
       await this.revealSourcesFolderIfNeeded();
     }
@@ -201,6 +263,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       primaryAction: action,
       codexPrompt: workflow.nextStep === "define-subject" ? "Start Project Subject" : undefined,
       sourceInventory,
+      basicProcessing,
       selectedSourcePaths: this.selectedSourcePaths,
     });
   }

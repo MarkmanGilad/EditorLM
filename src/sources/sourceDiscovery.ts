@@ -10,13 +10,16 @@ export interface SourceInventory {
 }
 
 const supportedExtensions = new Set([
-  ".md", ".markdown", ".txt", ".pdf", ".docx", ".pptx",
+  ".md", ".markdown", ".txt", ".csv", ".xls", ".xlsx", ".pdf", ".docx", ".pptx",
   ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff",
 ]);
 
 const ignoredTopLevelFolders = new Set([
-  "excluded", "knowledge", "planning", "draft", "skills", ".editorlm", ".git", ".vscode",
+  "excluded", "planning", "draft", "skills", ".editorlm", ".git", ".vscode",
 ]);
+
+const generatedKnowledgeExtensions = new Set([".md", ".markdown"]);
+const reservedRootFiles = new Set(["AGENTS.md", "PROJECT_MAP.md"]);
 
 export function collectSourceInventory(relativePaths: readonly string[]): SourceInventory {
   const inventory: SourceInventory = {
@@ -31,10 +34,17 @@ export function collectSourceInventory(relativePaths: readonly string[]): Source
     if (!relativePath) {
       continue;
     }
+    if (reservedRootFiles.has(relativePath)) {
+      continue;
+    }
 
     const [topLevel] = relativePath.split("/");
     if (topLevel === "excluded") {
       inventory.excludedCount += 1;
+      continue;
+    }
+
+    if ((topLevel === "knowledge" || topLevel === "docs") && isGeneratedKnowledgeArtifact(relativePath)) {
       continue;
     }
 
@@ -70,4 +80,9 @@ export function isSupportedSourcePath(relativePath: string): boolean {
 
 function normalizeRelativePath(inputPath: string): string {
   return inputPath.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+|\/+$/g, "");
+}
+
+function isGeneratedKnowledgeArtifact(relativePath: string): boolean {
+  const extensionStart = relativePath.lastIndexOf(".");
+  return extensionStart >= 0 && generatedKnowledgeExtensions.has(relativePath.slice(extensionStart).toLowerCase());
 }

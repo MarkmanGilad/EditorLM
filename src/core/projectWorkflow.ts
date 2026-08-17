@@ -6,6 +6,7 @@ export const defaultProjectFolders = [
   "draft",
   "skills",
   ".editorlm",
+  "docs",
 ] as const;
 
 export type ProcessScopeId =
@@ -80,7 +81,7 @@ export function getWorkflowState(snapshot: WorkflowSnapshot): WorkflowState {
   if (snapshot.projectSubject === "agreed") {
     return {
       nextStep: "add-sources",
-      message: "Add source documents to sources/ using Windows File Explorer or VS Code Explorer. Subfolders are supported.",
+      message: "Add source documents to sources using Windows File Explorer or VS Code Explorer. Subfolders are supported.",
     };
   }
 

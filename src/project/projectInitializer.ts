@@ -28,7 +28,7 @@ export async function initializeProject(
 
   await Promise.all([
     writeIfMissing(join(rootPath, "AGENTS.md"), buildProjectAgents(languages)),
-    writeIfMissing(join(rootPath, "PROJECT_MAP.md"), buildProjectMap()),
+    writeIfMissing(join(rootPath, "docs", "PROJECT_MAP.md"), buildProjectMap()),
     ...defaultSkillNames.map((skillName) =>
       writeIfMissing(
         join(rootPath, "skills", skillName, "SKILL.md"),
@@ -39,12 +39,18 @@ export async function initializeProject(
 }
 
 export async function migrateProjectMapName(rootPath: string): Promise<void> {
-  const oldPath = join(rootPath, "PROJECT_CONTEXT.md");
-  const newPath = join(rootPath, "PROJECT_MAP.md");
-  if (await pathExists(newPath) || !await pathExists(oldPath)) {
+  const newPath = join(rootPath, "docs", "PROJECT_MAP.md");
+  if (await pathExists(newPath)) {
     return;
   }
-  await rename(oldPath, newPath);
+
+  for (const oldPath of [join(rootPath, "PROJECT_MAP.md"), join(rootPath, "PROJECT_CONTEXT.md")]) {
+    if (await pathExists(oldPath)) {
+      await mkdir(dirname(newPath), { recursive: true });
+      await rename(oldPath, newPath);
+      return;
+    }
+  }
 }
 
 export async function upgradeProjectSubjectStartGuidance(rootPath: string): Promise<void> {
@@ -59,11 +65,10 @@ export async function upgradeProjectSubjectStartGuidance(rootPath: string): Prom
     throw error;
   }
 
-  if (content.includes("editorlm-project-subject-start: v2")) {
-    return;
+  if (!content.includes("editorlm-project-subject-start: v2")) {
+    await appendFile(agentsPath, `\n${projectSubjectStartGuidance()}\n`, "utf8");
   }
-
-  await appendFile(agentsPath, `\n${projectSubjectStartGuidance()}\n`, "utf8");
+  await upgradeEvidenceGapSkill(rootPath);
 }
 
 async function writeIfMissing(path: string, content: string): Promise<void> {
@@ -107,7 +112,7 @@ function buildProjectAgents(languages: ProjectLanguages): string {
 
 ## Project navigation
 
-Read \`PROJECT_MAP.md\` before source-grounded work.
+Read \`docs/PROJECT_MAP.md\` before source-grounded work.
 
 ${projectSubjectStartGuidance()}
 
@@ -129,19 +134,19 @@ function buildProjectMap(): string {
 
 ## Active Project Subject
 
-- [Project Subject](planning/project_subject.md) is the user-and-Codex working artifact. Create it only after the user has supplied enough context. It becomes active after the user agrees it and its top frontmatter contains \`editorlm_project_subject: agreed\`.
+- [Project Subject](../planning/project_subject.md) is the user-and-Codex working artifact. Create it only after the user has supplied enough context. It becomes active after the user agrees it and its top frontmatter contains \`editorlm_project_subject: agreed\`.
 
 ## Sources and processed knowledge
 
-- Original sources: [sources/](sources/)
-- [Excluded documents](excluded/) — intentionally outside the active corpus
-- [Corpus map](knowledge/corpus/CORPUS_MAP.md) — available after Source Processing
+- Original sources: [sources/](../sources/)
+- [Excluded documents](../excluded/) — intentionally outside the active corpus
+- [Corpus map](../knowledge/corpus/CORPUS_MAP.md) — available after Source Processing
 
 ## Working artifacts and skills
 
-- [Planning](planning/)
-- [Drafts](draft/)
-- [Skills](skills/)
+- [Planning](../planning/)
+- [Drafts](../draft/)
+- [Skills](../skills/)
 
 ## Evidence
 
@@ -173,10 +178,48 @@ Do not add, organize, process, or summarize source files in this skill.
 `;
   }
 
+  if (skillName === "source-processing") {
+    return `# Source Processing
+
+Converse with the user in ${conversationLanguage}.
+
+Use normal Codex conversation and file-edit approval behavior. Help the user choose an appropriate EditorLM **Process Sources** scope; do not create a separate workflow engine.
+
+${evidenceGapGuidance()}
+`;
+  }
+
   return `# ${skillName}
 
 Converse with the user in ${conversationLanguage}.
 
 This is an editable EditorLM project skill. Use normal Codex conversation and file-edit approval behavior. Do not create a separate chat or workflow engine.
 `;
+}
+
+async function upgradeEvidenceGapSkill(rootPath: string): Promise<void> {
+  const skillPath = join(rootPath, "skills", "source-processing", "SKILL.md");
+  let content: string;
+  try {
+    content = await readFile(skillPath, "utf8");
+  } catch (error: unknown) {
+    if (isNotFound(error)) {
+      return;
+    }
+    throw error;
+  }
+  if (!content.includes("editorlm-evidence-gap-check: v1")) {
+    await appendFile(skillPath, `\n${evidenceGapGuidance()}\n`, "utf8");
+  }
+}
+
+function evidenceGapGuidance(): string {
+  return `<!-- editorlm-evidence-gap-check: v1 -->
+## Evidence-gap check
+
+After AI Source Processing and before proposing a plan, assess whether the available corpus appears sufficient for the user's Project Subject. Identify material that is likely needed but missing, including a governing law, contract, amendment, cited case or precedent, referenced academic paper, or other central source.
+
+Tell the user briefly what appears missing and why it may matter. For each material gap, ask the user to choose: add the document, explicitly authorize a web search, or proceed without it. Do not search the web, download material, or use external material unless the user explicitly authorizes that specific step.
+
+Repeat this check whenever a material gap becomes apparent during research, planning, drafting, review, or verification. Do not silently fill a gap from the web; pause and ask the user how to proceed.`;
 }

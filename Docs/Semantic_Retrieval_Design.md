@@ -39,9 +39,9 @@ It returns relevant normalized chunks and pointers, not the complete source or a
 
 ## User-visible behavior
 
-1. The user adds sources through Windows or the VS Code Explorer.
-2. The user and Codex create or select a Project Subject, then the user chooses **Process Sources**.
-3. EditorLM creates or updates local global and context-directed knowledge artifacts.
+1. The user adds sources through Windows or the VS Code Explorer; EditorLM automatically completes bounded, local Basic Source Processing and shows readiness/status.
+2. The user and Codex create or select a Project Subject, then the user chooses **Process Sources** for AI Source Processing.
+3. EditorLM creates or updates local global and context-directed knowledge artifacts and the semantic index.
 4. Later, the user asks Codex an ordinary question or requests an artifact.
 5. When meaning-based retrieval would help, Codex calls EditorLM with the query, scope, and result count it judges useful. It may make further, refined calls.
 6. Codex opens the indicated summaries or original source files itself, verifies the material, and responds or proposes a Markdown edit.
@@ -51,8 +51,10 @@ The user does not manage vectors, chunk IDs, or a separate search screen. VS Cod
 ## Processing and retrieval flow
 
 ```text
-Source file
-  -> Codex-assisted text extraction and source-location capture
+Source file added or changed
+  -> automatic local Basic Source Processing and readiness record
+  -> user chooses AI Source Processing scope
+  -> Codex-assisted text extraction and source-location capture where needed
   -> normalized text + source map (local)
   -> chunks tied to their source version (local)
   -> embedding provider creates vectors from chunks

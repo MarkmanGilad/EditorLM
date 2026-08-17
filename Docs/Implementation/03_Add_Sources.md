@@ -6,7 +6,7 @@
 
 After the Project Subject is agreed, guide the user to add the source corpus to the project. The user adds files through Windows File Explorer or the standard VS Code Explorer; EditorLM provides the `sources/` destination and clear readiness guidance, but never uploads, moves, or copies source files without explicit user action. Documents deliberately outside the corpus belong in `excluded/`, not in `sources/`.
 
-Stage 3 is complete when the user has added the sources they want for the first processing run and the EditorLM panel presents its one action button, **Process Sources**. Clicking that button is the user's explicit consent to begin Source Processing. Discovering and tracking later additions or changes is Stage 4.
+Stage 3 is complete when the user has added the sources they want for the first AI processing run and the EditorLM panel presents its one action button, **Process Sources**. Clicking that button is the user's explicit consent to begin AI Source Processing. Discovering and tracking later additions or changes is Stage 4; automatic local Basic Source Processing is Stage 5.
 
 ## Guided workflow
 
@@ -22,7 +22,7 @@ This stage does not build an upload system, duplicate the VS Code Explorer, auto
 
 ## Note on later additions
 
-There is no separate corpus-ready control. The first click of **Process Sources** is the explicit processing confirmation. If the user adds sources later, EditorLM does not rebuild the corpus. Stage 4 marks the files as new or unprocessed; the same **Process Sources** button defaults to processing those files when the user is ready.
+There is no separate corpus-ready control. The first click of **Process Sources** is the explicit AI-processing confirmation. If the user adds sources later, EditorLM does not rebuild the corpus. Stage 4 detects the files and Stage 5 automatically completes local Basic Source Processing; the same **Process Sources** button defaults to AI processing those ready files when the user is ready.
 
 ## Out of scope
 

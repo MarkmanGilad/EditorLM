@@ -58,7 +58,7 @@ export function getWelcomeHtml(canInitialize: boolean): string {
     <ol class="steps">
       <li>Open or create a folder for your project.</li>
       <li>Open Explorer. The EditorLM panel appears below the normal project file tree; initialize the folder there. This creates the project folders, language policy, and editable skills.</li>
-      <li>Use Codex to develop the project subject. Then add source documents and choose <strong>Process Sources</strong> when you are ready.</li>
+      <li>Use Codex to develop the project subject. Add source documents; EditorLM prepares directly readable files locally. Choose <strong>Process Sources</strong> only when you are ready for AI processing.</li>
     </ol>
     <div class="buttons">
       ${initializeButton}

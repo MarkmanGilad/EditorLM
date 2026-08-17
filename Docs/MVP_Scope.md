@@ -25,9 +25,9 @@ The user should be able to turn a folder of mixed research material into a sourc
 1. The user opens a folder in VS Code and initializes it as an EditorLM project, choosing conversation and artifact languages (English is the default for both).
 2. EditorLM creates missing project folders and default Codex skills, writes the language policy into project `AGENTS.md`, and safely previews any proposed organization of existing files.
 3. EditorLM proactively starts the `project-context` step; the user and Codex create an editable **Project Subject**: theme, intended output, central question or thesis, role/perspective, audience, constraints, and issues to explore.
-4. When the context is agreed, EditorLM asks the user to add source files in `sources/` or its subfolders and confirm that the corpus is ready for this run.
-5. EditorLM explains the processing scope and prompts the user to press **Process Sources**; that explicit action remains required.
-6. EditorLM performs Global Processing and Context Processing, then stores the resulting knowledge artifacts and retrieval index locally.
+4. When the context is agreed, EditorLM asks the user to add source files in `sources/` or its subfolders. Each supported addition automatically receives fast local Basic Source Processing, with no AI or provider request.
+5. EditorLM shows which sources are ready, explains the AI processing scope, and prompts the user to press **Process Sources**; that explicit action remains required for Codex analysis and embeddings.
+6. EditorLM performs AI Source Processing—Global Processing and Context Processing—then stores the resulting knowledge artifacts and retrieval index locally.
 7. When processing completes, EditorLM initiates the plan step: Codex proposes a first `planning/plan.md` draft for the user to approve, revise, or reject.
 8. Codex uses EditorLM's retrieval tools, source links, and context-directed summaries to identify supporting original passages.
 9. Codex creates or edits the Markdown file through its native proposal and approval flow; the user reviews the result in VS Code.
@@ -42,7 +42,7 @@ The user should be able to turn a folder of mixed research material into a sourc
 - A normal local project folder with `sources/`, `excluded/`, `knowledge/`, `planning/`, `draft/`, and `.editorlm/` state. `excluded/` is user-managed and intentionally outside the active corpus.
 - One local `.editorlm/index.sqlite` database for source records, chunks, locations, processing data, and vector BLOBs. The MVP performs exact local dot-product ranking and does not require a SQLite vector-search extension.
 - Optional Git initialization only; version history, commits, and reverts remain Git/VS Code features.
-- Source input: selectable-text PDF, DOCX, PPTX, Markdown, plain text, and images.
+- Source input: selectable-text PDF, DOCX, PPTX, Excel (`.xlsx`, `.xls`), CSV, Markdown, plain text, and images.
 - Codex-assisted extraction of supported text and source locations where the format allows it. EditorLM uses Codex's existing document, PDF, presentation, and workspace-tool capabilities rather than building a separate extraction engine; it preserves the resulting normalized text and location metadata locally.
 - Model vision for images, scanned pages, diagrams, charts, layouts, and visual slide content; output is labeled as AI-derived visual interpretation or visible-text transcription.
 - Global Processing: source metadata, chunks, embeddings, corpus map, and `GENERAL_SUMMARY.md` files.
