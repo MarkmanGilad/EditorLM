@@ -1,6 +1,6 @@
 # Stage 4 — Source Discovery and Status
 
-**Status:** Approved for later implementation. No implementation begins from this document alone.
+**Status:** Implemented for the current VS Code MVP. File discovery, workspace watching, source-status display, placement alerts, and scope preview are implemented; all content processing remains out of scope.
 
 ## Intended goal
 

@@ -26,6 +26,9 @@ export function getWelcomeHtml(canInitialize: boolean): string {
     h2 { font-size: 18px; margin: 36px 0 12px; }
     p, li { font-size: 15px; line-height: 1.6; }
     .lead { color: var(--vscode-descriptionForeground); font-size: 17px; margin-top: 0; }
+    .codex-setup { background: var(--vscode-editorWarning-background); border-left: 4px solid var(--vscode-editorWarning-foreground); border-radius: 5px; margin: 28px 0 30px; padding: 18px 22px; }
+    .codex-setup h2 { color: var(--vscode-editorWarning-foreground); margin: 0 0 8px; }
+    .codex-setup p { margin: 0; }
     .steps { border-left: 3px solid var(--vscode-focusBorder); padding-left: 24px; }
     .steps li { margin: 14px 0; }
     .buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
@@ -45,6 +48,11 @@ export function getWelcomeHtml(canInitialize: boolean): string {
   <main>
     <h1>Welcome to EditorLM</h1>
     <p class="lead">A source-grounded writing workspace: your files stay in VS Code, while Codex helps you develop the work.</p>
+
+    <section class="codex-setup">
+      <h2>Set up Codex before initializing</h2>
+      <p>Look at the Codex panel on the right. If it shows first-time setup, click <strong>Next</strong> and then <strong>Sign In</strong> with your ChatGPT account. Complete this in Codex before creating the EditorLM project.</p>
+    </section>
 
     <h2>Start here</h2>
     <ol class="steps">

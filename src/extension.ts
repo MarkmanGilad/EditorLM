@@ -17,6 +17,7 @@ import {
   type ProjectLanguages,
   upgradeProjectSubjectStartGuidance,
 } from "./project/projectInitializer.js";
+import { collectSourceInventory, type SourceInventory } from "./sources/sourceDiscovery.js";
 import { getEditorLmPanelHtml, type PanelAction } from "./ui/panel.js";
 import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/welcome.js";
 
@@ -30,11 +31,16 @@ export function activate(context: vscode.ExtensionContext): void {
       .then(() => provider.refresh());
   }
   const subjectWatcher = vscode.workspace.createFileSystemWatcher("**/planning/project_subject.md");
+  const sourceWatcher = vscode.workspace.createFileSystemWatcher("**/*");
   context.subscriptions.push(
     subjectWatcher,
     subjectWatcher.onDidCreate(() => provider.refresh()),
     subjectWatcher.onDidChange(() => provider.refresh()),
     subjectWatcher.onDidDelete(() => provider.refresh()),
+    sourceWatcher,
+    sourceWatcher.onDidCreate(() => provider.refresh()),
+    sourceWatcher.onDidChange(() => provider.refresh()),
+    sourceWatcher.onDidDelete(() => provider.refresh()),
   );
 
   context.subscriptions.push(
@@ -65,15 +71,34 @@ export function activate(context: vscode.ExtensionContext): void {
 
       const selected = await vscode.window.showQuickPick(getProcessScopeOptions(), {
         title: "EditorLM: Process Sources",
-        placeHolder: "Choose the source scope to preview",
+        placeHolder: "Choose the source scope to preview; no files will be processed",
       });
 
       if (!selected) {
         return;
       }
 
+      const root = getWorkspaceRoot();
+      if (!root) {
+        return;
+      }
+
+      const inventory = await discoverSourceInventory(root);
+      if (inventory.unprocessed.length === 0) {
+        provider.showSourceSelection([]);
+        void vscode.window.showInformationMessage(
+          "No supported source files are available under sources/. Add supported files there, then try again.",
+        );
+        return;
+      }
+      const sourcePaths = await selectSourceScope(selected.id, inventory, root);
+      if (!sourcePaths) {
+        return;
+      }
+
+      provider.showSourceSelection(sourcePaths);
       void vscode.window.showInformationMessage(
-        `${selected.label} selected. Source Processing begins in Stage 5; no files were processed.`,
+        `${selected.label}: ${sourcePaths.length} source${sourcePaths.length === 1 ? "" : "s"} selected. No files were processed.`,
       );
     }),
     vscode.commands.registerCommand("editorlm.openWelcome", () => openWelcome()),
@@ -121,6 +146,8 @@ async function openWelcome(): Promise<void> {
 
 class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   private view: vscode.WebviewView | undefined;
+  private revealedSourcesForRoot: string | undefined;
+  private selectedSourcePaths: readonly string[] | undefined;
 
   resolveWebviewView(view: vscode.WebviewView): void {
     this.view = view;
@@ -142,6 +169,11 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     void this.render();
   }
 
+  showSourceSelection(sourcePaths: readonly string[]): void {
+    this.selectedSourcePaths = sourcePaths;
+    this.refresh();
+  }
+
   private async render(): Promise<void> {
     if (!this.view) {
       return;
@@ -149,6 +181,13 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
 
     const snapshot = await getWorkflowSnapshot();
     const workflow = getWorkflowState(snapshot);
+    const root = getWorkspaceRoot();
+    const sourceInventory = snapshot.initialized && root
+      ? await discoverSourceInventory(root)
+      : undefined;
+    if (workflow.nextStep === "add-sources") {
+      await this.revealSourcesFolderIfNeeded();
+    }
     const primaryAction = getPrimaryWorkflowAction(snapshot);
     const action: PanelAction | undefined = !snapshot.initialized
       ? "initialize"
@@ -161,8 +200,79 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       nextMessage: workflow.message,
       primaryAction: action,
       codexPrompt: workflow.nextStep === "define-subject" ? "Start Project Subject" : undefined,
+      sourceInventory,
+      selectedSourcePaths: this.selectedSourcePaths,
     });
   }
+
+  private async revealSourcesFolderIfNeeded(): Promise<void> {
+    const root = getWorkspaceRoot();
+    if (!root || this.revealedSourcesForRoot === root.fsPath) {
+      return;
+    }
+
+    this.revealedSourcesForRoot = root.fsPath;
+    try {
+      await vscode.commands.executeCommand("workbench.view.explorer");
+      await vscode.commands.executeCommand("revealInExplorer", vscode.Uri.joinPath(root, "sources"));
+    } catch {
+      this.revealedSourcesForRoot = undefined;
+    }
+  }
+}
+
+async function discoverSourceInventory(root: vscode.Uri): Promise<SourceInventory> {
+  const files = await vscode.workspace.findFiles(new vscode.RelativePattern(root, "**/*"));
+  return collectSourceInventory(files.map((file) => vscode.workspace.asRelativePath(file, false)));
+}
+
+async function selectSourceScope(
+  scope: string,
+  inventory: SourceInventory,
+  root: vscode.Uri,
+): Promise<readonly string[] | undefined> {
+  const allSourcePaths = inventory.unprocessed.map((source) => source.path);
+  if (scope === "new-or-changed" || scope === "all") {
+    return allSourcePaths;
+  }
+
+  if (scope === "folder") {
+    const sourcesRoot = vscode.Uri.joinPath(root, "sources");
+    const chosen = await vscode.window.showOpenDialog({
+      title: "EditorLM: Choose a folder under sources",
+      defaultUri: sourcesRoot,
+      canSelectFiles: false,
+      canSelectFolders: true,
+      canSelectMany: false,
+      openLabel: "Choose source folder",
+    });
+    if (!chosen) {
+      return undefined;
+    }
+    if (!isInsideSourcesFolder(chosen[0], sourcesRoot)) {
+      void vscode.window.showWarningMessage("Choose a folder inside sources/.");
+      return undefined;
+    }
+
+    const folderPath = vscode.workspace.asRelativePath(chosen[0], false).replace(/\\/g, "/");
+    return allSourcePaths.filter((sourcePath) => sourcePath.startsWith(`${folderPath}/`));
+  }
+
+  const picked = await vscode.window.showQuickPick(
+    allSourcePaths.map((sourcePath) => ({ label: sourcePath, description: "Unprocessed source" })),
+    {
+      title: "EditorLM: Select source files",
+      placeHolder: "Select one or more supported files under sources/",
+      canPickMany: true,
+    },
+  );
+  return picked?.map((item) => item.label);
+}
+
+function isInsideSourcesFolder(candidate: vscode.Uri, sourcesRoot: vscode.Uri): boolean {
+  const rootPath = sourcesRoot.fsPath.toLowerCase().replace(/[\\/]+$/, "");
+  const candidatePath = candidate.fsPath.toLowerCase();
+  return candidatePath.startsWith(`${rootPath}${path.sep.toLowerCase()}`) || candidatePath === rootPath;
 }
 
 async function openCodexSidebar(): Promise<void> {

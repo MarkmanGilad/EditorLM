@@ -1,6 +1,6 @@
 # Stage 3 — Add Sources
 
-**Status:** Approved for later implementation. No implementation begins from this document alone.
+**Status:** Implemented for the current VS Code MVP. EditorLM guides the user to the native `sources/` folder and keeps **Process Sources** as its only action; it does not upload, move, or process source files.
 
 ## Goal
 
@@ -10,7 +10,7 @@ Stage 3 is complete when the user has added the sources they want for the first 
 
 ## Guided workflow
 
-1. EditorLM shows **Add sources** and focuses the existing `sources/` folder.
+1. EditorLM shows **Add sources** and reveals the existing `sources/` folder in the native Explorer once when this stage becomes active.
 2. It explains that the user can drag files into that folder, copy them through Windows, or add them using VS Code Explorer, including subfolders.
 3. The user adds the desired source files.
 4. The EditorLM panel presents **Process Sources** as its one action button. The user can keep adding files or click it when ready.

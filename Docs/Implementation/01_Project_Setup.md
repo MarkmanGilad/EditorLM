@@ -15,7 +15,7 @@ Explorer: file tree + EditorLM         Normal Markdown editor     Existing Codex
 
 VS Code Explorer remains the native folder tree. EditorLM appears as a separate collapsible **EditorLM** section below that tree by default. The panel contains project status, the next suggested step, and **Process Sources**. It is not a fourth column, does not duplicate the tree, and does not alter Codex's UI.
 
-EditorLM runs alongside the existing Codex IDE extension, whose right-side sidebar remains Codex-owned. EditorLM declares `openai.chatgpt` as an extension dependency. On activation it ensures that extension is installed, activates it, and opens its existing Codex sidebar. If Codex presents its own sign-in screen, EditorLM's welcome guidance tells the user to sign in there with their ChatGPT account. EditorLM never creates a replacement chat and never reads, stores, or manages Codex authentication.
+EditorLM runs alongside the existing Codex IDE extension, whose right-side sidebar remains Codex-owned. EditorLM declares `openai.chatgpt` as an extension dependency. On activation it ensures that extension is installed, activates it, and opens its existing Codex sidebar. Before project initialization, both the welcome tab and the EditorLM panel explain that a user who sees Codex first-time setup should click **Next**, then **Sign In**, and complete sign-in there with their ChatGPT account. EditorLM never creates a replacement chat and never reads, stores, or manages Codex authentication.
 
 Explorer keeps files and EditorLM workflow visible together in the left sidebar. EditorLM does not build a duplicate file tree.
 

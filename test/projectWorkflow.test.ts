@@ -18,6 +18,7 @@ import {
   upgradeProjectSubjectStartGuidance,
 } from "../src/project/projectInitializer.js";
 import { ensureCodexSidebar, type CodexHost } from "../src/integrations/codexSidebar.js";
+import { collectSourceInventory } from "../src/sources/sourceDiscovery.js";
 import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "../src/ui/welcome.js";
 import { getEditorLmPanelHtml } from "../src/ui/panel.js";
 
@@ -38,6 +39,26 @@ test("Process Sources offers the approved scopes without processing", () => {
     getProcessScopeOptions().map((option) => option.id),
     ["new-or-changed", "all", "folder", "selected-files"],
   );
+});
+
+test("Stage 4 classifies sources without reading their contents", () => {
+  const inventory = collectSourceInventory([
+    "sources/cases/smith.pdf",
+    "sources/notes.md",
+    "sources/archive.zip",
+    "outside-paper.docx",
+    "knowledge/generated.md",
+    "excluded/not-for-this-project.pdf",
+    "planning/plan.md",
+  ]);
+
+  assert.deepEqual(inventory.unprocessed.map((source) => source.path), [
+    "sources/cases/smith.pdf",
+    "sources/notes.md",
+  ]);
+  assert.deepEqual(inventory.unsupported.map((source) => source.path), ["sources/archive.zip"]);
+  assert.deepEqual(inventory.needsPlacementReview.map((source) => source.path), ["outside-paper.docx"]);
+  assert.equal(inventory.excludedCount, 1);
 });
 
 test("EditorLM contributes its workflow view below the standard Explorer tree", async () => {
@@ -76,6 +97,8 @@ test("the welcome page explains that EditorLM appears inside Explorer", () => {
   assert.match(html, /aria-label="Explorer icon"/);
   assert.match(html, /EditorLM panel appears below the normal project file tree/);
   assert.match(html, /If Codex asks you to sign in, complete sign-in in the Codex panel/);
+  assert.match(html, /click <strong>Next<\/strong> and then <strong>Sign In<\/strong>/);
+  assert.match(html, /class="codex-setup"/);
   assert.doesNotMatch(html, /aria-label="EditorLM icon"/);
 });
 
@@ -85,6 +108,9 @@ test("the EditorLM panel renders initialization as a real button", () => {
     nextMessage: "Initialize this folder as an EditorLM project.",
     primaryAction: "initialize",
   });
+  assert.match(html, /Before initializing, check the Codex panel on the right/);
+  assert.match(html, /click <strong>Next<\/strong> and then <strong>Sign In<\/strong>/);
+  assert.match(html, /class="codex-setup"/);
   assert.match(html, /<button class="primary" data-command="initialize">Initialize EditorLM Project<\/button>/);
 });
 
@@ -97,6 +123,23 @@ test("the EditorLM panel tells the user the exact Codex prompt for the Project S
   assert.match(html, /In the Codex chat, type:/);
   assert.match(html, /<code>Start Project Subject<\/code>/);
   assert.doesNotMatch(html, /Define Project Subject with Codex<\/button>/);
+});
+
+test("the EditorLM panel shows source status and a persistent placement warning", () => {
+  const html = getEditorLmPanelHtml({
+    initialized: true,
+    nextMessage: "Add sources.",
+    sourceInventory: collectSourceInventory([
+      "sources/cases/smith.pdf",
+      "sources/archive.zip",
+      "incoming/other-paper.docx",
+    ]),
+  });
+
+  assert.match(html, /1 unprocessed source/);
+  assert.match(html, /1 unsupported file/);
+  assert.match(html, /Possible source outside <code>sources\/<\/code>/);
+  assert.match(html, /incoming\/other-paper\.docx/);
 });
 
 test("the welcome command does not call an unsupported VS Code close-welcome command", async () => {
@@ -118,15 +161,22 @@ test("an initialized project guides the user to the future Project Subject stage
 });
 
 test("an agreed Project Subject advances the workflow to Add sources", () => {
-  assert.equal(
-    getWorkflowState({ initialized: true, projectSubject: "agreed" }).nextStep,
-    "add-sources",
-  );
+  const workflow = getWorkflowState({ initialized: true, projectSubject: "agreed" });
+  assert.equal(workflow.nextStep, "add-sources");
+  assert.match(workflow.message, /Add source documents to sources\//);
+  assert.match(workflow.message, /Windows File Explorer or VS Code Explorer/);
   assert.equal(isProjectSubjectAgreed("---\neditorlm_project_subject: agreed\n---\n# Subject"), true);
   assert.equal(isProjectSubjectAgreed("# Subject\nThe parties agreed on a schedule."), false);
   assert.equal(isProjectSubjectAgreed("# Draft\n\neditorlm_project_subject: agreed"), false);
   assert.equal(canProcessSources({ initialized: true, projectSubject: "agreed" }), true);
   assert.equal(canProcessSources({ initialized: true, projectSubject: "draft" }), false);
+});
+
+test("Stage 3 reveals the existing sources folder without adding an upload feature", async () => {
+  const extensionSource = await readFile("src/extension.ts", "utf8");
+  assert.match(extensionSource, /revealSourcesFolderIfNeeded/);
+  assert.match(extensionSource, /executeCommand\("revealInExplorer"/);
+  assert.doesNotMatch(extensionSource, /workspace\.fs\.writeFile|copyFile|fs\.rename/);
 });
 
 test("initialization creates the approved local project shell", async () => {

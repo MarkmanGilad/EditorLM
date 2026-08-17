@@ -53,7 +53,7 @@ function getWorkflowState(snapshot) {
     if (snapshot.projectSubject === "agreed") {
         return {
             nextStep: "add-sources",
-            message: "Add source documents to sources/ when you are ready.",
+            message: "Add source documents to sources/ using Windows File Explorer or VS Code Explorer. Subfolders are supported.",
         };
     }
     if (snapshot.projectSubject === "draft") {

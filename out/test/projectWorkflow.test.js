@@ -11,6 +11,7 @@ const node_test_1 = __importDefault(require("node:test"));
 const projectWorkflow_js_1 = require("../src/core/projectWorkflow.js");
 const projectInitializer_js_1 = require("../src/project/projectInitializer.js");
 const codexSidebar_js_1 = require("../src/integrations/codexSidebar.js");
+const sourceDiscovery_js_1 = require("../src/sources/sourceDiscovery.js");
 const welcome_js_1 = require("../src/ui/welcome.js");
 const panel_js_1 = require("../src/ui/panel.js");
 (0, node_test_1.default)("setup creates every approved project folder including excluded", () => {
@@ -26,6 +27,24 @@ const panel_js_1 = require("../src/ui/panel.js");
 });
 (0, node_test_1.default)("Process Sources offers the approved scopes without processing", () => {
     strict_1.default.deepEqual((0, projectWorkflow_js_1.getProcessScopeOptions)().map((option) => option.id), ["new-or-changed", "all", "folder", "selected-files"]);
+});
+(0, node_test_1.default)("Stage 4 classifies sources without reading their contents", () => {
+    const inventory = (0, sourceDiscovery_js_1.collectSourceInventory)([
+        "sources/cases/smith.pdf",
+        "sources/notes.md",
+        "sources/archive.zip",
+        "outside-paper.docx",
+        "knowledge/generated.md",
+        "excluded/not-for-this-project.pdf",
+        "planning/plan.md",
+    ]);
+    strict_1.default.deepEqual(inventory.unprocessed.map((source) => source.path), [
+        "sources/cases/smith.pdf",
+        "sources/notes.md",
+    ]);
+    strict_1.default.deepEqual(inventory.unsupported.map((source) => source.path), ["sources/archive.zip"]);
+    strict_1.default.deepEqual(inventory.needsPlacementReview.map((source) => source.path), ["outside-paper.docx"]);
+    strict_1.default.equal(inventory.excludedCount, 1);
 });
 (0, node_test_1.default)("EditorLM contributes its workflow view below the standard Explorer tree", async () => {
     const manifest = JSON.parse(await (0, promises_1.readFile)("package.json", "utf8"));
@@ -51,6 +70,8 @@ const panel_js_1 = require("../src/ui/panel.js");
     strict_1.default.match(html, /aria-label="Explorer icon"/);
     strict_1.default.match(html, /EditorLM panel appears below the normal project file tree/);
     strict_1.default.match(html, /If Codex asks you to sign in, complete sign-in in the Codex panel/);
+    strict_1.default.match(html, /click <strong>Next<\/strong> and then <strong>Sign In<\/strong>/);
+    strict_1.default.match(html, /class="codex-setup"/);
     strict_1.default.doesNotMatch(html, /aria-label="EditorLM icon"/);
 });
 (0, node_test_1.default)("the EditorLM panel renders initialization as a real button", () => {
@@ -59,6 +80,9 @@ const panel_js_1 = require("../src/ui/panel.js");
         nextMessage: "Initialize this folder as an EditorLM project.",
         primaryAction: "initialize",
     });
+    strict_1.default.match(html, /Before initializing, check the Codex panel on the right/);
+    strict_1.default.match(html, /click <strong>Next<\/strong> and then <strong>Sign In<\/strong>/);
+    strict_1.default.match(html, /class="codex-setup"/);
     strict_1.default.match(html, /<button class="primary" data-command="initialize">Initialize EditorLM Project<\/button>/);
 });
 (0, node_test_1.default)("the EditorLM panel tells the user the exact Codex prompt for the Project Subject", () => {
@@ -70,6 +94,21 @@ const panel_js_1 = require("../src/ui/panel.js");
     strict_1.default.match(html, /In the Codex chat, type:/);
     strict_1.default.match(html, /<code>Start Project Subject<\/code>/);
     strict_1.default.doesNotMatch(html, /Define Project Subject with Codex<\/button>/);
+});
+(0, node_test_1.default)("the EditorLM panel shows source status and a persistent placement warning", () => {
+    const html = (0, panel_js_1.getEditorLmPanelHtml)({
+        initialized: true,
+        nextMessage: "Add sources.",
+        sourceInventory: (0, sourceDiscovery_js_1.collectSourceInventory)([
+            "sources/cases/smith.pdf",
+            "sources/archive.zip",
+            "incoming/other-paper.docx",
+        ]),
+    });
+    strict_1.default.match(html, /1 unprocessed source/);
+    strict_1.default.match(html, /1 unsupported file/);
+    strict_1.default.match(html, /Possible source outside <code>sources\/<\/code>/);
+    strict_1.default.match(html, /incoming\/other-paper\.docx/);
 });
 (0, node_test_1.default)("the welcome command does not call an unsupported VS Code close-welcome command", async () => {
     const extensionSource = await (0, promises_1.readFile)("src/extension.ts", "utf8");
@@ -87,12 +126,21 @@ const panel_js_1 = require("../src/ui/panel.js");
     strict_1.default.equal((0, projectWorkflow_js_1.getPrimaryWorkflowAction)({ initialized: true }), undefined);
 });
 (0, node_test_1.default)("an agreed Project Subject advances the workflow to Add sources", () => {
-    strict_1.default.equal((0, projectWorkflow_js_1.getWorkflowState)({ initialized: true, projectSubject: "agreed" }).nextStep, "add-sources");
+    const workflow = (0, projectWorkflow_js_1.getWorkflowState)({ initialized: true, projectSubject: "agreed" });
+    strict_1.default.equal(workflow.nextStep, "add-sources");
+    strict_1.default.match(workflow.message, /Add source documents to sources\//);
+    strict_1.default.match(workflow.message, /Windows File Explorer or VS Code Explorer/);
     strict_1.default.equal((0, projectWorkflow_js_1.isProjectSubjectAgreed)("---\neditorlm_project_subject: agreed\n---\n# Subject"), true);
     strict_1.default.equal((0, projectWorkflow_js_1.isProjectSubjectAgreed)("# Subject\nThe parties agreed on a schedule."), false);
     strict_1.default.equal((0, projectWorkflow_js_1.isProjectSubjectAgreed)("# Draft\n\neditorlm_project_subject: agreed"), false);
     strict_1.default.equal((0, projectWorkflow_js_1.canProcessSources)({ initialized: true, projectSubject: "agreed" }), true);
     strict_1.default.equal((0, projectWorkflow_js_1.canProcessSources)({ initialized: true, projectSubject: "draft" }), false);
+});
+(0, node_test_1.default)("Stage 3 reveals the existing sources folder without adding an upload feature", async () => {
+    const extensionSource = await (0, promises_1.readFile)("src/extension.ts", "utf8");
+    strict_1.default.match(extensionSource, /revealSourcesFolderIfNeeded/);
+    strict_1.default.match(extensionSource, /executeCommand\("revealInExplorer"/);
+    strict_1.default.doesNotMatch(extensionSource, /workspace\.fs\.writeFile|copyFile|fs\.rename/);
 });
 (0, node_test_1.default)("initialization creates the approved local project shell", async () => {
     const root = await (0, promises_1.mkdtemp)((0, node_path_1.join)((0, node_os_1.tmpdir)(), "editorlm-project-"));

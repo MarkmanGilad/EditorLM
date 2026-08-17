@@ -4,7 +4,7 @@
 
 This folder contains the numbered implementation stages for EditorLM. Each stage is a separate Markdown document so it can be reviewed, approved, implemented, and verified independently.
 
-Stages 1 through 4 are approved in detail. Stages 1 and 2 are implemented and locally installed. Later stages are planned placeholders and must be refined and approved before implementation begins.
+Stages 1 through 4 are approved in detail and implemented locally. Later stages are planned placeholders and must be refined and approved before implementation begins.
 
 ## Stage order
 

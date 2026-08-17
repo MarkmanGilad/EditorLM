@@ -10,11 +10,11 @@ This is the navigation index for the repository. It lists every Markdown documen
 | --- | --- |
 | [EditorLM Project Summary](EditorLM_Project_Summary.md) | The enduring product vision, core differentiation, workflow, and principles. |
 | [Planning Outline](Planning_Outline.md) | Ordered planning work, approved decisions, and the remaining planning sequence. |
-| [Implementation Stages](Implementation/00_Overview.md) | Numbered implementation-stage documents, with Stage 1 implemented, Stage 2 in progress, Stages 3–4 approved, and later stages planned. |
+| [Implementation Stages](Implementation/00_Overview.md) | Numbered implementation-stage documents, with Stages 1–4 implemented and later stages planned. |
 | [Stage 1 — Project Setup](Implementation/01_Project_Setup.md) | Implemented workspace, initialization, language-policy, editable-skill shell, and local VSIX update workflow. |
-| [Stage 2 — Project Subject](Implementation/02_Project_Subject.md) | In-progress user-and-Codex agreement on the active Project Subject before sources are processed. |
-| [Stage 3 — Add Sources](Implementation/03_Add_Sources.md) | Approved guided addition using normal Windows or VS Code file operations. |
-| [Stage 4 — Source Discovery and Status](Implementation/04_Source_Discovery_and_Status.md) | Approved VS Code file discovery, visible status, and placement-alert behavior. |
+| [Stage 2 — Project Subject](Implementation/02_Project_Subject.md) | Implemented user-and-Codex agreement on the active Project Subject before sources are processed. |
+| [Stage 3 — Add Sources](Implementation/03_Add_Sources.md) | Implemented guidance using normal Windows or VS Code file operations. |
+| [Stage 4 — Source Discovery and Status](Implementation/04_Source_Discovery_and_Status.md) | Implemented VS Code file discovery, visible status, scope previews, and placement-alert behavior. |
 | [Implementation Log](Implementation/ImplementationLog.md) | Implemented work, deliberate deferrals, and verification results by stage. |
 | [Stage 5 — Basic Source Processing](Implementation/05_Basic_Source_Processing.md) | Planned Markdown and plain-text Source Processing. |
 | [Stage 6 — Format Processing and Source Locations](Implementation/06_Format_Processing_and_Source_Locations.md) | Planned Codex-assisted PDF, DOCX, PPTX, image, and source-location work. |
