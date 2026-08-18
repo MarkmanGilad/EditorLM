@@ -15,6 +15,35 @@
 - [2026-08-18 — Workflow-default restoration](#2026-08-18--workflow-default-restoration)
 - [2026-08-17 — Stage 10 Windows installer foundation](#2026-08-17--stage-10-windows-installer-foundation)
 - [2026-08-18 — Stage 7 gateway foundation](#2026-08-18--stage-7-gateway-foundation)
+- [2026-08-19 — Development handoff](#2026-08-19--development-handoff)
+
+## 2026-08-19 — Development handoff
+
+### Current position
+
+- Stages 1–6 are implemented and covered by automated tests.
+- Stage 7 is **in progress**. Its local account UI, secure local session storage, Supabase schema, invitation/allowance model, request contract, and Edge Function source exist. It is not complete until the hosted Edge Function and its server secret are deployed and a real active-account sign-in plus embedding request succeeds end to end.
+- Stages 8–11 remain planned. In particular, local embedding/index work and the detailed Research, Plan, Draft, Review, and Verify workflows are not yet implemented.
+
+### Recent product-code decisions
+
+- EditorLM default workflow skills are now concise managed files under `.editorlm/skills/defaults/`; the generated project `AGENTS.md` is a short router to those skills and `.editorlm/PROJECT_MAP.md`.
+- User-created or user-customized skills belong under `.editorlm/skills/user/` and are preserved by upgrades and **Restore EditorLM Workflow Defaults**.
+- Source Processing writes the authoritative `editorlm_source_processing: complete` marker in `CORPUS_MAP.md`. After that marker exists, Codex must direct the user to **Review Evidence Gaps**, rather than proposing processing again.
+- `WORK_LOG.md` records project artifact changes, but it is not the source of truth for processing completion.
+
+### Last verified state
+
+- `npm test` passed: **49 tests**, 0 failures.
+- The current local distribution is `release/editorlm-0.0.68.vsix`.
+- `.vscodeignore` now keeps development-only material out of the VSIX. The package contains only `package.json` and the compiled `out/src` extension runtime.
+
+### Resume order
+
+1. Complete and verify Stage 7 deployment: configure Supabase email delivery/redirects, set the server-side OpenAI secret, deploy `embedding-gateway`, activate an invited account, and perform one authenticated approved embedding request.
+2. Update Stage 7 status and tests only after those end-to-end checks pass.
+3. Refine and approve Stage 8 before implementing local embedding storage and semantic retrieval.
+4. Design the detailed Research, Plan, Draft, Review, and Verify skills before treating them as implemented workflows.
 
 ## 2026-08-18 — Stage 7 gateway foundation
 
