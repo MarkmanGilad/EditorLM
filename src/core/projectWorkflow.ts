@@ -14,11 +14,12 @@ export const defaultProjectFolders = [
 export interface WorkflowSnapshot {
   initialized: boolean;
   projectSubject?: ProjectSubjectState;
+  sourceProcessing?: "complete";
 }
 
 export type ProjectSubjectState = "missing" | "draft" | "agreed";
 
-export type WorkflowStep = "initialize-project" | "define-subject" | "assess-processing";
+export type WorkflowStep = "initialize-project" | "define-subject" | "assess-processing" | "review-evidence";
 
 export interface WorkflowState {
   nextStep: WorkflowStep;
@@ -39,6 +40,9 @@ export function getWorkflowState(snapshot: WorkflowSnapshot): WorkflowState {
   }
 
   if (snapshot.projectSubject === "agreed") {
+    if (snapshot.sourceProcessing === "complete") {
+      return { nextStep: "review-evidence", message: "Review the evidence gaps with Codex before planning or drafting." };
+    }
     return {
       nextStep: "assess-processing",
       message: "Add sources to sources/ using Windows File Explorer or VS Code Explorer. Then, in Codex, type Assess Source Processing.",

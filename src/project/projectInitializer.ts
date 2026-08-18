@@ -12,6 +12,7 @@ export interface ProjectLanguages {
 const defaultSkillNames = [
   "project-context",
   "source-processing",
+  "evidence-review",
   "embedding",
   "research",
   "plan",
@@ -31,6 +32,7 @@ export async function initializeProject(
   await Promise.all([
     writeIfMissing(join(rootPath, "AGENTS.md"), buildProjectAgents(languages)),
     writeIfMissing(join(rootPath, ".editorlm", "PROJECT_MAP.md"), buildProjectMap()),
+    writeIfMissing(join(rootPath, ".editorlm", "WORK_LOG.md"), buildWorkLog()),
     writeIfMissing(join(rootPath, ".editorlm", "tools", "README.md"), buildToolsReadme()),
     writeIfMissing(join(rootPath, ".editorlm", "tools", "extract-html.py"), buildHtmlExtractorScript()),
     writeFile(join(rootPath, ".editorlm", "tools", "extract-source.py"), buildSourceExtractorScript(), "utf8"),
@@ -83,8 +85,8 @@ async function readProjectLanguages(rootPath: string): Promise<ProjectLanguages>
     const agents = await readFile(join(rootPath, "AGENTS.md"), "utf8");
     const conversation = agents.match(/^- Converse with the user in: (English|Hebrew)$/m)?.[1];
     const artifact = agents.match(/^- Create or substantially rewrite project artifacts in: (English|Hebrew)$/m)?.[1];
-    if (isLanguage(conversation) && isLanguage(artifact)) {
-      return { conversation, artifact };
+    if (isLanguage(conversation)) {
+      return { conversation, artifact: isLanguage(artifact) ? artifact : "English" };
     }
   } catch {
     // Default to English when no previous EditorLM language policy can be recovered.
@@ -115,15 +117,64 @@ export async function upgradeProjectSubjectStartGuidance(rootPath: string): Prom
     throw error;
   }
 
-  if (!content.includes("editorlm-project-subject-start: v4")) {
+  const projectSubjectBlock = /<!-- editorlm-project-subject-start: v\d+ -->[\s\S]*?(?=\r?\n<!-- editorlm-|$)/;
+  if (projectSubjectBlock.test(content)) {
+    await writeFile(agentsPath, content.replace(projectSubjectBlock, projectSubjectStartGuidance()), "utf8");
+  } else {
     await appendFile(agentsPath, `\n${projectSubjectStartGuidance()}\n`, "utf8");
   }
-  await Promise.all([
-    upgradeEvidenceGapSkill(rootPath),
-    upgradeAgentWorkflowGuidance(rootPath),
-    upgradeConversationLanguageDirective(rootPath),
-    upgradeProjectMapUserSkills(rootPath),
-  ]);
+  // These operations update overlapping managed files. Keep them serial so a
+  // language or workflow refresh cannot overwrite another refresh.
+  await upgradeAgentWorkflowGuidance(rootPath);
+  await upgradeConversationLanguageDirective(rootPath);
+  await refreshManagedDefaultSkills(rootPath);
+  await upgradeProjectMapUserSkills(rootPath);
+  await writeIfMissing(join(rootPath, ".editorlm", "WORK_LOG.md"), buildWorkLog());
+  // These two functions both update AGENTS.md, so keep them serial to avoid
+  // one managed-guidance update overwriting the other.
+  await upgradeWorkLogGuidance(agentsPath);
+  await upgradeCanonicalStatusGuidance(agentsPath);
+  await upgradeWorkLogTemplate(rootPath);
+}
+
+async function upgradeWorkLogGuidance(agentsPath: string): Promise<void> {
+  const content = await readFile(agentsPath, "utf8");
+  const block = /<!-- editorlm-work-log: v\d+ -->\r?\n## Work log\r?\n\r?\n[^\r\n]*/;
+  const updated = block.test(content)
+    ? content.replace(block, workLogGuidance())
+    : `${content.trimEnd()}\n\n${workLogGuidance()}\n`;
+
+  if (updated !== content) {
+    await writeFile(agentsPath, updated, "utf8");
+  }
+}
+
+async function upgradeWorkLogTemplate(rootPath: string): Promise<void> {
+  const logPath = join(rootPath, ".editorlm", "WORK_LOG.md");
+  let content: string;
+  try {
+    content = await readFile(logPath, "utf8");
+  } catch (error: unknown) {
+    if (isNotFound(error)) {
+      return;
+    }
+    throw error;
+  }
+
+  const updated = content.replace(
+    /^Short handoff record for Codex and the user\..*$/m,
+    "Short handoff record for Codex and the user. Add one entry whenever Codex creates or updates a project file; do not log ordinary chat turns that do not change a file.",
+  );
+  if (updated !== content) {
+    await writeFile(logPath, updated, "utf8");
+  }
+}
+
+async function upgradeCanonicalStatusGuidance(agentsPath: string): Promise<void> {
+  const content = await readFile(agentsPath, "utf8");
+  if (!content.includes("editorlm-canonical-status: v1")) {
+    await appendFile(agentsPath, `\n${canonicalStatusGuidance()}\n`, "utf8");
+  }
 }
 
 async function upgradeProjectMapUserSkills(rootPath: string): Promise<void> {
@@ -180,6 +231,10 @@ ${buildLanguagePolicy(languages)}
 
 Read \`.editorlm/PROJECT_MAP.md\` before source-grounded work. This hidden EditorLM area contains managed workflow files and source knowledge; keep the user's visible project files at the project root.
 
+${workLogGuidance()}
+
+${canonicalStatusGuidance()}
+
 ${projectSubjectStartGuidance()}
 
 ${agentWorkflowGuidance()}
@@ -219,27 +274,43 @@ function buildConversationLanguageDirective(conversationLanguage: string): strin
 }
 
 function projectSubjectStartGuidance(): string {
-  return `<!-- editorlm-project-subject-start: v4 -->
+  return `<!-- editorlm-project-subject-start: v5 -->
 ## EditorLM Project Subject start
 
-When the user says \`Start Project Definition\`, immediately read and follow \`.editorlm/skills/defaults/project-context/SKILL.md\`. Begin by asking exactly: **What are you writing, and what will be your sources?** Ask at most one focused follow-up question at a time, and only if the answer is not clear enough to direct Source Processing. Do not turn this step into planning, outlining, or a long questionnaire. When the subject is clear enough, briefly summarize it and ask whether the user wants a draft. Do not create \`PROJECT_SUBJECT.md\` until the user has provided enough context and asks for a draft. Do not wait for the user to open or explain the skill file.`;
+On \`Start Project Definition\`, read and follow \`.editorlm/skills/defaults/project-context/SKILL.md\`. Do not start source processing until the user approves \`PROJECT_SUBJECT.md\`.`;
+}
+
+function workLogGuidance(): string {
+  return `<!-- editorlm-work-log: v2 -->
+## Work log
+
+Read \`.editorlm/WORK_LOG.md\` when resuming project work. Whenever you create or update any project file, add a short human summary to its EditorLM fallback entry (or append one if no entry exists): Done; Decisions/approvals; Exceptions or open gaps; and Next. Do not log chat replies that do not change a file.`;
+}
+
+function canonicalStatusGuidance(): string {
+  return `<!-- editorlm-canonical-status: v1 -->
+## Determining current project status
+
+Do not infer the current workflow status from \`.editorlm/WORK_LOG.md\`. The work log is only a concise handoff and audit record; it can be incomplete or delayed.
+
+Before proposing a next workflow action, inspect the canonical project artifacts: \`PROJECT_SUBJECT.md\` for subject approval; \`.editorlm/knowledge/corpus/CORPUS_MAP.md\` for the exact \`editorlm_source_processing: complete\` marker and links to knowledge artifacts; and the relevant plan or draft files for later work. If the corpus map has the completion marker, do not tell the user to run Source Processing again. Continue with \`Review Evidence Gaps\` instead.`;
 }
 
 function agentWorkflowGuidance(): string {
-  return `<!-- editorlm-agent-workflow: v4 -->
+  return `<!-- editorlm-agent-workflow: v5 -->
 ## Big-picture workflow
 
-EditorLM is the local project and source-knowledge layer; it is not a second chat, editor, planner, or file explorer. Use normal Codex conversation, workspace tools, and file-edit approval behavior. Read \`.editorlm/PROJECT_MAP.md\` before source-grounded work.
+Read \`.editorlm/PROJECT_MAP.md\` before source-grounded work. Use normal Codex conversation and file-edit approval behavior; EditorLM is not a second chat, editor, or planner.
 
-EditorLM-managed scripts under \`.editorlm/tools/\`, including \`.editorlm/tools/extract-source.py\`, are product tools rather than user project artifacts. Do not edit them while working in a project. If a tool has a defect, explain it to the user and request an EditorLM product update; use the documented command only after the user approves the source scope.
+1. **Project definition:** On \`Start Project Definition\`, use \`skills/defaults/project-context/SKILL.md\`.
+2. **Source processing:** On \`Assess Source Processing\`, use \`skills/defaults/source-processing/SKILL.md\`. The user adds originals under \`sources/\`; EditorLM performs only automatic local registration.
+3. **Evidence review:** On \`Review Evidence Gaps\`, use \`skills/defaults/evidence-review/SKILL.md\`.
+4. **Embedding:** On \`Assess Embedding\`, use \`skills/defaults/embedding/SKILL.md\`. Never embed automatically.
+5. **Plan, draft, review, verify:** Use the matching default skill. Before proposing \`PLAN.md\` or writing, complete evidence review. Never search, download, or use external material without explicit permission.
 
-User-created or user-customized skills belong under \`.editorlm/skills/user/<skill-name>/SKILL.md\`. Do not edit the default skills directly under \`.editorlm/skills/defaults/\` during project work; the user restores those defaults through the EditorLM panel. Keep custom workflow guidance in \`.editorlm/skills/user/\` instead.
+Keep user skills in \`.editorlm/skills/user/\`. Do not edit managed defaults or tools during project work.
 
-1. **Project Subject:** After the user selects the one **Set Up EditorLM Project** button, begin when they say \`Start Project Definition\`. Read \`.editorlm/skills/defaults/project-context/SKILL.md\`, ask its focused opening question, and help create \`PROJECT_SUBJECT.md\`. Do not treat it as active until the user explicitly approves it.
-2. **Sources and Basic Source Processing:** The user adds original material under \`sources/\` (subfolders are allowed). EditorLM automatically records only bounded local readiness work. Do not treat \`.editorlm/excluded/\` as evidence unless the user explicitly asks.
-3. **Source processing:** When the user says \`Assess Source Processing\` or asks naturally about source processing, read \`.editorlm/skills/defaults/source-processing/SKILL.md\`. Assess the complete registered corpus by relevance, recommend the smallest useful scope, explain why, and wait for explicit user approval before reading sources or creating artifacts. For approved sources that need conversion, run the documented local extractor first; then use normal Codex reading and file-edit approval behavior to create the documented knowledge artifacts. Do not look for or invent a \`process-sources\` command. A user may edit the skill to waive approval. If processing was declined, raise it again only when it becomes materially useful.
-4. **Embedding:** Only after summaries exist, assess whether semantic retrieval would materially help. When the user says \`Assess Embedding\`, read \`.editorlm/skills/defaults/embedding/SKILL.md\`, recommend the smallest useful set of already processed sources, and wait for separate approval before any embedding tool or provider call. Do not embed automatically. A changed Project Subject creates new context summaries only; it does not rebuild unchanged vectors.
-5. **Evidence, planning, and writing:** Before proposing \`PLAN.md\`, identify likely missing material. Ask whether the user wants to add it, explicitly authorize a web search, or proceed without it. Repeat this rule during research, planning, drafting, review, and verification. Never search, download, or rely on external material without permission. Then use the normal Codex approval flow to create and revise visible Markdown artifacts at the project root.
+EditorLM-managed scripts under \`.editorlm/tools/\` are product tools. If one appears defective, explain the issue and request an EditorLM product update; do not patch it inside the project.
 
 ## User-facing workflow language
 
@@ -247,7 +318,7 @@ Never expose EditorLM's internal implementation stages or stage numbers to the u
 
 ## Next-step rule
 
-At the end of every response, state one clear next action the user can take. Never end with an answer that leaves the user without direction. Keep the direction brief and relevant: a focused question, an approval request, a phrase to type, or a file/action to review.`;
+At the end of every response, state one clear next action the user can take.`;
 }
 
 function buildProjectMap(): string {
@@ -262,6 +333,7 @@ function buildProjectMap(): string {
 - Original sources: [sources/](../sources/)
 - [Excluded documents](excluded/) — intentionally outside the active corpus
 - [Corpus map](knowledge/corpus/CORPUS_MAP.md) — available after Source Processing
+- [Work log](WORK_LOG.md) — concise file-change and handoff record
 - [Local agent tools](tools/README.md) — local scripts and their approval rules
 
 ## Working artifacts and skills
@@ -273,6 +345,22 @@ function buildProjectMap(): string {
 ## Evidence
 
 Use material in \`sources/\` as project evidence. Use \`.editorlm/excluded/\` only when the user explicitly requests it.
+`;
+}
+
+function buildWorkLog(): string {
+  return `# EditorLM Work Log
+
+Short handoff record for Codex and the user. EditorLM automatically records qualifying file changes. Codex adds a concise human summary when the change needs explanation; do not log ordinary chat turns that do not change a file.
+
+## Entry format
+
+### YYYY-MM-DD — Short step name
+
+- Done: …
+- Decisions/approvals: …
+- Exceptions or open gaps: …
+- Next: …
 `;
 }
 
@@ -328,23 +416,42 @@ Converse with the user in ${conversationLanguage}.
 
 ${languageDirective}
 
-Use normal Codex conversation and file-edit approval behavior. First inspect \`sources/\`, the EditorLM panel status, and any existing corpus artifacts. Decide whether processing registered sources would materially help the user's current task. If so, recommend the smallest useful scope (specific files, a folder, new/changed files, or the whole corpus) and explain why.
+## Activation
 
-Do not read selected source content, create summaries, request external services, or run a local AI-processing script until the user explicitly approves the proposed scope. If the user declines, record no false completion state; remind the user later only when the missing processing becomes materially relevant. If the user changes this skill to waive approval, follow the user's edited instruction.
+When the user says \`Assess Source Processing\`, follow this skill. If \`.editorlm/knowledge/corpus/CORPUS_MAP.md\` already contains \`editorlm_source_processing: complete\`, do not process again; direct the user to \`Review Evidence Gaps\`.
 
-For an initial corpus run, assess the complete registered corpus using the Project Subject, user instructions, source paths, and filenames. Do not include or exclude a source merely because of its format. List the proposed sources and any sources you recommend postponing because their names or paths make them clearly unrelated. If a filename or path does not reveal whether the source is relevant, include it in the proposed scope: read it and, once it is read, create its normal summaries. The user may approve all, exclude selected sources or folders, or approve a narrow scope. Later runs normally cover only new or changed sources.
+## Workflow
 
-During the assessment, identify sources in the proposed scope that need local source conversion before reading: HTML/HTM, RTF, CSV, Excel, selectable-text PDF, DOCX, and PPTX. After approval, run only the documented local extractor for each selected source, then read the parsed text and create its normal summaries. Images may enter through the separate approved vision rule. Do not silently omit files, install a dependency, or process an unextracted special format as though it were readable text.
+1. Read \`PROJECT_SUBJECT.md\`, the source inventory, and the corpus map. Assess the complete registered corpus by relevance, using the subject, source paths, and filenames. Do not include or exclude a source merely because of its format. Recommend the smallest useful scope; include unclear filenames so they can be read.
+2. Wait for explicit approval before reading selected source content, creating summaries, running an extractor, calling a provider, or changing the environment. If processing was declined, ask again only when it becomes materially useful.
+3. For each approved source, use normal reading for Markdown/plain text. For HTML/HTM, RTF, CSV, XLSX, XLS, selectable-text PDF, DOCX, or PPTX, first follow the documented local command in \`.editorlm/tools/README.md\`. Read the resulting parsed text, not an original binary file.
+4. Create or refresh: a one-to-three-sentence corpus overview entry, \`GENERAL_SUMMARY.md\`, \`ACTIVE_CONTEXT_SUMMARY.md\`, and source links in \`CORPUS_MAP.md\`. For images, use approved vision only for non-text content; stop on long or dense text images until OCR exists.
+5. When the approved scope is complete, document failures, exclusions, or postponements. Then add the required completion marker at the top of \`CORPUS_MAP.md\` before reporting completion:
 
-For every approved Markdown or plain-text source, use normal Codex file reading and file-edit approval behavior to create or refresh all three knowledge levels: (A) a one-to-three-sentence neutral overview entry and topic labels in \`.editorlm/knowledge/corpus/CORPUS_OVERVIEW.md\`; (B) the fuller neutral \`GENERAL_SUMMARY.md\`; and (C) the high-recall active-context summary. Update \`CORPUS_MAP.md\` with links to the original and generated artifacts. Do not look for or invent a \`process-sources\` command. Special formats enter this summary flow after local source conversion.
+\`\`\`md
+---
+editorlm_source_processing: complete
+---
+\`\`\`
 
-${processingAssessmentSafetyGuidance()}
+## Boundaries
 
-${stageSixExtractionGuidance()}
+Do not install packages, use the web, download material, call a provider, or invent a processing command without separate user approval. Do not add the completion marker after assessment or a partial run.
+`;
+  }
 
-${unifiedSourceScopeGuidance()}
+  if (skillName === "evidence-review") {
+    return `# Evidence Review
 
-${evidenceGapGuidance()}
+Converse with the user in ${conversationLanguage}.
+
+${languageDirective}
+
+When the user says \`Review Evidence Gaps\`, read \`PROJECT_SUBJECT.md\`, \`.editorlm/knowledge/corpus/CORPUS_MAP.md\`, and the relevant summaries. Confirm that Source Processing is complete before continuing.
+
+Identify material that appears necessary but missing for the Project Subject, such as a governing law, contract, cited case, referenced paper, or central factual source. Briefly explain why each gap matters.
+
+For every gap, ask the user to choose: add a local document, explicitly authorize a focused web search, or proceed without it. Never search, download, or rely on external material without that approval. Do not repeat Source Processing or start planning until the user chooses how to handle the gaps.
 `;
   }
 
@@ -359,6 +466,56 @@ Use normal Codex conversation and file-edit approval behavior. Do not embed a co
 
 Do not run an embedding tool, make an embedding-provider request, or create vectors until the user explicitly approves. The user may request all sources or a specific scope. If the user declined embedding earlier, raise it again only if retrieval is now materially needed. A user may edit this skill to waive approval. When an approved local tool exists, read \`.editorlm/tools/README.md\` and run only the applicable documented command.
 `;
+  }
+
+  if (skillName === "research") {
+    return `# Research
+
+Converse with the user in ${conversationLanguage}.
+
+${languageDirective}
+
+Read the Project Subject and corpus navigation first. Use the overview to select relevant summaries, then open source material only when needed. Keep claims tied to available evidence and distinguish inferences. Ask before any web search, download, or external source use.`;
+  }
+
+  if (skillName === "plan") {
+    return `# Plan
+
+Converse with the user in ${conversationLanguage}.
+
+${languageDirective}
+
+Use the agreed Project Subject, evidence review, and relevant corpus knowledge to create or revise the requested plan. Make the intended artifact, main argument or structure, evidence needs, assumptions, and next writing decisions clear. Do not silently treat unresolved evidence gaps as settled.`;
+  }
+
+  if (skillName === "draft") {
+    return `# Draft
+
+Converse with the user in ${conversationLanguage}.
+
+${languageDirective}
+
+Use the Project Subject, current plan, and relevant source knowledge to create or revise the requested Markdown artifact. Ground factual claims in available sources, label uncertainty, and preserve the user's decisions. Do not invent citations or source support.`;
+  }
+
+  if (skillName === "review") {
+    return `# Review
+
+Converse with the user in ${conversationLanguage}.
+
+${languageDirective}
+
+Review the requested artifact against its Project Subject, plan, and available evidence. Identify unclear reasoning, unsupported claims, missing support, and structural problems. Explain proposed changes before material revisions unless the user asked you to revise it.`;
+  }
+
+  if (skillName === "verify") {
+    return `# Verify
+
+Converse with the user in ${conversationLanguage}.
+
+${languageDirective}
+
+Verify requested claims, quotations, links, and citations against the original source or its recorded location. Report what is verified, what remains uncertain, and what cannot be verified. Do not invent a source, page, quotation, or citation.`;
   }
 
   return `# ${skillName}
@@ -392,17 +549,26 @@ async function upgradeAgentWorkflowGuidance(rootPath: string): Promise<void> {
   const toolsPath = join(rootPath, ".editorlm", "tools", "README.md");
   const embeddingSkillPath = join(rootPath, ".editorlm", "skills", "defaults", "embedding", "SKILL.md");
   const sourceSkillPath = join(rootPath, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md");
+  const evidenceReviewSkillPath = join(rootPath, ".editorlm", "skills", "defaults", "evidence-review", "SKILL.md");
+  const languages = await readProjectLanguages(rootPath);
   await writeIfMissing(toolsPath, buildToolsReadme());
   await writeIfMissing(join(rootPath, ".editorlm", "tools", "extract-html.py"), buildHtmlExtractorScript());
   await writeFile(join(rootPath, ".editorlm", "tools", "extract-source.py"), buildSourceExtractorScript(), "utf8");
   await upgradeHtmlExtractorToolReadme(toolsPath);
   await upgradeLocalSourceExtractorToolReadme(toolsPath);
   await upgradeManagedToolsReadme(toolsPath);
-  await writeIfMissing(embeddingSkillPath, buildDefaultSkill("embedding", "English"));
+  await writeIfMissing(embeddingSkillPath, buildDefaultSkill("embedding", languages.conversation));
+  await mkdir(dirname(sourceSkillPath), { recursive: true });
+  await writeFile(sourceSkillPath, buildDefaultSkill("source-processing", languages.conversation), "utf8");
+  await writeIfMissing(evidenceReviewSkillPath, buildDefaultSkill("evidence-review", languages.conversation));
   let agents = await readFile(agentsPath, "utf8");
   agents = removeUserFacingStageLabels(agents);
+  const workflowBlock = /<!-- editorlm-agent-workflow: v\d+ -->[\s\S]*?(?=\r?\n<!-- editorlm-|$)/;
+  if (workflowBlock.test(agents)) {
+    agents = agents.replace(workflowBlock, agentWorkflowGuidance());
+  }
   await writeFile(agentsPath, agents, "utf8");
-  if (!agents.includes("editorlm-agent-workflow: v4")) {
+  if (!agents.includes("editorlm-agent-workflow: v5")) {
     await appendFile(agentsPath, `\n${agentWorkflowGuidance()}\n`, "utf8");
   }
   if (!agents.includes("editorlm-managed-tools: v1")) {
@@ -411,38 +577,15 @@ async function upgradeAgentWorkflowGuidance(rootPath: string): Promise<void> {
   if (!agents.includes("editorlm-user-skills: v1")) {
     await appendFile(agentsPath, `\n${userSkillsGuidance()}\n`, "utf8");
   }
-  let sourceSkill = await readFile(sourceSkillPath, "utf8");
-  const outdatedHtmlRule = "including registered PDF, DOCX, PPTX, CSV, Excel, and image sources, as well as unsupported formats such as HTML or RTF.";
-  if (sourceSkill.includes(outdatedHtmlRule)) {
-    sourceSkill = sourceSkill.replace(
-      outdatedHtmlRule,
-      "including registered PDF, DOCX, PPTX, RTF, CSV, Excel, and image sources. HTML/HTM and RTF sources may enter through approved local source conversion.",
-    );
-  }
-  sourceSkill = removeUserFacingStageLabels(sourceSkill);
-  const upgrades: string[] = [];
-  if (!sourceSkill.includes("editorlm-agent-directed-processing: v1")) {
-    upgrades.push(agentDirectedProcessingGuidance());
-  }
-  if (!sourceSkill.includes("editorlm-processing-assessment-safety: v1")) {
-    upgrades.push(processingAssessmentSafetyGuidance());
-  }
-  if (!sourceSkill.includes("editorlm-readable-text-processing: v3")) {
-    upgrades.push(readableTextProcessingGuidance());
-  }
-  if (!sourceSkill.includes("editorlm-html-extraction: v1")) {
-    upgrades.push(htmlExtractionGuidance());
-  }
-  if (!sourceSkill.includes("editorlm-local-source-conversion: v1")) {
-    upgrades.push(stageSixExtractionGuidance());
-  }
-  if (!sourceSkill.includes("editorlm-unified-source-scope: v1")) {
-    upgrades.push(unifiedSourceScopeGuidance());
-  }
-  if (upgrades.length > 0) {
-    sourceSkill += `\n${upgrades.join("\n\n")}\n`;
-  }
-  await writeFile(sourceSkillPath, sourceSkill, "utf8");
+}
+
+async function refreshManagedDefaultSkills(rootPath: string): Promise<void> {
+  const languages = await readProjectLanguages(rootPath);
+  await Promise.all(defaultSkillNames.map(async (skillName) => {
+    const skillPath = join(rootPath, ".editorlm", "skills", "defaults", skillName, "SKILL.md");
+    await mkdir(dirname(skillPath), { recursive: true });
+    await writeFile(skillPath, buildDefaultSkill(skillName, languages.conversation), "utf8");
+  }));
 }
 
 async function upgradeHtmlExtractorToolReadme(toolsPath: string): Promise<void> {
@@ -568,6 +711,56 @@ For an initial corpus run, assess the complete registered corpus using the Proje
 During the assessment, identify sources in the proposed scope that need local source conversion before reading: HTML/HTM, RTF, CSV, Excel, selectable-text PDF, DOCX, and PPTX. After approval, run only the documented local extractor for each selected source, then read the parsed text and create its normal summaries. Images may enter through the separate approved vision rule. Do not silently omit files, install a dependency, or process an unextracted special format as though it were readable text.
 
 For every approved Markdown or plain-text source, use normal Codex file reading and file-edit approval behavior to create or refresh three knowledge levels: (A) a one-to-three-sentence neutral overview entry and topic labels in \`.editorlm/knowledge/corpus/CORPUS_OVERVIEW.md\`; (B) the fuller neutral \`GENERAL_SUMMARY.md\`; and (C) the high-recall active-context summary. Update \`CORPUS_MAP.md\` with links to the original and generated artifacts. Do not look for, create, or claim to run a \`process-sources\` command. Special formats enter this flow after local source conversion.`;
+}
+
+function processingCompletionGuidance(): string {
+  return `<!-- editorlm-processing-completion: v2 -->
+## Required completion record
+
+The final action of a completed, user-approved Source Processing scope is a file edit—not merely a chat statement. Before saying that processing is complete, add this exact YAML frontmatter at the very top of \`.editorlm/knowledge/corpus/CORPUS_MAP.md\` (above \`# Corpus Map\`):
+
+\`\`\`md
+---
+editorlm_source_processing: complete
+---
+\`\`\`
+
+Use the marker only when the approved scope is complete, including clearly documented failures, exclusions, or postponements. Do not add it after an assessment or a partial run. Do not report completion until you have written and verified this marker.`;
+}
+
+async function upgradeSourceProcessingCompletionRule(skillPath: string): Promise<void> {
+  let content: string;
+  try {
+    content = await readFile(skillPath, "utf8");
+  } catch (error: unknown) {
+    if (isNotFound(error)) return;
+    throw error;
+  }
+  if (!content.includes("editorlm-processing-completion: v2")) {
+    content += `\n${processingCompletionGuidance()}\n`;
+    await writeFile(skillPath, content, "utf8");
+  }
+}
+
+async function upgradeSourceProcessingStatusRule(skillPath: string): Promise<void> {
+  let content: string;
+  try {
+    content = await readFile(skillPath, "utf8");
+  } catch (error: unknown) {
+    if (isNotFound(error)) return;
+    throw error;
+  }
+  if (!content.includes("editorlm-source-processing-status: v1")) {
+    content += `\n${sourceProcessingStatusGuidance()}\n`;
+    await writeFile(skillPath, content, "utf8");
+  }
+}
+
+function sourceProcessingStatusGuidance(): string {
+  return `<!-- editorlm-source-processing-status: v1 -->
+## Resume and evidence-review rule
+
+When resuming, do not use \`.editorlm/WORK_LOG.md\` as the source of truth for completion. Inspect \`.editorlm/knowledge/corpus/CORPUS_MAP.md\`. If it contains \`editorlm_source_processing: complete\`, do not propose Source Processing again. When the user says \`Review Evidence Gaps\`, verify that marker and the knowledge artifacts, then perform the Evidence-gap check without reprocessing sources.`;
 }
 
 function htmlExtractionGuidance(): string {

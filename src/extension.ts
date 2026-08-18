@@ -1,4 +1,5 @@
 import * as fs from "node:fs/promises";
+import { existsSync } from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 
@@ -16,6 +17,7 @@ import {
   type ProjectLanguages,
   upgradeProjectSubjectStartGuidance,
 } from "./project/projectInitializer.js";
+import { appendAutomaticFileChange, isWorkLoggablePath, type WorkLogFileChange } from "./project/workLog.js";
 import { collectSourceInventory, isSupportedSourcePath, type SourceInventory } from "./sources/sourceDiscovery.js";
 import {
   getBasicProcessingSummary,
@@ -42,6 +44,7 @@ export function activate(context: vscode.ExtensionContext): void {
     },
   }));
   const basicProcessingTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const workLogTimers = new Map<string, ReturnType<typeof setTimeout>>();
   context.subscriptions.push(vscode.window.registerWebviewViewProvider("editorlm.home", provider));
   const existingRoot = getWorkspaceRoot();
   if (existingRoot) {
@@ -65,10 +68,12 @@ export function activate(context: vscode.ExtensionContext): void {
     sourceWatcher.onDidCreate((uri) => {
       provider.refresh();
       scheduleBasicSourceProcessing(uri, provider, basicProcessingTimers);
+      scheduleAutomaticWorkLog(uri, "created", workLogTimers);
     }),
     sourceWatcher.onDidChange((uri) => {
       provider.refresh();
       scheduleBasicSourceProcessing(uri, provider, basicProcessingTimers);
+      scheduleAutomaticWorkLog(uri, "updated", workLogTimers);
     }),
     sourceWatcher.onDidDelete(() => provider.refresh()),
   );
@@ -93,7 +98,27 @@ export function activate(context: vscode.ExtensionContext): void {
     for (const timer of basicProcessingTimers.values()) {
       clearTimeout(timer);
     }
+    for (const timer of workLogTimers.values()) {
+      clearTimeout(timer);
+    }
   }));
+}
+
+function scheduleAutomaticWorkLog(
+  changedUri: vscode.Uri,
+  change: WorkLogFileChange,
+  timers: Map<string, ReturnType<typeof setTimeout>>,
+): void {
+  const root = getWorkspaceRoot();
+  if (!root || !existsSync(path.join(root.fsPath, "AGENTS.md"))) return;
+  const relativePath = vscode.workspace.asRelativePath(changedUri, false).replace(/\\/g, "/");
+  if (!isWorkLoggablePath(relativePath)) return;
+  const existing = timers.get(relativePath);
+  if (existing) clearTimeout(existing);
+  timers.set(relativePath, setTimeout(() => {
+    timers.delete(relativePath);
+    void appendAutomaticFileChange(root.fsPath, relativePath, change);
+  }, 500));
 }
 
 function scheduleBasicSourceProcessing(
@@ -266,6 +291,8 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
         ? "Start Project Definition"
         : workflow.nextStep === "assess-processing"
           ? "Assess Source Processing"
+          : workflow.nextStep === "review-evidence"
+            ? "Review Evidence Gaps"
           : undefined,
       sourceInventory,
       basicProcessing,
@@ -326,6 +353,7 @@ function getWorkspaceRoot(): vscode.Uri | undefined {
 async function getWorkflowSnapshot(root = getWorkspaceRoot()): Promise<{
   initialized: boolean;
   projectSubject?: ProjectSubjectState;
+  sourceProcessing?: "complete";
 }> {
   if (!root) {
     return { initialized: false };
@@ -339,7 +367,11 @@ async function getWorkflowSnapshot(root = getWorkspaceRoot()): Promise<{
   const subjectPath = path.join(root.fsPath, "PROJECT_SUBJECT.md");
   try {
     const subject = await fs.readFile(subjectPath, "utf8");
-    return { initialized, projectSubject: isProjectSubjectAgreed(subject) ? "agreed" : "draft" };
+    const mapPath = path.join(root.fsPath, ".editorlm", "knowledge", "corpus", "CORPUS_MAP.md");
+    const corpusMap = await pathExists(mapPath) ? await fs.readFile(mapPath, "utf8") : "";
+    const sourceProcessing = /(^editorlm_source_processing:\s*complete\s*$|Source processing is complete for the active corpus\.)/im.test(corpusMap)
+      ? "complete" as const : undefined;
+    return { initialized, projectSubject: isProjectSubjectAgreed(subject) ? "agreed" : "draft", sourceProcessing };
   } catch (error) {
     if (isNotFound(error)) {
       return { initialized, projectSubject: "missing" };
@@ -403,6 +435,7 @@ async function pathExists(target: string): Promise<boolean> {
     return false;
   }
 }
+
 
 function isNotFound(error: unknown): error is NodeJS.ErrnoException {
   return typeof error === "object" && error !== null && (error as NodeJS.ErrnoException).code === "ENOENT";

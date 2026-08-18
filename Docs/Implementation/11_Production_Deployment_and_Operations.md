@@ -10,9 +10,10 @@ Deploy the approved EditorLM services and distribute supported EditorLM releases
 
 1. Deploy the Stage 7 EditorLM account and embedding gateway to the selected cloud host.
 2. Configure production secrets, passwordless email authentication, invite-only allowances, rate limits, error handling, and data-retention controls. Use a production custom SMTP provider rather than Supabase's restricted built-in email service, so passwordless sign-in delivery is reliable and production email limits are appropriate.
-3. Publish a signed, versioned EditorLM release through the chosen delivery channel. The first supported delivery may remain a Windows installer that installs VS Code and the EditorLM VSIX; a standalone Code - OSS application is a later delivery option, not a prerequisite.
-4. Establish production configuration for the gateway URL, supported extension versions, release notes, upgrade paths, monitoring, incident response, and rollback. Keep the first beta free with server-configured allowances.
-5. Run an invite-only beta with explicit privacy disclosure, support channels, and operational review before broader availability.
+3. Host an EditorLM authentication-completion page on the production domain. After an email link is confirmed, it must plainly say that sign-in succeeded, explain that the user may return to EditorLM, and provide a visible **Open EditorLM** action that hands off to the VS Code callback. Never leave the user on a blank browser page.
+4. Publish a signed, versioned EditorLM release through the chosen delivery channel. The first supported delivery may remain a Windows installer that installs VS Code and the EditorLM VSIX; a standalone Code - OSS application is a later delivery option, not a prerequisite.
+5. Establish production configuration for the gateway URL, supported extension versions, release notes, upgrade paths, monitoring, incident response, and rollback. Keep the first beta free with server-configured allowances.
+6. Run an invite-only beta with explicit privacy disclosure, support channels, and operational review before broader availability.
 
 ## Explicit boundaries
 

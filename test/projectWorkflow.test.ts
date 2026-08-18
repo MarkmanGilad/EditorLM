@@ -19,6 +19,7 @@ import {
   upgradeProjectSubjectStartGuidance,
 } from "../src/project/projectInitializer.js";
 import { buildSourceExtractorScript } from "../src/project/sourceExtractor.js";
+import { appendAutomaticFileChange, isWorkLoggablePath } from "../src/project/workLog.js";
 import { ensureCodexSidebar, type CodexHost } from "../src/integrations/codexSidebar.js";
 import { collectSourceInventory } from "../src/sources/sourceDiscovery.js";
 import { processBasicTextSource, processExistingBasicTextSources } from "../src/sources/basicProcessing.js";
@@ -26,6 +27,29 @@ import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "../src
 import { getEditorLmPanelHtml } from "../src/ui/panel.js";
 
 const execFileAsync = promisify(execFile);
+
+test("automatic work log records artifacts but ignores source uploads and internal state", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-work-log-"));
+  try {
+    await mkdir(join(root, ".editorlm"), { recursive: true });
+    await writeFile(join(root, ".editorlm", "WORK_LOG.md"), "# EditorLM Work Log\n", "utf8");
+
+    assert.equal(isWorkLoggablePath("PLAN.md"), true);
+    assert.equal(isWorkLoggablePath(".editorlm/knowledge/corpus/CORPUS_MAP.md"), true);
+    assert.equal(isWorkLoggablePath("sources/new-paper.pdf"), false);
+    assert.equal(isWorkLoggablePath(".editorlm/source-registry.json"), false);
+    assert.equal(isWorkLoggablePath(".editorlm/WORK_LOG.md"), false);
+
+    await appendAutomaticFileChange(root, ".editorlm/knowledge/corpus/CORPUS_MAP.md", "updated");
+    await appendAutomaticFileChange(root, "sources/new-paper.pdf", "created");
+    const log = await readFile(join(root, ".editorlm", "WORK_LOG.md"), "utf8");
+    assert.match(log, /File updated/);
+    assert.match(log, /CORPUS_MAP\.md/);
+    assert.doesNotMatch(log, /new-paper\.pdf/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 async function runSourceExtractor(root: string, source: string, environment?: NodeJS.ProcessEnv): Promise<void> {
   await execFileAsync("python", [
@@ -121,7 +145,7 @@ test("restoring EditorLM workflow defaults preserves sources, knowledge, and use
 
     const agents = await readFile(join(root, "AGENTS.md"), "utf8");
     assert.match(agents, /Converse with the user in: Hebrew/);
-    assert.match(agents, /skills\/user\/<skill-name>\/SKILL\.md/);
+    assert.match(agents, /Keep user skills in `\.editorlm\/skills\/user\//);
     assert.doesNotMatch(agents, /Changed workflow/);
     assert.match(await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "utf8"), /# Source Processing/);
     assert.match(await readFile(join(root, ".editorlm", "tools", "extract-source.py"), "utf8"), /def extract_pdf/);
@@ -733,14 +757,13 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(agents, /\.editorlm\/excluded\/.*outside the corpus/s);
     assert.match(agents, /Start Project Definition/);
     assert.match(agents, /\.editorlm\/skills\/defaults\/project-context\/SKILL\.md/);
-    assert.match(agents, /What are you writing, and what will be your sources\?/);
-    assert.match(agents, /Ask at most one focused follow-up question at a time/);
-    assert.match(agents, /Do not create `PROJECT_SUBJECT\.md` until the user has provided enough context/);
-    assert.match(agents, /Set Up EditorLM Project/);
+    assert.match(agents, /follow `\.editorlm\/skills\/defaults\/project-context\/SKILL\.md`/);
+    assert.match(agents, /Do not start source processing until the user approves/);
     assert.match(agents, /At the end of every response, state one clear next action/);
-    assert.match(agents, /Source processing/);
-    assert.match(agents, /Assess the complete registered corpus by relevance/);
-    assert.match(agents, /Do not look for or invent a `process-sources` command/);
+    assert.match(agents, /editorlm-canonical-status: v1/);
+    assert.match(agents, /do not tell the user to run Source Processing again/);
+    assert.match(agents, /editorlm-agent-workflow: v5/);
+    assert.match(agents, /Review Evidence Gaps/);
     assert.match(agents, /Before proposing `PLAN\.md`/);
     assert.match(agents, /EditorLM-managed scripts under `\.editorlm\/tools\/`/);
 
@@ -762,26 +785,24 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(skill, /Do not create `PROJECT_SUBJECT\.md` yet/);
     assert.match(skill, /editorlm_project_subject: agreed/);
     const processingSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "utf8");
-    assert.match(processingSkill, /editorlm-evidence-gap-check: v1/);
-    assert.match(processingSkill, /explicitly authorize a web search/);
+    assert.match(processingSkill, /# Source Processing/);
+    assert.match(processingSkill, /Review Evidence Gaps/);
     assert.match(processingSkill, /smallest useful scope/);
-    assert.match(processingSkill, /Assessment safety boundary/);
-    assert.match(processingSkill, /Do \*\*not\*\* install packages or dependencies/);
-    assert.match(processingSkill, /one-to-three-sentence neutral overview entry/);
-    assert.match(processingSkill, /assess the complete registered corpus/);
+    assert.match(processingSkill, /Do not install packages/);
+    assert.match(processingSkill, /one-to-three-sentence corpus overview entry/);
+    assert.match(processingSkill, /assess the complete registered corpus/i);
     assert.match(processingSkill, /Do not include or exclude a source merely because of its format/);
-    assert.match(processingSkill, /If a filename or path does not reveal whether the source is relevant/);
-    assert.match(processingSkill, /editorlm-local-source-conversion: v1/);
+    assert.match(processingSkill, /include unclear filenames so they can be read/);
     assert.match(processingSkill, /HTML\/HTM, RTF, CSV/);
-    assert.match(processingSkill, /Do not try to open an original PDF.*text-editor file/s);
-    assert.match(processingSkill, /parsed-text\.txt/);
-    assert.match(processingSkill, /installed PDF viewer/);
-    assert.match(processingSkill, /editorlm-unified-source-scope: v1/);
+    assert.match(processingSkill, /parsed text, not an original binary file/);
+    assert.match(processingSkill, /completion marker/);
     assert.match(processingSkill, /long or dense text/);
     assert.doesNotMatch(processingSkill, /Stage\s+\d/);
     assert.doesNotMatch(processingSkill, /unsupported formats such as HTML or RTF/);
     const embeddingSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "embedding", "SKILL.md"), "utf8");
     assert.match(embeddingSkill, /Do not embed a corpus automatically/);
+    const evidenceReviewSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "evidence-review", "SKILL.md"), "utf8");
+    assert.match(evidenceReviewSkill, /Review Evidence Gaps/);
     const toolsReadme = await readFile(join(root, ".editorlm", "tools", "README.md"), "utf8");
     assert.match(toolsReadme, /Markdown and plain-text processing does not need a command/);
     assert.match(toolsReadme, /editorlm-managed-tools: v1/);
@@ -849,20 +870,14 @@ test("an existing project receives the clarified Project Subject start rule with
 
     const agents = await readFile(join(root, "AGENTS.md"), "utf8");
     assert.match(agents, /Keep this text/);
-    assert.match(agents, /Do not create `PROJECT_SUBJECT\.md` until the user has provided enough context/);
-    assert.match(agents, /Ask at most one focused follow-up question at a time/);
+    assert.match(agents, /Do not start source processing until the user approves/);
     assert.match(agents, /At the end of every response, state one clear next action/);
-    assert.match(agents, /editorlm-agent-workflow: v4/);
+    assert.match(agents, /editorlm-agent-workflow: v5/);
     assert.match(agents, /editorlm-managed-tools: v1/);
     const processingSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "utf8");
-    assert.match(processingSkill, /Wait for explicit user approval/);
-    assert.match(processingSkill, /editorlm-agent-directed-processing: v1/);
-    assert.match(processingSkill, /editorlm-processing-assessment-safety: v1/);
-    assert.match(processingSkill, /editorlm-readable-text-processing: v3/);
-    assert.match(processingSkill, /editorlm-html-extraction: v1/);
-    assert.match(processingSkill, /editorlm-local-source-conversion: v1/);
+    assert.match(processingSkill, /Wait for explicit approval/);
+    assert.match(processingSkill, /completion marker/);
     assert.doesNotMatch(processingSkill, /RTF remains unsupported/);
-    assert.match(processingSkill, /editorlm-unified-source-scope: v1/);
     assert.doesNotMatch(processingSkill, /Stage\s+\d/);
     assert.doesNotMatch(processingSkill, /unsupported formats such as HTML or RTF/);
     await stat(join(root, ".editorlm", "tools", "extract-html.py"));
@@ -874,6 +889,36 @@ test("an existing project receives the clarified Project Subject start rule with
     assert.match(toolsReadme, /editorlm-html-extractor: v1/);
     assert.match(toolsReadme, /python \.editorlm\/tools\/extract-html\.py --source/);
     assert.match(toolsReadme, /python \.editorlm\/tools\/extract-source\.py --source/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("an existing project upgrades its work-log rule without losing log entries", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-project-"));
+  try {
+    await mkdir(join(root, ".editorlm", "skills", "defaults", "source-processing"), { recursive: true });
+    await writeFile(
+      join(root, "AGENTS.md"),
+      "# User instructions\n\n<!-- editorlm-work-log: v1 -->\n## Work log\n\nRead `.editorlm/WORK_LOG.md` when resuming project work. After every meaningful completed step, append one short entry.\n",
+      "utf8",
+    );
+    await writeFile(
+      join(root, ".editorlm", "WORK_LOG.md"),
+      "# EditorLM Work Log\n\nShort handoff record for Codex and the user. Add one entry after each meaningful completed step; do not log ordinary chat turns.\n\n### Earlier work\n\n- Done: Kept.\n",
+      "utf8",
+    );
+    await writeFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "# Source Processing\n", "utf8");
+
+    await upgradeProjectSubjectStartGuidance(root);
+
+    const agents = await readFile(join(root, "AGENTS.md"), "utf8");
+    const log = await readFile(join(root, ".editorlm", "WORK_LOG.md"), "utf8");
+    assert.match(agents, /editorlm-work-log: v2/);
+    assert.match(agents, /Whenever you create or update any project file/);
+    assert.doesNotMatch(agents, /After every meaningful completed step/);
+    assert.match(log, /whenever Codex creates or updates a project file/);
+    assert.match(log, /Done: Kept\./);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

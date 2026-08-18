@@ -1,7 +1,13 @@
 .editorlm/**
+AGENTS.md
+.gitignore
 Docs/**
 gateway/**
+media/**
 node_modules/**
+package-lock.json
+.pnpm-store/**
+.vscode/**
 out/test/**
 release/**
 skills/**
