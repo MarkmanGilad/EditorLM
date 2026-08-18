@@ -65,12 +65,12 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
     <p class="status">Project: ${state.initialized ? "initialized" : "not initialized"}</p>
     ${getAccountStatusHtml(accountState)}
     ${state.signInEmail ? `<div class="prompt"><p><strong>Check your email.</strong></p><p>We sent an EditorLM sign-in link to <code>${escapeHtml(state.signInEmail)}</code>. Open it in this device's browser to return to VS Code.</p></div>` : ""}
-    ${state.codexPrompt ? "" : `<p class="next">${escapeHtml(state.nextMessage)}</p>`}
+    ${setupAllowed && (state.codexPrompt ? "" : `<p class="next">${escapeHtml(state.nextMessage)}</p>`)}
     ${action}
-    ${state.codexPrompt ? getCodexPromptHtml(state.codexPrompt) : ""}
-    ${state.sourceInventory ? getSourceInventoryHtml(state.sourceInventory, state.basicProcessing) : ""}
-    ${state.initialized ? '<div class="prompt"><p><strong>Continue with Codex.</strong> Codex will explain the next step at the end of each response. You may always ask it to work on a specific source, folder, or artifact.</p></div>' : ""}
-    ${state.initialized ? '<section class="settings"><p class="status">EditorLM Settings</p><button class="choice" data-command="restore-workflow-defaults">Restore EditorLM Workflow Defaults</button></section>' : ""}
+    ${setupAllowed && state.codexPrompt ? getCodexPromptHtml(state.codexPrompt) : ""}
+    ${setupAllowed && state.sourceInventory ? getSourceInventoryHtml(state.sourceInventory, state.basicProcessing) : ""}
+    ${setupAllowed && state.initialized ? '<div class="prompt"><p><strong>Continue with Codex.</strong> Codex will explain the next step at the end of each response. You may always ask it to work on a specific source, folder, or artifact.</p></div>' : ""}
+    ${setupAllowed && state.initialized ? '<section class="settings"><p class="status">EditorLM Settings</p><button class="choice" data-command="restore-workflow-defaults">Restore EditorLM Workflow Defaults</button></section>' : ""}
   </main>
   <script>
     const vscode = acquireVsCodeApi();
