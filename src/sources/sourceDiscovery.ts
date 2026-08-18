@@ -10,12 +10,12 @@ export interface SourceInventory {
 }
 
 const supportedExtensions = new Set([
-  ".md", ".markdown", ".txt", ".csv", ".xls", ".xlsx", ".pdf", ".docx", ".pptx",
+  ".md", ".markdown", ".txt", ".html", ".htm", ".rtf", ".csv", ".xls", ".xlsx", ".pdf", ".docx", ".pptx",
   ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff",
 ]);
 
 const ignoredTopLevelFolders = new Set([
-  "excluded", "planning", "draft", "skills", ".editorlm", ".git", ".vscode",
+  ".editorlm", ".git", ".vscode", "docs", "draft", "excluded", "knowledge", "planning", "skills", "tools",
 ]);
 
 const generatedKnowledgeExtensions = new Set([".md", ".markdown"]);
@@ -38,17 +38,24 @@ export function collectSourceInventory(relativePaths: readonly string[]): Source
       continue;
     }
 
+    if (isRootMarkdownArtifact(relativePath)) {
+      continue;
+    }
+
     const [topLevel] = relativePath.split("/");
-    if (topLevel === "excluded") {
+    if (relativePath.startsWith(".editorlm/excluded/")) {
       inventory.excludedCount += 1;
       continue;
     }
 
-    if ((topLevel === "knowledge" || topLevel === "docs") && isGeneratedKnowledgeArtifact(relativePath)) {
+    if (relativePath.startsWith(".editorlm/knowledge/") && isGeneratedKnowledgeArtifact(relativePath)) {
       continue;
     }
 
     if (topLevel === "sources") {
+      if (isTemporaryOfficeFile(relativePath)) {
+        continue;
+      }
       const source = { path: relativePath };
       if (isSupportedSourcePath(relativePath)) {
         inventory.unprocessed.push(source);
@@ -71,11 +78,19 @@ export function collectSourceInventory(relativePaths: readonly string[]): Source
 }
 
 export function isSupportedSourcePath(relativePath: string): boolean {
+  if (isTemporaryOfficeFile(relativePath)) {
+    return false;
+  }
   const extensionStart = relativePath.lastIndexOf(".");
   if (extensionStart < 0) {
     return false;
   }
   return supportedExtensions.has(relativePath.slice(extensionStart).toLowerCase());
+}
+
+export function isTemporaryOfficeFile(relativePath: string): boolean {
+  const fileName = normalizeRelativePath(relativePath).split("/").at(-1) ?? "";
+  return fileName.startsWith("~$");
 }
 
 function normalizeRelativePath(inputPath: string): string {
@@ -85,4 +100,8 @@ function normalizeRelativePath(inputPath: string): string {
 function isGeneratedKnowledgeArtifact(relativePath: string): boolean {
   const extensionStart = relativePath.lastIndexOf(".");
   return extensionStart >= 0 && generatedKnowledgeExtensions.has(relativePath.slice(extensionStart).toLowerCase());
+}
+
+function isRootMarkdownArtifact(relativePath: string): boolean {
+  return !relativePath.includes("/") && generatedKnowledgeExtensions.has(relativePath.slice(relativePath.lastIndexOf(".")).toLowerCase());
 }

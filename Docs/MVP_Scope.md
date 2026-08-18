@@ -22,7 +22,7 @@ The user should be able to turn a folder of mixed research material into a sourc
 
 ## MVP workflow
 
-1. The user opens a folder in VS Code and initializes it as an EditorLM project, choosing conversation and artifact languages (English is the default for both).
+1. The user creates or signs in to an active EditorLM account, then opens a folder in VS Code and initializes it as an EditorLM project, choosing conversation and artifact languages (English is the default for both).
 2. EditorLM creates missing project folders and default Codex skills, writes the language policy into project `AGENTS.md`, and safely previews any proposed organization of existing files.
 3. EditorLM proactively starts the `project-context` step; the user and Codex create an editable **Project Subject**: theme, intended output, central question or thesis, role/perspective, audience, constraints, and issues to explore.
 4. When the context is agreed, EditorLM asks the user to add source files in `sources/` or its subfolders. Each supported addition automatically receives fast local Basic Source Processing, with no AI or provider request.
@@ -35,21 +35,21 @@ The user should be able to turn a folder of mixed research material into a sourc
 
 ## In scope
 
-- A TypeScript/Node.js VS Code extension using the local Codex App Server integration.
+- A TypeScript/Node.js VS Code extension that installs and opens Codex's existing IDE sidebar without a custom Codex protocol integration.
 - An EditorLM account and narrow embedding gateway. The extension sends authenticated normalized chunk batches; the gateway uses EditorLM-owned provider credentials and returns vectors. It does not store the corpus or vectors.
 - Invite-only EditorLM beta access with a server-configured processing allowance and rate limit. EditorLM account sign-in is passwordless email, using a one-time code or magic link.
 - OpenAI `text-embedding-3-large` for MVP embeddings, behind the replaceable EditorLM gateway boundary.
 - A normal local project folder with `sources/`, `excluded/`, `knowledge/`, `planning/`, `draft/`, and `.editorlm/` state. `excluded/` is user-managed and intentionally outside the active corpus.
 - One local `.editorlm/index.sqlite` database for source records, chunks, locations, processing data, and vector BLOBs. The MVP performs exact local dot-product ranking and does not require a SQLite vector-search extension.
 - Optional Git initialization only; version history, commits, and reverts remain Git/VS Code features.
-- Source input: selectable-text PDF, DOCX, PPTX, Excel (`.xlsx`, `.xls`), CSV, Markdown, plain text, and images.
+- Source input: selectable-text PDF, DOCX, PPTX, RTF, Excel (`.xlsx`, `.xls`), CSV, Markdown, plain text, and images.
 - Codex-assisted extraction of supported text and source locations where the format allows it. EditorLM uses Codex's existing document, PDF, presentation, and workspace-tool capabilities rather than building a separate extraction engine; it preserves the resulting normalized text and location metadata locally.
 - Model vision for images, scanned pages, diagrams, charts, layouts, and visual slide content; output is labeled as AI-derived visual interpretation or visible-text transcription.
 - Global Processing: source metadata, chunks, embeddings, corpus map, and `GENERAL_SUMMARY.md` files.
 - Context Processing: high-recall context-directed summaries stored with their source version and selected Project Subject.
 - Local semantic retrieval index with exact source links where available. Normalized extracted text is available to Codex for its existing Python and workspace keyword-search tools; EditorLM does not build a duplicate keyword index.
 - The sole additional Codex-facing retrieval capability is semantic search, which returns source pointers. Codex itself opens summaries, normalized text, and original sources using its existing capabilities; EditorLM does not add wrappers for those ordinary operations.
-- A validated `@`-reference convenience for source files, folders, and project Markdown artifacts, if the Codex App Server integration supports it; otherwise, normal workspace-relative paths in Codex prompts, which users can obtain with VS Code Explorer's existing **Copy Relative Path** command.
+- Normal workspace-relative paths in Codex prompts for source files, folders, and project Markdown artifacts; users can obtain them with VS Code Explorer's existing **Copy Relative Path** command.
 - Optional workflow guidance through default Codex skill folders supplied in each project: `project-context`, `source-processing`, research, plan, draft, review, and verify. `project-context` runs first and helps Codex and the user create the Project Subject. `source-processing` follows it and helps the user decide whether all relevant files are processed and which scope to select in EditorLM's existing **Process Sources** control. The `plan` skill creates the document outline and section structure in `planning/plan.md`; it may follow research or be used directly. Users can create or edit skills with Codex and reuse them by copying the complete folder to another project's `skills/` directory. EditorLM may offer shortcuts and templates, but does not create a separate skills runtime or skills database.
 - Codex-managed ChatGPT authentication, threads, model/effort controls, proposed edits, and approvals.
 - Users may ask Codex to convert Markdown working documents into DOCX, PDF, PPTX, or other deliverables using Codex's existing capabilities. EditorLM does not build a separate export engine or export UI.
@@ -63,7 +63,7 @@ The MVP is ready for a user test when all of the following work in one local pro
 
 - A user can operate Codex freely: ask ordinary questions, create or edit Markdown documents, and use Codex's normal skills and file-edit workflow without being forced through an EditorLM workflow.
 - A user can choose an optional workflow skill and receive a useful next artifact or review step, such as a Project Subject, research notes, a plan, a draft section, or a verification checklist.
-- A user can initialize an empty folder or an existing research folder without moving files until they approve each proposed move.
+- An active EditorLM account can initialize an empty folder or an existing research folder without moving files until the user approves each proposed move.
 - A user can create a Project Subject with Codex and select it before the first Source Processing run.
 - EditorLM proactively offers the next guided step after initialization, context agreement, source processing, and plan approval, while the user remains free to decline it.
 - A user can choose separate conversation and artifact languages and see the resulting policy in project `AGENTS.md`.
@@ -97,4 +97,4 @@ The MVP is ready for a user test when all of the following work in one local pro
 - Supported operating systems for the first test release.
 - Exact source-link behavior by source format.
 - Default Codex models and processing prompts where configurable.
-- Packaging and operational constraints of Codex App Server in a VS Code extension.
+- Codex IDE extension compatibility and operational constraints in VS Code.

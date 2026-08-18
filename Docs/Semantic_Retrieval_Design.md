@@ -123,7 +123,7 @@ The provider key must stay on the EditorLM server. Official OpenAI API documenta
 
 The user has two distinct sign-ins:
 
-1. **ChatGPT/Codex account** — managed by Codex App Server for all agent work.
+1. **ChatGPT/Codex account** — managed by Codex in its own VS Code extension for all agent work.
 2. **EditorLM account** — used by EditorLM only for its paid-by-EditorLM external services, beginning with embeddings.
 
 The MVP can provide this service without charging users while the product is validated. A later paid plan will charge for EditorLM service usage and application value; it may add a dashboard, quotas, and payment collection without changing the local source-data boundary.

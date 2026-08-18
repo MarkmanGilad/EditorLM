@@ -31,12 +31,12 @@ EditorLM owns only the capabilities needed to make a large source corpus usable 
 ```mermaid
 flowchart LR
     U["User"] --> V["VS Code"]
-    V --> C["Codex App Server"]
+    V --> C["Codex IDE extension"]
     V --> E["EditorLM Extension"]
     E --> P["Source Processing"]
     P --> K["Local knowledge artifacts"]
     P --> I["Local semantic index"]
-    E <--> C
+    E -. "opens existing sidebar" .-> C
     C --> K
     C --> I
     I --> S["Source files"]
@@ -45,7 +45,7 @@ flowchart LR
     G -. "chunk batches only" .-> EP["Embedding provider"]
 ```
 
-The user works in a normal VS Code folder. Codex is the work engine and uses its normal interface. EditorLM appears only where it adds value: initializing the project, reading a selected Project Subject, running Source Processing, showing processing status, providing semantic retrieval results with source pointers, and offering an optional skill-guided path for creating project artifacts.
+The user works in a normal VS Code folder. Before EditorLM initializes that folder, the user creates or signs in to an active EditorLM account; this account gate is separate from Codex and has no project data. Codex is the work engine and uses its normal interface. EditorLM appears only where it adds value: account access, initializing the project, reading a selected Project Subject, running Source Processing, showing processing status, providing semantic retrieval results with source pointers, and offering an optional skill-guided path for creating project artifacts.
 
 ## Local components
 
@@ -68,23 +68,19 @@ The TypeScript/Node.js extension host is the orchestration layer. It:
 
 It does not implement an LLM chat, document editor, custom skills runtime, skills database, version database, or custom Git client.
 
-### Codex App Server
-
-Codex App Server supplies the local Codex agent integration: managed ChatGPT sign-in, threads, streamed events, skills, agent approvals, and file-edit behavior. EditorLM communicates with this local process through the supported App Server protocol.
-
-Codex performs all AI reasoning, including source reading, general summaries, context-directed summaries, image understanding, planning, drafting, reviewing, and revision. For PDF, DOCX, and PPTX source content, EditorLM orchestrates Codex's existing document/PDF/presentation/workspace tools rather than implementing its own parser. CSV and Excel receive dedicated, deterministic format stages so their row, column, workbook, sheet, and cell locations remain usable evidence pointers.
-
 ### Codex IDE sidebar
 
-For the VS Code extension distribution, EditorLM declares the Codex IDE extension (`openai.chatgpt`) as an extension dependency. VS Code installs dependencies together with the EditorLM extension. When EditorLM activates, it activates Codex and opens Codex's existing sidebar. That sidebar remains Codex-owned: EditorLM does not implement a chat UI, manage ChatGPT authentication, or replace Codex thread history. The later App Server stage validates the deeper agent and skill integration boundary.
+For the VS Code extension distribution, EditorLM declares the Codex IDE extension (`openai.chatgpt`) as an extension dependency. VS Code installs dependencies together with the EditorLM extension. When EditorLM activates, it activates Codex and opens Codex's existing sidebar. That sidebar remains Codex-owned: EditorLM does not implement a chat UI, manage ChatGPT authentication, replace Codex thread history, or communicate with a Codex server protocol.
+
+Codex performs all AI reasoning, including source reading, general summaries, context-directed summaries, image understanding, planning, drafting, reviewing, and revision. For PDF, DOCX, and PPTX source content, Codex uses its existing document/PDF/presentation/workspace capabilities rather than EditorLM implementing its own parser. CSV and Excel receive dedicated, deterministic format stages so their row, column, workbook, sheet, and cell locations remain usable evidence pointers.
 
 ### EditorLM workflow section
 
 The EditorLM panel appears below VS Code's native file tree in the Explorer sidebar by default. It is not a second chat client or a duplicate file tree. It contains only EditorLM-specific controls and status:
 
-- Project initialization and current state
+- EditorLM account status before initialization, then project initialization and current state
 - The next suggested guided step
-- **Process Sources** and its processing scope
+- Source registration and processing status
 - New/changed/failed source status and placement alerts
 - Links to generated knowledge artifacts
 
@@ -167,7 +163,7 @@ EditorLM does not duplicate Codex thread history, credentials, Git history, VS C
 
 ### Codex
 
-The user authenticates directly through Codex App Server's managed ChatGPT browser or device-code flow. Codex stores and refreshes the tokens. EditorLM never asks for a password and does not manage externally supplied ChatGPT tokens.
+The user authenticates in Codex's own VS Code panel. Codex stores and refreshes its authentication. EditorLM never asks for a password and does not manage ChatGPT tokens.
 
 ### EditorLM embedding gateway and provider
 
@@ -199,7 +195,6 @@ This result tells Codex where to look; it does not open or return the original s
 
 - Validation that the preferred SQLite runtime works across the supported VS Code/Code - OSS environments. Vector extensions are a later scale option, not an MVP dependency.
 - EditorLM-account/gateway authentication, rate-limit, and deletion design.
-- Concrete App Server tool-registration mechanism and the minimum supported Codex version.
 - Validation corpus and success thresholds for Codex-assisted source extraction across PDF, DOCX, and PPTX variants.
 - Source-location schema for pages, paragraphs, slides, and vision-derived content.
-- First supported operating systems and any Codex App Server platform constraints.
+- First supported operating systems and Codex IDE extension compatibility constraints.

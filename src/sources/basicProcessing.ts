@@ -2,6 +2,8 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { Dirent } from "node:fs";
 
+import { isSupportedSourcePath, isTemporaryOfficeFile } from "./sourceDiscovery.js";
+
 export type BasicProcessingOutcome = "processed" | "failed" | "not-applicable";
 
 export interface BasicProcessingResult {
@@ -22,14 +24,17 @@ interface SourceRegistry {
 }
 
 interface SourceRecord {
-  format: "markdown" | "text";
+  format: SourceFormat;
   lastProcessed?: {
     sourceModifiedAtMs: number;
     sourceSizeBytes: number;
     processedAt: string;
     processorVersion: 1;
-    characterCount: number;
-    lineCount: number;
+    kind: string;
+    characterCount?: number;
+    lineCount?: number;
+    parsedTextPath?: string;
+    locationMapPath?: string;
   };
   lastAttempt: {
     at: string;
@@ -37,6 +42,18 @@ interface SourceRecord {
     error?: string;
   };
 }
+
+type SourceFormat =
+  | "markdown"
+  | "text"
+  | "html"
+  | "rtf"
+  | "csv"
+  | "excel"
+  | "pdf"
+  | "docx"
+  | "pptx"
+  | "image";
 
 export function isBasicTextSource(relativePath: string): boolean {
   const extension = path.extname(relativePath).toLowerCase();
@@ -47,11 +64,11 @@ export async function processBasicTextSource(
   projectRoot: string,
   relativePath: string,
 ): Promise<BasicProcessingResult> {
-  if (!isBasicTextSource(relativePath)) {
+  if (!isSupportedSourcePath(relativePath)) {
     return { outcome: "not-applicable", relativePath };
   }
 
-  const stateDirectory = path.join(projectRoot, ".editorlm");
+  const stateDirectory = path.join(projectRoot, ".editorlm", "state");
   const registryPath = path.join(stateDirectory, "source-registry.json");
   const logPath = path.join(stateDirectory, "processing-log.jsonl");
   const now = new Date().toISOString();
@@ -59,24 +76,48 @@ export async function processBasicTextSource(
 
   try {
     const sourcePath = path.join(projectRoot, ...relativePath.split("/"));
-    const [source, sourceStats] = await Promise.all([
-      fs.readFile(sourcePath, "utf8"),
-      fs.stat(sourcePath),
-    ]);
-    if (source.includes("\u0000")) {
-      throw new Error("Text source contains null bytes.");
+    const sourceStats = await fs.stat(sourcePath);
+    const format = getSourceFormat(relativePath);
+    const existing = registry.sources[relativePath];
+    const existingProcessed = existing?.lastProcessed;
+
+    // Source extraction has already created the durable readable representation.
+    // A subsequent watcher/status pass for the unchanged file must not erase those
+    // links and send Codex back to the binary original.
+    if (existingProcessed?.parsedTextPath && existingProcessed.locationMapPath
+      && existingProcessed.sourceSizeBytes === sourceStats.size
+      && Math.abs(existingProcessed.sourceModifiedAtMs - sourceStats.mtimeMs) < 1) {
+      await writeProcessingState(registryPath, logPath, registry, {
+        at: now,
+        relativePath,
+        outcome: "processed",
+        preparation: "retained-existing-extraction",
+        sourceModifiedAtMs: sourceStats.mtimeMs,
+        sourceSizeBytes: sourceStats.size,
+      });
+      return { outcome: "processed", relativePath };
+    }
+    const lastProcessed: SourceRecord["lastProcessed"] = {
+      sourceModifiedAtMs: sourceStats.mtimeMs,
+      sourceSizeBytes: sourceStats.size,
+      processedAt: now,
+      processorVersion: 1,
+      kind: "metadata-recorded",
+    };
+
+    if (isBasicTextSource(relativePath)) {
+      const source = await fs.readFile(sourcePath, "utf8");
+      if (source.includes("\u0000")) {
+        throw new Error("Text source contains null bytes.");
+      }
+      lastProcessed.kind = "text-validated";
+      lastProcessed.characterCount = source.length;
+      lastProcessed.lineCount = source.length === 0 ? 0 : source.split(/\r?\n/).length;
     }
 
     registry.sources[relativePath] = {
-      format: path.extname(relativePath).toLowerCase() === ".txt" ? "text" : "markdown",
-      lastProcessed: {
-        sourceModifiedAtMs: sourceStats.mtimeMs,
-        sourceSizeBytes: sourceStats.size,
-        processedAt: now,
-        processorVersion: 1,
-        characterCount: source.length,
-        lineCount: source.length === 0 ? 0 : source.split(/\r?\n/).length,
-      },
+      format,
+      lastProcessed,
       lastAttempt: { at: now, outcome: "processed" },
     };
     await writeProcessingState(registryPath, logPath, registry, {
@@ -90,7 +131,7 @@ export async function processBasicTextSource(
   } catch (error) {
     const existing = registry.sources[relativePath];
     registry.sources[relativePath] = {
-      format: existing?.format ?? (path.extname(relativePath).toLowerCase() === ".txt" ? "text" : "markdown"),
+      format: existing?.format ?? getSourceFormat(relativePath),
       lastProcessed: existing?.lastProcessed,
       lastAttempt: {
         at: now,
@@ -110,7 +151,8 @@ export async function processBasicTextSource(
 
 export async function processExistingBasicTextSources(projectRoot: string): Promise<BasicProcessingResult[]> {
   const sourcesDirectory = path.join(projectRoot, "sources");
-  const relativePaths = await collectBasicTextPaths(sourcesDirectory, "sources");
+  await removeTemporaryOfficeRecords(projectRoot);
+  const relativePaths = await collectSupportedSourcePaths(sourcesDirectory, "sources");
   const results: BasicProcessingResult[] = [];
   for (const relativePath of relativePaths) {
     results.push(await processBasicTextSource(projectRoot, relativePath));
@@ -118,11 +160,26 @@ export async function processExistingBasicTextSources(projectRoot: string): Prom
   return results;
 }
 
+async function removeTemporaryOfficeRecords(projectRoot: string): Promise<void> {
+  const registryPath = path.join(projectRoot, ".editorlm", "state", "source-registry.json");
+  const registry = await readRegistry(registryPath);
+  const temporaryPaths = Object.keys(registry.sources).filter(isTemporaryOfficeFile);
+  if (temporaryPaths.length === 0) {
+    return;
+  }
+  for (const temporaryPath of temporaryPaths) {
+    delete registry.sources[temporaryPath];
+  }
+  registry.updatedAt = new Date().toISOString();
+  await fs.mkdir(path.dirname(registryPath), { recursive: true });
+  await fs.writeFile(registryPath, `${JSON.stringify(registry, null, 2)}\n`, "utf8");
+}
+
 export async function getBasicProcessingSummary(
   projectRoot: string,
   sourcePaths: readonly string[],
 ): Promise<BasicProcessingSummary> {
-  const registry = await readRegistry(path.join(projectRoot, ".editorlm", "source-registry.json"));
+  const registry = await readRegistry(path.join(projectRoot, ".editorlm", "state", "source-registry.json"));
   let locallyPrepared = 0;
   let failed = 0;
 
@@ -142,7 +199,7 @@ export async function getBasicProcessingSummary(
   };
 }
 
-async function collectBasicTextPaths(directory: string, relativeDirectory: string): Promise<string[]> {
+async function collectSupportedSourcePaths(directory: string, relativeDirectory: string): Promise<string[]> {
   let entries: Dirent<string>[];
   try {
     entries = await fs.readdir(directory, { withFileTypes: true });
@@ -157,12 +214,40 @@ async function collectBasicTextPaths(directory: string, relativeDirectory: strin
   for (const entry of entries) {
     const relativePath = `${relativeDirectory}/${entry.name}`;
     if (entry.isDirectory()) {
-      paths.push(...await collectBasicTextPaths(path.join(directory, entry.name), relativePath));
-    } else if (entry.isFile() && isBasicTextSource(relativePath)) {
+      paths.push(...await collectSupportedSourcePaths(path.join(directory, entry.name), relativePath));
+    } else if (entry.isFile() && isSupportedSourcePath(relativePath)) {
       paths.push(relativePath);
     }
   }
   return paths.sort((left, right) => left.localeCompare(right));
+}
+
+function getSourceFormat(relativePath: string): SourceFormat {
+  switch (path.extname(relativePath).toLowerCase()) {
+    case ".md":
+    case ".markdown":
+      return "markdown";
+    case ".txt":
+      return "text";
+    case ".html":
+    case ".htm":
+      return "html";
+    case ".rtf":
+      return "rtf";
+    case ".csv":
+      return "csv";
+    case ".xls":
+    case ".xlsx":
+      return "excel";
+    case ".pdf":
+      return "pdf";
+    case ".docx":
+      return "docx";
+    case ".pptx":
+      return "pptx";
+    default:
+      return "image";
+  }
 }
 
 async function readRegistry(registryPath: string): Promise<SourceRegistry> {

@@ -15,7 +15,7 @@ At the final packaging step, each Windows release bundle can contain an EditorLM
 3. Installs the adjacent `editorlm-<version>.vsix` with `code --install-extension ... --force`.
 4. Opens VS Code after a successful install.
 
-The VSIX includes all EditorLM Node.js runtime dependencies, so the user does not run `npm install`. VS Code installs the declared Codex extension dependency as part of normal extension installation when network access is available.
+The VSIX includes all EditorLM Node.js runtime dependencies, so the user does not run `npm install`. VS Code installs the declared Codex extension dependency as part of normal extension installation when network access is available. The final installer must also provision an EditorLM-owned private Python runtime and install the pinned packages in [`python-requirements-dev.txt`](../../python-requirements-dev.txt), rather than relying on any system Python. It must verify those imports before declaring setup complete.
 
 The installer must not collect passwords, API keys, ChatGPT credentials, or source documents. It cannot sign the user in to Codex; if Codex requires it, the user completes **Next** and **Sign In** in Codex's own panel.
 

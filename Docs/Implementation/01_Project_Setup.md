@@ -1,6 +1,6 @@
 # Stage 1 — Project Setup
 
-**Status:** Implemented and locally installed. The extension foundation, project initialization, native views, no-op scope dialog, local VSIX packaging, and local update script are implemented.
+**Status:** Implemented and locally installed. The extension foundation, compact user-facing project layout, Explorer hiding defaults, agent-led project initialization, managed-workflow restore control, native workflow view, local VSIX packaging, and local update script are implemented. Stage 7 will add the required EditorLM-account gate before this setup flow.
 
 ## Goal
 
@@ -13,7 +13,7 @@ LEFT                                 CENTER                     RIGHT
 Explorer: file tree + EditorLM         Normal Markdown editor     Existing Codex chat
 ```
 
-VS Code Explorer remains the native folder tree. EditorLM appears as a separate collapsible **EditorLM** section below that tree by default. The panel contains project status, the next suggested step, and **Process Sources**. It is not a fourth column, does not duplicate the tree, and does not alter Codex's UI.
+VS Code Explorer remains the native folder tree. EditorLM appears as a separate collapsible **EditorLM** section below that tree by default. The panel contains project status and the exact prompt that begins the next Codex session. It has no workflow buttons, is not a fourth column, does not duplicate the tree, and does not alter Codex's UI.
 
 EditorLM runs alongside the existing Codex IDE extension, whose right-side sidebar remains Codex-owned. EditorLM declares `openai.chatgpt` as an extension dependency. On activation it ensures that extension is installed, activates it, and opens its existing Codex sidebar. Before project initialization, both the welcome tab and the EditorLM panel explain that a user who sees Codex first-time setup should click **Next**, then **Sign In**, and complete sign-in there with their ChatGPT account. EditorLM never creates a replacement chat and never reads, stores, or manages Codex authentication.
 
@@ -21,58 +21,56 @@ Explorer keeps files and EditorLM workflow visible together in the left sidebar.
 
 ## Extension responsibilities
 
-- Initialize an empty or existing VS Code folder as an EditorLM project from the EditorLM panel; the welcome-page initialization button is optional convenience only.
+- After Stage 7 confirms an active EditorLM account, initialize an empty or existing VS Code folder as an EditorLM project from the EditorLM panel; the welcome-page initialization button is optional convenience only.
 - Contribute an EditorLM workflow section below the native Explorer tree, without a duplicate folder browser.
 - Declare Codex (`openai.chatgpt`) as an extension dependency; when EditorLM activates, install it if needed and open its existing Codex sidebar.
-- Declare the read-only PDF Viewer (`KunalPathak.safe-pdf-viewer`) as an extension dependency so users can view original PDFs in a VS Code editor tab. It is a viewer only; it does not extract, process, upload, or send PDF content to AI services.
+- Declare the read-only PDF Viewer (`mathematic.vscode-pdf`) as an extension dependency so users can view original PDFs in a VS Code editor tab. It is a viewer only; it does not extract, process, upload, or send PDF content to AI services.
+- Declare Office Viewer (`imfing.office-viewer-vscode`) as an extension dependency for local, high-fidelity viewing of DOCX, XLSX, and PPTX files. It is used to inspect exported deliverables and source files; Markdown remains the working source of truth and Office Viewer does not replace EditorLM's extraction workflow.
 - Explain in the welcome page that any Codex sign-in must be completed in Codex's own sidebar with the user's ChatGPT account; do not inspect, store, or attempt to infer account credentials or sign-in state.
 - Preview all proposed organization moves for existing files; apply none without user approval.
-- Create `sources/`, `excluded/`, `knowledge/`, `planning/`, `draft/`, `skills/`, `.editorlm/`, `docs/PROJECT_MAP.md`, and root `AGENTS.md`.
-- Install editable default project skill folders: `project-context`, `source-processing`, research, plan, draft, review, and verify.
+- Create visible `sources/` and root `AGENTS.md`; user-facing Markdown artifacts such as `PROJECT_SUBJECT.md`, `PLAN.md`, drafts, and final documents are created at the root when needed.
+- Create hidden `.editorlm/` areas for `excluded/`, `knowledge/`, `processed/`, `skills/defaults/`, `skills/user/`, `state/`, `tools/`, and `PROJECT_MAP.md`. Install managed default project skill folders under `.editorlm/skills/defaults/`; user-created skills belong only under `.editorlm/skills/user/`.
+- Write `.vscode/settings.json` to hide `.editorlm/`, `AGENTS.md`, and `.vscode/` in Explorer. This is presentation only: Codex can still read the files it needs.
 - Ask separately for conversation language and artifact language; English is the default for each.
 - Ask for those languages before creating the default skill folders. Translate the default project skills into the selected conversation language when it is not English. If the user selects one non-English language for both settings, skills and artifacts use that language by default.
 - Write the selected language policy into generated, user-editable project `AGENTS.md`.
 - Display the current guided-workflow state and the next suggested action in the EditorLM panel.
 - Open an EditorLM welcome tab, until a project is initialized, that explains Explorer, the EditorLM section below it, setup, and the next steps. Do not attempt to close or replace VS Code's built-in Welcome page through an unsupported command.
 - Open or focus relevant folders and Markdown artifacts when a workflow action is selected.
-- Create the EditorLM panel's single action, **Process Sources**, and its native VS Code scope-selection dialog.
+- Create the EditorLM panel's single setup action, **Set Up EditorLM Project**, which opens the local language choices and creates the project shell.
+- After setup, show **EditorLM Settings** with **Restore EditorLM Workflow Defaults**. After a modal confirmation, it restores `AGENTS.md`, default skills, managed tools, and hiding settings while preserving sources and user-facing project documents.
+- List both **Default EditorLM skills** and **User skills** explicitly in `.editorlm/PROJECT_MAP.md`.
 
 ## Runtime dependencies and packaging
 
 EditorLM uses ordinary Node.js runtime dependencies only when the extension itself needs a deterministic local capability that neither VS Code nor Codex provides. Dependencies are declared in `package.json`, installed with `npm install` during extension development, included in the packaged `.vsix`, and run locally in the user's extension host. They are not MCP services and do not require a separate user account, API key, or hosted connection.
 
-Stage-specific documents must name and justify each new runtime dependency. Stage 6 will select a local HTML parser when its HTML extraction work is approved. Development-only tools remain in `devDependencies` and are not part of the installed extension runtime.
+Stage-specific documents must name and justify each new runtime dependency. Stage 6 uses a small Python extraction environment, recorded in [`python-requirements-dev.txt`](../../python-requirements-dev.txt), for development and format-specific tests. These Python packages are not installed in user projects and are not bundled in the current VSIX. Development installs them manually into the developer's Python environment. The final installer will provision the same pinned packages in an EditorLM-owned private Python runtime, so an end user does not need Python or `pip`.
 
-The current Stage 1–5 extension has no runtime dependency, so its VSIX build explicitly excludes `node_modules`. Before a later stage adds an approved runtime dependency, it must update the packaging command and test that the exact required production dependencies—not stale development modules—are included in the VSIX.
+The current Stage 1–5 extension has no runtime dependency, so its VSIX build explicitly excludes `node_modules`. Before a later stage adds an approved runtime dependency, it must update the packaging command and test that the exact required production dependencies—not stale development modules—are included in the VSIX. The final installer also needs a separate verified step for the private Python runtime and its extraction packages; it must never depend on a system Python installation.
 
 ## Skill setup
 
 Skills contain substantive guidance and AI work. Stage 1 installs the first skill, `project-context/SKILL.md`, which Stage 2 uses to help the user and Codex create or revise the Project Subject.
 
-Default skills are readable project files. Their instructions are generated in the selected conversation language so the user can inspect and edit them. The artifact-language rule in `AGENTS.md` separately controls the language used for Project Subjects, plans, drafts, reviews, and other Markdown artifacts.
+Default skills are EditorLM-managed project files generated in the selected conversation language. The user should keep custom or modified skills under `.editorlm/skills/user/`; the settings action can restore the default skills, `AGENTS.md`, and managed tools without touching user skills or project content. The artifact-language rule in `AGENTS.md` separately controls the language used for Project Subjects, plans, drafts, reviews, and other Markdown artifacts.
 
 Stage 1 does not create a second agent, a separate chat, or an EditorLM question form.
 
 ## Setup flow
 
-1. The user initializes a project.
-2. EditorLM asks for conversation language and artifact language, with English as the default for each.
-3. EditorLM creates the project shell and default skill folders in the selected conversation language, then writes the language policy to project `AGENTS.md`.
-4. EditorLM shows **Define Project Subject** as the next guided step.
-5. The user may freely use Codex or start Stage 2 when ready.
+1. Stage 7 asks the user to create or sign in to an active EditorLM account. In the free beta this validates invitation access; later it may offer payment.
+2. Only then does the user initialize a project.
+3. EditorLM asks for conversation language and artifact language, with English as the default for each.
+4. EditorLM creates the project shell and default skill folders in the selected conversation language, then writes the language policy to project `AGENTS.md`.
+5. EditorLM shows **Define Project Subject** as the next guided step.
+6. The user may freely use Codex or start Stage 2 when ready.
 
-After setup, EditorLM surfaces the exact first guided prompt: **Start Project Subject**. The generated project `AGENTS.md` tells Codex that this phrase means to read and follow `skills/project-context/SKILL.md`, then ask: **What are you writing, and what will be your sources?** Codex asks at most one focused follow-up only when needed to make the subject clear enough for Source Processing; it does not turn this first step into planning or a questionnaire. The user types the phrase in Codex's normal chat; EditorLM does not programmatically send it, create a second chat, or open a skill file as though that starts the skill.
+After setup, EditorLM surfaces the exact first guided prompt: **Start Project Definition**. The generated project `AGENTS.md` tells Codex that this phrase means to read and follow `skills/project-context/SKILL.md`, then ask: **What are you writing, and what will be your sources?** Codex asks at most one focused follow-up only when needed to make the subject clear enough for Source Processing; it does not turn this first step into planning or a questionnaire. The user types the phrase in Codex's normal chat; EditorLM does not programmatically send it, create a second chat, or open a skill file as though that starts the skill.
 
-## Process Sources UI shell
+## Setup UI
 
-Stage 1 creates the panel control now, without implementing Source Processing. **Process Sources** is the only action in the EditorLM panel. When the required Project Subject and source files are present in later stages, clicking it opens a native VS Code scope-selection dialog with:
-
-1. **New or changed sources** — the recommended default.
-2. **All sources** — for a first full processing run or intentional rebuild.
-3. **A folder** — for one part of the corpus.
-4. **Selected files** — for particular documents or retries.
-
-During Stage 1, choosing an option performs no processing, sends nothing to a provider, and makes no file changes. It only proves the panel, button, and selection-dialog interaction. The later Source Processing stage connects the selected scope to the actual processing flow.
+Before a folder is initialized, Stage 7 shows the EditorLM account state first. An inactive account sees sign-in/invitation guidance and cannot create the project shell. After the account is active, **Set Up EditorLM Project** is the panel's only setup button. It asks for conversation and artifact languages and creates the local project shell. After setup the panel has no processing controls; it reports status, gives the user the short phrase that starts the next Codex session, and provides the separate settings action to restore managed workflow defaults.
 
 ## Local VS Code installation and update
 
@@ -88,7 +86,7 @@ The script runs the tests, creates `release/editorlm-<version>.vsix`, and force-
 
 The first package version is `0.0.1`. Before every later local VSIX update, increment the patch version in `package.json` (`0.0.2`, `0.0.3`, and so on). Completion of Stage 10 changes the package version to `0.1.0`.
 
-When upgrading an initialized project from an earlier EditorLM version, the extension moves either root `PROJECT_MAP.md` or legacy `PROJECT_CONTEXT.md` to `docs/PROJECT_MAP.md` only if that destination does not already exist. The file contents are preserved.
+Existing projects are not moved automatically. Their files remain intact until a later migration feature can preview every proposed move and obtain explicit user approval.
 
 ## Out of scope
 
@@ -104,10 +102,10 @@ When upgrading an initialized project from an earlier EditorLM version, the exte
 - EditorLM appears below the native Explorer tree by default, not as a fourth column or a duplicate file browser.
 - The native Explorer is used for folders and files, without a duplicate folder tree.
 - The existing Codex IDE extension is installed when necessary and its Codex sidebar opens automatically. If Codex requires sign-in, the welcome page directs the user to complete it in that panel; EditorLM does not create a second chat or manage Codex authentication.
-- The EditorLM panel contains only one action, **Process Sources**, and its native scope-selection dialog offers new/changed sources, all sources, a folder, and selected files.
-- In Stage 1, selecting a scope performs no processing, provider call, or file change.
+- Before initialization, the EditorLM panel contains only **Set Up EditorLM Project**; after initialization it reports status and the next Codex prompt without adding workflow buttons, plus the clearly separate settings action to restore managed workflow defaults.
 - An empty or existing folder can be initialized safely.
-- Default folders, project files, skills, and language policy are created correctly.
+- Default folders, project files, default skills, `skills/user/`, and language policy are created correctly.
+- Restoring workflow defaults preserves sources, excluded documents, knowledge artifacts, planning, drafts, and `skills/user/` while restoring the managed `AGENTS.md`, default skills, and local tools.
 - Language choices are made before the default skills are created, and every default skill uses the selected conversation language.
 - When conversation language is not English, every default skill is created in that language while artifact language remains independently configurable.
 - The setup message directs the user to **Define Project Subject** next, without opening a second chat or editor.

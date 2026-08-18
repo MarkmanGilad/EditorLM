@@ -1,21 +1,27 @@
 import type { SourceInventory } from "../sources/sourceDiscovery.js";
 import type { BasicProcessingSummary } from "../sources/basicProcessing.js";
 
-export type PanelAction = "initialize" | "process";
+export type PanelAction = "open-setup" | "set-conversation" | "set-artifact" | "create-project" | "copy-prompt" | "restore-workflow-defaults";
+
+export interface SetupLanguages {
+  conversation: "English" | "Hebrew";
+  artifact: "English" | "Hebrew";
+}
 
 export interface EditorLmPanelState {
   initialized: boolean;
   nextMessage: string;
   primaryAction?: PanelAction;
+  setupLanguages?: SetupLanguages;
   codexPrompt?: string;
   sourceInventory?: SourceInventory;
   basicProcessing?: BasicProcessingSummary;
-  selectedSourcePaths?: readonly string[];
 }
 
 export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
-  const action = state.primaryAction ? getActionButton(state.primaryAction) : "";
-
+  const action = state.setupLanguages
+    ? getSetupHtml(state.setupLanguages)
+    : state.primaryAction ? getActionButton(state.primaryAction) : "";
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -28,12 +34,20 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
     .next { font-size: 13px; line-height: 1.45; margin: 0 0 14px; }
     .prompt { background: var(--vscode-textBlockQuote-background); border-radius: 4px; font-size: 13px; line-height: 1.45; margin: 0 0 14px; padding: 10px; }
     .prompt p { margin: 0 0 6px; }
-    .codex-setup { background: var(--vscode-editorWarning-background); border-left: 3px solid var(--vscode-editorWarning-foreground); border-radius: 4px; color: var(--vscode-foreground); font-size: 13px; line-height: 1.45; margin: 0 0 14px; padding: 10px; }
-    .codex-setup p { margin: 0 0 6px; }
-    .codex-setup p:last-child { margin-bottom: 0; }
+    .prompt-line { align-items: center; display: flex; gap: 8px; }
+    .copy-prompt { background: transparent; color: var(--vscode-icon-foreground); flex: 0 0 auto; padding: 3px; width: auto; }
+    .copy-prompt:hover { background: var(--vscode-toolbar-hoverBackground); }
+    .copy-prompt svg { display: block; fill: currentColor; height: 16px; width: 16px; }
     .source-status { color: var(--vscode-descriptionForeground); font-size: 12px; line-height: 1.5; margin: 0 0 12px; }
     .warning { border-left: 3px solid var(--vscode-editorWarning-foreground); color: var(--vscode-editorWarning-foreground); font-size: 12px; line-height: 1.45; margin: 0 0 14px; padding: 8px 10px; }
     .warning strong { color: var(--vscode-editorWarning-foreground); }
+    .setup-group { margin: 0 0 16px; }
+    .settings { border-top: 1px solid var(--vscode-widget-border); margin-top: 18px; padding-top: 12px; }
+    .settings .status { margin-bottom: 7px; }
+    .setup-group p { font-size: 13px; font-weight: 600; margin: 0 0 7px; }
+    .choices { display: flex; gap: 7px; }
+    .choice { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); width: auto; }
+    .choice.selected { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
     .paths { margin: 6px 0 0; padding-left: 18px; }
     .paths li { margin: 2px 0; overflow-wrap: anywhere; }
     code { color: var(--vscode-textPreformat-foreground); font-family: var(--vscode-editor-font-family); }
@@ -44,21 +58,50 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
 <body>
   <main>
     <p class="status">Project: ${state.initialized ? "initialized" : "not initialized"}</p>
-    <p class="next">${escapeHtml(state.nextMessage)}</p>
-    ${!state.initialized ? '<div class="codex-setup"><p><strong>Before initializing, check the Codex panel on the right.</strong></p><p>If it shows Codex first-time setup, click <strong>Next</strong> and then <strong>Sign In</strong> with your ChatGPT account. Complete Codex setup there, then return here to initialize the project.</p></div>' : ""}
-    ${state.codexPrompt ? `<div class="prompt"><p>In the Codex chat, type:</p><code>${escapeHtml(state.codexPrompt)}</code></div>` : ""}
-    ${state.sourceInventory ? getSourceInventoryHtml(state.sourceInventory, state.basicProcessing) : ""}
-    ${state.selectedSourcePaths ? getSelectionPreviewHtml(state.selectedSourcePaths) : ""}
+    ${state.codexPrompt ? "" : `<p class="next">${escapeHtml(state.nextMessage)}</p>`}
     ${action}
+    ${state.codexPrompt ? getCodexPromptHtml(state.codexPrompt) : ""}
+    ${state.sourceInventory ? getSourceInventoryHtml(state.sourceInventory, state.basicProcessing) : ""}
+    ${state.initialized ? '<div class="prompt"><p><strong>Continue with Codex.</strong> Codex will explain the next step at the end of each response. You may always ask it to work on a specific source, folder, or artifact.</p></div>' : ""}
+    ${state.initialized ? '<section class="settings"><p class="status">EditorLM Settings</p><button class="choice" data-command="restore-workflow-defaults">Restore EditorLM Workflow Defaults</button></section>' : ""}
   </main>
   <script>
     const vscode = acquireVsCodeApi();
     document.querySelectorAll('button[data-command]').forEach((button) => {
-      button.addEventListener('click', () => vscode.postMessage({ command: button.dataset.command }));
+      button.addEventListener('click', () => vscode.postMessage({ command: button.dataset.command, language: button.dataset.language, text: button.dataset.text }));
     });
   </script>
 </body>
 </html>`;
+}
+
+function getActionButton(action: PanelAction): string {
+  return action === "open-setup"
+    ? '<button class="primary" data-command="open-setup">Set Up EditorLM Project</button>'
+    : "";
+}
+
+function getSetupHtml(languages: SetupLanguages): string {
+  return `<section class="prompt"><p><strong>Project setup</strong></p>
+    ${getLanguageChoices("Conversation language", "set-conversation", languages.conversation)}
+    ${getLanguageChoices("Artifact language", "set-artifact", languages.artifact)}
+    <button class="primary" data-command="create-project">Create EditorLM Project</button>
+  </section>`;
+}
+
+function getCodexPromptHtml(prompt: string): string {
+  const escapedPrompt = escapeHtml(prompt);
+  return `<div class="prompt"><p>In the Codex chat, type:</p><div class="prompt-line"><code>${escapedPrompt}</code><button class="copy-prompt" data-command="copy-prompt" data-text="${escapedPrompt}" aria-label="Copy ${escapedPrompt}" title="Copy to clipboard"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 1.5A1.5 1.5 0 0 0 3.5 3v8A1.5 1.5 0 0 0 5 12.5h1v-1H5a.5.5 0 0 1-.5-.5V3a.5.5 0 0 1 .5-.5h6a.5.5 0 0 1 .5.5v1h1V3A1.5 1.5 0 0 0 11 1.5H5Z"/><path d="M8 5.5A1.5 1.5 0 0 0 6.5 7v6A1.5 1.5 0 0 0 8 14.5h5a1.5 1.5 0 0 0 1.5-1.5V7A1.5 1.5 0 0 0 13 5.5H8Zm-.5 1.5a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-.5.5H8a.5.5 0 0 1-.5-.5V7Z"/></svg></button></div></div>`;
+}
+
+function getLanguageChoices(
+  label: string,
+  command: "set-conversation" | "set-artifact",
+  selected: SetupLanguages["conversation"],
+): string {
+  return `<div class="setup-group"><p>${label}</p><div class="choices">${(["English", "Hebrew"] as const)
+    .map((language) => `<button class="choice${language === selected ? " selected" : ""}" data-command="${command}" data-language="${language}">${language}</button>`)
+    .join("")}</div></div>`;
 }
 
 function getSourceInventoryHtml(
@@ -68,7 +111,7 @@ function getSourceInventoryHtml(
   const sourceLabel = `${inventory.unprocessed.length} detected source${inventory.unprocessed.length === 1 ? "" : "s"} in <code>sources</code>`;
   const unsupportedLabel = `${inventory.unsupported.length} unsupported file${inventory.unsupported.length === 1 ? "" : "s"}`;
   const basicLines = basicProcessing
-    ? `<br>${basicProcessing.locallyPrepared} locally prepared text source${basicProcessing.locallyPrepared === 1 ? "" : "s"}<br>${basicProcessing.awaitingAi} source${basicProcessing.awaitingAi === 1 ? "" : "s"} awaiting AI processing${basicProcessing.failed > 0 ? `<br>${basicProcessing.failed} local processing failure${basicProcessing.failed === 1 ? "" : "s"}` : ""}`
+    ? `<br>${basicProcessing.locallyPrepared} locally registered source${basicProcessing.locallyPrepared === 1 ? "" : "s"}<br>${basicProcessing.awaitingAi} source${basicProcessing.awaitingAi === 1 ? "" : "s"} awaiting local registration${basicProcessing.failed > 0 ? `<br>${basicProcessing.failed} local registration failure${basicProcessing.failed === 1 ? "" : "s"}` : ""}`
     : "";
   const summary = `<p class="source-status">${sourceLabel}${basicLines}<br>${unsupportedLabel}</p>`;
 
@@ -79,23 +122,8 @@ function getSourceInventoryHtml(
   return `${summary}<div class="warning"><strong>Possible source outside <code>sources</code></strong><br>These files will not be included in Source Processing. Move them yourself, or ask Codex to propose the move.<ul class="paths">${getPathItems(inventory.needsPlacementReview.map((source) => source.path))}</ul></div>`;
 }
 
-function getSelectionPreviewHtml(paths: readonly string[]): string {
-  if (paths.length === 0) {
-    return '<p class="source-status">No supported source files match the selected scope.</p>';
-  }
-  return `<div class="prompt"><p>${paths.length} source${paths.length === 1 ? "" : "s"} selected for a future processing run:</p><ul class="paths">${getPathItems(paths)}</ul></div>`;
-}
-
 function getPathItems(paths: readonly string[]): string {
   return paths.map((path) => `<li><code>${escapeHtml(path)}</code></li>`).join("");
-}
-
-function getActionButton(action: PanelAction): string {
-  if (action === "initialize") {
-    return '<button class="primary" data-command="initialize">Initialize EditorLM Project</button>';
-  }
-
-  return '<button class="primary" data-command="process">Process Sources</button>';
 }
 
 function escapeHtml(value: string): string {

@@ -19,21 +19,21 @@
 
 ## Purpose
 
-Source Processing is EditorLM's main differentiated workflow. It turns a local collection of source files into reusable, context-directed knowledge that Codex can navigate while helping the user create a document. It has two deliberately separate parts: automatic, local **Basic Source Processing** and user-approved **AI Source Processing**.
+Source Processing is EditorLM's main differentiated workflow. It turns a local collection of source files into reusable, context-directed knowledge that Codex can navigate while helping the user create a document. It has two deliberately separate parts: automatic, local **Basic Source Processing** and user-approved, Codex-led **AI Source Processing**.
 
 When supported source files appear or change under `sources/`, EditorLM automatically performs only the fast local Basic Source Processing needed to make them ready: format detection, readable-text validation or extraction where supported, source-location persistence, and local registry/log updates. It makes no Codex, embedding, provider, or other network request.
 
-The user controls when **AI Source Processing** begins, its scope, and the perspective used to direct the work. The panel's **Process Sources** action therefore means “run AI processing for this ready source scope,” not “discover or ingest these files.”
+Codex controls the recommendation, not the decision: after inspecting the ready corpus and the user's task, it advises whether AI Source Processing would help and proposes the smallest useful scope. The user approves, changes, or declines that scope; a user may edit the project skill to waive future approval. The EditorLM panel has no processing button and only reports state plus the next Codex prompt.
 
 ## What starts a processing run
 
-The user adds source files through Windows or VS Code into `sources/`. EditorLM automatically performs Basic Source Processing for supported files after the watcher settles. The user later selects **Process Sources** in the EditorLM panel to start AI Source Processing. Documents in root-level `excluded/` are deliberately outside the corpus: they are not candidates for either step, do not create index or status records, and are not used as evidence unless the user explicitly moves or requests them.
+The user adds source files through Windows or VS Code into `sources/`. EditorLM automatically performs local source registration for supported files after the watcher settles. The user later asks Codex to assess source processing. Codex uses one relevance rule for the complete registered corpus: Project Subject, user instructions, paths, and filenames—not file format—determine the proposed scope. After approval it reads directly readable sources or runs the documented local extractor first for selected special formats, then creates the same knowledge artifacts. A name/path that does not reveal relevance is a reason to read the file, not to omit it. Documents in root-level `excluded/` are deliberately outside the corpus: they are not candidates for either step, do not create index or status records, and are not used as evidence unless the user explicitly moves or requests them.
 
 Before the first run for a corpus, the user and Codex create an editable **Project Subject** in their normal workflow. The user selects that saved Markdown artifact in EditorLM. The user can later choose another artifact, revise it with Codex, or process a different scope. The processing panel makes the active Project Subject visible without preventing the user from using Codex freely for ordinary work.
 
 AI Source Processing does not begin merely from a file watcher. EditorLM uses VS Code's existing workspace file watcher to identify added, changed, renamed, or deleted files, automatically runs the bounded local Basic Source Processing for eligible files, and displays their status. It never sends content to Codex or the embedding gateway without the user's command.
 
-The watcher is a fast change signal, not the final source-version decision. When the user selects **Process Sources**, EditorLM calculates a standard content hash for each candidate file and compares it to the hash stored beside that file's chunks and vectors in `.editorlm/index.sqlite`. Only a changed hash makes those retrieval records and dependent artifacts stale and requires reprocessing. This uses VS Code for detection, Node's standard cryptography for confirmation, and SQLite only for the vector index plus the minimum version metadata needed to keep it correct.
+The watcher is a fast change signal, not the final source-version decision. When Codex runs an approved processing or embedding tool, EditorLM calculates a standard content hash for each candidate file and compares it to the hash stored beside that file's chunks and vectors in `.editorlm/index.sqlite`. Only a changed hash makes those retrieval records and dependent artifacts stale and requires reprocessing. This uses VS Code for detection, Node's standard cryptography for confirmation, and SQLite only for the vector index plus the minimum version metadata needed to keep it correct.
 
 Git is optional. When enabled, its status may be shown as a helpful signal, but Git is not the source of truth because users may not enable it, stage changes, or commit source files.
 
@@ -69,11 +69,12 @@ Source added or changed under sources/
   -> Basic Source Processing validates/extracts local readable text and source locations
   -> save local processing state; mark the source Ready for AI Processing
 
-User selects Process Sources scope + active Project Subject
+Codex assesses ready sources + active Project Subject
+  -> user approves AI-processing scope
   -> reuse the ready local text/location artifacts
   -> Codex creates general summary and high-recall context-directed summary
-  -> create deterministic document-aware chunks locally
-  -> EditorLM embedding gateway creates vectors for new or changed chunks
+  -> Codex assesses whether embedding would help; user separately approves its scope
+  -> create deterministic document-aware chunks locally and embed only approved processed sources
   -> store records and vector BLOBs in .editorlm/index.sqlite
   -> update CORPUS_MAP.md and processing status
 ```
@@ -87,10 +88,11 @@ The source version is the boundary for reusable global work. If it has not chang
 | Markdown and plain text | Codex reads and normalizes the text. | File path, heading, paragraph/text range. |
 | CSV | Preserve headers, row numbers, column names, and cell values in deterministic derived text. | File path, sheet-free row and column. |
 | Excel (`.xlsx`, `.xls`) | Preserve workbook, sheet, row, column, and cell information in deterministic derived text. | File path, sheet, row, column, and cell reference. |
-| Selectable-text PDF | Codex uses its existing PDF/document capabilities to read and normalize content. | File path and page; finer text range if available. |
-| DOCX | Codex uses its existing document capabilities to read and normalize content. | File path, heading or paragraph where available. |
-| PPTX | Codex uses its existing presentation capabilities to read slides, speaker notes, and visible content. | File path, slide, and speaker-note/element information where available. |
-| Image or scanned page | Codex/model vision produces labeled visual interpretation or visible-text transcription. | File path, image/page, and a label that the content is AI-derived. |
+| RTF | Locally convert readable paragraphs and standard Unicode escapes without changing the original. | File path and paragraph. |
+| Selectable-text PDF | User-approved local `extract-source.py` extraction with `pypdf`; no OCR. | File path and page. |
+| DOCX | User-approved local `extract-source.py` extraction with `python-docx`. | File path, paragraph, table, and row where available. |
+| PPTX | User-approved local `extract-source.py` extraction with `python-pptx`. | File path, slide, text shape, table row, and speaker notes where available. |
+| Image or scanned page | After approval, Codex/model vision produces a labeled visual description for non-textual or short-label content. It stops for long text images until OCR exists. | File path, image/page, and a label that the content is AI-derived. |
 
 Dedicated OCR for long text-heavy scans is not part of the MVP. A file that cannot be reliably processed is marked **not extractable** with the reason and retry options; EditorLM does not silently invent extracted text.
 
@@ -130,7 +132,7 @@ knowledge/
   index.sqlite
 ```
 
-Original evidence remains only in `sources/`; generated parsed text and location maps never sit beside it. Markdown and plain-text inputs are already readable text, so later Corpus Map entries link directly to the originals instead of duplicating them. Stage 5 keys the single `source-registry.json` directly by source-relative path and uses VS Code watcher status plus persisted file modification time and size for incremental processing. The append-only `processing-log.jsonl` holds compact per-attempt history. Codex does not need these technical records. Stage 6 creates `CORPUS_MAP.md`, which `docs/PROJECT_MAP.md` links alongside the generated source-knowledge root, working-document folders, and skills. The Corpus Map is a generated, path-sorted Markdown index grouped by processing status; it provides the explicit source-to-parsed-text and source-to-location-map links that Codex needs for extracted formats. AI Source Processing later enriches it with summary links. Later stages may introduce internal artifact IDs only where they are genuinely needed for extracted text, chunks, or vectors. `GENERAL_SUMMARY.md` gives a context-neutral account of each source. Context-directed summaries are intentionally high recall: they preserve potentially relevant evidence, qualifications, counterarguments, gaps, and source pointers for the selected Project Subject.
+Original evidence remains only in `sources/`; generated parsed text and location maps never sit beside it. Markdown and plain-text inputs are already readable text, so Corpus Map entries link directly to the originals instead of duplicating them. Stage 4 keys the single `source-registry.json` directly by source-relative path and uses VS Code watcher status plus persisted file modification time and size for incremental registration. The append-only `processing-log.jsonl` holds compact per-attempt history. Codex does not need these technical records. Stage 5 creates `CORPUS_MAP.md` for directly readable sources, and Stage 6 extends it for extracted formats; `docs/PROJECT_MAP.md` links it alongside the generated source-knowledge root, working-document folders, and skills. The Corpus Map is a generated, path-sorted Markdown index grouped by processing status; it provides the explicit source-to-parsed-text and source-to-location-map links that Codex needs for extracted formats. Later stages may introduce internal artifact IDs only where they are genuinely needed for extracted text, chunks, or vectors. `GENERAL_SUMMARY.md` gives a context-neutral account of each source. Context-directed summaries are intentionally high recall: they preserve potentially relevant evidence, qualifications, counterarguments, gaps, and source pointers for the selected Project Subject.
 
 ## Incremental processing and new contexts
 
@@ -176,7 +178,7 @@ The user can pause a run, cancel before the next file/batch begins, or return to
 ## Acceptance criteria
 
 - A supported source added or changed under `sources/` automatically receives only local Basic Source Processing; no provider or Codex request occurs in that step.
-- No source is sent to Codex or an embedding provider until the user chooses a Process Sources scope and, on the first AI run, supplies a work context.
+- No source is sent to Codex or an embedding provider until Codex has proposed the work and the user has approved its scope, unless the user has explicitly changed the relevant project skill to waive approval.
 - A processed source produces either the original readable text or generated parsed text, a location map where available, chunks, vectors, a general summary, and a context-directed summary.
 - A legal plaintiff/defendant context or a different academic thesis produces distinguishable context-directed summaries from the same unchanged corpus.
 - A semantic result contains a source pointer precise enough for Codex to open the original source itself.

@@ -12,3 +12,4 @@ tsconfig.json
 out/test/
 out/src/ui/workflowView.js
 *.vsix
+python-requirements-dev.txt

@@ -44,12 +44,13 @@ The gateway necessarily receives the submitted chunk text temporarily to request
 
 ## User flow
 
-1. The user installs EditorLM and signs in to Codex separately through Codex App Server.
-2. When the user first selects **Process Sources**, EditorLM explains that source chunks will be sent to the EditorLM embedding gateway and then to OpenAI to create local semantic vectors.
-3. The user creates or signs in to their EditorLM account.
-4. The extension stores only its EditorLM session credential through the platform's secure secret storage—not in the project folder.
-5. The user selects **Process Sources**. The extension sends batches of normalized text chunks to the gateway.
-6. The gateway returns vectors and usage information. The extension stores the vectors locally and shows processing status.
+1. The user installs EditorLM and creates or signs in to their EditorLM account before project setup. During the free beta, EditorLM validates the invitation and assigns an allowance; later, the same account step may offer payment.
+2. The extension stores only its EditorLM session credential through the platform's secure secret storage—not in the project folder.
+3. Only an active EditorLM account unlocks local project initialization, language selection, and managed skill creation. The resulting project remains fully local.
+4. The user signs in to Codex separately in Codex's own VS Code panel.
+5. When Codex recommends embedding and the user approves it, EditorLM explains that source chunks will be sent to the EditorLM embedding gateway and then to OpenAI to create local semantic vectors.
+6. Codex runs the approved local embedding step. The extension sends batches of normalized text chunks to the gateway.
+7. The gateway returns vectors and usage information. The extension stores the vectors locally and shows processing status.
 
 The account sign-in does not replace, reuse, or expose the user's ChatGPT/Codex account.
 
@@ -83,6 +84,8 @@ The MVP account database should retain only:
 - aggregate usage needed for limits and future billing, such as request count, embedded token total, and timestamp; and
 - security/audit events without source text, such as sign-in, token revocation, and limit rejection.
 
+The account and allowance schema must also reserve optional external billing identifiers and entitlement fields (for example, a payment-customer ID, plan ID, allowance period, and payment status). They remain empty during the free beta; their purpose is to let a later payment integration activate paid access without migrating users or changing the embedding gateway contract.
+
 It should not contain project names, source paths, source content, chunk text, vectors, summaries, or Codex data.
 
 ## Security and privacy rules
@@ -107,6 +110,12 @@ The MVP does not need payment collection or a detailed user dashboard. It does n
 
 The MVP EditorLM account uses **passwordless email sign-in** through a one-time code or magic link. It does not add an EditorLM password system or social-login requirement.
 
+### Billing-ready, free beta
+
+The first invite-only beta does **not** collect payment. EditorLM assigns free server-side allowances manually or through invitations. The gateway records aggregate embedding usage against those allowances from day one.
+
+When pricing is approved, Stripe is the intended payment processor. A verified Stripe webhook will update the existing account entitlement/allowance record; the embedding endpoint will continue to enforce that record rather than communicating with Stripe on every request. Stripe's hosted checkout and customer portal should handle payment methods, invoices, subscription changes, and cancellation. EditorLM does not build or store card data.
+
 ## Deletion and recovery
 
 The user can delete any generated local knowledge or the entire local project without contacting EditorLM; this does not require gateway deletion because the gateway has no stored project data.
@@ -120,7 +129,7 @@ Account recovery must not require access to a local project. Losing a local proj
 - Hosted project folders, source uploads, document backups, or cloud synchronization.
 - Hosted vector database or retrieval service.
 - Chat, agent, or generic OpenAI API proxy endpoints.
-- Payment collection, subscriptions, invoices, or user-facing usage dashboard.
+- Active payment collection, subscriptions, invoices, or a user-facing usage dashboard during the free beta.
 - Sharing projects or organization/team workspaces.
 - Any connection between EditorLM account credentials and ChatGPT/Codex credentials.
 
@@ -129,3 +138,4 @@ Account recovery must not require access to a local project. Losing a local proj
 1. Define the allowance only after measuring a representative evaluation corpus and expected beta cohort.
 2. Choose the hosted authentication/database/secret-management services during implementation planning, based on security, data-region, cost, and operational needs.
 3. Define the public privacy policy, terms, retention periods, and support process before opening the beta.
+4. Approve pricing, allowance units, Stripe availability for the target countries, tax handling, and the customer-facing billing experience before enabling payments.

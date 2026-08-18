@@ -201,7 +201,8 @@ It does **not** rebuild the Corpus Overview, General Summaries, extracted text, 
 
 | Stage | Artifacts created or updated | Purpose |
 | --- | --- | --- |
-| Stage 5 — Basic Source Processing | `.editorlm/source-registry.json`, `.editorlm/processing-log.jsonl` | Automatic, local change/status processing for Markdown/plain text; no AI or provider request. |
+| Stage 4 — Source Registration and Status | `.editorlm/source-registry.json`, `.editorlm/processing-log.jsonl` | Automatic, local change/status registration for every supported source; Markdown/plain text are additionally validated; no AI or provider request. |
+| Stage 5 — Processing Readable Text Sources | `CORPUS_OVERVIEW.md`, `CORPUS_MAP.md`, general summaries, and initial context summaries | User-approved, Codex-led knowledge artifacts for relevant sources, using original readable text or Stage 6 parsed text. |
 | Stage 6 — Format Processing | parsed text, location maps, `CORPUS_MAP.md` source-to-artifact links | Make extracted formats navigable and traceable during user-approved AI Source Processing where Codex is needed. |
 | AI Source Processing | `CORPUS_OVERVIEW.md`, `GENERAL_SUMMARY.md`, initial context summaries; enrich `CORPUS_MAP.md` | Give Codex the Level A–C knowledge structure. |
 | Stage 8 — Embeddings | `.editorlm/index.sqlite` | Add semantic retrieval without changing the source/summary navigation artifacts. |

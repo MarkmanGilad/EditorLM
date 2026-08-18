@@ -16,7 +16,7 @@ The `docs/PROJECT_MAP.md` file created in Stage 1 is a navigation file; it is no
 
 ## Guided workflow
 
-1. After setup, EditorLM proactively shows the exact instruction: in the Codex chat, type **Start Project Subject**.
+1. After setup, EditorLM proactively shows the exact instruction: in the Codex chat, type **Start Project Definition**.
 2. The generated project `AGENTS.md` maps that phrase to `skills/project-context/SKILL.md`. Codex begins with: **What are you writing, and what will be your sources?** It asks at most one focused follow-up question at a time, only if needed to make the subject clear enough for Source Processing. It must not create a Project Subject artifact from the activation phrase alone, turn this step into planning, or present a long questionnaire.
 3. Once the subject is clear enough, Codex briefly summarizes its understanding and asks whether the user wants a draft. Only after the user asks for one do Codex and the user create or revise `planning/project_subject.md` through Codex's normal approval flow.
 4. The user agrees the subject. It may include the topic, purpose, central question or thesis, role or perspective, audience, constraints, and issues to explore.
@@ -36,7 +36,7 @@ For an already initialized project, EditorLM appends this Project Subject-start 
 
 ## Acceptance criteria
 
-- EditorLM clearly displays **Start Project Subject** as the exact prompt to type in Codex, and generated project instructions map it to `skills/project-context/SKILL.md`.
+- EditorLM clearly displays **Start Project Definition** as the exact prompt to type in Codex, and generated project instructions map it to `skills/project-context/SKILL.md`.
 - Codex begins with the approved single question, uses at most one focused follow-up at a time only when necessary, and never turns subject definition into planning or a long questionnaire.
 - Codex creates `planning/project_subject.md` only after the subject is clear enough and the user explicitly requests a draft.
 - EditorLM makes that artifact the active Project Subject only after the user agrees it and the agreement marker is in its top frontmatter.

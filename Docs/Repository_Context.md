@@ -10,18 +10,19 @@ This is the navigation index for the repository. It lists every Markdown documen
 | --- | --- |
 | [EditorLM Project Summary](EditorLM_Project_Summary.md) | The enduring product vision, core differentiation, workflow, and principles. |
 | [Planning Outline](Planning_Outline.md) | Ordered planning work, approved decisions, and the remaining planning sequence. |
-| [Implementation Stages](Implementation/00_Overview.md) | Numbered implementation-stage documents, with Stages 1–4 implemented and later stages planned. |
-| [Stage 1 — Project Setup](Implementation/01_Project_Setup.md) | Implemented workspace, initialization, language-policy, editable-skill shell, local runtime-dependency policy, and local VSIX update workflow. |
+| [Implementation Stages](Implementation/00_Overview.md) | Numbered implementation-stage documents, with Stages 1–6 implemented, Stage 7 in progress, and later stages planned. |
+| [Stage 1 — Project Setup](Implementation/01_Project_Setup.md) | Implemented compact workspace layout: visible sources and user documents, hidden `.editorlm/` workflow area, Explorer hiding defaults, managed skills/tools, language policy, panel, restore control, and local VSIX update workflow. |
 | [Stage 2 — Project Subject](Implementation/02_Project_Subject.md) | Implemented user-and-Codex agreement on the active Project Subject before sources are processed. |
 | [Stage 3 — Add Sources](Implementation/03_Add_Sources.md) | Implemented guidance using normal Windows or VS Code file operations. |
-| [Stage 4 — Source Discovery and Status](Implementation/04_Source_Discovery_and_Status.md) | Implemented VS Code file discovery, visible status, scope previews, and placement-alert behavior. |
+| [Stage 4 — Source Registration and Status](Implementation/04_Source_Discovery_and_Status.md) | Implemented VS Code discovery, local registry records for every supported source (including HTML/HTM), text validation for Markdown/plain text, visible status, and placement alerts. |
 | [Implementation Log](Implementation/ImplementationLog.md) | Implemented work, deliberate deferrals, and verification results by stage. |
-| [Stage 5 — Basic Source Processing](Implementation/05_Basic_Source_Processing.md) | Implemented automatic local Markdown/plain-text processing records; AI processing remains user-approved. |
-| [Stage 6 — Format Processing and Source Locations](Implementation/06_Format_Processing_and_Source_Locations.md) | Planned HTML, PDF, DOCX, PPTX, image, and source-location extraction work. |
-| [Stage 7 — Codex App Server Integration](Implementation/07_Codex_App_Server_Integration.md) | Planned validation of the supported Codex integration boundary. |
+| [Stage 5 — Processing Readable Text Sources](Implementation/05_Basic_Source_Processing.md) | Guidance implemented; validate user-approved, Codex-led summaries and corpus-navigation artifacts for relevant registered sources, whether directly readable or converted by Stage 6. |
+| [Stage 6 — Format Processing and Source Locations](Implementation/06_Format_Processing_and_Source_Locations.md) | Implemented local extraction and source-location artifacts for HTML, RTF, CSV, Excel, selectable-text PDF, DOCX, and PPTX; includes approval-gated vision guidance for images without OCR. |
+| [Stage 7 — EditorLM Account and Embedding Gateway](Implementation/07_EditorLM_Account_and_Gateway.md) | In-progress EditorLM account and embedding-gateway foundation: strict request/allowance contract, Supabase schema, free-beta access, and later billing boundary. |
 | [Stage 8 — Embeddings and Semantic Retrieval](Implementation/08_Embeddings_and_Semantic_Retrieval.md) | Planned embedding gateway, local vector store, and semantic retrieval. |
 | [Stage 9 — Contextual Knowledge and Verification](Implementation/09_Contextual_Knowledge_and_Verification.md) | Planned context summaries, evidence links, and verification. |
-| [Stage 10 — Evaluation, Privacy, and Packaging](Implementation/10_Evaluation_Privacy_and_Packaging.md) | Planned final packaging, privacy, and release-readiness work; current development uses the VSIX directly. |
+| [Stage 10 — Evaluation, Privacy, and Packaging](Implementation/10_Evaluation_Privacy_and_Packaging.md) | Planned local packaging, privacy, evaluation, and release-readiness work; current development uses the VSIX directly. |
+| [Stage 11 — Production Deployment and Operations](Implementation/11_Production_Deployment_and_Operations.md) | Planned deployment of the EditorLM gateway and publication, monitoring, rollback, and support of production releases. |
 | [Glossary](Glossary.md) | Shared terms and definitions for the product and its workflows. |
 | [MVP Scope](MVP_Scope.md) | MVP users, workflows, in-scope capabilities, non-goals, and acceptance criteria. |
 | [Project Lifecycle](Project_Lifecycle.md) | How a user initializes, processes, and works in an EditorLM project. |
@@ -30,7 +31,7 @@ This is the navigation index for the repository. It lists every Markdown documen
 | [EditorLM Account and Embedding Gateway](EditorLM_Account_and_Gateway.md) | The minimal hosted account and embedding-service boundary that protects EditorLM-owned API keys. |
 | [Source Processing Design](Source_Processing_Design.md) | The user-controlled flow for turning sources into context-directed knowledge artifacts and local semantic retrieval data. |
 | [Corpus Navigation and Knowledge Architecture](Corpus_Navigation_and_Knowledge_Architecture.md) | Draft complete artifact hierarchy and Codex reading strategy for navigating a large source corpus. |
-| [Project Map File Design](Project_Context_File_Design.md) | The `docs/PROJECT_MAP.md` navigation entry point that directs Codex through an initialized EditorLM project. |
+| [Project Map File Design](Project_Context_File_Design.md) | The hidden `.editorlm/PROJECT_MAP.md` navigation entry point that directs Codex through a newly initialized EditorLM project. |
 | [Repository Context](Repository_Context.md) | This index of repository documentation. |
 | [Project Guide](../AGENTS.md) | Repository-wide working rules for people and agents. |
 

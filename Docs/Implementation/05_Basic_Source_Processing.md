@@ -1,127 +1,94 @@
-# Stage 5 — Basic Source Processing
+# Stage 5 — Processing Readable Text Sources
 
-**Status:** Implemented for directly readable Markdown and plain-text files. Special-format Basic Source Processing and richer per-file panel status remain later work.
+**Status:** Guidance implemented; end-to-end user validation pending. This is the Codex-led AI Source Processing workflow for every registered source that is relevant to the active Project Subject and is either directly readable or has Stage 6 text extraction available.
 
 ## Contents
 
 - [Goal](#goal)
-- [Scope](#scope)
-- [Stage 5 structure](#stage-5-structure)
-- [Source registry](#source-registry)
-- [Processing log](#processing-log)
-- [Processing rules](#processing-rules)
-- [Out of scope](#out-of-scope)
+- [Implementation boundary](#implementation-boundary)
+- [Entry condition and approval](#entry-condition-and-approval)
+- [Codex workflow](#codex-workflow)
+- [Generated artifacts](#generated-artifacts)
+- [What Stage 5 does not do](#what-stage-5-does-not-do)
 - [Acceptance criteria](#acceptance-criteria)
-- [Open decisions before approval](#open-decisions-before-approval)
 
 ## Goal
 
-Create efficient, automatic local processing state for directly readable source files. Stage 5 lets EditorLM know which Markdown and plain-text sources are new, changed, successfully processed, or failed. It does not create AI knowledge artifacts for Codex yet.
+Turn approved, relevant sources into Codex-facing knowledge without building a separate chat, planner, or source-processing service. Codex reads directly readable originals or Stage 6 parsed text, then writes the summaries and navigation artifacts that make later planning and writing efficient.
 
-Stage 5 runs automatically after an eligible watcher create/change event has settled. Initialization and opening an already initialized project also scan existing directly readable files already under `sources/` and process them locally. The existing **Process Sources** action remains the user's explicit confirmation for later **AI Source Processing**, not for Stage 5. Stage 5 adds no extra button, custom editor, AI request, provider request, or network request.
+This stage is the first implementation of the product's core advantage: the corpus is organized before the user asks Codex to rely on it for research, planning, or drafting.
 
-## Scope
+## Implementation boundary
 
-Stage 5 handles only directly readable files under `sources/`:
+Stage 5 does **not** add a new EditorLM processing engine, command, button, parser, database, tool server, or status UI. Codex already knows how to read Markdown and plain-text files and write Markdown artifacts.
 
-- Markdown (`.md`, `.markdown`)
-- Plain text (`.txt`)
+The only required EditorLM implementation is the project guidance: the generated root `AGENTS.md` and editable `skills/source-processing/SKILL.md` tell Codex when to propose processing, how to obtain approval, which three artifacts to create, and what next action to give the user. The user can edit those files to adapt the workflow.
 
-For each eligible added or changed file, EditorLM reads it, records its modification time and size, verifies readable text, and updates its internal state. The original stays unchanged and remains the canonical text artifact.
+Therefore, Stage 5 is implemented by changing and validating those instructions, not by writing custom source-processing code. The acceptance test is a real Codex session that follows the instructions and creates the expected Markdown artifacts after user approval.
 
-HTML/HTM, PDF, DOCX, PPTX, images, and OCR begin in Stage 6 because they need extraction or visual understanding.
+## Entry condition and approval
 
-## Stage 5 structure
+Stage 4 must already have registered the source. The user then types **Assess Source Processing** in Codex. Codex reads the Project Subject, source registry/status, existing knowledge artifacts, and editable `skills/source-processing/SKILL.md`; it recommends the smallest useful scope and explains why.
 
-```text
-project/
-│
-├─ sources/                         Original evidence the user added
-│  ├─ cases/Smith v Jones.md
-│  └─ notes.txt
-│
-└─ .editorlm/                       Internal EditorLM state, not a source corpus
-   ├─ source-registry.json          Current state for every source
-   └─ processing-log.jsonl          History of all processing attempts
-```
+For the first corpus run, Codex assesses the **complete registered corpus** using the Project Subject, user instructions, source paths, and filenames. It does not select or exclude a source merely because of its format. It lists sources that appear relevant and any it recommends postponing because their names/paths make them clearly unrelated. If a filename/path does not reveal relevance, Codex proposes reading that file; once read, it creates the normal summaries. The user may approve all proposed files, exclude selected sources/folders, or approve a narrower scope. Later runs normally cover only new or changed sources.
 
-At this stage, the user and Codex use the normal VS Code Explorer and the original files under `sources/`. `knowledge/corpus/CORPUS_MAP.md` is deliberately **not** created until the later AI Source Processing stage, when it can navigate generated summaries and context knowledge rather than duplicate the Explorer.
+For any approved file that requires conversion—HTML/HTM, RTF, CSV, Excel, selectable-text PDF, DOCX, or PPTX—Codex first runs the documented Stage 6 local extractor, then reads the parsed text and creates the same summaries. Images use the approved vision rule; an image with long/dense text stops for later OCR. Codex must not silently omit files, install software, or summarize an unextracted special format.
 
-## Source registry
+Codex must wait for the user's explicit approval before reading a selected source for processing or creating a knowledge artifact. Assessment alone does not authorize extraction, package installation, provider calls, or generated files. A user may edit the project skill to change this approval rule.
 
-`.editorlm/source-registry.json` is the single current-state record for the corpus. EditorLM loads it once into memory as a dictionary, updates it during a run, and writes it back safely. It avoids opening one metadata file per source.
+## Codex workflow
 
-Each key is the source-relative path itself, such as `cases/Smith v Jones.md`. A rename or move creates a new key.
+For each approved Markdown or plain-text source, Codex:
 
-```json
-{
-  "schemaVersion": 1,
-  "updatedAt": "2026-08-17T12:00:00.000Z",
-  "sources": {
-    "cases/Smith v Jones.md": {
-      "format": "markdown",
-      "lastProcessed": {
-        "sourceModifiedAtMs": 1786968000000,
-        "sourceSizeBytes": 12450,
-        "processedAt": "2026-08-17T12:00:00.000Z",
-        "processorVersion": 1,
-        "characterCount": 12450,
-        "lineCount": 421
-      },
-      "lastAttempt": {
-        "at": "2026-08-17T12:00:00.000Z",
-        "outcome": "processed"
-      }
-    }
-  }
-}
-```
+1. Opens the original file in `sources/`.
+2. Creates or refreshes the source's **Level A overview entry**: one to three neutral sentences and concise topic labels for `CORPUS_OVERVIEW.md`.
+3. Creates or refreshes the neutral **Level B general summary**.
+4. Creates or refreshes the high-recall **Level C context summary** for the agreed Project Subject.
+5. Updates the corpus map with links to the original and generated artifacts.
+6. Tells the user what was processed, what remains unprocessed, and one clear next action.
 
-The VS Code watcher marks a registry entry stale when it sees a change. When EditorLM next checks a source, it compares the current modification time and size with the saved values. On failure, the previous `lastProcessed` record remains and `lastAttempt` records `failed` with a concise error code/message.
+Codex uses normal workspace reading and its normal file-edit approval flow. There is no `process-sources` command, custom chat, or custom source reader for Markdown/text. The source-processing skill gives Codex the workflow; the generated Markdown files are the connection back to EditorLM.
 
-The registry never stores source text, credentials, Codex conversations, embeddings, or provider responses. Codex does not need a registry-search tool: the registry is for EditorLM's incremental processing only.
+## Generated artifacts
 
-## Processing log
-
-`.editorlm/processing-log.jsonl` is one append-only, content-free history for the whole project. Each line records a source attempt: run ID, time, selected scope, relative path, current modification time, current size, outcome, and error code if relevant.
+Stage 5 follows the artifact paths in [Corpus Navigation and Knowledge Architecture](../Corpus_Navigation_and_Knowledge_Architecture.md):
 
 ```text
-source-registry.json  = current state of every source
-processing-log.jsonl  = history of processing attempts
+knowledge/
+├─ corpus/
+│  ├─ CORPUS_OVERVIEW.md
+│  └─ CORPUS_MAP.md
+└─ documents/
+   └─ <source-artifact-id>/
+      ├─ GENERAL_SUMMARY.md
+      └─ task_summaries/
+         └─ <context-id>.md
 ```
 
-## Processing rules
+The processing creates three distinct knowledge levels from each approved source:
 
-- A watcher creation or change event queues the eligible source for automatic local processing after a short debounce, so Windows/Explorer copy operations have time to finish.
-- A queued source with no successful registry record, a stale watcher state, or a different modification-time/size pair receives Basic Source Processing automatically.
-- Repeated watcher events for the same path during the debounce window are coalesced into one attempt.
-- There is no Stage 5 scope dialog: **Process Sources** is reserved for later user-approved AI Source Processing.
-- Processing is sequential in the first implementation.
-- A missing source is not automatically deleted from the registry; cleanup and durable stale-record policy are later work.
-- The panel can show **Processed**, **Unchanged**, **Failed**, or **Unsupported** from registry and current-run data.
+1. **Level A — Overview:** a one-to-three-sentence neutral entry and topic labels in `CORPUS_OVERVIEW.md`. Codex reads the complete overview first to choose what deserves deeper reading.
+2. **Level B — General summary:** a fuller neutral `GENERAL_SUMMARY.md` for the source. Codex opens it only when Level A, the user, or retrieval suggests the source is relevant.
+3. **Level C — Context summary:** a high-recall summary for the active Project Subject. It preserves support, opposing material, qualifications, gaps, and pointers to the original.
 
-## Out of scope
+`CORPUS_MAP.md` connects all of those artifacts to the original file.
 
-- `CORPUS_MAP.md`, general summaries, context-directed summaries, or any other AI knowledge artifact.
-- HTML/HTM, PDF, DOCX, PPTX, images, scanned pages, vision, and OCR.
-- Embeddings, SQLite, chunks, semantic retrieval, and semantic search.
-- A browser, downloads, crawling, JavaScript execution, or remote source resources.
-- A custom source tree, upload flow, editor, agent chat, or metadata-search tool.
+For Markdown and plain text, there is no duplicate parsed-text file: the original is already the readable Level-D source.
+
+## What Stage 5 does not do
+
+- It does not implement the local conversion itself: HTML/HTM, RTF, CSV, Excel, selectable-text PDF, DOCX, and PPTX first enter through the documented Stage 6 tool, then use this same summary flow. Images follow the approval-gated vision rule without OCR.
+- It does not embed sources, create SQLite data, or perform semantic search.
+- It does not use the web, download material, or fill evidence gaps without asking the user.
+- It does not install dependencies as part of assessment or processing unless the user separately approves that environment change.
 
 ## Acceptance criteria
 
-- An eligible Markdown/plain-text source added or changed under `sources/` is automatically processed locally after the watcher debounce; initialization and project opening process eligible existing sources already in that folder.
-- **Process Sources** does not invoke Stage 5; it remains reserved for user-approved AI Source Processing in a later stage.
-- Original sources are never changed and no duplicate parsed-text file is created.
-- EditorLM loads and updates one `source-registry.json` dictionary for the corpus.
-- The registry detects unchanged and changed sources through VS Code watcher state plus persisted file modification time and size.
-- `processing-log.jsonl` records compact, content-free history for the whole project.
-- Stage 5 does not create a Corpus Map or any generated knowledge artifact for Codex.
-- Invalid or unreadable text produces a visible, retryable failure without overwriting a previous successful registry entry.
-- Stage 5 makes no Codex, embedding, provider, SQLite, or network request.
-
-## Open decisions before approval
-
-1. Confirm the exact decoding policy for invalid or mixed-encoding text files.
-2. Define the richer per-file panel presentation beyond the implemented aggregate locally-prepared, awaiting-AI, and failed counts.
-3. Decide whether a later long-running local parser needs an explicit cancel control.
+- For an approved Markdown or plain-text source, Codex creates the Level A–C artifacts in the documented locations and links them in `CORPUS_MAP.md`.
+- Codex never processes a source merely because it was added or because the user typed **Assess Source Processing**.
+- The user can approve a narrow scope and see exactly which sources were processed.
+- For an initial corpus run, Codex recommends all registered readable-text sources but lets the user exclude any source or folder before processing begins.
+- Each approved source produces the three documented knowledge levels: a one-to-three-sentence overview entry, a general summary, and an active-context summary.
+- Codex preserves the original source and opens it again when verifying an important claim, quotation, or conclusion.
+- A new Project Subject creates a new context summary without recreating the unchanged general summary.
+- The final Codex response identifies the next useful user action.

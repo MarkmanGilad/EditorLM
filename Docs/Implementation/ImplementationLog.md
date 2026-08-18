@@ -9,7 +9,20 @@
 - [2026-08-17 — Stage 5 Basic Source Processing](#2026-08-17--stage-5-basic-source-processing)
 - [2026-08-17 — Evidence-gap workflow rule](#2026-08-17--evidence-gap-workflow-rule)
 - [2026-08-17 — Stage 6 format plan and PDF viewer setup](#2026-08-17--stage-6-format-plan-and-pdf-viewer-setup)
+- [2026-08-18 — User-facing workflow language](#2026-08-18--user-facing-workflow-language)
+- [2026-08-18 — RTF local conversion](#2026-08-18--rtf-local-conversion)
+- [2026-08-18 — PDF extraction selection fix](#2026-08-18--pdf-extraction-selection-fix)
+- [2026-08-18 — Workflow-default restoration](#2026-08-18--workflow-default-restoration)
 - [2026-08-17 — Stage 10 Windows installer foundation](#2026-08-17--stage-10-windows-installer-foundation)
+- [2026-08-18 — Stage 7 gateway foundation](#2026-08-18--stage-7-gateway-foundation)
+
+## 2026-08-18 — Stage 7 gateway foundation
+
+- Added a strict, tested gateway request contract: it accepts only normalized chunks, a UUID retry ID, and the fixed EditorLM embedding model. It rejects source paths/identifiers, arbitrary model names, empty input, and unsafe batch sizes.
+- Added a tested active-account/free-beta allowance decision rule. It is designed for later billing entitlements without changing the embedding request contract.
+- Added the first Supabase migration for account status, allowances, aggregate request/usage metadata, billing-ready fields, and atomic reservation lifecycle functions. It contains no corpus, source, path, summary, vector, or Codex-data storage.
+- Reordered the product flow: EditorLM passwordless account access comes before local project initialization and managed skill creation. The real hosted sign-in, email configuration, provider secret, Edge Function, and deployment remain pending an owner-created Supabase project.
+- Ran `npm test` successfully with 47 passing tests.
 
 ## 2026-08-16 — Stage 1 foundation
 
@@ -31,7 +44,7 @@ Implemented the initial VS Code extension foundation for Stage 1 only.
 
 ### Deliberately not implemented yet
 
-- A later evaluation of Codex App Server integration. The VS Code MVP deliberately does not create a second Codex client or programmatically send prompts to Codex's existing sidebar.
+- Codex App Server integration was removed from the plan. The VS Code MVP does not create a second Codex client, programmatically send prompts to Codex's existing sidebar, or communicate with a Codex server protocol.
 - Any source extraction, summarization, hashing, SQLite work, embeddings, provider request, or source processing: Stage 5 and later.
 - General translation of default skill instructions into arbitrary selected conversation languages. The current templates record and direct the selected conversation language; supported automated translation is deferred with Codex integration.
 
@@ -52,8 +65,8 @@ Ran `npm test` successfully:
 
 - `project-context` skill guidance now directs Codex and the user to create or revise `planning/project_subject.md` and add the agreement marker only after explicit approval.
 - EditorLM recognizes `editorlm_project_subject: agreed` in the Project Subject Markdown frontmatter as the active-subject state.
-- The EditorLM panel removes the misleading Project Subject button and instead shows the exact prompt **Start Project Subject** for the user to type in Codex.
-- Generated project `AGENTS.md` maps **Start Project Subject** to `skills/project-context/SKILL.md`, so Codex reads the skill and begins by asking: **What are you writing, and what will be your sources?**
+- The EditorLM panel removes the misleading Project Subject button and instead shows the exact prompt **Start Project Definition** for the user to type in Codex.
+- Generated project `AGENTS.md` maps **Start Project Definition** to `skills/project-context/SKILL.md`, so Codex reads the skill and begins by asking: **What are you writing, and what will be your sources?**
 - Project Subject definition is deliberately limited: Codex asks at most one focused follow-up at a time only when the subject remains unclear, and it does not begin planning or give the user a long questionnaire.
 - Startup already verifies the Codex extension, installs it if absent, and opens its sidebar. The EditorLM welcome page now explains that any sign-in is completed securely in Codex's own panel; EditorLM does not inspect or manage the user's ChatGPT account.
 - Before initialization, the Welcome page shows a prominent Codex-setup card and the uninitialized EditorLM panel repeats the short instruction: complete Codex onboarding with **Next** and **Sign In** before creating the project.
@@ -126,6 +139,47 @@ Ran `npm test` successfully with 21 passing tests, including local registry/log 
 - Added CSV, `.xls`, and `.xlsx` to supported source discovery; format extraction remains planned Stage 6 work.
 - Added the read-only `KunalPathak.safe-pdf-viewer` VS Code extension as an EditorLM dependency for local viewing of original PDFs. It is not part of source processing and does not send documents to Codex or another provider.
 
+## 2026-08-18 — Stage 6.1 HTML/HTM extraction
+
+- Added pinned development extraction dependencies in `python-requirements-dev.txt` and installed them into the current development Python environment. Final packaging must provision equivalent pinned packages in an EditorLM-owned private Python runtime.
+- Made `.html` and `.htm` supported Stage 4 source formats for metadata-only registration; RTF remains unsupported.
+- Added the generated project-local `tools/extract-html.py` command. It extracts one user-approved static HTML/HTM source under `sources/` with Beautiful Soup, without network access or JavaScript execution; it writes `parsed-text.txt` and a tag/row-to-line `location-map.json` beneath `.editorlm/processed/<source-id>/`.
+- The extractor preserves original sources and updates the existing source registry and processing log. Generated source-processing guidance tells Codex to assess the smallest useful HTML scope, wait for approval, run only the documented command, then use the normal Level A–C summary workflow.
+- Existing projects receive the HTML tool and a marker-based addition to `tools/README.md`; the upgrade preserves any user-written README text while adding the documented command.
+- Ran `npm test` successfully with 28 passing tests, including static HTML registration and extraction coverage for headings, links, tables, script removal, malformed HTML, source preservation, locations, registry, and log entries.
+
+## 2026-08-18 — Stage 6.2–6.7 local source extraction and image guidance
+
+- Added `tools/extract-source.py` to initialized projects. It processes one explicitly approved HTML/HTM, CSV, XLSX, XLS, selectable-text PDF, DOCX, or PPTX source at a time, creates local parsed text and location maps, preserves the original, and updates the existing registry/log.
+- Added `xlrd` for legacy `.xls` extraction and `xlwt` for development test fixtures. The pinned Python development environment now covers every deterministic Stage 6 extractor.
+- Added generated source-processing and tool guidance for all Stage 6 commands, including the no-network/no-browser/no-install boundary.
+- Added image policy: after approval Codex vision may describe visual content or short labels, marked as AI-derived; it must stop for a long/dense text image until a later OCR stage. A PDF with no selectable text reports the same deferred path and does not invoke OCR.
+- Ran `npm test` successfully with 34 passing tests. The tests exercise HTML/HTM, CSV, XLSX, XLS, selectable-text PDF, empty-text PDF failure without OCR, DOCX, PPTX, generated skill/tool guidance, parsed text, location maps, registry/log updates, and source preservation.
+
+## 2026-08-18 — User-facing workflow language
+
+- Removed internal implementation stage numbers from generated project-facing `AGENTS.md`, source-processing skills, and local tool documentation.
+- Codex now describes the work to users as source processing, local source conversion, visual description, summarization, or embedding. Internal numbered implementation documents remain unchanged.
+- Existing initialized projects upgrade their generated guidance on activation without replacing user-authored instructions; legacy generated references to Stage 6 are rewritten.
+
+## 2026-08-18 — RTF local conversion
+
+- Added `.rtf` to automatic source registration and to the generated, approval-gated local source-conversion guidance.
+- Added dependency-free RTF conversion to `tools/extract-source.py`, producing parsed text and paragraph-level locations while preserving the original source.
+- Existing generated project instructions are upgraded so RTF is no longer described as unsupported.
+
+## 2026-08-18 — PDF extraction selection fix
+
+- Corrected the managed PDF extractor: it now evaluates both `pypdf` layout and plain-text results, then keeps the richer cleaned text for each page. This handles PDFs where layout extraction yields only page numbers while regular extraction contains the document text.
+- `tools/extract-source.py` is now an EditorLM-managed script refreshed by EditorLM updates, rather than a project artifact Codex may patch. Generated project guidance directs Codex to report a tool defect and request a product update instead.
+
+## 2026-08-18 — Workflow-default restoration
+
+- Added the initialized EditorLM panel's **EditorLM Settings** action: **Restore EditorLM Workflow Defaults**.
+- A modal confirmation makes clear that the action restores `AGENTS.md`, default skills, and managed tools, while preserving sources, excluded documents, knowledge, summaries, planning, drafts, and `skills/user/`.
+- Project setup now creates `skills/user/` for user-created or user-customized skills. The restoration action preserves that folder and restores only known EditorLM workflow defaults.
+- `docs/PROJECT_MAP.md` now explicitly links default skills and `skills/user/`; existing maps receive that marked navigation section without replacing their content.
+
 ## 2026-08-17 — Stage 10 Windows installer foundation
 
 ### Completed
@@ -142,3 +196,14 @@ Ran `npm test` successfully with 20 passing tests, including the installer launc
 ### Deliberately not implemented yet
 
 - Code signing, macOS/Linux installers, offline installation, enterprise-managed installation, automatic updates, and a standalone Code - OSS app.
+
+## 2026-08-17 — Agent-led workflow controls
+
+- Removed EditorLM panel workflow buttons except **Set Up EditorLM Project**. Setup opens local choices for English or Hebrew conversation and artifact language; the panel otherwise reports status and the exact short phrase that starts the next Codex session.
+- Strengthened Hebrew setup: generated `AGENTS.md` and every default skill now state in Hebrew that every Codex response—including questions and next actions—must be in Hebrew. Existing initialized Hebrew projects receive the same additive instruction on activation.
+- Extended Basic Source Processing to register every supported source format—including PDFs—automatically after creation/change and during project setup. PDF and other special-format records store only path, format, size, and modification time; no content is read or extracted.
+- Excluded Microsoft Office temporary files beginning with `~$` from source discovery and registry records; an existing temporary record is removed on the next local project scan.
+- Reframed the implementation stages: Stage 4 now owns all automatic source registration and status; Stage 5 is the planned, user-approved Codex processing of Markdown and plain-text sources into summaries and corpus-navigation artifacts; Stage 6 remains special-format extraction.
+- Added an explicit assessment safety boundary: `Assess Source Processing` cannot authorize package installation, extraction, generated artifacts, provider calls, or undocumented tools. Codex must recommend a scope first and obtain separate approval for any dependency installation.
+- Added generated project guidance requiring Codex to recommend the smallest useful source-processing or embedding scope, wait for approval unless an editable skill waives it, and end every response with one clear next action.
+- Added generated `skills/embedding/SKILL.md` and `tools/README.md`. The tools document is an honest contract only: AI-processing and embedding commands are not implemented yet.

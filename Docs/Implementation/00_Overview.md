@@ -12,16 +12,17 @@ Stages 1 through 4 are approved in detail and implemented locally. Later stages 
 
 ## Stage order
 
-1. [Project Setup](01_Project_Setup.md) — **Implemented**
+1. [Project Setup](01_Project_Setup.md) — **Implemented — compact visible project layout and hidden internal EditorLM area**
 2. [Project Subject](02_Project_Subject.md) — **Implemented**
 3. [Add Sources](03_Add_Sources.md) — **Implemented**
-4. [Source Discovery and Status](04_Source_Discovery_and_Status.md) — **Implemented**
-5. [Basic Source Processing](05_Basic_Source_Processing.md) — **Implemented for Markdown/plain text; automatic local processing after source changes**
-6. [Format Processing and Source Locations](06_Format_Processing_and_Source_Locations.md) — **Planned as Stage 6.1–6.7: HTML, CSV, Excel, PDF, DOCX, PPTX, and images; each format is approved and tested separately**
-7. [Codex App Server Integration](07_Codex_App_Server_Integration.md) — **Planned**
+4. [Source Registration and Status](04_Source_Discovery_and_Status.md) — **Implemented automatic registry records for every supported source; Markdown/plain text receive local readability validation**
+5. [Processing Readable Text Sources](05_Basic_Source_Processing.md) — **Guidance implemented; validate Codex-led summaries and corpus-navigation artifacts for approved relevant sources, whether directly readable or converted by Stage 6. No custom summary engine.**
+6. [Format Processing and Source Locations](06_Format_Processing_and_Source_Locations.md) — **Implemented local extraction for HTML, RTF, CSV, Excel, selectable-text PDF, DOCX, and PPTX; image handling is approval-gated Codex vision without OCR**
+7. [EditorLM Account and Embedding Gateway](07_EditorLM_Account_and_Gateway.md) — **In progress: tested gateway contract and Supabase schema foundation; hosted sign-in and deployment remain pending**
 8. [Embeddings and Semantic Retrieval](08_Embeddings_and_Semantic_Retrieval.md) — **Planned**
 9. [Contextual Knowledge and Verification](09_Contextual_Knowledge_and_Verification.md) — **Planned**
-10. [Evaluation, Privacy, and Packaging](10_Evaluation_Privacy_and_Packaging.md) — **Planned; use VSIX directly until final packaging**
+10. [Evaluation, Privacy, and Packaging](10_Evaluation_Privacy_and_Packaging.md) — **Planned; local release-readiness and packaging, with VSIX used until final packaging**
+11. [Production Deployment and Operations](11_Production_Deployment_and_Operations.md) — **Planned; deploy the EditorLM gateway and publish supported application releases**
 
 ## Stage rules
 
@@ -29,3 +30,4 @@ Stages 1 through 4 are approved in detail and implemented locally. Later stages 
 - Each stage needs a narrow scope, acceptance criteria, tests, documentation updates, and human approval before the next stage starts.
 - Reuse Codex, VS Code, and Git capabilities rather than duplicating them.
 - Do not silently process sources, send provider requests, or apply file changes outside the user-approval boundaries.
+- The EditorLM panel reports state and the exact prompt for the next Codex session. Its only workflow button is **Set Up EditorLM Project**, which opens local setup choices; after initialization, its separate settings action restores managed workflow defaults without changing project content or user skills. Codex recommends source processing and embedding, waits for the user's approval unless an editable user skill waives it, and ends every response with a clear next action.
