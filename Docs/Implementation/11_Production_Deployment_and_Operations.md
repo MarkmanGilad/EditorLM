@@ -9,7 +9,7 @@ Deploy the approved EditorLM services and distribute supported EditorLM releases
 ## Scope
 
 1. Deploy the Stage 7 EditorLM account and embedding gateway to the selected cloud host.
-2. Configure production secrets, passwordless email authentication, invite-only allowances, rate limits, error handling, and data-retention controls.
+2. Configure production secrets, passwordless email authentication, invite-only allowances, rate limits, error handling, and data-retention controls. Use a production custom SMTP provider rather than Supabase's restricted built-in email service, so passwordless sign-in delivery is reliable and production email limits are appropriate.
 3. Publish a signed, versioned EditorLM release through the chosen delivery channel. The first supported delivery may remain a Windows installer that installs VS Code and the EditorLM VSIX; a standalone Code - OSS application is a later delivery option, not a prerequisite.
 4. Establish production configuration for the gateway URL, supported extension versions, release notes, upgrade paths, monitoring, incident response, and rollback. Keep the first beta free with server-configured allowances.
 5. Run an invite-only beta with explicit privacy disclosure, support channels, and operational review before broader availability.
@@ -28,6 +28,7 @@ Deploy the approved EditorLM services and distribute supported EditorLM releases
 - Stage 8 local embedding/index flow uses the gateway successfully in a controlled test environment.
 - Stage 10 evaluation, privacy, packaging, and recovery criteria are approved.
 - The selected cloud host, domain, email provider, deployment pipeline, and support owner are explicitly approved.
+- A production SMTP provider, sender domain, authentication records, and email-delivery monitoring are configured and tested.
 
 ## Acceptance criteria
 
@@ -42,6 +43,7 @@ Deploy the approved EditorLM services and distribute supported EditorLM releases
 
 - Cloud host and deployment architecture.
 - Domain, email provider, and authentication implementation.
+- SMTP provider, sender identity, email templates, email-delivery monitoring, and final rate-limit policy.
 - Code-signing certificate and extension distribution channel.
 - Production observability vendor, retention schedule, support process, and service-level targets.
 - Whether and when to ship the standalone Code - OSS EditorLM desktop application.

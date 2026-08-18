@@ -29,6 +29,7 @@ This is the navigation index for the repository. It lists every Markdown documen
 | [Architecture](Architecture.md) | The technical boundary between EditorLM, Codex, VS Code, Git, and external services. |
 | [Semantic Retrieval Design](Semantic_Retrieval_Design.md) | The boundary, local data design, and pending decisions for EditorLM's semantic retrieval capability. |
 | [EditorLM Account and Embedding Gateway](EditorLM_Account_and_Gateway.md) | The minimal hosted account and embedding-service boundary that protects EditorLM-owned API keys. |
+| [Supabase Gateway Deployment](../gateway/supabase/README.md) | Deployment order for the invite-only beta account records and the narrow server-side embedding gateway. |
 | [Source Processing Design](Source_Processing_Design.md) | The user-controlled flow for turning sources into context-directed knowledge artifacts and local semantic retrieval data. |
 | [Corpus Navigation and Knowledge Architecture](Corpus_Navigation_and_Knowledge_Architecture.md) | Draft complete artifact hierarchy and Codex reading strategy for navigating a large source corpus. |
 | [Project Map File Design](Project_Context_File_Design.md) | The hidden `.editorlm/PROJECT_MAP.md` navigation entry point that directs Codex through a newly initialized EditorLM project. |

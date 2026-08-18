@@ -2,7 +2,7 @@
   "name": "editorlm",
   "displayName": "EditorLM",
   "description": "A source-grounded document-development environment for VS Code.",
-  "version": "0.0.51",
+  "version": "0.0.58",
   "publisher": "editorlm",
   "private": true,
   "engines": {
@@ -39,6 +39,21 @@
           "type": "webview"
         }
       ]
+    },
+    "configuration": {
+      "title": "EditorLM",
+      "properties": {
+        "editorlm.supabaseUrl": {
+          "type": "string",
+          "default": "",
+          "description": "EditorLM hosted account URL. This is provisioned by EditorLM; end users should not change it."
+        },
+        "editorlm.supabasePublishableKey": {
+          "type": "string",
+          "default": "",
+          "description": "EditorLM hosted publishable key. This is provisioned by EditorLM; it is not an OpenAI API key."
+        }
+      }
     }
   },
   "scripts": {

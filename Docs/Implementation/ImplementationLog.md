@@ -21,6 +21,7 @@
 - Added a strict, tested gateway request contract: it accepts only normalized chunks, a UUID retry ID, and the fixed EditorLM embedding model. It rejects source paths/identifiers, arbitrary model names, empty input, and unsafe batch sizes.
 - Added a tested active-account/free-beta allowance decision rule. It is designed for later billing entitlements without changing the embedding request contract.
 - Added the first Supabase migration for account status, allowances, aggregate request/usage metadata, billing-ready fields, and atomic reservation lifecycle functions. It contains no corpus, source, path, summary, vector, or Codex-data storage.
+- Added the invite-only beta migration and deployable Edge Function source. The function validates only approved text chunks, uses a server-side OpenAI secret, and returns vectors without persisting chunk text or vectors. The new Supabase project has the first migration applied; deployment remains pending.
 - Reordered the product flow: EditorLM passwordless account access comes before local project initialization and managed skill creation. The real hosted sign-in, email configuration, provider secret, Edge Function, and deployment remain pending an owner-created Supabase project.
 - Ran `npm test` successfully with 47 passing tests.
 

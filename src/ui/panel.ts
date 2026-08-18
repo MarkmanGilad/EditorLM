@@ -1,7 +1,8 @@
 import type { SourceInventory } from "../sources/sourceDiscovery.js";
 import type { BasicProcessingSummary } from "../sources/basicProcessing.js";
+import type { EditorLmAccountState } from "../gateway/accountService.js";
 
-export type PanelAction = "open-setup" | "set-conversation" | "set-artifact" | "create-project" | "copy-prompt" | "restore-workflow-defaults";
+export type PanelAction = "open-setup" | "set-conversation" | "set-artifact" | "create-project" | "copy-prompt" | "restore-workflow-defaults" | "start-sign-in";
 
 export interface SetupLanguages {
   conversation: "English" | "Hebrew";
@@ -10,6 +11,8 @@ export interface SetupLanguages {
 
 export interface EditorLmPanelState {
   initialized: boolean;
+  accountState?: EditorLmAccountState;
+  signInEmail?: string;
   nextMessage: string;
   primaryAction?: PanelAction;
   setupLanguages?: SetupLanguages;
@@ -19,9 +22,11 @@ export interface EditorLmPanelState {
 }
 
 export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
+  const accountState = state.accountState ?? "active";
+  const setupAllowed = accountState === "active";
   const action = state.setupLanguages
     ? getSetupHtml(state.setupLanguages)
-    : state.primaryAction ? getActionButton(state.primaryAction) : "";
+    : state.primaryAction && setupAllowed ? getActionButton(state.primaryAction) : getAccountAction(accountState, state.initialized, state.signInEmail);
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -58,6 +63,8 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
 <body>
   <main>
     <p class="status">Project: ${state.initialized ? "initialized" : "not initialized"}</p>
+    ${getAccountStatusHtml(accountState)}
+    ${state.signInEmail ? `<div class="prompt"><p><strong>Check your email.</strong></p><p>We sent an EditorLM sign-in link to <code>${escapeHtml(state.signInEmail)}</code>. Open it in this device's browser to return to VS Code.</p></div>` : ""}
     ${state.codexPrompt ? "" : `<p class="next">${escapeHtml(state.nextMessage)}</p>`}
     ${action}
     ${state.codexPrompt ? getCodexPromptHtml(state.codexPrompt) : ""}
@@ -73,6 +80,21 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
   </script>
 </body>
 </html>`;
+}
+
+function getAccountStatusHtml(accountState: EditorLmAccountState): string {
+  if (accountState === "active") return "";
+  const message = accountState === "unconfigured"
+    ? "EditorLM account service is not configured."
+    : accountState === "pending"
+      ? "Your EditorLM account is waiting for a beta invitation."
+      : "Sign in to your EditorLM account before project setup.";
+  return `<p class="warning"><strong>EditorLM account</strong><br>${message}</p>`;
+}
+
+function getAccountAction(accountState: EditorLmAccountState, _initialized: boolean, signInEmail?: string): string {
+  if (accountState !== "signed-out") return "";
+  return `<button class="primary" data-command="start-sign-in">${signInEmail ? "Send Another Sign-In Link" : "Sign In to EditorLM"}</button>`;
 }
 
 function getActionButton(action: PanelAction): string {

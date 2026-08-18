@@ -24,9 +24,23 @@ import {
 } from "./sources/basicProcessing.js";
 import { getEditorLmPanelHtml, type PanelAction, type SetupLanguages } from "./ui/panel.js";
 import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/welcome.js";
+import { EditorLmAccountService } from "./gateway/accountService.js";
 
 export function activate(context: vscode.ExtensionContext): void {
-  const provider = new EditorLmPanelProvider();
+  const accountService = new EditorLmAccountService(context.secrets);
+  const provider = new EditorLmPanelProvider(accountService);
+  context.subscriptions.push(vscode.window.registerUriHandler({
+    handleUri: async (uri) => {
+      if (uri.path !== "/auth-callback") return;
+      try {
+        const state = await accountService.completePasswordlessSignIn(uri);
+        provider.refresh();
+        void vscode.window.showInformationMessage(state === "active" ? "EditorLM account connected." : "EditorLM sign-in succeeded. Your beta invitation is still required.");
+      } catch (error) {
+        void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM sign-in failed.");
+      }
+    },
+  }));
   const basicProcessingTimers = new Map<string, ReturnType<typeof setTimeout>>();
   context.subscriptions.push(vscode.window.registerWebviewViewProvider("editorlm.home", provider));
   const existingRoot = getWorkspaceRoot();
@@ -151,11 +165,26 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   private view: vscode.WebviewView | undefined;
   private revealedSourcesForRoot: string | undefined;
   private setupLanguages: SetupLanguages | undefined;
+  private signInEmail: string | undefined;
+  constructor(private readonly accountService: EditorLmAccountService) {}
 
   resolveWebviewView(view: vscode.WebviewView): void {
     this.view = view;
     view.webview.options = { enableScripts: true };
     view.webview.onDidReceiveMessage(async (message: { command?: PanelAction; language?: string; text?: string }) => {
+      if (message.command === "start-sign-in") {
+        const email = await vscode.window.showInputBox({ title: "Sign in to EditorLM", prompt: "Enter your email address for a passwordless sign-in link", ignoreFocusOut: true });
+        if (!email) return;
+        try {
+          await this.accountService.startPasswordlessSignIn(email);
+          this.signInEmail = email;
+          this.refresh();
+          void vscode.window.showInformationMessage("EditorLM sent a sign-in link. Open it in this device's browser to return to VS Code.");
+        } catch (error) {
+          void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM sign-in could not start.");
+        }
+        return;
+      }
       if (message.command === "open-setup") {
         this.setupLanguages = { conversation: "English", artifact: "English" };
         this.refresh();
@@ -211,6 +240,8 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     }
 
     const snapshot = await getWorkflowSnapshot();
+    const accountState = await this.accountService.state();
+    if (accountState === "active") this.signInEmail = undefined;
     const workflow = getWorkflowState(snapshot);
     const root = getWorkspaceRoot();
     const sourceInventory = snapshot.initialized && root
@@ -226,6 +257,8 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
 
     this.view.webview.html = getEditorLmPanelHtml({
       initialized: snapshot.initialized,
+      accountState,
+      signInEmail: this.signInEmail,
       nextMessage: workflow.message,
       primaryAction: primaryAction ? "open-setup" : undefined,
       setupLanguages: !snapshot.initialized ? this.setupLanguages : undefined,

@@ -1,0 +1,4 @@
+project_id = "editorlm"
+
+[functions.embedding-gateway]
+verify_jwt = true
