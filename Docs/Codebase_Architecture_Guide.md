@@ -331,17 +331,11 @@ It rejects extra fields, arbitrary models, empty chunks, oversized chunks, overs
 
 `src/gateway/embeddingContract.ts` is the local TypeScript equivalent of those request and allowance rules. It has unit tests so policy mistakes can be caught before deployment.
 
-### 8.6 What remains to finish Stage 7
+### 8.6 Stage 7 verification and production follow-up
 
-The code and SQL files are not enough by themselves. The remaining work is operational:
+Stage 7 is complete for the invite-only beta. The VS Code redirect URI, active beta invitation, OpenAI Edge Function secret, and deployed `embedding-gateway` were verified by one real, explicitly approved embedding request from an active EditorLM account. The command sent only the fixed harmless test sentence and returned a valid vector plus token usage.
 
-1. Configure reliable Supabase email delivery and the VS Code redirect URL.
-2. Add `OPENAI_API_KEY` as a Supabase Edge Function secret.
-3. Deploy `embedding-gateway`.
-4. Create and activate a beta invitation.
-5. Perform one real authenticated, approved embedding request and verify the SQL reservation/complete/release behavior.
-
-Until that verification succeeds, Stage 7 remains in progress and Stage 8 must not connect a local vector store to the gateway.
+Production follow-up belongs to Stage 12: configure custom SMTP delivery, monitoring, service policies, operational rate limiting, and support/recovery procedures. Stage 8 may now connect its local vector store to this narrow gateway, while retaining the existing approval requirement for every embedding operation.
 
 ## 9. Files, classes, and modules
 

@@ -18,7 +18,7 @@ Stages 1 through 4 are approved in detail and implemented locally. Later stages 
 4. [Source Registration and Status](04_Source_Discovery_and_Status.md) — **Implemented automatic registry records for every supported source; Markdown/plain text receive local readability validation**
 5. [Processing Readable Text Sources](05_Basic_Source_Processing.md) — **Guidance implemented; validate Codex-led summaries and corpus-navigation artifacts for approved relevant sources, whether directly readable or converted by Stage 6. No custom summary engine.**
 6. [Format Processing and Source Locations](06_Format_Processing_and_Source_Locations.md) — **Implemented local extraction for HTML, RTF, CSV, Excel, selectable-text PDF, DOCX, and PPTX; image handling is approval-gated Codex vision without OCR**
-7. [EditorLM Account and Embedding Gateway](07_EditorLM_Account_and_Gateway.md) — **In progress: tested gateway contract and Supabase schema foundation; hosted sign-in and deployment remain pending**
+7. [EditorLM Account and Embedding Gateway](07_EditorLM_Account_and_Gateway.md) — **Implemented for the invite-only beta: authenticated Supabase account, deployed narrow gateway, server-side provider key, allowance checks, and one approved end-to-end embedding test**
 8. [Embeddings and Semantic Retrieval](08_Embeddings_and_Semantic_Retrieval.md) — **Planned**
 9. [Contextual Knowledge and Verification](09_Contextual_Knowledge_and_Verification.md) — **Planned**
 10. [Evaluation, Privacy, and Packaging](10_Evaluation_Privacy_and_Packaging.md) — **Planned; local release-readiness and packaging, with VSIX used until final packaging**

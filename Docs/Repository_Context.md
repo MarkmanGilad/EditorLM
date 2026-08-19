@@ -10,7 +10,7 @@ This is the navigation index for the repository. It lists every Markdown documen
 | --- | --- |
 | [EditorLM Project Summary](EditorLM_Project_Summary.md) | The enduring product vision, core differentiation, workflow, and principles. |
 | [Planning Outline](Planning_Outline.md) | Ordered planning work, approved decisions, and the remaining planning sequence. |
-| [Implementation Stages](Implementation/00_Overview.md) | Numbered implementation-stage documents, with Stages 1–6 implemented, Stage 7 in progress, and later stages planned. |
+| [Implementation Stages](Implementation/00_Overview.md) | Numbered implementation-stage documents, with Stages 1–7 implemented for the invite-only beta and later stages planned. |
 | [Stage 1 — Project Setup](Implementation/01_Project_Setup.md) | Implemented compact workspace layout: visible sources and user documents, hidden `.editorlm/` workflow area, Explorer hiding defaults, managed skills/tools, language policy, panel, restore control, and local VSIX update workflow. |
 | [Stage 2 — Project Subject](Implementation/02_Project_Subject.md) | Implemented user-and-Codex agreement on the active Project Subject before sources are processed. |
 | [Stage 3 — Add Sources](Implementation/03_Add_Sources.md) | Implemented guidance using normal Windows or VS Code file operations. |
@@ -19,7 +19,7 @@ This is the navigation index for the repository. It lists every Markdown documen
 | [Codebase Architecture Guide](Codebase_Architecture_Guide.md) | Detailed developer guide to the repository structure, VS Code extension lifecycle and events, local project flow, source modules, and Supabase embedding gateway. |
 | [Stage 5 — Processing Readable Text Sources](Implementation/05_Basic_Source_Processing.md) | Guidance implemented; validate user-approved, Codex-led summaries and corpus-navigation artifacts for relevant registered sources, whether directly readable or converted by Stage 6. |
 | [Stage 6 — Format Processing and Source Locations](Implementation/06_Format_Processing_and_Source_Locations.md) | Implemented local extraction and source-location artifacts for HTML, RTF, CSV, Excel, selectable-text PDF, DOCX, and PPTX; includes approval-gated vision guidance for images without OCR. |
-| [Stage 7 — EditorLM Account and Embedding Gateway](Implementation/07_EditorLM_Account_and_Gateway.md) | In-progress EditorLM account and embedding-gateway foundation: strict request/allowance contract, Supabase schema, free-beta access, and later billing boundary. |
+| [Stage 7 — EditorLM Account and Embedding Gateway](Implementation/07_EditorLM_Account_and_Gateway.md) | Implemented invite-only-beta account and embedding gateway: strict request/allowance contract, Supabase schema, active free-beta access, deployed server boundary, and later billing boundary. |
 | [Stage 8 — Embeddings and Semantic Retrieval](Implementation/08_Embeddings_and_Semantic_Retrieval.md) | Planned embedding gateway, local vector store, and semantic retrieval. |
 | [Stage 9 — Contextual Knowledge and Verification](Implementation/09_Contextual_Knowledge_and_Verification.md) | Planned context summaries, evidence links, and verification. |
 | [Stage 10 — Evaluation, Privacy, and Packaging](Implementation/10_Evaluation_Privacy_and_Packaging.md) | Planned local packaging, privacy, evaluation, and release-readiness work; current development uses the VSIX directly. |

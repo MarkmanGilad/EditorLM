@@ -1,6 +1,6 @@
 # Stage 7 — EditorLM Account and Embedding Gateway
 
-**Status:** In progress. This is EditorLM's own small hosted-service stage; it is not a Codex integration stage. The initial invite-only beta is free, but its account and allowance design is billing-ready. The Supabase schema, deployed narrow embedding gateway, server-side OpenAI secret, and extension sign-in screen exist; one approved end-to-end embedding request remains before this stage is complete.
+**Status:** Implemented for the invite-only beta. This is EditorLM's own small hosted-service stage; it is not a Codex integration stage. The initial beta is free, but its account and allowance design is billing-ready. The Supabase schema, deployed narrow embedding gateway, server-side OpenAI secret, extension sign-in screen, and an approved end-to-end embedding request have been verified.
 
 ## Goal
 
@@ -14,7 +14,7 @@ The repository now contains a tested, provider-neutral request/allowance contrac
 
 The initial Supabase migration is at `gateway/supabase/migrations/202608180001_editorlm_gateway.sql`. It defines account status, free-beta allowances, aggregate request/usage records, billing-ready entitlement fields, and atomic reserve/complete/release functions. It deliberately has no source-content, filename/path, summary, vector, or Codex-data columns.
 
-The migrations have been applied to the EditorLM Supabase project. The invite-only beta migration and deployed Edge Function validate chunk-only requests before the function calls OpenAI with a server-side secret. The extension now has a tested `EditorLmEmbeddingGatewayClient` that validates the same narrow request shape and accepts only a validated response. It is not called automatically or exposed through a panel control. The remaining deployment check is one approved real embedding request.
+The migrations have been applied to the EditorLM Supabase project. The invite-only beta migration and deployed Edge Function validate chunk-only requests before the function calls OpenAI with a server-side secret. The extension now has a tested `EditorLmEmbeddingGatewayClient` that validates the same narrow request shape and accepts only a validated response. It is not called automatically or exposed through a panel control. An active invited account completed one explicitly confirmed test request and received a valid vector response and token usage.
 
 ## Responsibilities
 

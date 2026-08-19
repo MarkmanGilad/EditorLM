@@ -15,6 +15,7 @@
 - [2026-08-18 — Workflow-default restoration](#2026-08-18--workflow-default-restoration)
 - [2026-08-17 — Stage 10 Windows installer foundation](#2026-08-17--stage-10-windows-installer-foundation)
 - [2026-08-18 — Stage 7 gateway foundation](#2026-08-18--stage-7-gateway-foundation)
+- [2026-08-19 — Stage 7 end-to-end verification](#2026-08-19--stage-7-end-to-end-verification)
 - [2026-08-19 — Development handoff](#2026-08-19--development-handoff)
 
 ## 2026-08-19 — Development handoff
@@ -22,7 +23,7 @@
 ### Current position
 
 - Stages 1–6 are implemented and covered by automated tests.
-- Stage 7 is **in progress**. Its local account UI, secure local session storage, Supabase schema, invitation/allowance model, request contract, deployed Edge Function, and server secret exist. It is not complete until a real active-account embedding request succeeds end to end.
+- Stage 7 is **implemented for the invite-only beta**. Its local account UI, secure local session storage, Supabase schema, invitation/allowance model, request contract, deployed Edge Function, server secret, and one explicit active-account embedding test all succeeded.
 - The local account client now silently refreshes an expired Supabase access token using the secure refresh token. If refresh is no longer valid, it removes only the expired local session and tells the user to sign in again.
 - EditorLM now suppresses VS Code's standard Welcome page by default, closes a restored built-in Getting Started tab, and uses the EditorLM welcome page for an uninitialized project instead. The user can opt out through `editorlm.suppressMicrosoftWelcome`.
 - The EditorLM welcome page now opens after every VS Code start or reload, including for initialized projects.
@@ -44,10 +45,15 @@
 
 ### Resume order
 
-1. Complete and verify Stage 7 deployment by performing one authenticated, explicitly approved embedding request through `embedding-gateway`.
-2. Update Stage 7 status and tests only after those end-to-end checks pass.
-3. Refine and approve Stage 8 before implementing local embedding storage and semantic retrieval.
-4. Design the detailed Research, Plan, Draft, Review, and Verify skills before treating them as implemented workflows.
+1. Refine and approve Stage 8 before implementing local embedding storage and semantic retrieval.
+2. Design the detailed Research, Plan, Draft, Review, and Verify skills before treating them as implemented workflows.
+
+## 2026-08-19 — Stage 7 end-to-end verification
+
+- Deployed `embedding-gateway` to the EditorLM Supabase project using a short-lived, project-scoped Edge Functions deployment token.
+- Confirmed the OpenAI provider key remains a Supabase Edge Function secret, not an extension or repository value.
+- Installed EditorLM 0.0.77 and ran the explicit **EditorLM: Test Embedding Gateway (Developer)** command from an active invited account.
+- The gateway returned a valid embedding vector and input-token usage for the fixed harmless test sentence. Stage 7 is complete for the invite-only beta.
 
 ## 2026-08-18 — Stage 7 gateway foundation
 
