@@ -53,10 +53,11 @@ The important privacy boundary is that the local project stays on the computer. 
 | --- | --- | --- |
 | `package.json` | VS Code extension manifest, commands, settings, dependencies, build scripts, and package version. | Yes |
 | `src/` | TypeScript source code for the extension. | No; compiled first |
+| `src/gateway/` | **Local extension-side client code**: EditorLM passwordless account/session handling and pure validation rules for the narrow embedding request. It runs inside VS Code and never contains the OpenAI provider key. | Yes, after compilation under `out/src/gateway/` |
 | `out/src/` | JavaScript compiled from `src/`. VS Code runs `out/src/extension.js`. | Yes |
 | `test/` | Node automated tests for workflows, source conversion, and gateway rules. | No |
 | `Docs/` | Product, stage, architecture, and development documentation. | No |
-| `gateway/` | Supabase SQL migrations, Edge Function source, and deployment notes. | No; deployed separately to Supabase |
+| `gateway/` | **Server-side deployment material**, not code run by VS Code: Supabase SQL migrations, Edge Function source, and deployment notes. Its Edge Function will hold the provider key and call the embedding API. | No; deployed separately to Supabase |
 | `installer/` | Future Windows installer launcher and PowerShell installer. | No in the small VSIX |
 | `scripts/` | Release-building helper scripts. | No |
 | `skills/` | Development-only Codex skills used while building EditorLM. | No |
