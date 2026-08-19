@@ -3,7 +3,7 @@ import * as vscode from "vscode";
 const callbackUri = "vscode://editorlm.editorlm/auth-callback";
 const sessionSecretKey = "editorlm.accountSession";
 
-export type EditorLmAccountState = "unconfigured" | "signed-out" | "active" | "pending";
+export type EditorLmAccountState = "unconfigured" | "signed-out" | "active" | "pending" | "unavailable";
 
 interface AccountSession {
   accessToken: string;
@@ -12,14 +12,26 @@ interface AccountSession {
 }
 
 export class EditorLmAccountService {
+  private lastStatusError: string | undefined;
+
   constructor(private readonly secrets: vscode.SecretStorage) {}
+
+  get statusError(): string | undefined {
+    return this.lastStatusError;
+  }
 
   async state(): Promise<EditorLmAccountState> {
     if (!getGatewayConfiguration()) return "unconfigured";
     const session = await this.readSession();
     if (!session) return "signed-out";
-    const status = await this.accountStatus(session.accessToken);
-    return status === "active" ? "active" : "pending";
+    try {
+      const status = await this.accountStatus(session.accessToken);
+      this.lastStatusError = undefined;
+      return status === "active" ? "active" : "pending";
+    } catch (error) {
+      this.lastStatusError = error instanceof Error ? error.message : "Unknown account-status error.";
+      return "unavailable";
+    }
   }
 
   async startPasswordlessSignIn(email: string): Promise<void> {
@@ -66,8 +78,19 @@ export class EditorLmAccountService {
       },
       body: "{}",
     });
-    if (!response.ok) return "pending";
-    const rows = await response.json() as Array<{ status?: string }>;
+    if (!response.ok) {
+      const detail = await response.json().catch(() => ({})) as { message?: unknown; hint?: unknown };
+      const message = typeof detail.message === "string"
+        ? detail.message
+        : typeof detail.hint === "string"
+          ? detail.hint
+          : "unknown error";
+      throw new Error(`EditorLM could not verify account status (${response.status}: ${message}).`);
+    }
+    const rows = await response.json() as unknown;
+    if (!Array.isArray(rows)) {
+      throw new Error("EditorLM received an invalid account-status response.");
+    }
     return rows[0]?.status === "active" ? "active" : "pending";
   }
 

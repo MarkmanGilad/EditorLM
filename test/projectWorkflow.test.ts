@@ -646,6 +646,19 @@ test("the initialized EditorLM panel offers workflow-default restoration", () =>
   assert.match(html, /data-command="restore-workflow-defaults"/);
 });
 
+test("the EditorLM panel distinguishes an account-status failure from a pending invitation", () => {
+  const html = getEditorLmPanelHtml({
+    initialized: false,
+    nextMessage: "Set up after sign-in.",
+    accountState: "unavailable",
+    accountStatusError: "EditorLM could not verify account status (404: missing function).",
+  });
+
+  assert.match(html, /EditorLM could not verify your account status/);
+  assert.match(html, /404: missing function/);
+  assert.doesNotMatch(html, /waiting for a beta invitation/);
+});
+
 test("the EditorLM panel offers English and Hebrew setup buttons", () => {
   const html = getEditorLmPanelHtml({
     initialized: false,

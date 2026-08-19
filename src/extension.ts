@@ -283,6 +283,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     this.view.webview.html = getEditorLmPanelHtml({
       initialized: snapshot.initialized,
       accountState,
+      accountStatusError: this.accountService.statusError,
       signInEmail: this.signInEmail,
       nextMessage: workflow.message,
       primaryAction: primaryAction ? "open-setup" : undefined,

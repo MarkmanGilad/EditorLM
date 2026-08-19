@@ -12,6 +12,7 @@ export interface SetupLanguages {
 export interface EditorLmPanelState {
   initialized: boolean;
   accountState?: EditorLmAccountState;
+  accountStatusError?: string;
   signInEmail?: string;
   nextMessage: string;
   primaryAction?: PanelAction;
@@ -63,7 +64,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
 <body>
   <main>
     <p class="status">Project: ${state.initialized ? "initialized" : "not initialized"}</p>
-    ${getAccountStatusHtml(accountState)}
+    ${getAccountStatusHtml(accountState, state.accountStatusError)}
     ${state.signInEmail ? `<div class="prompt"><p><strong>Check your email.</strong></p><p>We sent an EditorLM sign-in link to <code>${escapeHtml(state.signInEmail)}</code>. Open it in this device's browser to return to VS Code.</p></div>` : ""}
     ${setupAllowed && (state.codexPrompt ? "" : `<p class="next">${escapeHtml(state.nextMessage)}</p>`)}
     ${action}
@@ -82,13 +83,15 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
 </html>`;
 }
 
-function getAccountStatusHtml(accountState: EditorLmAccountState): string {
+function getAccountStatusHtml(accountState: EditorLmAccountState, statusError?: string): string {
   if (accountState === "active") return "";
   const message = accountState === "unconfigured"
     ? "EditorLM account service is not configured."
     : accountState === "pending"
       ? "Your EditorLM account is waiting for a beta invitation."
-      : "Sign in to your EditorLM account before project setup.";
+      : accountState === "unavailable"
+        ? `EditorLM could not verify your account status.${statusError ? ` ${statusError}` : ""}`
+        : "Sign in to your EditorLM account before project setup.";
   return `<p class="warning"><strong>EditorLM account</strong><br>${message}</p>`;
 }
 
