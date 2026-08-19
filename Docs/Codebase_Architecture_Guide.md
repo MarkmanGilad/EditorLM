@@ -60,7 +60,7 @@ The important privacy boundary is that the local project stays on the computer. 
 | `installer/` | Future Windows installer launcher and PowerShell installer. | No in the small VSIX |
 | `scripts/` | Release-building helper scripts. | No |
 | `skills/` | Development-only Codex skills used while building EditorLM. | No |
-| `media/` | Development visual assets; currently not required by the runtime package. | No |
+| `media/` | EditorLM visual assets, including the Explorer-view icon declared in `package.json`. | Yes |
 | `release/` | Locally built VSIX and installer artifacts. | No |
 | `AGENTS.md` | Instructions for developing this repository. It is not the file generated for an EditorLM user project. | No |
 | `.vscodeignore` | Defines what must stay out of the VSIX. | Packaging input only |

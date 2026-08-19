@@ -559,7 +559,7 @@ test("EditorLM contributes its workflow view below the standard Explorer tree", 
     extensionDependencies: string[];
     dependencies?: Record<string, string>;
     contributes: {
-      views?: Record<string, Array<{ id: string; name: string; type?: string }>>;
+      views?: Record<string, Array<{ id: string; name: string; icon?: string; type?: string }>>;
       viewsContainers?: {
         activitybar?: Array<{ id: string; title: string; icon: string }>;
       };
@@ -569,6 +569,7 @@ test("EditorLM contributes its workflow view below the standard Explorer tree", 
   assert.deepEqual(manifest.contributes.views?.explorer, [{
     id: "editorlm.home",
     name: "EditorLM",
+    icon: "media/editorlm.svg",
     type: "webview",
   }]);
   assert.equal(manifest.contributes.viewsContainers?.activitybar, undefined);
