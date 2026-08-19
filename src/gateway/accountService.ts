@@ -65,6 +65,18 @@ export class EditorLmAccountService {
     }
   }
 
+  /** Returns a current EditorLM token only for the narrow hosted gateway client. */
+  async getActiveAccessToken(): Promise<string> {
+    if (await this.state() !== "active") {
+      throw new Error("An active EditorLM account is required for embeddings.");
+    }
+    const session = await this.readSession();
+    if (!session) {
+      throw new Error("EditorLM sign-in is required for embeddings.");
+    }
+    return session.accessToken;
+  }
+
   async completePasswordlessSignIn(uri: vscode.Uri): Promise<EditorLmAccountState> {
     const values = new URLSearchParams(uri.fragment || uri.query);
     const accessToken = values.get("access_token");

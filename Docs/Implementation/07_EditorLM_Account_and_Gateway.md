@@ -14,7 +14,7 @@ The repository now contains a tested, provider-neutral request/allowance contrac
 
 The initial Supabase migration is at `gateway/supabase/migrations/202608180001_editorlm_gateway.sql`. It defines account status, free-beta allowances, aggregate request/usage records, billing-ready entitlement fields, and atomic reserve/complete/release functions. It deliberately has no source-content, filename/path, summary, vector, or Codex-data columns.
 
-The first migration has been applied to the EditorLM Supabase project. A second migration adds invite-only beta activation and a deployable Edge Function source validates chunk-only requests before it calls OpenAI. The project still needs email/redirect configuration, an OpenAI secret, gateway deployment, and a user-facing extension sign-in flow.
+The first migration has been applied to the EditorLM Supabase project. A second migration adds invite-only beta activation and a deployable Edge Function source validates chunk-only requests before it calls OpenAI. The extension now has a tested `EditorLmEmbeddingGatewayClient` that validates the same narrow request shape and accepts only a validated response. It is not called automatically or exposed through a panel control. The project still needs the deployed Edge Function, its OpenAI secret, and one approved real embedding request.
 
 ## Responsibilities
 

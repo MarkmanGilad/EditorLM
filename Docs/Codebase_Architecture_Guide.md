@@ -361,6 +361,7 @@ Until that verification succeeds, Stage 7 remains in progress and Stage 8 must n
 | `ui/welcome.ts` | Produces the EditorLM welcome webview, shown after every window start or reload, with simple open-folder/Explorer messages. | `getWelcomeHtml`, `shouldShowWelcome`. |
 | `gateway/accountService.ts` | Passwordless sign-in client and secure session storage for the EditorLM account. | `EditorLmAccountService` class. |
 | `gateway/embeddingContract.ts` | Pure validation and allowance policy shared conceptually with the future hosted gateway. | `parseEmbeddingRequest`, `assessEmbeddingAllowance`, `EditorLmEmbeddingGatewayError` class. |
+| `gateway/embeddingGatewayClient.ts` | Narrow extension-side client for the hosted embedding function; validates chunk-only requests and validates returned vectors/usage. It does not initiate embeddings itself. | `EditorLmEmbeddingGatewayClient` class. |
 
 ### Tests: `test/`
 

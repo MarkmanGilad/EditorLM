@@ -26,6 +26,7 @@
 - The local account client now silently refreshes an expired Supabase access token using the secure refresh token. If refresh is no longer valid, it removes only the expired local session and tells the user to sign in again.
 - EditorLM now suppresses VS Code's standard Welcome page by default, closes a restored built-in Getting Started tab, and uses the EditorLM welcome page for an uninitialized project instead. The user can opt out through `editorlm.suppressMicrosoftWelcome`.
 - The EditorLM welcome page now opens after every VS Code start or reload, including for initialized projects.
+- Stage 7 now includes a tested extension-side embedding gateway client. It validates the fixed chunk-only contract before calling the single Edge Function endpoint, uses only the secure EditorLM account token, validates returned vectors and usage, and has no automatic invocation or UI control.
 - Stages 8–12 remain planned. In particular, local embedding/index work and the detailed Research, Plan, Draft, Review, and Verify workflows are not yet implemented.
 
 ### Recent product-code decisions
