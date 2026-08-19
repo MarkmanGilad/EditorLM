@@ -81,7 +81,7 @@ VS Code treats `package.json` as the extension's declaration file. Important fie
 - `extensionDependencies`: asks VS Code to have Codex, a PDF viewer, and an Office viewer available.
 - `contributes.commands`: declares the internal commands `editorlm.initializeProject` and `editorlm.openWelcome`.
 - `contributes.views.explorer`: declares the `editorlm.home` Webview View that appears as the EditorLM section below Explorer's standard file tree.
-- `contributes.configuration`: declares the public Supabase project URL and publishable key used by the extension during testing and beta deployment. These are not secrets.
+- `contributes.configuration`: declares the public Supabase project URL and publishable key used by the extension during testing and beta deployment, plus the default-on `editorlm.suppressMicrosoftWelcome` preference. These are not secrets.
 
 VS Code reads this manifest before it executes any EditorLM code.
 
@@ -93,7 +93,8 @@ The exported `activate(context)` function is the extension's starting point. VS 
 
 During activation EditorLM:
 
-1. Creates `EditorLmAccountService`, which knows how to start and finish EditorLM passwordless sign-in.
+1. Sets VS Code's global `workbench.startupEditor` preference to `none` when `editorlm.suppressMicrosoftWelcome` is enabled (the default), so VS Code's built-in Welcome page does not compete with EditorLM's welcome page. A policy-managed setting may prevent this without blocking the extension.
+2. Creates `EditorLmAccountService`, which knows how to start and finish EditorLM passwordless sign-in.
 2. Creates `EditorLmPanelProvider`, which renders the EditorLM Explorer panel.
 3. Registers a URI handler for `vscode://editorlm.editorlm/auth-callback`. This is how the browser returns a completed EditorLM sign-in to VS Code.
 4. Registers the panel provider under the manifest's `editorlm.home` view ID.

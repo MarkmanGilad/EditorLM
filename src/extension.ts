@@ -29,6 +29,7 @@ import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/w
 import { EditorLmAccountService } from "./gateway/accountService.js";
 
 export function activate(context: vscode.ExtensionContext): void {
+  void suppressMicrosoftWelcome();
   const accountService = new EditorLmAccountService(context.secrets);
   const provider = new EditorLmPanelProvider(accountService);
   context.subscriptions.push(vscode.window.registerUriHandler({
@@ -102,6 +103,21 @@ export function activate(context: vscode.ExtensionContext): void {
       clearTimeout(timer);
     }
   }));
+}
+
+async function suppressMicrosoftWelcome(): Promise<void> {
+  if (!vscode.workspace.getConfiguration("editorlm").get<boolean>("suppressMicrosoftWelcome", true)) {
+    return;
+  }
+  const workbench = vscode.workspace.getConfiguration("workbench");
+  if (workbench.get<string>("startupEditor") === "none") {
+    return;
+  }
+  try {
+    await workbench.update("startupEditor", "none", vscode.ConfigurationTarget.Global);
+  } catch {
+    // A locked or policy-managed user setting must not prevent EditorLM from starting.
+  }
 }
 
 function scheduleAutomaticWorkLog(

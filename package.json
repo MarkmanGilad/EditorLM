@@ -2,7 +2,7 @@
   "name": "editorlm",
   "displayName": "EditorLM",
   "description": "A source-grounded document-development environment for VS Code.",
-  "version": "0.0.71",
+  "version": "0.0.72",
   "publisher": "editorlm",
   "private": true,
   "engines": {
@@ -53,6 +53,11 @@
           "type": "string",
           "default": "",
           "description": "EditorLM hosted publishable key. This is provisioned by EditorLM; it is not an OpenAI API key."
+        },
+        "editorlm.suppressMicrosoftWelcome": {
+          "type": "boolean",
+          "default": true,
+          "description": "Hide VS Code's built-in Welcome page and use the EditorLM welcome page for uninitialized projects. This updates the global workbench startup editor preference."
         }
       }
     }

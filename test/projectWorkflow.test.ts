@@ -725,6 +725,17 @@ test("the welcome command does not call an unsupported VS Code close-welcome com
   assert.match(extensionSource, /createWebviewPanel/);
 });
 
+test("EditorLM suppresses VS Code's built-in Welcome page by default", async () => {
+  const extensionSource = await readFile("src/extension.ts", "utf8");
+  const manifest = JSON.parse(await readFile("package.json", "utf8")) as {
+    contributes: { configuration: { properties: Record<string, { default?: unknown }> } };
+  };
+
+  assert.match(extensionSource, /suppressMicrosoftWelcome\(\)/);
+  assert.match(extensionSource, /workbench\.update\("startupEditor", "none", vscode\.ConfigurationTarget\.Global\)/);
+  assert.equal(manifest.contributes.configuration.properties["editorlm.suppressMicrosoftWelcome"].default, true);
+});
+
 test("the welcome folder action explicitly reuses the current VS Code window", async () => {
   const extensionSource = await readFile("src/extension.ts", "utf8");
   assert.match(extensionSource, /executeCommand\("vscode\.openFolder", undefined, false\)/);
