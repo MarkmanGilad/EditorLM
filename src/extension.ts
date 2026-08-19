@@ -30,6 +30,11 @@ import { EditorLmAccountService } from "./gateway/accountService.js";
 
 export function activate(context: vscode.ExtensionContext): void {
   void suppressMicrosoftWelcome();
+  const closeWelcomeTimer = setTimeout(() => void closeMicrosoftWelcomeTabs(), 250);
+  context.subscriptions.push(
+    vscode.window.tabGroups.onDidChangeTabs(() => void closeMicrosoftWelcomeTabs()),
+    new vscode.Disposable(() => clearTimeout(closeWelcomeTimer)),
+  );
   const accountService = new EditorLmAccountService(context.secrets);
   const provider = new EditorLmPanelProvider(accountService);
   context.subscriptions.push(vscode.window.registerUriHandler({
@@ -106,7 +111,7 @@ export function activate(context: vscode.ExtensionContext): void {
 }
 
 async function suppressMicrosoftWelcome(): Promise<void> {
-  if (!vscode.workspace.getConfiguration("editorlm").get<boolean>("suppressMicrosoftWelcome", true)) {
+  if (!shouldSuppressMicrosoftWelcome()) {
     return;
   }
   const workbench = vscode.workspace.getConfiguration("workbench");
@@ -118,6 +123,31 @@ async function suppressMicrosoftWelcome(): Promise<void> {
   } catch {
     // A locked or policy-managed user setting must not prevent EditorLM from starting.
   }
+}
+
+function shouldSuppressMicrosoftWelcome(): boolean {
+  return vscode.workspace.getConfiguration("editorlm").get<boolean>("suppressMicrosoftWelcome", true);
+}
+
+async function closeMicrosoftWelcomeTabs(): Promise<void> {
+  if (!shouldSuppressMicrosoftWelcome()) {
+    return;
+  }
+  const welcomeTabs = vscode.window.tabGroups.all
+    .flatMap((group) => group.tabs)
+    .filter(isMicrosoftWelcomeTab);
+  if (welcomeTabs.length > 0) {
+    await vscode.window.tabGroups.close(welcomeTabs, true);
+  }
+}
+
+function isMicrosoftWelcomeTab(tab: vscode.Tab): boolean {
+  if (tab.input instanceof vscode.TabInputText) {
+    return tab.input.uri.scheme.toLowerCase() === "walkthrough"
+      && tab.input.uri.authority === "vscode_getting_started";
+  }
+  return tab.input instanceof vscode.TabInputCustom
+    && tab.input.viewType === "workbench.editors.gettingStartedInput";
 }
 
 function scheduleAutomaticWorkLog(

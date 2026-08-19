@@ -93,7 +93,7 @@ The exported `activate(context)` function is the extension's starting point. VS 
 
 During activation EditorLM:
 
-1. Sets VS Code's global `workbench.startupEditor` preference to `none` when `editorlm.suppressMicrosoftWelcome` is enabled (the default), so VS Code's built-in Welcome page does not compete with EditorLM's welcome page. A policy-managed setting may prevent this without blocking the extension.
+1. Sets VS Code's global `workbench.startupEditor` preference to `none` when `editorlm.suppressMicrosoftWelcome` is enabled (the default), and closes only VS Code's built-in Getting Started tab if VS Code restores it from the last window. This prevents Microsoft’s Welcome page competing with EditorLM’s welcome page. A policy-managed setting may prevent the preference update without blocking the extension.
 2. Creates `EditorLmAccountService`, which knows how to start and finish EditorLM passwordless sign-in.
 2. Creates `EditorLmPanelProvider`, which renders the EditorLM Explorer panel.
 3. Registers a URI handler for `vscode://editorlm.editorlm/auth-callback`. This is how the browser returns a completed EditorLM sign-in to VS Code.
