@@ -1,5 +1,6 @@
 import * as fs from "node:fs/promises";
 import { existsSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import * as path from "node:path";
 import * as vscode from "vscode";
 
@@ -27,6 +28,7 @@ import {
 import { getEditorLmPanelHtml, type PanelAction, type SetupLanguages } from "./ui/panel.js";
 import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/welcome.js";
 import { EditorLmAccountService } from "./gateway/accountService.js";
+import { EditorLmEmbeddingGatewayClient } from "./gateway/embeddingGatewayClient.js";
 
 export function activate(context: vscode.ExtensionContext): void {
   void suppressMicrosoftWelcome();
@@ -93,6 +95,7 @@ export function activate(context: vscode.ExtensionContext): void {
       await initializeActiveProject(languages, provider);
     }),
     vscode.commands.registerCommand("editorlm.openWelcome", () => openWelcome()),
+    vscode.commands.registerCommand("editorlm.testEmbeddingGateway", () => testEmbeddingGateway(accountService)),
   );
 
   void openCodexSidebar();
@@ -108,6 +111,41 @@ export function activate(context: vscode.ExtensionContext): void {
       clearTimeout(timer);
     }
   }));
+}
+
+/** A deliberate, non-workflow diagnostic used only to validate the hosted gateway. */
+async function testEmbeddingGateway(accountService: EditorLmAccountService): Promise<void> {
+  const configuration = vscode.workspace.getConfiguration("editorlm");
+  const gatewayUrl = configuration.get<string>("supabaseUrl", "").replace(/\/$/, "");
+  const publishableKey = configuration.get<string>("supabasePublishableKey", "");
+  if (!gatewayUrl || !publishableKey) {
+    void vscode.window.showErrorMessage("Configure the EditorLM account service before testing the embedding gateway.");
+    return;
+  }
+  const choice = await vscode.window.showWarningMessage(
+    "Send one short test sentence to EditorLM's embedding gateway? This uses a small number of EditorLM beta embedding tokens. No project file content will be sent.",
+    { modal: true },
+    "Send Test Request",
+  );
+  if (choice !== "Send Test Request") return;
+
+  try {
+    const client = new EditorLmEmbeddingGatewayClient({ gatewayUrl, publishableKey, sessionProvider: accountService });
+    const result = await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: "Testing the EditorLM embedding gateway" },
+      () => client.embed({
+        requestId: randomUUID(),
+        model: "text-embedding-3-large",
+        chunks: ["EditorLM gateway connectivity test."],
+      }),
+    );
+    const dimensions = result.embeddings[0]?.length ?? 0;
+    void vscode.window.showInformationMessage(
+      `EditorLM embedding gateway works: ${dimensions} dimensions, ${result.usage.totalTokens} input tokens.`,
+    );
+  } catch (error) {
+    void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM embedding gateway test failed.");
+  }
 }
 
 async function suppressMicrosoftWelcome(): Promise<void> {

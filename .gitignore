@@ -9,3 +9,6 @@ release/
 
 # Per-project local EditorLM processing state
 .editorlm/
+
+# Supabase CLI's local project-link cache
+gateway/supabase/.temp/

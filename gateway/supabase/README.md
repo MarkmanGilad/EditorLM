@@ -14,7 +14,15 @@ This folder contains the deployment material for the hosted EditorLM account and
 
 3. Configure a passwordless email redirect URI for the EditorLM VS Code extension.
 4. Set `OPENAI_API_KEY` only as an Edge Function secret. Never place it in this repository or the extension.
-5. Deploy `embedding-gateway` after the Supabase project is linked locally.
+5. Deploy `embedding-gateway`. From the repository root, use a short-lived scoped Supabase access token with **Edge Functions: Read-write** permission for this project only:
+
+   ```powershell
+   $env:SUPABASE_ACCESS_TOKEN = "PASTE_TOKEN_HERE"
+   npx.cmd --yes supabase@latest --workdir gateway functions deploy embedding-gateway --project-ref YOUR_PROJECT_REF --use-api
+   Remove-Item Env:SUPABASE_ACCESS_TOKEN
+   ```
+
+   `--workdir` must point to the folder that contains `supabase/` (`gateway`), not to `gateway/supabase`.
 
 The beta allowance is measured in embedding input tokens. It is a server-controlled cap, not a customer API key or a payment record.
 

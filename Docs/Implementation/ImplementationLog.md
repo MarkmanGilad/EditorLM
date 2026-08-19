@@ -22,7 +22,7 @@
 ### Current position
 
 - Stages 1–6 are implemented and covered by automated tests.
-- Stage 7 is **in progress**. Its local account UI, secure local session storage, Supabase schema, invitation/allowance model, request contract, and Edge Function source exist. It is not complete until the hosted Edge Function and its server secret are deployed and a real active-account sign-in plus embedding request succeeds end to end.
+- Stage 7 is **in progress**. Its local account UI, secure local session storage, Supabase schema, invitation/allowance model, request contract, deployed Edge Function, and server secret exist. It is not complete until a real active-account embedding request succeeds end to end.
 - The local account client now silently refreshes an expired Supabase access token using the secure refresh token. If refresh is no longer valid, it removes only the expired local session and tells the user to sign in again.
 - EditorLM now suppresses VS Code's standard Welcome page by default, closes a restored built-in Getting Started tab, and uses the EditorLM welcome page for an uninitialized project instead. The user can opt out through `editorlm.suppressMicrosoftWelcome`.
 - The EditorLM welcome page now opens after every VS Code start or reload, including for initialized projects.
@@ -44,7 +44,7 @@
 
 ### Resume order
 
-1. Complete and verify Stage 7 deployment: configure Supabase email delivery/redirects, set the server-side OpenAI secret, deploy `embedding-gateway`, activate an invited account, and perform one authenticated approved embedding request.
+1. Complete and verify Stage 7 deployment by performing one authenticated, explicitly approved embedding request through `embedding-gateway`.
 2. Update Stage 7 status and tests only after those end-to-end checks pass.
 3. Refine and approve Stage 8 before implementing local embedding storage and semantic retrieval.
 4. Design the detailed Research, Plan, Draft, Review, and Verify skills before treating them as implemented workflows.

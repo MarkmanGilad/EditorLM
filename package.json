@@ -2,7 +2,7 @@
   "name": "editorlm",
   "displayName": "EditorLM",
   "description": "A source-grounded document-development environment for VS Code.",
-  "version": "0.0.76",
+  "version": "0.0.77",
   "publisher": "editorlm",
   "private": true,
   "engines": {
@@ -29,6 +29,10 @@
       {
         "command": "editorlm.openWelcome",
         "title": "EditorLM: Open Welcome"
+      },
+      {
+        "command": "editorlm.testEmbeddingGateway",
+        "title": "EditorLM: Test Embedding Gateway (Developer)"
       }
     ],
     "views": {
