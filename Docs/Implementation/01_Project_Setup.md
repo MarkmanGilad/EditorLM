@@ -35,7 +35,7 @@ Explorer keeps files and EditorLM workflow visible together in the left sidebar.
 - Ask for those languages before creating the default skill folders. Translate the default project skills into the selected conversation language when it is not English. If the user selects one non-English language for both settings, skills and artifacts use that language by default.
 - Write the selected language policy into generated, user-editable project `AGENTS.md`.
 - Display the current guided-workflow state and the next suggested action in the EditorLM panel.
-- Open an EditorLM welcome tab, until a project is initialized, that explains Explorer, the EditorLM section below it, setup, and the next steps. Do not attempt to close or replace VS Code's built-in Welcome page through an unsupported command.
+- Open an EditorLM welcome tab after every VS Code window start or reload. It explains Explorer, the EditorLM section below it, setup, and the next steps. Close only the known built-in VS Code Getting Started tab through the supported tab API when it is restored; do not use unsupported commands.
 - Open or focus relevant folders and Markdown artifacts when a workflow action is selected.
 - Create the EditorLM panel's single setup action, **Set Up EditorLM Project**, which opens the local language choices and creates the project shell.
 - After setup, show **EditorLM Settings** with **Restore EditorLM Workflow Defaults**. After a modal confirmation, it restores `AGENTS.md`, default skills, managed tools, and hiding settings while preserving sources and user-facing project documents.

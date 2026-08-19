@@ -606,10 +606,10 @@ test("the Windows release launcher installs the adjacent VSIX and can bootstrap 
   assert.match(installer, /Start-Process/);
 });
 
-test("EditorLM shows its welcome page until the current folder is initialized", () => {
+test("EditorLM opens its welcome page after every window start or reload", () => {
   assert.equal(shouldShowWelcome({ workspaceOpen: false, initialized: false }), true);
   assert.equal(shouldShowWelcome({ workspaceOpen: true, initialized: false }), true);
-  assert.equal(shouldShowWelcome({ workspaceOpen: true, initialized: true }), false);
+  assert.equal(shouldShowWelcome({ workspaceOpen: true, initialized: true }), true);
   assert.ok(welcomeStartupDelayMs > 0);
 });
 

@@ -102,7 +102,7 @@ During activation EditorLM:
 6. Creates workspace file watchers.
 7. Registers internal commands.
 8. Opens or installs the existing Codex sidebar extension.
-9. Schedules the EditorLM welcome page if the folder is not initialized.
+9. Schedules the EditorLM welcome page after every VS Code window start or reload, including for initialized projects.
 
 ### 4.3 Events and callbacks
 
@@ -358,7 +358,7 @@ Until that verification succeeds, Stage 7 remains in progress and Stage 8 must n
 | `sources/sourceDiscovery.ts` | Classifies workspace paths into supported sources, unsupported files, excluded items, and placement warnings without reading contents. | `collectSourceInventory`, `isSupportedSourcePath`. |
 | `sources/basicProcessing.ts` | Records source metadata, validates direct text sources, preserves special-format extraction links, and writes registry/history files. | `processBasicTextSource`, `processExistingBasicTextSources`, `getBasicProcessingSummary`. |
 | `ui/panel.ts` | Produces the EditorLM Explorer webview HTML and its message protocol. | `getEditorLmPanelHtml`; data types `PanelAction`, `EditorLmPanelState`. |
-| `ui/welcome.ts` | Produces the optional uninitialized-project welcome webview and its simple open-folder/Explorer messages. | `getWelcomeHtml`, `shouldShowWelcome`. |
+| `ui/welcome.ts` | Produces the EditorLM welcome webview, shown after every window start or reload, with simple open-folder/Explorer messages. | `getWelcomeHtml`, `shouldShowWelcome`. |
 | `gateway/accountService.ts` | Passwordless sign-in client and secure session storage for the EditorLM account. | `EditorLmAccountService` class. |
 | `gateway/embeddingContract.ts` | Pure validation and allowance policy shared conceptually with the future hosted gateway. | `parseEmbeddingRequest`, `assessEmbeddingAllowance`, `EditorLmEmbeddingGatewayError` class. |
 

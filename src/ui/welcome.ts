@@ -5,8 +5,8 @@ export interface WelcomeState {
 
 export const welcomeStartupDelayMs = 750;
 
-export function shouldShowWelcome(state: WelcomeState): boolean {
-  return !state.initialized;
+export function shouldShowWelcome(_state: WelcomeState): boolean {
+  return true;
 }
 
 export function getWelcomeHtml(): string {
