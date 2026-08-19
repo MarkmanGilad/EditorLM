@@ -229,7 +229,8 @@ The detailed, authoritative build order is the numbered [Implementation Stages](
 8. [Embeddings and Semantic Retrieval](Implementation/08_Embeddings_and_Semantic_Retrieval.md)
 9. [Contextual Knowledge and Verification](Implementation/09_Contextual_Knowledge_and_Verification.md)
 10. [Evaluation, Privacy, and Packaging](Implementation/10_Evaluation_Privacy_and_Packaging.md)
-11. [Production Deployment and Operations](Implementation/11_Production_Deployment_and_Operations.md)
+11. [Protected Workflow Policy Service](Implementation/11_Protected_Workflow_Policy_Service.md)
+12. [Production Deployment and Operations](Implementation/12_Production_Deployment_and_Operations.md)
 
 Each stage needs a narrow scope, acceptance criteria, tests, documentation updates, and human review before the next stage.
 

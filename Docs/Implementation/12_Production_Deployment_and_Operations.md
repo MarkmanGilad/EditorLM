@@ -1,4 +1,4 @@
-# Stage 11 — Production Deployment and Operations
+# Stage 12 — Production Deployment and Operations
 
 **Status:** Planned. This stage follows the implementation and validation of the local application, the account gateway, and semantic retrieval. It does not change the local-first data model.
 
@@ -28,6 +28,7 @@ Deploy the approved EditorLM services and distribute supported EditorLM releases
 - Stage 7 gateway contract, local development environment, authentication flow, rate limits, and privacy behavior are implemented and tested.
 - Stage 8 local embedding/index flow uses the gateway successfully in a controlled test environment.
 - Stage 10 evaluation, privacy, packaging, and recovery criteria are approved.
+- Stage 11 protected workflow policy service is either approved for production use or explicitly deferred.
 - The selected cloud host, domain, email provider, deployment pipeline, and support owner are explicitly approved.
 - A production SMTP provider, sender domain, authentication records, and email-delivery monitoring are configured and tested.
 

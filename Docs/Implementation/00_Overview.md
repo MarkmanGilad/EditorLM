@@ -22,7 +22,8 @@ Stages 1 through 4 are approved in detail and implemented locally. Later stages 
 8. [Embeddings and Semantic Retrieval](08_Embeddings_and_Semantic_Retrieval.md) — **Planned**
 9. [Contextual Knowledge and Verification](09_Contextual_Knowledge_and_Verification.md) — **Planned**
 10. [Evaluation, Privacy, and Packaging](10_Evaluation_Privacy_and_Packaging.md) — **Planned; local release-readiness and packaging, with VSIX used until final packaging**
-11. [Production Deployment and Operations](11_Production_Deployment_and_Operations.md) — **Planned; deploy the EditorLM gateway and publish supported application releases**
+11. [Protected Workflow Policy Service](11_Protected_Workflow_Policy_Service.md) — **Planned; protect stable proprietary workflow policy through narrow authenticated service decisions while keeping documents and retrieval local**
+12. [Production Deployment and Operations](12_Production_Deployment_and_Operations.md) — **Planned; deploy the EditorLM gateway and publish supported application releases**
 
 ## Stage rules
 

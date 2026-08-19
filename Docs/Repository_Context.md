@@ -23,7 +23,8 @@ This is the navigation index for the repository. It lists every Markdown documen
 | [Stage 8 — Embeddings and Semantic Retrieval](Implementation/08_Embeddings_and_Semantic_Retrieval.md) | Planned embedding gateway, local vector store, and semantic retrieval. |
 | [Stage 9 — Contextual Knowledge and Verification](Implementation/09_Contextual_Knowledge_and_Verification.md) | Planned context summaries, evidence links, and verification. |
 | [Stage 10 — Evaluation, Privacy, and Packaging](Implementation/10_Evaluation_Privacy_and_Packaging.md) | Planned local packaging, privacy, evaluation, and release-readiness work; current development uses the VSIX directly. |
-| [Stage 11 — Production Deployment and Operations](Implementation/11_Production_Deployment_and_Operations.md) | Planned deployment of the EditorLM gateway and publication, monitoring, rollback, and support of production releases. |
+| [Stage 11 — Protected Workflow Policy Service](Implementation/11_Protected_Workflow_Policy_Service.md) | Planned authenticated service boundary for stable proprietary workflow decisions; it improves copying resistance while preserving local-first documents and retrieval. |
+| [Stage 12 — Production Deployment and Operations](Implementation/12_Production_Deployment_and_Operations.md) | Planned deployment of the EditorLM gateway and publication, monitoring, rollback, and support of production releases. |
 | [Glossary](Glossary.md) | Shared terms and definitions for the product and its workflows. |
 | [MVP Scope](MVP_Scope.md) | MVP users, workflows, in-scope capabilities, non-goals, and acceptance criteria. |
 | [Project Lifecycle](Project_Lifecycle.md) | How a user initializes, processes, and works in an EditorLM project. |
