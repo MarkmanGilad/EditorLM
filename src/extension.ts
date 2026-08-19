@@ -146,7 +146,10 @@ function isMicrosoftWelcomeTab(tab: vscode.Tab): boolean {
     return tab.input.uri.scheme.toLowerCase() === "walkthrough"
       && tab.input.uri.authority === "vscode_getting_started";
   }
-  return tab.input instanceof vscode.TabInputCustom
+  if (tab.input instanceof vscode.TabInputCustom) {
+    return tab.input.viewType === "workbench.editors.gettingStartedInput";
+  }
+  return tab.input instanceof vscode.TabInputWebview
     && tab.input.viewType === "workbench.editors.gettingStartedInput";
 }
 

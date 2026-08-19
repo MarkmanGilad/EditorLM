@@ -735,6 +735,7 @@ test("EditorLM suppresses VS Code's built-in Welcome page by default", async () 
   assert.match(extensionSource, /workbench\.update\("startupEditor", "none", vscode\.ConfigurationTarget\.Global\)/);
   assert.match(extensionSource, /closeMicrosoftWelcomeTabs/);
   assert.match(extensionSource, /vscode_getting_started/);
+  assert.match(extensionSource, /TabInputWebview/);
   assert.equal(manifest.contributes.configuration.properties["editorlm.suppressMicrosoftWelcome"].default, true);
 });
 
