@@ -22,13 +22,27 @@ export class EditorLmAccountService {
 
   async state(): Promise<EditorLmAccountState> {
     if (!getGatewayConfiguration()) return "unconfigured";
-    const session = await this.readSession();
+    let session = await this.readSession();
     if (!session) return "signed-out";
     try {
+      if (session.expiresAt <= Date.now()) {
+        session = await this.refreshSession(session);
+      }
       const status = await this.accountStatus(session.accessToken);
       this.lastStatusError = undefined;
       return status === "active" ? "active" : "pending";
     } catch (error) {
+      if (isUnauthorizedStatusError(error)) {
+        try {
+          session = await this.refreshSession(session);
+          const status = await this.accountStatus(session.accessToken);
+          this.lastStatusError = undefined;
+          return status === "active" ? "active" : "pending";
+        } catch (refreshError) {
+          this.lastStatusError = refreshError instanceof Error ? refreshError.message : "Unknown account-status error.";
+          return "unavailable";
+        }
+      }
       this.lastStatusError = error instanceof Error ? error.message : "Unknown account-status error.";
       return "unavailable";
     }
@@ -94,6 +108,34 @@ export class EditorLmAccountService {
     return rows[0]?.status === "active" ? "active" : "pending";
   }
 
+  private async refreshSession(session: AccountSession): Promise<AccountSession> {
+    const configuration = requireGatewayConfiguration();
+    const response = await fetch(`${configuration.url}/auth/v1/token?grant_type=refresh_token`, {
+      method: "POST",
+      headers: { apikey: configuration.publishableKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: session.refreshToken }),
+    });
+    if (!response.ok) {
+      const detail = await response.json().catch(() => ({})) as { msg?: unknown; message?: unknown };
+      const message = typeof detail.msg === "string" ? detail.msg : typeof detail.message === "string" ? detail.message : "unknown error";
+      if (response.status === 400 || response.status === 401) {
+        await this.secrets.delete(sessionSecretKey);
+        throw new Error("EditorLM sign-in expired. Sign in again to continue.");
+      }
+      throw new Error(`EditorLM could not renew the sign-in session (${response.status}: ${message}).`);
+    }
+    const values = await response.json() as { access_token?: unknown; refresh_token?: unknown; expires_in?: unknown };
+    const accessToken = typeof values.access_token === "string" ? values.access_token : undefined;
+    const refreshToken = typeof values.refresh_token === "string" ? values.refresh_token : undefined;
+    const expiresIn = Number(values.expires_in);
+    if (!accessToken || !refreshToken || !Number.isFinite(expiresIn)) {
+      throw new Error("EditorLM received an invalid refreshed sign-in session.");
+    }
+    const refreshed = { accessToken, refreshToken, expiresAt: Date.now() + expiresIn * 1000 } satisfies AccountSession;
+    await this.secrets.store(sessionSecretKey, JSON.stringify(refreshed));
+    return refreshed;
+  }
+
   private async readSession(): Promise<AccountSession | undefined> {
     const raw = await this.secrets.get(sessionSecretKey);
     if (!raw) return undefined;
@@ -104,6 +146,10 @@ export class EditorLmAccountService {
       return undefined;
     }
   }
+}
+
+function isUnauthorizedStatusError(error: unknown): boolean {
+  return error instanceof Error && /\(401:/.test(error.message);
 }
 
 function getGatewayConfiguration(): { url: string; publishableKey: string } | undefined {

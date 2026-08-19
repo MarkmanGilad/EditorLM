@@ -656,6 +656,7 @@ test("the EditorLM panel distinguishes an account-status failure from a pending 
 
   assert.match(html, /EditorLM could not verify your account status/);
   assert.match(html, /404: missing function/);
+  assert.match(html, /Sign In Again to EditorLM/);
   assert.doesNotMatch(html, /waiting for a beta invitation/);
 });
 

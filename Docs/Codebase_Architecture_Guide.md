@@ -43,7 +43,7 @@ flowchart LR
 There are two separate identity systems:
 
 - **ChatGPT/Codex account:** authenticates the user to Codex. EditorLM does not read or manage it.
-- **EditorLM account:** authenticates the user to EditorLM's future embedding service. It is passwordless email sign-in through Supabase. It contains account and allowance data, not project documents.
+- **EditorLM account:** authenticates the user to EditorLM's future embedding service. It is passwordless email sign-in through Supabase. The extension stores the account session only in VS Code Secret Storage and silently renews an expired access token with its refresh token. It contains account and allowance data, not project documents.
 
 The important privacy boundary is that the local project stays on the computer. The gateway receives only already-approved normalized text chunks when embedding is eventually used; it must not receive document paths, filenames, summaries, vectors, plans, or Codex conversations.
 

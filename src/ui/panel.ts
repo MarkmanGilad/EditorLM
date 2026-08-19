@@ -96,8 +96,11 @@ function getAccountStatusHtml(accountState: EditorLmAccountState, statusError?: 
 }
 
 function getAccountAction(accountState: EditorLmAccountState, _initialized: boolean, signInEmail?: string): string {
-  if (accountState !== "signed-out") return "";
-  return `<button class="primary" data-command="start-sign-in">${signInEmail ? "Send Another Sign-In Link" : "Sign In to EditorLM"}</button>`;
+  if (accountState !== "signed-out" && accountState !== "unavailable") return "";
+  const label = accountState === "unavailable"
+    ? "Sign In Again to EditorLM"
+    : signInEmail ? "Send Another Sign-In Link" : "Sign In to EditorLM";
+  return `<button class="primary" data-command="start-sign-in">${label}</button>`;
 }
 
 function getActionButton(action: PanelAction): string {

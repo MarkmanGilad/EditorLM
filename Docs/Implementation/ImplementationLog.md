@@ -23,6 +23,7 @@
 
 - Stages 1–6 are implemented and covered by automated tests.
 - Stage 7 is **in progress**. Its local account UI, secure local session storage, Supabase schema, invitation/allowance model, request contract, and Edge Function source exist. It is not complete until the hosted Edge Function and its server secret are deployed and a real active-account sign-in plus embedding request succeeds end to end.
+- The local account client now silently refreshes an expired Supabase access token using the secure refresh token. If refresh is no longer valid, it removes only the expired local session and tells the user to sign in again.
 - Stages 8–12 remain planned. In particular, local embedding/index work and the detailed Research, Plan, Draft, Review, and Verify workflows are not yet implemented.
 
 ### Recent product-code decisions
