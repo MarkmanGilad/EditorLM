@@ -1,6 +1,9 @@
+import type { EditorLmAccountState } from "../gateway/accountService.js";
+
 export interface WelcomeState {
   workspaceOpen: boolean;
   initialized: boolean;
+  accountState: EditorLmAccountState;
 }
 
 export const welcomeStartupDelayMs = 750;
@@ -9,7 +12,18 @@ export function shouldShowWelcome(_state: WelcomeState): boolean {
   return true;
 }
 
-export function getWelcomeHtml(): string {
+export function getWelcomeHtml(state: WelcomeState): string {
+  const accountReady = state.accountState === "active";
+  const accountAction = state.accountState === "signed-out" || state.accountState === "unavailable"
+    ? '<button class="primary" data-command="editorlm-sign-in">Sign In to EditorLM</button>'
+    : state.accountState === "pending"
+      ? '<p class="status">Signed in. Your EditorLM beta invitation is still required.</p>'
+      : accountReady
+        ? '<p class="success">EditorLM account connected.</p>'
+        : '<p class="status">EditorLM account service is unavailable.</p>';
+  const folderAction = accountReady
+    ? '<button class="primary" data-command="open-folder">Open or Create Project Folder</button>'
+    : '<button data-command="open-folder" disabled>Open or Create Project Folder</button>';
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -31,6 +45,9 @@ export function getWelcomeHtml(): string {
     button:hover { background: var(--vscode-button-secondaryHoverBackground); }
     button.primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
     button.primary:hover { background: var(--vscode-button-hoverBackground); }
+    button:disabled { cursor: not-allowed; opacity: 0.45; }
+    .status { color: var(--vscode-descriptionForeground); }
+    .success { color: var(--vscode-testing-iconPassed); font-weight: 600; }
     .note { background: var(--vscode-textBlockQuote-background); border-radius: 4px; margin-top: 26px; padding: 14px 18px; }
     code { color: var(--vscode-textPreformat-foreground); }
   </style>
@@ -39,26 +56,22 @@ export function getWelcomeHtml(): string {
   <main>
     <h1>Welcome to EditorLM</h1>
     <p class="lead">A source-grounded writing workspace: your files stay in VS Code, while Codex helps you develop the work.</p>
-    <div class="buttons">
-      <button data-command="explorer">Open Explorer</button>
-    </div>
-
     <h2>Start here</h2>
     <ol class="steps">
-      <li>Open or create a folder for your project.</li>
-      <li>In <strong>Explorer</strong>, find the EditorLM panel below the normal project file tree.</li>
-      <li>Select <strong>Set Up EditorLM Project</strong> in the EditorLM panel. Choose conversation and artifact languages; EditorLM keeps <code>sources/</code> and your Markdown work visible, while it hides its skills, tools, and processing files inside <code>.editorlm/</code>.</li>
-      <li>After setup, use Codex to develop the Project Subject. Add source documents; EditorLM automatically records each supported source locally. PDFs open in VS Code through the included PDF viewer; DOCX, XLSX, and PPTX files open through the included Office Viewer. Then ask Codex to <strong>Assess Source Processing</strong>; it will recommend a scope and ask for approval.</li>
+      <li><strong>Connect Codex.</strong> In the panel on the right, select <strong>Next</strong> and complete ChatGPT sign-in.</li>
+      <li><strong>Connect EditorLM.</strong><div class="buttons">${accountAction}</div></li>
+      <li><strong>Start your project.</strong><div class="buttons">${folderAction}</div></li>
+      <li>In the expanded <strong>EditorLM</strong> section in Explorer, select <strong>Set Up EditorLM Project</strong> and choose your languages.</li>
     </ol>
     <h2>Where things are</h2>
     <div class="location">
       <p><strong>Explorer</strong> is the normal VS Code icon near the top of the left Activity Bar. Select it whenever you want to browse project folders and files.</p>
     </div>
     <div class="location">
-      <p><strong>EditorLM</strong> appears as its own section below the standard file tree in Explorer. Before setup it has one button, <strong>Set Up EditorLM Project</strong>. After setup it shows project status and the prompt for the next Codex session.</p>
+      <p><strong>EditorLM</strong> appears as an expanded section below the standard file tree in Explorer. It shows your account, project status, and the one action you need next.</p>
     </div>
     <div class="note">
-      <strong>Codex stays on the right.</strong> After setup, if Codex asks you to sign in, complete sign-in in the Codex panel using your ChatGPT account. EditorLM does not access, store, or manage your account. Once signed in, use Codex freely to ask questions, create Markdown documents, and work with your project.
+      <strong>Two separate accounts.</strong> Codex uses your ChatGPT account. EditorLM uses its own passwordless account for EditorLM services. EditorLM does not access or manage your ChatGPT account.
     </div>
   </main>
   <script>

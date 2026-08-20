@@ -6,7 +6,7 @@
 
 Stage 6 uses deterministic local Python libraries, not a provider or a second agent. The development package list is pinned in [`python-requirements-dev.txt`](../../python-requirements-dev.txt): Beautiful Soup for HTML, Python's built-in `csv` module for CSV, `openpyxl` for `.xlsx`, `xlrd` for `.xls`, `pypdf` for selectable-text PDFs, `python-docx` for DOCX, and `python-pptx` for PPTX. `xlwt` is a development test-fixture library only.
 
-During development, these packages are installed manually in the developer's Python environment. They are not installed inside an EditorLM project and are not part of the VSIX. Final packaging must create and verify an EditorLM-owned private Python runtime with the same pinned packages, including when the user has no system Python. The setup does not download or run the libraries until the user approves the relevant source-extraction work.
+During development, these packages are installed manually in the developer's Python environment. They are not installed inside an EditorLM project and are not part of the VSIX. The Windows installer creates and verifies one EditorLM-owned private Python runtime per user, including when the user has no system Python. Projects invoke that fixed runtime explicitly. Installation provisions the deterministic local libraries; source contents are not read and extraction does not run until the user approves the relevant work.
 
 ## Intended goal
 
@@ -18,7 +18,7 @@ CSV and Excel are source inputs, not working documents. The user can view them i
 
 ### Stage 6.1 — HTML and HTM
 
-Implemented. The preferred `tools/extract-source.py` command handles HTML/HTM and the other locally extractable Stage 6 formats; the earlier `tools/extract-html.py` remains available for compatibility. After the user explicitly approves a registered HTML/HTM source, Codex runs `python tools/extract-source.py --source sources/path/to/file.html` from the project root. The tool uses Beautiful Soup to extract local static HTML only: it never downloads pages, executes JavaScript, follows links, uses a browser, or calls a provider. It writes parsed text and a tag/row-to-text-line location map under `.editorlm/processed/<source-id>/`, then updates the existing registry and processing log. It accepts one source below `sources/` per invocation and preserves the original unchanged.
+Implemented. The preferred `tools/extract-source.py` command handles HTML/HTM and the other locally extractable formats; the earlier `tools/extract-html.py` remains available for compatibility. After the user explicitly approves a registered HTML/HTM source, Codex runs the documented `%LOCALAPPDATA%\EditorLM\runtime\python-3.12.10\Scripts\python.exe` command from the project root. The tool uses Beautiful Soup to extract local static HTML only: it never downloads pages, executes JavaScript, follows links, uses a browser, or calls a provider. It writes parsed text and a tag/row-to-text-line location map under `.editorlm/processed/<source-id>/`, then updates the existing registry and processing log. It accepts one source below `sources/` per invocation and preserves the original unchanged.
 
 Automated tests cover metadata-only automatic registration, headings, links, tables, ignored script content, malformed markup, source preservation, parsed-text output, location-map output, and registry/log updates. A real Codex session must still validate the approval prompt and the subsequent Level A–C knowledge-artifact workflow.
 

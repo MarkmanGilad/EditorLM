@@ -571,6 +571,7 @@ test("EditorLM contributes its workflow view below the standard Explorer tree", 
     name: "EditorLM",
     icon: "media/editorlm.svg",
     type: "webview",
+    visibility: "visible",
   }]);
   assert.equal(manifest.contributes.viewsContainers?.activitybar, undefined);
   assert.ok(manifest.activationEvents.includes("onStartupFinished"));
@@ -596,6 +597,9 @@ test("EditorLM contributes its workflow view below the standard Explorer tree", 
 test("the Windows release launcher installs the adjacent VSIX and can bootstrap VS Code", async () => {
   const launcher = await readFile("installer/Install-EditorLM.cmd", "utf8");
   const installer = await readFile("installer/Install-EditorLM.ps1", "utf8");
+  const runtimeRequirements = await readFile("installer/python-requirements-runtime.txt", "utf8");
+  const bundleBuilder = await readFile("scripts/build-installer.ps1", "utf8");
+  const installerDefinition = await readFile("installer/EditorLM.iss", "utf8");
 
   assert.match(launcher, /Install-EditorLM\.ps1/);
   assert.match(installer, /editorlm-\*\.vsix/);
@@ -603,28 +607,71 @@ test("the Windows release launcher installs the adjacent VSIX and can bootstrap 
   assert.match(installer, /https:\/\/update\.code\.visualstudio\.com\/latest\/win32-x64-user\/stable/);
   assert.match(installer, /--install-extension/);
   assert.match(installer, /--force/);
+  assert.match(installer, /editorLmProfile = "EditorLM"/);
+  assert.match(installer, /function Ensure-EditorLmProfile/);
+  assert.match(installer, /function Test-EditorLmProfile/);
+  assert.match(installer, /previousErrorActionPreference/);
+  assert.match(installer, /ErrorActionPreference = "Continue"/);
+  assert.match(installer, /--profile \$editorLmProfile --list-extensions/);
+  assert.match(installer, /"--profile", \$editorLmProfile, "--new-window"/);
+  assert.match(installer, /Ensure-EditorLmProfile \$codeCommand/);
+  assert.match(installer, /editorLmBootstrapWindowHandle/);
+  assert.match(installer, /VisibleWindowsForProcessName/);
+  assert.match(installer, /Close-EditorLmBootstrapWindow/);
+  assert.match(installer, /PostMessage\(\$editorLmBootstrapWindowHandle, 0x0010/);
+  assert.doesNotMatch(installer, /"--profile", \$editorLmProfile, "--reuse-window"/);
+  assert.match(installer, /"--profile", \$editorLmProfile, "--install-extension"/);
+  assert.match(installer, /-ArgumentList "--profile", \$editorLmProfile/);
   assert.match(installer, /Start-Process/);
+  assert.match(installer, /pythonVersion = "3\.12\.10"/);
+  assert.match(installer, /python-\$pythonVersion-amd64\.exe/);
+  assert.match(installer, /LOCALAPPDATA.*EditorLM\\runtime/);
+  assert.match(installer, /Get-AuthenticodeSignature/);
+  assert.match(installer, /-m pip install/);
+  assert.match(installer, /-m venv --copies/);
+  assert.match(installer, /Scripts\\python\.exe/);
+  assert.match(installer, /\[switch\]\$RuntimeOnly/);
+  assert.match(installer, /\[string\]\$LogPath/);
+  assert.match(installer, /Start-Transcript/);
+  assert.match(installer, /Stop-Transcript/);
+  assert.match(installer, /import bs4, openpyxl, pypdf, docx, pptx, xlrd/);
+  assert.match(runtimeRequirements, /^beautifulsoup4==4\.13\.4$/m);
+  assert.match(runtimeRequirements, /^pypdf==5\.9\.0$/m);
+  assert.doesNotMatch(runtimeRequirements, /^xlwt==/m);
+  assert.match(bundleBuilder, /Inno Setup 6\\ISCC\.exe/);
+  assert.match(bundleBuilder, /EditorLM-Setup-\$Version\.exe/);
+  assert.match(installerDefinition, /OutputBaseFilename=EditorLM-Setup-/);
+  assert.match(installerDefinition, /DestDir: "\{tmp\}"; Flags: deleteafterinstall/);
+  assert.doesNotMatch(installerDefinition, /Install-EditorLM\.cmd/);
+  assert.match(installerDefinition, /Install-EditorLM\.ps1/);
+  assert.match(installerDefinition, /python-requirements-runtime\.txt/);
+  assert.match(installerDefinition, /SW_HIDE/);
+  assert.match(installerDefinition, /ewWaitUntilTerminated/);
+  assert.match(installerDefinition, /install-\{#Version\}\.log/);
+  assert.match(installerDefinition, /Open the log now\?/);
+  assert.match(installerDefinition, /npbstMarquee/);
 });
 
 test("EditorLM opens its welcome page after every window start or reload", () => {
-  assert.equal(shouldShowWelcome({ workspaceOpen: false, initialized: false }), true);
-  assert.equal(shouldShowWelcome({ workspaceOpen: true, initialized: false }), true);
-  assert.equal(shouldShowWelcome({ workspaceOpen: true, initialized: true }), true);
+  assert.equal(shouldShowWelcome({ workspaceOpen: false, initialized: false, accountState: "signed-out" }), true);
+  assert.equal(shouldShowWelcome({ workspaceOpen: true, initialized: false, accountState: "active" }), true);
+  assert.equal(shouldShowWelcome({ workspaceOpen: true, initialized: true, accountState: "active" }), true);
   assert.ok(welcomeStartupDelayMs > 0);
 });
 
-test("the welcome page explains that EditorLM appears inside Explorer", () => {
-  const html = getWelcomeHtml();
-  assert.match(html, /<button data-command="explorer">Open Explorer<\/button>/);
-  assert.ok(html.indexOf("Open Explorer</button>") < html.indexOf("<h2>Start here</h2>"));
-  assert.doesNotMatch(html, /aria-label="Explorer icon"/);
-  assert.match(html, /find the EditorLM panel below the normal project file tree/);
-  assert.match(html, /Select <strong>Set Up EditorLM Project<\/strong> in the EditorLM panel/);
-  assert.match(html, /PDFs open in VS Code through the included PDF viewer/);
-  assert.match(html, /DOCX, XLSX, and PPTX files open through the included Office Viewer/);
-  assert.match(html, /After setup, if Codex asks you to sign in/);
-  assert.doesNotMatch(html, /Set up Codex before initializing/);
-  assert.doesNotMatch(html, /aria-label="EditorLM icon"/);
+test("the welcome page presents one account-first onboarding sequence", () => {
+  const signedOut = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "signed-out" });
+  assert.match(signedOut, /Connect Codex/);
+  assert.match(signedOut, /select <strong>Next<\/strong> and complete ChatGPT sign-in/);
+  assert.match(signedOut, /data-command="editorlm-sign-in">Sign In to EditorLM/);
+  assert.match(signedOut, /data-command="open-folder" disabled/);
+  assert.ok(signedOut.indexOf("Connect Codex") < signedOut.indexOf("Connect EditorLM"));
+  assert.ok(signedOut.indexOf("Connect EditorLM") < signedOut.indexOf("Start your project"));
+  assert.match(signedOut, /expanded <strong>EditorLM<\/strong> section/);
+
+  const active = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "active" });
+  assert.match(active, /EditorLM account connected/);
+  assert.match(active, /class="primary" data-command="open-folder">Open or Create Project Folder/);
 });
 
 test("the EditorLM panel renders the one permitted setup button", () => {
@@ -636,6 +683,29 @@ test("the EditorLM panel renders the one permitted setup button", () => {
   assert.match(html, /<button class="primary" data-command="open-setup">Set Up EditorLM Project<\/button>/);
   assert.doesNotMatch(html, /Continue with Codex/);
   assert.ok(html.indexOf("Select Set Up EditorLM Project") < html.indexOf("Set Up EditorLM Project</button>"));
+});
+
+test("an unconfigured hosted account does not leak a boolean into the panel", () => {
+  const html = getEditorLmPanelHtml({
+    initialized: false,
+    accountState: "unconfigured",
+    nextMessage: "Initialize this folder as an EditorLM project.",
+    primaryAction: "open-setup",
+  });
+
+  assert.match(html, /EditorLM account service is not configured/);
+  assert.doesNotMatch(html, /Set Up EditorLM Project/);
+  assert.doesNotMatch(html, />false</);
+});
+
+test("the extension manifest provisions only public EditorLM account configuration", () => {
+  const manifest = require("../../package.json");
+  const properties = manifest.contributes.configuration.properties;
+
+  assert.equal(properties["editorlm.supabaseUrl"].default, "https://kggaqypblwbpttlovtns.supabase.co");
+  assert.equal(properties["editorlm.supabasePublishableKey"].default, "sb_publishable_Cyqd-_h8l7EinwrpbpiTLw_-nSh8OTW");
+  assert.match(properties["editorlm.supabasePublishableKey"].default, /^sb_publishable_/);
+  assert.doesNotMatch(JSON.stringify(manifest), /service_role|sb_secret_/);
 });
 
 test("the initialized EditorLM panel offers workflow-default restoration", () => {
@@ -723,6 +793,9 @@ test("the welcome command does not call an unsupported VS Code close-welcome com
   const extensionSource = await readFile("src/extension.ts", "utf8");
   assert.doesNotMatch(extensionSource, /workbench\.action\.closeWelcomePage/);
   assert.match(extensionSource, /createWebviewPanel/);
+  assert.match(extensionSource, /executeCommand\("workbench\.action\.openView", "editorlm\.home"\)/);
+  assert.match(extensionSource, /view\.show\(true\)/);
+  assert.match(extensionSource, /refreshWelcomePanel\(accountService\)/);
 });
 
 test("EditorLM suppresses VS Code's built-in Welcome page by default", async () => {
@@ -916,8 +989,8 @@ test("an existing project receives the clarified Project Subject start rule with
     assert.match(toolsReadme, /Managed-tool update rule/);
     assert.doesNotMatch(toolsReadme, /Stage\s+\d/);
     assert.match(toolsReadme, /editorlm-html-extractor: v1/);
-    assert.match(toolsReadme, /python \.editorlm\/tools\/extract-html\.py --source/);
-    assert.match(toolsReadme, /python \.editorlm\/tools\/extract-source\.py --source/);
+    assert.match(toolsReadme, /LOCALAPPDATA\\EditorLM\\runtime\\python-3\.12\.10\\Scripts\\python\.exe" \.editorlm\/tools\/extract-html\.py --source/);
+    assert.match(toolsReadme, /LOCALAPPDATA\\EditorLM\\runtime\\python-3\.12\.10\\Scripts\\python\.exe" \.editorlm\/tools\/extract-source\.py --source/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

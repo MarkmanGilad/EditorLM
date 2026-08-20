@@ -26,9 +26,9 @@ This folder contains the deployment material for the hosted EditorLM account and
 
 The beta allowance is measured in embedding input tokens. It is a server-controlled cap, not a customer API key or a payment record.
 
-## Development extension configuration
+## Extension configuration
 
-Until the production build injects these two public values, configure the test extension in VS Code user settings:
+Release builds provision the public Supabase project URL and publishable key as extension defaults. Developers can override them in VS Code user settings when testing another Supabase project:
 
 ```json
 "editorlm.supabaseUrl": "https://your-project.supabase.co",

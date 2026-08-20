@@ -6,6 +6,7 @@ node_modules/
 out/
 release/
 *.vsix
+debug.log
 
 # Per-project local EditorLM processing state
 .editorlm/

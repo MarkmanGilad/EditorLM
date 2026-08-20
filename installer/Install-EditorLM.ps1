@@ -1,10 +1,113 @@
 [CmdletBinding()]
-param()
+param(
+  [switch]$RuntimeOnly,
+  [string]$LogPath = ""
+)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
+if ($LogPath) {
+  New-Item -ItemType Directory -Path (Split-Path -Parent $LogPath) -Force | Out-Null
+  Start-Transcript -LiteralPath $LogPath -Append | Out-Null
+  trap {
+    Write-Error $_
+    Stop-Transcript | Out-Null
+    exit 1
+  }
+}
+
 $vsCodeUserInstallerUrl = "https://update.code.visualstudio.com/latest/win32-x64-user/stable"
+$pythonVersion = "3.12.10"
+$editorLmProfile = "EditorLM"
+$editorLmBootstrapWindowHandle = [IntPtr]::Zero
+$pythonInstallerUrl = "https://www.python.org/ftp/python/$pythonVersion/python-$pythonVersion-amd64.exe"
+$runtimeRoot = Join-Path $env:LOCALAPPDATA "EditorLM\runtime\python-$pythonVersion"
+$runtimePython = Join-Path $runtimeRoot "Scripts\python.exe"
+$runtimeRequirements = Join-Path $PSScriptRoot "python-requirements-runtime.txt"
+
+function Find-BootstrapPython {
+  $candidates = @(
+    (Join-Path $env:LOCALAPPDATA "Programs\Python\Python312\python.exe"),
+    (Join-Path $env:ProgramFiles "Python312\python.exe"),
+    (Join-Path ${env:ProgramFiles(x86)} "Python312\python.exe")
+  )
+  foreach ($candidate in $candidates) {
+    if ($candidate -and (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+      $version = & $candidate -c "import sys; print('.'.join(map(str, sys.version_info[:2])))"
+      if ($LASTEXITCODE -eq 0 -and $version -eq "3.12") {
+        return $candidate
+      }
+    }
+  }
+  return $null
+}
+
+function Install-EditorLmPythonRuntime {
+  if (-not (Test-Path -LiteralPath $runtimeRequirements -PathType Leaf)) {
+    throw "The installer folder is missing python-requirements-runtime.txt."
+  }
+
+  if (-not (Test-Path -LiteralPath $runtimePython -PathType Leaf)) {
+    $bootstrapPython = Find-BootstrapPython
+  }
+
+  if (-not (Test-Path -LiteralPath $runtimePython -PathType Leaf) -and -not $bootstrapPython) {
+    Write-Host "Downloading the official Python $pythonVersion runtime..."
+    $pythonSetupPath = Join-Path $env:TEMP "EditorLM-Python-$pythonVersion-amd64.exe"
+    Invoke-WebRequest -UseBasicParsing -Uri $pythonInstallerUrl -OutFile $pythonSetupPath
+
+    $signature = Get-AuthenticodeSignature -FilePath $pythonSetupPath
+    if ($signature.Status -ne "Valid") {
+      throw "The downloaded Python installer does not have a valid Windows signature."
+    }
+
+    New-Item -ItemType Directory -Path (Split-Path -Parent $runtimeRoot) -Force | Out-Null
+    $pythonSetup = Start-Process -FilePath $pythonSetupPath -ArgumentList @(
+      "/quiet",
+      "InstallAllUsers=0",
+      "Include_launcher=0",
+      "InstallLauncherAllUsers=0",
+      "PrependPath=0",
+      "AppendPath=0",
+      "AssociateFiles=0",
+      "Shortcuts=0",
+      "Include_test=0",
+      "Include_doc=0",
+      "Include_tcltk=0",
+      "Include_pip=1"
+    ) -Wait -PassThru
+    if ($pythonSetup.ExitCode -ne 0) {
+      throw "EditorLM's private Python setup ended with exit code $($pythonSetup.ExitCode)."
+    }
+    $bootstrapPython = Find-BootstrapPython
+  }
+
+  if (-not (Test-Path -LiteralPath $runtimePython -PathType Leaf)) {
+    if (-not $bootstrapPython) {
+      throw "Python $pythonVersion setup completed, but its interpreter could not be located."
+    }
+    Write-Host "Creating EditorLM's isolated Python environment..."
+    if (Test-Path -LiteralPath $runtimeRoot) {
+      Remove-Item -LiteralPath $runtimeRoot -Recurse -Force
+    }
+    & $bootstrapPython -m venv --copies $runtimeRoot
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $runtimePython -PathType Leaf)) {
+      throw "EditorLM's isolated Python environment could not be created."
+    }
+  }
+
+  Write-Host "Installing EditorLM's pinned local extraction libraries..."
+  & $runtimePython -m pip install --disable-pip-version-check --no-warn-script-location --requirement $runtimeRequirements
+  if ($LASTEXITCODE -ne 0) {
+    throw "EditorLM's private Python package installation failed with exit code $LASTEXITCODE."
+  }
+
+  & $runtimePython -c "import bs4, openpyxl, pypdf, docx, pptx, xlrd; print('EditorLM private Python runtime verified.')"
+  if ($LASTEXITCODE -ne 0) {
+    throw "EditorLM's private Python runtime verification failed with exit code $LASTEXITCODE."
+  }
+}
 
 function Find-CodeCommand {
   $onPath = Get-Command "code.cmd" -ErrorAction SilentlyContinue
@@ -25,6 +128,110 @@ function Find-CodeCommand {
   }
 
   return $null
+}
+
+Add-Type @"
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+
+public static class EditorLmWindows {
+  public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+  [DllImport("user32.dll")]
+  private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+
+  [DllImport("user32.dll")]
+  private static extern bool IsWindowVisible(IntPtr hWnd);
+
+  [DllImport("user32.dll")]
+  private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+  [DllImport("user32.dll")]
+  public static extern bool PostMessage(IntPtr hWnd, uint message, IntPtr wParam, IntPtr lParam);
+
+  [DllImport("user32.dll")]
+  public static extern bool IsWindow(IntPtr hWnd);
+
+  public static IntPtr[] VisibleWindowsForProcessName(string processName) {
+    var handles = new List<IntPtr>();
+    EnumWindows(delegate(IntPtr hWnd, IntPtr lParam) {
+      if (!IsWindowVisible(hWnd)) return true;
+      uint processId;
+      GetWindowThreadProcessId(hWnd, out processId);
+      try {
+        var process = System.Diagnostics.Process.GetProcessById((int)processId);
+        if (String.Equals(process.ProcessName, processName, StringComparison.OrdinalIgnoreCase)) {
+          handles.Add(hWnd);
+        }
+      } catch { }
+      return true;
+    }, IntPtr.Zero);
+    return handles.ToArray();
+  }
+}
+"@
+
+function Get-VsCodeWindowHandles {
+  return @([EditorLmWindows]::VisibleWindowsForProcessName("Code"))
+}
+
+function Close-EditorLmBootstrapWindow {
+  if ($editorLmBootstrapWindowHandle -eq [IntPtr]::Zero) {
+    return
+  }
+
+  Write-Host "Closing the temporary EditorLM profile window..."
+  [EditorLmWindows]::PostMessage($editorLmBootstrapWindowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+  for ($attempt = 0; $attempt -lt 40; $attempt++) {
+    if (-not [EditorLmWindows]::IsWindow($editorLmBootstrapWindowHandle)) {
+      return
+    }
+    Start-Sleep -Milliseconds 250
+  }
+  throw "The temporary EditorLM profile window did not close within 10 seconds."
+}
+
+function Ensure-EditorLmProfile([string]$CodeCommand) {
+  if (Test-EditorLmProfile $CodeCommand) {
+    return
+  }
+
+  Write-Host "Creating the '$editorLmProfile' VS Code profile..."
+  $windowsBefore = @(Get-VsCodeWindowHandles)
+  Start-Process -FilePath $CodeCommand -ArgumentList "--profile", $editorLmProfile, "--new-window"
+
+  for ($attempt = 0; $attempt -lt 40; $attempt++) {
+    Start-Sleep -Milliseconds 250
+    $newWindow = @(Get-VsCodeWindowHandles | Where-Object { $_ -notin $windowsBefore } | Select-Object -First 1)
+    if ((Test-EditorLmProfile $CodeCommand) -and $newWindow.Count -eq 1) {
+      $script:editorLmBootstrapWindowHandle = $newWindow[0]
+      return
+    }
+  }
+
+  throw "VS Code did not create the '$editorLmProfile' profile within 10 seconds."
+}
+
+function Test-EditorLmProfile([string]$CodeCommand) {
+  $previousErrorActionPreference = $ErrorActionPreference
+  try {
+    $ErrorActionPreference = "Continue"
+    & $CodeCommand --profile $editorLmProfile --list-extensions *> $null
+    return $LASTEXITCODE -eq 0
+  } finally {
+    $ErrorActionPreference = $previousErrorActionPreference
+  }
+}
+
+Install-EditorLmPythonRuntime
+
+if ($RuntimeOnly) {
+  Write-Host "EditorLM private runtime installation completed."
+  if ($LogPath) {
+    Stop-Transcript | Out-Null
+  }
+  return
 }
 
 $vsixFiles = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter "editorlm-*.vsix" -File)
@@ -54,12 +261,20 @@ if (-not $codeCommand) {
   }
 }
 
+Ensure-EditorLmProfile $codeCommand
+
 Write-Host "Installing EditorLM from $($vsixFiles[0].Name)..."
-$extensionInstall = Start-Process -FilePath $codeCommand -ArgumentList "--install-extension", $vsixFiles[0].FullName, "--force" -Wait -PassThru -NoNewWindow
+$quotedVsixPath = '"' + $vsixFiles[0].FullName + '"'
+$extensionInstall = Start-Process -FilePath $codeCommand -ArgumentList "--profile", $editorLmProfile, "--install-extension", $quotedVsixPath, "--force" -Wait -PassThru -NoNewWindow
 if ($extensionInstall.ExitCode -ne 0) {
   throw "EditorLM extension installation ended with exit code $($extensionInstall.ExitCode)."
 }
 
-Write-Host "EditorLM is installed. Opening VS Code..."
-Start-Process -FilePath $codeCommand
+Write-Host "EditorLM is installed in the '$editorLmProfile' VS Code profile. Opening it now..."
+Close-EditorLmBootstrapWindow
+Start-Process -FilePath $codeCommand -ArgumentList "--profile", $editorLmProfile
 Write-Host "If Codex asks you to sign in, complete Next and Sign In in Codex's own panel."
+
+if ($LogPath) {
+  Stop-Transcript | Out-Null
+}

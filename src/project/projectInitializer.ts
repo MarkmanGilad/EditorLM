@@ -606,7 +606,10 @@ async function upgradeHtmlExtractorToolReadme(toolsPath: string): Promise<void> 
 async function upgradeLocalSourceExtractorToolReadme(toolsPath: string): Promise<void> {
   let content = await readFile(toolsPath, "utf8");
   content = removeUserFacingStageLabels(content);
-  if (!content.includes("python .editorlm/tools/extract-source.py --source")) {
+  content = content
+    .replaceAll("python .editorlm/tools/extract-html.py --source", `${privatePythonCommand()} .editorlm/tools/extract-html.py --source`)
+    .replaceAll("python .editorlm/tools/extract-source.py --source", `${privatePythonCommand()} .editorlm/tools/extract-source.py --source`);
+  if (!content.includes(`${privatePythonCommand()} .editorlm/tools/extract-source.py --source`)) {
     content += `\n${stageSixToolReadmeGuidance()}\n`;
   }
   await writeFile(toolsPath, content, "utf8");
@@ -778,7 +781,7 @@ function stageSixExtractionGuidance(): string {
   return `<!-- editorlm-local-source-conversion: v1 -->
 ## Local source conversion
 
-For an approved HTML/HTM, RTF, CSV, XLSX, XLS, selectable-text PDF, DOCX, or PPTX source, use the documented command in \`.editorlm/tools/README.md\`: \`python .editorlm/tools/extract-source.py --source <source path>\`. Run it only for the explicitly approved file or scope, one source at a time. It creates local parsed text and a location map, updates the registry/log, and never changes the original. Do not run \`pip\`, download a parser, use a browser, or call a provider as part of extraction.
+For an approved HTML/HTM, RTF, CSV, XLSX, XLS, selectable-text PDF, DOCX, or PPTX source, use the documented EditorLM-private-runtime command in \`.editorlm/tools/README.md\`. Run it only for the explicitly approved file or scope, one source at a time. It creates local parsed text and a location map, updates the registry/log, and never changes the original. Do not run \`pip\`, download a parser, use a browser, or call a provider as part of extraction.
 
 Do not try to open an original PDF, DOCX, PPTX, spreadsheet, or other binary source as a text-editor file. After successful local extraction, read the resulting \`.editorlm/processed/<source-id>/parsed-text.txt\` and location map to create the Level A overview, Level B general summary, Level C context summary, and \`CORPUS_MAP.md\` links. Open an original PDF only with the installed PDF viewer when visual verification is needed.
 
@@ -829,10 +832,10 @@ function htmlExtractorToolReadmeGuidance(): string {
 After the user explicitly approves an HTML/HTM source, run this command from the project root:
 
 \`\`\`powershell
-python .editorlm/tools/extract-html.py --source sources/path/to/file.html
+${privatePythonCommand()} .editorlm/tools/extract-html.py --source sources/path/to/file.html
 \`\`\`
 
-The tool accepts only one local source beneath \`sources/\`. It does not access the network or run browser code. It writes \`.editorlm/processed/<source-id>/parsed-text.txt\` and \`location-map.json\`, then updates \`.editorlm/state/source-registry.json\` and \`.editorlm/state/processing-log.jsonl\`. If it fails because its Python dependency is unavailable, stop and ask the user before changing the environment.`;
+The tool accepts only one local source beneath \`sources/\`. It uses the EditorLM-owned Python runtime installed once per Windows user; it does not use or modify the user's global Python environment. It does not access the network or run browser code. It writes \`.editorlm/processed/<source-id>/parsed-text.txt\` and \`location-map.json\`, then updates \`.editorlm/state/source-registry.json\` and \`.editorlm/state/processing-log.jsonl\`. If the private runtime is unavailable, stop and ask the user to repair the EditorLM installation.`;
 }
 
 function stageSixToolReadmeGuidance(): string {
@@ -842,10 +845,14 @@ function stageSixToolReadmeGuidance(): string {
 After explicit user approval, use this one-source command for HTML/HTM, RTF, CSV, XLSX, XLS, selectable-text PDF, DOCX, or PPTX:
 
 \`\`\`powershell
-python .editorlm/tools/extract-source.py --source sources/path/to/file.ext
+${privatePythonCommand()} .editorlm/tools/extract-source.py --source sources/path/to/file.ext
 \`\`\`
 
-The tool accepts only a relative path under \`sources/\`. It runs locally, never uses the network or a browser, preserves the original source, and creates \`.editorlm/processed/<source-id>/parsed-text.txt\` plus \`location-map.json\`. It updates \`.editorlm/state/source-registry.json\` and \`.editorlm/state/processing-log.jsonl\`. Read the generated \`parsed-text.txt\`, not the original binary source, in a text editor. Open original PDFs in the installed PDF viewer only when visual verification is needed. A PDF without selectable text reports a failure for the later OCR or image-vision workflow; do not retry it with OCR now. Image files have no extraction command: after approval, Codex vision may describe charts, diagrams, photos, layouts, and short labels, but must stop rather than transcribe a long text image until OCR exists.`;
+The tool accepts only a relative path under \`sources/\`. It uses the EditorLM-owned Python runtime installed once per Windows user; projects do not receive separate Python environments. It runs locally, never uses the network or a browser, preserves the original source, and creates \`.editorlm/processed/<source-id>/parsed-text.txt\` plus \`location-map.json\`. It updates \`.editorlm/state/source-registry.json\` and \`.editorlm/state/processing-log.jsonl\`. Read the generated \`parsed-text.txt\`, not the original binary source, in a text editor. Open original PDFs in the installed PDF viewer only when visual verification is needed. A PDF without selectable text reports a failure for the later OCR or image-vision workflow; do not retry it with OCR now. Image files have no extraction command: after approval, Codex vision may describe charts, diagrams, photos, layouts, and short labels, but must stop rather than transcribe a long text image until OCR exists.`;
+}
+
+function privatePythonCommand(): string {
+  return `& "$env:LOCALAPPDATA\\EditorLM\\runtime\\python-3.12.10\\Scripts\\python.exe"`;
 }
 
 function managedToolsReadmeGuidance(): string {

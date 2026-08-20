@@ -4,6 +4,8 @@
 
 This is the navigation index for the repository. It lists every Markdown document currently kept in the project and explains its role. Read the linked product documents before making a related planning decision.
 
+Packaging context: the project-setup and packaging documents now cover the single-file Windows setup executable, hidden logged bootstrap process, isolated `EditorLM` VS Code Profile, and verified per-user private Python runtime. Remaining packaging work concerns signing, distribution, and release evaluation.
+
 ## Product documentation
 
 | Document | Purpose |

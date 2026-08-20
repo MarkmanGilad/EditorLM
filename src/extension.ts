@@ -30,6 +30,8 @@ import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/w
 import { EditorLmAccountService } from "./gateway/accountService.js";
 import { EditorLmEmbeddingGatewayClient } from "./gateway/embeddingGatewayClient.js";
 
+let activeWelcomePanel: vscode.WebviewPanel | undefined;
+
 export function activate(context: vscode.ExtensionContext): void {
   void suppressMicrosoftWelcome();
   const closeWelcomeTimer = setTimeout(() => void closeMicrosoftWelcomeTabs(), 250);
@@ -45,6 +47,7 @@ export function activate(context: vscode.ExtensionContext): void {
       try {
         const state = await accountService.completePasswordlessSignIn(uri);
         provider.refresh();
+        void refreshWelcomePanel(accountService);
         void vscode.window.showInformationMessage(state === "active" ? "EditorLM account connected." : "EditorLM sign-in succeeded. Your beta invitation is still required.");
       } catch (error) {
         void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM sign-in failed.");
@@ -94,13 +97,13 @@ export function activate(context: vscode.ExtensionContext): void {
       }
       await initializeActiveProject(languages, provider);
     }),
-    vscode.commands.registerCommand("editorlm.openWelcome", () => openWelcome()),
+    vscode.commands.registerCommand("editorlm.openWelcome", () => openWelcome(accountService, provider)),
     vscode.commands.registerCommand("editorlm.testEmbeddingGateway", () => testEmbeddingGateway(accountService)),
   );
 
   void openCodexSidebar();
   const welcomeTimer = setTimeout(() => {
-    void openWelcomeIfNeeded();
+    void openWelcomeIfNeeded(accountService, provider);
   }, welcomeStartupDelayMs);
   context.subscriptions.push(new vscode.Disposable(() => clearTimeout(welcomeTimer)));
   context.subscriptions.push(new vscode.Disposable(() => {
@@ -243,23 +246,29 @@ async function runBasicSourceProcessing(
   provider.refresh();
 }
 
-async function openWelcomeIfNeeded(): Promise<void> {
+async function openWelcomeIfNeeded(accountService: EditorLmAccountService, provider: EditorLmPanelProvider): Promise<void> {
   const root = getWorkspaceRoot();
   const initialized = root ? await pathExists(path.join(root.fsPath, "AGENTS.md")) : false;
-  if (shouldShowWelcome({ workspaceOpen: Boolean(root), initialized })) {
-    await openWelcome();
+  const accountState = await accountService.state();
+  if (shouldShowWelcome({ workspaceOpen: Boolean(root), initialized, accountState })) {
+    await vscode.commands.executeCommand("workbench.view.explorer");
+    await vscode.commands.executeCommand("workbench.action.openView", "editorlm.home");
+    await openWelcome(accountService, provider);
   }
 }
 
-async function openWelcome(): Promise<void> {
-  const root = getWorkspaceRoot();
+async function openWelcome(accountService: EditorLmAccountService, provider: EditorLmPanelProvider): Promise<void> {
   const panel = vscode.window.createWebviewPanel(
     "editorlm.welcome",
     "Welcome to EditorLM",
     vscode.ViewColumn.Active,
     { enableScripts: true },
   );
-  panel.webview.html = getWelcomeHtml();
+  activeWelcomePanel = panel;
+  panel.onDidDispose(() => {
+    if (activeWelcomePanel === panel) activeWelcomePanel = undefined;
+  });
+  await refreshWelcomePanel(accountService);
 
   panel.webview.onDidReceiveMessage(async (message: { command?: string }) => {
     switch (message.command) {
@@ -268,9 +277,21 @@ async function openWelcome(): Promise<void> {
         break;
       case "explorer":
         await vscode.commands.executeCommand("workbench.view.explorer");
+        await vscode.commands.executeCommand("workbench.action.openView", "editorlm.home");
+        break;
+      case "editorlm-sign-in":
+        await provider.startSignIn();
         break;
     }
   });
+}
+
+async function refreshWelcomePanel(accountService: EditorLmAccountService): Promise<void> {
+  if (!activeWelcomePanel) return;
+  const root = getWorkspaceRoot();
+  const initialized = root ? await pathExists(path.join(root.fsPath, "AGENTS.md")) : false;
+  const accountState = await accountService.state();
+  activeWelcomePanel.webview.html = getWelcomeHtml({ workspaceOpen: Boolean(root), initialized, accountState });
 }
 
 class EditorLmPanelProvider implements vscode.WebviewViewProvider {
@@ -280,21 +301,26 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   private signInEmail: string | undefined;
   constructor(private readonly accountService: EditorLmAccountService) {}
 
+  async startSignIn(): Promise<void> {
+    const email = await vscode.window.showInputBox({ title: "Sign in to EditorLM", prompt: "Enter your email address for a passwordless sign-in link", ignoreFocusOut: true });
+    if (!email) return;
+    try {
+      await this.accountService.startPasswordlessSignIn(email);
+      this.signInEmail = email;
+      this.refresh();
+      void vscode.window.showInformationMessage("EditorLM sent a sign-in link. Open it in this device's browser to return to VS Code.");
+    } catch (error) {
+      void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM sign-in could not start.");
+    }
+  }
+
   resolveWebviewView(view: vscode.WebviewView): void {
     this.view = view;
+    view.show(true);
     view.webview.options = { enableScripts: true };
     view.webview.onDidReceiveMessage(async (message: { command?: PanelAction; language?: string; text?: string }) => {
       if (message.command === "start-sign-in") {
-        const email = await vscode.window.showInputBox({ title: "Sign in to EditorLM", prompt: "Enter your email address for a passwordless sign-in link", ignoreFocusOut: true });
-        if (!email) return;
-        try {
-          await this.accountService.startPasswordlessSignIn(email);
-          this.signInEmail = email;
-          this.refresh();
-          void vscode.window.showInformationMessage("EditorLM sent a sign-in link. Open it in this device's browser to return to VS Code.");
-        } catch (error) {
-          void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM sign-in could not start.");
-        }
+        await this.startSignIn();
         return;
       }
       if (message.command === "open-setup") {

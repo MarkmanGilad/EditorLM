@@ -11,26 +11,38 @@ $repositoryRoot = Split-Path -Parent $PSScriptRoot
 $installerSource = Join-Path $repositoryRoot "installer"
 $releaseRoot = Join-Path $repositoryRoot "release"
 $vsixPath = Join-Path $releaseRoot "editorlm-$Version.vsix"
-$bundleRoot = Join-Path $releaseRoot "EditorLM-$Version-windows-x64"
-$zipPath = Join-Path $releaseRoot "EditorLM-$Version-windows-x64.zip"
+$installerDefinition = Join-Path $installerSource "EditorLM.iss"
+$setupPath = Join-Path $releaseRoot "EditorLM-Setup-$Version.exe"
 
 if (-not (Test-Path -LiteralPath $vsixPath -PathType Leaf)) {
   throw "Expected VSIX was not found: $vsixPath"
 }
 
-if (Test-Path -LiteralPath $bundleRoot) {
-  Remove-Item -LiteralPath $bundleRoot -Recurse -Force
+if (-not (Test-Path -LiteralPath $installerDefinition -PathType Leaf)) {
+  throw "Expected Inno Setup definition was not found: $installerDefinition"
 }
 
-New-Item -ItemType Directory -Path $bundleRoot -Force | Out-Null
-Copy-Item -LiteralPath $vsixPath -Destination (Join-Path $bundleRoot (Split-Path -Leaf $vsixPath))
-Copy-Item -LiteralPath (Join-Path $installerSource "Install-EditorLM.cmd") -Destination $bundleRoot
-Copy-Item -LiteralPath (Join-Path $installerSource "Install-EditorLM.ps1") -Destination $bundleRoot
-
-if (Test-Path -LiteralPath $zipPath) {
-  Remove-Item -LiteralPath $zipPath -Force
+$compilerCandidates = @(
+  (Join-Path $env:LOCALAPPDATA "Programs\Inno Setup 6\ISCC.exe"),
+  (Join-Path $env:ProgramFiles "Inno Setup 6\ISCC.exe"),
+  (Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe")
+)
+$compiler = $compilerCandidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
+if (-not $compiler) {
+  throw "Inno Setup 6 was not found. Install JRSoftware.InnoSetup before packaging EditorLM."
 }
 
-Compress-Archive -Path (Join-Path $bundleRoot "*") -DestinationPath $zipPath -Force
-Write-Host "Created Windows release bundle: $bundleRoot"
-Write-Host "Created distributable archive: $zipPath"
+if (Test-Path -LiteralPath $setupPath) {
+  Remove-Item -LiteralPath $setupPath -Force
+}
+
+& $compiler "/DVersion=$Version" "/DRepositoryRoot=$repositoryRoot" $installerDefinition
+if ($LASTEXITCODE -ne 0) {
+  throw "Inno Setup failed with exit code $LASTEXITCODE."
+}
+
+if (-not (Test-Path -LiteralPath $setupPath -PathType Leaf)) {
+  throw "Inno Setup completed without creating the expected installer: $setupPath"
+}
+
+Write-Host "Created single-file Windows installer: $setupPath"

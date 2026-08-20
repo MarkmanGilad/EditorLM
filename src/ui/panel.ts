@@ -66,7 +66,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
     <p class="status">Project: ${state.initialized ? "initialized" : "not initialized"}</p>
     ${getAccountStatusHtml(accountState, state.accountStatusError)}
     ${state.signInEmail ? `<div class="prompt"><p><strong>Check your email.</strong></p><p>We sent an EditorLM sign-in link to <code>${escapeHtml(state.signInEmail)}</code>. Open it in this device's browser to return to VS Code.</p></div>` : ""}
-    ${setupAllowed && (state.codexPrompt ? "" : `<p class="next">${escapeHtml(state.nextMessage)}</p>`)}
+    ${setupAllowed && !state.codexPrompt ? `<p class="next">${escapeHtml(state.nextMessage)}</p>` : ""}
     ${action}
     ${setupAllowed && state.codexPrompt ? getCodexPromptHtml(state.codexPrompt) : ""}
     ${setupAllowed && state.sourceInventory ? getSourceInventoryHtml(state.sourceInventory, state.basicProcessing) : ""}

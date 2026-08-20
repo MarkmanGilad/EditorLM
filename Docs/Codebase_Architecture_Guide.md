@@ -58,7 +58,7 @@ The important privacy boundary is that the local project stays on the computer. 
 | `test/` | Node automated tests for workflows, source conversion, and gateway rules. | No |
 | `Docs/` | Product, stage, architecture, and development documentation. | No |
 | `gateway/` | **Server-side deployment material**, not code run by VS Code: Supabase SQL migrations, Edge Function source, and deployment notes. Its Edge Function will hold the provider key and call the embedding API. | No; deployed separately to Supabase |
-| `installer/` | Future Windows installer launcher and PowerShell installer. | No in the small VSIX |
+| `installer/` | Inno Setup definition, internal Windows launcher/PowerShell installer, and pinned private-runtime requirements. | No in the small VSIX |
 | `scripts/` | Release-building helper scripts. | No |
 | `skills/` | Development-only Codex skills used while building EditorLM. | No |
 | `media/` | EditorLM visual assets, including the Explorer-view icon declared in `package.json`. | Yes |
@@ -381,7 +381,7 @@ Production follow-up belongs to Stage 12: configure custom SMTP delivery, monito
 | `Docs/Implementation/` | Stage specifications and the durable implementation handoff log. |
 | `installer/` and `scripts/build-installer.ps1` | Windows installer experiment and release assembly; this is later packaging work, not the normal VSIX runtime. |
 | `skills/` | Skills used by Codex while developing the product, such as planning and review. They are different from skills generated inside a user project. |
-| `python-requirements-dev.txt` | Development dependency list for testing HTML/Office/PDF/etc. extractors. A production installer must later provide an EditorLM-managed Python environment rather than depend on this development file. |
+| `python-requirements-dev.txt` | Development dependency list for testing HTML/Office/PDF/etc. extractors; production uses the smaller pinned list under `installer/` in one verified per-user private runtime. |
 
 ## 10. Build, tests, packaging, and release
 
@@ -394,7 +394,7 @@ The commands in `package.json` are:
 | `npm run watch` | Keeps TypeScript compiling while code changes. Useful during F5 extension debugging. |
 | `npm run package:vsix` | Tests then creates `release/editorlm-<version>.vsix`. |
 | `npm run install:local` | Tests, packages, and force-installs the VSIX into local VS Code. |
-| `npm run package:installer` | Builds the later Windows installer package around the VSIX. |
+| `npm run package:installer` | Builds the single-file `EditorLM-Setup-<version>.exe` around the VSIX with Inno Setup 6. |
 
 For development testing, F5 starts an **Extension Development Host**: another VS Code window with the local compiled extension loaded. For persistent testing, install the VSIX. A normal VS Code window only uses the installed extension, not the code currently open in the development repository.
 
