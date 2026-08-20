@@ -2,7 +2,7 @@
   "name": "editorlm",
   "displayName": "EditorLM",
   "description": "A source-grounded document-development environment for VS Code.",
-  "version": "0.0.88",
+  "version": "0.0.93",
   "publisher": "editorlm",
   "private": true,
   "engines": {
@@ -28,7 +28,7 @@
       },
       {
         "command": "editorlm.openWelcome",
-        "title": "EditorLM: Open Welcome"
+        "title": "EditorLM: Open Help"
       },
       {
         "command": "editorlm.testEmbeddingGateway",
@@ -62,7 +62,7 @@
         "editorlm.suppressMicrosoftWelcome": {
           "type": "boolean",
           "default": true,
-          "description": "Hide VS Code's built-in Welcome page and use the EditorLM welcome page for uninitialized projects. This updates the global workbench startup editor preference."
+          "description": "Hide VS Code's built-in Welcome page and use the EditorLM Help page. This updates the global workbench startup editor preference."
         }
       }
     }

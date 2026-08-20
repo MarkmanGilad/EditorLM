@@ -4,17 +4,17 @@
 
 ## Goal
 
-After the Project Subject is agreed, guide the user to add the source corpus to the project. The user adds files through Windows File Explorer or the standard VS Code Explorer; EditorLM provides the `sources/` destination and clear readiness guidance, but never uploads, moves, or copies source files without explicit user action. Documents deliberately outside the corpus belong in `excluded/`, not in `sources/`.
+Immediately after project initialization, guide the user to add the source corpus before defining the Project Subject. The user adds files through Windows File Explorer or standard VS Code Explorer; EditorLM provides the `sources/` destination, automatically registers supported files locally, and warns about likely misplaced sources. It never uploads, moves, copies, reads, or summarizes source contents during this step. Documents deliberately outside the corpus belong in `.editorlm/excluded/`, not in `sources/`.
 
-Stage 3 is complete when the user has added the sources they want for the first AI processing run. Stage 4 discovers and automatically registers those files; Codex then assesses the complete registered corpus by relevance and, after approval, uses Stage 5 summaries with Stage 6 conversion where needed.
+This step is complete when at least one supported source is present under `sources/` and automatically registered. EditorLM then guides the user to define the Project Subject. Only after the subject is approved does Codex assess the registered corpus for deeper subject-directed processing.
 
 ## Guided workflow
 
-1. EditorLM shows **Add sources** and reveals the existing `sources/` folder in the native Explorer once when this stage becomes active.
+1. Immediately after setup, EditorLM shows **Add sources** and reveals the existing `sources/` folder in native Explorer.
 2. It explains that the user can drag files into that folder, copy them through Windows, or add them using VS Code Explorer, including subfolders.
 3. The user adds the desired source files.
-4. EditorLM automatically registers the added sources in Stage 4. The user can keep adding files, then ask Codex to assess whether deeper processing is useful.
-5. Clicking the button opens the scope-selection dialog created in Stage 1. Until the relevant Source Processing stage is implemented, selecting a scope performs no processing; once processing exists, the click is the explicit user consent required before any processing or provider use begins.
+4. EditorLM automatically registers supported sources locally and reports unsupported or likely misplaced files. This registration does not read source contents.
+5. When a supported source is registered, EditorLM advances to **Start Project Definition**. After the subject is approved, Codex can assess deeper processing.
 
 ## Boundary
 

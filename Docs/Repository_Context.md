@@ -14,8 +14,8 @@ Packaging context: the project-setup and packaging documents now cover the singl
 | [Planning Outline](Planning_Outline.md) | Ordered planning work, approved decisions, and the remaining planning sequence. |
 | [Implementation Stages](Implementation/00_Overview.md) | Numbered implementation-stage documents, with Stages 1–7 implemented for the invite-only beta and later stages planned. |
 | [Stage 1 — Project Setup](Implementation/01_Project_Setup.md) | Implemented compact workspace layout: visible sources and user documents, hidden `.editorlm/` workflow area, Explorer hiding defaults, managed skills/tools, language policy, panel, restore control, and local VSIX update workflow. |
-| [Stage 2 — Project Subject](Implementation/02_Project_Subject.md) | Implemented user-and-Codex agreement on the active Project Subject before sources are processed. |
-| [Stage 3 — Add Sources](Implementation/03_Add_Sources.md) | Implemented guidance using normal Windows or VS Code file operations. |
+| [Stage 2 — Project Subject](Implementation/02_Project_Subject.md) | Implemented user-and-Codex agreement on the active Project Subject after local source registration and before AI source processing. |
+| [Stage 3 — Add Sources](Implementation/03_Add_Sources.md) | Implemented pre-subject source collection using normal Windows or VS Code file operations, automatic local registration, and placement warnings. |
 | [Stage 4 — Source Registration and Status](Implementation/04_Source_Discovery_and_Status.md) | Implemented VS Code discovery, local registry records for every supported source (including HTML/HTM), text validation for Markdown/plain text, visible status, and placement alerts. |
 | [Implementation Log](Implementation/ImplementationLog.md) | Implemented work, deliberate deferrals, and verification results by stage. |
 | [Codebase Architecture Guide](Codebase_Architecture_Guide.md) | Detailed developer guide to the repository structure, VS Code extension lifecycle and events, local project flow, source modules, and Supabase embedding gateway. |

@@ -66,7 +66,7 @@ Stage 1 does not create a second agent, a separate chat, or an EditorLM question
 5. EditorLM shows **Define Project Subject** as the next guided step.
 6. The user may freely use Codex or start Stage 2 when ready.
 
-After setup, EditorLM surfaces the exact first guided prompt: **Start Project Definition**. The generated project `AGENTS.md` tells Codex that this phrase means to read and follow `skills/project-context/SKILL.md`, then ask: **What are you writing, and what will be your sources?** Codex asks at most one focused follow-up only when needed to make the subject clear enough for Source Processing; it does not turn this first step into planning or a questionnaire. The user types the phrase in Codex's normal chat; EditorLM does not programmatically send it, create a second chat, or open a skill file as though that starts the skill.
+After setup, EditorLM first guides the user to add files under `sources/`. It automatically registers supported sources locally and warns about likely misplaced sources without reading their contents. Once a supported source is registered, EditorLM surfaces **Start Project Definition**. The generated project `AGENTS.md` maps that phrase to the project-context skill, which asks: **What are you writing, and how should these sources support it?** The approved subject then directs later Source Processing.
 
 ## Setup UI
 

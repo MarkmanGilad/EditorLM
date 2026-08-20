@@ -2,6 +2,8 @@
 
 **Status:** Implemented for the current VS Code MVP. Project Subject agreement recognition, the clear Codex activation prompt, and gated Source Processing are implemented.
 
+**Current workflow order:** users add sources first. EditorLM automatically registers supported files locally and warns about likely misplaced sources without reading their contents. Project Subject work begins after at least one supported source is registered, and the approved subject then directs AI Source Processing.
+
 ## Goal
 
 Help the user and Codex agree and save the project’s main subject before Source Processing. The editable Markdown artifact is normally `planning/project_subject.md`; it defines what the user is working on and from which perspective, so later Source Processing can create useful context-directed summaries.
@@ -16,11 +18,11 @@ The `docs/PROJECT_MAP.md` file created in Stage 1 is a navigation file; it is no
 
 ## Guided workflow
 
-1. After setup, EditorLM proactively shows the exact instruction: in the Codex chat, type **Start Project Definition**.
-2. The generated project `AGENTS.md` maps that phrase to `skills/project-context/SKILL.md`. Codex begins with: **What are you writing, and what will be your sources?** It asks at most one focused follow-up question at a time, only if needed to make the subject clear enough for Source Processing. It must not create a Project Subject artifact from the activation phrase alone, turn this step into planning, or present a long questionnaire.
+1. After at least one supported source is registered, EditorLM shows the exact instruction: in Codex, type **Start Project Definition**.
+2. The generated project `AGENTS.md` maps that phrase to the project-context skill. Codex confirms registered sources exist without reading their contents and begins with: **What are you writing, and how should these sources support it?** It asks at most one focused follow-up question at a time, only if needed to make the subject clear enough for Source Processing.
 3. Once the subject is clear enough, Codex briefly summarizes its understanding and asks whether the user wants a draft. Only after the user asks for one do Codex and the user create or revise `planning/project_subject.md` through Codex's normal approval flow.
 4. The user agrees the subject. It may include the topic, purpose, central question or thesis, role or perspective, audience, constraints, and issues to explore.
-5. After explicit user agreement, Codex adds `editorlm_project_subject: agreed` to the top Markdown frontmatter. EditorLM recognizes the default `planning/project_subject.md` as active only through that frontmatter marker, then shows **Add sources** as the next guided step.
+5. After explicit user agreement, Codex adds `editorlm_project_subject: agreed` to the top Markdown frontmatter. EditorLM recognizes `PROJECT_SUBJECT.md` as active only through that marker, then offers **Assess Source Processing**.
 
 EditorLM does not programmatically type into, send prompts to, or replace Codex's chat. The user may dismiss the guided instruction and use Codex freely.
 

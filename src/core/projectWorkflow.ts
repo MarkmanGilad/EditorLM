@@ -13,13 +13,14 @@ export const defaultProjectFolders = [
 
 export interface WorkflowSnapshot {
   initialized: boolean;
+  sourcesPresent?: boolean;
   projectSubject?: ProjectSubjectState;
   sourceProcessing?: "complete";
 }
 
 export type ProjectSubjectState = "missing" | "draft" | "agreed";
 
-export type WorkflowStep = "initialize-project" | "define-subject" | "assess-processing" | "review-evidence";
+export type WorkflowStep = "initialize-project" | "add-sources" | "define-subject" | "assess-processing" | "review-evidence";
 
 export interface WorkflowState {
   nextStep: WorkflowStep;
@@ -39,13 +40,20 @@ export function getWorkflowState(snapshot: WorkflowSnapshot): WorkflowState {
     };
   }
 
+  if (!snapshot.sourcesPresent) {
+    return {
+      nextStep: "add-sources",
+      message: "Add source documents under sources/. EditorLM will register supported files locally and warn about likely misplaced sources.",
+    };
+  }
+
   if (snapshot.projectSubject === "agreed") {
     if (snapshot.sourceProcessing === "complete") {
       return { nextStep: "review-evidence", message: "Review the evidence gaps with Codex before planning or drafting." };
     }
     return {
       nextStep: "assess-processing",
-      message: "Add sources to sources/ using Windows File Explorer or VS Code Explorer. Then, in Codex, type Assess Source Processing.",
+      message: "The sources are registered and the Project Subject is agreed. In Codex, type Assess Source Processing so processing can be scoped to the subject.",
     };
   }
 
@@ -58,7 +66,7 @@ export function getWorkflowState(snapshot: WorkflowSnapshot): WorkflowState {
 
   return {
     nextStep: "define-subject",
-    message: "In Codex, type Start Project Definition before processing sources.",
+    message: "The sources are registered. In Codex, type Start Project Definition so the subject can guide later source processing.",
   };
 }
 

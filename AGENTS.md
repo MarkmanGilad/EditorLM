@@ -31,9 +31,9 @@ EditorLM owns only the differentiated layer:
 Generated EditorLM projects use this sequence:
 
 1. The user signs in and sets up the local project shell.
-2. Codex helps define and gain approval for `PROJECT_SUBJECT.md`.
-3. The user adds sources under `sources/`; EditorLM performs only automatic local registration.
-4. Codex proposes source processing and waits for explicit approval.
+2. The user adds sources under `sources/`; EditorLM performs only automatic local registration and warns about likely misplaced sources.
+3. Codex helps define and gain approval for `PROJECT_SUBJECT.md` with the registered corpus in view.
+4. Codex proposes subject-directed source processing and waits for explicit approval.
 5. Codex reviews evidence gaps before planning or writing, and asks before searching the web or obtaining external material.
 6. Codex separately proposes embedding only when it would help and waits for explicit approval.
 7. Codex supports planning, drafting, review, verification, and revision using normal Markdown files.
@@ -69,7 +69,7 @@ At the end of every Codex response in an initialized project, provide one clear 
 <!-- editorlm-project-subject-start: v4 -->
 ## EditorLM Project Subject start
 
-When the user says `Start Project Definition`, immediately read and follow `.editorlm/skills/defaults/project-context/SKILL.md`. Begin by asking exactly: **What are you writing, and what will be your sources?** Ask at most one focused follow-up question at a time, and only if the answer is not clear enough to direct Source Processing. Do not turn this step into planning, outlining, or a long questionnaire. When the subject is clear enough, briefly summarize it and ask whether the user wants a draft. Do not create `PROJECT_SUBJECT.md` until the user has provided enough context and asks for a draft. Do not wait for the user to open or explain the skill file.
+When the user says `Start Project Definition`, immediately read and follow `.editorlm/skills/defaults/project-context/SKILL.md`. Confirm supported sources are registered without reading their contents, then ask exactly: **What are you writing, and how should these sources support it?** Ask at most one focused follow-up question at a time, and only if the answer is not clear enough to direct Source Processing. Do not turn this step into planning, outlining, or a long questionnaire. When the subject is clear enough, briefly summarize it and ask whether the user wants a draft. Do not create `PROJECT_SUBJECT.md` until the user has provided enough context and asks for a draft. Do not wait for the user to open or explain the skill file.
 
 <!-- editorlm-agent-workflow: v4 -->
 ## Big-picture workflow

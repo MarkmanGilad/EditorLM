@@ -31,6 +31,7 @@ import { EditorLmAccountService } from "./gateway/accountService.js";
 import { EditorLmEmbeddingGatewayClient } from "./gateway/embeddingGatewayClient.js";
 
 let activeWelcomePanel: vscode.WebviewPanel | undefined;
+let welcomeSetupInProgress = false;
 
 export function activate(context: vscode.ExtensionContext): void {
   void suppressMicrosoftWelcome();
@@ -40,7 +41,7 @@ export function activate(context: vscode.ExtensionContext): void {
     new vscode.Disposable(() => clearTimeout(closeWelcomeTimer)),
   );
   const accountService = new EditorLmAccountService(context.secrets);
-  const provider = new EditorLmPanelProvider(accountService);
+  const provider = new EditorLmPanelProvider(accountService, () => void refreshWelcomePanel(accountService));
   context.subscriptions.push(vscode.window.registerUriHandler({
     handleUri: async (uri) => {
       if (uri.path !== "/auth-callback") return;
@@ -250,7 +251,8 @@ async function openWelcomeIfNeeded(accountService: EditorLmAccountService, provi
   const root = getWorkspaceRoot();
   const initialized = root ? await pathExists(path.join(root.fsPath, "AGENTS.md")) : false;
   const accountState = await accountService.state();
-  if (shouldShowWelcome({ workspaceOpen: Boolean(root), initialized, accountState })) {
+  const workflow = getWorkflowState(await getWorkflowSnapshot(root));
+  if (shouldShowWelcome({ workspaceOpen: Boolean(root), initialized, accountState, workflowStep: workflow.nextStep, workflowMessage: workflow.message })) {
     await vscode.commands.executeCommand("workbench.view.explorer");
     await vscode.commands.executeCommand("workbench.action.openView", "editorlm.home");
     await openWelcome(accountService, provider);
@@ -260,7 +262,7 @@ async function openWelcomeIfNeeded(accountService: EditorLmAccountService, provi
 async function openWelcome(accountService: EditorLmAccountService, provider: EditorLmPanelProvider): Promise<void> {
   const panel = vscode.window.createWebviewPanel(
     "editorlm.welcome",
-    "Welcome to EditorLM",
+    "EditorLM Help",
     vscode.ViewColumn.Active,
     { enableScripts: true },
   );
@@ -270,7 +272,7 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
   });
   await refreshWelcomePanel(accountService);
 
-  panel.webview.onDidReceiveMessage(async (message: { command?: string }) => {
+  panel.webview.onDidReceiveMessage(async (message: { command?: string; text?: string }) => {
     switch (message.command) {
       case "open-folder":
         await vscode.commands.executeCommand("vscode.openFolder", undefined, false);
@@ -282,6 +284,12 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
       case "editorlm-sign-in":
         await provider.startSignIn();
         break;
+      case "open-setup":
+        provider.startSetup();
+        break;
+      case "copy-prompt":
+        if (typeof message.text === "string") await vscode.env.clipboard.writeText(message.text);
+        break;
     }
   });
 }
@@ -289,9 +297,18 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
 async function refreshWelcomePanel(accountService: EditorLmAccountService): Promise<void> {
   if (!activeWelcomePanel) return;
   const root = getWorkspaceRoot();
-  const initialized = root ? await pathExists(path.join(root.fsPath, "AGENTS.md")) : false;
+  const snapshot = await getWorkflowSnapshot(root);
+  const initialized = snapshot.initialized;
   const accountState = await accountService.state();
-  activeWelcomePanel.webview.html = getWelcomeHtml({ workspaceOpen: Boolean(root), initialized, accountState });
+  const workflow = getWorkflowState(snapshot);
+  activeWelcomePanel.webview.html = getWelcomeHtml({
+    workspaceOpen: Boolean(root),
+    initialized,
+    accountState,
+    workflowStep: workflow.nextStep,
+    workflowMessage: root ? workflow.message : "Open or create a project folder to continue.",
+    setupInProgress: welcomeSetupInProgress,
+  });
 }
 
 class EditorLmPanelProvider implements vscode.WebviewViewProvider {
@@ -299,7 +316,18 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   private revealedSourcesForRoot: string | undefined;
   private setupLanguages: SetupLanguages | undefined;
   private signInEmail: string | undefined;
-  constructor(private readonly accountService: EditorLmAccountService) {}
+  constructor(
+    private readonly accountService: EditorLmAccountService,
+    private readonly onStateChanged: () => void = () => {},
+  ) {}
+
+  startSetup(): void {
+    welcomeSetupInProgress = true;
+    this.setupLanguages = { conversation: "English", artifact: "English" };
+    void vscode.commands.executeCommand("workbench.view.explorer");
+    void vscode.commands.executeCommand("workbench.action.openView", "editorlm.home");
+    this.refresh();
+  }
 
   async startSignIn(): Promise<void> {
     const email = await vscode.window.showInputBox({ title: "Sign in to EditorLM", prompt: "Enter your email address for a passwordless sign-in link", ignoreFocusOut: true });
@@ -323,9 +351,12 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
         await this.startSignIn();
         return;
       }
+      if (message.command === "open-folder") {
+        await vscode.commands.executeCommand("vscode.openFolder", undefined, false);
+        return;
+      }
       if (message.command === "open-setup") {
-        this.setupLanguages = { conversation: "English", artifact: "English" };
-        this.refresh();
+        this.startSetup();
         return;
       }
       if (message.command === "set-conversation" && isSetupLanguage(message.language) && this.setupLanguages) {
@@ -341,6 +372,8 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       if (message.command === "create-project" && this.setupLanguages) {
         await initializeActiveProject(this.setupLanguages, this);
         this.setupLanguages = undefined;
+        welcomeSetupInProgress = false;
+        this.refresh();
         return;
       }
       if (message.command === "copy-prompt" && message.text) {
@@ -369,6 +402,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   }
 
   refresh(): void {
+    this.onStateChanged();
     void this.render();
   }
 
@@ -388,7 +422,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     const basicProcessing = sourceInventory && root
       ? await getBasicProcessingSummary(root.fsPath, sourceInventory.unprocessed.map((source) => source.path))
       : undefined;
-    if (workflow.nextStep === "assess-processing") {
+    if (workflow.nextStep === "add-sources") {
       await this.revealSourcesFolderIfNeeded();
     }
     const primaryAction = getPrimaryWorkflowAction(snapshot);
@@ -398,8 +432,8 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       accountState,
       accountStatusError: this.accountService.statusError,
       signInEmail: this.signInEmail,
-      nextMessage: workflow.message,
-      primaryAction: primaryAction ? "open-setup" : undefined,
+      nextMessage: root ? workflow.message : "Open or create a project folder to continue.",
+      primaryAction: root ? (primaryAction ? "open-setup" : undefined) : "open-folder",
       setupLanguages: !snapshot.initialized ? this.setupLanguages : undefined,
       codexPrompt: workflow.nextStep === "define-subject"
         ? "Start Project Definition"
@@ -466,6 +500,7 @@ function getWorkspaceRoot(): vscode.Uri | undefined {
 
 async function getWorkflowSnapshot(root = getWorkspaceRoot()): Promise<{
   initialized: boolean;
+  sourcesPresent?: boolean;
   projectSubject?: ProjectSubjectState;
   sourceProcessing?: "complete";
 }> {
@@ -478,6 +513,9 @@ async function getWorkflowSnapshot(root = getWorkspaceRoot()): Promise<{
     return { initialized };
   }
 
+  const sourceFiles = await vscode.workspace.findFiles(new vscode.RelativePattern(root, "sources/**/*"));
+  const sourcesPresent = collectSourceInventory(sourceFiles.map((file) => vscode.workspace.asRelativePath(file, false))).unprocessed.length > 0;
+
   const subjectPath = path.join(root.fsPath, "PROJECT_SUBJECT.md");
   try {
     const subject = await fs.readFile(subjectPath, "utf8");
@@ -485,10 +523,10 @@ async function getWorkflowSnapshot(root = getWorkspaceRoot()): Promise<{
     const corpusMap = await pathExists(mapPath) ? await fs.readFile(mapPath, "utf8") : "";
     const sourceProcessing = /(^editorlm_source_processing:\s*complete\s*$|Source processing is complete for the active corpus\.)/im.test(corpusMap)
       ? "complete" as const : undefined;
-    return { initialized, projectSubject: isProjectSubjectAgreed(subject) ? "agreed" : "draft", sourceProcessing };
+    return { initialized, sourcesPresent, projectSubject: isProjectSubjectAgreed(subject) ? "agreed" : "draft", sourceProcessing };
   } catch (error) {
     if (isNotFound(error)) {
-      return { initialized, projectSubject: "missing" };
+      return { initialized, sourcesPresent, projectSubject: "missing" };
     }
     throw error;
   }
@@ -534,7 +572,7 @@ async function initializeActiveProject(
   await initializeProject(workspace.fsPath, languages);
   await processExistingBasicTextSources(workspace.fsPath);
   provider.refresh();
-  void vscode.window.showInformationMessage("EditorLM project setup is complete. Define the Project Subject with Codex next.");
+  void vscode.window.showInformationMessage("EditorLM project setup is complete. Add source documents under sources/ next.");
 }
 
 function isSetupLanguage(value: string | undefined): value is SetupLanguages["conversation"] {

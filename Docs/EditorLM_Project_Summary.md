@@ -187,11 +187,11 @@ The practical tradeoff is that a normal extension is much easier to build, updat
 EditorLM follows a staged workflow rather than immediately generating a finished document.
 
 ```text
-Understand the assignment
+Initialize the project
           ↓
-Analyze source corpus
+Add and automatically register sources
           ↓
-Agree Project Subject
+Agree Project Subject with the registered corpus in view
           ↓
 Process relevant sources
           ↓

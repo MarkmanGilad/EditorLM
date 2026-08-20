@@ -615,10 +615,12 @@ test("the Windows release launcher installs the adjacent VSIX and can bootstrap 
   assert.match(installer, /--profile \$editorLmProfile --list-extensions/);
   assert.match(installer, /"--profile", \$editorLmProfile, "--new-window"/);
   assert.match(installer, /Ensure-EditorLmProfile \$codeCommand/);
-  assert.match(installer, /editorLmBootstrapWindowHandle/);
+  assert.match(installer, /editorLmWindowsBeforeBootstrap/);
+  assert.match(installer, /editorLmBootstrapCreated/);
   assert.match(installer, /VisibleWindowsForProcessName/);
   assert.match(installer, /Close-EditorLmBootstrapWindow/);
-  assert.match(installer, /PostMessage\(\$editorLmBootstrapWindowHandle, 0x0010/);
+  assert.match(installer, /Get-VsCodeWindowHandles \| Where-Object \{ \$_ -notin \$editorLmWindowsBeforeBootstrap \}/);
+  assert.match(installer, /PostMessage\(\$handle, 0x0010/);
   assert.doesNotMatch(installer, /"--profile", \$editorLmProfile, "--reuse-window"/);
   assert.match(installer, /"--profile", \$editorLmProfile, "--install-extension"/);
   assert.match(installer, /-ArgumentList "--profile", \$editorLmProfile/);
@@ -653,25 +655,49 @@ test("the Windows release launcher installs the adjacent VSIX and can bootstrap 
 });
 
 test("EditorLM opens its welcome page after every window start or reload", () => {
-  assert.equal(shouldShowWelcome({ workspaceOpen: false, initialized: false, accountState: "signed-out" }), true);
-  assert.equal(shouldShowWelcome({ workspaceOpen: true, initialized: false, accountState: "active" }), true);
-  assert.equal(shouldShowWelcome({ workspaceOpen: true, initialized: true, accountState: "active" }), true);
+  assert.equal(shouldShowWelcome({ workspaceOpen: false, initialized: false, accountState: "signed-out", workflowStep: "initialize-project", workflowMessage: "Open a folder." }), true);
+  assert.equal(shouldShowWelcome({ workspaceOpen: true, initialized: false, accountState: "active", workflowStep: "initialize-project", workflowMessage: "Set up." }), true);
+  assert.equal(shouldShowWelcome({ workspaceOpen: true, initialized: true, accountState: "active", workflowStep: "define-subject", workflowMessage: "Define." }), true);
   assert.ok(welcomeStartupDelayMs > 0);
 });
 
-test("the welcome page presents one account-first onboarding sequence", () => {
-  const signedOut = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "signed-out" });
-  assert.match(signedOut, /Connect Codex/);
-  assert.match(signedOut, /select <strong>Next<\/strong> and complete ChatGPT sign-in/);
+test("the welcome page dynamically presents only the current EditorLM stage", () => {
+  const signedOut = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "signed-out", workflowStep: "initialize-project", workflowMessage: "Open a folder." });
+  assert.match(signedOut, /Connect your accounts/);
+  assert.match(signedOut, /Codex does not expose its sign-in status to EditorLM/);
   assert.match(signedOut, /data-command="editorlm-sign-in">Sign In to EditorLM/);
-  assert.match(signedOut, /data-command="open-folder" disabled/);
-  assert.ok(signedOut.indexOf("Connect Codex") < signedOut.indexOf("Connect EditorLM"));
-  assert.ok(signedOut.indexOf("Connect EditorLM") < signedOut.indexOf("Start your project"));
-  assert.match(signedOut, /expanded <strong>EditorLM<\/strong> section/);
+  assert.doesNotMatch(signedOut, /Open or Create Project Folder/);
 
-  const active = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "active" });
-  assert.match(active, /EditorLM account connected/);
-  assert.match(active, /class="primary" data-command="open-folder">Open or Create Project Folder/);
+  const noFolder = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "active", workflowStep: "initialize-project", workflowMessage: "Open a folder." });
+  assert.match(noFolder, /Choose your project folder/);
+  assert.match(noFolder, /data-command="open-folder">Open or Create Project Folder/);
+  assert.doesNotMatch(noFolder, /Set Up EditorLM Project/);
+
+  const needsSetup = getWelcomeHtml({ workspaceOpen: true, initialized: false, accountState: "active", workflowStep: "initialize-project", workflowMessage: "Set up." });
+  assert.match(needsSetup, /Set up this folder/);
+  assert.match(needsSetup, /data-command="open-setup">Set Up EditorLM Project/);
+  assert.doesNotMatch(needsSetup, /Open or Create Project Folder/);
+
+  const choosingLanguages = getWelcomeHtml({ workspaceOpen: true, initialized: false, accountState: "active", workflowStep: "initialize-project", workflowMessage: "Set up.", setupInProgress: true });
+  assert.match(choosingLanguages, /Choose project languages/);
+  assert.match(choosingLanguages, /Use the EditorLM panel on the left/);
+  assert.doesNotMatch(choosingLanguages, /data-command="open-setup"/);
+
+  const defineSubject = getWelcomeHtml({ workspaceOpen: true, initialized: true, accountState: "active", workflowStep: "define-subject", workflowMessage: "In Codex, type Start Project Definition." });
+  assert.match(defineSubject, /Continue your project/);
+  assert.match(defineSubject, /In Codex, type Start Project Definition/);
+  assert.match(defineSubject, /data-command="copy-prompt" data-text="Start Project Definition"/);
+  assert.match(defineSubject, /<h1>EditorLM Help<\/h1>/);
+  assert.match(defineSubject, /Complete EditorLM workflow/);
+  assert.match(defineSubject, /Define the Project Subject/);
+  assert.match(defineSubject, /Add source documents/);
+  assert.match(defineSubject, /Assess and approve source processing/);
+  assert.match(defineSubject, /Review evidence gaps/);
+  assert.match(defineSubject, /Plan the document/);
+  assert.match(defineSubject, /Draft with sources/);
+  assert.match(defineSubject, /Verify the draft/);
+  assert.match(defineSubject, /Revise and finalize/);
+  assert.ok(defineSubject.indexOf("Add source documents") < defineSubject.indexOf("Define the Project Subject"));
 });
 
 test("the EditorLM panel renders the one permitted setup button", () => {
@@ -683,6 +709,18 @@ test("the EditorLM panel renders the one permitted setup button", () => {
   assert.match(html, /<button class="primary" data-command="open-setup">Set Up EditorLM Project<\/button>/);
   assert.doesNotMatch(html, /Continue with Codex/);
   assert.ok(html.indexOf("Select Set Up EditorLM Project") < html.indexOf("Set Up EditorLM Project</button>"));
+});
+
+test("the EditorLM panel asks for a folder before offering project setup", () => {
+  const html = getEditorLmPanelHtml({
+    initialized: false,
+    accountState: "active",
+    nextMessage: "Open or create a project folder to continue.",
+    primaryAction: "open-folder",
+  });
+  assert.match(html, /Open or create a project folder to continue/);
+  assert.match(html, /data-command="open-folder">Open or Create Project Folder/);
+  assert.doesNotMatch(html, /Set Up EditorLM Project/);
 });
 
 test("an unconfigured hosted account does not leak a boolean into the panel", () => {
@@ -817,9 +855,12 @@ test("the welcome folder action explicitly reuses the current VS Code window", a
   assert.match(extensionSource, /executeCommand\("vscode\.openFolder", undefined, false\)/);
 });
 
-test("an initialized project guides the user to the future Project Subject stage", () => {
-  assert.equal(getWorkflowState({ initialized: true }).nextStep, "define-subject");
-  assert.match(getWorkflowState({ initialized: true }).message, /Start Project Definition/);
+test("an initialized project collects and registers sources before Project Subject work", () => {
+  assert.equal(getWorkflowState({ initialized: true }).nextStep, "add-sources");
+  assert.match(getWorkflowState({ initialized: true }).message, /register supported files locally/);
+  assert.match(getWorkflowState({ initialized: true }).message, /misplaced sources/);
+  assert.equal(getWorkflowState({ initialized: true, sourcesPresent: true }).nextStep, "define-subject");
+  assert.match(getWorkflowState({ initialized: true, sourcesPresent: true }).message, /Start Project Definition/);
   assert.match(getWorkflowState({ initialized: false }).message, /Set Up EditorLM Project/);
   assert.doesNotMatch(getWorkflowState({ initialized: false }).message, /Start EditorLM Project/);
   assert.equal(getPrimaryWorkflowAction({ initialized: false })?.command, "editorlm.openSetup");
@@ -827,7 +868,7 @@ test("an initialized project guides the user to the future Project Subject stage
 });
 
 test("an agreed Project Subject advances the workflow to agent-led source assessment", () => {
-  const workflow = getWorkflowState({ initialized: true, projectSubject: "agreed" });
+  const workflow = getWorkflowState({ initialized: true, sourcesPresent: true, projectSubject: "agreed" });
   assert.equal(workflow.nextStep, "assess-processing");
   assert.match(workflow.message, /Assess Source Processing/);
   assert.equal(isProjectSubjectAgreed("---\neditorlm_project_subject: agreed\n---\n# Subject"), true);
@@ -864,7 +905,8 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(agents, /At the end of every response, state one clear next action/);
     assert.match(agents, /editorlm-canonical-status: v1/);
     assert.match(agents, /do not tell the user to run Source Processing again/);
-    assert.match(agents, /editorlm-agent-workflow: v5/);
+    assert.match(agents, /editorlm-agent-workflow: v6/);
+    assert.ok(agents.indexOf("**Add sources:**") < agents.indexOf("**Project definition:**"));
     assert.match(agents, /Review Evidence Gaps/);
     assert.match(agents, /Before proposing `PLAN\.md`/);
     assert.match(agents, /EditorLM-managed scripts under `\.editorlm\/tools\/`/);
@@ -882,7 +924,8 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(skill, /Converse with the user in Hebrew/);
     assert.match(skill, /חובה לכתוב כל תשובה למשתמש בעברית/);
     assert.match(skill, /Start Project Definition/);
-    assert.match(skill, /What are you writing, and what will be your sources\?/);
+    assert.match(skill, /What are you writing, and how should these sources support it\?/);
+    assert.match(skill, /Confirm that supported sources are registered/);
     assert.match(skill, /Do not turn this step into planning, outlining, or a long questionnaire/);
     assert.match(skill, /Do not create `PROJECT_SUBJECT\.md` yet/);
     assert.match(skill, /editorlm_project_subject: agreed/);
@@ -974,7 +1017,7 @@ test("an existing project receives the clarified Project Subject start rule with
     assert.match(agents, /Keep this text/);
     assert.match(agents, /Do not start source processing until the user approves/);
     assert.match(agents, /At the end of every response, state one clear next action/);
-    assert.match(agents, /editorlm-agent-workflow: v5/);
+    assert.match(agents, /editorlm-agent-workflow: v6/);
     assert.match(agents, /editorlm-managed-tools: v1/);
     const processingSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "utf8");
     assert.match(processingSkill, /Wait for explicit approval/);

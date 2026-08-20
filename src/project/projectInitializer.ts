@@ -297,16 +297,17 @@ Before proposing a next workflow action, inspect the canonical project artifacts
 }
 
 function agentWorkflowGuidance(): string {
-  return `<!-- editorlm-agent-workflow: v5 -->
+  return `<!-- editorlm-agent-workflow: v6 -->
 ## Big-picture workflow
 
 Read \`.editorlm/PROJECT_MAP.md\` before source-grounded work. Use normal Codex conversation and file-edit approval behavior; EditorLM is not a second chat, editor, or planner.
 
-1. **Project definition:** On \`Start Project Definition\`, use \`skills/defaults/project-context/SKILL.md\`.
-2. **Source processing:** On \`Assess Source Processing\`, use \`skills/defaults/source-processing/SKILL.md\`. The user adds originals under \`sources/\`; EditorLM performs only automatic local registration.
-3. **Evidence review:** On \`Review Evidence Gaps\`, use \`skills/defaults/evidence-review/SKILL.md\`.
-4. **Embedding:** On \`Assess Embedding\`, use \`skills/defaults/embedding/SKILL.md\`. Never embed automatically.
-5. **Plan, draft, review, verify:** Use the matching default skill. Before proposing \`PLAN.md\` or writing, complete evidence review. Never search, download, or use external material without explicit permission.
+1. **Add sources:** The user adds originals under \`sources/\`; EditorLM automatically registers supported files locally and warns about likely misplaced sources. Do not read, summarize, or process their contents yet.
+2. **Project definition:** After sources are registered, on \`Start Project Definition\`, use \`skills/defaults/project-context/SKILL.md\` to define the subject that will guide processing.
+3. **Source processing:** Only after the Project Subject is agreed, on \`Assess Source Processing\`, use \`skills/defaults/source-processing/SKILL.md\` and scope processing to that subject.
+4. **Evidence review:** On \`Review Evidence Gaps\`, use \`skills/defaults/evidence-review/SKILL.md\`.
+5. **Embedding:** On \`Assess Embedding\`, use \`skills/defaults/embedding/SKILL.md\`. Never embed automatically.
+6. **Plan, draft, review, verify:** Use the matching default skill. Before proposing \`PLAN.md\` or writing, complete evidence review. Never search, download, or use external material without explicit permission.
 
 Keep user skills in \`.editorlm/skills/user/\`. Do not edit managed defaults or tools during project work.
 
@@ -391,9 +392,9 @@ Converse with the user in ${conversationLanguage}.
 
 ${languageDirective}
 
-Help the user define or refine the active Project Subject before any Source Processing. Use normal Codex conversation and file-edit approval behavior; do not create a separate chat or workflow engine.
+Help the user define or refine the active Project Subject after sources have been added and automatically registered, but before any AI Source Processing. Use normal Codex conversation and file-edit approval behavior; do not create a separate chat or workflow engine.
 
-Activation: when the user says \`Start Project Definition\`, begin this skill immediately. Do not create \`PROJECT_SUBJECT.md\` yet. First ask exactly: **What are you writing, and what will be your sources?** Ask at most one focused follow-up question at a time, and only when the answer is not clear enough to direct Source Processing. Do not turn this step into planning, outlining, or a long questionnaire. When the subject is clear enough, briefly summarize your understanding and ask whether the user wants a draft. Create the first draft only after the user asks you to draft it.
+Activation: when the user says \`Start Project Definition\`, begin this skill immediately. Confirm that supported sources are registered, but do not read or summarize their contents. Do not create \`PROJECT_SUBJECT.md\` yet. First ask exactly: **What are you writing, and how should these sources support it?** Ask at most one focused follow-up question at a time, and only when the answer is not clear enough to direct Source Processing. Do not turn this step into planning, outlining, or a long questionnaire. When the subject is clear enough, briefly summarize your understanding and ask whether the user wants a draft. Create the first draft only after the user asks you to draft it.
 
 Work with the user to create or revise \`PROJECT_SUBJECT.md\`. It should explain the intended output, central question or thesis, perspective or role, audience, constraints, and key issues to explore.
 
@@ -568,7 +569,7 @@ async function upgradeAgentWorkflowGuidance(rootPath: string): Promise<void> {
     agents = agents.replace(workflowBlock, agentWorkflowGuidance());
   }
   await writeFile(agentsPath, agents, "utf8");
-  if (!agents.includes("editorlm-agent-workflow: v5")) {
+  if (!agents.includes("editorlm-agent-workflow: v6")) {
     await appendFile(agentsPath, `\n${agentWorkflowGuidance()}\n`, "utf8");
   }
   if (!agents.includes("editorlm-managed-tools: v1")) {

@@ -2,7 +2,7 @@ import type { SourceInventory } from "../sources/sourceDiscovery.js";
 import type { BasicProcessingSummary } from "../sources/basicProcessing.js";
 import type { EditorLmAccountState } from "../gateway/accountService.js";
 
-export type PanelAction = "open-setup" | "set-conversation" | "set-artifact" | "create-project" | "copy-prompt" | "restore-workflow-defaults" | "start-sign-in";
+export type PanelAction = "open-folder" | "open-setup" | "set-conversation" | "set-artifact" | "create-project" | "copy-prompt" | "restore-workflow-defaults" | "start-sign-in";
 
 export interface SetupLanguages {
   conversation: "English" | "Hebrew";
@@ -104,6 +104,7 @@ function getAccountAction(accountState: EditorLmAccountState, _initialized: bool
 }
 
 function getActionButton(action: PanelAction): string {
+  if (action === "open-folder") return '<button class="primary" data-command="open-folder">Open or Create Project Folder</button>';
   return action === "open-setup"
     ? '<button class="primary" data-command="open-setup">Set Up EditorLM Project</button>'
     : "";

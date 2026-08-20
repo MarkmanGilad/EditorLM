@@ -20,7 +20,8 @@ if ($LogPath) {
 $vsCodeUserInstallerUrl = "https://update.code.visualstudio.com/latest/win32-x64-user/stable"
 $pythonVersion = "3.12.10"
 $editorLmProfile = "EditorLM"
-$editorLmBootstrapWindowHandle = [IntPtr]::Zero
+$editorLmWindowsBeforeBootstrap = @()
+$editorLmBootstrapCreated = $false
 $pythonInstallerUrl = "https://www.python.org/ftp/python/$pythonVersion/python-$pythonVersion-amd64.exe"
 $runtimeRoot = Join-Path $env:LOCALAPPDATA "EditorLM\runtime\python-$pythonVersion"
 $runtimePython = Join-Path $runtimeRoot "Scripts\python.exe"
@@ -177,14 +178,18 @@ function Get-VsCodeWindowHandles {
 }
 
 function Close-EditorLmBootstrapWindow {
-  if ($editorLmBootstrapWindowHandle -eq [IntPtr]::Zero) {
+  if (-not $editorLmBootstrapCreated) {
     return
   }
 
   Write-Host "Closing the temporary EditorLM profile window..."
-  [EditorLmWindows]::PostMessage($editorLmBootstrapWindowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+  $bootstrapHandles = @(Get-VsCodeWindowHandles | Where-Object { $_ -notin $editorLmWindowsBeforeBootstrap })
+  foreach ($handle in $bootstrapHandles) {
+    [EditorLmWindows]::PostMessage($handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+  }
   for ($attempt = 0; $attempt -lt 40; $attempt++) {
-    if (-not [EditorLmWindows]::IsWindow($editorLmBootstrapWindowHandle)) {
+    $remaining = @($bootstrapHandles | Where-Object { [EditorLmWindows]::IsWindow($_) })
+    if ($remaining.Count -eq 0) {
       return
     }
     Start-Sleep -Milliseconds 250
@@ -199,13 +204,14 @@ function Ensure-EditorLmProfile([string]$CodeCommand) {
 
   Write-Host "Creating the '$editorLmProfile' VS Code profile..."
   $windowsBefore = @(Get-VsCodeWindowHandles)
+  $script:editorLmWindowsBeforeBootstrap = $windowsBefore
   Start-Process -FilePath $CodeCommand -ArgumentList "--profile", $editorLmProfile, "--new-window"
+  $script:editorLmBootstrapCreated = $true
 
   for ($attempt = 0; $attempt -lt 40; $attempt++) {
     Start-Sleep -Milliseconds 250
     $newWindow = @(Get-VsCodeWindowHandles | Where-Object { $_ -notin $windowsBefore } | Select-Object -First 1)
     if ((Test-EditorLmProfile $CodeCommand) -and $newWindow.Count -eq 1) {
-      $script:editorLmBootstrapWindowHandle = $newWindow[0]
       return
     }
   }
