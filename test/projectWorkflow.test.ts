@@ -622,8 +622,14 @@ test("the Windows release launcher installs the adjacent VSIX and can bootstrap 
   assert.match(installer, /Get-VsCodeWindowHandles \| Where-Object \{ \$_ -notin \$editorLmWindowsBeforeBootstrap \}/);
   assert.match(installer, /PostMessage\(\$handle, 0x0010/);
   assert.doesNotMatch(installer, /"--profile", \$editorLmProfile, "--reuse-window"/);
-  assert.match(installer, /"--profile", \$editorLmProfile, "--install-extension"/);
-  assert.match(installer, /-ArgumentList "--profile", \$editorLmProfile/);
+  assert.match(installer, /function Install-ProfileExtension/);
+  assert.match(installer, /"--do-not-include-pack-dependencies"/);
+  assert.match(installer, /WaitForExit\(180000\)/);
+  assert.match(installer, /taskkill\.exe \/PID \$installProcess\.Id \/T \/F/);
+  assert.match(installer, /openai\.chatgpt/);
+  assert.match(installer, /mathematic\.vscode-pdf/);
+  assert.match(installer, /imfing\.office-viewer-vscode/);
+  assert.match(installer, /Required extension '\$requiredExtension' was not verified/);
   assert.match(installer, /Start-Process/);
   assert.match(installer, /pythonVersion = "3\.12\.10"/);
   assert.match(installer, /python-\$pythonVersion-amd64\.exe/);

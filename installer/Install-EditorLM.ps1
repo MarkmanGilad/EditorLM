@@ -230,6 +230,25 @@ function Test-EditorLmProfile([string]$CodeCommand) {
   }
 }
 
+function Install-ProfileExtension([string]$CodeCommand, [string]$Extension, [string]$DisplayName) {
+  Write-Host "Installing $DisplayName..."
+  $quotedExtension = if (Test-Path -LiteralPath $Extension) { '"' + $Extension + '"' } else { $Extension }
+  $installProcess = Start-Process -FilePath $CodeCommand -ArgumentList @(
+    "--profile", $editorLmProfile,
+    "--install-extension", $quotedExtension,
+    "--force",
+    "--do-not-include-pack-dependencies"
+  ) -PassThru -NoNewWindow
+
+  if (-not $installProcess.WaitForExit(180000)) {
+    & taskkill.exe /PID $installProcess.Id /T /F *> $null
+    throw "$DisplayName installation timed out after 3 minutes. Check the network connection and try again."
+  }
+  if ($installProcess.ExitCode -ne 0) {
+    throw "$DisplayName installation ended with exit code $($installProcess.ExitCode)."
+  }
+}
+
 Install-EditorLmPythonRuntime
 
 if ($RuntimeOnly) {
@@ -269,11 +288,21 @@ if (-not $codeCommand) {
 
 Ensure-EditorLmProfile $codeCommand
 
-Write-Host "Installing EditorLM from $($vsixFiles[0].Name)..."
-$quotedVsixPath = '"' + $vsixFiles[0].FullName + '"'
-$extensionInstall = Start-Process -FilePath $codeCommand -ArgumentList "--profile", $editorLmProfile, "--install-extension", $quotedVsixPath, "--force" -Wait -PassThru -NoNewWindow
-if ($extensionInstall.ExitCode -ne 0) {
-  throw "EditorLM extension installation ended with exit code $($extensionInstall.ExitCode)."
+foreach ($dependency in @(
+  @{ Id = "openai.chatgpt"; Name = "Codex" },
+  @{ Id = "mathematic.vscode-pdf"; Name = "PDF Viewer" },
+  @{ Id = "imfing.office-viewer-vscode"; Name = "Office Viewer" }
+)) {
+  Install-ProfileExtension $codeCommand $dependency.Id $dependency.Name
+}
+
+Install-ProfileExtension $codeCommand $vsixFiles[0].FullName "EditorLM from $($vsixFiles[0].Name)"
+
+$installedExtensions = @(& $codeCommand --profile $editorLmProfile --list-extensions)
+foreach ($requiredExtension in @("openai.chatgpt", "mathematic.vscode-pdf", "imfing.office-viewer-vscode", "editorlm.editorlm")) {
+  if ($requiredExtension -notin $installedExtensions) {
+    throw "Required extension '$requiredExtension' was not verified in the EditorLM profile."
+  }
 }
 
 Write-Host "EditorLM is installed in the '$editorLmProfile' VS Code profile. Opening it now..."
