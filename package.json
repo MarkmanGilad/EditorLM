@@ -2,7 +2,7 @@
   "name": "editorlm",
   "displayName": "EditorLM",
   "description": "A source-grounded document-development environment for VS Code.",
-  "version": "0.0.94",
+  "version": "0.0.100",
   "publisher": "editorlm",
   "private": true,
   "engines": {
@@ -28,7 +28,7 @@
       },
       {
         "command": "editorlm.openWelcome",
-        "title": "EditorLM: Open Help"
+        "title": "EditorLM: Open Setup"
       },
       {
         "command": "editorlm.testEmbeddingGateway",
@@ -62,13 +62,14 @@
         "editorlm.suppressMicrosoftWelcome": {
           "type": "boolean",
           "default": true,
-          "description": "Hide VS Code's built-in Welcome page and use the EditorLM Help page. This updates the global workbench startup editor preference."
+          "description": "Hide VS Code's built-in Welcome page while EditorLM handles initial account and project setup. This updates the global workbench startup editor preference."
         }
       }
     }
   },
   "scripts": {
-    "compile": "tsc -p .",
+    "clean": "node scripts/clean-output.cjs",
+    "compile": "npm run clean && tsc -p .",
     "watch": "tsc -watch -p .",
     "test": "npm run compile && node --test out/test/*.test.js",
     "package:vsix": "npm test && powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"New-Item -ItemType Directory -Force -Path release | Out-Null\" && npx.cmd --yes --package=@vscode/vsce vsce package --allow-missing-repository --no-dependencies --out release\\editorlm-%npm_package_version%.vsix",

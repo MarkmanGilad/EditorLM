@@ -230,22 +230,58 @@ function Test-EditorLmProfile([string]$CodeCommand) {
   }
 }
 
+function ConvertTo-CmdQuotedArgument([string]$Argument) {
+  if ($Argument.Contains('"')) {
+    throw "VS Code CLI arguments cannot contain a double quote."
+  }
+  return '"' + $Argument + '"'
+}
+
+function Start-VsCodeCliProcess([string]$CodeCommand, [string[]]$Arguments) {
+  # Start-Process -PassThru does not reliably populate ExitCode after a timed
+  # WaitForExit under Windows PowerShell 5.1, even after Refresh. Use the .NET
+  # process API directly and invoke the .cmd launcher through cmd.exe so the
+  # timeout and final exit code both remain reliable.
+  $commandParts = @($CodeCommand) + $Arguments
+  $commandLine = '"' + (($commandParts | ForEach-Object { ConvertTo-CmdQuotedArgument $_ }) -join ' ') + '"'
+
+  $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+  $startInfo.FileName = $env:ComSpec
+  $startInfo.Arguments = '/d /s /c ' + $commandLine
+  $startInfo.UseShellExecute = $false
+  $startInfo.CreateNoWindow = $true
+
+  $process = New-Object System.Diagnostics.Process
+  $process.StartInfo = $startInfo
+  if (-not $process.Start()) {
+    $process.Dispose()
+    throw "The VS Code command-line process could not be started."
+  }
+  return $process
+}
+
 function Install-ProfileExtension([string]$CodeCommand, [string]$Extension, [string]$DisplayName) {
   Write-Host "Installing $DisplayName..."
-  $quotedExtension = if (Test-Path -LiteralPath $Extension) { '"' + $Extension + '"' } else { $Extension }
-  $installProcess = Start-Process -FilePath $CodeCommand -ArgumentList @(
+  $installProcess = Start-VsCodeCliProcess $CodeCommand @(
     "--profile", $editorLmProfile,
-    "--install-extension", $quotedExtension,
+    "--install-extension", $Extension,
     "--force",
     "--do-not-include-pack-dependencies"
-  ) -PassThru -NoNewWindow
+  )
 
-  if (-not $installProcess.WaitForExit(180000)) {
-    & taskkill.exe /PID $installProcess.Id /T /F *> $null
-    throw "$DisplayName installation timed out after 3 minutes. Check the network connection and try again."
+  try {
+    if (-not $installProcess.WaitForExit(180000)) {
+      & taskkill.exe /PID $installProcess.Id /T /F *> $null
+      throw "$DisplayName installation timed out after 3 minutes. Check the network connection and try again."
+    }
+
+    $installProcess.WaitForExit()
+    $installExitCode = $installProcess.ExitCode
+  } finally {
+    $installProcess.Dispose()
   }
-  if ($installProcess.ExitCode -ne 0) {
-    throw "$DisplayName installation ended with exit code $($installProcess.ExitCode)."
+  if ($installExitCode -ne 0) {
+    throw "$DisplayName installation ended with exit code $installExitCode."
   }
 }
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -8,9 +8,7 @@ import test from "node:test";
 
 import {
   defaultProjectFolders,
-  getPrimaryWorkflowAction,
-  getWorkflowState,
-  isProjectSubjectAgreed,
+  getPrimaryInitializationAction,
 } from "../src/core/projectWorkflow.js";
 import {
   initializeProject,
@@ -19,37 +17,18 @@ import {
   upgradeProjectSubjectStartGuidance,
 } from "../src/project/projectInitializer.js";
 import { buildSourceExtractorScript } from "../src/project/sourceExtractor.js";
-import { appendAutomaticFileChange, isWorkLoggablePath } from "../src/project/workLog.js";
 import { ensureCodexSidebar, type CodexHost } from "../src/integrations/codexSidebar.js";
 import { collectSourceInventory } from "../src/sources/sourceDiscovery.js";
-import { processBasicTextSource, processExistingBasicTextSources } from "../src/sources/basicProcessing.js";
+import {
+  processBasicSourcePath,
+  processBasicTextSource,
+  processExistingBasicTextSources,
+  removeBasicSourcePath,
+} from "../src/sources/basicProcessing.js";
 import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "../src/ui/welcome.js";
 import { getEditorLmPanelHtml } from "../src/ui/panel.js";
 
 const execFileAsync = promisify(execFile);
-
-test("automatic work log records artifacts but ignores source uploads and internal state", async () => {
-  const root = await mkdtemp(join(tmpdir(), "editorlm-work-log-"));
-  try {
-    await mkdir(join(root, ".editorlm"), { recursive: true });
-    await writeFile(join(root, ".editorlm", "WORK_LOG.md"), "# EditorLM Work Log\n", "utf8");
-
-    assert.equal(isWorkLoggablePath("PLAN.md"), true);
-    assert.equal(isWorkLoggablePath(".editorlm/knowledge/corpus/CORPUS_MAP.md"), true);
-    assert.equal(isWorkLoggablePath("sources/new-paper.pdf"), false);
-    assert.equal(isWorkLoggablePath(".editorlm/source-registry.json"), false);
-    assert.equal(isWorkLoggablePath(".editorlm/WORK_LOG.md"), false);
-
-    await appendAutomaticFileChange(root, ".editorlm/knowledge/corpus/CORPUS_MAP.md", "updated");
-    await appendAutomaticFileChange(root, "sources/new-paper.pdf", "created");
-    const log = await readFile(join(root, ".editorlm", "WORK_LOG.md"), "utf8");
-    assert.match(log, /File updated/);
-    assert.match(log, /CORPUS_MAP\.md/);
-    assert.doesNotMatch(log, /new-paper\.pdf/);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
 
 async function runSourceExtractor(root: string, source: string, environment?: NodeJS.ProcessEnv): Promise<void> {
   await execFileAsync("python", [
@@ -202,10 +181,15 @@ test("Basic Source Processing automatically records a directly readable source l
 
     assert.equal(result.outcome, "processed");
     const registry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8")) as {
-      sources: Record<string, { format: string; lastProcessed: { characterCount: number } }>;
+      sources: Record<string, {
+        format: string;
+        lastProcessed: { characterCount: number; lineCount: number; estimatedTokenCount: number };
+      }>;
     };
     assert.equal(registry.sources["notes.md"].format, "markdown");
     assert.equal(registry.sources["notes.md"].lastProcessed.characterCount, 25);
+    assert.equal(registry.sources["notes.md"].lastProcessed.lineCount, 4);
+    assert.equal(registry.sources["notes.md"].lastProcessed.estimatedTokenCount, 7);
     const log = await readFile(join(root, ".editorlm", "state", "processing-log.jsonl"), "utf8");
     assert.match(log, /"outcome":"processed"/);
     assert.equal(await readFile(join(root, "notes.md"), "utf8"), "# Notes\n\nA local source.\n");
@@ -249,12 +233,25 @@ test("Stage 6.1 provides an approval-gated local HTML extractor with parsed text
 
     const registry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8")) as {
       sources: Record<string, {
-        lastProcessed: { kind: string; parsedTextPath: string; locationMapPath: string };
+        lastProcessed: {
+          kind: string;
+          characterCount: number;
+          lineCount: number;
+          estimatedTokenCount: number;
+          structuralUnitCount: number;
+          parsedTextPath: string;
+          locationMapPath: string;
+        };
       }>;
     };
     const processed = registry.sources["sources/article.html"].lastProcessed;
     assert.equal(processed.kind, "html-extracted");
     const parsedText = await readFile(join(root, ...processed.parsedTextPath.split("/")), "utf8");
+    const canonicalText = parsedText.replace(/\r\n/g, "\n");
+    assert.equal(processed.characterCount, canonicalText.length);
+    assert.equal(processed.lineCount, canonicalText.trimEnd().split("\n").length);
+    assert.equal(processed.estimatedTokenCount, Math.ceil(canonicalText.length / 4));
+    assert.ok(processed.structuralUnitCount >= 3);
     assert.match(parsedText, /Example evidence/);
     assert.match(parsedText, /# Main issue/);
     assert.match(parsedText, /linked source/);
@@ -382,9 +379,23 @@ test("Basic Source Processing retains an unchanged binary source's extracted-tex
     const extracted = await readExtractedText(root, "sources/evidence.pdf");
     assert.match(extracted.text, /Retained extraction/);
     const registry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8")) as {
-      sources: Record<string, { lastProcessed: { kind: string; parsedTextPath?: string; locationMapPath?: string } }>;
+      sources: Record<string, {
+        lastProcessed: {
+          kind: string;
+          characterCount: number;
+          lineCount: number;
+          estimatedTokenCount: number;
+          structuralUnitCount: number;
+          parsedTextPath?: string;
+          locationMapPath?: string;
+        };
+      }>;
     };
     assert.equal(registry.sources["sources/evidence.pdf"].lastProcessed.kind, "pdf-extracted");
+    const canonicalText = extracted.text.replace(/\r\n/g, "\n");
+    assert.equal(registry.sources["sources/evidence.pdf"].lastProcessed.characterCount, canonicalText.length);
+    assert.equal(registry.sources["sources/evidence.pdf"].lastProcessed.estimatedTokenCount, Math.ceil(canonicalText.length / 4));
+    assert.equal(registry.sources["sources/evidence.pdf"].lastProcessed.structuralUnitCount, 1);
     assert.ok(registry.sources["sources/evidence.pdf"].lastProcessed.parsedTextPath);
     assert.ok(registry.sources["sources/evidence.pdf"].lastProcessed.locationMapPath);
   } finally {
@@ -545,14 +556,68 @@ test("Basic Source Processing registers every supported source already present a
   }
 });
 
+test("source reconciliation registers moved folders, refreshes changes, and removes missing records", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-source-reconciliation-"));
+  try {
+    const incoming = join(root, "incoming");
+    const sources = join(root, "sources");
+    await mkdir(join(incoming, "nested"), { recursive: true });
+    await mkdir(sources);
+    await writeFile(join(incoming, "nested", "paper.pdf"), "%PDF-1.4\nfirst", "utf8");
+    await writeFile(join(incoming, "nested", "notes.txt"), "Initial notes", "utf8");
+
+    await rename(join(incoming, "nested"), join(sources, "research"));
+    await processBasicSourcePath(root, "sources/research");
+
+    const registryPath = join(root, ".editorlm", "state", "source-registry.json");
+    let registry = JSON.parse(await readFile(registryPath, "utf8")) as {
+      sources: Record<string, { lastProcessed: { sourceSizeBytes: number } }>;
+    };
+    assert.deepEqual(Object.keys(registry.sources).sort(), [
+      "sources/research/notes.txt",
+      "sources/research/paper.pdf",
+    ]);
+
+    await writeFile(join(sources, "research", "paper.pdf"), "%PDF-1.4\nupdated and larger", "utf8");
+    await processBasicSourcePath(root, "sources/research/paper.pdf");
+    registry = JSON.parse(await readFile(registryPath, "utf8"));
+    assert.equal(
+      registry.sources["sources/research/paper.pdf"].lastProcessed.sourceSizeBytes,
+      Buffer.byteLength("%PDF-1.4\nupdated and larger"),
+    );
+
+    await rm(join(sources, "research", "notes.txt"));
+    await removeBasicSourcePath(root, "sources/research/notes.txt");
+    registry = JSON.parse(await readFile(registryPath, "utf8"));
+    assert.deepEqual(Object.keys(registry.sources), ["sources/research/paper.pdf"]);
+
+    await rename(join(sources, "research"), join(root, "moved-out"));
+    await removeBasicSourcePath(root, "sources/research");
+    registry = JSON.parse(await readFile(registryPath, "utf8"));
+    assert.deepEqual(Object.keys(registry.sources), []);
+    const log = await readFile(join(root, ".editorlm", "state", "processing-log.jsonl"), "utf8");
+    assert.equal((log.match(/"outcome":"removed"/g) ?? []).length, 2);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("opening an initialized project queues its existing directly readable sources", async () => {
   const extensionSource = await readFile("src/extension.ts", "utf8");
   assert.match(extensionSource, /processExistingBasicTextSources\(existingRoot\.fsPath\)/);
   assert.match(extensionSource, /pathExists\(path\.join\(existingRoot\.fsPath, "AGENTS\.md"\)\)/);
-  assert.match(extensionSource, /isSupportedSourcePath\(relativePath\)/);
+  assert.match(extensionSource, /sourceWatcher\.onDidCreate\(\(uri\) =>/);
+  assert.match(extensionSource, /sourceWatcher\.onDidChange\(\(uri\) =>/);
+  assert.match(extensionSource, /sourceWatcher\.onDidDelete\(\(uri\) =>/);
+  assert.match(extensionSource, /scheduleSourceReconciliation\(uri, "upsert", provider, sourceReconciliation\)/);
+  assert.match(extensionSource, /scheduleSourceReconciliation\(uri, "remove", provider, sourceReconciliation\)/);
+  assert.match(extensionSource, /relativePath === "sources" \|\| relativePath\.startsWith\("sources\/"\)/);
+  assert.match(extensionSource, /state\.run = state\.run/);
+  assert.match(extensionSource, /processBasicSourcePath\(root\.fsPath, relativePath\)/);
+  assert.match(extensionSource, /removeBasicSourcePath\(root\.fsPath, relativePath\)/);
 });
 
-test("EditorLM contributes its workflow view below the standard Explorer tree", async () => {
+test("EditorLM contributes its setup and registration-status view below the standard Explorer tree", async () => {
   const manifest = JSON.parse(await readFile("package.json", "utf8")) as {
     activationEvents: string[];
     scripts: Record<string, string>;
@@ -623,8 +688,16 @@ test("the Windows release launcher installs the adjacent VSIX and can bootstrap 
   assert.match(installer, /PostMessage\(\$handle, 0x0010/);
   assert.doesNotMatch(installer, /"--profile", \$editorLmProfile, "--reuse-window"/);
   assert.match(installer, /function Install-ProfileExtension/);
+  assert.match(installer, /function Start-VsCodeCliProcess/);
+  assert.match(installer, /System\.Diagnostics\.ProcessStartInfo/);
+  assert.match(installer, /FileName = \$env:ComSpec/);
+  assert.match(installer, /UseShellExecute = \$false/);
+  assert.doesNotMatch(installer, /Start-Process -FilePath \$CodeCommand -ArgumentList @\(/);
   assert.match(installer, /"--do-not-include-pack-dependencies"/);
   assert.match(installer, /WaitForExit\(180000\)/);
+  assert.match(installer, /\$installProcess\.WaitForExit\(\)/);
+  assert.match(installer, /\$installExitCode = \$installProcess\.ExitCode/);
+  assert.match(installer, /\$installProcess\.Dispose\(\)/);
   assert.match(installer, /taskkill\.exe \/PID \$installProcess\.Id \/T \/F/);
   assert.match(installer, /openai\.chatgpt/);
   assert.match(installer, /mathematic\.vscode-pdf/);
@@ -660,71 +733,55 @@ test("the Windows release launcher installs the adjacent VSIX and can bootstrap 
   assert.match(installerDefinition, /npbstMarquee/);
 });
 
-test("EditorLM opens its welcome page after every window start or reload", () => {
-  assert.equal(shouldShowWelcome({ workspaceOpen: false, initialized: false, accountState: "signed-out", workflowStep: "initialize-project", workflowMessage: "Open a folder." }), true);
-  assert.equal(shouldShowWelcome({ workspaceOpen: true, initialized: false, accountState: "active", workflowStep: "initialize-project", workflowMessage: "Set up." }), true);
-  assert.equal(shouldShowWelcome({ workspaceOpen: true, initialized: true, accountState: "active", workflowStep: "define-subject", workflowMessage: "Define." }), true);
+test("EditorLM opens its welcome page only until the project is initialized", () => {
+  assert.equal(shouldShowWelcome({ workspaceOpen: false, initialized: false, accountState: "signed-out" }), true);
+  assert.equal(shouldShowWelcome({ workspaceOpen: true, initialized: false, accountState: "active" }), true);
+  assert.equal(shouldShowWelcome({ workspaceOpen: true, initialized: true, accountState: "active" }), false);
   assert.ok(welcomeStartupDelayMs > 0);
 });
 
-test("the welcome page dynamically presents only the current EditorLM stage", () => {
-  const signedOut = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "signed-out", workflowStep: "initialize-project", workflowMessage: "Open a folder." });
-  assert.match(signedOut, /Connect your accounts/);
-  assert.match(signedOut, /Codex does not expose its sign-in status to EditorLM/);
+test("the welcome page handles setup without explaining the later workflow", () => {
+  const signedOut = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "signed-out" });
+  assert.match(signedOut, /Connect your EditorLM account/);
   assert.match(signedOut, /data-command="editorlm-sign-in">Sign In to EditorLM/);
   assert.doesNotMatch(signedOut, /Open or Create Project Folder/);
 
-  const noFolder = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "active", workflowStep: "initialize-project", workflowMessage: "Open a folder." });
+  const noFolder = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "active" });
   assert.match(noFolder, /Choose your project folder/);
   assert.match(noFolder, /data-command="open-folder">Open or Create Project Folder/);
   assert.doesNotMatch(noFolder, /Set Up EditorLM Project/);
 
-  const needsSetup = getWelcomeHtml({ workspaceOpen: true, initialized: false, accountState: "active", workflowStep: "initialize-project", workflowMessage: "Set up." });
+  const needsSetup = getWelcomeHtml({ workspaceOpen: true, initialized: false, accountState: "active" });
   assert.match(needsSetup, /Set up this folder/);
   assert.match(needsSetup, /data-command="open-setup">Set Up EditorLM Project/);
   assert.doesNotMatch(needsSetup, /Open or Create Project Folder/);
 
-  const choosingLanguages = getWelcomeHtml({ workspaceOpen: true, initialized: false, accountState: "active", workflowStep: "initialize-project", workflowMessage: "Set up.", setupInProgress: true });
+  const choosingLanguages = getWelcomeHtml({ workspaceOpen: true, initialized: false, accountState: "active", setupInProgress: true });
   assert.match(choosingLanguages, /Choose project languages/);
   assert.match(choosingLanguages, /Use the EditorLM panel on the left/);
   assert.doesNotMatch(choosingLanguages, /data-command="open-setup"/);
 
-  const defineSubject = getWelcomeHtml({ workspaceOpen: true, initialized: true, accountState: "active", workflowStep: "define-subject", workflowMessage: "In Codex, type Start Project Definition." });
-  assert.match(defineSubject, /Continue your project/);
-  assert.match(defineSubject, /In Codex, type Start Project Definition/);
-  assert.match(defineSubject, /data-command="copy-prompt" data-text="Start Project Definition"/);
-  assert.match(defineSubject, /<h1>EditorLM Help<\/h1>/);
-  assert.match(defineSubject, /Complete EditorLM workflow/);
-  assert.match(defineSubject, /Define the Project Subject/);
-  assert.match(defineSubject, /Add source documents/);
-  assert.match(defineSubject, /Assess and approve source processing/);
-  assert.match(defineSubject, /Review evidence gaps/);
-  assert.match(defineSubject, /Plan the document/);
-  assert.match(defineSubject, /Draft with sources/);
-  assert.match(defineSubject, /Verify the draft/);
-  assert.match(defineSubject, /Revise and finalize/);
-  assert.ok(defineSubject.indexOf("Add source documents") < defineSubject.indexOf("Define the Project Subject"));
+  const initialized = getWelcomeHtml({ workspaceOpen: true, initialized: true, accountState: "active" });
+  assert.match(initialized, /Ask the agent how to continue/);
+  assert.doesNotMatch(initialized, /Complete EditorLM workflow/);
+  assert.doesNotMatch(initialized, /Start Project Definition|Assess Source Processing|Review Evidence Gaps/);
 });
 
 test("the EditorLM panel renders the one permitted setup button", () => {
   const html = getEditorLmPanelHtml({
     initialized: false,
-    nextMessage: "Initialize this folder as an EditorLM project.",
     primaryAction: "open-setup",
   });
   assert.match(html, /<button class="primary" data-command="open-setup">Set Up EditorLM Project<\/button>/);
-  assert.doesNotMatch(html, /Continue with Codex/);
-  assert.ok(html.indexOf("Select Set Up EditorLM Project") < html.indexOf("Set Up EditorLM Project</button>"));
+  assert.doesNotMatch(html, /Ask the agent how to continue/);
 });
 
 test("the EditorLM panel asks for a folder before offering project setup", () => {
   const html = getEditorLmPanelHtml({
     initialized: false,
     accountState: "active",
-    nextMessage: "Open or create a project folder to continue.",
     primaryAction: "open-folder",
   });
-  assert.match(html, /Open or create a project folder to continue/);
   assert.match(html, /data-command="open-folder">Open or Create Project Folder/);
   assert.doesNotMatch(html, /Set Up EditorLM Project/);
 });
@@ -733,12 +790,13 @@ test("an unconfigured hosted account does not leak a boolean into the panel", ()
   const html = getEditorLmPanelHtml({
     initialized: false,
     accountState: "unconfigured",
-    nextMessage: "Initialize this folder as an EditorLM project.",
     primaryAction: "open-setup",
+    setupLanguages: { conversation: "English", artifact: "English" },
   });
 
   assert.match(html, /EditorLM account service is not configured/);
   assert.doesNotMatch(html, /Set Up EditorLM Project/);
+  assert.doesNotMatch(html, /Create EditorLM Project/);
   assert.doesNotMatch(html, />false</);
 });
 
@@ -752,18 +810,20 @@ test("the extension manifest provisions only public EditorLM account configurati
   assert.doesNotMatch(JSON.stringify(manifest), /service_role|sb_secret_/);
 });
 
-test("the initialized EditorLM panel offers workflow-default restoration", () => {
-  const html = getEditorLmPanelHtml({ initialized: true, nextMessage: "Continue" });
+test("the initialized EditorLM panel delegates all workflow guidance to the agent", () => {
+  const html = getEditorLmPanelHtml({ initialized: true });
 
-  assert.match(html, /EditorLM Settings/);
-  assert.match(html, /Restore EditorLM Workflow Defaults/);
-  assert.match(html, /data-command="restore-workflow-defaults"/);
+  assert.match(html, /class="agent-direction"/);
+  assert.match(html, /Ask the agent how to continue/);
+  assert.match(html, /font-size:\s*2[4-9]px/);
+  assert.match(html, /background:\s*var\(--vscode-button-background\)/);
+  assert.doesNotMatch(html, /Restore EditorLM Workflow Defaults/);
+  assert.doesNotMatch(html, /Start Project Definition|Assess Source Processing|Review Evidence Gaps/);
 });
 
 test("the EditorLM panel distinguishes an account-status failure from a pending invitation", () => {
   const html = getEditorLmPanelHtml({
     initialized: false,
-    nextMessage: "Set up after sign-in.",
     accountState: "unavailable",
     accountStatusError: "EditorLM could not verify account status (404: missing function).",
   });
@@ -777,7 +837,6 @@ test("the EditorLM panel distinguishes an account-status failure from a pending 
 test("the EditorLM panel offers English and Hebrew setup buttons", () => {
   const html = getEditorLmPanelHtml({
     initialized: false,
-    nextMessage: "Choose languages.",
     setupLanguages: { conversation: "English", artifact: "Hebrew" },
   });
   assert.match(html, /Conversation language/);
@@ -787,24 +846,15 @@ test("the EditorLM panel offers English and Hebrew setup buttons", () => {
   assert.match(html, /data-command="create-project">Create EditorLM Project/);
 });
 
-test("the EditorLM panel tells the user the exact Codex prompt for the Project Subject", () => {
-  const html = getEditorLmPanelHtml({
-    initialized: true,
-    nextMessage: "Start the Project Subject in Codex before processing sources.",
-    codexPrompt: "Start Project Definition",
-  });
-  assert.match(html, /In the Codex chat, type:/);
-  assert.match(html, /<code>Start Project Definition<\/code>/);
-  assert.match(html, /aria-label="Copy Start Project Definition"/);
-  assert.match(html, /data-command="copy-prompt"/);
-  assert.doesNotMatch(html, /Start Project Definition before processing sources/);
-  assert.doesNotMatch(html, /Define Project Subject with Codex<\/button>/);
+test("the EditorLM panel does not choose or copy an agent workflow prompt", () => {
+  const html = getEditorLmPanelHtml({ initialized: true });
+  assert.doesNotMatch(html, /In the Codex chat, type:/);
+  assert.doesNotMatch(html, /copy-prompt/);
 });
 
-test("the EditorLM panel shows source status and a persistent placement warning", () => {
+test("the EditorLM panel shows source and possible-misplacement counts without listing paths", () => {
   const html = getEditorLmPanelHtml({
     initialized: true,
-    nextMessage: "Add sources.",
     sourceInventory: collectSourceInventory([
       "sources/cases/smith.pdf",
       "sources/archive.zip",
@@ -812,24 +862,21 @@ test("the EditorLM panel shows source status and a persistent placement warning"
     ]),
   });
 
-  assert.match(html, /1 detected source/);
-  assert.match(html, /1 unsupported file/);
-  assert.doesNotMatch(html, /detected source in <code>sources\/<\/code> ·/);
-  assert.match(html, /1 detected source in <code>sources<\/code><br>1 unsupported file/);
-  assert.match(html, /Possible source outside <code>sources<\/code>/);
-  assert.match(html, /incoming\/other-paper\.docx/);
+  assert.match(html, /Source files<\/span><strong>1<\/strong>/);
+  assert.match(html, /Unsupported files<\/span><strong>1<\/strong>/);
+  assert.match(html, /Possible files outside <code>sources<\/code><\/span><strong>1<\/strong>/);
+  assert.doesNotMatch(html, /incoming\/other-paper\.docx/);
 });
 
-test("the EditorLM panel distinguishes automatic local preparation from AI processing", () => {
+test("the EditorLM panel distinguishes registered from pending files", () => {
   const html = getEditorLmPanelHtml({
     initialized: true,
-    nextMessage: "Add sources.",
     sourceInventory: collectSourceInventory(["sources/notes.md", "sources/paper.pdf"]),
-    basicProcessing: { locallyPrepared: 1, failed: 0, awaitingAi: 1 },
+    basicProcessing: { registered: 1, failed: 0, pendingRegistration: 1 },
   });
 
-  assert.match(html, /1 locally registered source/);
-  assert.match(html, /1 source awaiting local registration/);
+  assert.match(html, /Registered<\/span><strong>1<\/strong>/);
+  assert.match(html, /Pending registration<\/span><strong>1<\/strong>/);
   assert.doesNotMatch(html, /Process Sources/);
 });
 
@@ -861,31 +908,16 @@ test("the welcome folder action explicitly reuses the current VS Code window", a
   assert.match(extensionSource, /executeCommand\("vscode\.openFolder", undefined, false\)/);
 });
 
-test("an initialized project collects and registers sources before Project Subject work", () => {
-  assert.equal(getWorkflowState({ initialized: true }).nextStep, "add-sources");
-  assert.match(getWorkflowState({ initialized: true }).message, /register supported files locally/);
-  assert.match(getWorkflowState({ initialized: true }).message, /misplaced sources/);
-  assert.equal(getWorkflowState({ initialized: true, sourcesPresent: true }).nextStep, "define-subject");
-  assert.match(getWorkflowState({ initialized: true, sourcesPresent: true }).message, /Start Project Definition/);
-  assert.match(getWorkflowState({ initialized: false }).message, /Set Up EditorLM Project/);
-  assert.doesNotMatch(getWorkflowState({ initialized: false }).message, /Start EditorLM Project/);
-  assert.equal(getPrimaryWorkflowAction({ initialized: false })?.command, "editorlm.openSetup");
-  assert.equal(getPrimaryWorkflowAction({ initialized: true }), undefined);
+test("the app chooses only the initialization action", () => {
+  assert.equal(getPrimaryInitializationAction({ initialized: false })?.command, "editorlm.openSetup");
+  assert.equal(getPrimaryInitializationAction({ initialized: true }), undefined);
 });
 
-test("an agreed Project Subject advances the workflow to agent-led source assessment", () => {
-  const workflow = getWorkflowState({ initialized: true, sourcesPresent: true, projectSubject: "agreed" });
-  assert.equal(workflow.nextStep, "assess-processing");
-  assert.match(workflow.message, /Assess Source Processing/);
-  assert.equal(isProjectSubjectAgreed("---\neditorlm_project_subject: agreed\n---\n# Subject"), true);
-  assert.equal(isProjectSubjectAgreed("# Subject\nThe parties agreed on a schedule."), false);
-  assert.equal(isProjectSubjectAgreed("# Draft\n\neditorlm_project_subject: agreed"), false);
-});
-
-test("Stage 3 reveals the existing sources folder without adding an upload feature", async () => {
+test("the app does not inspect workflow artifacts or direct the user to a project stage", async () => {
   const extensionSource = await readFile("src/extension.ts", "utf8");
-  assert.match(extensionSource, /revealSourcesFolderIfNeeded/);
-  assert.match(extensionSource, /executeCommand\("revealInExplorer"/);
+  assert.doesNotMatch(extensionSource, /PROJECT_SUBJECT\.md|CORPUS_MAP\.md/);
+  assert.doesNotMatch(extensionSource, /Start Project Definition|Assess Source Processing|Review Evidence Gaps/);
+  assert.doesNotMatch(extensionSource, /revealSourcesFolderIfNeeded|revealInExplorer/);
   assert.doesNotMatch(extensionSource, /workspace\.fs\.writeFile|copyFile|fs\.rename/);
 });
 
@@ -907,11 +939,17 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(agents, /Start Project Definition/);
     assert.match(agents, /\.editorlm\/skills\/defaults\/project-context\/SKILL\.md/);
     assert.match(agents, /follow `\.editorlm\/skills\/defaults\/project-context\/SKILL\.md`/);
-    assert.match(agents, /Do not start source processing until the user approves/);
+    assert.match(agents, /editorlm-project-subject-start: v7/);
+    assert.match(agents, /document-led Project Definition/);
+    assert.match(agents, /Do not begin broader subject-directed Source Processing until the user approves/);
+    assert.match(agents, /one paragraph of 3–5 sentences and no more than 120 words/);
+    assert.match(agents, /Never expand `PROJECT_SUBJECT\.md` during later workflow steps/);
     assert.match(agents, /At the end of every response, state one clear next action/);
     assert.match(agents, /editorlm-canonical-status: v1/);
     assert.match(agents, /do not tell the user to run Source Processing again/);
-    assert.match(agents, /editorlm-agent-workflow: v6/);
+    assert.match(agents, /editorlm-agent-workflow: v9/);
+    assert.match(agents, /asks what to do next or how to continue/);
+    assert.match(agents, /panel does not choose the workflow stage/);
     assert.ok(agents.indexOf("**Add sources:**") < agents.indexOf("**Project definition:**"));
     assert.match(agents, /Review Evidence Gaps/);
     assert.match(agents, /Before proposing `PLAN\.md`/);
@@ -921,6 +959,7 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(projectMap, /# Project Map/);
     assert.match(projectMap, /\[Excluded documents\]\(excluded\/\)/);
     assert.match(projectMap, /editorlm_project_subject: agreed/);
+    assert.match(projectMap, /compact directional context/);
     assert.match(projectMap, /\[Default EditorLM skills\]\(skills\/defaults\/\)/);
     assert.match(projectMap, /\[User skills\]\(skills\/user\/\)/);
     assert.match(agents, /Read `\.editorlm\/PROJECT_MAP\.md`/);
@@ -934,6 +973,19 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(skill, /Confirm that supported sources are registered/);
     assert.match(skill, /Do not turn this step into planning, outlining, or a long questionnaire/);
     assert.match(skill, /Do not create `PROJECT_SUBJECT\.md` yet/);
+    assert.match(skill, /do not ask the user to paste or restate a document/i);
+    assert.match(skill, /named or clearly identified registered source/);
+    assert.match(skill, /request itself is approval/);
+    assert.match(skill, /smallest relevant scope.*wait for explicit approval/s);
+    assert.match(skill, /\.editorlm\/tools\/README\.md/);
+    assert.match(skill, /does not mark normal Source Processing as complete/);
+    assert.match(skill, /outside `sources\/`.*ask the user to add it/s);
+    assert.match(skill, /exactly one prose paragraph/);
+    assert.match(skill, /3–5 complete sentences/);
+    assert.match(skill, /hard maximum of 120 words/);
+    assert.match(skill, /No Markdown headings, lists, tables, sections, source summaries, background narrative, or detailed requirements/);
+    assert.match(skill, /Keep detailed requirements in the original source and move them into `PLAN\.md` only when planning needs them/);
+    assert.doesNotMatch(skill, /Do not add, organize, process, or summarize source files in this skill/);
     assert.match(skill, /editorlm_project_subject: agreed/);
     const processingSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "utf8");
     assert.match(processingSkill, /# Source Processing/);
@@ -947,6 +999,17 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(processingSkill, /HTML\/HTM, RTF, CSV/);
     assert.match(processingSkill, /parsed text, not an original binary file/);
     assert.match(processingSkill, /completion marker/);
+    assert.match(processingSkill, /Use `PROJECT_SUBJECT\.md` only as compact directional context/);
+    assert.match(processingSkill, /Do not expand or rewrite it during Source Processing/);
+    assert.match(processingSkill, /editorlm-long-document-decomposition: v1/);
+    assert.match(processingSkill, /source byte size only as a preliminary signal/);
+    assert.match(processingSkill, /about 25,000 readable tokens/);
+    assert.match(processingSkill, /Codex—not an EditorLM splitting algorithm—chooses coherent boundaries/);
+    assert.match(processingSkill, /physical derived section files under `\.editorlm\/processed\/<source-id>\/sections\/`/);
+    assert.match(processingSkill, /`\.editorlm\/processed\/<source-id>\/DOCUMENT_MAP\.md`/);
+    assert.match(processingSkill, /exact, ordered, non-overlapping text ranges/);
+    assert.match(processingSkill, /must not become additional corpus sources/);
+    assert.match(processingSkill, /summarize one section at a time/);
     assert.match(processingSkill, /long or dense text/);
     assert.doesNotMatch(processingSkill, /Stage\s+\d/);
     assert.doesNotMatch(processingSkill, /unsupported formats such as HTML or RTF/);
@@ -954,6 +1017,9 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(embeddingSkill, /Do not embed a corpus automatically/);
     const evidenceReviewSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "evidence-review", "SKILL.md"), "utf8");
     assert.match(evidenceReviewSkill, /Review Evidence Gaps/);
+    const planSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "plan", "SKILL.md"), "utf8");
+    assert.match(planSkill, /Put detailed structure, requirements, assumptions, and decisions in `PLAN\.md`/);
+    assert.match(planSkill, /Do not expand `PROJECT_SUBJECT\.md`/);
     const toolsReadme = await readFile(join(root, ".editorlm", "tools", "README.md"), "utf8");
     assert.match(toolsReadme, /Markdown and plain-text processing does not need a command/);
     assert.match(toolsReadme, /editorlm-managed-tools: v1/);
@@ -1021,13 +1087,21 @@ test("an existing project receives the clarified Project Subject start rule with
 
     const agents = await readFile(join(root, "AGENTS.md"), "utf8");
     assert.match(agents, /Keep this text/);
-    assert.match(agents, /Do not start source processing until the user approves/);
+    assert.match(agents, /document-led Project Definition/);
+    assert.match(agents, /Do not begin broader subject-directed Source Processing until the user approves/);
     assert.match(agents, /At the end of every response, state one clear next action/);
-    assert.match(agents, /editorlm-agent-workflow: v6/);
+    assert.match(agents, /editorlm-agent-workflow: v9/);
+    assert.match(agents, /one paragraph of 3–5 sentences and no more than 120 words/);
     assert.match(agents, /editorlm-managed-tools: v1/);
+    const projectContextSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "project-context", "SKILL.md"), "utf8");
+    assert.match(projectContextSkill, /request itself is approval/);
+    assert.match(projectContextSkill, /does not mark normal Source Processing as complete/);
     const processingSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "utf8");
     assert.match(processingSkill, /Wait for explicit approval/);
     assert.match(processingSkill, /completion marker/);
+    assert.match(processingSkill, /editorlm-long-document-decomposition: v1/);
+    assert.match(processingSkill, /physical derived section files/);
+    assert.match(processingSkill, /must not become additional corpus sources/);
     assert.doesNotMatch(processingSkill, /RTF remains unsupported/);
     assert.doesNotMatch(processingSkill, /Stage\s+\d/);
     assert.doesNotMatch(processingSkill, /unsupported formats such as HTML or RTF/);
@@ -1065,10 +1139,12 @@ test("an existing project upgrades its work-log rule without losing log entries"
 
     const agents = await readFile(join(root, "AGENTS.md"), "utf8");
     const log = await readFile(join(root, ".editorlm", "WORK_LOG.md"), "utf8");
-    assert.match(agents, /editorlm-work-log: v2/);
-    assert.match(agents, /Whenever you create or update any project file/);
+    assert.match(agents, /editorlm-work-log: v3/);
+    assert.match(agents, /application does not write workflow-log entries/);
+    assert.match(agents, /Whenever you create or update a project artifact/);
     assert.doesNotMatch(agents, /After every meaningful completed step/);
-    assert.match(log, /whenever Codex creates or updates a project file/);
+    assert.match(log, /Short handoff record maintained by Codex/);
+    assert.match(log, /automatic source-registration events/);
     assert.match(log, /Done: Kept\./);
   } finally {
     await rm(root, { recursive: true, force: true });

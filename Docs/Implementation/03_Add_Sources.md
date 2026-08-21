@@ -1,20 +1,19 @@
 # Stage 3 — Add Sources
 
-**Status:** Implemented for the current VS Code MVP. EditorLM guides the user to the native `sources/` folder; it does not upload, move, or process source files.
+**Status:** Implemented for the current VS Code MVP. EditorLM provides and watches the native `sources/` folder; it does not upload, move, or direct later workflow work.
 
 ## Goal
 
-Immediately after project initialization, guide the user to add the source corpus before defining the Project Subject. The user adds files through Windows File Explorer or standard VS Code Explorer; EditorLM provides the `sources/` destination, automatically registers supported files locally, and warns about likely misplaced sources. It never uploads, moves, copies, reads, or summarizes source contents during this step. Documents deliberately outside the corpus belong in `.editorlm/excluded/`, not in `sources/`.
+The user adds files through Windows File Explorer or standard VS Code Explorer. EditorLM provides the `sources/` destination, automatically registers supported files locally, and counts likely misplaced sources. It never uploads, moves, copies, reads, or summarizes source contents during this step. Documents deliberately outside the corpus belong in `.editorlm/excluded/`, not in `sources/`. Codex explains when adding sources is the appropriate next action.
 
-This step is complete when at least one supported source is present under `sources/` and automatically registered. EditorLM then guides the user to define the Project Subject. Only after the subject is approved does Codex assess the registered corpus for deeper subject-directed processing.
+This step is complete when at least one supported source is present under `sources/` and automatically registered. Codex—not the application—then assesses the project and guides the user toward Project Definition or another requested task.
 
-## Guided workflow
+## Registration and agent-led flow
 
-1. Immediately after setup, EditorLM shows **Add sources** and reveals the existing `sources/` folder in native Explorer.
-2. It explains that the user can drag files into that folder, copy them through Windows, or add them using VS Code Explorer, including subfolders.
-3. The user adds the desired source files.
-4. EditorLM automatically registers supported sources locally and reports unsupported or likely misplaced files. This registration does not read source contents.
-5. When a supported source is registered, EditorLM advances to **Start Project Definition**. After the subject is approved, Codex can assess deeper processing.
+1. EditorLM creates `sources/` during initialization and registers supported files already present there.
+2. The user may later add files or subfolders through Windows or VS Code Explorer.
+3. EditorLM automatically updates local registration records and concise counts for supported, unsupported, failed, and likely misplaced files. This registration does not read special-format source content.
+4. The panel continues to say **Ask the agent how to continue**. Codex inspects project state and explains whether sources should be added, Project Definition should begin, or another task is appropriate.
 
 ## Boundary
 
@@ -33,7 +32,7 @@ There is no separate corpus-ready control or processing button. If the user adds
 
 ## Acceptance criteria
 
-- The EditorLM panel directs the user to the existing `sources/` folder and explains the supported normal file-addition methods.
+- The initialized panel shows concise file-registration counts without directing a workflow stage or explaining file-addition methods.
 - The user can add sources and subfolders using Windows or VS Code without an EditorLM upload feature.
 - The EditorLM panel does not add a source-processing button. Codex recommends a scope and the user's explicit approval is required before any processing or provider use begins.
 - No source is moved, processed, or sent to a provider by EditorLM during this stage.

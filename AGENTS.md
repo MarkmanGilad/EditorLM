@@ -26,14 +26,16 @@ EditorLM owns only the differentiated layer:
 - Agent-approved local semantic retrieval.
 - Curated, editable workflow skills that guide the user through a good writing process.
 
+The EditorLM panel and welcome surface own only account registration, folder initialization, and local file-registration status. After initialization, they must not inspect workflow artifacts, choose a project stage, explain the Codex workflow, or display named workflow prompts. The initialized panel shows a prominent **Ask the agent how to continue** direction plus concise account and file counts; Codex determines and explains the next step from the managed skills and canonical project artifacts.
+
 ## Required user-project behavior
 
 Generated EditorLM projects use this sequence:
 
 1. The user signs in and sets up the local project shell.
 2. The user adds sources under `sources/`; EditorLM performs only automatic local registration and warns about likely misplaced sources.
-3. Codex helps define and gain approval for `PROJECT_SUBJECT.md` with the registered corpus in view.
-4. Codex proposes subject-directed source processing and waits for explicit approval.
+3. Codex helps define and gain approval for a compact `PROJECT_SUBJECT.md` with the registered corpus in view. Its prose body is one paragraph of 3–5 sentences and no more than 120 words. When the user explicitly asks to derive the subject from a document, Codex may perform the smallest approved local reading/conversion needed for Project Definition before the subject is agreed.
+4. Codex proposes subject-directed source processing and waits for explicit approval. For an exceptionally long approved source, Codex uses registry/readable-text metrics, inspects structure incrementally, creates exact physical section files plus a document map, and summarizes one section at a time before synthesizing the document summary. EditorLM does not implement a smart splitting algorithm.
 5. Codex reviews evidence gaps before planning or writing, and asks before searching the web or obtaining external material.
 6. Codex separately proposes embedding only when it would help and waits for explicit approval.
 7. Codex supports planning, drafting, review, verification, and revision using normal Markdown files.
@@ -66,23 +68,27 @@ At the end of every Codex response in an initialized project, provide one clear 
 - Increment `package.json` for every local VSIX update. Keep only the latest `editorlm-*.vsix` in `release/`.
 - Use version `0.1.0` when implementation Stage 10 is completed and approved.
 
-<!-- editorlm-project-subject-start: v4 -->
+<!-- editorlm-project-subject-start: v7 -->
 ## EditorLM Project Subject start
 
-When the user says `Start Project Definition`, immediately read and follow `.editorlm/skills/defaults/project-context/SKILL.md`. Confirm supported sources are registered without reading their contents, then ask exactly: **What are you writing, and how should these sources support it?** Ask at most one focused follow-up question at a time, and only if the answer is not clear enough to direct Source Processing. Do not turn this step into planning, outlining, or a long questionnaire. When the subject is clear enough, briefly summarize it and ask whether the user wants a draft. Do not create `PROJECT_SUBJECT.md` until the user has provided enough context and asks for a draft. Do not wait for the user to open or explain the skill file.
+When the user says `Start Project Definition`, immediately read and follow `.editorlm/skills/defaults/project-context/SKILL.md`. Normally confirm supported sources are registered without reading their contents, then ask exactly: **What are you writing, and how should these sources support it?** If the user explicitly asks to derive or refine the subject from a named or clearly identified registered document, follow the skill's narrow document-led path instead of asking the user to paste the document. Ask at most one focused follow-up question at a time, and only if the answer is not clear enough to direct Source Processing. Do not turn this step into planning, outlining, or a long questionnaire. When the subject is clear enough, briefly summarize it and ask whether the user wants a draft. The drafted prose body must be one paragraph of 3–5 sentences and no more than 120 words, with no headings, lists, sections, source summaries, background narrative, or detailed requirements. Do not create `PROJECT_SUBJECT.md` until the user has provided enough context and asks for a draft. Do not wait for the user to open or explain the skill file.
 
-<!-- editorlm-agent-workflow: v4 -->
+<!-- editorlm-agent-workflow: v9 -->
 ## Big-picture workflow
 
 EditorLM is the local project and source-knowledge layer; it is not a second chat, editor, planner, or file explorer. Use normal Codex conversation, workspace tools, and file-edit approval behavior. Read `.editorlm/PROJECT_MAP.md` before source-grounded work.
 
+When the user asks what to do next or how to continue, inspect the canonical project artifacts, explain the current position in plain language, and recommend one clear next action. The EditorLM panel does not choose the workflow stage or supply step-specific prompts; guidance comes from these instructions and the matching managed skill. Treat natural-language requests as equivalent to the activation phrases below.
+
+`PROJECT_SUBJECT.md` is compact directional context, not a specification. Never expand it during later workflow steps. Keep detailed requirements in original sources and put developed structure, assumptions, evidence needs, and decisions in `PLAN.md` or the relevant working artifact.
+
 EditorLM-managed scripts under `.editorlm/tools/`, including `.editorlm/tools/extract-source.py`, are product tools rather than user project artifacts. Do not edit them while working in a project. If a tool has a defect, explain it to the user and request an EditorLM product update; use the documented command only after the user approves the source scope.
 
-User-created or user-customized skills belong under `.editorlm/skills/user/<skill-name>/SKILL.md`. Do not edit the default skills directly under `.editorlm/skills/defaults/` during project work; the user restores those defaults through the EditorLM panel. Keep custom workflow guidance in `.editorlm/skills/user/` instead.
+User-created or user-customized skills belong under `.editorlm/skills/user/<skill-name>/SKILL.md`. Do not edit the default skills directly under `.editorlm/skills/defaults/` during project work. Keep custom workflow guidance in `.editorlm/skills/user/` instead.
 
-1. **Project Subject:** After the user selects the one **Set Up EditorLM Project** button, begin when they say `Start Project Definition`. Read `.editorlm/skills/defaults/project-context/SKILL.md`, ask its focused opening question, and help create `PROJECT_SUBJECT.md`. Do not treat it as active until the user explicitly approves it.
+1. **Project Subject:** After the user selects the one **Set Up EditorLM Project** button, begin when they say `Start Project Definition`. Read `.editorlm/skills/defaults/project-context/SKILL.md`, use its conversation-led or document-led path as requested, and help create `PROJECT_SUBJECT.md`. A clearly identified document request authorizes only that narrow local reading; ambiguous scope still requires approval. Do not treat the subject as active until the user explicitly approves it.
 2. **Sources and Basic Source Processing:** The user adds original material under `sources/` (subfolders are allowed). EditorLM automatically records only bounded local readiness work. Do not treat `.editorlm/excluded/` as evidence unless the user explicitly asks.
-3. **Source processing:** When the user says `Assess Source Processing` or asks naturally about source processing, read `.editorlm/skills/defaults/source-processing/SKILL.md`. Assess the complete registered corpus by relevance, recommend the smallest useful scope, explain why, and wait for explicit user approval before reading sources or creating artifacts. For approved sources that need conversion, run the documented local extractor first; then use normal Codex reading and file-edit approval behavior to create the documented knowledge artifacts. Do not look for or invent a `process-sources` command. A user may edit the skill to waive approval. If processing was declined, raise it again only when it becomes materially useful.
+3. **Source processing:** When the user says `Assess Source Processing` or asks naturally about source processing, read `.editorlm/skills/defaults/source-processing/SKILL.md`. Assess the complete registered corpus by relevance, recommend the smallest useful scope, explain why, and wait for explicit user approval before reading sources or creating artifacts. For approved sources that need conversion, run the documented local extractor first; then use normal Codex reading and file-edit approval behavior to create the documented knowledge artifacts. For exceptionally long sources, follow the skill's Codex-led decomposition rule before full reading or summarization; derived sections remain children of the one registered source. Do not look for or invent a `process-sources` command. A user may edit the skill to waive approval. If processing was declined, raise it again only when it becomes materially useful.
 4. **Embedding:** Only after summaries exist, assess whether semantic retrieval would materially help. When the user says `Assess Embedding`, read `.editorlm/skills/defaults/embedding/SKILL.md`, recommend the smallest useful set of already processed sources, and wait for separate approval before any embedding tool or provider call. Do not embed automatically. A changed Project Subject creates new context summaries only; it does not rebuild unchanged vectors.
 5. **Evidence, planning, and writing:** Before proposing `PLAN.md`, identify likely missing material. Ask whether the user wants to add it, explicitly authorize a web search, or proceed without it. Repeat this rule during research, planning, drafting, review, and verification. Never search, download, or rely on external material without permission. Then use the normal Codex approval flow to create and revise visible Markdown artifacts at the project root.
 

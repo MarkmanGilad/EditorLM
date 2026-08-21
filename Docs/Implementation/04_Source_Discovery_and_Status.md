@@ -41,11 +41,11 @@ Codex does not need a registry-search tool. The registry lets EditorLM keep its 
 
 ## Status and placement alerts
 
-The EditorLM panel shows supported-source and unsupported-file counts. A supported source placed outside `sources/` is shown as a persistent **possible source outside `sources/`** warning. EditorLM never moves it; the user may move it normally or ask Codex to propose the move.
+The EditorLM panel shows concise counts for source files, registered files, pending or failed registrations, unsupported files, excluded files, and possible source files outside `sources/`. It does not list those paths or explain the corrective workflow. EditorLM never moves a file; the user may move it normally or ask Codex for help.
 
 `excluded/` is intentionally outside the corpus. Its contents trigger no alert and receive no registry record. `planning/`, `draft/`, `skills/`, `tools/`, `.editorlm/`, and generated Markdown in `docs/` or `knowledge/` are also excluded from placement alerts.
 
-The panel has no processing button. Once source registration is complete, it tells the user the short Codex prompt for the next decision. Codex decides whether deeper processing would help, recommends the smallest useful scope, and waits for explicit approval.
+The panel has no processing or stage-specific action. It always displays **Ask the agent how to continue** after initialization. Codex decides whether deeper processing would help, recommends the smallest useful scope, and waits for explicit approval.
 
 ## Boundaries
 
@@ -60,6 +60,6 @@ The panel has no processing button. Once source registration is complete, it tel
 - Existing and newly added supported files in `sources/` and its subfolders receive a local registry record.
 - Markdown and plain-text sources receive local readability validation; special formats receive metadata-only registration.
 - Office temporary files beginning with `~$` do not count as sources or unsupported files and do not remain in the registry.
-- The panel accurately shows source/unsupported counts and placement warnings without duplicating VS Code Explorer.
+- The panel accurately shows concise registration, unsupported, excluded, and possible-misplacement counts without duplicating VS Code Explorer or listing paths.
 - `excluded/` never enters the corpus, alerts, or registry.
 - No Stage 4 action reads special-format content, creates a summary, calls Codex, installs software, or contacts a provider.

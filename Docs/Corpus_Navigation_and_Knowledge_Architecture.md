@@ -29,7 +29,7 @@ For source-grounded planning, research, or writing, Codex starts in this order:
 ```text
 AGENTS.md
   → docs/PROJECT_MAP.md
-  → planning/project_subject.md
+  → PROJECT_SUBJECT.md
   → knowledge/corpus/CORPUS_OVERVIEW.md
   → selected GENERAL_SUMMARY.md files
   → selected context summaries and/or semantic-search results
@@ -48,8 +48,9 @@ project/
 ├─ docs/
 │  └─ PROJECT_MAP.md
 │
+├─ PROJECT_SUBJECT.md
+│
 ├─ planning/
-│  ├─ project_subject.md
 │  └─ plan.md
 │
 ├─ sources/                                      Original evidence
@@ -98,9 +99,9 @@ Root instructions for Codex. It records language and evidence rules, explains `e
 
 The short project navigation page. It links the active Project Subject, source folders, corpus overview, corpus map, generated knowledge, working artifacts, and skills. It tells Codex what exists; it does not repeat what those files say.
 
-### `planning/project_subject.md`
+### `PROJECT_SUBJECT.md`
 
-The user-and-Codex working agreement about what the user is trying to create: central question or thesis, perspective or side, intended result, audience, constraints, and issues to explore. It gives context to all context-directed processing.
+Compact directional context for context-sensitive processing. After optional agreement frontmatter, its body is one paragraph of 3–5 sentences and no more than 120 words. It states only the intended output, central question or thesis, relevant perspective or audience, and how sources should support the work. Detailed requirements belong in original sources and `PLAN.md`.
 
 ### `knowledge/corpus/CORPUS_OVERVIEW.md` — Level A
 
@@ -211,7 +212,7 @@ It does **not** rebuild the Corpus Overview, General Summaries, extracted text, 
 ## Codex navigation playbook
 
 1. Read `AGENTS.md` and `docs/PROJECT_MAP.md`.
-2. Read the active `planning/project_subject.md` before selecting sources.
+2. Read the active compact `PROJECT_SUBJECT.md` before selecting sources.
 3. Read all of `CORPUS_OVERVIEW.md` to form a quick mental model of the corpus.
 4. If it is a routing overview, open only the relevant detailed group overview.
 5. Select relevant sources based on the applicable overview, user directions, or semantic-search results.

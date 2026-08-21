@@ -18,13 +18,13 @@
 
 Instead of treating AI writing as a single chat conversation, EditorLM treats a document as a **project that is researched, planned, written, reviewed, and revised over time**. Its value has two connected parts: it prepares the source corpus for reliable work, and it provides **workflow guidance**—curated, editable Codex skills and project artifacts that help the user build the right result step by step. The user can begin by developing the main question or idea with Codex, create and refine an outline together, then write the document in deliberate stages rather than generating one large final draft at once. Typical skills guide research, planning, outlining, drafting, reviewing, and verification; Codex asks clarifying questions, proposes the next useful step, and keeps the user involved in the decisions throughout. The guidance is optional: the user can always use Codex freely.
 
-Its core advantage is **Source Processing: preparing the source corpus for the work that follows**. It is staged rather than one irreversible operation. When a supported file is added or changed, EditorLM automatically performs fast, local **Basic Source Processing**—format/status recording and directly readable text validation where applicable—without invoking AI or a provider. Before the user starts **AI Source Processing**, the user and Codex create and refine an editable **Project Subject** in their normal workflow. It records the theme, what they are trying to produce, the central question or thesis, role or perspective, audience, constraints, and important issues. EditorLM reads the selected Project Subject to direct the AI work from the beginning; it does not build a separate questionnaire or planning chat.
+Its core advantage is **Source Processing: preparing the source corpus for the work that follows**. It is staged rather than one irreversible operation. When a supported file is added or changed, EditorLM automatically performs fast, local **Basic Source Processing**—format/status recording and directly readable text validation where applicable—without invoking AI or a provider. Before the user starts **AI Source Processing**, the user and Codex create a compact **Project Subject**: one prose paragraph of 3–5 sentences and no more than 120 words. It includes only the intended output, central question or thesis, relevant perspective or audience, and how sources should support the work. Detailed requirements remain in their original sources and later belong in `PLAN.md`; the Project Subject stays short so it can be reused efficiently as directional context for every source.
 
 EditorLM then performs two complementary kinds of Source Processing at the same time: **Global Processing** and **Context Processing**. Global Processing uses Codex's existing document, PDF, presentation, and workspace-tool capabilities to extract source text, then creates a corpus map and general summaries and stores local retrieval data so Codex can navigate a large project without repeatedly reading every document from the beginning. Context Processing creates high-recall summaries in light of the selected Project Subject, preserving potentially useful evidence, qualifications, counterarguments, and source locations for that particular task.
 
 This distinction is essential for high-stakes work. A case file summarized for a defendant is not the same as the same file summarized for a plaintiff; the relevant facts, weaknesses, counterarguments, and missing evidence may be different. EditorLM therefore does not treat a context-free summary as sufficient. It keeps the global view for navigation and creates a context-directed view for the work the user actually needs to do, while preserving the original sources for verification.
 
-The user remains in control of this workflow. At any time, they can ask EditorLM to process new or changed material, reprocess the full corpus, or reprocess selected folders or documents under a different perspective. EditorLM preserves prior context-directed summaries so the user can compare approaches or return to earlier work; it only repeats global processing or embedding when the underlying source material has changed or the user explicitly requests a rebuild.
+The user remains in control of this workflow. Project Subject definition is normally conversational, but a proposal, assignment, brief, or other document may itself contain the intended subject. When the user explicitly asks Codex to derive or refine the Project Subject from a clearly identified registered document, Codex may perform only the narrow approved local reading or conversion required for that definition; ambiguous scope requires approval, and the limited step does not mark normal Source Processing complete. At any time, users can ask Codex to process new or changed material, reprocess the full corpus, or reprocess selected folders or documents under a different perspective. EditorLM preserves prior context-directed summaries so the user can compare approaches or return to earlier work; it only repeats global processing or embedding when the underlying source material has changed or the user explicitly requests a rebuild.
 
 EditorLM can be distributed first as a VS Code extension, and later as a standalone desktop app built on Code - OSS, with EditorLM branding, icon, theme, bundled extension, and document-focused defaults.
 
@@ -59,7 +59,7 @@ EditorLM/
     └── article.md
 ```
 
-VS Code remains the **editor and file-management environment** in the first product stage. EditorLM is the project layer that prepares sources and offers optional workflow guidance—skills, artifact templates, and next-step shortcuts—for research, planning, drafting, review, and verification.
+VS Code remains the **editor and file-management environment** in the first product stage. EditorLM is the project layer that prepares sources and installs optional workflow guidance as skills and artifact templates. The application UI does not offer workflow shortcuts; Codex reads those project instructions and explains the next step when asked.
 
 The project's editable working artifacts are Markdown files. The user and Codex plan, draft, review, and revise the `.md` files directly; DOCX, PDF, PPTX, and other formats are export deliverables rather than working files. Users can ask Codex to create those deliverables with its existing capabilities, while EditorLM does not build a separate export engine. Source files are different: they may be PDF, DOCX, PPTX, RTF, Excel, CSV, Markdown, plain text, or images. EditorLM processes those sources into text, source locations, summaries, and retrieval data without treating them as the documents the agent edits. In the MVP, images and scanned pages use model vision for description or visible-text transcription; dedicated OCR for long text-heavy images and scanned documents is a later capability.
 
@@ -75,7 +75,7 @@ EditorLM is designed around that problem. It keeps the work in normal project fi
 
 EditorLM indexes the project's source folders before or during writing.
 
-For large corpora, the user and Codex first create the Project Subject—such as the assignment, thesis, research question, role, side of a dispute, audience, and constraints—then the user selects it and EditorLM runs Source Processing before final writing. This source-processing capability—not generic chat—is the main advantage of EditorLM. It turns a source library into a durable, navigable project knowledge base that Codex can use efficiently across many threads and tasks.
+For large corpora, the user and Codex first agree the compact Project Subject, then Codex assesses a source-processing scope and waits for the user's approval before reading or creating knowledge artifacts. This source-processing capability—not generic chat—is the main advantage of EditorLM. It turns a source library into a durable, navigable project knowledge base that Codex can use efficiently across many threads and tasks.
 
 The baseline pipeline is:
 
@@ -131,7 +131,7 @@ EditorLM uses the Codex agent as its reasoning and execution engine. Codex perfo
 
 EditorLM is therefore not intended to build a second generic writing agent beside Codex. Its job is to prepare and maintain the project knowledge that lets Codex work well with a large source corpus, and to curate the optional skills and artifact-based workflow that helps the user develop a document deliberately.
 
-EditorLM follows a reuse-first rule: it uses Codex for agent chat, threads, skill execution, edit proposals, approvals, and file writing; VS Code for Markdown editing and file management; and Git, when enabled, for persistent version history. EditorLM builds the differentiated Source Processing, retrieval, source-grounding, and workflow-guidance layer that those tools do not provide. Its workflow guidance consists of curated, editable Codex skill artifacts and optional shortcuts, not a separate skill runtime. A root-level `excluded/` folder keeps documents intentionally outside the active corpus; its contents are not processed or used as evidence unless the user explicitly asks.
+EditorLM follows a reuse-first rule: it uses Codex for agent chat, threads, skill execution, workflow guidance, edit proposals, approvals, and file writing; VS Code for Markdown editing and file management; and Git, when enabled, for persistent version history. EditorLM builds the differentiated Source Processing, retrieval, source-grounding, and managed-skill layer that those tools do not provide. Its workflow guidance consists of curated, editable Codex skill artifacts read by the agent, not application shortcuts or a separate skill runtime. A root-level `excluded/` folder keeps documents intentionally outside the active corpus; its contents are not processed or used as evidence unless the user explicitly asks.
 
 ```text
                   EditorLM
@@ -160,7 +160,7 @@ When embeddings are produced in the cloud, only the text chunks needed for embed
 
 Codex's ChatGPT sign-in covers the agent-work path; it does not pay for hosted embedding calls. Before setting up an EditorLM project, the user also creates or signs in to an EditorLM account. During the invite-only beta, the account validates access and a free allowance; later, the same entry step can handle payment. EditorLM uses the account to authenticate a narrow embedding gateway, pays the embedding provider with its own server-side key, and returns vectors to the local project. The user never manages a separate embedding-provider account or API key. The gateway receives only the normalized chunks selected for embedding; the sources, summaries, and vectors remain local.
 
-The intended commercial model is that the user signs in to Codex with their own eligible ChatGPT account and uses Codex directly for agent work, and also creates an EditorLM account for EditorLM-provided services. The MVP validates that service before charging; later EditorLM plans will charge for Source Processing and application value. EditorLM opens Codex's existing VS Code panel and guides the user through Codex's own sign-in experience; Codex owns, stores, and refreshes the user's authentication. EditorLM must never ask for the user's password or handle ChatGPT tokens.
+The intended commercial model is that the user signs in to Codex with their own eligible ChatGPT account and uses Codex directly for agent work, and also creates an EditorLM account for EditorLM-provided services. The MVP validates that service before charging; later EditorLM plans will charge for Source Processing and application value. EditorLM opens Codex's existing VS Code panel, while Codex owns its own sign-in experience and stores and refreshes the user's authentication. EditorLM must never ask for the user's ChatGPT password or handle ChatGPT tokens.
 
 EditorLM can also use capabilities that Codex already has, including converting project files between formats. For example, the agent can help turn Markdown drafts into Word documents, PowerPoint presentations, PDFs, or other deliverable formats, while keeping the source project files available for continued editing.
 
@@ -178,7 +178,7 @@ The staged roadmap is:
 - **Stage 2: guided installer or extension pack** — reduce setup friction by installing recommended settings, dependencies, and EditorLM project defaults.
 - **Stage 3: standalone desktop app** — distribute a branded Code - OSS based application with EditorLM built in.
 
-EditorLM can also have its own visual identity. In a normal extension, it can add its own activity-bar icon, sidebar, commands, webviews, document panels, colors, welcome screens, and workflow-specific UI. A custom VS Code-based app can go further by changing the app name, icon, default theme, startup screen, bundled extensions, menus, and product-specific settings.
+EditorLM can also have its own visual identity. In the current extension, that identity is limited to a compact initialization/status panel and minimal setup welcome surface; workflow-specific UI is deliberately excluded. A custom VS Code-based app can go further with the app name, icon, default theme, bundled extensions, and product-specific settings without moving agent guidance out of Codex.
 
 The practical tradeoff is that a normal extension is much easier to build, update, and distribute, while a full custom app gives a stronger product experience but requires maintaining a VS Code/Code - OSS distribution. If EditorLM becomes a standalone app, it should avoid using Microsoft's VS Code name and branding unless the distribution rules explicitly allow it.
 
@@ -213,8 +213,8 @@ Revise
 Each stage produces persistent, editable files, for example:
 
 ```text
-project_subject.md
-planning/plan.md
+PROJECT_SUBJECT.md
+PLAN.md
 article.md
 review.md
 ```
@@ -223,7 +223,7 @@ The human can edit these files directly before asking the agent to continue.
 
 ## Example
 
-A lawyer could place 80 judgments, pleadings, exhibits, and research papers in the `sources` folder and tell EditorLM:
+A lawyer could place 80 judgments, pleadings, exhibits, and research papers in the `sources` folder and tell Codex:
 
 > Prepare a plan for a response to the motion, including the document outline and the evidence each section needs. Do not draft the response yet.
 
@@ -263,7 +263,7 @@ The Codex agent then retrieves the relevant original passages, writes the sectio
 
 ## VS Code Interface
 
-EditorLM keeps the target design to three columns. The left sidebar keeps VS Code's native Explorer file tree visible and shows the separate EditorLM workflow section below it; Codex remains the normal right-side chat:
+EditorLM keeps the target design to three columns. The left sidebar keeps VS Code's native Explorer file tree visible and shows the separate EditorLM initialization/status section below it; Codex remains the normal right-side chat:
 
 ```text
 ┌────────────────┬───────────────────────────┬─────────────────┐
@@ -283,7 +283,7 @@ EditorLM keeps the target design to three columns. The left sidebar keeps VS Cod
 └────────────────┴───────────────────────────┴─────────────────┘
 ```
 
-In the illustration, EditorLM uses its own section below the Explorer tree—not Codex chat and not a duplicate file tree. The panel shows project and processing status plus the short prompt that starts the next Codex session. Its only workflow button is **Set Up EditorLM Project**, which opens the local language setup and creates the project shell. Research, planning, drafting, review, verification, AI Source Processing, and embedding use Codex skills and local tools rather than panel controls. Codex ends every response with one clear next action for the user. EditorLM does not depend on adding controls to Codex's own view.
+In the illustration, EditorLM uses its own section below the Explorer tree—not Codex chat and not a duplicate file tree. Before initialization it handles the EditorLM account and local project setup. After initialization it shows concise account/file-registration counts and a large **Ask the agent how to continue** line. It does not inspect project milestones, explain the workflow, or provide stage-specific prompts or controls. Research, planning, drafting, review, verification, AI Source Processing, and embedding use Codex skills and approved local tools. Codex ends every response with one clear next action for the user.
 
 ## Main Principle
 

@@ -2,6 +2,11 @@
 
 ## Contents
 
+- [2026-08-21 — Compact Project Subject contract](#2026-08-21--compact-project-subject-contract)
+- [2026-08-21 — Initialization-only application UI](#2026-08-21--initialization-only-application-ui)
+- [2026-08-21 — Document-led Project Definition](#2026-08-21--document-led-project-definition)
+- [2026-08-21 — Source watcher reconciliation fix](#2026-08-21--source-watcher-reconciliation-fix)
+- [2026-08-21 — Windows installer exit-code fix](#2026-08-21--windows-installer-exit-code-fix)
 - [2026-08-16 — Stages 1–3 foundation](#2026-08-16--stages-13-foundation)
 - [2026-08-16 — Stage 2 Project Subject](#2026-08-16--stage-2-project-subject)
 - [2026-08-16 — Stage 3 Add Sources](#2026-08-16--stage-3-add-sources)
@@ -18,6 +23,45 @@
 - [2026-08-19 — Stage 7 end-to-end verification](#2026-08-19--stage-7-end-to-end-verification)
 - [2026-08-19 — Development handoff](#2026-08-19--development-handoff)
 
+## 2026-08-21 — Compact Project Subject contract
+
+- Limited the `PROJECT_SUBJECT.md` prose body to exactly one paragraph of 3–5 complete sentences and no more than 120 words.
+- Restricted it to the intended output, central question or thesis, relevant perspective or audience, and the role of the sources; headings, lists, source summaries, background narrative, and detailed requirements are excluded.
+- Updated document-led Project Definition to distill only this directional context instead of copying the proposal's structure or detail.
+- Updated downstream Source Processing and Plan skills so they never expand the Project Subject; developed requirements and decisions belong in the original source, `PLAN.md`, or the relevant working artifact.
+- Added managed-guidance migration markers, documentation, and regression coverage, and bumped the release version to `0.0.100`.
+
+## 2026-08-21 — Initialization-only application UI
+
+- Narrowed the EditorLM panel and welcome surface to EditorLM account registration, folder/language initialization, and automatic local file-registration status.
+- Removed application-side inspection of `PROJECT_SUBJECT.md` and `CORPUS_MAP.md`, stage selection, named Codex prompts, prompt-copy controls, automatic source-folder reveal, automatic workflow-log writes, workflow explanations, and the panel workflow-default restoration action.
+- After initialization, the panel now shows a large colored **Ask the agent how to continue** direction and concise source, registered, pending, failed, unsupported, excluded, and possible-misplacement counts.
+- The setup welcome page no longer contains a workflow roadmap and opens automatically only for uninitialized folders. Codex derives and explains later workflow steps from generated `AGENTS.md`, managed skills, and canonical project artifacts.
+- Updated product and implementation documentation, agent-routing guidance, UI regression coverage, and the release version to `0.0.99`.
+
+## 2026-08-21 — Document-led Project Definition
+
+- Corrected the Project Subject workflow so a proposal, assignment, brief, or other document can supply the subject instead of forcing the user to paste or restate it in chat.
+- A request to use one named or clearly identified registered source now authorizes only that narrow local reading/conversion; ambiguous or broader scope still requires an explicit smallest-scope approval.
+- Kept the boundary between this limited Project Definition intake and normal subject-directed Source Processing: it creates no corpus-wide/context summaries, embeddings, or completion marker, and external material still requires separate permission and placement under `sources/`.
+- Updated the managed `project-context` skill, generated project guidance, upgrade/reset path, product documentation, and regression coverage.
+- Bumped the release version to `0.0.98`.
+
+## 2026-08-21 — Source watcher reconciliation fix
+
+- Confirmed that moving a populated folder into `sources/` could emit only a directory event, which the previous file-only watcher path ignored, and that delete events refreshed the panel without removing registry records.
+- Kept VS Code's file watcher as the change source: single-file create/change events now process only that file, folder create/move events recursively process only that folder, and delete/move-out events remove the exact file or folder-prefix records.
+- Serialized and debounced watcher work so bulk copies cannot race while rewriting `.editorlm/state/source-registry.json`; startup remains the one full-corpus reconciliation point.
+- Added regression coverage for a nested folder moved in, a single file changed, a single file deleted, and a folder moved out.
+- Bumped the release version to `0.0.97`.
+
+## 2026-08-21 — Windows installer exit-code fix
+
+- Reproduced the automatic installer failure under Windows PowerShell 5.1: `Start-Process -PassThru` left `ExitCode` empty after a timed `WaitForExit`, even though the VS Code CLI process completed successfully.
+- Replaced only the extension-install process launcher with a direct .NET process runner through `cmd.exe`. The three-minute timeout, process-tree cleanup, hidden installation, transcript output, isolated `EditorLM` VS Code profile, and private Python runtime remain unchanged.
+- Added regression assertions that prevent the installer from returning to the unreliable `Start-Process` path for profile extension installs.
+- Bumped the release version to `0.0.96`.
+
 ## 2026-08-19 — Development handoff
 
 ### Current position
@@ -26,7 +70,7 @@
 - Stage 7 is **implemented for the invite-only beta**. Its local account UI, secure local session storage, Supabase schema, invitation/allowance model, request contract, deployed Edge Function, server secret, and one explicit active-account embedding test all succeeded.
 - The local account client now silently refreshes an expired Supabase access token using the secure refresh token. If refresh is no longer valid, it removes only the expired local session and tells the user to sign in again.
 - EditorLM now suppresses VS Code's standard Welcome page by default, closes a restored built-in Getting Started tab, and uses the EditorLM welcome page for an uninitialized project instead. The user can opt out through `editorlm.suppressMicrosoftWelcome`.
-- The EditorLM welcome page now opens after every VS Code start or reload, including for initialized projects.
+- The EditorLM setup page now opens automatically only for uninitialized projects; initialized projects use the compact panel and Codex guidance.
 - Stage 7 now includes a tested extension-side embedding gateway client. It validates the fixed chunk-only contract before calling the single Edge Function endpoint, uses only the secure EditorLM account token, validates returned vectors and usage, and has no automatic invocation or UI control.
 - Stages 8–12 remain planned. In particular, local embedding/index work and the detailed Research, Plan, Draft, Review, and Verify workflows are not yet implemented.
 
@@ -35,7 +79,7 @@
 - EditorLM default workflow skills are now concise managed files under `.editorlm/skills/defaults/`; the generated project `AGENTS.md` is a short router to those skills and `.editorlm/PROJECT_MAP.md`.
 - User-created or user-customized skills belong under `.editorlm/skills/user/` and are preserved by upgrades and **Restore EditorLM Workflow Defaults**.
 - Source Processing writes the authoritative `editorlm_source_processing: complete` marker in `CORPUS_MAP.md`. After that marker exists, Codex must direct the user to **Review Evidence Gaps**, rather than proposing processing again.
-- `WORK_LOG.md` records project artifact changes, but it is not the source of truth for processing completion.
+- Codex maintains `WORK_LOG.md` for meaningful project-artifact changes, but it is not the source of truth for processing completion.
 
 ### Last verified state
 
@@ -272,3 +316,6 @@ Ran `npm test` successfully with 20 passing tests, including the installer launc
 - Renamed the welcome surface to **EditorLM Help** and added the complete user workflow from account connection and project initialization through Project Subject, sources, approved processing, evidence review, planning, drafting, verification, revision, and finalization. The live current action remains at the top.
 - Reordered the product workflow so source collection and automatic local registration occur immediately after initialization, before Project Subject definition. EditorLM now waits for a supported registered source, warns about likely misplaced sources, then guides subject approval and subject-directed Source Processing.
 - Fixed a VS Code CLI hang observed during clean installation: dependencies are now installed and verified one at a time before the EditorLM VSIX, implicit dependency resolution is disabled for each transaction, and every install has a three-minute timeout with a clear failure instead of waiting indefinitely.
+- Corrected Windows PowerShell 5.1 process-result handling after installer transcripts showed a completed VS Code CLI process could expose an empty exit code after the timed wait. The installer now uses the direct .NET process API through `cmd.exe`, preserving the timeout while returning the real exit code.
+- Fixed watcher-driven source registration for file and folder moves, changes, and deletions while preserving efficient single-path updates and serializing bulk events.
+- Added document-led Project Definition so an explicitly requested proposal or brief can be read locally to define the subject without prematurely completing normal Source Processing.

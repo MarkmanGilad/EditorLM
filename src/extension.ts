@@ -1,29 +1,22 @@
 import * as fs from "node:fs/promises";
-import { existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import * as path from "node:path";
 import * as vscode from "vscode";
 
-import {
-  getPrimaryWorkflowAction,
-  getWorkflowState,
-  isProjectSubjectAgreed,
-  type ProjectSubjectState,
-} from "./core/projectWorkflow.js";
+import { getPrimaryInitializationAction } from "./core/projectWorkflow.js";
 import { codexExtensionId, ensureCodexSidebar } from "./integrations/codexSidebar.js";
 import {
   initializeProject,
   migrateProjectMapName,
-  restoreEditorLmWorkflowDefaults,
   type ProjectLanguages,
   upgradeProjectSubjectStartGuidance,
 } from "./project/projectInitializer.js";
-import { appendAutomaticFileChange, isWorkLoggablePath, type WorkLogFileChange } from "./project/workLog.js";
-import { collectSourceInventory, isSupportedSourcePath, type SourceInventory } from "./sources/sourceDiscovery.js";
+import { collectSourceInventory, type SourceInventory } from "./sources/sourceDiscovery.js";
 import {
   getBasicProcessingSummary,
-  processBasicTextSource,
+  processBasicSourcePath,
   processExistingBasicTextSources,
+  removeBasicSourcePath,
 } from "./sources/basicProcessing.js";
 import { getEditorLmPanelHtml, type PanelAction, type SetupLanguages } from "./ui/panel.js";
 import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/welcome.js";
@@ -32,6 +25,14 @@ import { EditorLmEmbeddingGatewayClient } from "./gateway/embeddingGatewayClient
 
 let activeWelcomePanel: vscode.WebviewPanel | undefined;
 let welcomeSetupInProgress = false;
+
+interface SourceReconciliationState {
+  timer?: ReturnType<typeof setTimeout>;
+  run: Promise<void>;
+  pending: Map<string, SourceWatcherChange>;
+}
+
+type SourceWatcherChange = "upsert" | "remove";
 
 export function activate(context: vscode.ExtensionContext): void {
   void suppressMicrosoftWelcome();
@@ -55,39 +56,38 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     },
   }));
-  const basicProcessingTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  const workLogTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const sourceReconciliation: SourceReconciliationState = {
+    run: Promise.resolve(),
+    pending: new Map(),
+  };
   context.subscriptions.push(vscode.window.registerWebviewViewProvider("editorlm.home", provider));
   const existingRoot = getWorkspaceRoot();
   if (existingRoot) {
-    void migrateProjectMapName(existingRoot.fsPath)
+    sourceReconciliation.run = migrateProjectMapName(existingRoot.fsPath)
       .then(() => upgradeProjectSubjectStartGuidance(existingRoot.fsPath))
       .then(async () => {
         if (await pathExists(path.join(existingRoot.fsPath, "AGENTS.md"))) {
           await processExistingBasicTextSources(existingRoot.fsPath);
         }
       })
-      .then(() => provider.refresh());
+      .then(() => provider.refresh())
+      .catch((error) => reportSourceReconciliationError(error));
   }
-  const subjectWatcher = vscode.workspace.createFileSystemWatcher("**/PROJECT_SUBJECT.md");
   const sourceWatcher = vscode.workspace.createFileSystemWatcher("**/*");
   context.subscriptions.push(
-    subjectWatcher,
-    subjectWatcher.onDidCreate(() => provider.refresh()),
-    subjectWatcher.onDidChange(() => provider.refresh()),
-    subjectWatcher.onDidDelete(() => provider.refresh()),
     sourceWatcher,
     sourceWatcher.onDidCreate((uri) => {
       provider.refresh();
-      scheduleBasicSourceProcessing(uri, provider, basicProcessingTimers);
-      scheduleAutomaticWorkLog(uri, "created", workLogTimers);
+      scheduleSourceReconciliation(uri, "upsert", provider, sourceReconciliation);
     }),
     sourceWatcher.onDidChange((uri) => {
       provider.refresh();
-      scheduleBasicSourceProcessing(uri, provider, basicProcessingTimers);
-      scheduleAutomaticWorkLog(uri, "updated", workLogTimers);
+      scheduleSourceReconciliation(uri, "upsert", provider, sourceReconciliation);
     }),
-    sourceWatcher.onDidDelete(() => provider.refresh()),
+    sourceWatcher.onDidDelete((uri) => {
+      provider.refresh();
+      scheduleSourceReconciliation(uri, "remove", provider, sourceReconciliation);
+    }),
   );
 
   context.subscriptions.push(
@@ -108,11 +108,8 @@ export function activate(context: vscode.ExtensionContext): void {
   }, welcomeStartupDelayMs);
   context.subscriptions.push(new vscode.Disposable(() => clearTimeout(welcomeTimer)));
   context.subscriptions.push(new vscode.Disposable(() => {
-    for (const timer of basicProcessingTimers.values()) {
-      clearTimeout(timer);
-    }
-    for (const timer of workLogTimers.values()) {
-      clearTimeout(timer);
+    if (sourceReconciliation.timer) {
+      clearTimeout(sourceReconciliation.timer);
     }
   }));
 }
@@ -195,64 +192,62 @@ function isMicrosoftWelcomeTab(tab: vscode.Tab): boolean {
     && tab.input.viewType === "workbench.editors.gettingStartedInput";
 }
 
-function scheduleAutomaticWorkLog(
-  changedUri: vscode.Uri,
-  change: WorkLogFileChange,
-  timers: Map<string, ReturnType<typeof setTimeout>>,
-): void {
-  const root = getWorkspaceRoot();
-  if (!root || !existsSync(path.join(root.fsPath, "AGENTS.md"))) return;
-  const relativePath = vscode.workspace.asRelativePath(changedUri, false).replace(/\\/g, "/");
-  if (!isWorkLoggablePath(relativePath)) return;
-  const existing = timers.get(relativePath);
-  if (existing) clearTimeout(existing);
-  timers.set(relativePath, setTimeout(() => {
-    timers.delete(relativePath);
-    void appendAutomaticFileChange(root.fsPath, relativePath, change);
-  }, 500));
-}
-
-function scheduleBasicSourceProcessing(
+function scheduleSourceReconciliation(
   sourceUri: vscode.Uri,
+  change: SourceWatcherChange,
   provider: EditorLmPanelProvider,
-  timers: Map<string, ReturnType<typeof setTimeout>>,
+  state: SourceReconciliationState,
 ): void {
   const root = getWorkspaceRoot();
   if (!root) {
     return;
   }
   const relativePath = vscode.workspace.asRelativePath(sourceUri, false).replace(/\\/g, "/");
-  if (!relativePath.startsWith("sources/") || !isSupportedSourcePath(relativePath)) {
+  if (!(relativePath === "sources" || relativePath.startsWith("sources/"))) {
     return;
   }
-  const existing = timers.get(relativePath);
-  if (existing) {
-    clearTimeout(existing);
+  state.pending.set(relativePath, change);
+  if (state.timer) {
+    clearTimeout(state.timer);
   }
-  timers.set(relativePath, setTimeout(() => {
-    timers.delete(relativePath);
-    void runBasicSourceProcessing(root, relativePath, provider);
-  }, 750));
+  state.timer = setTimeout(() => {
+    state.timer = undefined;
+    const pending = [...state.pending.entries()];
+    state.pending.clear();
+    state.run = state.run
+      .then(() => runSourceReconciliation(root, pending, provider))
+      .catch((error) => reportSourceReconciliationError(error));
+  }, 750);
 }
 
-async function runBasicSourceProcessing(
+async function runSourceReconciliation(
   root: vscode.Uri,
-  relativePath: string,
+  pending: ReadonlyArray<readonly [string, SourceWatcherChange]>,
   provider: EditorLmPanelProvider,
 ): Promise<void> {
   if (!await pathExists(path.join(root.fsPath, "AGENTS.md"))) {
     return;
   }
-  await processBasicTextSource(root.fsPath, relativePath);
+  for (const [relativePath, change] of pending) {
+    if (change === "remove") {
+      await removeBasicSourcePath(root.fsPath, relativePath);
+    } else {
+      await processBasicSourcePath(root.fsPath, relativePath);
+    }
+  }
   provider.refresh();
+}
+
+function reportSourceReconciliationError(error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error);
+  void vscode.window.showErrorMessage(`EditorLM could not update the local source registry: ${message}`);
 }
 
 async function openWelcomeIfNeeded(accountService: EditorLmAccountService, provider: EditorLmPanelProvider): Promise<void> {
   const root = getWorkspaceRoot();
   const initialized = root ? await pathExists(path.join(root.fsPath, "AGENTS.md")) : false;
   const accountState = await accountService.state();
-  const workflow = getWorkflowState(await getWorkflowSnapshot(root));
-  if (shouldShowWelcome({ workspaceOpen: Boolean(root), initialized, accountState, workflowStep: workflow.nextStep, workflowMessage: workflow.message })) {
+  if (shouldShowWelcome({ workspaceOpen: Boolean(root), initialized, accountState })) {
     await vscode.commands.executeCommand("workbench.view.explorer");
     await vscode.commands.executeCommand("workbench.action.openView", "editorlm.home");
     await openWelcome(accountService, provider);
@@ -262,7 +257,7 @@ async function openWelcomeIfNeeded(accountService: EditorLmAccountService, provi
 async function openWelcome(accountService: EditorLmAccountService, provider: EditorLmPanelProvider): Promise<void> {
   const panel = vscode.window.createWebviewPanel(
     "editorlm.welcome",
-    "EditorLM Help",
+    "EditorLM Setup",
     vscode.ViewColumn.Active,
     { enableScripts: true },
   );
@@ -272,7 +267,7 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
   });
   await refreshWelcomePanel(accountService);
 
-  panel.webview.onDidReceiveMessage(async (message: { command?: string; text?: string }) => {
+  panel.webview.onDidReceiveMessage(async (message: { command?: string }) => {
     switch (message.command) {
       case "open-folder":
         await vscode.commands.executeCommand("vscode.openFolder", undefined, false);
@@ -287,9 +282,6 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
       case "open-setup":
         provider.startSetup();
         break;
-      case "copy-prompt":
-        if (typeof message.text === "string") await vscode.env.clipboard.writeText(message.text);
-        break;
     }
   });
 }
@@ -297,23 +289,19 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
 async function refreshWelcomePanel(accountService: EditorLmAccountService): Promise<void> {
   if (!activeWelcomePanel) return;
   const root = getWorkspaceRoot();
-  const snapshot = await getWorkflowSnapshot(root);
+  const snapshot = await getInitializationSnapshot(root);
   const initialized = snapshot.initialized;
   const accountState = await accountService.state();
-  const workflow = getWorkflowState(snapshot);
   activeWelcomePanel.webview.html = getWelcomeHtml({
     workspaceOpen: Boolean(root),
     initialized,
     accountState,
-    workflowStep: workflow.nextStep,
-    workflowMessage: root ? workflow.message : "Open or create a project folder to continue.",
     setupInProgress: welcomeSetupInProgress,
   });
 }
 
 class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   private view: vscode.WebviewView | undefined;
-  private revealedSourcesForRoot: string | undefined;
   private setupLanguages: SetupLanguages | undefined;
   private signInEmail: string | undefined;
   constructor(
@@ -346,7 +334,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     this.view = view;
     view.show(true);
     view.webview.options = { enableScripts: true };
-    view.webview.onDidReceiveMessage(async (message: { command?: PanelAction; language?: string; text?: string }) => {
+    view.webview.onDidReceiveMessage(async (message: { command?: PanelAction; language?: string }) => {
       if (message.command === "start-sign-in") {
         await this.startSignIn();
         return;
@@ -376,27 +364,6 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
         this.refresh();
         return;
       }
-      if (message.command === "copy-prompt" && message.text) {
-        await vscode.env.clipboard.writeText(message.text);
-        return;
-      }
-      if (message.command === "restore-workflow-defaults") {
-        const workspace = getWorkspaceRoot();
-        if (!workspace) {
-          return;
-        }
-        const choice = await vscode.window.showWarningMessage(
-          "Restore EditorLM's default workflow, default skills, and managed tools? Sources and user-facing project documents will not change. Changes you made to AGENTS.md and the default skills will be replaced.",
-          { modal: true },
-          "Restore Workflow Defaults",
-        );
-        if (choice !== "Restore Workflow Defaults") {
-          return;
-        }
-        await restoreEditorLmWorkflowDefaults(workspace.fsPath);
-        this.refresh();
-        void vscode.window.showInformationMessage("EditorLM workflow defaults were restored. Your project sources, knowledge, drafts, and user skills were preserved.");
-      }
     });
     this.refresh();
   }
@@ -411,10 +378,9 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       return;
     }
 
-    const snapshot = await getWorkflowSnapshot();
+    const snapshot = await getInitializationSnapshot();
     const accountState = await this.accountService.state();
     if (accountState === "active") this.signInEmail = undefined;
-    const workflow = getWorkflowState(snapshot);
     const root = getWorkspaceRoot();
     const sourceInventory = snapshot.initialized && root
       ? await discoverSourceInventory(root)
@@ -422,44 +388,18 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     const basicProcessing = sourceInventory && root
       ? await getBasicProcessingSummary(root.fsPath, sourceInventory.unprocessed.map((source) => source.path))
       : undefined;
-    if (workflow.nextStep === "add-sources") {
-      await this.revealSourcesFolderIfNeeded();
-    }
-    const primaryAction = getPrimaryWorkflowAction(snapshot);
+    const primaryAction = getPrimaryInitializationAction(snapshot);
 
     this.view.webview.html = getEditorLmPanelHtml({
       initialized: snapshot.initialized,
       accountState,
       accountStatusError: this.accountService.statusError,
       signInEmail: this.signInEmail,
-      nextMessage: root ? workflow.message : "Open or create a project folder to continue.",
       primaryAction: root ? (primaryAction ? "open-setup" : undefined) : "open-folder",
       setupLanguages: !snapshot.initialized ? this.setupLanguages : undefined,
-      codexPrompt: workflow.nextStep === "define-subject"
-        ? "Start Project Definition"
-        : workflow.nextStep === "assess-processing"
-          ? "Assess Source Processing"
-          : workflow.nextStep === "review-evidence"
-            ? "Review Evidence Gaps"
-          : undefined,
       sourceInventory,
       basicProcessing,
     });
-  }
-
-  private async revealSourcesFolderIfNeeded(): Promise<void> {
-    const root = getWorkspaceRoot();
-    if (!root || this.revealedSourcesForRoot === root.fsPath) {
-      return;
-    }
-
-    this.revealedSourcesForRoot = root.fsPath;
-    try {
-      await vscode.commands.executeCommand("workbench.view.explorer");
-      await vscode.commands.executeCommand("revealInExplorer", vscode.Uri.joinPath(root, "sources"));
-    } catch {
-      this.revealedSourcesForRoot = undefined;
-    }
   }
 }
 
@@ -498,38 +438,11 @@ function getWorkspaceRoot(): vscode.Uri | undefined {
   return vscode.workspace.workspaceFolders?.[0]?.uri;
 }
 
-async function getWorkflowSnapshot(root = getWorkspaceRoot()): Promise<{
-  initialized: boolean;
-  sourcesPresent?: boolean;
-  projectSubject?: ProjectSubjectState;
-  sourceProcessing?: "complete";
-}> {
+async function getInitializationSnapshot(root = getWorkspaceRoot()): Promise<{ initialized: boolean }> {
   if (!root) {
     return { initialized: false };
   }
-
-  const initialized = await pathExists(path.join(root.fsPath, "AGENTS.md"));
-  if (!initialized) {
-    return { initialized };
-  }
-
-  const sourceFiles = await vscode.workspace.findFiles(new vscode.RelativePattern(root, "sources/**/*"));
-  const sourcesPresent = collectSourceInventory(sourceFiles.map((file) => vscode.workspace.asRelativePath(file, false))).unprocessed.length > 0;
-
-  const subjectPath = path.join(root.fsPath, "PROJECT_SUBJECT.md");
-  try {
-    const subject = await fs.readFile(subjectPath, "utf8");
-    const mapPath = path.join(root.fsPath, ".editorlm", "knowledge", "corpus", "CORPUS_MAP.md");
-    const corpusMap = await pathExists(mapPath) ? await fs.readFile(mapPath, "utf8") : "";
-    const sourceProcessing = /(^editorlm_source_processing:\s*complete\s*$|Source processing is complete for the active corpus\.)/im.test(corpusMap)
-      ? "complete" as const : undefined;
-    return { initialized, sourcesPresent, projectSubject: isProjectSubjectAgreed(subject) ? "agreed" : "draft", sourceProcessing };
-  } catch (error) {
-    if (isNotFound(error)) {
-      return { initialized, sourcesPresent, projectSubject: "missing" };
-    }
-    throw error;
-  }
+  return { initialized: await pathExists(path.join(root.fsPath, "AGENTS.md")) };
 }
 
 async function selectLanguages(): Promise<ProjectLanguages | undefined> {
@@ -572,7 +485,7 @@ async function initializeActiveProject(
   await initializeProject(workspace.fsPath, languages);
   await processExistingBasicTextSources(workspace.fsPath);
   provider.refresh();
-  void vscode.window.showInformationMessage("EditorLM project setup is complete. Add source documents under sources/ next.");
+  void vscode.window.showInformationMessage("EditorLM project setup is complete. Ask the agent how to continue.");
 }
 
 function isSetupLanguage(value: string | undefined): value is SetupLanguages["conversation"] {
@@ -586,9 +499,4 @@ async function pathExists(target: string): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-
-function isNotFound(error: unknown): error is NodeJS.ErrnoException {
-  return typeof error === "object" && error !== null && (error as NodeJS.ErrnoException).code === "ENOENT";
 }

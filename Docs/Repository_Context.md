@@ -13,7 +13,7 @@ Packaging context: the project-setup and packaging documents now cover the singl
 | [EditorLM Project Summary](EditorLM_Project_Summary.md) | The enduring product vision, core differentiation, workflow, and principles. |
 | [Planning Outline](Planning_Outline.md) | Ordered planning work, approved decisions, and the remaining planning sequence. |
 | [Implementation Stages](Implementation/00_Overview.md) | Numbered implementation-stage documents, with Stages 1–7 implemented for the invite-only beta and later stages planned. |
-| [Stage 1 — Project Setup](Implementation/01_Project_Setup.md) | Implemented compact workspace layout: visible sources and user documents, hidden `.editorlm/` workflow area, Explorer hiding defaults, managed skills/tools, language policy, panel, restore control, and local VSIX update workflow. |
+| [Stage 1 — Project Setup](Implementation/01_Project_Setup.md) | Implemented compact workspace layout: EditorLM account gate, folder/language initialization, hidden `.editorlm/` area, managed skills/tools, automatic source registration, initialization-only panel/welcome surfaces, and local VSIX update workflow. |
 | [Stage 2 — Project Subject](Implementation/02_Project_Subject.md) | Implemented user-and-Codex agreement on the active Project Subject after local source registration and before AI source processing. |
 | [Stage 3 — Add Sources](Implementation/03_Add_Sources.md) | Implemented pre-subject source collection using normal Windows or VS Code file operations, automatic local registration, and placement warnings. |
 | [Stage 4 — Source Registration and Status](Implementation/04_Source_Discovery_and_Status.md) | Implemented VS Code discovery, local registry records for every supported source (including HTML/HTM), text validation for Markdown/plain text, visible status, and placement alerts. |
@@ -29,8 +29,8 @@ Packaging context: the project-setup and packaging documents now cover the singl
 | [Stage 12 — Production Deployment and Operations](Implementation/12_Production_Deployment_and_Operations.md) | Planned deployment of the EditorLM gateway and publication, monitoring, rollback, and support of production releases. |
 | [Glossary](Glossary.md) | Shared terms and definitions for the product and its workflows. |
 | [MVP Scope](MVP_Scope.md) | MVP users, workflows, in-scope capabilities, non-goals, and acceptance criteria. |
-| [Project Lifecycle](Project_Lifecycle.md) | How a user initializes, processes, and works in an EditorLM project. |
-| [Architecture](Architecture.md) | The technical boundary between EditorLM, Codex, VS Code, Git, and external services. |
+| [Project Lifecycle](Project_Lifecycle.md) | How the application initializes/registers an EditorLM project and Codex guides all later source-grounded work. |
+| [Architecture](Architecture.md) | The technical and UI-responsibility boundary between the initialization-only EditorLM application surface, Codex, VS Code, Git, and external services. |
 | [Semantic Retrieval Design](Semantic_Retrieval_Design.md) | The boundary, local data design, and pending decisions for EditorLM's semantic retrieval capability. |
 | [EditorLM Account and Embedding Gateway](EditorLM_Account_and_Gateway.md) | The minimal hosted account and embedding-service boundary that protects EditorLM-owned API keys. |
 | [Supabase Gateway Deployment](../gateway/supabase/README.md) | Deployment order for the invite-only beta account records and the narrow server-side embedding gateway. |

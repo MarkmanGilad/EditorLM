@@ -19,7 +19,7 @@ EditorLM is a **local source-processing and workflow-guidance layer around Codex
 
 EditorLM owns only the capabilities needed to make a large source corpus usable by Codex over time:
 
-- project initialization and Source Processing controls;
+- EditorLM account registration, project initialization, and automatic source registration;
 - selected Project Subjects and context tracking;
 - generated knowledge artifacts and source-location mappings;
 - semantic embedding vectors and semantic retrieval;
@@ -45,7 +45,7 @@ flowchart LR
     G -. "chunk batches only" .-> EP["Embedding provider"]
 ```
 
-The user works in a normal VS Code folder. Before EditorLM initializes that folder, the user creates or signs in to an active EditorLM account; this account gate is separate from Codex and has no project data. Codex is the work engine and uses its normal interface. EditorLM appears only where it adds value: account access, initializing the project, reading a selected Project Subject, running Source Processing, showing processing status, providing semantic retrieval results with source pointers, and offering an optional skill-guided path for creating project artifacts.
+The user works in a normal VS Code folder. Before EditorLM initializes that folder, the user creates or signs in to an active EditorLM account; this account gate is separate from Codex and has no project data. Codex is the work engine and uses its normal interface. The extension UI is deliberately narrow: account access, folder initialization, and local source-registration counts. Managed project skills, canonical artifacts, local tools, and retrieval data give Codex the knowledge needed to explain and perform later work.
 
 ## Local components
 
@@ -59,12 +59,12 @@ The TypeScript/Node.js extension host is the orchestration layer. It:
 
 - creates and validates EditorLM project structure;
 - consumes VS Code workspace-watcher signals and presents source status;
-- starts requested Source Processing operations;
+- installs the managed local tools that Codex may run after the required approval;
 - writes generated knowledge artifacts and internal state locally;
 - sends authenticated chunk batches to the EditorLM embedding gateway;
 - exposes the local semantic retrieval capability to Codex, with source pointers in its results;
-- installs default editable project skill folders and exposes optional shortcuts for them;
-- provides the EditorLM workflow section in the Explorer sidebar and its commands.
+- installs default editable project skill folders;
+- provides the EditorLM initialization/status section in the Explorer sidebar.
 
 It does not implement an LLM chat, document editor, custom skills runtime, skills database, version database, or custom Git client.
 
@@ -74,19 +74,17 @@ For the VS Code extension distribution, EditorLM declares the Codex IDE extensio
 
 Codex performs all AI reasoning, including source reading, general summaries, context-directed summaries, image understanding, planning, drafting, reviewing, and revision. For PDF, DOCX, and PPTX source content, Codex uses its existing document/PDF/presentation/workspace capabilities rather than EditorLM implementing its own parser. CSV and Excel receive dedicated, deterministic format stages so their row, column, workbook, sheet, and cell locations remain usable evidence pointers.
 
-### EditorLM workflow section
+### EditorLM initialization/status section
 
-The EditorLM panel appears below VS Code's native file tree in the Explorer sidebar by default. It is not a second chat client or a duplicate file tree. It contains only EditorLM-specific controls and status:
+The EditorLM panel appears below VS Code's native file tree in the Explorer sidebar by default. Before initialization it handles the EditorLM account, folder selection, language choices, and project creation. After initialization it contains only:
 
-- EditorLM account status before initialization, then project initialization and current state
-- The next suggested guided step
-- Source registration and processing status
-- New/changed/failed source status and placement alerts
-- Links to generated knowledge artifacts
+- EditorLM account-registration state;
+- concise counts for supported, registered, pending, failed, unsupported, excluded, and possibly misplaced files;
+- one prominent **Ask the agent how to continue** direction.
 
-Research, Plan, Draft, Review, and Verify remain Codex skills rather than panel controls.
+The panel does not inspect `PROJECT_SUBJECT.md`, corpus completion markers, plans, or drafts. It does not choose a stage, display named prompts, explain the workflow, list source paths, link artifacts, restore workflow defaults, or expose processing controls. Research, Project Definition, Source Processing, embedding, Plan, Draft, Review, and Verify remain Codex-led through managed skills, canonical artifacts, and approved local tools.
 
-The panel does not collect or edit the work context. The user and Codex create the selected Markdown artifact through Codex's ordinary conversation, skill, and file-writing workflow. Codex remains the independent right-side chat; EditorLM does not rely on modifying Codex's own view. It may never silently start processing, send source material to a provider, or apply a Codex edit.
+Codex remains the independent right-side chat. EditorLM does not rely on modifying Codex's own view and may never silently start processing, send source material to a provider, or apply a Codex edit.
 
 Codex's chat, model selection, effort controls, edit proposals, and approvals remain Codex features.
 
@@ -179,13 +177,13 @@ EditorLM should expose only the local semantic retrieval capability that Codex d
 | --- | --- |
 | `semantic_search_sources(query, scope?, limit?)` | Return the requested number of semantically relevant normalized chunks and their source pointers: source path, source version, and the precise page, slide, heading, paragraph, or text range when available. |
 
-This result tells Codex where to look; it does not open or return the original source passage. Codex decides whether to retrieve, defines the query, scope, and result count, and can make additional refined calls. It then uses its normal file reading, Python, workspace search, and shell tools to read `CORPUS_MAP.md`, `GENERAL_SUMMARY.md`, context-directed summaries, normalized text, and the original source files. The EditorLM panel shows processing status to the user; Codex does not need a separate processing-status method.
+This result tells Codex where to look; it does not open or return the original source passage. Codex decides whether to retrieve, defines the query, scope, and result count, and can make additional refined calls. It then uses its normal file reading, Python, workspace search, and shell tools to read `CORPUS_MAP.md`, `GENERAL_SUMMARY.md`, context-directed summaries, normalized text, and the original source files. The panel shows only local file-registration counts; Codex reads processing artifacts directly when it needs processing status.
 
 ## Deliberate non-components
 
 - No custom LLM, chat service, or parallel thread/session database.
 - No custom document editor, Markdown diff system, Git interface, or version database.
-- No custom wrappers for reading source files, opening a source location, reading summaries, listing sources, or reporting status; these are ordinary Codex file operations or EditorLM panel information.
+- No custom wrappers for reading source files, opening a source location, reading summaries, listing sources, or reporting later workflow status; these are ordinary Codex file operations. The panel reports only account and local file registration.
 - No custom keyword index or duplicate file-search UI.
 - No custom PDF/DOCX/PPTX extraction engine in the MVP.
 - No dedicated OCR engine in the MVP.

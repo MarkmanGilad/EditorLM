@@ -102,7 +102,7 @@ During activation EditorLM:
 6. Creates workspace file watchers.
 7. Registers internal commands.
 8. Opens or installs the existing Codex sidebar extension.
-9. Schedules the EditorLM welcome page after every VS Code window start or reload, including for initialized projects.
+9. Schedules the EditorLM setup page only when the current folder is not initialized.
 
 ### 4.3 Events and callbacks
 
@@ -113,13 +113,12 @@ VS Code is event-driven. EditorLM does not run a permanent loop. Instead, VS Cod
 | VS Code finished starting | `activationEvents` in `package.json` | Calls `activate(context)`. |
 | Browser returns from email sign-in | `vscode.window.registerUriHandler(...)` | Reads the returned session, stores it in secure storage, refreshes the panel. |
 | Explorer needs the EditorLM panel | `registerWebviewViewProvider("editorlm.home", provider)` | Calls `EditorLmPanelProvider.resolveWebviewView`. |
-| User clicks a button inside the panel | `webview.onDidReceiveMessage(...)` | Starts sign-in, shows language choices, creates the project, copies a prompt, or restores defaults. |
+| User clicks a button inside the panel | `webview.onDidReceiveMessage(...)` | Starts sign-in, opens/selects a folder, shows language choices, or creates the project. |
 | User runs an EditorLM command | `registerCommand(...)` | Opens the language picker and initializes, or opens the welcome page. |
-| `PROJECT_SUBJECT.md` is created, changed, or deleted | `createFileSystemWatcher("**/PROJECT_SUBJECT.md")` | Refreshes the panel so the next workflow step changes. |
-| Any workspace file is created, changed, or deleted | `createFileSystemWatcher("**/*")` | Refreshes status; source files are locally registered after a short delay; user-facing artifact changes are added to `WORK_LOG.md`. |
+| Any workspace file is created, changed, or deleted | `createFileSystemWatcher("**/*")` | Refreshes file counts; source files under `sources/` are locally registered after a short delay. |
 | Startup delay expires | `setTimeout(...)` | Opens EditorLM welcome only when the folder is uninitialized. |
 
-The 750 ms source delay and 500 ms work-log delay are **debounces**. A save operation often produces several filesystem events. Waiting briefly cancels duplicate timers and processes one final change instead of repeating work.
+The 750 ms source delay is a **debounce**. A save or bulk move can produce several filesystem events; waiting briefly coalesces them before the serialized registration queue runs.
 
 ### 4.4 The EditorLM panel and Webview messages
 
@@ -136,7 +135,7 @@ The Explorer panel is a VS Code **Webview View**. It is a small HTML page render
 
 `EditorLmPanelProvider.resolveWebviewView()` receives those messages in TypeScript and performs the actual VS Code or filesystem operation. The HTML itself has no direct disk or network access.
 
-The provider's `render()` method recomputes the current workflow snapshot, account state, and local source inventory, then replaces the panel HTML. This is why the panel changes after a project is initialized, after the subject is approved, or when sources are added.
+The provider's `render()` method checks only whether the folder is initialized, reads the EditorLM account state, and computes the local source inventory/registration counts before replacing the panel HTML. It does not read `PROJECT_SUBJECT.md`, `CORPUS_MAP.md`, plans, or drafts. After initialization its only direction is **Ask the agent how to continue**.
 
 ## 5. What happens in an EditorLM project
 
@@ -152,7 +151,7 @@ When the user has an active EditorLM account and selects **Set Up EditorLM Proje
 - Root `AGENTS.md`: a short route map for Codex.
 - Root `PROJECT_SUBJECT.md` later, once the user and Codex agree it.
 - `.editorlm/PROJECT_MAP.md`: the hidden map from the project purpose to sources, knowledge artifacts, working files, and skills.
-- `.editorlm/WORK_LOG.md`: short automatic record of artifact changes.
+- `.editorlm/WORK_LOG.md`: short agent-maintained handoff record for meaningful artifact changes.
 - `.editorlm/skills/defaults/<name>/SKILL.md`: managed default instructions.
 - `.editorlm/skills/user/`: empty place for user-owned reusable skills.
 - `.editorlm/tools/README.md` and local extraction scripts.
@@ -161,18 +160,11 @@ When the user has an active EditorLM account and selects **Set Up EditorLM Proje
 
 Initialization finishes by scanning `sources/` and registering all supported formats locally. It does not summarize documents, embed them, use the web, or send content to an AI provider.
 
-### 5.2 Workflow state
+### 5.2 Initialization state and agent guidance
 
-`src/core/projectWorkflow.ts` turns a small snapshot into the message and Codex prompt displayed by the panel:
+`src/core/projectWorkflow.ts` contains only the pure decision for whether the setup action is available. The extension considers a folder initialized when root `AGENTS.md` exists. It does not compute a later workflow state.
 
-| Snapshot condition | Next panel guidance |
-| --- | --- |
-| No root `AGENTS.md` | Set up the project. |
-| No agreed `PROJECT_SUBJECT.md` | Type `Start Project Definition` in Codex. |
-| Subject agreed, no corpus completion marker | Type `Assess Source Processing`. |
-| Corpus map contains `editorlm_source_processing: complete` | Type `Review Evidence Gaps`. |
-
-The completion marker in `.editorlm/knowledge/corpus/CORPUS_MAP.md` is authoritative. `WORK_LOG.md` helps people resume work, but it is not allowed to decide whether source processing finished.
+After initialization, Codex reads the generated `AGENTS.md`, `.editorlm/PROJECT_MAP.md`, managed skills, and canonical project artifacts to determine what to recommend. The completion marker in `.editorlm/knowledge/corpus/CORPUS_MAP.md` remains authoritative for Codex; `WORK_LOG.md` is only a handoff record. None of these later artifacts changes the application panel.
 
 ### 5.3 Opening an existing folder
 
@@ -229,8 +221,8 @@ There are two ownership areas:
 
 | Location | Owner | Update behavior |
 | --- | --- | --- |
-| `.editorlm/skills/defaults/` | EditorLM | Refreshed by EditorLM updates and reset by **Restore EditorLM Workflow Defaults**. |
-| `.editorlm/skills/user/` | User | Preserved by updates and reset. |
+| `.editorlm/skills/defaults/` | EditorLM | Refreshed by EditorLM updates; no initialized-panel reset action is exposed. |
+| `.editorlm/skills/user/` | User | Preserved by updates. |
 | `.editorlm/tools/` | EditorLM | Managed scripts; Codex should report a product defect rather than silently patch them in a user project. |
 | User-facing files such as `PROJECT_SUBJECT.md`, plans, drafts, and source knowledge | User and Codex | Preserved. |
 
@@ -344,15 +336,14 @@ Production follow-up belongs to Stage 12: configure custom SMTP delivery, monito
 | File | Main responsibility | Important exported item or class |
 | --- | --- | --- |
 | `extension.ts` | Composition root: activation, VS Code registrations, filesystem events, welcome, account callback, panel wiring, project setup. | `activate(context)`; private `EditorLmPanelProvider` class. |
-| `core/projectWorkflow.ts` | Pure workflow-state decision rules; no VS Code UI or disk access. | `getWorkflowState`, `isProjectSubjectAgreed`, `getPrimaryWorkflowAction`. |
+| `core/projectWorkflow.ts` | Pure initialization-action decision; no VS Code UI or disk access. | `getPrimaryInitializationAction`. |
 | `integrations/codexSidebar.ts` | Small adapter that finds, installs if missing, activates, and opens the existing Codex sidebar. | `ensureCodexSidebar`. |
 | `project/projectInitializer.ts` | Creates/restores/upgrades the generated project shell, project `AGENTS.md`, skills, tool docs, settings, map, and work log. | `initializeProject`, `restoreEditorLmWorkflowDefaults`, `upgradeProjectSubjectStartGuidance`. |
 | `project/sourceExtractor.ts` | Contains the source text of the generated Python extractor script. Keeping it here lets the extension refresh the managed project tool. | `buildSourceExtractorScript`. |
-| `project/workLog.ts` | Decides which user-facing file changes belong in the work log and appends concise automatic entries. | `isWorkLoggablePath`, `appendAutomaticFileChange`. |
 | `sources/sourceDiscovery.ts` | Classifies workspace paths into supported sources, unsupported files, excluded items, and placement warnings without reading contents. | `collectSourceInventory`, `isSupportedSourcePath`. |
 | `sources/basicProcessing.ts` | Records source metadata, validates direct text sources, preserves special-format extraction links, and writes registry/history files. | `processBasicTextSource`, `processExistingBasicTextSources`, `getBasicProcessingSummary`. |
 | `ui/panel.ts` | Produces the EditorLM Explorer webview HTML and its message protocol. | `getEditorLmPanelHtml`; data types `PanelAction`, `EditorLmPanelState`. |
-| `ui/welcome.ts` | Produces the EditorLM welcome webview, shown after every window start or reload, with simple open-folder/Explorer messages. | `getWelcomeHtml`, `shouldShowWelcome`. |
+| `ui/welcome.ts` | Produces the minimal EditorLM setup webview, opened automatically only until the folder is initialized. | `getWelcomeHtml`, `shouldShowWelcome`. |
 | `gateway/accountService.ts` | Passwordless sign-in client and secure session storage for the EditorLM account. | `EditorLmAccountService` class. |
 | `gateway/embeddingContract.ts` | Pure validation and allowance policy shared conceptually with the future hosted gateway. | `parseEmbeddingRequest`, `assessEmbeddingAllowance`, `EditorLmEmbeddingGatewayError` class. |
 | `gateway/embeddingGatewayClient.ts` | Narrow extension-side client for the hosted embedding function; validates chunk-only requests and validates returned vectors/usage. It does not initiate embeddings itself. | `EditorLmEmbeddingGatewayClient` class. |
@@ -361,7 +352,7 @@ Production follow-up belongs to Stage 12: configure custom SMTP delivery, monito
 
 | File | What it protects |
 | --- | --- |
-| `projectWorkflow.test.ts` | Project initialization, language behavior, panel output, workflow transitions, watcher-driven source registration, source conversion, project upgrades, and extension integration boundaries. |
+| `projectWorkflow.test.ts` | Project initialization, language behavior, initialization-only UI boundaries, watcher-driven source registration, source conversion, project upgrades, and extension integration boundaries. |
 | `embeddingGatewayContract.test.ts` | Fixed-model request shape, safe allowance decisions, and rejection of unsafe gateway inputs. |
 
 ### Gateway: `gateway/supabase/`

@@ -24,11 +24,11 @@ The user should be able to turn a folder of mixed research material into a sourc
 
 1. The user creates or signs in to an active EditorLM account, then opens a folder in VS Code and initializes it as an EditorLM project, choosing conversation and artifact languages (English is the default for both).
 2. EditorLM creates missing project folders and default Codex skills, writes the language policy into project `AGENTS.md`, and safely previews any proposed organization of existing files.
-3. EditorLM proactively starts the `project-context` step; the user and Codex create an editable **Project Subject**: theme, intended output, central question or thesis, role/perspective, audience, constraints, and issues to explore.
-4. When the context is agreed, EditorLM asks the user to add source files in `sources/` or its subfolders. Each supported addition automatically receives fast local Basic Source Processing, with no AI or provider request.
-5. EditorLM shows which sources are ready, explains the AI processing scope, and prompts the user to press **Process Sources**; that explicit action remains required for Codex analysis and embeddings.
+3. EditorLM registers supported files already under `sources/` and continues updating the registry as files are added, changed, moved, or deleted. Its initialized panel shows only account/file counts and **Ask the agent how to continue**.
+4. When the user asks how to continue, Codex reads the managed skills and canonical project artifacts, explains the current position, and guides the user. The user and Codex create a compact **Project Subject** when appropriate: one paragraph of 3–5 sentences, maximum 120 words, containing only the intended output, central question or thesis, relevant perspective or audience, and the role of the sources.
+5. Codex assesses the smallest useful AI Source Processing scope and requests the required approval; the application does not explain or initiate that workflow.
 6. EditorLM performs AI Source Processing—Global Processing and Context Processing—then stores the resulting knowledge artifacts and retrieval index locally.
-7. When processing completes, EditorLM initiates the plan step: Codex proposes a first `planning/plan.md` draft for the user to approve, revise, or reject.
+7. When processing completes, Codex recognizes the canonical completion marker and guides the user through evidence review and planning when appropriate.
 8. Codex uses EditorLM's retrieval tools, source links, and context-directed summaries to identify supporting original passages.
 9. Codex creates or edits the Markdown file through its native proposal and approval flow; the user reviews the result in VS Code.
 10. The user can re-run Context Processing under a new perspective without re-embedding unchanged sources.
@@ -50,11 +50,10 @@ The user should be able to turn a folder of mixed research material into a sourc
 - Local semantic retrieval index with exact source links where available. Normalized extracted text is available to Codex for its existing Python and workspace keyword-search tools; EditorLM does not build a duplicate keyword index.
 - The sole additional Codex-facing retrieval capability is semantic search, which returns source pointers. Codex itself opens summaries, normalized text, and original sources using its existing capabilities; EditorLM does not add wrappers for those ordinary operations.
 - Normal workspace-relative paths in Codex prompts for source files, folders, and project Markdown artifacts; users can obtain them with VS Code Explorer's existing **Copy Relative Path** command.
-- Optional workflow guidance through default Codex skill folders supplied in each project: `project-context`, `source-processing`, research, plan, draft, review, and verify. `project-context` runs first and helps Codex and the user create the Project Subject. `source-processing` follows it and helps the user decide whether all relevant files are processed and which scope to select in EditorLM's existing **Process Sources** control. The `plan` skill creates the document outline and section structure in `planning/plan.md`; it may follow research or be used directly. Users can create or edit skills with Codex and reuse them by copying the complete folder to another project's `skills/` directory. EditorLM may offer shortcuts and templates, but does not create a separate skills runtime or skills database.
+- Optional workflow guidance through default Codex skill folders supplied in each project: `project-context`, `source-processing`, research, plan, draft, review, and verify. Codex selects the matching skill from the user's natural request and canonical project state; the application does not provide skill shortcuts or a workflow stage detector. Users can create or edit skills with Codex and reuse them by copying the complete folder to another project's `.editorlm/skills/user/` directory. EditorLM does not create a separate skills runtime or skills database.
 - Codex-managed ChatGPT authentication, threads, model/effort controls, proposed edits, and approvals.
 - Users may ask Codex to convert Markdown working documents into DOCX, PDF, PPTX, or other deliverables using Codex's existing capabilities. EditorLM does not build a separate export engine or export UI.
-- Processing status, per-file success/failure reporting, retry/reprocess controls, and token usage where a provider reports it.
-- Proactive milestone guidance: context first, source-upload confirmation, explicit processing prompt, proposed first plan after processing, then suggested next skills. It never bypasses processing confirmation or Codex's file-edit approval flow.
+- Concise account and local file-registration counts in the panel. Processing decisions, per-file remediation, token usage explanations, and later workflow guidance remain agent-led for now.
 - Independent conversation-language and artifact-language choices, recorded in project `AGENTS.md`; English is the default for both. Default project skills are translated into the selected conversation language when it is not English.
 
 ## Acceptance criteria
@@ -64,8 +63,8 @@ The MVP is ready for a user test when all of the following work in one local pro
 - A user can operate Codex freely: ask ordinary questions, create or edit Markdown documents, and use Codex's normal skills and file-edit workflow without being forced through an EditorLM workflow.
 - A user can choose an optional workflow skill and receive a useful next artifact or review step, such as a Project Subject, research notes, a plan, a draft section, or a verification checklist.
 - An active EditorLM account can initialize an empty folder or an existing research folder without moving files until the user approves each proposed move.
-- A user can create a Project Subject with Codex and select it before the first Source Processing run.
-- EditorLM proactively offers the next guided step after initialization, context agreement, source processing, and plan approval, while the user remains free to decline it.
+- A user can create a compact Project Subject with Codex before the first normal Source Processing run, including by asking Codex to distill it from a clearly identified registered document through a narrow local-reading path. Its prose body remains one paragraph of 3–5 sentences and no more than 120 words.
+- After initialization, the application displays **Ask the agent how to continue** while Codex derives and explains the next useful step from the managed skills and canonical project artifacts.
 - A user can choose separate conversation and artifact languages and see the resulting policy in project `AGENTS.md`.
 - A user who selects a non-English conversation language receives all default project skills in that language.
 - A user can process at least one source in each supported text format and see its general and context-directed knowledge artifacts.

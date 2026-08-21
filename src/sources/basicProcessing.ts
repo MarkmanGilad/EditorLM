@@ -2,7 +2,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { Dirent } from "node:fs";
 
-import { isSupportedSourcePath, isTemporaryOfficeFile } from "./sourceDiscovery.js";
+import { isSupportedSourcePath } from "./sourceDiscovery.js";
 
 export type BasicProcessingOutcome = "processed" | "failed" | "not-applicable";
 
@@ -12,9 +12,9 @@ export interface BasicProcessingResult {
 }
 
 export interface BasicProcessingSummary {
-  locallyPrepared: number;
+  registered: number;
   failed: number;
-  awaitingAi: number;
+  pendingRegistration: number;
 }
 
 interface SourceRegistry {
@@ -33,6 +33,7 @@ interface SourceRecord {
     kind: string;
     characterCount?: number;
     lineCount?: number;
+    estimatedTokenCount?: number;
     parsedTextPath?: string;
     locationMapPath?: string;
   };
@@ -81,20 +82,12 @@ export async function processBasicTextSource(
     const existing = registry.sources[relativePath];
     const existingProcessed = existing?.lastProcessed;
 
-    // Source extraction has already created the durable readable representation.
-    // A subsequent watcher/status pass for the unchanged file must not erase those
-    // links and send Codex back to the binary original.
-    if (existingProcessed?.parsedTextPath && existingProcessed.locationMapPath
+    // A corpus reconciliation scans every supported source. Leave an unchanged,
+    // successfully registered record intact so extracted-text links survive and
+    // repeated watcher events do not append duplicate processing history.
+    if (existing?.lastAttempt.outcome === "processed" && existingProcessed
       && existingProcessed.sourceSizeBytes === sourceStats.size
       && Math.abs(existingProcessed.sourceModifiedAtMs - sourceStats.mtimeMs) < 1) {
-      await writeProcessingState(registryPath, logPath, registry, {
-        at: now,
-        relativePath,
-        outcome: "processed",
-        preparation: "retained-existing-extraction",
-        sourceModifiedAtMs: sourceStats.mtimeMs,
-        sourceSizeBytes: sourceStats.size,
-      });
       return { outcome: "processed", relativePath };
     }
     const lastProcessed: SourceRecord["lastProcessed"] = {
@@ -113,6 +106,7 @@ export async function processBasicTextSource(
       lastProcessed.kind = "text-validated";
       lastProcessed.characterCount = source.length;
       lastProcessed.lineCount = source.length === 0 ? 0 : source.split(/\r?\n/).length;
+      lastProcessed.estimatedTokenCount = source.length === 0 ? 0 : Math.ceil(source.length / 4);
     }
 
     registry.sources[relativePath] = {
@@ -151,8 +145,66 @@ export async function processBasicTextSource(
 
 export async function processExistingBasicTextSources(projectRoot: string): Promise<BasicProcessingResult[]> {
   const sourcesDirectory = path.join(projectRoot, "sources");
-  await removeTemporaryOfficeRecords(projectRoot);
   const relativePaths = await collectSupportedSourcePaths(sourcesDirectory, "sources");
+  await removeMissingSourceRecords(projectRoot, new Set(relativePaths));
+  return processBasicSourcePaths(projectRoot, relativePaths);
+}
+
+export async function processBasicSourcePath(
+  projectRoot: string,
+  relativePath: string,
+): Promise<BasicProcessingResult[]> {
+  const normalizedPath = normalizeSourcePath(relativePath);
+  if (!(normalizedPath === "sources" || normalizedPath.startsWith("sources/"))) {
+    return [];
+  }
+
+  const absolutePath = path.join(projectRoot, ...normalizedPath.split("/"));
+  let sourceStats;
+  try {
+    sourceStats = await fs.stat(absolutePath);
+  } catch (error) {
+    if (isNotFound(error)) {
+      return [];
+    }
+    throw error;
+  }
+
+  if (sourceStats.isFile()) {
+    return isSupportedSourcePath(normalizedPath)
+      ? [await processBasicTextSource(projectRoot, normalizedPath)]
+      : [];
+  }
+  if (!sourceStats.isDirectory()) {
+    return [];
+  }
+
+  const relativePaths = await collectSupportedSourcePaths(absolutePath, normalizedPath);
+  return processBasicSourcePaths(projectRoot, relativePaths);
+}
+
+export async function removeBasicSourcePath(
+  projectRoot: string,
+  relativePath: string,
+): Promise<string[]> {
+  const normalizedPath = normalizeSourcePath(relativePath);
+  if (!(normalizedPath === "sources" || normalizedPath.startsWith("sources/"))) {
+    return [];
+  }
+  const registryPath = path.join(projectRoot, ".editorlm", "state", "source-registry.json");
+  const registry = await readRegistry(registryPath);
+  const pathPrefix = `${normalizedPath}/`;
+  const removedPaths = Object.keys(registry.sources)
+    .filter((sourcePath) => sourcePath === normalizedPath || sourcePath.startsWith(pathPrefix))
+    .sort((left, right) => left.localeCompare(right));
+  await removeRegistryPaths(projectRoot, registry, removedPaths);
+  return removedPaths;
+}
+
+async function processBasicSourcePaths(
+  projectRoot: string,
+  relativePaths: readonly string[],
+): Promise<BasicProcessingResult[]> {
   const results: BasicProcessingResult[] = [];
   for (const relativePath of relativePaths) {
     results.push(await processBasicTextSource(projectRoot, relativePath));
@@ -160,19 +212,48 @@ export async function processExistingBasicTextSources(projectRoot: string): Prom
   return results;
 }
 
-async function removeTemporaryOfficeRecords(projectRoot: string): Promise<void> {
+async function removeMissingSourceRecords(
+  projectRoot: string,
+  currentSourcePaths: ReadonlySet<string>,
+): Promise<void> {
   const registryPath = path.join(projectRoot, ".editorlm", "state", "source-registry.json");
   const registry = await readRegistry(registryPath);
-  const temporaryPaths = Object.keys(registry.sources).filter(isTemporaryOfficeFile);
-  if (temporaryPaths.length === 0) {
+  const removedPaths = Object.keys(registry.sources)
+    .filter((relativePath) => relativePath.startsWith("sources/") && !currentSourcePaths.has(relativePath))
+    .sort((left, right) => left.localeCompare(right));
+  await removeRegistryPaths(projectRoot, registry, removedPaths);
+}
+
+async function removeRegistryPaths(
+  projectRoot: string,
+  registry: SourceRegistry,
+  removedPaths: readonly string[],
+): Promise<void> {
+  if (removedPaths.length === 0) {
     return;
   }
-  for (const temporaryPath of temporaryPaths) {
-    delete registry.sources[temporaryPath];
+  const registryPath = path.join(projectRoot, ".editorlm", "state", "source-registry.json");
+  const logPath = path.join(projectRoot, ".editorlm", "state", "processing-log.jsonl");
+  const now = new Date().toISOString();
+  for (const removedPath of removedPaths) {
+    delete registry.sources[removedPath];
   }
-  registry.updatedAt = new Date().toISOString();
+  registry.updatedAt = now;
   await fs.mkdir(path.dirname(registryPath), { recursive: true });
   await fs.writeFile(registryPath, `${JSON.stringify(registry, null, 2)}\n`, "utf8");
+  await fs.appendFile(
+    logPath,
+    `${removedPaths.map((relativePath) => JSON.stringify({
+      at: now,
+      relativePath,
+      outcome: "removed",
+    })).join("\n")}\n`,
+    "utf8",
+  );
+}
+
+function normalizeSourcePath(relativePath: string): string {
+  return relativePath.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+|\/+$/g, "");
 }
 
 export async function getBasicProcessingSummary(
@@ -180,7 +261,7 @@ export async function getBasicProcessingSummary(
   sourcePaths: readonly string[],
 ): Promise<BasicProcessingSummary> {
   const registry = await readRegistry(path.join(projectRoot, ".editorlm", "state", "source-registry.json"));
-  let locallyPrepared = 0;
+  let registered = 0;
   let failed = 0;
 
   for (const sourcePath of sourcePaths) {
@@ -188,14 +269,14 @@ export async function getBasicProcessingSummary(
     if (record?.lastAttempt.outcome === "failed") {
       failed += 1;
     } else if (record?.lastProcessed) {
-      locallyPrepared += 1;
+      registered += 1;
     }
   }
 
   return {
-    locallyPrepared,
+    registered,
     failed,
-    awaitingAi: Math.max(0, sourcePaths.length - locallyPrepared - failed),
+    pendingRegistration: Math.max(0, sourcePaths.length - registered - failed),
   };
 }
 

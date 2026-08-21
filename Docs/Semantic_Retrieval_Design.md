@@ -46,7 +46,7 @@ It returns relevant normalized chunks and pointers, not the complete source or a
 5. When meaning-based retrieval would help, Codex calls EditorLM with the query, scope, and result count it judges useful. It may make further, refined calls.
 6. Codex opens the indicated summaries or original source files itself, verifies the material, and responds or proposes a Markdown edit.
 
-The user does not manage vectors, chunk IDs, or a separate search screen. VS Code's workspace watcher identifies file additions, changes, renames, and deletions; EditorLM presents that status in its panel and links processed files to their generated knowledge artifacts.
+The user does not manage vectors, chunk IDs, or a separate search screen. VS Code's workspace watcher identifies file additions, changes, renames, and deletions; EditorLM presents concise registration counts in its panel. Codex follows `.editorlm/PROJECT_MAP.md` and corpus artifacts to locate generated knowledge.
 
 ## Processing and retrieval flow
 

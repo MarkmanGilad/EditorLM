@@ -21,15 +21,15 @@
 
 Source Processing is EditorLM's main differentiated workflow. It turns a local collection of source files into reusable, context-directed knowledge that Codex can navigate while helping the user create a document. It has two deliberately separate parts: automatic, local **Basic Source Processing** and user-approved, Codex-led **AI Source Processing**.
 
-When supported source files appear or change under `sources/`, EditorLM automatically performs only the fast local Basic Source Processing needed to make them ready: format detection, readable-text validation or extraction where supported, source-location persistence, and local registry/log updates. It makes no Codex, embedding, provider, or other network request.
+When supported source files appear or change under `sources/`, EditorLM automatically performs only the fast local Basic Source Processing needed to make them ready: format detection, readable-text validation or extraction where supported, source-location persistence, and local registry/log updates. It makes no Codex, embedding, provider, or other network request. Before the Project Subject is agreed, Codex may additionally read or locally convert the smallest clearly identified document scope only when the user asks to use those documents to define the subject; that limited Project Definition step does not create normal Source Processing summaries or completion state.
 
-Codex controls the recommendation, not the decision: after inspecting the ready corpus and the user's task, it advises whether AI Source Processing would help and proposes the smallest useful scope. The user approves, changes, or declines that scope; a user may edit the project skill to waive future approval. The EditorLM panel has no processing button and only reports state plus the next Codex prompt.
+Codex controls the recommendation, not the decision: after inspecting the ready corpus and the user's task, it advises whether AI Source Processing would help and proposes the smallest useful scope. The user approves, changes, or declines that scope; a user may edit a project skill to waive future approval. The EditorLM panel has no processing button or stage-specific prompt; it reports concise registration counts plus **Ask the agent how to continue**.
 
 ## What starts a processing run
 
 The user adds source files through Windows or VS Code into `sources/`. EditorLM automatically performs local source registration for supported files after the watcher settles. The user later asks Codex to assess source processing. Codex uses one relevance rule for the complete registered corpus: Project Subject, user instructions, paths, and filenames—not file format—determine the proposed scope. After approval it reads directly readable sources or runs the documented local extractor first for selected special formats, then creates the same knowledge artifacts. A name/path that does not reveal relevance is a reason to read the file, not to omit it. Documents in root-level `excluded/` are deliberately outside the corpus: they are not candidates for either step, do not create index or status records, and are not used as evidence unless the user explicitly moves or requests them.
 
-Before the first run for a corpus, the user and Codex create an editable **Project Subject** in their normal workflow. The user selects that saved Markdown artifact in EditorLM. The user can later choose another artifact, revise it with Codex, or process a different scope. The processing panel makes the active Project Subject visible without preventing the user from using Codex freely for ordinary work.
+Before the first run for a corpus, the user and Codex create an editable **Project Subject** in their normal workflow. Codex reads the saved Markdown artifact to direct later work. The user can revise it with Codex or establish another compact context for a different task. The EditorLM panel remains limited to setup and file-registration status; it does not inspect or select workflow artifacts.
 
 AI Source Processing does not begin merely from a file watcher. EditorLM uses VS Code's existing workspace file watcher to identify added, changed, renamed, or deleted files, automatically runs the bounded local Basic Source Processing for eligible files, and displays their status. It never sends content to Codex or the embedding gateway without the user's command.
 
@@ -51,15 +51,9 @@ Before a full rebuild or an action that replaces generated artifacts, EditorLM i
 
 ## Project Subject
 
-The user and Codex build the Project Subject together using normal Codex chat, skills, and file-writing behavior. The artifact is editable Markdown, normally `planning/project_subject.md`, and can describe:
+The user and Codex build `PROJECT_SUBJECT.md` together using normal Codex chat, skills, and file-writing behavior. It is compact directional context rather than a specification: after optional agreement frontmatter, its body is exactly one prose paragraph of 3–5 complete sentences and no more than 120 words. It contains only the intended output, central question or thesis, relevant perspective or audience, and how sources should support the work. It has no headings, lists, sections, source summaries, background narrative, or detailed requirements.
 
-- What the user wants to create;
-- The main question, thesis, or requested outcome;
-- The role, side, or perspective that applies;
-- The intended audience; and
-- Constraints, issues, evidence, or counterarguments that matter.
-
-EditorLM selects and reads the saved artifact. It supplies the artifact to Codex when Codex creates context-directed summaries. It guides Source Processing from the beginning; it is not merely later chat history. EditorLM does not collect this information in a custom form or edit it itself.
+Codex reads this compact artifact when creating context-directed summaries and never expands or rewrites it during Source Processing. Detailed requirements remain in their original source and move into `PLAN.md` or another working artifact only when later work needs them.
 
 ## Processing pipeline
 
