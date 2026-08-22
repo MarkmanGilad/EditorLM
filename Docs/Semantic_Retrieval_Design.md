@@ -37,14 +37,14 @@ semantic_search_sources(query, scope?, limit?)
 
 It returns relevant normalized chunks and pointers, not the complete source or a custom file-reading response. Codex decides whether to call it, writes the query, selects the scope and requested result count, then may refine the query or make additional calls before opening sources.
 
-Stage 8 also exposes narrow supporting tools for project status, embedding quotes, approved embedding execution, and embedding status. These are workflow and index-management operations, not substitutes for Codex's normal file-reading or project-navigation capabilities. The managed embedding skill explains when to use them and requires a separate quote and explicit user approval before source text is sent to the embedding gateway.
+Stage 8 also exposes narrow supporting tools for project status, internal embedding quotes, embedding execution, and embedding status. These are workflow and index-management operations, not substitutes for Codex's normal file-reading or project-navigation capabilities. The managed skill uses them automatically for completed sources under the standing installation consent.
 
 ## User-visible behavior
 
 1. The user adds sources through Windows or the VS Code Explorer; EditorLM automatically completes bounded, local Basic Source Processing and shows readiness/status.
 2. The user and Codex create or select a Project Subject, then Codex proposes the smallest useful Source Processing scope and waits for approval.
 3. Codex creates or updates local global and context-directed knowledge artifacts for the approved sources.
-4. When semantic retrieval would materially help, Codex obtains an embedding quote, explains its scope and allowance impact, and waits for separate explicit approval.
+4. When a source is fully processed, Codex obtains an internal embedding quote and embeds it automatically with an exact scope.
 5. EditorLM embeds only the approved processed-source chunks and updates the local semantic index.
 6. Later, the user asks Codex an ordinary question or requests an artifact.
 7. When meaning-based retrieval would help, Codex calls EditorLM with the query, scope, and result count it judges useful. It may make further, refined calls.
@@ -60,7 +60,7 @@ Source file added or changed
   -> Codex proposes AI Source Processing scope and user approves
   -> Codex-assisted text extraction and source-location capture where needed
   -> normalized text + source map (local)
-  -> Codex obtains embedding quote and separate user approval
+  -> Codex obtains and executes an internal embedding quote
   -> deterministic chunks tied to their source version (local)
   -> embedding provider creates vectors from chunks
   -> local semantic index
@@ -132,7 +132,7 @@ The user has two distinct sign-ins:
 1. **ChatGPT/Codex account** — managed by Codex in its own VS Code extension for all agent work.
 2. **EditorLM account** — used by EditorLM only for its paid-by-EditorLM external services, beginning with embeddings.
 
-The beta provides a manually assigned or included embedding-token allowance with a hard server-side limit and no payment collection. Before an embedding provider call, Codex obtains a versioned quote, explains the estimated token/credit impact, and waits for separate approval. The gateway then reserves the estimate, settles successful actual usage idempotently, and releases unused allowance. A later paid plan may add subscriptions, prepaid credits, and a usage dashboard without changing the local source-data boundary.
+The beta provides a manually assigned or included embedding-token allowance with a hard server-side limit and no payment collection. Installation records the two usage acknowledgements once. Before an embedding provider call, Codex obtains a versioned internal quote; the gateway reserves the estimate, settles successful usage idempotently, and releases unused allowance. The extension warns at 75% and exhaustion. A later purchase flow requires separate transaction confirmation.
 
 Later options are:
 
@@ -155,7 +155,7 @@ Later options are:
 
 ## Open decisions
 
-The local architecture decisions are implemented: stdio MCP with extension-initiated one-click consent plus explicit recovery/removal, a named-pipe extension bridge that keeps SecretStorage inside VS Code, eight-hour revocable query authorization, and built-in SQLite with Float32 BLOBs and exact cosine ranking.
+The local architecture decisions are implemented: stdio MCP with extension-initiated registration plus explicit recovery/removal, a named-pipe extension bridge that keeps SecretStorage inside VS Code, shared installation-consent enforcement without timed query authorization, and built-in SQLite with Float32 BLOBs and exact cosine ranking.
 
 Remaining decisions are evaluation-driven:
 

@@ -5,6 +5,8 @@ description: Review an implemented stage against its approved requirements, plan
 
 # Stage Review
 
+Keep the user-facing review brief: report only actionable findings and omit routine pass details unless requested.
+
 1. Read the project definition, implementation plan, current stage document, implementation log, changed source files, and relevant tests.
 2. Compare the implementation with the approved scope, including the classes or modules allowed to change.
 3. Report findings as bugs, risks, missing tests, documentation gaps, or confirmed pass items.

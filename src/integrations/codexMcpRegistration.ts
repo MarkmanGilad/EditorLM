@@ -3,33 +3,36 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
 
-import { addEditorLmMcpSection, hasEditorLmMcpSection, removeEditorLmMcpSection, shouldOfferEditorLmMcpRegistration } from "./codexMcpConfig.js";
+import { hasUsageConsent } from "../core/usageConsent.js";
+import { addEditorLmMcpSection, hasEditorLmMcpSection, removeEditorLmMcpSection } from "./codexMcpConfig.js";
 import { findSqliteCapableNodeRuntime } from "./nodeRuntime.js";
 
-const automaticRegistrationOfferKey = "editorlm.mcpRegistrationOffered.v1";
+const installationRegistrationAppliedKey = "editorlm.mcpInstallationRegistrationApplied.v2";
 
 export async function isEditorLmMcpRegistered(): Promise<boolean> {
   try { return hasEditorLmMcpSection(await fs.readFile(codexConfigPath(), "utf8")); } catch { return false; }
 }
 
-export async function offerEditorLmMcpRegistration(context: vscode.ExtensionContext, descriptorPath: string): Promise<void> {
-  const registered = await isEditorLmMcpRegistered();
-  const alreadyOffered = context.globalState.get<boolean>(automaticRegistrationOfferKey, false);
-  if (!shouldOfferEditorLmMcpRegistration(registered, alreadyOffered)) return;
-  const enabled = await enableEditorLmMcp(context, descriptorPath);
-  await context.globalState.update(automaticRegistrationOfferKey, true);
-  if (!enabled) {
-    void vscode.window.showInformationMessage("EditorLM tools were not enabled. You can enable them later with EditorLM: Enable Tools in Codex.");
-  }
+export async function applyInstallationMcpRegistration(context: vscode.ExtensionContext, descriptorPath: string): Promise<boolean> {
+  if (!await hasUsageConsent()) return false;
+  if (context.globalState.get<boolean>(installationRegistrationAppliedKey, false)) return isEditorLmMcpRegistered();
+  await registerEditorLmMcp(context, descriptorPath);
+  await context.globalState.update(installationRegistrationAppliedKey, true);
+  return true;
 }
 
 export async function enableEditorLmMcp(context: vscode.ExtensionContext, descriptorPath: string): Promise<boolean> {
-  const confirmation = await vscode.window.showWarningMessage(
-    "Finish EditorLM installation by enabling its local tools in Codex? EditorLM will add one removable MCP server entry to your personal Codex configuration. It stores no EditorLM account token or provider key.",
-    { modal: true },
-    "Enable EditorLM Tools",
-  );
-  if (confirmation !== "Enable EditorLM Tools") return false;
+  if (!await hasUsageConsent()) {
+    void vscode.window.showWarningMessage("Accept the EditorLM installation conditions before enabling its Codex tools.");
+    return false;
+  }
+  await registerEditorLmMcp(context, descriptorPath);
+  await context.globalState.update(installationRegistrationAppliedKey, true);
+  void vscode.window.showInformationMessage("EditorLM tools were registered. Restart Codex or open a new Codex task to load them.");
+  return true;
+}
+
+async function registerEditorLmMcp(context: vscode.ExtensionContext, descriptorPath: string): Promise<void> {
   const runtimeServer = await installRuntime(context);
   const nodeCommand = await findSqliteCapableNodeRuntime();
   const configPath = codexConfigPath();
@@ -37,8 +40,6 @@ export async function enableEditorLmMcp(context: vscode.ExtensionContext, descri
   const current = await fs.readFile(configPath, "utf8").catch(() => "");
   const updated = addEditorLmMcpSection(current, nodeCommand, runtimeServer, descriptorPath);
   await atomicWrite(configPath, updated);
-  void vscode.window.showInformationMessage("EditorLM tools were registered. Restart Codex or open a new Codex task to load them.");
-  return true;
 }
 
 export async function disableEditorLmMcp(): Promise<void> {
@@ -59,7 +60,7 @@ export async function refreshRegisteredMcpRuntime(context: vscode.ExtensionConte
 async function installRuntime(context: vscode.ExtensionContext): Promise<string> {
   const runtimeRoot = path.join(context.globalStorageUri.fsPath, "mcp-runtime");
   await fs.mkdir(runtimeRoot, { recursive: true });
-  for (const folder of ["mcp", "embedding", "gateway"]) {
+  for (const folder of ["mcp", "embedding", "gateway", "shared"]) {
     await fs.cp(path.join(context.extensionPath, "out", "src", folder), path.join(runtimeRoot, folder), { recursive: true, force: true });
   }
   return path.join(runtimeRoot, "mcp", "server.js");

@@ -20,7 +20,7 @@ This stage is the first implementation of the product's core advantage: the corp
 
 ## Implementation boundary
 
-Stage 5 does **not** add a new EditorLM processing engine, command, button, parser, database, tool server, or status UI. Codex already knows how to read Markdown and plain-text files and write Markdown artifacts.
+Stage 5 does **not** add a new EditorLM processing engine, command, button, parser, database, tool server, or status UI. Codex already knows how to read directly readable documents, source code, and text configuration files and write Markdown artifacts.
 
 The main EditorLM implementation is the project guidance: the generated root `AGENTS.md` and managed `.editorlm/skills/defaults/source-processing/SKILL.md` tell Codex when to propose processing, how to obtain approval, which artifacts to create, and what next action to give the user. User customizations belong under `.editorlm/skills/user/`.
 
@@ -42,16 +42,17 @@ Codex must wait for the user's explicit approval before reading a selected sourc
 
 ## Codex workflow
 
-For each approved Markdown or plain-text source, Codex:
+For each approved directly readable source—including Markdown, plain text, source code, and supported text configuration—Codex:
 
 1. Opens the original file in `sources/`.
 2. Creates or refreshes the source's **Level A overview entry**: one to three neutral sentences and concise topic labels for `CORPUS_OVERVIEW.md`.
 3. Creates or refreshes the neutral **Level B general summary**.
 4. Creates or refreshes the high-recall **Level C context summary** for the agreed Project Subject.
 5. Updates the corpus map with links to the original and generated artifacts.
-6. Tells the user what was processed, what remains unprocessed, and one clear next action.
+6. Adds `editorlm_source_processed: sources/path/to/file.ext` beside the completed map entry, enabling a later explicit incremental embedding scope without claiming corpus-wide completion.
+7. Tells the user what was processed, what remains unprocessed, and one clear next action.
 
-Codex uses normal workspace reading and its normal file-edit approval flow. There is no `process-sources` command, custom chat, or custom source reader for Markdown/text. The source-processing skill gives Codex the workflow; the generated Markdown files are the connection back to EditorLM.
+Codex uses normal workspace reading and its normal file-edit approval flow. There is no `process-sources` command, custom chat, or custom source reader for directly readable text. The source-processing skill gives Codex the workflow; the generated Markdown files are the connection back to EditorLM.
 
 ## Generated artifacts
 
@@ -77,7 +78,7 @@ The processing creates three distinct knowledge levels from each approved source
 
 `CORPUS_MAP.md` connects all of those artifacts to the original file.
 
-For Markdown and plain text, there is no duplicate parsed-text file: the original is already the readable Level-D source.
+For directly readable document, code, and configuration text, there is no duplicate parsed-text file: the original is already the readable Level-D source.
 
 ## What Stage 5 does not do
 
@@ -88,11 +89,12 @@ For Markdown and plain text, there is no duplicate parsed-text file: the origina
 
 ## Acceptance criteria
 
-- For an approved Markdown or plain-text source, Codex creates the Level A–C artifacts in the documented locations and links them in `CORPUS_MAP.md`.
+- For an approved directly readable document, code, or configuration source, Codex creates the Level A–C artifacts in the documented locations and links them in `CORPUS_MAP.md`.
 - Codex never processes a source merely because it was added or because the user typed **Assess Source Processing**.
 - The user can approve a narrow scope and see exactly which sources were processed.
 - For an initial corpus run, Codex recommends all registered readable-text sources but lets the user exclude any source or folder before processing begins.
 - Each approved source produces the three documented knowledge levels: a one-to-three-sentence overview entry, a general summary, and an active-context summary.
+- Each fully processed source receives its exact per-source completion record; a partial or merely assessed source does not.
 - Codex preserves the original source and opens it again when verifying an important claim, quotation, or conclusion.
 - A new Project Subject creates a new context summary without recreating the unchanged general summary.
 - An exceptionally long source is not summarized as a whole first: Codex creates exact derived sections after approval, summarizes them one at a time, and synthesizes the document summaries while preserving the original source and canonical extracted text.

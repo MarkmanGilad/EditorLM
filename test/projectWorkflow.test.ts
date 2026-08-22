@@ -165,24 +165,32 @@ test("Stage 4 classifies sources without reading their contents", () => {
     "sources/notes.md",
     "sources/data.csv",
     "sources/evidence.xlsx",
-      "sources/letter.rtf",
-      "sources/~$evidence.docx",
-      "sources/archive.zip",
-      "outside-paper.docx",
-      "knowledge/generated.md",
-      "knowledge/misplaced-source.pdf",
-      ".editorlm/excluded/not-for-this-project.pdf",
-      "planning/plan.md",
-      "tools/README.md",
-      "AGENTS.md",
-      "PROJECT_MAP.md",
-      "PROJECT_SUBJECT.md",
-      "PLAN.md",
-      "docs/PROJECT_MAP.md",
+    "sources/letter.rtf",
+    "sources/code/analyze.py",
+    "sources/code/client.js",
+    "sources/code/service.cs",
+    "sources/config/settings.yaml",
+    "sources/~$evidence.docx",
+    "sources/archive.zip",
+    "outside-paper.docx",
+    "knowledge/generated.md",
+    "knowledge/misplaced-source.pdf",
+    ".editorlm/excluded/not-for-this-project.pdf",
+    "planning/plan.md",
+    "tools/README.md",
+    "AGENTS.md",
+    "PROJECT_MAP.md",
+    "PROJECT_SUBJECT.md",
+    "PLAN.md",
+    "docs/PROJECT_MAP.md",
   ]);
 
   assert.deepEqual(inventory.unprocessed.map((source) => source.path), [
     "sources/cases/smith.pdf",
+    "sources/code/analyze.py",
+    "sources/code/client.js",
+    "sources/code/service.cs",
+    "sources/config/settings.yaml",
     "sources/data.csv",
     "sources/evidence.xlsx",
     "sources/letter.rtf",
@@ -192,6 +200,28 @@ test("Stage 4 classifies sources without reading their contents", () => {
   assert.deepEqual(inventory.needsPlacementReview.map((source) => source.path), ["outside-paper.docx"]);
   assert.equal(inventory.excludedCount, 1);
   assert.equal(inventory.unprocessed.some((source) => source.path.includes("~$")), false);
+});
+
+test("Basic Source Processing validates and registers code and configuration files as readable text", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-code-processing-"));
+  try {
+    await mkdir(join(root, "sources"));
+    await writeFile(join(root, "sources", "analysis.py"), "def answer():\n    return 42\n", "utf8");
+    await writeFile(join(root, "sources", "settings.json"), "{\"language\":\"en\"}\n", "utf8");
+
+    const results = await processExistingBasicTextSources(root);
+    assert.deepEqual(results.map((result) => result.relativePath), ["sources/analysis.py", "sources/settings.json"]);
+    const registry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8")) as {
+      sources: Record<string, { format: string; lastProcessed: { kind: string; characterCount?: number; lineCount?: number } }>;
+    };
+    assert.equal(registry.sources["sources/analysis.py"].format, "code");
+    assert.equal(registry.sources["sources/analysis.py"].lastProcessed.kind, "text-validated");
+    assert.equal(registry.sources["sources/analysis.py"].lastProcessed.lineCount, 3);
+    assert.equal(registry.sources["sources/settings.json"].format, "structured-text");
+    assert.equal(registry.sources["sources/settings.json"].lastProcessed.characterCount, 18);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("Basic Source Processing automatically records a directly readable source locally", async () => {
@@ -703,13 +733,28 @@ test("the Windows release launcher installs the adjacent VSIX and can bootstrap 
   assert.match(installer, /"--profile", \$editorLmProfile, "--new-window"/);
   assert.match(installer, /Ensure-EditorLmProfile \$codeCommand/);
   assert.match(installer, /editorLmWindowsBeforeBootstrap/);
+  assert.match(installer, /editorLmBootstrapHandles/);
   assert.match(installer, /editorLmBootstrapCreated/);
-  assert.match(installer, /VisibleWindowsForProcessName/);
+  assert.match(installer, /WindowsForProcessName/);
+  assert.match(installer, /ShowWindowAsync/);
+  assert.match(installer, /StartContinuousHide/);
+  assert.match(installer, /HiddenWindowHandles/);
+  assert.match(installer, /StopContinuousHide/);
+  assert.match(installer, /while \(\[DateTime\]::UtcNow -lt \$profileDeadline\)/);
+  assert.match(installer, /while \(\[DateTime\]::UtcNow -lt \$closeDeadline\)/);
+  assert.doesNotMatch(installer, /for \(\$attempt = 0; \$attempt -lt 40; \$attempt\+\+\) \{\s*Start-Sleep -Milliseconds 50/);
   assert.match(installer, /Close-EditorLmBootstrapWindow/);
   assert.match(installer, /Get-VsCodeWindowHandles \| Where-Object \{ \$_ -notin \$editorLmWindowsBeforeBootstrap \}/);
   assert.match(installer, /PostMessage\(\$handle, 0x0010/);
+  assert.match(installer, /finally \{\s*Close-EditorLmBootstrapWindow/);
+  assert.match(installer, /"--profile", \$editorLmProfile, "--new-window" -WindowStyle Hidden/);
   assert.doesNotMatch(installer, /"--profile", \$editorLmProfile, "--reuse-window"/);
   assert.match(installer, /function Install-ProfileExtension/);
+  assert.match(installer, /\[switch\]\$Force/);
+  assert.match(installer, /if \(\$Force\) \{\s*\$installArguments \+= "--force"/);
+  assert.match(installer, /Install-ProfileExtension \$codeCommand \$dependency\.Id \$dependency\.Name\s*\r?\n/);
+  assert.doesNotMatch(installer, /Install-ProfileExtension \$codeCommand \$dependency\.Id \$dependency\.Name -Force/);
+  assert.match(installer, /Install-ProfileExtension \$codeCommand \$vsixFiles\[0\]\.FullName .* -Force/);
   assert.match(installer, /function Start-VsCodeCliProcess/);
   assert.match(installer, /System\.Diagnostics\.ProcessStartInfo/);
   assert.match(installer, /FileName = \$env:ComSpec/);
@@ -753,16 +798,38 @@ test("the Windows release launcher installs the adjacent VSIX and can bootstrap 
   assert.match(installerDefinition, /install-\{#Version\}\.log/);
   assert.match(installerDefinition, /Open the log now\?/);
   assert.match(installerDefinition, /npbstMarquee/);
+  assert.match(installerDefinition, /CreateInputOptionPage/);
+  assert.match(installerDefinition, /UsageConsentPage\.Values\[0\]/);
+  assert.match(installerDefinition, /UsageConsentPage\.Values\[1\]/);
+  assert.match(installerDefinition, /chatGptAccountAccepted/);
+  assert.match(installerDefinition, /editorLmTokenCostsAccepted/);
+  assert.match(installerDefinition, /codexToolsAccepted/);
+  assert.match(installerDefinition, /allows its five local Codex tools/);
+  assert.match(installerDefinition, /VS Code may open and close more than once/);
+  assert.match(installerDefinition, /Wait until setup finishes and the final EditorLM window opens/);
+  assert.match(installerDefinition, /VS Code may open and close; wait for the final EditorLM window/);
+  assert.match(installerDefinition, /usage-consent\.json/);
+  assert.match(installerDefinition, /function InitializeSetup\(\): Boolean;/);
+  assert.match(installerDefinition, /if WizardSilent then/);
+  assert.match(installerDefinition, /Silent installation is not supported because EditorLM requires two usage acknowledgements/);
+  assert.match(installerDefinition, /Result := False;/);
 });
 
 test("EditorLM opens its welcome page only until the project is initialized", () => {
   assert.equal(shouldShowWelcome({ workspaceOpen: false, initialized: false, accountState: "signed-out" }), true);
   assert.equal(shouldShowWelcome({ workspaceOpen: true, initialized: false, accountState: "active" }), true);
   assert.equal(shouldShowWelcome({ workspaceOpen: true, initialized: true, accountState: "active" }), false);
+  assert.equal(shouldShowWelcome({ workspaceOpen: true, initialized: true, accountState: "active", usageConsentAccepted: false }), true);
   assert.ok(welcomeStartupDelayMs > 0);
 });
 
 test("the welcome page handles setup without explaining the later workflow", () => {
+  const needsConsent = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "signed-out", usageConsentAccepted: false });
+  assert.match(needsConsent, /Codex uses my ChatGPT account/);
+  assert.match(needsConsent, /Embeddings and semantic search consume EditorLM tokens/);
+  assert.match(needsConsent, /data-command="accept-usage-consent" disabled/);
+  assert.doesNotMatch(needsConsent, /Sign In to EditorLM/);
+
   const signedOut = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "signed-out" });
   assert.match(signedOut, /Connect your EditorLM account/);
   assert.match(signedOut, /data-command="editorlm-sign-in">Sign In to EditorLM/);
@@ -796,6 +863,12 @@ test("the EditorLM panel renders the one permitted setup button", () => {
   });
   assert.match(html, /<button class="primary" data-command="open-setup">Set Up EditorLM Project<\/button>/);
   assert.doesNotMatch(html, /Ask the agent how to continue/);
+});
+
+test("the EditorLM panel sends missing installer consent back to the setup page", () => {
+  const html = getEditorLmPanelHtml({ initialized: false, usageConsentAccepted: false });
+  assert.match(html, /data-command="open-welcome">Review Usage Terms/);
+  assert.doesNotMatch(html, /Set Up EditorLM Project|Ask the agent how to continue/);
 });
 
 test("the EditorLM panel asks for a folder before offering project setup", () => {
@@ -943,6 +1016,17 @@ test("the app does not inspect workflow artifacts or direct the user to a projec
   assert.doesNotMatch(extensionSource, /workspace\.fs\.writeFile|copyFile|fs\.rename/);
 });
 
+test("project initialization and gateway calls enforce the shared one-time usage consent", async () => {
+  const extensionSource = await readFile("src/extension.ts", "utf8");
+  const bridgeSource = await readFile("src/integrations/editorLmBridge.ts", "utf8");
+  assert.match(extensionSource, /if \(!await hasUsageConsent\(\)\)/);
+  assert.match(extensionSource, /acceptUsageConsent\(\)/);
+  assert.match(bridgeSource, /usage_consent_required/);
+  assert.match(bridgeSource, /allowanceWarningLevel/);
+  assert.match(bridgeSource, /used 75% of your EditorLM token allowance/);
+  assert.match(bridgeSource, /token allowance is used up/);
+});
+
 test("initialization creates the approved local project shell", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-project-"));
   try {
@@ -969,7 +1053,10 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(agents, /At the end of every response, state one clear next action/);
     assert.match(agents, /editorlm-canonical-status: v1/);
     assert.match(agents, /do not tell the user to run Source Processing again/);
-    assert.match(agents, /editorlm-agent-workflow: v9/);
+    assert.match(agents, /editorlm-agent-workflow: v12/);
+    assert.match(agents, /editorlm-concise-responses: v1/);
+    assert.match(agents, /only the outcome or decision-essential information/);
+    assert.match(agents, /does not shorten a project artifact/);
     assert.match(agents, /asks what to do next or how to continue/);
     assert.match(agents, /panel does not choose the workflow stage/);
     assert.ok(agents.indexOf("**Add sources:**") < agents.indexOf("**Project definition:**"));
@@ -1018,9 +1105,13 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(processingSkill, /assess the complete registered corpus/i);
     assert.match(processingSkill, /Do not include or exclude a source merely because of its format/);
     assert.match(processingSkill, /include unclear filenames so they can be read/);
+    assert.match(processingSkill, /source code, and supported text configuration/);
     assert.match(processingSkill, /HTML\/HTM, RTF, CSV/);
     assert.match(processingSkill, /parsed text, not an original binary file/);
     assert.match(processingSkill, /completion marker/);
+    assert.match(processingSkill, /editorlm_source_processed: sources\/path\/to\/file\.ext/);
+    assert.match(processingSkill, /automatic incremental embedding before corpus-wide completion/);
+    assert.match(processingSkill, /Installation consent replaces a separate embedding approval/);
     assert.match(processingSkill, /Use `PROJECT_SUBJECT\.md` only as compact directional context/);
     assert.match(processingSkill, /Do not expand or rewrite it during Source Processing/);
     assert.match(processingSkill, /editorlm-long-document-decomposition: v1/);
@@ -1036,14 +1127,28 @@ test("initialization creates the approved local project shell", async () => {
     assert.doesNotMatch(processingSkill, /Stage\s+\d/);
     assert.doesNotMatch(processingSkill, /unsupported formats such as HTML or RTF/);
     const embeddingSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "embedding", "SKILL.md"), "utf8");
-    assert.match(embeddingSkill, /Do not embed a corpus automatically/);
+    assert.match(embeddingSkill, /Automatically embed only sources whose required Source Processing artifacts are complete/);
+    assert.match(embeddingSkill, /Corpus-wide Source Processing need not be complete/);
+    assert.match(embeddingSkill, /do not present partial retrieval as whole-corpus coverage/);
+    assert.match(embeddingSkill, /always pass an explicit source-path list/);
+    assert.doesNotMatch(embeddingSkill, /Show the user the selected source count, changed\/reused chunk counts/);
+    assert.match(embeddingSkill, /Do not ask for approval/);
+    assert.match(embeddingSkill, /At 75% usage the extension warns the user/);
+    assert.doesNotMatch(embeddingSkill, /time-limited search approval|eight-hour authorization/);
+    for (const skillName of ["project-context", "source-processing", "evidence-review", "embedding", "research", "plan", "draft", "review", "verify"]) {
+      const managedSkill = await readFile(join(root, ".editorlm", "skills", "defaults", skillName, "SKILL.md"), "utf8");
+      assert.match(managedSkill, /editorlm-concise-responses: v1/);
+      assert.match(managedSkill, /If the user asks for more detail, expand only the requested point/);
+    }
     const evidenceReviewSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "evidence-review", "SKILL.md"), "utf8");
     assert.match(evidenceReviewSkill, /Review Evidence Gaps/);
     const planSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "plan", "SKILL.md"), "utf8");
     assert.match(planSkill, /Put detailed structure, requirements, assumptions, and decisions in `PLAN\.md`/);
     assert.match(planSkill, /Do not expand `PROJECT_SUBJECT\.md`/);
     const toolsReadme = await readFile(join(root, ".editorlm", "tools", "README.md"), "utf8");
-    assert.match(toolsReadme, /Markdown and plain-text processing does not need a command/);
+    assert.match(toolsReadme, /Directly readable sources.*source code.*do not need a conversion command/);
+    assert.match(toolsReadme, /create the local quote internally, and execute the valid quote without another approval prompt/);
+    assert.doesNotMatch(toolsReadme, /create a local quote, present it/);
     assert.match(toolsReadme, /editorlm-managed-tools: v1/);
     assert.match(toolsReadme, /extract-html\.py/);
     assert.match(toolsReadme, /editorlm-html-extractor: v1/);
@@ -1112,7 +1217,8 @@ test("an existing project receives the clarified Project Subject start rule with
     assert.match(agents, /document-led Project Definition/);
     assert.match(agents, /Do not begin broader subject-directed Source Processing until the user approves/);
     assert.match(agents, /At the end of every response, state one clear next action/);
-    assert.match(agents, /editorlm-agent-workflow: v9/);
+    assert.match(agents, /editorlm-agent-workflow: v12/);
+    assert.match(agents, /editorlm-concise-responses: v1/);
     assert.match(agents, /one paragraph of 3–5 sentences and no more than 120 words/);
     assert.match(agents, /editorlm-managed-tools: v1/);
     const projectContextSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "project-context", "SKILL.md"), "utf8");

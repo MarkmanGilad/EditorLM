@@ -4,6 +4,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 
 import { getPrimaryInitializationAction } from "./core/projectWorkflow.js";
+import { acceptUsageConsent, hasUsageConsent } from "./core/usageConsent.js";
 import { codexExtensionId, ensureCodexSidebar } from "./integrations/codexSidebar.js";
 import {
   initializeProject,
@@ -23,7 +24,7 @@ import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/w
 import { EditorLmAccountService } from "./gateway/accountService.js";
 import { EditorLmEmbeddingGatewayClient } from "./gateway/embeddingGatewayClient.js";
 import { startEditorLmBridge } from "./integrations/editorLmBridge.js";
-import { disableEditorLmMcp, enableEditorLmMcp, offerEditorLmMcpRegistration, refreshRegisteredMcpRuntime } from "./integrations/codexMcpRegistration.js";
+import { applyInstallationMcpRegistration, disableEditorLmMcp, enableEditorLmMcp, refreshRegisteredMcpRuntime } from "./integrations/codexMcpRegistration.js";
 
 let activeWelcomePanel: vscode.WebviewPanel | undefined;
 let welcomeSetupInProgress = false;
@@ -50,7 +51,7 @@ export function activate(context: vscode.ExtensionContext): void {
   });
   void bridgePromise.then(async (bridge) => {
     await refreshRegisteredMcpRuntime(context);
-    await offerEditorLmMcpRegistration(context, bridge.descriptorPath);
+    await applyInstallationMcpRegistration(context, bridge.descriptorPath);
   }).catch((error) => {
     void vscode.window.showWarningMessage(`EditorLM local tools are unavailable: ${error instanceof Error ? error.message : String(error)}`);
   });
@@ -264,7 +265,8 @@ async function openWelcomeIfNeeded(accountService: EditorLmAccountService, provi
   const root = getWorkspaceRoot();
   const initialized = root ? await pathExists(path.join(root.fsPath, "AGENTS.md")) : false;
   const accountState = await accountService.state();
-  if (shouldShowWelcome({ workspaceOpen: Boolean(root), initialized, accountState })) {
+  const usageConsentAccepted = await hasUsageConsent();
+  if (shouldShowWelcome({ workspaceOpen: Boolean(root), initialized, accountState, usageConsentAccepted })) {
     await vscode.commands.executeCommand("workbench.view.explorer");
     await vscode.commands.executeCommand("workbench.action.openView", "editorlm.home");
     await openWelcome(accountService, provider);
@@ -284,8 +286,16 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
   });
   await refreshWelcomePanel(accountService);
 
-  panel.webview.onDidReceiveMessage(async (message: { command?: string }) => {
+  panel.webview.onDidReceiveMessage(async (message: { command?: string; chatGptAccountAccepted?: boolean; editorLmTokenCostsAccepted?: boolean }) => {
     switch (message.command) {
+      case "accept-usage-consent":
+        if (message.chatGptAccountAccepted && message.editorLmTokenCostsAccepted) {
+          await acceptUsageConsent();
+          await vscode.commands.executeCommand("editorlm.enableCodexTools");
+          provider.refresh();
+          await refreshWelcomePanel(accountService);
+        }
+        break;
       case "open-folder":
         await vscode.commands.executeCommand("vscode.openFolder", undefined, false);
         break;
@@ -309,10 +319,12 @@ async function refreshWelcomePanel(accountService: EditorLmAccountService): Prom
   const snapshot = await getInitializationSnapshot(root);
   const initialized = snapshot.initialized;
   const accountState = await accountService.state();
+  const usageConsentAccepted = await hasUsageConsent();
   activeWelcomePanel.webview.html = getWelcomeHtml({
     workspaceOpen: Boolean(root),
     initialized,
     accountState,
+    usageConsentAccepted,
     setupInProgress: welcomeSetupInProgress,
   });
 }
@@ -364,6 +376,10 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
         this.startSetup();
         return;
       }
+      if (message.command === "open-welcome") {
+        await openWelcome(this.accountService, this);
+        return;
+      }
       if (message.command === "set-conversation" && isSetupLanguage(message.language) && this.setupLanguages) {
         this.setupLanguages = { ...this.setupLanguages, conversation: message.language };
         this.refresh();
@@ -396,6 +412,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     }
 
     const snapshot = await getInitializationSnapshot();
+    const usageConsentAccepted = await hasUsageConsent();
     const accountState = await this.accountService.state();
     if (accountState === "active") this.signInEmail = undefined;
     const root = getWorkspaceRoot();
@@ -409,6 +426,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
 
     this.view.webview.html = getEditorLmPanelHtml({
       initialized: snapshot.initialized,
+      usageConsentAccepted,
       accountState,
       accountStatusError: this.accountService.statusError,
       signInEmail: this.signInEmail,
@@ -495,6 +513,11 @@ async function initializeActiveProject(
   provider: EditorLmPanelProvider,
   accountService: EditorLmAccountService,
 ): Promise<void> {
+  if (!await hasUsageConsent()) {
+    void vscode.window.showWarningMessage("Accept both EditorLM usage conditions before project setup.");
+    await openWelcome(accountService, provider);
+    return;
+  }
   const accountState = await accountService.state();
   if (accountState !== "active") {
     void vscode.window.showWarningMessage("An active EditorLM account is required before project setup.");

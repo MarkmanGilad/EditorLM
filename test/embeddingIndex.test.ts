@@ -63,7 +63,7 @@ test("Stage 8 SQLite index stores only local rebuildable chunks, vectors, and qu
       quoteId: "d56c7d8f-9982-45f4-b988-4811f49e2dd8", createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 60_000).toISOString(),
       sourcePaths: [source.relativePath], sourceSetFingerprint: "set", chunkCount: 1, changedChunkCount: 1,
       reusedChunkCount: 0, estimatedTokens: chunks[0]!.estimatedTokens, allowanceRemainingBefore: 10_000,
-      allowanceRemainingAfterMaximum: 9_000, model: "text-embedding-3-large", pricingVersion: "test-v1", queryAuthorizationHours: 8,
+      allowanceRemainingAfterMaximum: 9_000, model: "text-embedding-3-large", pricingVersion: "test-v1",
     };
     store.saveQuote(quote, chunks, snapshot);
     assert.equal(store.loadQuote(quote.quoteId)?.chunks.length, 1);
@@ -72,6 +72,25 @@ test("Stage 8 SQLite index stores only local rebuildable chunks, vectors, and qu
     assert.equal(store.counts().chunks, 1);
   } finally {
     store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Stage 8 readiness cache is signature-bound and shared safely across SQLite connections", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "editorlm-readiness-"));
+  const first = new EmbeddingIndexStore(root);
+  const second = new EmbeddingIndexStore(root);
+  try {
+    first.cacheReadiness({ sourcePath: "sources/alpha.md", inputSignature: "signature-1", ready: true });
+    assert.equal(second.cachedReadiness("sources/alpha.md", "signature-1"), true);
+    assert.equal(second.cachedReadiness("sources/alpha.md", "signature-2"), undefined);
+
+    second.cacheReadiness({ sourcePath: "sources/alpha.md", inputSignature: "signature-2", ready: false });
+    assert.equal(first.cachedReadiness("sources/alpha.md", "signature-1"), undefined);
+    assert.equal(first.cachedReadiness("sources/alpha.md", "signature-2"), false);
+  } finally {
+    second.close();
+    first.close();
     await rm(root, { recursive: true, force: true });
   }
 });

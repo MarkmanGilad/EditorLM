@@ -5,7 +5,9 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 
 import { EditorLmAccountService } from "../gateway/accountService.js";
-import { EditorLmEmbeddingGatewayClient } from "../gateway/embeddingGatewayClient.js";
+import { allowanceWarningLevel, type AllowanceWarningLevel } from "../core/allowanceWarnings.js";
+import { hasUsageConsent } from "../core/usageConsent.js";
+import { EditorLmEmbeddingGatewayClient, EditorLmEmbeddingGatewayHttpError } from "../gateway/embeddingGatewayClient.js";
 import { secureSecretMatch } from "./bridgeSecurity.js";
 
 interface BridgeRequest {
@@ -42,7 +44,7 @@ export async function startEditorLmBridge(
       if (end < 0) return;
       const line = buffer.slice(0, end);
       buffer = "";
-      void handleBridgeLine(line, secret, accountService).then(
+      void handleBridgeLine(line, secret, accountService, context).then(
         (result) => socket.end(`${JSON.stringify({ ok: true, result })}\n`),
         (error) => socket.end(`${JSON.stringify({ ok: false, error: bridgeError(error) })}\n`),
       );
@@ -69,28 +71,63 @@ export async function startEditorLmBridge(
   };
 }
 
-async function handleBridgeLine(line: string, secret: string, accountService: EditorLmAccountService): Promise<unknown> {
+async function handleBridgeLine(line: string, secret: string, accountService: EditorLmAccountService, context: vscode.ExtensionContext): Promise<unknown> {
   const request = JSON.parse(line) as BridgeRequest;
   if (!secureSecretMatch(request.secret, secret)) throw codedError("bridge_unauthorized", "EditorLM bridge authentication failed.");
   const workspace = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
   if (!workspace || !request.projectRoot || path.resolve(request.projectRoot).toLowerCase() !== path.resolve(workspace).toLowerCase()) {
     throw codedError("workspace_mismatch", "The MCP request does not match the active VS Code workspace.");
   }
-  if (request.method === "account_snapshot") return accountService.getAllowanceSnapshot();
+  if (request.method === "account_snapshot") {
+    const snapshot = await accountService.getAllowanceSnapshot();
+    await notifyAllowanceLevel(context, allowanceWarningLevel(snapshot));
+    return snapshot;
+  }
   if (request.method === "embed") {
+    if (!await hasUsageConsent()) {
+      throw codedError("usage_consent_required", "Complete the two EditorLM usage acknowledgements before using smart search.");
+    }
     const params = request.params ?? {};
     const configuration = vscode.workspace.getConfiguration("editorlm");
     const gatewayUrl = configuration.get<string>("supabaseUrl", "").replace(/\/$/, "");
     const publishableKey = configuration.get<string>("supabasePublishableKey", "");
     const client = new EditorLmEmbeddingGatewayClient({ gatewayUrl, publishableKey, sessionProvider: accountService });
-    return client.embed({
-      requestId: params.requestId,
-      model: "text-embedding-3-large",
-      chunks: params.chunks,
-      ...(params.recoveryOfRequestId ? { recoveryOfRequestId: params.recoveryOfRequestId } : {}),
-    });
+    try {
+      const result = await client.embed({
+        requestId: params.requestId,
+        model: "text-embedding-3-large",
+        chunks: params.chunks,
+        ...(params.recoveryOfRequestId ? { recoveryOfRequestId: params.recoveryOfRequestId } : {}),
+      });
+      void accountService.getAllowanceSnapshot()
+        .then((snapshot) => notifyAllowanceLevel(context, allowanceWarningLevel(snapshot)))
+        .catch(() => {});
+      return result;
+    } catch (error) {
+      if (error instanceof EditorLmEmbeddingGatewayHttpError && error.code === "allowance_exhausted") {
+        await notifyAllowanceLevel(context, "exhausted");
+      }
+      throw error;
+    }
   }
   throw codedError("unknown_bridge_method", "Unknown EditorLM bridge method.");
+}
+
+const allowanceWarningStateKey = "editorlm.allowanceWarningLevel";
+
+async function notifyAllowanceLevel(context: vscode.ExtensionContext, level: AllowanceWarningLevel): Promise<void> {
+  const previous = context.globalState.get<AllowanceWarningLevel>(allowanceWarningStateKey, "none");
+  if (level === "none") {
+    if (previous !== "none") await context.globalState.update(allowanceWarningStateKey, "none");
+    return;
+  }
+  if (level === previous) return;
+  await context.globalState.update(allowanceWarningStateKey, level);
+  if (level === "exhausted") {
+    void vscode.window.showWarningMessage("Your EditorLM token allowance is used up. Smart search is paused.");
+  } else {
+    void vscode.window.showWarningMessage("You have used 75% of your EditorLM token allowance.");
+  }
 }
 
 function codedError(code: string, message: string): Error & { code: string } {

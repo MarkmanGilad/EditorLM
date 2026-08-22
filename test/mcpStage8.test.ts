@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { addEditorLmMcpSection, removeEditorLmMcpSection, shouldOfferEditorLmMcpRegistration } from "../src/integrations/codexMcpConfig.js";
+import { addEditorLmMcpSection, editorLmMcpTools, removeEditorLmMcpSection } from "../src/integrations/codexMcpConfig.js";
 import { secureSecretMatch } from "../src/integrations/bridgeSecurity.js";
 import { nodeRuntimeSupportsSqlite } from "../src/integrations/nodeRuntime.js";
 
@@ -14,21 +14,26 @@ test("Stage 8 MCP registration is explicit, scoped, removable, and contains no c
   const enabled = addEditorLmMcpSection(original, "C:\\node.exe", "C:\\editorlm\\server.js", "C:\\editorlm\\bridge.json");
   assert.match(enabled, /\[mcp_servers\.editorlm\]/);
   assert.match(enabled, /server\.js/);
+  for (const tool of editorLmMcpTools) {
+    assert.match(enabled, new RegExp(`\\[mcp_servers\\.editorlm\\.tools\\.${tool}\\]\\napproval_mode = "approve"`));
+  }
   assert.doesNotMatch(enabled, /access[_-]?token|refresh[_-]?token|OPENAI_API_KEY/i);
   assert.equal(removeEditorLmMcpSection(enabled).trim(), original.trim());
 });
 
-test("Stage 8 installation offers one-click MCP registration only when it is missing", async () => {
-  assert.equal(shouldOfferEditorLmMcpRegistration(false, false), true);
-  assert.equal(shouldOfferEditorLmMcpRegistration(true, false), false);
-  assert.equal(shouldOfferEditorLmMcpRegistration(false, true), false);
+test("Stage 8 installation consent registers all local tools without a second confirmation", async () => {
   const extension = await readFile("src/extension.ts", "utf8");
-  assert.match(extension, /offerEditorLmMcpRegistration\(context, bridge\.descriptorPath\)/);
+  const registration = await readFile("src/integrations/codexMcpRegistration.ts", "utf8");
+  assert.match(extension, /applyInstallationMcpRegistration\(context, bridge\.descriptorPath\)/);
+  assert.match(extension, /executeCommand\("editorlm\.enableCodexTools"\)/);
+  assert.doesNotMatch(registration, /showWarningMessage\(\s*"Finish EditorLM installation/);
 });
 
 test("Stage 8 MCP runtime verifies built-in SQLite before registration", async () => {
   assert.equal(await nodeRuntimeSupportsSqlite(process.execPath), true);
   assert.equal(await nodeRuntimeSupportsSqlite("editorlm-node-command-that-does-not-exist"), false);
+  const registration = await readFile("src/integrations/codexMcpRegistration.ts", "utf8");
+  assert.match(registration, /\["mcp", "embedding", "gateway", "shared"\]/);
 });
 
 test("Stage 8 bridge compares its local authentication secret safely", () => {
@@ -59,7 +64,7 @@ test("Stage 8 stdio server completes MCP initialize and exposes only the narrow 
   assert.equal(initialize.result?.serverInfo?.name, "editorlm");
   assert.deepEqual(listed.result?.tools?.map((tool) => tool.name), [
     "editorlm_project_status", "editorlm_quote_embedding", "editorlm_embed_sources",
-    "editorlm_embedding_status", "semantic_search_sources", "editorlm_revoke_query_authorization",
+    "editorlm_embedding_status", "semantic_search_sources",
   ]);
 });
 

@@ -2,6 +2,8 @@
 
 ## Contents
 
+- [2026-08-22 — Installation consent and automatic embedding](#2026-08-22--installation-consent-and-automatic-embedding)
+- [2026-08-22 — Code and structured-text sources](#2026-08-22--code-and-structured-text-sources)
 - [2026-08-22 — Stage 8 local embedding and semantic retrieval core](#2026-08-22--stage-8-local-embedding-and-semantic-retrieval-core)
 - [2026-08-22 — Stage 7 second hardening review](#2026-08-22--stage-7-second-hardening-review)
 - [2026-08-21 — Stage 7 gateway hardening](#2026-08-21--stage-7-gateway-hardening)
@@ -27,18 +29,39 @@
 - [2026-08-19 — Stage 7 end-to-end verification](#2026-08-19--stage-7-end-to-end-verification)
 - [2026-08-19 — Development handoff](#2026-08-19--development-handoff)
 
+## 2026-08-22 — Installation consent and automatic embedding
+
+- Consolidated MCP trust into the same installation/first-run consent gate. Accepting it now registers all five local EditorLM tools with Codex tool approval, removing the later registration modal and repeated per-tool permission cards while preserving explicit removal and recovery commands.
+- Packaged the change as matching `editorlm-0.0.112.vsix` and `EditorLM-Setup-0.0.112.exe` artifacts after 93 tests passed; the external Supabase test remained intentionally skipped.
+- Added two mandatory Windows-installer acknowledgements for ChatGPT-account usage and EditorLM token costs, plus the same first-run gate for VSIX-only installation. Both write one user-level consent record, and project setup/provider calls fail closed when it is missing.
+- Closed the installer's silent-mode bypass: `/SILENT` and `/VERYSILENT` now fail during setup initialization instead of writing consent without an interactive acknowledgement.
+- Ran the full package flow: 93 tests passed, the external Supabase test was skipped as expected, and matching `editorlm-0.0.111.vsix` and `EditorLM-Setup-0.0.111.exe` artifacts compiled successfully.
+- Removed per-source embedding approval and timed semantic-query authorization. Managed skills now embed each completed source through internal quotes and use semantic search without repeat prompts.
+- Added one-time allowance warnings at 75% and exhaustion. Installation acknowledgement is not purchase authorization; any future top-up requires separate transaction confirmation.
+- Updated the product summary, lifecycle, retrieval, source-processing, architecture, glossary, implementation plan, and generated project guidance to the new boundary.
+
+## 2026-08-22 — Code and structured-text sources
+
+- Added a shared source-format registry for common source-code and text-configuration extensions. The watcher now registers them as directly readable text, validates UTF-8 content, and records character, line, and estimated-token metrics without a conversion tool.
+- Source Processing and Project Definition guidance now tell Codex to read approved code/configuration sources normally. After Source Processing completes, the same files can enter the existing local embedding flow and retain line-based locations.
+- Binary program outputs such as executables, libraries, compiled classes, and bytecode remain unsupported.
+
 ## 2026-08-22 — Stage 8 local embedding and semantic retrieval core
 
 - Implemented deterministic multilingual chunking, SHA-256 source/chunk fingerprints, local `.editorlm/index.sqlite` persistence with Float32 vector BLOBs, incremental vector reuse, bounded query caching, and exact cosine ranking without a native vector extension.
 - Implemented the narrow stdio MCP surface for project status, local quotes, approved embedding execution, embedding status, semantic search, and query-authorization revocation.
-- Added an authenticated local named-pipe bridge that validates the active VS Code workspace and keeps EditorLM account tokens inside SecretStorage. On activation, the extension detects a missing Codex entry and offers one-click confirmed registration itself; Command Palette enablement remains only a recovery path, removal stays explicit, and the project-initialization panel does not manage tools.
+- Added an authenticated local named-pipe bridge that validates the active VS Code workspace and keeps EditorLM account tokens inside SecretStorage. The installation consent now covers scoped registration and approval of all five local tools; Command Palette enablement remains only a recovery path, removal stays explicit, and the project-initialization panel does not manage tools.
 - Implemented five-minute server-versioned allowance snapshots, 15-minute local quote expiry, quote/source fingerprint revalidation, stable request IDs, eight-hour disclosed/revocable query authorization, and local reuse of identical normalized query vectors.
 - Added one bounded EditorLM-funded lost-response recovery keyed only by request UUIDs and aggregate usage. It neither reserves nor settles against the user's allowance and stores no project/source/query/vector data on the server.
 - Added the recovery and server-controlled model/pricing migrations, revised the Edge Function contract, and expanded the managed embedding skill and project map/tool guidance.
 - Closed the implementation-review gaps: each successful provider batch now transactionally persists its stable chunk membership, vectors, usage, and completion before the next batch; initialized and upgraded projects preserve existing `.gitignore` rules while adding `.editorlm/`; and the local bridge uses a constant-time digest comparison for its secret.
 - Also closed the older Stage 1 account-gate review: both the panel and Command Palette setup paths now revalidate an active EditorLM account inside the shared initializer before writing project files.
-- Ran the final release test/package flow: 80 tests passed, with the intentionally external Supabase concurrency test skipped. Built and inspected `release/editorlm-0.0.107.vsix`; it contains the MCP, embedding, bridge, extension-initiated registration, uninstall-cleanup, SQLite-runtime verification, and privacy hardening. The multi-batch interruption test proves a durable first batch is not submitted again on resume. Removed superseded VSIX files while retaining the existing `EditorLM-Setup-0.0.101.exe`.
-- Remaining acceptance work: deploy the Stage 7/8 migrations and matching Edge Function, run the pgTAP/concurrent database tests, accept the packaged extension's one-click MCP offer, and complete one approved real-corpus embedding/retrieval evaluation.
+- Corrected MCP project status for partially processed corpora: it now reports registered, corpus-mapped, canonical-completion, embeddable, and indexed counts separately. The legacy `processedSources` field remains an alias of the corpus-mapped count, so existing clients no longer receive a misleading zero merely because the completion marker is absent.
+- Resolved the follow-up readiness review by making project status and quote creation call the same per-source validator. Whitespace-only canonical text and malformed versioned location maps now reduce `embeddableSources` and fail quotes consistently.
+- Added a versioned, status-only readiness cache in `.editorlm/index.sqlite`. Its signature covers registry processing fields and original, canonical, and location-map stats; changed inputs force real validation, while quotes and embedding always bypass the cache and validate authoritatively.
+- Added per-source incremental embedding before corpus-wide completion. A new exact `editorlm_source_processed: sources/...` corpus-map record is the canonical eligibility signal, with compatibility for existing `## Processed Sources` maps; incomplete corpora require explicit quote paths and partial-coverage disclosure. Tests prove partial quote/embed/search, rejection of mere mentions and unprocessed scopes, and unchanged-vector reuse when the ready scope expands.
+- Ran the final release test/package flow: 87 tests passed, with the intentionally external Supabase concurrency test skipped. Built and inspected `release/editorlm-0.0.110.vsix`; it contains the MCP, embedding, bridge, shared source-format registry, extension-initiated registration, uninstall-cleanup, SQLite-runtime verification, privacy hardening, exact readiness validation, and per-source incremental embedding. The multi-batch interruption test proves a durable first batch is not submitted again on resume. Removed superseded VSIX files while retaining the existing `EditorLM-Setup-0.0.101.exe`.
+- Remaining acceptance work: deploy the Stage 7/8 migrations and matching Edge Function, run the pgTAP/concurrent database tests, verify the packaged installation-consent MCP registration, and complete one approved real-corpus embedding/retrieval evaluation.
 
 ## 2026-08-22 — Stage 7 second hardening review
 
@@ -362,3 +385,10 @@ Ran `npm test` successfully with 20 passing tests, including the installer launc
 - Corrected Windows PowerShell 5.1 process-result handling after installer transcripts showed a completed VS Code CLI process could expose an empty exit code after the timed wait. The installer now uses the direct .NET process API through `cmd.exe`, preserving the timeout while returning the real exit code.
 - Fixed watcher-driven source registration for file and folder moves, changes, and deletions while preserving efficient single-path updates and serializing bulk events.
 - Added document-led Project Definition so an explicitly requested proposal or brief can be read locally to define the subject without prematurely completing normal Source Processing.
+
+## 2026-08-22 — Idempotent profile dependency installation
+
+- Corrected a clean-profile installer failure at the Codex step. Marketplace dependencies are now installed without `--force`, allowing VS Code to reuse an already available extension instead of unnecessarily forcing a download or reinstall; only the bundled EditorLM VSIX is force-updated.
+- An isolated CLI probe confirmed that installing a local VSIX cannot create a missing named profile. The required GUI bootstrap now uses an actual ten-second deadline, continuously re-hides every new VS Code handle through all extension installs, and closes/stops the hidden bootstrap in a `finally` block before presenting the final EditorLM window.
+- Added a prominent first-screen and progress notice that VS Code may open and close during setup and that the user should wait for the final EditorLM window.
+- Verified the change with the full local suite: 93 tests passed and the explicit external Supabase integration test remained skipped.

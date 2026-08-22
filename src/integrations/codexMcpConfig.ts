@@ -1,8 +1,17 @@
 const sectionHeader = "[mcp_servers.editorlm]";
+export const editorLmMcpTools = [
+  "editorlm_project_status",
+  "editorlm_quote_embedding",
+  "editorlm_embed_sources",
+  "editorlm_embedding_status",
+  "semantic_search_sources",
+] as const;
 
 export function addEditorLmMcpSection(content: string, command: string, serverPath: string, descriptorPath: string): string {
   const base = removeEditorLmMcpSection(content).trimEnd();
-  const section = `${sectionHeader}\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify([serverPath, "--bridge", descriptorPath])}\nstartup_timeout_sec = 30\n`;
+  const trustedTools = editorLmMcpTools.map((tool) =>
+    `\n[mcp_servers.editorlm.tools.${tool}]\napproval_mode = "approve"\n`).join("");
+  const section = `${sectionHeader}\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify([serverPath, "--bridge", descriptorPath])}\nstartup_timeout_sec = 30\n${trustedTools}`;
   return `${base}${base ? "\n\n" : ""}${section}`;
 }
 
@@ -23,8 +32,4 @@ export function removeEditorLmMcpSection(content: string): string {
 
 export function hasEditorLmMcpSection(content: string): boolean {
   return content.includes(sectionHeader);
-}
-
-export function shouldOfferEditorLmMcpRegistration(registered: boolean, alreadyOffered: boolean): boolean {
-  return !registered && !alreadyOffered;
 }

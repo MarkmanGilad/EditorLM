@@ -4,16 +4,18 @@ export interface WelcomeState {
   workspaceOpen: boolean;
   initialized: boolean;
   accountState: EditorLmAccountState;
+  usageConsentAccepted?: boolean;
   setupInProgress?: boolean;
 }
 
 export const welcomeStartupDelayMs = 750;
 
 export function shouldShowWelcome(state: WelcomeState): boolean {
-  return !state.initialized;
+  return !state.initialized || state.usageConsentAccepted === false;
 }
 
 export function getWelcomeHtml(state: WelcomeState): string {
+  const usageConsentAccepted = state.usageConsentAccepted ?? true;
   const accountReady = state.accountState === "active";
   const accountAction = state.accountState === "signed-out" || state.accountState === "unavailable"
     ? '<button class="primary" data-command="editorlm-sign-in">Sign In to EditorLM</button>'
@@ -22,7 +24,13 @@ export function getWelcomeHtml(state: WelcomeState): string {
       : accountReady
         ? '<p class="success">EditorLM account registered.</p>'
         : '<p class="status">EditorLM account service is unavailable.</p>';
-  const currentStep = !accountReady
+  const currentStep = !usageConsentAccepted
+    ? `<h2>Before you continue</h2>
+      <p>Confirm both usage conditions. This also registers and allows EditorLM's five local Codex tools so they can run without repeated prompts. You can remove them later. This does not authorize a future token purchase.</p>
+      <label class="consent"><input id="chatgpt-consent" type="checkbox"> Codex uses my ChatGPT account and is subject to my ChatGPT plan and usage limits.</label>
+      <label class="consent"><input id="editorlm-token-consent" type="checkbox"> Embeddings and semantic search consume EditorLM tokens; any applicable token charges are paid to EditorLM under my EditorLM plan.</label>
+      <div class="buttons"><button class="primary" data-command="accept-usage-consent" disabled>Accept and Continue</button></div>`
+    : !accountReady
     ? `<h2>Connect your EditorLM account</h2><p>Register or verify the EditorLM account used by this installation.</p><div class="buttons">${accountAction}</div>`
     : !state.workspaceOpen
       ? `<h2>Choose your project folder</h2><p>Open an existing folder or create a new one.</p>
@@ -46,6 +54,7 @@ export function getWelcomeHtml(state: WelcomeState): string {
     p { font-size: 15px; line-height: 1.6; }
     .lead { color: var(--vscode-descriptionForeground); font-size: 17px; margin-top: 0; }
     .buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+    .consent { display: block; font-size: 14px; line-height: 1.45; margin: 12px 0; }
     .status { color: var(--vscode-descriptionForeground); }
     .success { color: var(--vscode-testing-iconPassed); font-weight: 600; }
     .agent-direction { background: var(--vscode-button-background); border-radius: 8px; color: var(--vscode-button-foreground); font-size: 34px; font-weight: 800; line-height: 1.2; margin-top: 34px; padding: 28px; text-align: center; }
@@ -54,6 +63,7 @@ export function getWelcomeHtml(state: WelcomeState): string {
     button:hover { background: var(--vscode-button-secondaryHoverBackground); }
     button.primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
     button.primary:hover { background: var(--vscode-button-hoverBackground); }
+    button:disabled { cursor: default; opacity: .55; }
   </style>
 </head>
 <body>
@@ -64,8 +74,20 @@ export function getWelcomeHtml(state: WelcomeState): string {
   </main>
   <script>
     const vscode = acquireVsCodeApi();
+    const chatGptConsent = document.getElementById('chatgpt-consent');
+    const tokenConsent = document.getElementById('editorlm-token-consent');
+    const consentButton = document.querySelector('button[data-command="accept-usage-consent"]');
+    const updateConsentButton = () => {
+      if (consentButton) consentButton.disabled = !(chatGptConsent?.checked && tokenConsent?.checked);
+    };
+    chatGptConsent?.addEventListener('change', updateConsentButton);
+    tokenConsent?.addEventListener('change', updateConsentButton);
     document.querySelectorAll('button[data-command]').forEach((button) => {
-      button.addEventListener('click', () => vscode.postMessage({ command: button.dataset.command }));
+      button.addEventListener('click', () => vscode.postMessage({
+        command: button.dataset.command,
+        chatGptAccountAccepted: chatGptConsent?.checked === true,
+        editorLmTokenCostsAccepted: tokenConsent?.checked === true,
+      }));
     });
   </script>
 </body>

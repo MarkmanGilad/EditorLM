@@ -1,0 +1,81 @@
+import * as path from "node:path";
+
+export type SourceFormat =
+  | "markdown"
+  | "text"
+  | "code"
+  | "structured-text"
+  | "html"
+  | "rtf"
+  | "csv"
+  | "excel"
+  | "pdf"
+  | "docx"
+  | "pptx"
+  | "image";
+
+const markdownExtensions = new Set([".md", ".markdown"]);
+const plainTextExtensions = new Set([".txt"]);
+const codeExtensions = new Set([
+  ".py", ".pyi",
+  ".js", ".mjs", ".cjs", ".jsx",
+  ".ts", ".mts", ".cts", ".tsx",
+  ".cs", ".java",
+  ".c", ".h", ".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx",
+  ".go", ".rs", ".rb", ".php", ".swift", ".kt", ".kts", ".scala",
+  ".sh", ".bash", ".zsh", ".fish", ".ps1", ".psm1", ".psd1",
+  ".sql", ".r", ".lua", ".pl", ".pm", ".dart", ".fs", ".fsx", ".vb",
+]);
+const structuredTextExtensions = new Set([
+  ".json", ".jsonc", ".yaml", ".yml", ".toml", ".xml", ".xsd",
+  ".css", ".scss", ".sass", ".less", ".vue", ".svelte", ".astro",
+  ".ini", ".cfg", ".conf", ".properties", ".gradle", ".groovy",
+  ".tex", ".bib",
+]);
+const specialFormatExtensions = new Set([
+  ".html", ".htm", ".rtf", ".csv", ".xls", ".xlsx", ".pdf", ".docx", ".pptx",
+  ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff",
+]);
+
+export function isSupportedSourcePath(relativePath: string): boolean {
+  if (isTemporaryOfficeFile(relativePath)) return false;
+  const extension = path.extname(relativePath).toLowerCase();
+  return markdownExtensions.has(extension)
+    || plainTextExtensions.has(extension)
+    || codeExtensions.has(extension)
+    || structuredTextExtensions.has(extension)
+    || specialFormatExtensions.has(extension);
+}
+
+export function isDirectTextSourcePath(relativePath: string): boolean {
+  const extension = path.extname(relativePath).toLowerCase();
+  return markdownExtensions.has(extension)
+    || plainTextExtensions.has(extension)
+    || codeExtensions.has(extension)
+    || structuredTextExtensions.has(extension);
+}
+
+export function getSourceFormat(relativePath: string): SourceFormat {
+  const extension = path.extname(relativePath).toLowerCase();
+  if (markdownExtensions.has(extension)) return "markdown";
+  if (plainTextExtensions.has(extension)) return "text";
+  if (codeExtensions.has(extension)) return "code";
+  if (structuredTextExtensions.has(extension)) return "structured-text";
+  switch (extension) {
+    case ".html":
+    case ".htm": return "html";
+    case ".rtf": return "rtf";
+    case ".csv": return "csv";
+    case ".xls":
+    case ".xlsx": return "excel";
+    case ".pdf": return "pdf";
+    case ".docx": return "docx";
+    case ".pptx": return "pptx";
+    default: return "image";
+  }
+}
+
+export function isTemporaryOfficeFile(relativePath: string): boolean {
+  const fileName = relativePath.replace(/\\/g, "/").split("/").at(-1) ?? "";
+  return fileName.startsWith("~$");
+}

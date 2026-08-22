@@ -43,7 +43,7 @@ async function handleLine(line: string): Promise<void> {
 
 async function dispatch(method: string, params: unknown): Promise<unknown> {
   if (method === "initialize") {
-    return { protocolVersion: "2025-06-18", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "editorlm", version: "0.0.107" } };
+    return { protocolVersion: "2025-06-18", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "editorlm", version: "0.0.111" } };
   }
   if (method === "ping") return {};
   if (method === "tools/list") return { tools };
@@ -75,10 +75,6 @@ async function callTool(call: ToolCall): Promise<unknown> {
       case "semantic_search_sources":
         result = await service.semanticSearch(requiredString(args.query, "query"), optionalStringArray(args.scope), optionalInteger(args.limit) ?? 8);
         break;
-      case "editorlm_revoke_query_authorization":
-        service.revokeQueryAuthorization();
-        result = { revoked: true };
-        break;
       default:
         throw new Error(`Unknown EditorLM tool: ${call.name ?? ""}`);
     }
@@ -90,22 +86,21 @@ async function callTool(call: ToolCall): Promise<unknown> {
 }
 
 const tools = [
-  tool("editorlm_project_status", "Refresh EditorLM account allowance status and report local project/index readiness.", {}, []),
+  tool("editorlm_project_status", "Refresh EditorLM account allowance status and report corpus-wide completion, individually embeddable source counts, and local index readiness.", {}, []),
   tool("editorlm_quote_embedding", "Create a local no-provider embedding quote for selected processed sources.", {
     sources: { type: "array", items: { type: "string" }, description: "Registered source-relative paths beneath sources/. Omit for all processed sources." },
   }, []),
-  tool("editorlm_embed_sources", "Execute exactly one current approved EditorLM embedding quote.", {
+  tool("editorlm_embed_sources", "Execute exactly one current internal EditorLM embedding quote.", {
     quote_id: { type: "string", format: "uuid" },
   }, ["quote_id"]),
-  tool("editorlm_embedding_status", "Report local embedding readiness, stale sources, and query authorization without reading source text.", {
+  tool("editorlm_embedding_status", "Report local embedding readiness and stale sources without reading source text.", {
     sources: { type: "array", items: { type: "string" } },
   }, []),
-  tool("semantic_search_sources", "Embed an authorized query and return compact local semantic source pointers for verification.", {
+  tool("semantic_search_sources", "Embed a query under the installed EditorLM usage consent and return compact local semantic source pointers for verification.", {
     query: { type: "string", minLength: 1, maxLength: 4000 },
     scope: { type: "array", items: { type: "string" } },
     limit: { type: "integer", minimum: 1, maximum: 50, default: 8 },
   }, ["query"]),
-  tool("editorlm_revoke_query_authorization", "Revoke this project's time-bounded permission to send semantic search queries for embedding.", {}, []),
 ];
 
 function tool(name: string, description: string, properties: Record<string, unknown>, required: string[]): unknown {

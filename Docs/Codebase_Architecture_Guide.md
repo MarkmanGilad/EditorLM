@@ -35,7 +35,7 @@ flowchart LR
   X --> C["Existing Codex VS Code extension\nchat and agent work"]
   C --> P
   C -. "after user approval" .-> T["Local extraction tools\n.editorlm/tools/"]
-  C -. "after user approval" .-> G["EditorLM embedding gateway\nSupabase Edge Function"]
+  C -. "after installation consent" .-> G["EditorLM embedding gateway\nSupabase Edge Function"]
   G --> O["OpenAI embeddings API"]
   G --> S["Supabase Auth + SQL metadata\nno project content"]
 ```
@@ -45,7 +45,7 @@ There are two separate identity systems:
 - **ChatGPT/Codex account:** authenticates the user to Codex. EditorLM does not read or manage it.
 - **EditorLM account:** authenticates the user to EditorLM's future embedding service. It is passwordless email sign-in through Supabase. The extension stores the account session only in VS Code Secret Storage and silently renews an expired access token with its refresh token. It contains account and allowance data, not project documents.
 
-The important privacy boundary is that the local project stays on the computer. The gateway receives only approved normalized text chunks or authorized focused query text when embedding is used; it must not receive document paths, filenames, summaries, vectors, plans, or Codex conversations.
+The important privacy boundary is that the local project stays on the computer. Under the standing installation consent, the gateway receives only normalized text chunks or focused semantic-query text; it must not receive document paths, filenames, summaries, vectors, plans, or Codex conversations.
 
 ## 3. Repository structure
 
@@ -55,7 +55,7 @@ The important privacy boundary is that the local project stays on the computer. 
 | `src/` | TypeScript source code for the extension. | No; compiled first |
 | `src/gateway/` | **Local extension-side client code**: EditorLM passwordless account/session handling and pure validation rules for the narrow embedding request. It runs inside VS Code and never contains the OpenAI provider key. | Yes, after compilation under `out/src/gateway/` |
 | `src/embedding/` | Deterministic local chunking, fingerprints, SQLite index/quote/job persistence, vector serialization, incremental reuse, query cache, and exact ranking. | Yes, after compilation |
-| `src/mcp/` | Narrow stdio MCP server and local bridge client used by Codex after the extension's one-click registration confirmation. | Yes, after compilation |
+| `src/mcp/` | Narrow stdio MCP server and local bridge client registered and approved by the single installation/first-run consent gate. | Yes, after compilation |
 | `src/integrations/` | Codex sidebar integration plus explicit MCP configuration and the authenticated extension-host named-pipe bridge. | Yes, after compilation |
 | `out/src/` | JavaScript compiled from `src/`. VS Code runs `out/src/extension.js`. | Yes |
 | `test/` | Node automated tests for workflows, source conversion, and gateway rules. | No |
@@ -184,7 +184,7 @@ When EditorLM activates in a folder that already has root `AGENTS.md`, it treats
 
 ### 6.1 What happens automatically
 
-`src/sources/sourceDiscovery.ts` determines which files count as supported sources. It recognizes Markdown, text, HTML, RTF, CSV, Excel, PDF, DOCX, PPTX, and common image formats. Files under `sources/` may be in any subfolder.
+`src/sources/sourceDiscovery.ts` determines which files count as supported sources using the shared registry in `src/shared/sourceFormats.ts`. It recognizes Markdown, text, common source-code and text-configuration files, HTML, RTF, CSV, Excel, PDF, DOCX, PPTX, and common image formats. Files under `sources/` may be in any subfolder.
 
 It also identifies:
 
@@ -193,7 +193,7 @@ It also identifies:
 - Files under `.editorlm/excluded/`, which are deliberately ignored.
 - Office temporary files beginning with `~$`, which are ignored.
 
-`src/sources/basicProcessing.ts` performs automatic **Basic Source Processing**. For every supported file it records metadata in `.editorlm/state/source-registry.json`. For Markdown and plain text it also safely reads the text only to validate UTF-8, detect null bytes, and record character, line, and estimated-token counts. Approved special-format extraction adds the same readable-text metrics plus a structural-unit count. These metrics let the managed Source Processing skill recognize possible exceptionally long sources without making byte size the final decision. It does not create AI summaries.
+`src/sources/basicProcessing.ts` performs automatic **Basic Source Processing**. For every supported file it records metadata in `.editorlm/state/source-registry.json`. For directly readable documents, source code, and text configuration it also reads locally as UTF-8, rejects null-byte content, and records character, line, and estimated-token counts. Approved special-format extraction adds the same readable-text metrics plus a structural-unit count. These metrics let the managed Source Processing skill recognize possible exceptionally long sources without making byte size the final decision. It does not create AI summaries.
 
 Every registration attempt appends a content-free JSON line to `.editorlm/state/processing-log.jsonl`. This is operational history, different from the human-readable `WORK_LOG.md`.
 
@@ -235,7 +235,7 @@ The managed skills are:
 - `project-context`: guides the focused Project Subject conversation.
 - `source-processing`: governs approval, local conversion, summaries, corpus map, and completion marker.
 - `evidence-review`: identifies missing essential sources and asks whether to add them, search with permission, or proceed without them.
-- `embedding`: governs the separate approval decision for semantic retrieval.
+- `embedding`: automatically indexes completed sources and governs semantic retrieval under installation consent.
 - `research`, `plan`, `draft`, `review`, and `verify`: short foundational instructions. Their detailed workflows have not been designed yet.
 
 `projectInitializer.ts` also contains upgrade functions. These are needed because an existing EditorLM project may have been created by an older extension version. The upgrade functions add or replace only marked EditorLM-managed blocks and avoid deleting sources and user-owned work.
@@ -349,12 +349,13 @@ Production follow-up belongs to Stage 12: configure custom SMTP delivery, monito
 | `integrations/codexSidebar.ts` | Small adapter that finds, installs if missing, activates, and opens the existing Codex sidebar. | `ensureCodexSidebar`. |
 | `integrations/codexMcpConfig.ts` and `codexMcpRegistration.ts` | Pure scoped TOML section handling plus explicitly confirmed install/removal of the stable local MCP runtime. | `addEditorLmMcpSection`, `enableEditorLmMcp`, `disableEditorLmMcp`. |
 | `integrations/editorLmBridge.ts` | Authenticated named-pipe boundary that validates the active workspace and keeps SecretStorage/account calls inside VS Code. | `startEditorLmBridge`. |
-| `mcp/server.ts` and `mcp/bridgeClient.ts` | Stdio MCP protocol and the narrow local client for project status, quoting, approved embedding, status, search, and revocation. | EditorLM MCP executable. |
-| `embedding/` | Local corpus validation, chunking, fingerprints, SQLite index, quote/job state, stable retries, query authorization/cache, vector serialization, and exact cosine ranking. | `EditorLmEmbeddingService`, `EmbeddingIndexStore`, `chunkSource`, `rankByCosine`. |
+| `mcp/server.ts` and `mcp/bridgeClient.ts` | Stdio MCP protocol and the narrow local client for project status, internal quoting, embedding, status, and search. | EditorLM MCP executable. |
+| `embedding/` | Local corpus validation, chunking, fingerprints, SQLite index, quote/job state, stable retries, query cache, vector serialization, and exact cosine ranking. | `EditorLmEmbeddingService`, `EmbeddingIndexStore`, `chunkSource`, `rankByCosine`. |
 | `project/projectInitializer.ts` | Creates/restores/upgrades the generated project shell, project `AGENTS.md`, skills, tool docs, settings, map, and work log. | `initializeProject`, `restoreEditorLmWorkflowDefaults`, `upgradeProjectSubjectStartGuidance`. |
 | `project/sourceExtractor.ts` | Contains the source text of the generated Python extractor script. Keeping it here lets the extension refresh the managed project tool. | `buildSourceExtractorScript`. |
 | `sources/sourceDiscovery.ts` | Classifies workspace paths into supported sources, unsupported files, excluded items, and placement warnings without reading contents. | `collectSourceInventory`, `isSupportedSourcePath`. |
 | `sources/basicProcessing.ts` | Records source metadata, validates direct text sources, preserves special-format extraction links, and writes registry/history files. | `processBasicTextSource`, `processExistingBasicTextSources`, `getBasicProcessingSummary`. |
+| `shared/sourceFormats.ts` | Defines the shared supported/direct-text extension registry and stable source-format categories used by registration and embedding. | `isSupportedSourcePath`, `isDirectTextSourcePath`, `getSourceFormat`. |
 | `ui/panel.ts` | Produces the EditorLM Explorer webview HTML and its message protocol. | `getEditorLmPanelHtml`; data types `PanelAction`, `EditorLmPanelState`. |
 | `ui/welcome.ts` | Produces the minimal EditorLM setup webview, opened automatically only until the folder is initialized. | `getWelcomeHtml`, `shouldShowWelcome`. |
 | `gateway/accountService.ts` | Passwordless sign-in client and secure session storage for the EditorLM account. | `EditorLmAccountService` class. |
@@ -415,7 +416,7 @@ Implemented now:
 - Codex sidebar availability/opening.
 - Source discovery, source placement warnings, local registry, and automatic direct-text validation.
 - Approved local conversion for HTML, RTF, CSV, Excel, selectable-text PDF, DOCX, and PPTX.
-- Managed project skills for subject definition, source processing, evidence review, and embedding approval.
+- Managed project skills for subject definition, source processing, evidence review, and automatic embedding.
 - Project work log and managed-workflow reset.
 - Account/gateway code and database foundation.
 

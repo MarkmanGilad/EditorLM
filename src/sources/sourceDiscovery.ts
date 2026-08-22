@@ -1,3 +1,7 @@
+import { isSupportedSourcePath, isTemporaryOfficeFile } from "../shared/sourceFormats.js";
+
+export { isSupportedSourcePath, isTemporaryOfficeFile } from "../shared/sourceFormats.js";
+
 export interface DiscoveredSource {
   path: string;
 }
@@ -8,11 +12,6 @@ export interface SourceInventory {
   needsPlacementReview: DiscoveredSource[];
   excludedCount: number;
 }
-
-const supportedExtensions = new Set([
-  ".md", ".markdown", ".txt", ".html", ".htm", ".rtf", ".csv", ".xls", ".xlsx", ".pdf", ".docx", ".pptx",
-  ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff",
-]);
 
 const ignoredTopLevelFolders = new Set([
   ".editorlm", ".git", ".vscode", "docs", "draft", "excluded", "knowledge", "planning", "skills", "tools",
@@ -75,22 +74,6 @@ export function collectSourceInventory(relativePaths: readonly string[]): Source
   }
 
   return inventory;
-}
-
-export function isSupportedSourcePath(relativePath: string): boolean {
-  if (isTemporaryOfficeFile(relativePath)) {
-    return false;
-  }
-  const extensionStart = relativePath.lastIndexOf(".");
-  if (extensionStart < 0) {
-    return false;
-  }
-  return supportedExtensions.has(relativePath.slice(extensionStart).toLowerCase());
-}
-
-export function isTemporaryOfficeFile(relativePath: string): boolean {
-  const fileName = normalizeRelativePath(relativePath).split("/").at(-1) ?? "";
-  return fileName.startsWith("~$");
 }
 
 function normalizeRelativePath(inputPath: string): string {

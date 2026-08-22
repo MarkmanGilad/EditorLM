@@ -1,5 +1,5 @@
 export const embeddingModel = "text-embedding-3-large";
-export const embeddingIndexSchemaVersion = 2;
+export const embeddingIndexSchemaVersion = 3;
 
 export interface SourceLocation {
   sourceLocation: string;
@@ -60,7 +60,6 @@ export interface EmbeddingQuote {
   model: string;
   pricingVersion: string;
   estimatedProviderMicrousd?: number;
-  queryAuthorizationHours: number;
 }
 
 export interface EmbeddingStatus {
@@ -68,7 +67,6 @@ export interface EmbeddingStatus {
   indexedSources: number;
   indexedChunks: number;
   staleSources: string[];
-  queryAuthorizedUntil?: string;
   accountSnapshot?: AccountAllowanceSnapshot;
 }
 

@@ -1,8 +1,12 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 
-import { fingerprintSource, normalizeRelativePath } from "./fingerprints.js";
+import { getSourceFormat, isDirectTextSourcePath } from "../shared/sourceFormats.js";
+import { fingerprintSource, normalizeRelativePath, sha256 } from "./fingerprints.js";
+import { EmbeddingIndexStore } from "./indexStore.js";
 import type { AccountAllowanceSnapshot, EmbeddableSource, SourceLocation } from "./models.js";
+
+const readinessValidatorVersion = 1;
 
 interface SourceRegistry {
   schemaVersion: number;
@@ -25,60 +29,205 @@ interface LocationMap {
   entries?: SourceLocation[];
 }
 
+interface CorpusMapState {
+  mappedSourcePaths: string[];
+  individuallyProcessedSourcePaths: string[];
+  sourceProcessingComplete: boolean;
+}
+
+export interface CorpusProcessingStatus {
+  registeredSources: number;
+  corpusMappedSources: number;
+  mappedSourcePaths: string[];
+  sourceProcessingComplete: boolean;
+  embeddableSources: number;
+}
+
+export async function readCorpusProcessingStatus(projectRoot: string): Promise<CorpusProcessingStatus> {
+  const root = path.resolve(projectRoot);
+  await assertInitializedProject(root);
+  const corpusMap = await readCorpusMap(root);
+  let registry: SourceRegistry;
+  try {
+    registry = await readJson<SourceRegistry>(path.join(root, ".editorlm", "state", "source-registry.json"));
+  } catch {
+    return { registeredSources: 0, corpusMappedSources: 0, mappedSourcePaths: [], sourceProcessingComplete: false, embeddableSources: 0 };
+  }
+  if (registry.schemaVersion !== 1 || !registry.sources) throw new Error("The EditorLM source registry is invalid.");
+  const registeredPaths = Object.keys(registry.sources).sort();
+  const mapState = inspectCorpusMap(corpusMap, registeredPaths);
+  const readinessScope = mapState.sourceProcessingComplete
+    ? mapState.mappedSourcePaths
+    : mapState.individuallyProcessedSourcePaths;
+  const store = new EmbeddingIndexStore(root);
+  let readiness: boolean[];
+  try {
+    readiness = await Promise.all(readinessScope.map((relativePath) =>
+      isEmbeddableRecordReadyForStatus(root, relativePath, registry.sources[relativePath]!, store)));
+  } finally {
+    store.close();
+  }
+  return {
+    registeredSources: registeredPaths.length,
+    corpusMappedSources: mapState.mappedSourcePaths.length,
+    mappedSourcePaths: mapState.mappedSourcePaths,
+    sourceProcessingComplete: mapState.sourceProcessingComplete,
+    embeddableSources: readiness.filter(Boolean).length,
+  };
+}
+
 export async function loadEmbeddableSources(projectRoot: string, requestedPaths?: readonly string[]): Promise<EmbeddableSource[]> {
   const root = path.resolve(projectRoot);
   await assertInitializedProject(root);
-  const corpusMap = await fs.readFile(path.join(root, ".editorlm", "knowledge", "corpus", "CORPUS_MAP.md"), "utf8")
-    .catch(() => "");
-  if (!/^editorlm_source_processing:\s*complete\s*$/m.test(corpusMap)) {
-    throw new Error("Source Processing must be complete before embedding.");
-  }
+  const corpusMap = await readCorpusMap(root);
   const registry = await readJson<SourceRegistry>(path.join(root, ".editorlm", "state", "source-registry.json"));
   if (registry.schemaVersion !== 1 || !registry.sources) throw new Error("The EditorLM source registry is invalid.");
 
   const available = Object.keys(registry.sources).sort();
-  const selected = requestedPaths?.length
-    ? [...new Set(requestedPaths.map(validateSourcePath))].sort()
-    : available.filter((relativePath) => corpusMap.includes(relativePath));
+  const mapState = inspectCorpusMap(corpusMap, available);
+  if (!mapState.sourceProcessingComplete && requestedPaths === undefined) {
+    throw new Error("Name an explicit processed-source scope while corpus Source Processing is incomplete.");
+  }
+  const selected = requestedPaths === undefined
+    ? mapState.mappedSourcePaths
+    : [...new Set(requestedPaths.map(validateSourcePath))].sort();
   if (selected.length === 0) throw new Error("No registered sources were selected.");
 
   const sources: EmbeddableSource[] = [];
   for (const relativePath of selected) {
     const record = registry.sources[relativePath];
-    if (!record || record.lastAttempt?.outcome !== "processed" || !record.lastProcessed) {
-      throw new Error(`Source is not registered and ready: ${relativePath}`);
-    }
-    if (!corpusMap.includes(relativePath)) {
+    if (!mapState.mappedSourcePaths.includes(relativePath)) {
       throw new Error(`Source has no completed corpus-map entry: ${relativePath}`);
     }
-    const originalPath = resolveInside(root, relativePath);
-    const stats = await fs.stat(originalPath);
-    if (record.lastProcessed.sourceSizeBytes !== stats.size
-      || Math.abs((record.lastProcessed.sourceModifiedAtMs ?? -1) - stats.mtimeMs) >= 1) {
-      throw new Error(`Source changed after registration and must be reconciled: ${relativePath}`);
+    if (!mapState.sourceProcessingComplete && !mapState.individuallyProcessedSourcePaths.includes(relativePath)) {
+      throw new Error(`Source Processing is not complete for the selected source: ${relativePath}`);
     }
-    const canonicalRelative = record.lastProcessed.parsedTextPath ?? relativePath;
-    if (!record.lastProcessed.parsedTextPath && !isDirectText(relativePath)) {
-      throw new Error(`Source requires local conversion before embedding: ${relativePath}`);
-    }
-    const canonicalPath = resolveInside(root, canonicalRelative);
-    const text = (await fs.readFile(canonicalPath, "utf8")).replace(/\r\n?/g, "\n").trim();
-    if (!text) throw new Error(`Source has no readable text to embed: ${relativePath}`);
-    const locations = record.lastProcessed.locationMapPath
-      ? await readLocations(resolveInside(root, record.lastProcessed.locationMapPath))
-      : [];
-    sources.push({
-      relativePath,
-      format: record.format ?? path.extname(relativePath).slice(1),
-      canonicalTextPath: canonicalRelative,
-      text,
-      sourceFingerprint: fingerprintSource(relativePath, text),
-      modifiedAtMs: stats.mtimeMs,
-      sizeBytes: stats.size,
-      locations,
-    });
+    sources.push(await loadEmbeddableSourceRecord(root, relativePath, record));
   }
   return sources;
+}
+
+async function isEmbeddableRecordReadyForStatus(
+  root: string,
+  relativePath: string,
+  record: SourceRecord,
+  store: EmbeddingIndexStore,
+): Promise<boolean> {
+  const inputSignature = await createReadinessInputSignature(root, relativePath, record);
+  const cached = store.cachedReadiness(relativePath, inputSignature);
+  if (cached !== undefined) return cached;
+
+  let ready = false;
+  try {
+    await loadEmbeddableSourceRecord(root, relativePath, record);
+    ready = true;
+  } catch {
+    ready = false;
+  }
+  store.cacheReadiness({ sourcePath: relativePath, inputSignature, ready });
+  return ready;
+}
+
+async function createReadinessInputSignature(root: string, relativePath: string, record: SourceRecord): Promise<string> {
+  const canonicalRelative = record.lastProcessed?.parsedTextPath ?? relativePath;
+  const locationMapRelative = record.lastProcessed?.locationMapPath;
+  const [originalStat, canonicalStat, locationMapStat] = await Promise.all([
+    statSignature(root, relativePath),
+    canonicalRelative === relativePath ? statSignature(root, relativePath) : statSignature(root, canonicalRelative),
+    locationMapRelative ? statSignature(root, locationMapRelative) : Promise.resolve(null),
+  ]);
+  return sha256(JSON.stringify({
+    readinessValidatorVersion,
+    relativePath,
+    registry: {
+      format: record.format ?? null,
+      lastAttemptOutcome: record.lastAttempt?.outcome ?? null,
+      sourceModifiedAtMs: record.lastProcessed?.sourceModifiedAtMs ?? null,
+      sourceSizeBytes: record.lastProcessed?.sourceSizeBytes ?? null,
+      parsedTextPath: record.lastProcessed?.parsedTextPath ?? null,
+      locationMapPath: locationMapRelative ?? null,
+    },
+    originalStat,
+    canonicalStat,
+    locationMapStat,
+  }));
+}
+
+async function statSignature(root: string, relativePath: string): Promise<Record<string, unknown>> {
+  try {
+    const stats = await fs.stat(resolveInside(root, relativePath));
+    return {
+      exists: true,
+      size: stats.size,
+      mtimeMs: stats.mtimeMs,
+      ctimeMs: stats.ctimeMs,
+      isFile: stats.isFile(),
+    };
+  } catch (error) {
+    return {
+      exists: false,
+      errorCode: typeof error === "object" && error && "code" in error ? String(error.code) : "unknown",
+    };
+  }
+}
+
+async function loadEmbeddableSourceRecord(root: string, relativePath: string, record: SourceRecord | undefined): Promise<EmbeddableSource> {
+  if (!record || record.lastAttempt?.outcome !== "processed" || !record.lastProcessed) {
+    throw new Error(`Source is not registered and ready: ${relativePath}`);
+  }
+  const originalPath = resolveInside(root, relativePath);
+  const stats = await fs.stat(originalPath);
+  if (record.lastProcessed.sourceSizeBytes !== stats.size
+    || Math.abs((record.lastProcessed.sourceModifiedAtMs ?? -1) - stats.mtimeMs) >= 1) {
+    throw new Error(`Source changed after registration and must be reconciled: ${relativePath}`);
+  }
+  const canonicalRelative = record.lastProcessed.parsedTextPath ?? relativePath;
+  if (!record.lastProcessed.parsedTextPath && !isDirectTextSourcePath(relativePath)) {
+    throw new Error(`Source requires local conversion before embedding: ${relativePath}`);
+  }
+  const canonicalPath = resolveInside(root, canonicalRelative);
+  const text = (await fs.readFile(canonicalPath, "utf8")).replace(/\r\n?/g, "\n").trim();
+  if (!text) throw new Error(`Source has no readable text to embed: ${relativePath}`);
+  const locations = record.lastProcessed.locationMapPath
+    ? await readLocations(resolveInside(root, record.lastProcessed.locationMapPath))
+    : [];
+  return {
+    relativePath,
+    format: record.format ?? getSourceFormat(relativePath),
+    canonicalTextPath: canonicalRelative,
+    text,
+    sourceFingerprint: fingerprintSource(relativePath, text),
+    modifiedAtMs: stats.mtimeMs,
+    sizeBytes: stats.size,
+    locations,
+  };
+}
+
+async function readCorpusMap(root: string): Promise<string> {
+  return fs.readFile(path.join(root, ".editorlm", "knowledge", "corpus", "CORPUS_MAP.md"), "utf8").catch(() => "");
+}
+
+function inspectCorpusMap(corpusMap: string, registeredPaths: readonly string[]): CorpusMapState {
+  const mappedSourcePaths = registeredPaths.filter((relativePath) => corpusMap.includes(relativePath));
+  const sourceProcessingComplete = /^editorlm_source_processing:\s*complete\s*$/m.test(corpusMap);
+  const explicitProcessedPaths = new Set(
+    [...corpusMap.matchAll(/^editorlm_source_processed:\s*(.+?)\s*$/gm)]
+      .map((match) => normalizeRelativePath(match[1] ?? "")),
+  );
+  const legacyProcessedSection = extractMarkdownSection(corpusMap, "Processed Sources");
+  const individuallyProcessedSourcePaths = mappedSourcePaths.filter((relativePath) =>
+    explicitProcessedPaths.has(relativePath) || legacyProcessedSection.includes(relativePath));
+  return { mappedSourcePaths, individuallyProcessedSourcePaths, sourceProcessingComplete };
+}
+
+function extractMarkdownSection(markdown: string, heading: string): string {
+  const escapedHeading = heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = new RegExp(`^##\\s+${escapedHeading}\\s*$`, "im").exec(markdown);
+  if (!match || match.index === undefined) return "";
+  const sectionStart = match.index + match[0].length;
+  const remainder = markdown.slice(sectionStart);
+  const nextHeading = /^##\s+/m.exec(remainder);
+  return nextHeading?.index === undefined ? remainder : remainder.slice(0, nextHeading.index);
 }
 
 export async function readAccountSnapshot(projectRoot: string): Promise<AccountAllowanceSnapshot | undefined> {
@@ -135,10 +284,6 @@ async function readJson<T>(target: string): Promise<T> {
 
 async function exists(target: string): Promise<boolean> {
   return fs.access(target).then(() => true, () => false);
-}
-
-function isDirectText(relativePath: string): boolean {
-  return [".md", ".markdown", ".txt"].includes(path.extname(relativePath).toLowerCase());
 }
 
 async function atomicWrite(target: string, content: string): Promise<void> {

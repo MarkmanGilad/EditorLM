@@ -5,6 +5,8 @@ description: Review a project, feature, or implementation plan for gaps, risks, 
 
 # Plan Review
 
+Keep the user-facing review brief: report only material findings and expand a point only if the user asks.
+
 1. Read the plan and the project documents it references.
 2. Check that the goal, scope, dependencies, acceptance criteria, stages, risks, and tests are clear.
 3. Check that each stage names only the classes or modules needed for the requested behavior, and identifies boxes that must not change.

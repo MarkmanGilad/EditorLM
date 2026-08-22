@@ -37,12 +37,12 @@ The user should be able to turn a folder of mixed research material into a sourc
 
 - A TypeScript/Node.js VS Code extension that installs and opens Codex's existing IDE sidebar without a custom Codex protocol integration.
 - An EditorLM account and narrow embedding gateway. The extension sends authenticated normalized chunk batches; the gateway uses EditorLM-owned provider credentials and returns vectors. It does not store the corpus or vectors.
-- Invite-only EditorLM beta access with a server-configured processing allowance and rate limit. EditorLM account sign-in is passwordless email, using a one-time code or magic link.
+- Two required installation or first-run acknowledgements cover ChatGPT-account usage and EditorLM token costs. Invite-only EditorLM beta access then uses a server-configured allowance and rate limit; warnings appear at 75% and exhaustion.
 - OpenAI `text-embedding-3-large` for MVP embeddings, behind the replaceable EditorLM gateway boundary.
 - A normal local project folder with `sources/`, `excluded/`, `knowledge/`, `planning/`, `draft/`, and `.editorlm/` state. `excluded/` is user-managed and intentionally outside the active corpus.
 - One local `.editorlm/index.sqlite` database for source records, chunks, locations, processing data, and vector BLOBs. The MVP performs exact local dot-product ranking and does not require a SQLite vector-search extension.
 - Optional Git initialization only; version history, commits, and reverts remain Git/VS Code features.
-- Source input: selectable-text PDF, DOCX, PPTX, RTF, Excel (`.xlsx`, `.xls`), CSV, Markdown, plain text, and images.
+- Source input: selectable-text PDF, DOCX, PPTX, RTF, Excel (`.xlsx`, `.xls`), CSV, Markdown, plain text, common source-code and text-configuration formats, and images.
 - Codex-assisted extraction of supported text and source locations where the format allows it. EditorLM uses Codex's existing document, PDF, presentation, and workspace-tool capabilities rather than building a separate extraction engine; it preserves the resulting normalized text and location metadata locally.
 - Model vision for images, scanned pages, diagrams, charts, layouts, and visual slide content; output is labeled as AI-derived visual interpretation or visible-text transcription.
 - Global Processing: source metadata, chunks, embeddings, corpus map, and `GENERAL_SUMMARY.md` files.

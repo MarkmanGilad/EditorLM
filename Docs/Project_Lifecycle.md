@@ -31,6 +31,7 @@ Normal folder
 ```
 
 - **Normal folder:** any folder opened in VS Code; EditorLM has not created project artifacts.
+- **Usage consent accepted:** the user has acknowledged ChatGPT-account usage and EditorLM token costs. This is required once per installation and does not authorize a future token purchase.
 - **EditorLM account active:** the user has completed EditorLM passwordless sign-in and has an active beta invitation/allowance or later paid entitlement. No project data has been uploaded or created by this step.
 - **Initialized project:** project layout, default skills, and `AGENTS.md` exist. Sources may still be absent or unprocessed.
 - **Subject ready:** a compact Codex-created Project Subject is saved and explicitly approved to direct Source Processing.
@@ -44,7 +45,7 @@ For a new project, Stage 1 is complete when project setup is finished. Stage 2 i
 
 ## EditorLM account access
 
-Before EditorLM initializes a folder, creates default skills, or asks for project languages, the user creates or signs in to an EditorLM account. The account screen is the first EditorLM surface shown after installation.
+Before EditorLM account sign-in or project setup, the user accepts the two usage acknowledgements. The Windows installer records them directly; a VSIX-only installation presents the same first-run gate. The user then creates or signs in to an EditorLM account.
 
 During the invite-only beta, the user needs an active invitation and receives a free server-configured allowance. When payment is enabled later, the same screen can offer checkout or a customer portal; EditorLM does not collect card data. EditorLM account access is separate from the user's ChatGPT/Codex sign-in, and it stores no project documents, paths, summaries, vectors, or Codex conversations.
 
@@ -89,7 +90,7 @@ AGENTS.md
 .vscode/
 ```
 
-`.editorlm/skills/defaults/` contains EditorLM-managed Codex skill folders. The default order is `project-context`, `source-processing`, evidence review, embedding assessment, research, plan, draft, review, and verify. `project-context` helps Codex distill the compact root-level `PROJECT_SUBJECT.md`; `source-processing` assesses the registered corpus and waits for explicit approval before reading or creating knowledge artifacts. The `plan` skill creates root-level `PLAN.md`, where detailed structure and requirements belong. Each initialized project receives translated copies of the defaults in the selected conversation language. User-created or customized skills belong under `.editorlm/skills/user/` and are preserved when defaults refresh.
+`.editorlm/skills/defaults/` contains EditorLM-managed Codex skill folders. The default order is `project-context`, `source-processing`, evidence review, embedding, research, plan, draft, review, and verify. `project-context` helps Codex distill the compact root-level `PROJECT_SUBJECT.md`; `source-processing` assesses the registered corpus and waits for explicit approval before reading or creating knowledge artifacts. Fully processed sources are embedded automatically with an exact internal scope under the standing installation consent; no later quote or search approval is requested. The `plan` skill creates root-level `PLAN.md`, where detailed structure and requirements belong. Each initialized project receives translated copies of the defaults in the selected conversation language. User-created or customized skills belong under `.editorlm/skills/user/` and are preserved when defaults refresh.
 
 Skills are ordinary files, not SQLite records. A future user-level “My Skills” library may add a file-copy convenience after Codex's supported user-level skill discovery is validated; it must not require a separate EditorLM skills database.
 
@@ -106,7 +107,7 @@ The agent-led workflow is proactive but never compulsory. The EditorLM panel say
 5. **After Source Processing:** Codex runs the evidence-gap check before proposing a plan. It asks whether to add missing material, explicitly authorize a web search, or proceed without it.
 6. **After each approved milestone:** Codex suggests the next suitable skill—plan, research, draft, review, or verify—without automatically writing artifacts or starting billable processing. Every Codex response ends with one clear next action for the user.
 
-The application does not initiate workflow prompts, suggestions, or artifact views. Codex provides those directions from project skills and must not silently process files, send material to providers, or apply file edits without the existing user confirmation and approval boundaries.
+The application does not initiate workflow prompts, suggestions, or artifact views. Codex provides those directions from project skills and must not silently process files, use external material, or apply file edits outside the relevant approval boundary. EditorLM embedding and semantic-query calls use the standing installation consent and therefore need no repeated prompt.
 
 The same evidence-gap rule continues during research, planning, drafting, review, and verification. If Codex discovers a material gap, it must ask before using the web or bringing external material into the project; it never searches, downloads, or relies on external material by itself.
 

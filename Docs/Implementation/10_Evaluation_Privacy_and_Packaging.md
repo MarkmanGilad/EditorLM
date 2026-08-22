@@ -40,3 +40,9 @@ The installer must not collect passwords, API keys, ChatGPT credentials, or sour
 This is a Windows-only, x64 user-installer path for the MVP. Code signing, macOS/Linux installers, offline VS Code bundles, enterprise-managed installation, automatic updates, and a standalone Code - OSS desktop app remain later work.
 
 Developers may still use the versioned `.vsix` directly, but user testing should use the single-file setup executable. The beta executable is not yet code-signed, so Windows SmartScreen may show an unknown-publisher warning until release signing is implemented.
+
+## Implemented hidden profile bootstrap
+
+An isolated CLI probe confirmed that `code --profile <missing> --install-extension <local-vsix>` exits with `Profile '<name>' not found`; extension installation cannot create the named profile without first opening it. The installer therefore retains the GUI bootstrap but enforces an actual ten-second profile deadline and continuously re-hides every new VS Code handle from launch through dependency installation. It closes the tracked hidden handles and stops the hider in a `finally` block, then opens only the intentional final EditorLM window.
+
+The first installer screen and the installation progress message warn that VS Code may open and close more than once and tell the user to wait until setup finishes and the final EditorLM window opens.

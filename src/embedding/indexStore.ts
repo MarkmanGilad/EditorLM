@@ -20,6 +20,12 @@ export interface StoredJobBatch {
   status: "pending" | "completed" | "failed" | "recovery-required";
 }
 
+export interface StoredReadiness {
+  sourcePath: string;
+  inputSignature: string;
+  ready: boolean;
+}
+
 export class EmbeddingIndexStore {
   private readonly database: DatabaseSync;
 
@@ -46,7 +52,7 @@ export class EmbeddingIndexStore {
         VALUES (?, ?, ?, 'quoted', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(quote.quoteId, quote.createdAt, quote.expiresAt, JSON.stringify(quote.sourcePaths), quote.sourceSetFingerprint,
           quote.chunkCount, quote.changedChunkCount, quote.reusedChunkCount, quote.estimatedTokens, quote.model,
-          quote.pricingVersion, JSON.stringify(snapshot), quote.queryAuthorizationHours);
+          quote.pricingVersion, JSON.stringify(snapshot), 0);
       const insert = this.database.prepare(`INSERT INTO quote_chunks
         (quote_id, chunk_id, source_path, source_fingerprint, ordinal, text, text_fingerprint, line_start, line_end,
          source_locations_json, estimated_tokens)
@@ -77,7 +83,6 @@ export class EmbeddingIndexStore {
       model: String(row.model), pricingVersion: String(row.pricing_version),
       estimatedProviderMicrousd: snapshot.inputMicrousdPerMillionTokens === undefined ? undefined
         : Math.ceil(estimatedTokens * snapshot.inputMicrousdPerMillionTokens / 1_000_000),
-      queryAuthorizationHours: Number(row.query_authorization_hours),
     };
     const chunks = (this.database.prepare("SELECT * FROM quote_chunks WHERE quote_id = ? ORDER BY source_path, ordinal").all(quoteId) as Record<string, unknown>[])
       .map(rowToChunk);
@@ -209,18 +214,6 @@ export class EmbeddingIndexStore {
     }), { chunks: 0, actualTokens: 0 });
   }
 
-  authorizeQueries(until: string): void {
-    this.setMetadata("query_authorized_until", until);
-  }
-
-  revokeQueryAuthorization(): void {
-    this.database.prepare("DELETE FROM metadata WHERE key='query_authorized_until'").run();
-  }
-
-  queryAuthorizedUntil(): string | undefined {
-    return this.getMetadata("query_authorized_until");
-  }
-
   cachedQueryVector(fingerprint: string): number[] | undefined {
     const row = this.database.prepare("SELECT vector_blob FROM query_cache WHERE query_fingerprint=? AND model=?")
       .get(fingerprint, embeddingModel) as { vector_blob?: Uint8Array } | undefined;
@@ -251,6 +244,19 @@ export class EmbeddingIndexStore {
     const sources = this.database.prepare("SELECT count(*) AS count FROM sources").get() as { count: number };
     const chunks = this.database.prepare("SELECT count(*) AS count FROM vectors").get() as { count: number };
     return { sources: Number(sources.count), chunks: Number(chunks.count) };
+  }
+
+  cachedReadiness(sourcePath: string, inputSignature: string): boolean | undefined {
+    const row = this.database.prepare(`SELECT ready FROM readiness_cache
+      WHERE source_path=? AND input_signature=?`).get(sourcePath, inputSignature) as { ready?: number } | undefined;
+    return row?.ready === undefined ? undefined : Boolean(row.ready);
+  }
+
+  cacheReadiness(entry: StoredReadiness): void {
+    this.database.prepare(`INSERT INTO readiness_cache(source_path, input_signature, ready, checked_at)
+      VALUES(?,?,?,?) ON CONFLICT(source_path) DO UPDATE SET input_signature=excluded.input_signature,
+      ready=excluded.ready, checked_at=excluded.checked_at`)
+      .run(entry.sourcePath, entry.inputSignature, entry.ready ? 1 : 0, new Date().toISOString());
   }
 
   private getMetadata(key: string): string | undefined {
@@ -299,6 +305,10 @@ export class EmbeddingIndexStore {
       );
       CREATE TABLE IF NOT EXISTS query_requests (
         query_fingerprint TEXT PRIMARY KEY, request_id TEXT NOT NULL, recovery_request_id TEXT, updated_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS readiness_cache (
+        source_path TEXT PRIMARY KEY, input_signature TEXT NOT NULL,
+        ready INTEGER NOT NULL CHECK(ready IN (0, 1)), checked_at TEXT NOT NULL
       );
     `);
     const jobColumns = new Set((this.database.prepare("PRAGMA table_info(job_batches)").all() as Array<{ name: string }>).map((column) => column.name));

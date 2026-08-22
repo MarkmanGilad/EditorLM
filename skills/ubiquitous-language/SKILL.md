@@ -5,6 +5,8 @@ description: Create or improve a shared glossary of domain terms for a project. 
 
 # Ubiquitous Language
 
+Keep user-facing replies brief and introduce only terms needed for the current decision.
+
 1. Read the project definition, existing plans, relevant code, and tests.
 2. Identify important domain terms, competing names, and ambiguous words.
 3. Propose one preferred term, a short definition, and examples of where it should be used.

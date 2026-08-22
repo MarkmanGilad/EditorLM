@@ -21,6 +21,7 @@ $vsCodeUserInstallerUrl = "https://update.code.visualstudio.com/latest/win32-x64
 $pythonVersion = "3.12.10"
 $editorLmProfile = "EditorLM"
 $editorLmWindowsBeforeBootstrap = @()
+$editorLmBootstrapHandles = @()
 $editorLmBootstrapCreated = $false
 $pythonInstallerUrl = "https://www.python.org/ftp/python/$pythonVersion/python-$pythonVersion-amd64.exe"
 $runtimeRoot = Join-Path $env:LOCALAPPDATA "EditorLM\runtime\python-$pythonVersion"
@@ -135,15 +136,19 @@ Add-Type @"
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 public static class EditorLmWindows {
   public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
-  [DllImport("user32.dll")]
-  private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+  private static readonly object HideSync = new object();
+  private static HashSet<IntPtr> hideExcludedHandles = new HashSet<IntPtr>();
+  private static HashSet<IntPtr> hiddenHandles = new HashSet<IntPtr>();
+  private static Thread hideThread;
+  private static volatile bool keepHiding;
 
   [DllImport("user32.dll")]
-  private static extern bool IsWindowVisible(IntPtr hWnd);
+  private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
 
   [DllImport("user32.dll")]
   private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
@@ -152,12 +157,14 @@ public static class EditorLmWindows {
   public static extern bool PostMessage(IntPtr hWnd, uint message, IntPtr wParam, IntPtr lParam);
 
   [DllImport("user32.dll")]
+  public static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
+
+  [DllImport("user32.dll")]
   public static extern bool IsWindow(IntPtr hWnd);
 
-  public static IntPtr[] VisibleWindowsForProcessName(string processName) {
+  public static IntPtr[] WindowsForProcessName(string processName) {
     var handles = new List<IntPtr>();
     EnumWindows(delegate(IntPtr hWnd, IntPtr lParam) {
-      if (!IsWindowVisible(hWnd)) return true;
       uint processId;
       GetWindowThreadProcessId(hWnd, out processId);
       try {
@@ -170,11 +177,53 @@ public static class EditorLmWindows {
     }, IntPtr.Zero);
     return handles.ToArray();
   }
+
+  public static void StartContinuousHide(string processName, IntPtr[] excludedHandles) {
+    StopContinuousHide();
+    lock (HideSync) {
+      hideExcludedHandles = new HashSet<IntPtr>(excludedHandles ?? new IntPtr[0]);
+      hiddenHandles = new HashSet<IntPtr>();
+    }
+    keepHiding = true;
+    hideThread = new Thread(delegate() {
+      while (keepHiding) {
+        try {
+          foreach (var handle in WindowsForProcessName(processName)) {
+            bool shouldHide;
+            lock (HideSync) {
+              shouldHide = !hideExcludedHandles.Contains(handle);
+              if (shouldHide) hiddenHandles.Add(handle);
+            }
+            if (shouldHide) ShowWindowAsync(handle, 0);
+          }
+        } catch { }
+        Thread.Sleep(50);
+      }
+    });
+    hideThread.IsBackground = true;
+    hideThread.Start();
+  }
+
+  public static IntPtr[] HiddenWindowHandles() {
+    lock (HideSync) {
+      var handles = new IntPtr[hiddenHandles.Count];
+      hiddenHandles.CopyTo(handles);
+      return handles;
+    }
+  }
+
+  public static IntPtr[] StopContinuousHide() {
+    keepHiding = false;
+    var thread = hideThread;
+    hideThread = null;
+    if (thread != null && thread != Thread.CurrentThread) thread.Join(1000);
+    return HiddenWindowHandles();
+  }
 }
 "@
 
 function Get-VsCodeWindowHandles {
-  return @([EditorLmWindows]::VisibleWindowsForProcessName("Code"))
+  return @([EditorLmWindows]::WindowsForProcessName("Code"))
 }
 
 function Close-EditorLmBootstrapWindow {
@@ -183,18 +232,28 @@ function Close-EditorLmBootstrapWindow {
   }
 
   Write-Host "Closing the temporary EditorLM profile window..."
-  $bootstrapHandles = @(Get-VsCodeWindowHandles | Where-Object { $_ -notin $editorLmWindowsBeforeBootstrap })
-  foreach ($handle in $bootstrapHandles) {
-    [EditorLmWindows]::PostMessage($handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
-  }
-  for ($attempt = 0; $attempt -lt 40; $attempt++) {
-    $remaining = @($bootstrapHandles | Where-Object { [EditorLmWindows]::IsWindow($_) })
-    if ($remaining.Count -eq 0) {
-      return
+  try {
+    $remainingHandles = @(Get-VsCodeWindowHandles | Where-Object { $_ -notin $editorLmWindowsBeforeBootstrap })
+    $trackedHandles = @([EditorLmWindows]::HiddenWindowHandles())
+    $bootstrapHandles = @($editorLmBootstrapHandles + $trackedHandles + $remainingHandles | Select-Object -Unique)
+    foreach ($handle in $bootstrapHandles) {
+      if ([EditorLmWindows]::IsWindow($handle)) {
+        [EditorLmWindows]::ShowWindowAsync($handle, 0) | Out-Null
+        [EditorLmWindows]::PostMessage($handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+      }
     }
-    Start-Sleep -Milliseconds 250
+    $closeDeadline = [DateTime]::UtcNow.AddSeconds(10)
+    while ([DateTime]::UtcNow -lt $closeDeadline) {
+      $remaining = @($bootstrapHandles | Where-Object { [EditorLmWindows]::IsWindow($_) })
+      if ($remaining.Count -eq 0) {
+        return
+      }
+      Start-Sleep -Milliseconds 50
+    }
+    throw "The temporary EditorLM profile window did not close within 10 seconds."
+  } finally {
+    [EditorLmWindows]::StopContinuousHide() | Out-Null
   }
-  throw "The temporary EditorLM profile window did not close within 10 seconds."
 }
 
 function Ensure-EditorLmProfile([string]$CodeCommand) {
@@ -205,13 +264,16 @@ function Ensure-EditorLmProfile([string]$CodeCommand) {
   Write-Host "Creating the '$editorLmProfile' VS Code profile..."
   $windowsBefore = @(Get-VsCodeWindowHandles)
   $script:editorLmWindowsBeforeBootstrap = $windowsBefore
-  Start-Process -FilePath $CodeCommand -ArgumentList "--profile", $editorLmProfile, "--new-window"
+  $script:editorLmBootstrapHandles = @()
+  [EditorLmWindows]::StartContinuousHide("Code", [IntPtr[]]$windowsBefore)
   $script:editorLmBootstrapCreated = $true
+  Start-Process -FilePath $CodeCommand -ArgumentList "--profile", $editorLmProfile, "--new-window" -WindowStyle Hidden
 
-  for ($attempt = 0; $attempt -lt 40; $attempt++) {
-    Start-Sleep -Milliseconds 250
-    $newWindow = @(Get-VsCodeWindowHandles | Where-Object { $_ -notin $windowsBefore } | Select-Object -First 1)
-    if ((Test-EditorLmProfile $CodeCommand) -and $newWindow.Count -eq 1) {
+  $profileDeadline = [DateTime]::UtcNow.AddSeconds(10)
+  while ([DateTime]::UtcNow -lt $profileDeadline) {
+    Start-Sleep -Milliseconds 50
+    $script:editorLmBootstrapHandles = @([EditorLmWindows]::HiddenWindowHandles())
+    if ((Test-EditorLmProfile $CodeCommand) -and $script:editorLmBootstrapHandles.Count -gt 0) {
       return
     }
   }
@@ -260,14 +322,17 @@ function Start-VsCodeCliProcess([string]$CodeCommand, [string[]]$Arguments) {
   return $process
 }
 
-function Install-ProfileExtension([string]$CodeCommand, [string]$Extension, [string]$DisplayName) {
+function Install-ProfileExtension([string]$CodeCommand, [string]$Extension, [string]$DisplayName, [switch]$Force) {
   Write-Host "Installing $DisplayName..."
-  $installProcess = Start-VsCodeCliProcess $CodeCommand @(
+  $installArguments = @(
     "--profile", $editorLmProfile,
     "--install-extension", $Extension,
-    "--force",
     "--do-not-include-pack-dependencies"
   )
+  if ($Force) {
+    $installArguments += "--force"
+  }
+  $installProcess = Start-VsCodeCliProcess $CodeCommand $installArguments
 
   try {
     if (-not $installProcess.WaitForExit(180000)) {
@@ -322,27 +387,30 @@ if (-not $codeCommand) {
   }
 }
 
-Ensure-EditorLmProfile $codeCommand
+try {
+  Ensure-EditorLmProfile $codeCommand
 
-foreach ($dependency in @(
-  @{ Id = "openai.chatgpt"; Name = "Codex" },
-  @{ Id = "mathematic.vscode-pdf"; Name = "PDF Viewer" },
-  @{ Id = "imfing.office-viewer-vscode"; Name = "Office Viewer" }
-)) {
-  Install-ProfileExtension $codeCommand $dependency.Id $dependency.Name
-}
-
-Install-ProfileExtension $codeCommand $vsixFiles[0].FullName "EditorLM from $($vsixFiles[0].Name)"
-
-$installedExtensions = @(& $codeCommand --profile $editorLmProfile --list-extensions)
-foreach ($requiredExtension in @("openai.chatgpt", "mathematic.vscode-pdf", "imfing.office-viewer-vscode", "editorlm.editorlm")) {
-  if ($requiredExtension -notin $installedExtensions) {
-    throw "Required extension '$requiredExtension' was not verified in the EditorLM profile."
+  foreach ($dependency in @(
+    @{ Id = "openai.chatgpt"; Name = "Codex" },
+    @{ Id = "mathematic.vscode-pdf"; Name = "PDF Viewer" },
+    @{ Id = "imfing.office-viewer-vscode"; Name = "Office Viewer" }
+  )) {
+    Install-ProfileExtension $codeCommand $dependency.Id $dependency.Name
   }
+
+  Install-ProfileExtension $codeCommand $vsixFiles[0].FullName "EditorLM from $($vsixFiles[0].Name)" -Force
+
+  $installedExtensions = @(& $codeCommand --profile $editorLmProfile --list-extensions)
+  foreach ($requiredExtension in @("openai.chatgpt", "mathematic.vscode-pdf", "imfing.office-viewer-vscode", "editorlm.editorlm")) {
+    if ($requiredExtension -notin $installedExtensions) {
+      throw "Required extension '$requiredExtension' was not verified in the EditorLM profile."
+    }
+  }
+} finally {
+  Close-EditorLmBootstrapWindow
 }
 
 Write-Host "EditorLM is installed in the '$editorLmProfile' VS Code profile. Opening it now..."
-Close-EditorLmBootstrapWindow
 Start-Process -FilePath $codeCommand -ArgumentList "--profile", $editorLmProfile
 Write-Host "If Codex asks you to sign in, complete Next and Sign In in Codex's own panel."
 

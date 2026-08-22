@@ -5,6 +5,8 @@ description: Implement an approved behavior-changing stage using red-green-refac
 
 # TDD Stage
 
+Keep user-facing progress and completion reports brief; include only the outcome, material exception, and next action.
+
 1. Read the approved stage document and identify the observable behavior to add or change.
 2. Write a focused test that fails for the missing behavior.
 3. Run the test and confirm the failure is meaningful.

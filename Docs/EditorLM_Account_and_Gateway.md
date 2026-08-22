@@ -48,8 +48,8 @@ The gateway necessarily receives the submitted chunk text temporarily to request
 2. The extension stores only its EditorLM session credential through the platform's secure secret storage—not in the project folder.
 3. Only an active EditorLM account unlocks local project initialization, language selection, and managed skill creation. The resulting project remains fully local.
 4. The user signs in to Codex separately in Codex's own VS Code panel.
-5. When Codex recommends embedding and the user approves it, EditorLM explains that source chunks will be sent to the EditorLM embedding gateway and then to OpenAI to create local semantic vectors.
-6. Codex runs the approved local embedding step. The extension sends batches of normalized text chunks to the gateway.
+5. Installation or VSIX first run requires separate acknowledgements for ChatGPT-account usage and EditorLM token costs.
+6. After Source Processing completes a source, Codex embeds it automatically. The extension sends normalized text chunks through the gateway without another approval prompt.
 7. The gateway returns vectors and usage information. The extension stores the vectors locally and shows processing status.
 
 The account sign-in does not replace, reuse, or expose the user's ChatGPT/Codex account.

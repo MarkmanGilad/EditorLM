@@ -5,7 +5,7 @@ description: Clarify a feature or project idea before planning or coding. Use wh
 
 # Grill Me
 
-Ask one focused question at a time before creating a plan or changing code.
+Ask one short, focused question at a time before creating a plan or changing code. Do not explain or recap more than the user needs to answer it.
 
 1. Identify the most important missing decision.
 2. Ask a short question and offer a likely answer when helpful.

@@ -2,7 +2,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { Dirent } from "node:fs";
 
-import { isSupportedSourcePath } from "./sourceDiscovery.js";
+import { getSourceFormat, isDirectTextSourcePath, isSupportedSourcePath, type SourceFormat } from "../shared/sourceFormats.js";
 
 export type BasicProcessingOutcome = "processed" | "failed" | "not-applicable";
 
@@ -44,21 +44,8 @@ interface SourceRecord {
   };
 }
 
-type SourceFormat =
-  | "markdown"
-  | "text"
-  | "html"
-  | "rtf"
-  | "csv"
-  | "excel"
-  | "pdf"
-  | "docx"
-  | "pptx"
-  | "image";
-
 export function isBasicTextSource(relativePath: string): boolean {
-  const extension = path.extname(relativePath).toLowerCase();
-  return extension === ".md" || extension === ".markdown" || extension === ".txt";
+  return isDirectTextSourcePath(relativePath);
 }
 
 export async function processBasicTextSource(
@@ -301,34 +288,6 @@ async function collectSupportedSourcePaths(directory: string, relativeDirectory:
     }
   }
   return paths.sort((left, right) => left.localeCompare(right));
-}
-
-function getSourceFormat(relativePath: string): SourceFormat {
-  switch (path.extname(relativePath).toLowerCase()) {
-    case ".md":
-    case ".markdown":
-      return "markdown";
-    case ".txt":
-      return "text";
-    case ".html":
-    case ".htm":
-      return "html";
-    case ".rtf":
-      return "rtf";
-    case ".csv":
-      return "csv";
-    case ".xls":
-    case ".xlsx":
-      return "excel";
-    case ".pdf":
-      return "pdf";
-    case ".docx":
-      return "docx";
-    case ".pptx":
-      return "pptx";
-    default:
-      return "image";
-  }
 }
 
 async function readRegistry(registryPath: string): Promise<SourceRegistry> {

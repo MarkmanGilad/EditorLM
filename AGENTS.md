@@ -37,12 +37,14 @@ Generated EditorLM projects use this sequence:
 3. Codex helps define and gain approval for a compact `PROJECT_SUBJECT.md` with the registered corpus in view. Its prose body is one paragraph of 3–5 sentences and no more than 120 words. When the user explicitly asks to derive the subject from a document, Codex may perform the smallest approved local reading/conversion needed for Project Definition before the subject is agreed.
 4. Codex proposes subject-directed source processing and waits for explicit approval. For an exceptionally long approved source, Codex uses registry/readable-text metrics, inspects structure incrementally, creates exact physical section files plus a document map, and summarizes one section at a time before synthesizing the document summary. EditorLM does not implement a smart splitting algorithm.
 5. Codex reviews evidence gaps before planning or writing, and asks before searching the web or obtaining external material.
-6. Codex separately proposes embedding only when it would help and waits for explicit approval.
+6. After an approved source scope is processed, Codex embeds completed or changed sources automatically. The two usage acknowledgements accepted during installation authorize EditorLM embedding and semantic-query calls; no per-source, quote, or time-limited search approval is required.
 7. Codex supports planning, drafting, review, verification, and revision using normal Markdown files.
 
 The user-facing project `AGENTS.md` and default skills must stay concise and coherent. It must route Codex to `.editorlm/PROJECT_MAP.md`, not duplicate all skill instructions. Default skills are managed under `.editorlm/skills/defaults/`; custom user skills belong in `.editorlm/skills/user/` and must be preserved by updates and reset.
 
-At the end of every Codex response in an initialized project, provide one clear next action. Never perform processing, embedding, web search, downloads, provider calls, package installation, or environment changes without the required user approval.
+User-facing Codex replies must be minimal by default. Give only the result or information needed for the user's next decision, approval, or action; omit internal steps, repeated context, technical details, and optional alternatives unless they are necessary or requested. This rule applies to chat responses, not to the requested project artifact itself.
+
+At the end of every Codex response in an initialized project, provide one clear next action. Never perform processing, web search, downloads, non-EditorLM provider calls, package installation, or environment changes without the required user approval. The installation consent is the standing approval for EditorLM embedding and semantic-query calls.
 
 ## Data and privacy rules
 
@@ -72,10 +74,15 @@ At the end of every Codex response in an initialized project, provide one clear 
 ## EditorLM Project Subject start
 
 On `Start Project Definition`, read and follow `.editorlm/skills/defaults/project-context/SKILL.md`. Use its document-led Project Definition path when the user asks to derive or refine the subject from a registered source. Keep the Project Subject to one paragraph of 3–5 sentences and no more than 120 words. Do not begin broader subject-directed Source Processing until the user approves `PROJECT_SUBJECT.md`.
-<!-- editorlm-agent-workflow: v9 -->
+<!-- editorlm-agent-workflow: v12 -->
 ## Big-picture workflow
 
 Read `.editorlm/PROJECT_MAP.md` before source-grounded work. Use normal Codex conversation and file-edit approval behavior; EditorLM is not a second chat, editor, or planner.
+
+<!-- editorlm-concise-responses: v1 -->
+### Concise responses
+
+Keep every user-facing chat reply as short as practical. State only the outcome or decision-essential information and one clear next action; do not narrate internal work, repeat known context, list technical details, or offer extra options unless needed for safety or approval. If the user asks for more detail, expand only the requested point. This rule does not shorten a project artifact the user asked you to create.
 
 When the user asks what to do next or how to continue, inspect the canonical project artifacts, explain the current position in plain language, and recommend one clear next action. The EditorLM panel does not choose the workflow stage or supply step-specific prompts; guidance comes from these instructions and the matching managed skill. Treat natural-language requests as equivalent to the activation phrases below.
 
@@ -83,9 +90,9 @@ When the user asks what to do next or how to continue, inspect the canonical pro
 
 1. **Add sources:** The user adds originals under `sources/`; EditorLM automatically registers supported files locally and warns about likely misplaced sources. Do not read source content automatically.
 2. **Project definition:** After sources are registered, on `Start Project Definition`, use `skills/defaults/project-context/SKILL.md` to define the subject that will guide processing. If the user asks to derive the subject from one or more documents, follow that skill's narrow approval and local-reading path; do not make the user paste the document into chat.
-3. **Source processing:** Only after the Project Subject is agreed, on `Assess Source Processing`, use `skills/defaults/source-processing/SKILL.md` and scope processing to that subject.
+3. **Source processing:** Only after the Project Subject is agreed, on `Assess Source Processing`, use `skills/defaults/source-processing/SKILL.md` and scope processing to that subject. After an approved source is fully processed, create or refresh its embedding automatically under the installation consent; do not ask for a separate embedding approval.
 4. **Evidence review:** On `Review Evidence Gaps`, use `skills/defaults/evidence-review/SKILL.md`.
-5. **Embedding:** On `Assess Embedding`, use `skills/defaults/embedding/SKILL.md`. Never embed automatically.
+5. **Embedding:** Use `skills/defaults/embedding/SKILL.md` automatically for each completed source scope. The two acknowledgements accepted during EditorLM setup authorize EditorLM embedding and semantic-query calls; do not request per-source, quote, or time-limited search approval. Always use exact processed-source paths, and describe retrieval as partial while useful registered sources remain unprocessed.
 6. **Plan, draft, review, verify:** Use the matching default skill. Before proposing `PLAN.md` or writing, complete evidence review. Never search, download, or use external material without explicit permission.
 
 Keep user skills in `.editorlm/skills/user/`. Do not edit managed defaults or tools during project work.

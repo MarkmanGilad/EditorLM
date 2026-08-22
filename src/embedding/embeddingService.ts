@@ -4,7 +4,7 @@ import { chunkSource } from "./chunker.js";
 import { fingerprintSourceSet, normalizeText, sha256 } from "./fingerprints.js";
 import { EmbeddingIndexStore } from "./indexStore.js";
 import { embeddingModel, type AccountAllowanceSnapshot, type EmbeddingChunk, type EmbeddingQuote, type EmbeddingStatus, type SemanticSearchResult } from "./models.js";
-import { assertInitializedProject, loadEmbeddableSources, readAccountSnapshot, writeAccountSnapshot } from "./projectCorpus.js";
+import { assertInitializedProject, loadEmbeddableSources, readAccountSnapshot, readCorpusProcessingStatus, writeAccountSnapshot } from "./projectCorpus.js";
 import { rankByCosine } from "./semanticRanker.js";
 
 export interface EmbeddingBridge {
@@ -30,18 +30,24 @@ export class EditorLmEmbeddingService {
     initialized: true;
     registeredSources: number;
     processedSources: number;
+    corpusMappedSources: number;
+    sourceProcessingComplete: boolean;
+    embeddableSources: number;
     accountSnapshot: AccountAllowanceSnapshot;
     embedding: EmbeddingStatus;
   }> {
     await assertInitializedProject(this.projectRoot);
     const snapshot = await this.bridge.accountSnapshot(this.projectRoot);
     await writeAccountSnapshot(this.projectRoot, snapshot);
-    const sources = await loadEmbeddableSources(this.projectRoot).catch(() => []);
+    const corpus = await readCorpusProcessingStatus(this.projectRoot);
     const embedding = await this.embeddingStatus();
     return {
       initialized: true,
-      registeredSources: await registeredSourceCount(this.projectRoot),
-      processedSources: sources.length,
+      registeredSources: corpus.registeredSources,
+      processedSources: corpus.corpusMappedSources,
+      corpusMappedSources: corpus.corpusMappedSources,
+      sourceProcessingComplete: corpus.sourceProcessingComplete,
+      embeddableSources: corpus.embeddableSources,
       accountSnapshot: snapshot,
       embedding,
     };
@@ -78,7 +84,6 @@ export class EditorLmEmbeddingService {
         pricingVersion: snapshot.pricingVersion,
         estimatedProviderMicrousd: snapshot.inputMicrousdPerMillionTokens === undefined ? undefined
           : Math.ceil(estimatedTokens * snapshot.inputMicrousdPerMillionTokens / 1_000_000),
-        queryAuthorizationHours: 8,
       };
       store.saveQuote(quote, chunks, snapshot);
       return quote;
@@ -92,7 +97,6 @@ export class EditorLmEmbeddingService {
     embeddedChunks: number;
     reusedChunks: number;
     totalTokens: number;
-    queryAuthorizedUntil: string;
   }> {
     const store = new EmbeddingIndexStore(this.projectRoot);
     try {
@@ -155,11 +159,9 @@ export class EditorLmEmbeddingService {
         if (vectors.some((vector) => !vector)) throw new Error(`A vector is missing for ${source.relativePath}.`);
         store.replaceSourceVectors(source.relativePath, source.sourceFingerprint, chunks, vectors as number[][]);
       }
-      const queryAuthorizedUntil = new Date(Date.now() + saved.quote.queryAuthorizationHours * 60 * 60_000).toISOString();
-      store.authorizeQueries(queryAuthorizedUntil);
       store.markQuoteStatus(quoteId, "completed");
       const completed = store.completedJobSummary(quoteId);
-      return { quoteId, embeddedChunks: completed.chunks, reusedChunks: currentChunks.length - completed.chunks, totalTokens: completed.actualTokens, queryAuthorizedUntil };
+      return { quoteId, embeddedChunks: completed.chunks, reusedChunks: currentChunks.length - completed.chunks, totalTokens: completed.actualTokens };
     } catch (error) {
       if (error instanceof EmbeddingBridgeError && ["quote_expired", "requote_required"].includes(error.code)) {
         store.markQuoteStatus(quoteId, "failed");
@@ -184,7 +186,6 @@ export class EditorLmEmbeddingService {
         indexedSources: counts.sources,
         indexedChunks: counts.chunks,
         staleSources,
-        queryAuthorizedUntil: store.queryAuthorizedUntil(),
         accountSnapshot: await readAccountSnapshot(this.projectRoot),
       };
     } finally {
@@ -197,10 +198,6 @@ export class EditorLmEmbeddingService {
     if (!normalizedQuery || normalizedQuery.length > 4_000) throw new Error("Semantic query must contain between 1 and 4,000 characters.");
     const store = new EmbeddingIndexStore(this.projectRoot);
     try {
-      const authorization = store.queryAuthorizedUntil();
-      if (!authorization || Date.parse(authorization) <= Date.now()) {
-        throw new EmbeddingBridgeError("query_authorization_required", "Query embedding authorization is missing or expired; request a new embedding quote and approval.");
-      }
       const candidates = store.allVectors(scope);
       if (candidates.length === 0) {
         throw new EmbeddingBridgeError("no_indexed_sources", "No indexed source chunks match the requested semantic-search scope.");
@@ -243,10 +240,6 @@ export class EditorLmEmbeddingService {
     }
   }
 
-  revokeQueryAuthorization(): void {
-    const store = new EmbeddingIndexStore(this.projectRoot);
-    try { store.revokeQueryAuthorization(); } finally { store.close(); }
-  }
 }
 
 function sameChunkSet(left: readonly EmbeddingChunk[], right: readonly EmbeddingChunk[]): boolean {
@@ -268,15 +261,4 @@ function makeBatches(chunks: readonly EmbeddingChunk[]): EmbeddingChunk[][] {
   }
   if (batch.length > 0) batches.push(batch);
   return batches;
-}
-
-async function registeredSourceCount(projectRoot: string): Promise<number> {
-  const fs = await import("node:fs/promises");
-  const path = await import("node:path");
-  try {
-    const registry = JSON.parse(await fs.readFile(path.join(projectRoot, ".editorlm", "state", "source-registry.json"), "utf8")) as { sources?: object };
-    return Object.keys(registry.sources ?? {}).length;
-  } catch {
-    return 0;
-  }
 }

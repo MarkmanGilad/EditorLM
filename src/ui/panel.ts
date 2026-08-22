@@ -2,7 +2,7 @@ import type { SourceInventory } from "../sources/sourceDiscovery.js";
 import type { BasicProcessingSummary } from "../sources/basicProcessing.js";
 import type { EditorLmAccountState } from "../gateway/accountService.js";
 
-export type PanelAction = "open-folder" | "open-setup" | "set-conversation" | "set-artifact" | "create-project" | "start-sign-in";
+export type PanelAction = "open-folder" | "open-setup" | "open-welcome" | "set-conversation" | "set-artifact" | "create-project" | "start-sign-in";
 
 export interface SetupLanguages {
   conversation: "English" | "Hebrew";
@@ -11,6 +11,7 @@ export interface SetupLanguages {
 
 export interface EditorLmPanelState {
   initialized: boolean;
+  usageConsentAccepted?: boolean;
   accountState?: EditorLmAccountState;
   accountStatusError?: string;
   signInEmail?: string;
@@ -21,9 +22,12 @@ export interface EditorLmPanelState {
 }
 
 export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
+  const usageConsentAccepted = state.usageConsentAccepted ?? true;
   const accountState = state.accountState ?? "active";
   const setupAllowed = accountState === "active";
-  const action = state.setupLanguages && setupAllowed
+  const action = !usageConsentAccepted
+    ? '<button class="primary" data-command="open-welcome">Review Usage Terms</button>'
+    : state.setupLanguages && setupAllowed
     ? getSetupHtml(state.setupLanguages)
     : state.primaryAction && setupAllowed
       ? getActionButton(state.primaryAction)
@@ -62,7 +66,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
     ${getAccountStatusHtml(accountState, state.accountStatusError)}
     ${state.signInEmail ? `<div class="notice"><p><strong>Check your email.</strong></p><p>A sign-in link was sent to <code>${escapeHtml(state.signInEmail)}</code>.</p></div>` : ""}
     ${action}
-    ${state.initialized ? '<div class="agent-direction">Ask the agent how to continue</div>' : ""}
+    ${state.initialized && usageConsentAccepted ? '<div class="agent-direction">Ask the agent how to continue</div>' : ""}
     ${state.initialized && state.sourceInventory ? getSourceInventoryHtml(state.sourceInventory, state.basicProcessing) : ""}
   </main>
   <script>
@@ -99,6 +103,7 @@ function getAccountAction(accountState: EditorLmAccountState, signInEmail?: stri
 
 function getActionButton(action: PanelAction): string {
   if (action === "open-folder") return '<button class="primary" data-command="open-folder">Open or Create Project Folder</button>';
+  if (action === "open-welcome") return '<button class="primary" data-command="open-welcome">Review Usage Terms</button>';
   return action === "open-setup"
     ? '<button class="primary" data-command="open-setup">Set Up EditorLM Project</button>'
     : "";

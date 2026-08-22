@@ -35,7 +35,7 @@ Deploy the approved EditorLM services and distribute supported EditorLM releases
 ## Acceptance criteria
 
 - A fresh supported Windows installation can install EditorLM, required extension dependencies, and its managed local runtime without a user-managed API key.
-- An invited user can sign in to EditorLM and submit only an approved embedding request through the gateway.
+- An invited user can accept both installation acknowledgements, sign in to EditorLM, and submit only consent-gated embedding requests through the gateway.
 - Production secrets are server-side only and are never included in the VSIX, installer, local project, logs, or client telemetry.
 - The service has health checks, rate-limit alerts, error monitoring, documented rollback, and a tested procedure for revoking an account or rotating a provider key.
 - A failed deployment can be rolled back without loss of local project files or the local retrieval index.

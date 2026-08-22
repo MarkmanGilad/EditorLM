@@ -1,21 +1,21 @@
 # Stage 8 — Embeddings and Semantic Retrieval
 
-**Status:** Core MVP implemented and tested locally. Deterministic chunking, durable per-batch incremental SQLite vectors, exact ranking, local quotes, approval-bound execution, stable retries, bounded EditorLM-funded recovery, time-bounded query authorization, the narrow stdio MCP server, extension-initiated one-click Codex registration, explicit removal/recovery commands, uninstall cleanup, constant-time local bridge authentication, and the authenticated extension bridge are present. The new Supabase migrations and Edge Function revision, real database tests, actual Codex discovery after installing the packaged VSIX, and a real approved-corpus retrieval evaluation remain deployment/acceptance gates.
+**Status:** Core MVP implemented and tested locally. The Windows installer and VSIX first-run flow now require two usage acknowledgements, the bridge enforces that shared consent, embedding and semantic search no longer use per-operation or timed authorization, and allowance warnings begin at 75% and exhaustion. Packaged-installer verification, the new Supabase migrations and Edge Function revision, real database tests, actual Codex discovery, and a real-corpus retrieval evaluation remain acceptance gates.
 
 ## Goal
 
-Give Codex an EditorLM-owned, narrowly scoped tool interface for optional source embedding and local semantic retrieval. Codex decides when semantic retrieval would materially help, selects the smallest useful set of already processed sources, explains the recommendation, and waits for explicit user approval. EditorLM performs deterministic chunking, authenticated gateway calls, allowance enforcement, local vector storage, and exact semantic ranking.
+Give Codex an EditorLM-owned, narrowly scoped tool interface for automatic incremental source embedding and local semantic retrieval. Before installation or first use, the user acknowledges separately that Codex uses the user's ChatGPT account and that embedding/search consume EditorLM tokens under the user's EditorLM plan. After both acknowledgements, Codex embeds completed source scopes and issues semantic queries without further approval prompts.
 
-Embedding is adjacent to Source Processing but is not silently included in Source Processing approval. Source Processing reads and creates local knowledge artifacts. Embedding additionally sends approved normalized text chunks to the EditorLM gateway, consumes an account allowance, and therefore requires its own informed approval.
+The acknowledgement is awareness of the two usage channels, not authorization for a future token purchase. Any later purchase or top-up requires its own explicit transaction confirmation. Source Processing still requires approval before source content is read; only EditorLM embedding and semantic-query calls use the standing installation consent.
 
 The EditorLM panel does not gain embedding, retrieval, processing, or workflow buttons. After initialization it continues to show account/file-registration information and the direction **Ask the agent how to continue**. Codex guides the workflow through the managed skills and tools.
 
 ## Implemented local slice
 
 - `src/embedding/` owns source validation, SHA-256 fingerprints, deterministic paragraph/line-aware chunking, the `.editorlm/index.sqlite` schema, vector serialization, durable per-batch checkpoints, incremental reuse, quote/job persistence, query caching, and exact cosine ranking.
-- `src/mcp/server.ts` exposes only `editorlm_project_status`, `editorlm_quote_embedding`, `editorlm_embed_sources`, `editorlm_embedding_status`, `semantic_search_sources`, and `editorlm_revoke_query_authorization` over stdio.
+- `src/mcp/server.ts` exposes only `editorlm_project_status`, `editorlm_quote_embedding`, `editorlm_embed_sources`, `editorlm_embedding_status`, and `semantic_search_sources` over stdio. Project status reports registered, corpus-mapped, canonically complete, embeddable, and indexed state separately.
 - `src/integrations/editorLmBridge.ts` keeps the EditorLM session inside the extension and accepts authenticated local named-pipe requests only for the active VS Code workspace. Its ephemeral bridge secret is stored in extension global storage, never in a project or Codex configuration.
-- `src/integrations/codexMcpRegistration.ts` detects a missing registration when the extension activates and offers to finish installation with one explicit confirmation. After approval it installs the packaged runtime into stable extension global storage and adds only EditorLM's personal Codex MCP section. A declined offer is not repeatedly shown; **EditorLM: Enable Tools in Codex** remains a recovery command and **EditorLM: Remove Tools from Codex** removes only EditorLM's section. The Node-only `vscode:uninstall` hook in `src/integrations/uninstall.ts` performs the same scoped cleanup when VS Code completes extension removal.
+- `src/integrations/codexMcpRegistration.ts` applies the installation consent by installing the packaged runtime into stable extension global storage and adding EditorLM's personal Codex MCP section. The same section marks all five narrowly scoped tools as approved, preventing later per-call Codex permission cards. **EditorLM: Enable Tools in Codex** remains a recovery command and **EditorLM: Remove Tools from Codex** removes only EditorLM's section. The Node-only `vscode:uninstall` hook performs the same scoped cleanup when VS Code completes extension removal.
 - The panel remains initialization/status only. Tool registration is extension lifecycle work rather than a workflow button or a normal user-directed step.
 
 ## Approved architectural direction
@@ -41,7 +41,7 @@ src/
 
 The MCP layer validates and routes tool calls. Deterministic embedding/index behavior belongs under `src/embedding/` so it remains independently testable and is not coupled to the transport. The compiled MCP runtime is packaged with EditorLM's VSIX and updated with the extension. It is not copied into every initialized project.
 
-[OpenAI's tool documentation](https://developers.openai.com/api/reference/cli/resources/responses/methods/create) describes MCP and custom tools as supported ways for a model to call application code. The implementation must nevertheless verify the current Codex local-MCP transport, registration, authentication, and packaging behavior before committing to a specific transport. EditorLM must request explicit consent before changing the user's Codex MCP configuration; it must never install or register the server silently.
+[OpenAI's tool documentation](https://developers.openai.com/api/reference/cli/resources/responses/methods/create) describes MCP and custom tools as supported ways for a model to call application code. The installation/first-run screen explicitly states that accepting the two usage conditions also registers and approves EditorLM's five local Codex tools. That single consent gate authorizes the scoped configuration change; EditorLM does not add broader permissions or credentials.
 
 The local architecture proof passes: the installed Codex configuration uses stdio `mcp_servers`, the packaged Node runtime supports `node:sqlite`, the EditorLM server completes MCP initialization and lists only the narrow tool surface, configuration edits are round-trip tested, and the named-pipe bridge validates the active workspace without exposing SecretStorage. Direct invocation of the Windows Store `codex.exe` is blocked in this development sandbox, so actual Codex discovery/calling after explicit registration remains a packaged acceptance test rather than a claimed result.
 
@@ -49,21 +49,17 @@ The local architecture proof passes: the installed Codex configuration uses stdi
 
 The managed embedding skill determines the workflow:
 
-1. Confirm that useful source summaries and normalized text already exist.
-2. Assess whether semantic retrieval would materially improve the work.
-3. Recommend the smallest useful processed-source scope and explain why.
-4. Call `editorlm_project_status` to refresh the versioned account allowance/pricing snapshot.
-5. Obtain a no-cost local embedding quote.
-6. Show the estimated scope, token usage, allowance impact, and maximum charge or credits.
-7. Wait for explicit user approval.
-8. Call the embedding tool with the approved quote.
-9. Report completed, reused, skipped, and failed sources and the remaining allowance.
+1. Confirm that the selected sources have complete Source Processing artifacts.
+2. Call `editorlm_project_status` and select only newly completed or stale sources.
+3. Create the local quote internally and execute it immediately with exact source paths. Do not request embedding approval.
+4. Use semantic search when useful without a timed authorization prompt.
+5. Report only blocking failures. The extension warns at 75% usage and exhaustion; ordinary successful embedding remains silent.
 
 The skill does not implement chunking, gateway requests, vectors, SQLite writes, retries, or ranking. A skill can tell Codex when and how to call a tool; it does not itself create a native callable capability.
 
 The MCP tools and underlying EditorLM services own:
 
-- validation that paths belong to the active initialized project and approved corpus;
+- validation that paths belong to the active initialized project and processed corpus;
 - validation that sources are registered and have the required processing artifacts;
 - deterministic chunking and source-location mapping;
 - source and chunk fingerprints;
@@ -74,7 +70,7 @@ The MCP tools and underlying EditorLM services own:
 - local SQLite schema and vector writes;
 - exact local vector ranking and structured result validation.
 
-Codex passes source identifiers or relative paths and user-directed scope. It must not create vectors, manipulate `.editorlm/index.sqlite` directly, provide provider credentials, or construct arbitrary gateway requests.
+Codex passes source identifiers or relative paths from the completed processing scope. It must not create vectors, manipulate `.editorlm/index.sqlite` directly, provide provider credentials, or construct arbitrary gateway requests.
 
 ## Initial tool surface
 
@@ -88,11 +84,11 @@ editorlm_embedding_status(sources?)
 semantic_search_sources(query, scope?, limit?)
 ```
 
-`editorlm_project_status` is the first prototype. It proves that Codex can discover and call the local EditorLM MCP integration and receive structured workspace status before any credential, provider, file-write, or billing behavior is introduced.
+`editorlm_project_status` refreshes the account snapshot and returns structured workspace state. `registeredSources` is the local registry count; `corpusMappedSources` counts registered paths represented in `CORPUS_MAP.md`; `sourceProcessingComplete` reflects only the exact corpus-wide completion marker; and `embeddableSources` counts individually completed mapped sources whose registered local text artifacts are ready. The count may be non-zero while corpus-wide processing remains incomplete. The older `processedSources` field is retained as a backward-compatible alias of `corpusMappedSources`, not as the authoritative completion signal. Index counts remain under `embedding`.
 
-`editorlm_quote_embedding` is a local, read-only beta operation. It computes the quote from deterministic local chunk/token counts and a sufficiently fresh, cached, versioned account allowance/pricing snapshot created by `editorlm_project_status`. If no snapshot exists or its TTL has expired, the quote tool fails fast with a structured `account_snapshot_required` result directing Codex to call `editorlm_project_status` first; it never refreshes the snapshot itself or silently reaches the network. With a valid snapshot, it makes no quote-specific gateway round-trip, reserves no allowance, and sends no source text to the embedding provider. It stores an expiring local quote ID bound to the selected source and chunk fingerprints, then returns the source count, estimated chunk/token counts, reused content, allowance snapshot, pricing version, estimated provider cost when available, and EditorLM credits required.
+`editorlm_quote_embedding` remains a local, read-only internal safety operation. It computes deterministic chunk/token bounds from a fresh account snapshot, makes no provider call, and sends no source text externally. Quote IDs, fingerprints, estimates, model/pricing metadata, and expiry remain internal. Expiry or a changed source version causes an internal status/quote refresh rather than a user approval prompt.
 
-`editorlm_embed_sources` accepts an approved, unexpired quote ID rather than arbitrary chunks. It revalidates source versions before execution, reserves the allowance, embeds only the approved changed chunks, stores successful vectors locally, settles actual usage, and releases unused reservations.
+`editorlm_embed_sources` accepts a valid internal quote ID rather than arbitrary chunks. It revalidates source scope and versions, reserves allowance, embeds only changed chunks, stores vectors locally, settles actual usage, and releases unused reservations.
 
 `editorlm_embedding_status` reports local index readiness, stale sources, model identity, and account allowance without reading source content.
 
@@ -116,15 +112,19 @@ Codex
   -> local .editorlm/index.sqlite
 ```
 
-No provider key or project file is hosted by the MCP server. The gateway receives only the normalized chunk batches approved for the current embedding job. Vectors, source paths, summaries, drafts, index records, and complete project files remain local.
+No provider key or project file is hosted by the MCP server. Under the installation consent, the gateway receives only normalized chunk batches for completed sources and focused semantic-query text. Vectors, source paths, summaries, drafts, index records, and complete project files remain local.
 
-## User approval boundary
+## Installation consent boundary
 
-The default workflow requires separate explicit approval after the user sees the quote. Approval must identify at least the source scope and estimated allowance impact. A source-processing approval alone does not authorize embedding.
+Installation has one consent gate with two checked acknowledgements: Codex uses the user's ChatGPT account under that account's plan and limits; and embedding plus semantic search consume EditorLM tokens, with any applicable token charge governed by the user's EditorLM plan. The same screen states that continuing registers and approves EditorLM's five local Codex tools so they can run without repeated permission prompts. Installation cannot continue until both boxes are checked. A VSIX-only installation presents the same gate before account registration or project setup and writes the same user-level consent record.
 
-The tool must reject an expired quote, a changed source set, a materially changed estimate, an inactive account, or insufficient allowance and return a new quote instead of silently expanding the operation. It must never convert a quote request into a provider request.
+The bridge rejects embedding calls when that record is absent or invalid. Once it exists, no source-scope, quote, query, restart, or time-based approval prompt is used. This standing consent does not authorize a future token purchase; purchase UI must obtain a separate transaction confirmation.
 
-An approved source-embedding quote explicitly includes eight hours of semantic-query embedding authorization for that project. The skill must disclose this before approval. The expiry is stored locally in `.editorlm/index.sqlite`, appears in embedding status, remains subject to the authoritative gateway allowance on every query, and can be revoked immediately with `editorlm_revoke_query_authorization`. Identical normalized queries reuse a bounded local vector cache and create no repeat provider call.
+Local SQLite ranking has no time limit and creates no provider charge. Each new semantic query still requires a small query embedding through the gateway before local ranking, so it remains subject to the account allowance; identical normalized queries reuse the bounded local cache. The user is notified only when semantic search cannot proceed, especially when the allowance is exhausted. Exact or keyword workspace search remains available locally.
+
+### Normal user-facing flow
+
+Successful automatic embedding needs no chat message. At 75% usage, show one short warning. At exhaustion, state that smart search is paused. Do not show quotes, chunk counts, token forecasts, models, pricing metadata, or expiry details.
 
 ## Charging and allowance design
 
@@ -135,15 +135,16 @@ For the beta, use an included or manually assigned monthly embedding-token allow
 Use this billing sequence:
 
 ```text
-quote
-  -> user approval
+installation or first-run consent
+  -> internal status and quote
   -> reserve estimated allowance
   -> embed approved batches
   -> settle successful actual usage
   -> release unused reservation
+  -> semantic search remains available without timed authorization
 ```
 
-The local quote uses a cached snapshot of the gateway's current, versioned allowance and model-price configuration. Only `editorlm_project_status` refreshes that snapshot; the quote tool rejects a missing or stale snapshot without making a network request. The actual embedding request still performs authoritative server-side allowance validation. Provider prices must not be hard-coded into the VSIX or skill. During the free beta, the user-facing quote may emphasize estimated tokens and allowance impact rather than a monetary charge. As of the planning update, [OpenAI lists `text-embedding-3-large`](https://developers.openai.com/api/docs/models/text-embedding-3-large) at USD 0.13 per one million input tokens; this is planning context rather than a permanent EditorLM price promise.
+The internal quote uses a cached snapshot of the gateway's current allowance and configuration; the gateway remains authoritative. Provider prices, model names, token forecasts, and monetary estimates are not shown as price promises. Work proceeds automatically while allowance remains. The extension warns once at 75% and at exhaustion. Any purchase or top-up requires separate transaction confirmation even though the user acknowledged at installation that EditorLM tokens may carry a cost.
 
 Each server-side usage record must include only the minimum billing and operational metadata:
 
@@ -174,7 +175,9 @@ Cost controls include:
 
 ## Local processing and index design
 
-An embeddable source must already have registered source metadata, normalized text, a source-location map, and the required visible knowledge artifact. Long-document decomposition may create navigational subdocuments, but chunks must retain their relationship to the original source version and precise original location.
+An embeddable source must already have registered source metadata, non-empty canonical readable text, and the required visible knowledge artifact. Converted sources must also have a valid versioned source-location map; directly readable document, code, and configuration files use their original line ranges. Before corpus-wide completion, `CORPUS_MAP.md` must also contain the exact per-source record `editorlm_source_processed: sources/path/to/file.ext`; older maps with source links under an exact `## Processed Sources` heading remain compatible. A path mentioned elsewhere in the map is not sufficient. Long-document decomposition may create navigational subdocuments, but chunks must retain their relationship to the original source version and precise original location. Project status and quote creation use the same source-readiness validator, so the reported `embeddableSources` count rejects whitespace-only canonical text and malformed location maps exactly as quote creation does.
+
+When `sourceProcessingComplete` is false, quote creation requires an explicit non-empty source-path list. It never silently interprets an omitted scope as all mapped sources or skips an unready source. Codex states only the ready document count relative to the registered corpus when partial coverage matters. Newly completed sources are added automatically through the same internal quote flow. Once corpus-wide completion is true, an omitted internal scope may retain the existing all-mapped-sources behavior.
 
 The local project stores derived retrieval state at:
 
@@ -211,22 +214,33 @@ Keyword search remains a normal Codex/workspace operation for names, quotations,
 
 ## Implementation sequence
 
-1. **Implemented locally:** stdio MCP transport, extension-initiated one-click consent, explicit recovery/removal, uninstall cleanup, active-workspace validation, read-only project status, and the secure extension bridge.
+1. **Implemented locally:** stdio MCP transport, extension-initiated MCP registration, explicit recovery/removal, uninstall cleanup, active-workspace validation, read-only project status, and the secure extension bridge.
 2. **Implemented locally:** deterministic chunking, source fingerprints, SQLite schema, Float32 serialization, and exact ranker.
-3. **Implemented locally:** versioned account snapshots, local quotes, approval-bound execution, stable request IDs, incremental reuse, one EditorLM-funded recovery, status, search, query cache, and revocation.
-4. **Implemented locally:** managed embedding skill and project map/tool guidance.
-5. **Pending external verification:** apply the Stage 7/8 migrations and matching Edge Function together, run pgTAP/concurrency tests, accept the packaged extension's one-click MCP offer, and make an approved real-project embedding/retrieval call.
-6. **Pending broader evaluation:** run privacy, billing, multilingual and format-representative retrieval, incremental-change, performance, update/uninstall, and lost-response evaluations before final Stage 8 approval.
+3. **Implemented locally:** versioned account snapshots, internal local quotes, stable request IDs, incremental reuse, one EditorLM-funded recovery, status-only per-source readiness caching, search, and query caching without timed query authorization.
+4. **Implemented locally:** two required installer/first-run acknowledgements, shared user-level consent enforcement, automatic managed-skill embedding, and 75%/exhaustion warnings.
+5. **Pending packaged verification:** compile and run the Windows installer, verify both mandatory boxes and the VSIX-only fallback, then make a real-project embedding/retrieval call.
+6. **Pending external verification:** apply the Stage 7/8 migrations and matching Edge Function together, run pgTAP/concurrency tests, verify automatic MCP registration from the packaged consent gate, and make a consent-gated real-project embedding/retrieval call.
+7. **Pending broader evaluation:** run privacy, billing, multilingual and format-representative retrieval, incremental-change, performance, update/uninstall, and lost-response evaluations before final Stage 8 approval.
 
 ## Required tests
 
 - Codex discovers and calls the read-only MCP status tool in a packaged extension environment.
-- MCP registration is offered automatically by the extension but occurs only after explicit confirmation and remains removable; project initialization never changes Codex configuration silently.
+- The installation/first-run consent explicitly covers the scoped MCP registration and approval of all five EditorLM tools; no later registration or per-tool confirmation appears, and removal remains available.
 - No credential appears in project files, MCP arguments, logs, errors, or generated skills.
 - Quote creation is local, uses a cached versioned account snapshot, makes no gateway or provider call, sends no source text externally, and reserves no allowance.
 - A missing or stale account snapshot makes the quote tool return `account_snapshot_required`; it never refreshes through the network, and a successful `editorlm_project_status` call allows a later quote retry.
-- Approval is required before the first source-embedding provider request.
-- Expired quotes and changed source versions require requoting.
+- A partial corpus map reports individually completed, ready sources as embeddable while `sourceProcessingComplete` remains false; a mere path mention does not qualify a source.
+- Project status and quote creation apply the same trimmed-text and parsed location-map validation; whitespace-only text or a malformed map cannot be counted as embeddable.
+- An incomplete corpus accepts only an explicit quote scope made entirely of individually completed sources; omitted, unmapped, and unprocessed scopes are rejected before any provider call.
+- Embedding a completed partial scope, processing more sources, and embedding an expanded scope reuses unchanged vectors and sends only newly ready chunks. Semantic search over the partial index works and is disclosed as partial coverage.
+- The Windows installer cannot continue until both usage acknowledgements are checked; VSIX-only first run enforces the same two acknowledgements.
+- The bridge blocks embedding when the shared user-level consent record is missing or malformed.
+- Completed sources embed automatically with internal status and quote calls; no source, quote, query, restart, or timed approval prompt appears.
+- Expired internal quotes and changed source versions are refreshed and revalidated internally.
+- Repeated semantic queries do not trigger authorization prompts.
+- The normal response omits chunk counts, token forecasts, remaining-after-maximum estimates, model names, pricing versions, quote expiry, and monetary estimates.
+- Sufficient allowance produces no prompt; 75% and exhaustion each produce one simple warning without repetition.
+- Installation acknowledgement does not authorize a later token purchase; every purchase requires separate transaction confirmation.
 - Server-side allowance checks reject over-budget work before provider submission.
 - Reservation, settlement, release, partial failure, cancellation, and retry paths are idempotent.
 - Every retry of the same logical embedding batch reuses its persisted request ID; concurrent retries produce exactly one executable reservation, and a new request ID is created only for a newly quoted batch or changed chunk/source fingerprint.
@@ -247,10 +261,14 @@ Keyword search remains a normal Codex/workspace operation for names, quotations,
 ## Acceptance criteria
 
 - Codex controls the embedding/retrieval workflow through the managed skill and narrow EditorLM tools; the panel remains initialization/status only.
-- No source embedding occurs without a current quote and explicit approval for the selected processed-source scope.
+- Installation or VSIX first run requires both ChatGPT-account-use and EditorLM-token-cost acknowledgements before setup can continue.
+- After that standing consent, every fully processed source may be embedded automatically with a valid internal quote; incomplete-corpus work still uses an exact source list and partial-coverage disclosure.
+- Semantic search requires no project-level, query-level, restart, eight-hour, or other periodic authorization.
+- The ordinary user flow shows document coverage and useful outcomes, not technical quote, token, model, pricing, or expiry details.
+- Included allowance is checked automatically; the user is warned at 75% and exhaustion. Any purchase or future monetary transaction requires separate confirmation.
 - The gateway authoritatively enforces account allowance and idempotently settles only successful provider usage.
 - EditorLM credentials and provider credentials remain outside project files, Codex prompts, MCP arguments, and logs.
-- Source text is sent externally only as approved normalized chunks; project files, paths, summaries, drafts, vectors, and conversations are not hosted.
+- Source text is sent externally only as consent-covered normalized chunks from completed sources; project files, paths, summaries, drafts, vectors, and conversations are not hosted.
 - Unchanged content is never re-embedded, and a Project Subject change alone does not rebuild vectors.
 - Vectors and retrieval metadata remain local in `.editorlm/index.sqlite` and can be deleted and rebuilt.
 - Successful batches become durable before later provider batches start, so local interruption resumes from the first incomplete batch.
@@ -259,7 +277,21 @@ Keyword search remains a normal Codex/workspace operation for names, quotations,
 
 ## Remaining implementation decisions
 
-1. Verify discovery, workspace identity, extension restart/update behavior, and removal using the packaged extension's one-click confirmed MCP entry.
+1. Verify discovery, trusted tool calls without repeated permission cards, workspace identity, extension restart/update behavior, and removal using the packaged installation-consent MCP entry.
 2. Fix representative corpus-size and query-latency release targets using real academic and legal corpora; the current exact ranker remains the MVP until evidence requires acceleration.
 3. Validate chunking/retrieval quality across English, Hebrew, extracted office/PDF/spreadsheet text, and decomposed long documents; tune the implemented bounds only from evaluation evidence.
 4. Decide the post-beta subscription/credit model only after measured usage; Stage 8 implements allowance-ready metering but no payment collection.
+
+## Implemented status-readiness cache
+
+`editorlm_project_status` stores a per-source readiness result in `.editorlm/index.sqlite`, keyed by a versioned SHA-256 signature of the registry processing fields plus the original-source, canonical-text, and optional location-map file stats. Matching signatures avoid repeated full-text reads and location-map parsing during later status checks. Changed registry data or file stats trigger real validation and replace the cached result.
+
+The cache is advisory and status-only. Quote creation and embedding never consult it and always perform authoritative source, text, and location-map validation before any provider call. The table uses the existing SQLite WAL and busy-timeout configuration so overlapping MCP connections do not rely on a single-writer assumption. Tests cover true and false cache entries, signature replacement across two connections, and invalidation after registry, original-source, canonical-text, and location-map changes.
+
+## Implemented installer consent hardening
+
+The Windows installer rejects `/SILENT` and `/VERYSILENT` during `InitializeSetup`, before any installation work begins, because the two usage acknowledgements require an interactive choice. Normal installation still blocks advancement until both boxes are checked and writes the shared consent record only after successful installation. VSIX-only installation retains its equivalent first-run gate. Automated tests verify the early silent-mode rejection remains present.
+
+## Implemented one-time Codex tool approval
+
+The installer or VSIX first-run gate records the user's approval of EditorLM's five local Codex tools and automatically registers them in the user-level Codex configuration. Each tool receives the documented per-tool `approval_mode = "approve"` override, distinct from the `prompt` mode, so later status, embedding, and semantic-search calls do not require separate permission cards. The explicit enable and removal commands remain available for recovery and revocation, and automated tests verify the complete registered tool list and approval configuration.

@@ -25,7 +25,7 @@ class FakeBridge implements EmbeddingBridge {
   }
 }
 
-test("Stage 8 quote is local, execution is approval-bound, unchanged vectors are reused, and search returns pointers", async () => {
+test("Stage 8 quote is local, execution is quote-bound, unchanged vectors are reused, and search needs no timed authorization", async () => {
   const root = await createProject();
   const bridge = new FakeBridge();
   const service = new EditorLmEmbeddingService(root, bridge);
@@ -33,6 +33,10 @@ test("Stage 8 quote is local, execution is approval-bound, unchanged vectors are
     await assert.rejects(() => service.quoteEmbedding(), (error: unknown) => (error as { code?: string }).code === "account_snapshot_required");
     const status = await service.projectStatus();
     assert.equal(status.registeredSources, 2);
+    assert.equal(status.processedSources, 2);
+    assert.equal(status.corpusMappedSources, 2);
+    assert.equal(status.sourceProcessingComplete, true);
+    assert.equal(status.embeddableSources, 2);
     const quote = await service.quoteEmbedding();
     assert.equal(bridge.calls.length, 0);
     assert.equal(quote.changedChunkCount, 2);
@@ -65,8 +69,244 @@ test("Stage 8 quote is local, execution is approval-bound, unchanged vectors are
     assert.equal(incremental.changedChunkCount, 1);
     assert.equal(incremental.reusedChunkCount, 1);
     assert.equal(bridge.calls.length, 2, "incremental quote makes no provider call");
-    service.revokeQueryAuthorization();
-    await assert.rejects(() => service.semanticSearch("alpha again"), (error: unknown) => (error as { code?: string }).code === "query_authorization_required");
+    await service.semanticSearch("alpha again");
+    assert.equal(bridge.calls.length, 3, "a new semantic query proceeds without a timed authorization prompt");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a corpus-map mention alone does not qualify an incomplete source for embedding", async () => {
+  const root = await createProject();
+  const bridge = new FakeBridge();
+  const service = new EditorLmEmbeddingService(root, bridge);
+  try {
+    await writeFile(
+      path.join(root, ".editorlm", "knowledge", "corpus", "CORPUS_MAP.md"),
+      "# Corpus Map\n\n- sources/alpha.md\n",
+    );
+
+    const status = await service.projectStatus();
+    assert.equal(status.registeredSources, 2);
+    assert.equal(status.processedSources, 1, "the legacy field remains a mapped-source count");
+    assert.equal(status.corpusMappedSources, 1);
+    assert.equal(status.sourceProcessingComplete, false);
+    assert.equal(status.embeddableSources, 0, "a map mention is not a per-source completion record");
+    assert.equal(status.embedding.indexedSources, 0);
+    assert.equal(status.embedding.indexedChunks, 0);
+    await assert.rejects(
+      () => service.quoteEmbedding(["sources/alpha.md"]),
+      /Source Processing is not complete for the selected source/,
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("partial per-source embedding requires explicit scope and grows incrementally", async () => {
+  const root = await createProject();
+  const bridge = new FakeBridge();
+  const service = new EditorLmEmbeddingService(root, bridge);
+  const corpusMapPath = path.join(root, ".editorlm", "knowledge", "corpus", "CORPUS_MAP.md");
+  try {
+    await writeFile(
+      corpusMapPath,
+      "# Corpus Map\n\n- sources/alpha.md\neditorlm_source_processed: sources/alpha.md\n",
+    );
+
+    let status = await service.projectStatus();
+    assert.equal(status.registeredSources, 2);
+    assert.equal(status.corpusMappedSources, 1);
+    assert.equal(status.sourceProcessingComplete, false);
+    assert.equal(status.embeddableSources, 1);
+    await assert.rejects(
+      () => service.quoteEmbedding(),
+      /Name an explicit processed-source scope/,
+    );
+    await assert.rejects(
+      () => service.quoteEmbedding(["sources/beta.md"]),
+      /no completed corpus-map entry/,
+    );
+
+    const firstQuote = await service.quoteEmbedding(["sources/alpha.md"]);
+    assert.equal(firstQuote.changedChunkCount, 1);
+    await service.embedSources(firstQuote.quoteId);
+    assert.equal(bridge.calls.length, 1);
+    const partialResults = await service.semanticSearch("alpha evidence", ["sources/alpha.md"], 2);
+    assert.equal(partialResults[0]?.sourcePath, "sources/alpha.md");
+    assert.equal(bridge.calls.length, 2);
+
+    await writeFile(
+      corpusMapPath,
+      "# Corpus Map\n\n- sources/alpha.md\neditorlm_source_processed: sources/alpha.md\n- sources/beta.md\neditorlm_source_processed: sources/beta.md\n",
+    );
+    status = await service.projectStatus();
+    assert.equal(status.corpusMappedSources, 2);
+    assert.equal(status.sourceProcessingComplete, false);
+    assert.equal(status.embeddableSources, 2);
+    const expandedQuote = await service.quoteEmbedding(["sources/alpha.md", "sources/beta.md"]);
+    assert.equal(expandedQuote.changedChunkCount, 1);
+    assert.equal(expandedQuote.reusedChunkCount, 1);
+    await service.embedSources(expandedQuote.quoteId);
+    assert.equal(bridge.calls.length, 3, "only the newly processed source is sent for embedding");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("legacy Processed Sources sections remain eligible during incomplete processing", async () => {
+  const root = await createProject();
+  const bridge = new FakeBridge();
+  const service = new EditorLmEmbeddingService(root, bridge);
+  try {
+    await writeFile(
+      path.join(root, ".editorlm", "knowledge", "corpus", "CORPUS_MAP.md"),
+      "# Corpus Map\n\n## Processed Sources\n\n1. [Alpha](../../sources/alpha.md)\n\n## Unprocessed Scope\n\nBeta remains unprocessed.\n",
+    );
+    const status = await service.projectStatus();
+    assert.equal(status.corpusMappedSources, 1);
+    assert.equal(status.sourceProcessingComplete, false);
+    assert.equal(status.embeddableSources, 1);
+    const quote = await service.quoteEmbedding(["sources/alpha.md"]);
+    assert.equal(quote.sourcePaths[0], "sources/alpha.md");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("project status and quotes use the same trimmed-text readiness validation", async () => {
+  const root = await createProject();
+  const bridge = new FakeBridge();
+  const service = new EditorLmEmbeddingService(root, bridge);
+  try {
+    await updateRegisteredSource(root, "sources/alpha.md", "  \n\t\n");
+    const status = await service.projectStatus();
+    assert.equal(status.corpusMappedSources, 2);
+    assert.equal(status.embeddableSources, 1);
+    await assert.rejects(
+      () => service.quoteEmbedding(["sources/alpha.md"]),
+      /Source has no readable text to embed/,
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("project status and quotes use the same parsed location-map validation", async () => {
+  const root = await createProject();
+  const bridge = new FakeBridge();
+  const service = new EditorLmEmbeddingService(root, bridge);
+  try {
+    const processedDirectory = path.join(root, ".editorlm", "processed", "alpha");
+    await mkdir(processedDirectory, { recursive: true });
+    await writeFile(path.join(processedDirectory, "parsed-text.txt"), "Parsed alpha evidence.\n", "utf8");
+    await writeFile(path.join(processedDirectory, "location-map.json"), "{not valid json", "utf8");
+    const registryPath = path.join(root, ".editorlm", "state", "source-registry.json");
+    const registry = JSON.parse(await readFile(registryPath, "utf8")) as {
+      sources: Record<string, { lastProcessed: Record<string, unknown> }>;
+    };
+    Object.assign(registry.sources["sources/alpha.md"]!.lastProcessed, {
+      parsedTextPath: ".editorlm/processed/alpha/parsed-text.txt",
+      locationMapPath: ".editorlm/processed/alpha/location-map.json",
+    });
+    await writeFile(registryPath, JSON.stringify(registry, null, 2), "utf8");
+
+    const status = await service.projectStatus();
+    assert.equal(status.corpusMappedSources, 2);
+    assert.equal(status.embeddableSources, 1);
+    await assert.rejects(() => service.quoteEmbedding(["sources/alpha.md"]), SyntaxError);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("status readiness cache invalidates when registry, source, canonical text, or location map inputs change", async () => {
+  const root = await createProject();
+  const bridge = new FakeBridge();
+  const service = new EditorLmEmbeddingService(root, bridge);
+  const registryPath = path.join(root, ".editorlm", "state", "source-registry.json");
+  const processedDirectory = path.join(root, ".editorlm", "processed", "alpha");
+  const parsedTextPath = path.join(processedDirectory, "parsed-text.txt");
+  const locationMapPath = path.join(processedDirectory, "location-map.json");
+  try {
+    assert.equal((await service.projectStatus()).embeddableSources, 2);
+
+    const sourcePath = path.join(root, "sources", "alpha.md");
+    await writeFile(sourcePath, "Alpha changed without registry reconciliation.", "utf8");
+    assert.equal((await service.projectStatus()).embeddableSources, 1, "the original source stat invalidates readiness");
+    await updateRegisteredSource(root, "sources/alpha.md", "Alpha reconciled evidence.");
+    assert.equal((await service.projectStatus()).embeddableSources, 2, "updated registry metadata restores readiness");
+
+    let registry = JSON.parse(await readFile(registryPath, "utf8")) as {
+      sources: Record<string, { lastProcessed: Record<string, unknown>; lastAttempt: Record<string, unknown> }>;
+    };
+    registry.sources["sources/alpha.md"]!.lastAttempt = { outcome: "failed" };
+    await writeFile(registryPath, JSON.stringify(registry, null, 2), "utf8");
+    assert.equal((await service.projectStatus()).embeddableSources, 1, "the processing outcome invalidates readiness");
+
+    await mkdir(processedDirectory, { recursive: true });
+    await writeFile(parsedTextPath, "Parsed alpha evidence.\n", "utf8");
+    await writeFile(locationMapPath, JSON.stringify({ schemaVersion: 1, entries: [] }), "utf8");
+    registry = JSON.parse(await readFile(registryPath, "utf8")) as typeof registry;
+    registry.sources["sources/alpha.md"]!.lastAttempt = { outcome: "processed" };
+    Object.assign(registry.sources["sources/alpha.md"]!.lastProcessed, {
+      parsedTextPath: ".editorlm/processed/alpha/parsed-text.txt",
+      locationMapPath: ".editorlm/processed/alpha/location-map.json",
+    });
+    await writeFile(registryPath, JSON.stringify(registry, null, 2), "utf8");
+    assert.equal((await service.projectStatus()).embeddableSources, 2, "the revised registry paths are validated and cached");
+
+    await writeFile(locationMapPath, "{invalid location map", "utf8");
+    assert.equal((await service.projectStatus()).embeddableSources, 1, "the location-map stat invalidates readiness");
+    await writeFile(locationMapPath, JSON.stringify({ schemaVersion: 1, entries: [] }), "utf8");
+    assert.equal((await service.projectStatus()).embeddableSources, 2);
+
+    await writeFile(parsedTextPath, "  \n\t\n", "utf8");
+    assert.equal((await service.projectStatus()).embeddableSources, 1, "the canonical-text stat invalidates readiness");
+    await assert.rejects(
+      () => service.quoteEmbedding(["sources/alpha.md"]),
+      /Source has no readable text to embed/,
+      "quote creation remains authoritative and does not trust the status cache",
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("registered code sources are directly embeddable after Source Processing", async () => {
+  const root = await createProject();
+  const bridge = new FakeBridge();
+  const service = new EditorLmEmbeddingService(root, bridge);
+  try {
+    const relativePath = "sources/analysis.py";
+    const target = path.join(root, "sources", "analysis.py");
+    await writeFile(target, "def evidence():\n    return 'alpha'\n", "utf8");
+    const info = await stat(target);
+    const registryPath = path.join(root, ".editorlm", "state", "source-registry.json");
+    const registry = JSON.parse(await readFile(registryPath, "utf8")) as { sources: Record<string, unknown> };
+    delete registry.sources["sources/alpha.md"];
+    registry.sources[relativePath] = {
+      format: "code",
+      lastProcessed: {
+        sourceModifiedAtMs: info.mtimeMs,
+        sourceSizeBytes: info.size,
+        processedAt: new Date().toISOString(),
+        processorVersion: 1,
+        kind: "text-validated",
+      },
+      lastAttempt: { at: new Date().toISOString(), outcome: "processed" },
+    };
+    await writeFile(registryPath, JSON.stringify(registry, null, 2), "utf8");
+    await writeFile(
+      path.join(root, ".editorlm", "knowledge", "corpus", "CORPUS_MAP.md"),
+      "---\neditorlm_source_processing: complete\n---\n- sources/analysis.py\n- sources/beta.md\n",
+    );
+
+    const status = await service.projectStatus();
+    assert.equal(status.embeddableSources, 2);
+    const quote = await service.quoteEmbedding([relativePath]);
+    assert.equal(quote.sourcePaths[0], relativePath);
+    assert.equal(quote.changedChunkCount, 1);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

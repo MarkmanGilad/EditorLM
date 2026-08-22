@@ -21,9 +21,9 @@ It is not AI Source Processing. It creates no summaries, corpus overview, contex
 
 When the user adds, copies, moves, or changes a supported file under `sources/`, VS Code's normal watcher triggers a short local registration run. Opening an already initialized project also registers supported files already present in `sources/`.
 
-Every supported source receives a registry record containing its relative path, format, size, and modification time. Markdown and plain-text files additionally receive a local readability check plus character, line, and estimated-token counts. PDF, DOCX, PPTX, RTF, CSV, Excel, and image files are registered without opening or extracting their content; approved later extraction adds the readable-text metrics and structural-unit count.
+Every supported source receives a registry record containing its relative path, format, size, and modification time. Directly readable files—Markdown, plain text, supported source code, and supported text configuration—are additionally read locally as UTF-8, checked for null bytes, and given character, line, and estimated-token counts. PDF, DOCX, PPTX, RTF, CSV, Excel, and image files are registered without opening or extracting their content; approved later extraction adds the readable-text metrics and structural-unit count.
 
-Supported formats are Markdown, plain text, HTML (`.html`, `.htm`), RTF (`.rtf`), CSV, Excel (`.xls`, `.xlsx`), PDF, DOCX, PPTX, and common image files. Microsoft Office temporary files whose names begin with `~$` are ignored completely. Basic registration records format metadata only; later local conversion handles HTML, RTF, and other convertible formats after approval.
+Supported formats are Markdown, plain text, HTML (`.html`, `.htm`), RTF (`.rtf`), CSV, Excel (`.xls`, `.xlsx`), PDF, DOCX, PPTX, common image files, and common code/configuration text. The directly readable code set includes Python, JavaScript/TypeScript, C#, Java, C/C++, Go, Rust, Ruby, PHP, Swift, Kotlin, Scala, common shells/PowerShell, SQL, R, Lua, Perl, Dart, F#, and Visual Basic. Structured text includes JSON/JSONC, YAML, TOML, XML/XSD, CSS preprocessors and component files, INI/config/properties, Gradle/Groovy, TeX, and BibTeX. Microsoft Office temporary files whose names begin with `~$` are ignored completely. Binary program outputs such as `.exe`, `.dll`, `.class`, and `.pyc` remain unsupported.
 
 ## Registry and log
 
@@ -58,7 +58,7 @@ The panel has no processing or stage-specific action. It always displays **Ask t
 ## Acceptance criteria
 
 - Existing and newly added supported files in `sources/` and its subfolders receive a local registry record.
-- Markdown and plain-text sources receive local readability validation; special formats receive metadata-only registration.
+- Directly readable document, code, and configuration sources receive local readability validation; special formats receive metadata-only registration.
 - Office temporary files beginning with `~$` do not count as sources or unsupported files and do not remain in the registry.
 - The panel accurately shows concise registration, unsupported, excluded, and possible-misplacement counts without duplicating VS Code Explorer or listing paths.
 - `excluded/` never enters the corpus, alerts, or registry.

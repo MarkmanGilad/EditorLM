@@ -31,6 +31,63 @@ Source: "{#RepositoryRoot}\installer\Install-EditorLM.ps1"; DestDir: "{tmp}"; Fl
 Source: "{#RepositoryRoot}\installer\python-requirements-runtime.txt"; DestDir: "{tmp}"; Flags: deleteafterinstall
 
 [Code]
+var
+  UsageConsentPage: TInputOptionWizardPage;
+
+function InitializeSetup(): Boolean;
+begin
+  Result := True;
+  if WizardSilent then
+  begin
+    Log('EditorLM rejected a silent installation because usage consent requires two interactive acknowledgements.');
+    MsgBox('Silent installation is not supported because EditorLM requires two usage acknowledgements.' + #13#10 + #13#10 +
+      'Run the installer normally and select both acknowledgement boxes.', mbError, MB_OK);
+    Result := False;
+  end;
+end;
+
+procedure InitializeWizard();
+begin
+  UsageConsentPage := CreateInputOptionPage(wpWelcome,
+    'Before installing EditorLM',
+    'Confirm both usage conditions',
+    'During setup, VS Code may open and close more than once. Do not close these temporary windows or start working yet. Wait until setup finishes and the final EditorLM window opens.' + #13#10 + #13#10 +
+    'EditorLM also registers and allows its five local Codex tools so they can run without repeated prompts. You can remove them later. These acknowledgements do not authorize a future token purchase.',
+    False, False);
+  UsageConsentPage.Add('Codex uses my ChatGPT account and is subject to my ChatGPT plan and usage limits.');
+  UsageConsentPage.Add('Embeddings and semantic search consume EditorLM tokens; any applicable token charges are paid to EditorLM under my EditorLM plan.');
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True;
+  if (CurPageID = UsageConsentPage.ID) and
+     ((not UsageConsentPage.Values[0]) or (not UsageConsentPage.Values[1])) then
+  begin
+    MsgBox('Select both boxes to install EditorLM.', mbInformation, MB_OK);
+    Result := False;
+  end;
+end;
+
+procedure SaveUsageConsent();
+var
+  StateDirectory: String;
+  ConsentPath: String;
+  ConsentJson: String;
+begin
+  StateDirectory := ExpandConstant('{localappdata}\EditorLM\state');
+  ConsentPath := StateDirectory + '\usage-consent.json';
+  ConsentJson := '{' + #13#10 +
+    '  "schemaVersion": 2,' + #13#10 +
+    '  "chatGptAccountAccepted": true,' + #13#10 +
+    '  "editorLmTokenCostsAccepted": true,' + #13#10 +
+    '  "codexToolsAccepted": true' + #13#10 +
+    '}' + #13#10;
+  if (not ForceDirectories(StateDirectory)) or
+     (not SaveStringToFile(ConsentPath, ConsentJson, False)) then
+    RaiseException('EditorLM could not save the required usage consent.');
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
@@ -41,7 +98,7 @@ begin
     exit;
 
   LogPath := ExpandConstant('{localappdata}\EditorLM\logs\install-{#Version}.log');
-  WizardForm.StatusLabel.Caption := 'Installing and verifying EditorLM. This may take several minutes...';
+  WizardForm.StatusLabel.Caption := 'Installing EditorLM. VS Code may open and close; wait for the final EditorLM window...';
   WizardForm.ProgressGauge.Style := npbstMarquee;
 
   Parameters := '-NoProfile -ExecutionPolicy Bypass -File "' +
@@ -58,6 +115,7 @@ begin
     RaiseException('EditorLM installation failed. See the installation log for details.');
   end;
 
+  SaveUsageConsent();
   WizardForm.ProgressGauge.Style := npbstNormal;
   WizardForm.StatusLabel.Caption := 'EditorLM installation completed.';
 end;
