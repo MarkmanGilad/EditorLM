@@ -5,9 +5,11 @@ const requestIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-
 const maxChunks = 128;
 const maxCharactersPerChunk = 32_000;
 const maxCharactersPerRequest = 500_000;
+const reservationPaddingTokensPerChunk = 8;
 
-type EmbeddingRequest = { requestId: string; model: typeof model; chunks: string[]; estimatedTokens: number };
+type EmbeddingRequest = { requestId: string; recoveryOfRequestId?: string; model: typeof model; chunks: string[]; estimatedTokens: number };
 type OpenAiEmbeddingResponse = { data?: Array<{ embedding?: number[] }>; usage?: { total_tokens?: number } };
+type ReservationResult = { state?: "reserved" | "completed" | "released"; should_execute?: boolean };
 
 Deno.serve(async (request) => {
   if (request.method !== "POST") return response({ error: "method_not_allowed" }, 405);
@@ -27,13 +29,28 @@ Deno.serve(async (request) => {
     return response({ error: "invalid_request", message: messageOf(error) }, 400);
   }
 
-  const { data: reservation, error: reservationError } = await accountClient.rpc("reserve_embedding_request", {
+  const { error: rateLimitError } = await accountClient.rpc("consume_embedding_rate_limit", {});
+  if (rateLimitError) return response({ error: "rate_limit_exceeded" }, 429);
+
+  const reservationRpc = payload.recoveryOfRequestId ? "reserve_embedding_recovery" : "reserve_embedding_request";
+  const reservationArguments = payload.recoveryOfRequestId ? {
+    p_original_request_id: payload.recoveryOfRequestId,
+    p_recovery_request_id: payload.requestId,
+    p_estimated_tokens: payload.estimatedTokens,
+    p_chunk_count: payload.chunks.length,
+  } : {
     p_request_id: payload.requestId,
     p_estimated_tokens: payload.estimatedTokens,
     p_chunk_count: payload.chunks.length,
-  });
+  };
+  const { data: reservation, error: reservationError } = await accountClient.rpc(reservationRpc, reservationArguments);
   if (reservationError) return response({ error: "account_or_allowance_unavailable" }, 403);
-  if (reservation?.state === "completed") return response({ error: "request_already_completed" }, 409);
+  const reservationRow = (Array.isArray(reservation) ? reservation[0] : reservation) as ReservationResult | null;
+  if (!reservationRow?.should_execute) {
+    if (reservationRow?.state === "completed") return response({ error: "request_already_completed" }, 409);
+    if (reservationRow?.state === "reserved") return response({ error: "request_in_progress" }, 409);
+    return response({ error: "request_unavailable" }, 409);
+  }
 
   try {
     const providerResponse = await fetch("https://api.openai.com/v1/embeddings", {
@@ -41,6 +58,7 @@ Deno.serve(async (request) => {
       headers: {
         "Authorization": `Bearer ${requiredEnvironment("OPENAI_API_KEY")}`,
         "Content-Type": "application/json",
+        "X-Client-Request-Id": payload.requestId,
       },
       body: JSON.stringify({ model, input: payload.chunks }),
     });
@@ -67,17 +85,23 @@ Deno.serve(async (request) => {
 });
 
 function parseRequest(value: unknown): EmbeddingRequest {
-  if (!isRecord(value) || Object.keys(value).some((key) => !["requestId", "model", "chunks"].includes(key))) {
-    throw new Error("Request may contain only requestId, model, and chunks.");
+  if (!isRecord(value) || Object.keys(value).some((key) => !["requestId", "recoveryOfRequestId", "model", "chunks"].includes(key))) {
+    throw new Error("Request contains an unsupported field.");
   }
   if (typeof value.requestId !== "string" || !requestIdPattern.test(value.requestId)) throw new Error("requestId must be a UUID.");
+  if (value.recoveryOfRequestId !== undefined
+    && (typeof value.recoveryOfRequestId !== "string" || !requestIdPattern.test(value.recoveryOfRequestId)
+      || value.recoveryOfRequestId === value.requestId)) throw new Error("recoveryOfRequestId must be a different UUID.");
   if (value.model !== model) throw new Error(`Only ${model} is available.`);
   if (!Array.isArray(value.chunks) || value.chunks.length === 0 || value.chunks.length > maxChunks) throw new Error("Invalid chunk count.");
   const chunks = value.chunks.map((chunk) => typeof chunk === "string" ? chunk.trim() : "");
   if (chunks.some((chunk) => !chunk || chunk.length > maxCharactersPerChunk)) throw new Error("Invalid chunk.");
   const characterCount = chunks.reduce((total, chunk) => total + chunk.length, 0);
   if (characterCount > maxCharactersPerRequest) throw new Error("Request is too large.");
-  return { requestId: value.requestId, model, chunks, estimatedTokens: Math.max(1, Math.ceil(characterCount / 4)) };
+  const encoder = new TextEncoder();
+  const byteCount = chunks.reduce((total, chunk) => total + encoder.encode(chunk).byteLength, 0);
+  const estimatedTokens = Math.max(1, byteCount + (chunks.length * reservationPaddingTokensPerChunk));
+  return { requestId: value.requestId, recoveryOfRequestId: value.recoveryOfRequestId as string | undefined, model, chunks, estimatedTokens };
 }
 
 function requiredEnvironment(name: string): string {

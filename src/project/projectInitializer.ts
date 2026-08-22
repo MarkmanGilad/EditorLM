@@ -28,6 +28,7 @@ export async function initializeProject(
   await Promise.all(
     defaultProjectFolders.map((folder) => mkdir(join(rootPath, folder), { recursive: true })),
   );
+  await ensureEditorLmGitIgnore(rootPath);
 
   await Promise.all([
     writeIfMissing(join(rootPath, "AGENTS.md"), buildProjectAgents(languages)),
@@ -53,6 +54,7 @@ export async function restoreEditorLmWorkflowDefaults(rootPath: string): Promise
   await Promise.all(
     defaultProjectFolders.map((folder) => mkdir(join(rootPath, folder), { recursive: true })),
   );
+  await ensureEditorLmGitIgnore(rootPath);
   await Promise.all([
     writeFile(join(rootPath, "AGENTS.md"), buildProjectAgents(languages), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "README.md"), buildToolsReadme(), "utf8"),
@@ -135,6 +137,24 @@ export async function upgradeProjectSubjectStartGuidance(rootPath: string): Prom
   await upgradeWorkLogGuidance(agentsPath);
   await upgradeCanonicalStatusGuidance(agentsPath);
   await upgradeWorkLogTemplate(rootPath);
+  await ensureEditorLmGitIgnore(rootPath);
+}
+
+async function ensureEditorLmGitIgnore(rootPath: string): Promise<void> {
+  const ignorePath = join(rootPath, ".gitignore");
+  let content = "";
+  try {
+    content = await readFile(ignorePath, "utf8");
+  } catch (error: unknown) {
+    if (!isNotFound(error)) throw error;
+  }
+  const alreadyIgnored = content.split(/\r?\n/).some((line) => {
+    const normalized = line.trim().replace(/^\//, "").replace(/\*\*$/, "").replace(/\/+$/, "");
+    return normalized === ".editorlm";
+  });
+  if (alreadyIgnored) return;
+  const prefix = content.length === 0 ? "" : content.endsWith("\n") ? "\n" : "\n\n";
+  await writeFile(ignorePath, `${content}${prefix}# EditorLM local project state\n.editorlm/\n`, "utf8");
 }
 
 async function upgradeWorkLogGuidance(agentsPath: string): Promise<void> {
@@ -340,6 +360,7 @@ function buildProjectMap(): string {
 - [Corpus map](knowledge/corpus/CORPUS_MAP.md) — available after Source Processing
 - [Work log](WORK_LOG.md) — concise file-change and handoff record
 - [Local agent tools](tools/README.md) — local scripts and their approval rules
+- [Local semantic index](index.sqlite) — rebuildable vectors and retrieval metadata, created only after approved embedding
 
 ## Working artifacts and skills
 
@@ -498,9 +519,25 @@ Converse with the user in ${conversationLanguage}.
 
 ${languageDirective}
 
-Use normal Codex conversation and file-edit approval behavior. Do not embed a corpus automatically. After source summaries and corpus navigation artifacts are available, decide whether semantic retrieval would materially improve the current work. If it would, propose the smallest useful set of already processed sources and explain the expected benefit.
+Use the EditorLM MCP tools, normal Codex conversation, and ordinary file-review behavior. Do not embed a corpus automatically. If the tools are unavailable, tell the user to run **EditorLM: Enable Tools in Codex** from the VS Code Command Palette and then open a new Codex task. Do not edit Codex configuration yourself.
 
-Do not run an embedding tool, make an embedding-provider request, or create vectors until the user explicitly approves. The user may request all sources or a specific scope. If the user declined embedding earlier, raise it again only if retrieval is now materially needed. A user may edit this skill to waive approval. When an approved local tool exists, read \`.editorlm/tools/README.md\` and run only the applicable documented command.
+## Assessment and approval
+
+1. Confirm that Source Processing is complete and useful summaries/navigation artifacts exist.
+2. Decide whether semantic retrieval would materially improve the current work. If it would, recommend the smallest useful set of already processed sources and explain why.
+3. Call \`editorlm_project_status\` to refresh the local versioned allowance snapshot.
+4. Call \`editorlm_quote_embedding\` with the proposed source-relative paths. A quote is local: it does not reserve allowance or call the embedding provider.
+5. Show the user the selected source count, changed/reused chunk counts, maximum estimated tokens, remaining allowance after the maximum, model/pricing version, and the proposed eight-hour authorization for later semantic-query embeddings. Explain that approved normalized chunks—and later authorized query text—will be sent through EditorLM's gateway, while vectors and source metadata remain local.
+6. Wait for explicit approval of that quote. Source Processing approval is not embedding approval. If the quote expires or sources change, obtain and present a new quote.
+7. Only after approval, call \`editorlm_embed_sources\` with exactly the approved \`quote_id\`. Report embedded/reused chunks, actual tokens, remaining allowance snapshot, and query-authorization expiry.
+
+If the user declines embedding, raise it again only when retrieval becomes materially useful. A user may customize this workflow only in a user skill; do not edit this managed default during project work.
+
+## Retrieval
+
+Use \`semantic_search_sources\` only while query authorization is active and only when semantic ranking is useful. Keep the query focused and use the smallest source scope. Treat returned excerpts as navigation pointers: open and verify the indicated local source or knowledge artifact before relying on it. Use normal workspace search for exact names, citations, quotations, and wording.
+
+The user can revoke later query embeddings at any time. On request, call \`editorlm_revoke_query_authorization\`. Never send a query, source text, or provider request through an improvised shell command.
 `;
   }
 
@@ -587,13 +624,15 @@ async function upgradeAgentWorkflowGuidance(rootPath: string): Promise<void> {
   const sourceSkillPath = join(rootPath, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md");
   const evidenceReviewSkillPath = join(rootPath, ".editorlm", "skills", "defaults", "evidence-review", "SKILL.md");
   const languages = await readProjectLanguages(rootPath);
-  await writeIfMissing(toolsPath, buildToolsReadme());
+  await mkdir(dirname(toolsPath), { recursive: true });
+  await writeFile(toolsPath, buildToolsReadme(), "utf8");
   await writeIfMissing(join(rootPath, ".editorlm", "tools", "extract-html.py"), buildHtmlExtractorScript());
   await writeFile(join(rootPath, ".editorlm", "tools", "extract-source.py"), buildSourceExtractorScript(), "utf8");
   await upgradeHtmlExtractorToolReadme(toolsPath);
   await upgradeLocalSourceExtractorToolReadme(toolsPath);
   await upgradeManagedToolsReadme(toolsPath);
-  await writeIfMissing(embeddingSkillPath, buildDefaultSkill("embedding", languages.conversation));
+  await mkdir(dirname(embeddingSkillPath), { recursive: true });
+  await writeFile(embeddingSkillPath, buildDefaultSkill("embedding", languages.conversation), "utf8");
   await mkdir(dirname(sourceSkillPath), { recursive: true });
   await writeFile(sourceSkillPath, buildDefaultSkill("source-processing", languages.conversation), "utf8");
   await writeIfMissing(evidenceReviewSkillPath, buildDefaultSkill("evidence-review", languages.conversation));
@@ -844,7 +883,9 @@ Codex first explains the proposed processing or embedding scope and waits for th
 
 ## Current state
 
-Markdown and plain-text processing does not need a command: after approval, Codex uses normal workspace reading and file-edit approval behavior to create the documented summaries and corpus-navigation artifacts. No embedding command is available yet.
+Markdown and plain-text processing does not need a command: after approval, Codex uses normal workspace reading and file-edit approval behavior to create the documented summaries and corpus-navigation artifacts.
+
+Embedding and semantic retrieval use the EditorLM MCP tools registered through the explicit **EditorLM: Enable Tools in Codex** command. They are product tools packaged with the extension, not scripts copied into this folder. Follow \`../skills/defaults/embedding/SKILL.md\`: refresh project status, create a local quote, present it, wait for approval, and execute only that quote. Never construct direct gateway calls or place credentials in this project.
 
 ${managedToolsReadmeGuidance()}
 
@@ -855,7 +896,6 @@ ${stageSixToolReadmeGuidance()}
 ## Future tools
 
 - Local conversion support may be added for additional formats after it is approved.
-- \`embed-sources\` may later create vectors only for an approved set of already processed sources.
 
 Any future tool remains a local launch point: Codex invokes it in the terminal only after the user approves its scope, and it never exposes provider credentials in the project.
 `;

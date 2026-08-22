@@ -6,6 +6,7 @@
 - [What starts a processing run](#what-starts-a-processing-run)
 - [Processing scopes](#processing-scopes)
 - [Project Subject](#project-subject)
+- [Exceptionally long sources](#exceptionally-long-sources)
 - [Processing pipeline](#processing-pipeline)
 - [Format behavior](#format-behavior)
 - [Chunks and source pointers](#chunks-and-source-pointers)
@@ -54,6 +55,16 @@ Before a full rebuild or an action that replaces generated artifacts, EditorLM i
 The user and Codex build `PROJECT_SUBJECT.md` together using normal Codex chat, skills, and file-writing behavior. It is compact directional context rather than a specification: after optional agreement frontmatter, its body is exactly one prose paragraph of 3–5 complete sentences and no more than 120 words. It contains only the intended output, central question or thesis, relevant perspective or audience, and how sources should support the work. It has no headings, lists, sections, source summaries, background narrative, or detailed requirements.
 
 Codex reads this compact artifact when creating context-directed summaries and never expands or rewrites it during Source Processing. Detailed requirements remain in their original source and move into `PLAN.md` or another working artifact only when later work needs them.
+
+## Exceptionally long sources
+
+EditorLM does not implement a smart document-splitting algorithm. The registry records source byte size for every source and readable-text character, line, and estimated-token counts when available. Byte size is only a preliminary signal; after an approved local extraction, readable-text metrics determine whether decomposition would prevent inefficient whole-document reading. About 25,000 readable tokens is the initial default threshold, subject to document structure and evaluation evidence.
+
+Codex performs the intelligent part through the managed Source Processing skill. Before reading or summarizing a complete long source, it incrementally inspects the table of contents, headings, location map, and selected ranges with normal workspace tools. It chooses coherent boundaries using chapters or headings first, then pages, slides, paragraphs, sheets, tables, or row ranges as appropriate. Sections normally target about 5,000–10,000 tokens and avoid exceeding about 15,000 when a natural boundary exists.
+
+Codex creates physical exact-text section files by default under `.editorlm/processed/<source-id>/sections/` plus `.editorlm/processed/<source-id>/DOCUMENT_MAP.md`. The original source and complete canonical `parsed-text.txt` remain unchanged. Section ranges are ordered, non-overlapping, cover the complete canonical text, retain original source locations, and remain children of the one registered source rather than becoming separate corpus sources.
+
+Codex then reads and summarizes one section at a time. Section-level neutral and active-context summaries live under the source's knowledge folder. The document-level `GENERAL_SUMMARY.md` and active-context summary are synthesized from those section summaries, and the document map gains concise routing descriptions only after the relevant sections have been read.
 
 ## Processing pipeline
 

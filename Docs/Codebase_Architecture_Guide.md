@@ -45,7 +45,7 @@ There are two separate identity systems:
 - **ChatGPT/Codex account:** authenticates the user to Codex. EditorLM does not read or manage it.
 - **EditorLM account:** authenticates the user to EditorLM's future embedding service. It is passwordless email sign-in through Supabase. The extension stores the account session only in VS Code Secret Storage and silently renews an expired access token with its refresh token. It contains account and allowance data, not project documents.
 
-The important privacy boundary is that the local project stays on the computer. The gateway receives only already-approved normalized text chunks when embedding is eventually used; it must not receive document paths, filenames, summaries, vectors, plans, or Codex conversations.
+The important privacy boundary is that the local project stays on the computer. The gateway receives only approved normalized text chunks or authorized focused query text when embedding is used; it must not receive document paths, filenames, summaries, vectors, plans, or Codex conversations.
 
 ## 3. Repository structure
 
@@ -54,6 +54,9 @@ The important privacy boundary is that the local project stays on the computer. 
 | `package.json` | VS Code extension manifest, commands, settings, dependencies, build scripts, and package version. | Yes |
 | `src/` | TypeScript source code for the extension. | No; compiled first |
 | `src/gateway/` | **Local extension-side client code**: EditorLM passwordless account/session handling and pure validation rules for the narrow embedding request. It runs inside VS Code and never contains the OpenAI provider key. | Yes, after compilation under `out/src/gateway/` |
+| `src/embedding/` | Deterministic local chunking, fingerprints, SQLite index/quote/job persistence, vector serialization, incremental reuse, query cache, and exact ranking. | Yes, after compilation |
+| `src/mcp/` | Narrow stdio MCP server and local bridge client used by Codex after explicit registration. | Yes, after compilation |
+| `src/integrations/` | Codex sidebar integration plus explicit MCP configuration and the authenticated extension-host named-pipe bridge. | Yes, after compilation |
 | `out/src/` | JavaScript compiled from `src/`. VS Code runs `out/src/extension.js`. | Yes |
 | `test/` | Node automated tests for workflows, source conversion, and gateway rules. | No |
 | `Docs/` | Product, stage, architecture, and development documentation. | No |
@@ -157,6 +160,7 @@ When the user has an active EditorLM account and selects **Set Up EditorLM Proje
 - `.editorlm/tools/README.md` and local extraction scripts.
 - `.editorlm/state/project-settings.json`: language choices.
 - `.vscode/settings.json`: Explorer hiding rules and default file viewer associations.
+- Root `.gitignore`: existing rules are preserved and `.editorlm/` is added once so normalized text, vectors, and internal state are not broadly staged by default.
 
 Initialization finishes by scanning `sources/` and registering all supported formats locally. It does not summarize documents, embed them, use the web, or send content to an AI provider.
 
@@ -189,7 +193,7 @@ It also identifies:
 - Files under `.editorlm/excluded/`, which are deliberately ignored.
 - Office temporary files beginning with `~$`, which are ignored.
 
-`src/sources/basicProcessing.ts` performs automatic **Basic Source Processing**. For every supported file it records metadata in `.editorlm/state/source-registry.json`. For Markdown and plain text it also safely reads the text only to validate UTF-8, detect null bytes, and record character and line counts. It does not create AI summaries.
+`src/sources/basicProcessing.ts` performs automatic **Basic Source Processing**. For every supported file it records metadata in `.editorlm/state/source-registry.json`. For Markdown and plain text it also safely reads the text only to validate UTF-8, detect null bytes, and record character, line, and estimated-token counts. Approved special-format extraction adds the same readable-text metrics plus a structural-unit count. These metrics let the managed Source Processing skill recognize possible exceptionally long sources without making byte size the final decision. It does not create AI summaries.
 
 Every registration attempt appends a content-free JSON line to `.editorlm/state/processing-log.jsonl`. This is operational history, different from the human-readable `WORK_LOG.md`.
 
@@ -240,7 +244,7 @@ The managed skills are:
 
 ### 8.1 Why a gateway exists
 
-The planned embedding provider is OpenAI. Calling OpenAI directly from a VS Code extension would require placing an EditorLM provider key on every user's computer. That key could be copied and abused. The gateway solves this:
+The MVP embedding provider is OpenAI. Calling OpenAI directly from a VS Code extension would require placing an EditorLM provider key on every user's computer. That key could be copied and abused. The gateway solves this:
 
 ```mermaid
 sequenceDiagram
@@ -267,13 +271,14 @@ The extension never receives the OpenAI key. The database never receives the sou
 
 The SQL migrations are in `gateway/supabase/migrations/`.
 
-Think of `auth.users` as Supabase's built-in identity table. EditorLM adds three application tables:
+Think of `auth.users` as Supabase's built-in identity table. EditorLM adds these application tables:
 
 | Table | One row means | Important columns |
 | --- | --- | --- |
 | `editorlm_accounts` | One EditorLM account for one authenticated user. | `id`, `status`, later billing identifiers/status. |
 | `embedding_entitlements` | The current embedding allowance for that account. | allowed, used, and temporarily reserved token counts; optional period dates. |
 | `embedding_requests` | One safe accounting record for one embedding request. | account ID, request UUID, request state, chunk count, reserved/actual tokens. |
+| `embedding_rate_limits` | One short fixed-window beta throttle for one account. | window start, request count, and update time. |
 | `editorlm_invites` | An invite-only beta invitation identified by email. | allowance amount, expiry, redemption time. |
 
 There are intentionally **no columns for project name, source path, filename, source text, summary, vector, or Codex conversation**.
@@ -284,12 +289,14 @@ An embedding request needs a small accounting transaction. If an account has 100
 
 The SQL functions solve this with a reservation lifecycle:
 
-1. `reserve_embedding_request(...)` locks the entitlement row, checks that the account is active and has enough allowance, increments `reserved_tokens`, and creates a `reserved` request record.
-2. The Edge Function calls OpenAI.
-3. On success, `complete_embedding_request(...)` moves the reserved amount into `used_tokens`, saves the provider's actual token count, and marks the request `completed`.
-4. On failure, `release_embedding_request(...)` subtracts the reserved amount and marks the request `released`.
+1. `consume_embedding_rate_limit()` atomically enforces the fixed beta request rate.
+2. `reserve_embedding_request(...)` locks the entitlement row, checks that the account is active and has enough allowance, increments `reserved_tokens`, and creates or safely reactivates a `reserved` request record.
+3. Only a newly created or reactivated reservation may proceed; an in-flight or completed duplicate returns `409` before provider use.
+4. The Edge Function calls OpenAI.
+5. On success, `complete_embedding_request(...)` verifies actual usage does not exceed the conservative UTF-8 byte reservation plus bounded per-chunk padding, moves actual usage into `used_tokens`, and marks the request `completed`.
+6. On failure, `release_embedding_request(...)` subtracts the reserved amount and marks the request `released`.
 
-The request UUID makes the operation safer to retry. If the same request reaches the database twice, the stored request record prevents double charging.
+The request UUID makes the operation safer to retry. The stored state prevents concurrent or completed duplicates from calling the provider, while a released request can proceed only after a new atomic reservation.
 
 The functions use `security definer` because ordinary browser/extension clients are not allowed to read or write the tables directly. The function runs with narrowly defined database permission, but first obtains the current authenticated user with `auth.uid()` and always scopes the operation to that account.
 
@@ -301,7 +308,7 @@ The functions use `security definer` because ordinary browser/extension clients 
 2. `startPasswordlessSignIn(email)` calls Supabase Auth's OTP endpoint with a callback URL: `vscode://editorlm.editorlm/auth-callback`.
 3. The email link opens the browser, which forwards the session fragment to VS Code through the registered URI handler.
 4. `completePasswordlessSignIn(uri)` extracts the access and refresh tokens and stores them using VS Code `SecretStorage`, not in the project files.
-5. `state()` calls the SQL RPC `get_current_editorlm_account` to decide whether the signed-in account is `active` or still waiting for an invitation.
+5. `state()` calls the SQL RPC `get_current_editorlm_account` to decide whether the signed-in account is `active` or still waiting for an invitation. Embedding calls do not repeat this status request: they obtain or refresh the secure session token, let the gateway check status/allowance, and refresh and retry exactly once after HTTP `401`.
 
 The current beta flow has required Supabase settings (email delivery and redirect configuration) and has encountered test-email rate limits. It is not yet a completed production authentication system.
 
@@ -319,15 +326,17 @@ It accepts only HTTP `POST` with:
 }
 ```
 
-It rejects extra fields, arbitrary models, empty chunks, oversized chunks, oversized batches, and requests without an authenticated Supabase token. It then reserves tokens, calls OpenAI using the `OPENAI_API_KEY` stored only in Edge Function secrets, records final usage, and returns vectors plus usage. If OpenAI fails, it releases the reservation.
+It rejects extra fields, arbitrary models, empty chunks, oversized chunks, oversized batches, requests without an authenticated Supabase token, accounts above 30 authenticated attempts per minute, and duplicate in-flight/completed request IDs. It reserves a conservative UTF-8 byte upper bound plus eight tokens per chunk, calls OpenAI using the `OPENAI_API_KEY` stored only in Edge Function secrets, records actual usage only within that reservation, and returns vectors plus usage. If OpenAI fails, it releases the reservation so the request ID may be atomically reserved again.
 
 `src/gateway/embeddingContract.ts` is the local TypeScript equivalent of those request and allowance rules. It has unit tests so policy mistakes can be caught before deployment.
 
 ### 8.6 Stage 7 verification and production follow-up
 
-Stage 7 is complete for the invite-only beta. The VS Code redirect URI, active beta invitation, OpenAI Edge Function secret, and deployed `embedding-gateway` were verified by one real, explicitly approved embedding request from an active EditorLM account. The command sent only the fixed harmless test sentence and returned a valid vector plus token usage.
+Stage 7's original invite-only beta slice is deployed and verified. The VS Code redirect URI, active beta invitation, OpenAI Edge Function secret, and deployed `embedding-gateway` were verified by one real, explicitly approved embedding request from an active EditorLM account. The command sent only the fixed harmless test sentence and returned a valid vector plus token usage.
 
-Production follow-up belongs to Stage 12: configure custom SMTP delivery, monitoring, service policies, operational rate limiting, and support/recovery procedures. Stage 8 may now connect its local vector store to this narrow gateway, while retaining the existing approval requirement for every embedding operation.
+The 2026-08-21 retry, multilingual reservation, settlement-cap, rate-limit, and client-latency hardening passes local regression tests. Its forward migration and matching Edge Function revision are not yet deployed; they must be deployed together and reverified before Stage 8 sends real source chunks.
+
+Production follow-up belongs to Stage 12: configure custom SMTP delivery, monitoring, service policies, operational rate limiting, and support/recovery procedures. Stage 8 now implements the local vector store, explicit MCP tool boundary, quote/approval flow, and bounded recovery locally; the new migrations and Edge revision must be deployed before real corpus use.
 
 ## 9. Files, classes, and modules
 
@@ -338,6 +347,10 @@ Production follow-up belongs to Stage 12: configure custom SMTP delivery, monito
 | `extension.ts` | Composition root: activation, VS Code registrations, filesystem events, welcome, account callback, panel wiring, project setup. | `activate(context)`; private `EditorLmPanelProvider` class. |
 | `core/projectWorkflow.ts` | Pure initialization-action decision; no VS Code UI or disk access. | `getPrimaryInitializationAction`. |
 | `integrations/codexSidebar.ts` | Small adapter that finds, installs if missing, activates, and opens the existing Codex sidebar. | `ensureCodexSidebar`. |
+| `integrations/codexMcpConfig.ts` and `codexMcpRegistration.ts` | Pure scoped TOML section handling plus explicitly confirmed install/removal of the stable local MCP runtime. | `addEditorLmMcpSection`, `enableEditorLmMcp`, `disableEditorLmMcp`. |
+| `integrations/editorLmBridge.ts` | Authenticated named-pipe boundary that validates the active workspace and keeps SecretStorage/account calls inside VS Code. | `startEditorLmBridge`. |
+| `mcp/server.ts` and `mcp/bridgeClient.ts` | Stdio MCP protocol and the narrow local client for project status, quoting, approved embedding, status, search, and revocation. | EditorLM MCP executable. |
+| `embedding/` | Local corpus validation, chunking, fingerprints, SQLite index, quote/job state, stable retries, query authorization/cache, vector serialization, and exact cosine ranking. | `EditorLmEmbeddingService`, `EmbeddingIndexStore`, `chunkSource`, `rankByCosine`. |
 | `project/projectInitializer.ts` | Creates/restores/upgrades the generated project shell, project `AGENTS.md`, skills, tool docs, settings, map, and work log. | `initializeProject`, `restoreEditorLmWorkflowDefaults`, `upgradeProjectSubjectStartGuidance`. |
 | `project/sourceExtractor.ts` | Contains the source text of the generated Python extractor script. Keeping it here lets the extension refresh the managed project tool. | `buildSourceExtractorScript`. |
 | `sources/sourceDiscovery.ts` | Classifies workspace paths into supported sources, unsupported files, excluded items, and placement warnings without reading contents. | `collectSourceInventory`, `isSupportedSourcePath`. |
@@ -362,6 +375,9 @@ Production follow-up belongs to Stage 12: configure custom SMTP delivery, monito
 | `config.toml` | Supabase local/deployment configuration. |
 | `migrations/202608180001_editorlm_gateway.sql` | Creates account, entitlement, request tables and safe reservation lifecycle functions. |
 | `migrations/202608180002_editorlm_beta_accounts.sql` | Adds invites, creates account/entitlement records after Supabase Auth user creation, and exposes current account status through an RPC function. |
+| `migrations/202608210001_editorlm_gateway_hardening.sql` | Adds safe multilingual reservation, settlement caps, retry-state handling, and the beta rate limit. |
+| `migrations/202608220001_editorlm_embedding_recovery.sql` | Adds one bounded EditorLM-funded lost-response recovery without a second user-allowance charge. |
+| `migrations/202608220002_editorlm_embedding_policy.sql` | Adds server-controlled model/pricing metadata for local account snapshots and quotes. |
 | `functions/embedding-gateway/index.ts` | Deployable Deno Edge Function for authenticated, limited embedding requests. |
 | `README.md` | Manual deployment and extension configuration instructions. |
 
@@ -406,7 +422,7 @@ Implemented now:
 Not complete yet:
 
 - A deployed, end-to-end tested EditorLM gateway.
-- Local embedding persistence, vector index, and semantic retrieval (Stage 8).
+- Stage 8 hosted migration/function deployment and packaged real-project acceptance; its local embedding persistence, vector index, MCP tools, and semantic retrieval core are implemented.
 - Detailed Research, Plan, Draft, Review, and Verify workflows.
 - OCR for long text images and non-selectable PDFs.
 - Production installer, custom email SMTP, billing, payment webhooks, telemetry, support, and standalone Code - OSS application.

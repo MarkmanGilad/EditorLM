@@ -6,6 +6,23 @@
 
 Establish evaluation cases, privacy controls, reliability handling, and release-readiness requirements for the first test build.
 
+## Deferred long-document workflow evaluation
+
+Before final release approval, run an end-to-end evaluation in a real initialized EditorLM project using a synthetic document containing more than 30,000 tokens, known chapter boundaries, and unique boundary markers. This test validates Codex behavior rather than only generated skill wording.
+
+The evaluation passes only when:
+
+- Codex recognizes the source as exceptionally long and decomposes it before whole-document summarization.
+- Physical exact-text section files and `DOCUMENT_MAP.md` are created in the documented processed-source folder.
+- Joining the section ranges in order reproduces the complete canonical readable text with no omissions or duplicated overlap.
+- The original source and complete parsed text remain unchanged.
+- The registry retains one source record; derived sections do not become additional corpus sources.
+- Every section retains the correct original page, paragraph, slide, sheet, row, or line range available for its format.
+- Codex creates section-level neutral and active-context summaries before synthesizing the document-level summaries.
+- A fresh Codex task can use `DOCUMENT_MAP.md` to open one relevant section without loading the complete document.
+
+Record the generated artifact tree, source and reconstructed-text hashes, registry state, Codex tool trace, and any deviations. A failure blocks final workflow sign-off but does not block unrelated Stage 8 development.
+
 ## Windows installer foundation
 
 The supported Windows delivery is one `EditorLM-Setup-<version>.exe` built with Inno Setup. The user runs that file directly; it extracts the embedded VSIX, PowerShell installer, and pinned runtime requirements to a temporary directory, runs PowerShell invisibly while the setup wizard shows progress, and removes the temporary payload afterward. Technical output is recorded under `%LOCALAPPDATA%\EditorLM\logs`. A failed installation offers to open the log and exits unsuccessfully rather than exposing or blocking on a command window. The internal installer:

@@ -10,6 +10,7 @@
 - [Artifact responsibilities](#artifact-responsibilities)
 - [Knowledge levels](#knowledge-levels)
 - [Progressive overview hierarchy](#progressive-overview-hierarchy)
+- [Exceptionally long individual sources](#exceptionally-long-individual-sources)
 - [Initial processing and new contexts](#initial-processing-and-new-contexts)
 - [When artifacts are created](#when-artifacts-are-created)
 - [Codex navigation playbook](#codex-navigation-playbook)
@@ -132,6 +133,12 @@ It is not automatically short. If it becomes long, Codex decides whether to read
 These are the derived readable text and exact-source bridge for formats that need extraction. `parsed-text.txt` is used when Codex cannot directly work from the original format efficiently. `location-map.json` connects parsed-text ranges to original PDF pages, DOCX paragraphs, slides, image regions, or other available locations.
 
 Codex uses them only after it has selected a source, or when retrieval points to a precise passage. For important work it then verifies against the original source.
+
+## Exceptionally long individual sources
+
+When readable-text metrics indicate that a source is exceptionally long, Codex inspects its structure incrementally before attempting a complete read. Codex chooses the boundaries; EditorLM does not contain a format-specific smart splitter. Physical exact-text sections are created under `.editorlm/processed/<source-artifact-id>/sections/`, and `DOCUMENT_MAP.md` links each section to its original location range.
+
+The section files are derived navigation artifacts belonging to the original registered source. They do not become independent corpus entries. Codex creates neutral and active-context summaries one section at a time, then synthesizes the existing document-level summaries from those smaller artifacts. This individual-source hierarchy complements the corpus-wide progressive overview hierarchy below: one narrows within a source, while the other narrows across many sources.
 
 ### `sources/` — Level D original evidence
 

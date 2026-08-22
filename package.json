@@ -2,7 +2,7 @@
   "name": "editorlm",
   "displayName": "EditorLM",
   "description": "A source-grounded document-development environment for VS Code.",
-  "version": "0.0.100",
+  "version": "0.0.106",
   "publisher": "editorlm",
   "private": true,
   "engines": {
@@ -33,6 +33,14 @@
       {
         "command": "editorlm.testEmbeddingGateway",
         "title": "EditorLM: Test Embedding Gateway (Developer)"
+      },
+      {
+        "command": "editorlm.enableCodexTools",
+        "title": "EditorLM: Enable Tools in Codex"
+      },
+      {
+        "command": "editorlm.disableCodexTools",
+        "title": "EditorLM: Remove Tools from Codex"
       }
     ],
     "views": {
@@ -68,6 +76,7 @@
     }
   },
   "scripts": {
+    "vscode:uninstall": "node ./out/src/integrations/uninstall.js",
     "clean": "node scripts/clean-output.cjs",
     "compile": "npm run clean && tsc -p .",
     "watch": "tsc -watch -p .",

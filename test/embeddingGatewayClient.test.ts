@@ -46,3 +46,34 @@ test("Stage 7 client refuses malformed gateway output and local unsafe requests"
   await assert.rejects(() => client.embed({ ...validRequest, sourcePath: "sources/private.pdf" }), /may contain only/);
   await assert.rejects(() => client.embed({ ...validRequest, chunks: ["Only one"] }), /invalid shape/);
 });
+
+test("Stage 7 client refreshes and retries exactly once after an unauthorized gateway response", async () => {
+  const refreshRequests: (boolean | undefined)[] = [];
+  const authorizationHeaders: string[] = [];
+  let attempt = 0;
+  const client = new EditorLmEmbeddingGatewayClient({
+    gatewayUrl: "https://editorlm.example",
+    publishableKey: "public-key",
+    sessionProvider: {
+      getActiveAccessToken: async (forceRefresh) => {
+        refreshRequests.push(forceRefresh);
+        return forceRefresh ? "refreshed-token" : "initial-token";
+      },
+    },
+    fetchImplementation: async (_url, init) => {
+      authorizationHeaders.push((init?.headers as Record<string, string>).Authorization);
+      attempt += 1;
+      if (attempt === 1) return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
+      return new Response(JSON.stringify({
+        model: "text-embedding-3-large",
+        embeddings: [[0.1, 0.2], [0.3, 0.4]],
+        usage: { totalTokens: 12 },
+      }), { status: 200 });
+    },
+  });
+
+  await client.embed(validRequest);
+
+  assert.deepEqual(refreshRequests, [undefined, true]);
+  assert.deepEqual(authorizationHeaders, ["Bearer initial-token", "Bearer refreshed-token"]);
+});

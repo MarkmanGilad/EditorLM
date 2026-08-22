@@ -2,6 +2,10 @@
 
 ## Contents
 
+- [2026-08-22 — Stage 8 local embedding and semantic retrieval core](#2026-08-22--stage-8-local-embedding-and-semantic-retrieval-core)
+- [2026-08-22 — Stage 7 second hardening review](#2026-08-22--stage-7-second-hardening-review)
+- [2026-08-21 — Stage 7 gateway hardening](#2026-08-21--stage-7-gateway-hardening)
+- [2026-08-21 — Codex-led long-document decomposition](#2026-08-21--codex-led-long-document-decomposition)
 - [2026-08-21 — Compact Project Subject contract](#2026-08-21--compact-project-subject-contract)
 - [2026-08-21 — Initialization-only application UI](#2026-08-21--initialization-only-application-ui)
 - [2026-08-21 — Document-led Project Definition](#2026-08-21--document-led-project-definition)
@@ -22,6 +26,45 @@
 - [2026-08-18 — Stage 7 gateway foundation](#2026-08-18--stage-7-gateway-foundation)
 - [2026-08-19 — Stage 7 end-to-end verification](#2026-08-19--stage-7-end-to-end-verification)
 - [2026-08-19 — Development handoff](#2026-08-19--development-handoff)
+
+## 2026-08-22 — Stage 8 local embedding and semantic retrieval core
+
+- Implemented deterministic multilingual chunking, SHA-256 source/chunk fingerprints, local `.editorlm/index.sqlite` persistence with Float32 vector BLOBs, incremental vector reuse, bounded query caching, and exact cosine ranking without a native vector extension.
+- Implemented the narrow stdio MCP surface for project status, local quotes, approved embedding execution, embedding status, semantic search, and query-authorization revocation.
+- Added an authenticated local named-pipe bridge that validates the active VS Code workspace and keeps EditorLM account tokens inside SecretStorage. Personal Codex registration/removal is available only through explicit Command Palette commands; initialization and the EditorLM panel do not change Codex configuration.
+- Implemented five-minute server-versioned allowance snapshots, 15-minute local quote expiry, quote/source fingerprint revalidation, stable request IDs, eight-hour disclosed/revocable query authorization, and local reuse of identical normalized query vectors.
+- Added one bounded EditorLM-funded lost-response recovery keyed only by request UUIDs and aggregate usage. It neither reserves nor settles against the user's allowance and stores no project/source/query/vector data on the server.
+- Added the recovery and server-controlled model/pricing migrations, revised the Edge Function contract, and expanded the managed embedding skill and project map/tool guidance.
+- Closed the implementation-review gaps: each successful provider batch now transactionally persists its stable chunk membership, vectors, usage, and completion before the next batch; initialized and upgraded projects preserve existing `.gitignore` rules while adding `.editorlm/`; and the local bridge uses a constant-time digest comparison for its secret.
+- Also closed the older Stage 1 account-gate review: both the panel and Command Palette setup paths now revalidate an active EditorLM account inside the shared initializer before writing project files.
+- Ran the final release test/package flow: 79 tests passed, with the intentionally external Supabase concurrency test skipped. Built and inspected `release/editorlm-0.0.106.vsix`; it contains the MCP, embedding, bridge, registration, uninstall-cleanup, SQLite-runtime verification, and privacy hardening. The multi-batch interruption test proves a durable first batch is not submitted again on resume. Removed superseded VSIX files while retaining the existing `EditorLM-Setup-0.0.101.exe`.
+- Remaining acceptance work: deploy the Stage 7/8 migrations and matching Edge Function, run the pgTAP/concurrent database tests, explicitly enable the packaged MCP entry, and complete one approved real-corpus embedding/retrieval evaluation.
+
+## 2026-08-22 — Stage 7 second hardening review
+
+- Added eight tokens of reservation padding per chunk on top of the UTF-8 byte upper bound so very short inputs remain safely settleable if provider usage includes bounded input overhead.
+- Added a pgTAP lifecycle test for the real reserve/release/retry/duplicate/settlement/rate-limit functions and an opt-in authenticated integration test that sends two concurrent reservation RPCs and requires exactly one executable result.
+- Made stable request-ID reuse an explicit Stage 8 requirement for retries of the same logical embedding batch.
+- Retained rate limiting before the reservation-state check: authenticated duplicate calls still consume service/database capacity, and moving the separate throttle afterward would require a compensating reservation release.
+- Ran `npm test`: 62 tests passed and the external concurrent-database test was skipped because this workspace has neither a local Supabase/PostgreSQL runtime nor disposable hosted-test credentials. The pgTAP and concurrent-RPC tests must pass before the hardening deployment is approved.
+
+## 2026-08-21 — Stage 7 gateway hardening
+
+- Corrected released-request retries so they obtain a fresh atomic reservation, while concurrent in-flight and completed duplicates return before any provider call.
+- Replaced the Latin-biased `characterCount / 4` reservation with a conservative UTF-8 byte upper bound and added database constraints preventing actual settlement from exceeding the request reservation or total allowance. The 2026-08-22 follow-up added bounded per-chunk padding.
+- Added a server-side fixed beta throttle of 30 authenticated embedding attempts per account per minute.
+- Removed the redundant account-status request before every embedding call while preserving secure-session refresh and exactly one retry after HTTP `401`.
+- Added a forward Supabase migration, revised Edge Function handling, and regression tests for multilingual reservation, retry-state handling, rate limiting, and client token reuse.
+- Ran `npm test` successfully with 60 passing tests. The hardening migration and matching Edge Function revision remain pending deployment because no scoped Supabase deployment credential is present in this workspace; deploy and reverify both before Stage 8 uses real source chunks.
+
+## 2026-08-21 — Codex-led long-document decomposition
+
+- Added readable-text character, line, estimated-token, and structural-unit metrics to registration/extraction records so byte size remains only a preliminary long-document signal.
+- Updated the managed Source Processing skill to make Codex inspect exceptionally long sources incrementally and choose coherent boundaries instead of adding a smart EditorLM splitting algorithm.
+- Physical exact-text section files are created by default under the source's processed folder, linked through `DOCUMENT_MAP.md`, validated for complete ordered coverage, and retained as children of one registered source.
+- Section-level neutral and active-context summaries now precede document-level synthesis, preventing the complete long document from being loaded before decomposition.
+- Assigned the real-project long-document behavioral evaluation and its release-blocking pass conditions to Stage 10 rather than treating generated-skill assertions as end-to-end validation.
+- Updated product and implementation documentation, added regression coverage, and bumped the release version to `0.0.101`.
 
 ## 2026-08-21 — Compact Project Subject contract
 

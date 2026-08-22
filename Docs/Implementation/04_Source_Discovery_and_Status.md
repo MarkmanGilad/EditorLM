@@ -21,7 +21,7 @@ It is not AI Source Processing. It creates no summaries, corpus overview, contex
 
 When the user adds, copies, moves, or changes a supported file under `sources/`, VS Code's normal watcher triggers a short local registration run. Opening an already initialized project also registers supported files already present in `sources/`.
 
-Every supported source receives a registry record containing its relative path, format, size, and modification time. Markdown and plain-text files additionally receive a local readability check and character/line counts. PDF, DOCX, PPTX, RTF, CSV, Excel, and image files are registered without opening or extracting their content.
+Every supported source receives a registry record containing its relative path, format, size, and modification time. Markdown and plain-text files additionally receive a local readability check plus character, line, and estimated-token counts. PDF, DOCX, PPTX, RTF, CSV, Excel, and image files are registered without opening or extracting their content; approved later extraction adds the readable-text metrics and structural-unit count.
 
 Supported formats are Markdown, plain text, HTML (`.html`, `.htm`), RTF (`.rtf`), CSV, Excel (`.xls`, `.xlsx`), PDF, DOCX, PPTX, and common image files. Microsoft Office temporary files whose names begin with `~$` are ignored completely. Basic registration records format metadata only; later local conversion handles HTML, RTF, and other convertible formats after approval.
 
@@ -37,7 +37,7 @@ project/
 
 `source-registry.json` is one local dictionary, keyed by the workspace-relative source path. It does not store source text, prompts, Codex conversations, embeddings, credentials, or summaries. `processing-log.jsonl` is one append-only, content-free history for the whole project.
 
-Codex does not need a registry-search tool. The registry lets EditorLM keep its panel status current; Codex uses `docs/PROJECT_MAP.md`, later corpus artifacts, normal workspace search, and direct file reading.
+Codex does not need a registry-search tool. The registry lets EditorLM keep its panel status current, and Codex may inspect its metadata during Source Processing to identify possible exceptionally long sources without reading their contents. Byte size remains only a preliminary signal; readable-text metrics after validation or approved extraction guide the final decomposition decision.
 
 ## Status and placement alerts
 

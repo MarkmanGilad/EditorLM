@@ -4,9 +4,11 @@ const requestIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-
 const maximumChunksPerRequest = 128;
 const maximumCharactersPerChunk = 32_000;
 const maximumCharactersPerRequest = 500_000;
+const reservationPaddingTokensPerChunk = 8;
 
 export interface EmbeddingRequest {
   requestId: string;
+  recoveryOfRequestId?: string;
   model: typeof editorLmEmbeddingModel;
   chunks: readonly string[];
   estimatedTokens: number;
@@ -59,12 +61,17 @@ export function parseEmbeddingRequest(value: unknown): EmbeddingRequest {
   if (!isRecord(value)) {
     throw invalidRequest("Embedding request must be an object.");
   }
-  const allowedKeys = new Set(["requestId", "model", "chunks"]);
+  const allowedKeys = new Set(["requestId", "recoveryOfRequestId", "model", "chunks"]);
   if (Object.keys(value).some((key) => !allowedKeys.has(key))) {
     throw invalidRequest("Embedding requests may contain only requestId, model, and chunks.");
   }
   if (typeof value.requestId !== "string" || !requestIdPattern.test(value.requestId)) {
     throw invalidRequest("requestId must be a UUID.");
+  }
+  if (value.recoveryOfRequestId !== undefined
+    && (typeof value.recoveryOfRequestId !== "string" || !requestIdPattern.test(value.recoveryOfRequestId)
+      || value.recoveryOfRequestId === value.requestId)) {
+    throw invalidRequest("recoveryOfRequestId must be a different UUID when provided.");
   }
   if (value.model !== editorLmEmbeddingModel) {
     throw invalidRequest(`Only the fixed EditorLM embedding model ${editorLmEmbeddingModel} is allowed.`);
@@ -85,12 +92,20 @@ export function parseEmbeddingRequest(value: unknown): EmbeddingRequest {
   }
   return {
     requestId: value.requestId,
+    recoveryOfRequestId: value.recoveryOfRequestId as string | undefined,
     model: editorLmEmbeddingModel,
     chunks,
-    // A reservation estimate is deliberately conservative; actual provider
-    // usage replaces it after the request succeeds.
-    estimatedTokens: Math.max(1, Math.ceil(characterCount / 4)),
+    // Reserve the full UTF-8 byte count plus bounded per-input padding. The
+    // byte count is conservative for multilingual text, including Hebrew, and
+    // padding protects settlement if provider accounting adds input overhead.
+    estimatedTokens: estimateEmbeddingReservationTokens(chunks),
   };
+}
+
+export function estimateEmbeddingReservationTokens(chunks: readonly string[]): number {
+  const encoder = new TextEncoder();
+  const byteCount = chunks.reduce((total, chunk) => total + encoder.encode(chunk).byteLength, 0);
+  return Math.max(1, byteCount + (chunks.length * reservationPaddingTokensPerChunk));
 }
 
 function invalidRequest(message: string): EditorLmEmbeddingGatewayError {

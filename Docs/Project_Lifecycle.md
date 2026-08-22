@@ -65,7 +65,7 @@ Before any file changes, the user sees a preview containing:
 - each proposed move and its destination;
 - files EditorLM could not classify confidently;
 - missing folders and generated project files;
-- optional Git setup and proposed `.gitignore` entries.
+- the preserved root `.gitignore` with the mandatory `.editorlm/` local-state exclusion; other Git setup remains optional.
 
 The user can approve, reject, or adjust each proposed move. Ambiguous files remain in place unless the user classifies them. EditorLM does not initialize Git, create commits, or alter existing Git configuration without explicit approval.
 
@@ -120,22 +120,11 @@ The subject may be supplied partly or entirely by a registered source document. 
 
 Users add or change source files through Windows or the standard VS Code Explorer. EditorLM automatically performs only local source registration after the watcher settles, then updates concise registered, pending, failed, and unsupported counts in the panel. Codex later recommends whether and which sources should receive AI Source Processing; it does not rebuild the unchanged corpus without the user's approval.
 
-The **Process Sources** control requires two choices:
+For the first run, an approved Project Subject is required. Codex reads the managed Source Processing skill, assesses the registered corpus, proposes the smallest useful scope, and waits for explicit user approval. Source Processing records which source versions, context, processing type, and scope produced each result.
 
-1. **Processing type**
-   - Process new or changed sources
-   - Refresh Global Processing
-   - Run Context Processing
-   - Rebuild all generated processing data
+For an exceptionally long approved source, byte size is only a preliminary warning. Codex uses recorded or locally measured readable-text metrics, inspects the table of contents, headings, location map, and selected ranges incrementally, and chooses coherent boundaries. It creates exact physical derived sections plus a document map before full reading or summarization, processes one section at a time, and synthesizes the document-level summaries from those section summaries. EditorLM does not implement a smart splitter, and the sections do not become separate registered sources.
 
-2. **Processing scope**
-   - Full corpus
-   - Selected folder
-   - Selected source files
-
-For the first run, a selected Project Subject is required. Source Processing records which source versions, context, processing type, and scope produced each result.
-
-Processing reports queued, running, completed, and failed files. A user can inspect failures and retry only the failed files. It reports token usage when Codex or an embedding provider makes that information available.
+Codex reports completed and failed work through the knowledge artifacts and its response. It documents failures, exclusions, or postponed sources before writing the corpus completion marker.
 
 ## Contexts and reprocessing
 
@@ -171,7 +160,7 @@ EditorLMProject/
 └── AGENTS.md                      # Project instructions for Codex
 ```
 
-Git is optional. If enabled, `.editorlm/` is ignored by default unless the user chooses otherwise. `knowledge/`, working documents, skills, and `AGENTS.md` remain ordinary project files that the user may choose to version.
+Git is optional. Initialization preserves existing `.gitignore` rules and adds `.editorlm/` so internal normalized text, vectors, and state are not broadly staged by default. EditorLM does not initialize Git or untrack files already committed. User-facing working documents and `AGENTS.md` remain ordinary project files that the user may choose to version.
 
 ## Responsibilities
 

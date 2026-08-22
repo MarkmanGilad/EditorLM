@@ -1,7 +1,7 @@
 import { editorLmEmbeddingModel, parseEmbeddingRequest } from "./embeddingContract.js";
 
 export interface EditorLmGatewaySessionProvider {
-  getActiveAccessToken(): Promise<string>;
+  getActiveAccessToken(forceRefresh?: boolean): Promise<string>;
 }
 
 export interface EditorLmEmbeddingGatewayClientOptions {
@@ -15,6 +15,13 @@ export interface EditorLmEmbeddingGatewayResult {
   model: typeof editorLmEmbeddingModel;
   embeddings: readonly (readonly number[])[];
   usage: { totalTokens: number };
+}
+
+export class EditorLmEmbeddingGatewayHttpError extends Error {
+  constructor(readonly status: number, readonly code: string, message: string) {
+    super(message);
+    this.name = "EditorLmEmbeddingGatewayHttpError";
+  }
 }
 
 /**
@@ -32,21 +39,35 @@ export class EditorLmEmbeddingGatewayClient {
 
   async embed(value: unknown): Promise<EditorLmEmbeddingGatewayResult> {
     const request = parseEmbeddingRequest(value);
-    const accessToken = await this.options.sessionProvider.getActiveAccessToken();
-    const response = await this.fetchImplementation(this.endpoint, {
+    let accessToken = await this.options.sessionProvider.getActiveAccessToken();
+    let response = await this.send(request, accessToken);
+    if (response.status === 401) {
+      accessToken = await this.options.sessionProvider.getActiveAccessToken(true);
+      response = await this.send(request, accessToken);
+    }
+    const payload = await response.json().catch(() => ({})) as unknown;
+    if (!response.ok) {
+      const code = errorCode(payload);
+      throw new EditorLmEmbeddingGatewayHttpError(response.status, code, `EditorLM embedding request failed (${response.status}: ${errorMessage(payload)}).`);
+    }
+    return parseEmbeddingResponse(payload, request.chunks.length);
+  }
+
+  private send(request: ReturnType<typeof parseEmbeddingRequest>, accessToken: string): Promise<Response> {
+    return this.fetchImplementation(this.endpoint, {
       method: "POST",
       headers: {
         apikey: this.options.publishableKey,
         Authorization: `Bearer ${accessToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ requestId: request.requestId, model: request.model, chunks: request.chunks }),
+      body: JSON.stringify({
+        requestId: request.requestId,
+        model: request.model,
+        chunks: request.chunks,
+        ...(request.recoveryOfRequestId ? { recoveryOfRequestId: request.recoveryOfRequestId } : {}),
+      }),
     });
-    const payload = await response.json().catch(() => ({})) as unknown;
-    if (!response.ok) {
-      throw new Error(`EditorLM embedding request failed (${response.status}: ${errorMessage(payload)}).`);
-    }
-    return parseEmbeddingResponse(payload, request.chunks.length);
   }
 }
 
@@ -70,6 +91,12 @@ function parseEmbeddingResponse(value: unknown, expectedCount: number): EditorLm
 
 function errorMessage(value: unknown): string {
   return isRecord(value) && typeof value.error === "string" ? value.error : "unknown error";
+}
+
+function errorCode(value: unknown): string {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return "gateway_error";
+  const error = (value as Record<string, unknown>).error;
+  return typeof error === "string" && error ? error : "gateway_error";
 }
 
 function isEmbedding(value: unknown): value is readonly number[] {

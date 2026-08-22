@@ -22,6 +22,8 @@ import { getEditorLmPanelHtml, type PanelAction, type SetupLanguages } from "./u
 import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/welcome.js";
 import { EditorLmAccountService } from "./gateway/accountService.js";
 import { EditorLmEmbeddingGatewayClient } from "./gateway/embeddingGatewayClient.js";
+import { startEditorLmBridge } from "./integrations/editorLmBridge.js";
+import { disableEditorLmMcp, enableEditorLmMcp, refreshRegisteredMcpRuntime } from "./integrations/codexMcpRegistration.js";
 
 let activeWelcomePanel: vscode.WebviewPanel | undefined;
 let welcomeSetupInProgress = false;
@@ -42,6 +44,13 @@ export function activate(context: vscode.ExtensionContext): void {
     new vscode.Disposable(() => clearTimeout(closeWelcomeTimer)),
   );
   const accountService = new EditorLmAccountService(context.secrets);
+  const bridgePromise = startEditorLmBridge(context, accountService).then((bridge) => {
+    context.subscriptions.push(bridge);
+    return bridge;
+  });
+  void bridgePromise.then(() => refreshRegisteredMcpRuntime(context)).catch((error) => {
+    void vscode.window.showWarningMessage(`EditorLM local tools are unavailable: ${error instanceof Error ? error.message : String(error)}`);
+  });
   const provider = new EditorLmPanelProvider(accountService, () => void refreshWelcomePanel(accountService));
   context.subscriptions.push(vscode.window.registerUriHandler({
     handleUri: async (uri) => {
@@ -96,10 +105,15 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!languages) {
         return;
       }
-      await initializeActiveProject(languages, provider);
+      await initializeActiveProject(languages, provider, accountService);
     }),
     vscode.commands.registerCommand("editorlm.openWelcome", () => openWelcome(accountService, provider)),
     vscode.commands.registerCommand("editorlm.testEmbeddingGateway", () => testEmbeddingGateway(accountService)),
+    vscode.commands.registerCommand("editorlm.enableCodexTools", async () => {
+      const bridge = await bridgePromise;
+      await enableEditorLmMcp(context, bridge.descriptorPath);
+    }),
+    vscode.commands.registerCommand("editorlm.disableCodexTools", () => disableEditorLmMcp()),
   );
 
   void openCodexSidebar();
@@ -358,7 +372,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
         return;
       }
       if (message.command === "create-project" && this.setupLanguages) {
-        await initializeActiveProject(this.setupLanguages, this);
+        await initializeActiveProject(this.setupLanguages, this, this.accountService);
         this.setupLanguages = undefined;
         welcomeSetupInProgress = false;
         this.refresh();
@@ -476,7 +490,14 @@ async function selectLanguages(): Promise<ProjectLanguages | undefined> {
 async function initializeActiveProject(
   languages: ProjectLanguages,
   provider: EditorLmPanelProvider,
+  accountService: EditorLmAccountService,
 ): Promise<void> {
+  const accountState = await accountService.state();
+  if (accountState !== "active") {
+    void vscode.window.showWarningMessage("An active EditorLM account is required before project setup.");
+    provider.refresh();
+    return;
+  }
   const workspace = getWorkspaceRoot();
   if (!workspace) {
     void vscode.window.showWarningMessage("Open a folder before initializing an EditorLM project.");

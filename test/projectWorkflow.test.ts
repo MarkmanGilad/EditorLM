@@ -107,6 +107,28 @@ test("project setup opens Office formats with the local Office Viewer by default
   }
 });
 
+test("project setup preserves existing gitignore rules and excludes EditorLM local state", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-gitignore-"));
+  try {
+    await writeFile(join(root, ".gitignore"), "node_modules/\n", "utf8");
+    await initializeProject(root, { conversation: "English", artifact: "English" });
+    await initializeProject(root, { conversation: "English", artifact: "English" });
+    const ignore = await readFile(join(root, ".gitignore"), "utf8");
+    assert.match(ignore, /^node_modules\/$/m);
+    assert.equal(ignore.match(/^\.editorlm\/$/gm)?.length, 1);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("every project-initialization entry point enforces the active account gate", async () => {
+  const extension = await readFile("src/extension.ts", "utf8");
+  const initializer = extension.slice(extension.indexOf("async function initializeActiveProject("), extension.indexOf("function isSetupLanguage"));
+  assert.match(initializer, /await accountService\.state\(\)/);
+  assert.match(initializer, /accountState !== "active"/);
+  assert.match(initializer, /return;/);
+});
+
 test("restoring EditorLM workflow defaults preserves sources, knowledge, and user skills", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-restore-defaults-"));
   try {

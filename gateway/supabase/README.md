@@ -24,7 +24,17 @@ This folder contains the deployment material for the hosted EditorLM account and
 
    `--workdir` must point to the folder that contains `supabase/` (`gateway`), not to `gateway/supabase`.
 
-The beta allowance is measured in embedding input tokens. It is a server-controlled cap, not a customer API key or a payment record.
+The `202608210001_editorlm_gateway_hardening.sql`, `202608220001_editorlm_embedding_recovery.sql`, and `202608220002_editorlm_embedding_policy.sql` migrations change the RPCs consumed by the Edge Function. Apply them in order before deploying the matching function revision, and complete the migration/function update in one maintenance window. Until all are deployed and tested, do not connect real source chunks.
+
+The beta allowance is measured in embedding input tokens. The gateway reserves a conservative UTF-8 byte upper bound plus eight tokens of bounded padding per input chunk, settles actual provider usage only within that reservation, rejects duplicate in-flight calls, permits a released request ID only after a fresh reservation, and limits each account to 30 authenticated embedding attempts per minute. These are server-controlled cost protections, not a customer API key or payment record.
+
+A completed request whose vectors were lost locally permits at most one linked recovery UUID. That recovery is recorded as EditorLM-funded, does not reserve or settle against the user's allowance, and stores no source identifier, path, text, vector, query, or project metadata. Server-controlled model/pricing metadata is returned with the account snapshot so quotes do not hard-code provider pricing in the extension.
+
+## Gateway database tests
+
+After starting the local Supabase stack and applying all migrations, run `npx.cmd --yes supabase@latest test db --workdir gateway`. The pgTAP test under `supabase/tests/` executes the reservation, release, retry, duplicate, settlement-cap, and rate-limit functions against PostgreSQL rather than inspecting SQL text.
+
+A separate opt-in Node integration test makes two concurrent reservation RPC calls. Run it only against an active disposable test account after explicitly setting `EDITORLM_TEST_SUPABASE_URL`, `EDITORLM_TEST_SUPABASE_PUBLISHABLE_KEY`, and `EDITORLM_TEST_ACCESS_TOKEN`; ordinary `npm test` skips this external test when those values are absent. The test never calls the embedding provider and releases its temporary reservations.
 
 ## Extension configuration
 

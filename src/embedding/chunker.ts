@@ -1,0 +1,130 @@
+import { estimateEmbeddingReservationTokens } from "../gateway/embeddingContract.js";
+import { sha256 } from "./fingerprints.js";
+import type { EmbeddableSource, EmbeddingChunk } from "./models.js";
+
+export interface ChunkingOptions {
+  targetCharacters?: number;
+  maximumCharacters?: number;
+  overlapCharacters?: number;
+}
+
+interface TextUnit {
+  text: string;
+  lineStart: number;
+  lineEnd: number;
+}
+
+const defaultTargetCharacters = 6_000;
+const defaultMaximumCharacters = 8_000;
+const defaultOverlapCharacters = 500;
+
+export function chunkSource(source: EmbeddableSource, options: ChunkingOptions = {}): EmbeddingChunk[] {
+  const target = options.targetCharacters ?? defaultTargetCharacters;
+  const maximum = options.maximumCharacters ?? defaultMaximumCharacters;
+  const overlap = options.overlapCharacters ?? defaultOverlapCharacters;
+  if (!Number.isInteger(target) || !Number.isInteger(maximum) || !Number.isInteger(overlap)
+    || target < 256 || maximum < target || overlap < 0 || overlap >= target) {
+    throw new Error("Invalid EditorLM chunking options.");
+  }
+
+  const units = splitIntoUnits(source.text, maximum);
+  const groups: TextUnit[][] = [];
+  let current: TextUnit[] = [];
+  let length = 0;
+  for (const unit of units) {
+    const separator = current.length > 0 ? 2 : 0;
+    if (current.length > 0 && length + separator + unit.text.length > target) {
+      groups.push(current);
+      current = overlapUnits(current, overlap);
+      length = joinedLength(current);
+    }
+    current.push(unit);
+    length = joinedLength(current);
+    if (length >= maximum) {
+      groups.push(current);
+      current = overlapUnits(current, overlap);
+      length = joinedLength(current);
+    }
+  }
+  if (current.length > 0 && (groups.length === 0 || !isContainedTail(groups.at(-1)!, current))) {
+    groups.push(current);
+  }
+
+  return groups.map((group, ordinal) => {
+    const text = group.map((unit) => unit.text).join("\n\n").trim();
+    const lineStart = group[0]!.lineStart;
+    const lineEnd = group.at(-1)!.lineEnd;
+    const textFingerprint = sha256(text);
+    return {
+      id: sha256(`${source.relativePath}\0${ordinal}\0${textFingerprint}`),
+      sourcePath: source.relativePath,
+      sourceFingerprint: source.sourceFingerprint,
+      ordinal,
+      text,
+      textFingerprint,
+      lineStart,
+      lineEnd,
+      sourceLocations: source.locations
+        .filter((entry) => entry.parsedTextLineEnd >= lineStart && entry.parsedTextLineStart <= lineEnd)
+        .map((entry) => entry.sourceLocation),
+      estimatedTokens: estimateEmbeddingReservationTokens([text]),
+    };
+  });
+}
+
+function splitIntoUnits(text: string, maximum: number): TextUnit[] {
+  const normalized = text.replace(/\r\n?/g, "\n");
+  const lines = normalized.split("\n");
+  const units: TextUnit[] = [];
+  let paragraph: string[] = [];
+  let startLine = 1;
+  const flush = (endLine: number) => {
+    const value = paragraph.join("\n").trim();
+    if (value) units.push(...splitLongUnit({ text: value, lineStart: startLine, lineEnd: endLine }, maximum));
+    paragraph = [];
+  };
+  lines.forEach((line, index) => {
+    const lineNumber = index + 1;
+    if (!line.trim()) {
+      flush(lineNumber - 1);
+      startLine = lineNumber + 1;
+      return;
+    }
+    if (paragraph.length === 0) startLine = lineNumber;
+    paragraph.push(line);
+  });
+  flush(lines.length);
+  return units;
+}
+
+function splitLongUnit(unit: TextUnit, maximum: number): TextUnit[] {
+  if (unit.text.length <= maximum) return [unit];
+  const parts: TextUnit[] = [];
+  for (let start = 0; start < unit.text.length; start += maximum) {
+    parts.push({ ...unit, text: unit.text.slice(start, start + maximum) });
+  }
+  return parts;
+}
+
+function overlapUnits(units: TextUnit[], maximumCharacters: number): TextUnit[] {
+  if (maximumCharacters === 0) return [];
+  const selected: TextUnit[] = [];
+  let length = 0;
+  for (let index = units.length - 1; index >= 0; index -= 1) {
+    const unit = units[index]!;
+    if (selected.length > 0 && length + 2 + unit.text.length > maximumCharacters) break;
+    if (selected.length === 0 && unit.text.length > maximumCharacters) break;
+    selected.unshift(unit);
+    length = joinedLength(selected);
+  }
+  return selected;
+}
+
+function joinedLength(units: TextUnit[]): number {
+  return units.reduce((total, unit) => total + unit.text.length, 0) + Math.max(0, units.length - 1) * 2;
+}
+
+function isContainedTail(previous: TextUnit[], current: TextUnit[]): boolean {
+  return current.length <= previous.length
+    && current.every((unit, index) => unit === previous[previous.length - current.length + index]);
+}

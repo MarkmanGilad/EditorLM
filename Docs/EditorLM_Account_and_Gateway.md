@@ -71,7 +71,7 @@ The extension sends only:
 
 It does not send source filenames or paths, project names, corpus maps, summaries, draft content, Codex messages, local vectors, or user-managed API keys.
 
-The gateway checks authentication and limits before calling OpenAI. It returns only vectors, model information, and usage/error data needed for the local process. It must not offer generic OpenAI proxying, chat completion, source storage, vector storage, or file upload endpoints.
+The gateway checks authentication, a fixed per-account beta request rate, and a multilingual-safe allowance reservation before calling OpenAI. A concurrent or completed duplicate request ID is rejected before provider use; a released request ID must obtain a new atomic reservation before it can execute again. Actual provider usage may settle only within the reserved and total account allowance. One linked lost-response recovery may be funded by EditorLM without a second user-allowance charge; it is keyed only by request UUIDs and aggregate usage. The gateway returns only vectors, model information, and usage/error data needed for the local process. It must not offer generic OpenAI proxying, chat completion, source storage, vector storage, or file upload endpoints.
 
 ## Minimal account data
 
@@ -99,7 +99,7 @@ It should not contain project names, source paths, source content, chunk text, v
 
 ## MVP access and cost control
 
-Because EditorLM pays for embeddings during validation, the MVP release is an **invite-only beta** with a per-account processing allowance and rate limits. The allowance should be generous enough for realistic academic or legal evaluation corpora, but must be configured server-side and changed without an extension release.
+Because EditorLM pays for embeddings during validation, the MVP release is an **invite-only beta** with a per-account processing allowance and a fixed initial limit of 30 authenticated embedding attempts per minute. The allowance should be generous enough for realistic academic or legal evaluation corpora, but must be configured server-side and changed without an extension release.
 
 The MVP does not need payment collection or a detailed user dashboard. It does need:
 

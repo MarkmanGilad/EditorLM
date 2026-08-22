@@ -35,6 +35,8 @@
 | **Corpus map** | A compact overview of the complete source collection and what each source contains. | Navigating a large corpus before opening original passages. |
 | **General summary** | A context-neutral summary of one source’s structure, claims, evidence, terms, and likely uses. | `GENERAL_SUMMARY.md`. |
 | **Context-directed summary** | A high-recall summary of one source created for a particular work context, including useful evidence, qualifications, counterarguments, and source locations. | Files in `task_summaries/`. |
+| **Document map** | A compact routing file for one exceptionally long source. | Links Codex-created exact-text section files to their original page, paragraph, slide, sheet, row, or line ranges and later adds concise routing descriptions. |
+| **Derived section** | An exact, ordered text range copied by Codex from one approved long source or its canonical extracted text. | Supports section-level reading and summarization without becoming a separate registered corpus source. |
 | **Semantic retrieval index** | The local embedding/vector data used to locate source passages by meaning. It is not a duplicate keyword-search system. | Internal state in `.editorlm/`. |
 | **EditorLM account** | The account used to authenticate a user to EditorLM-provided external services. It is separate from the user’s ChatGPT/Codex account. | Authentication to the MVP embedding gateway and later EditorLM plans. |
 | **EditorLM embedding gateway** | The narrow EditorLM server service that authenticates an EditorLM account, sends a chunk batch to the embedding provider using an EditorLM-owned key, and returns vectors to the local extension. | The only planned MVP hosted service; it does not store the corpus or local vectors. |

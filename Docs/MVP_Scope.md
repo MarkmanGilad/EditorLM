@@ -47,6 +47,7 @@ The user should be able to turn a folder of mixed research material into a sourc
 - Model vision for images, scanned pages, diagrams, charts, layouts, and visual slide content; output is labeled as AI-derived visual interpretation or visible-text transcription.
 - Global Processing: source metadata, chunks, embeddings, corpus map, and `GENERAL_SUMMARY.md` files.
 - Context Processing: high-recall context-directed summaries stored with their source version and selected Project Subject.
+- Codex-led decomposition of exceptionally long approved sources into exact physical section files plus a document map, followed by section-level summaries and document-level synthesis; EditorLM does not implement a smart splitting algorithm.
 - Local semantic retrieval index with exact source links where available. Normalized extracted text is available to Codex for its existing Python and workspace keyword-search tools; EditorLM does not build a duplicate keyword index.
 - The sole additional Codex-facing retrieval capability is semantic search, which returns source pointers. Codex itself opens summaries, normalized text, and original sources using its existing capabilities; EditorLM does not add wrappers for those ordinary operations.
 - Normal workspace-relative paths in Codex prompts for source files, folders, and project Markdown artifacts; users can obtain them with VS Code Explorer's existing **Copy Relative Path** command.
@@ -64,6 +65,7 @@ The MVP is ready for a user test when all of the following work in one local pro
 - A user can choose an optional workflow skill and receive a useful next artifact or review step, such as a Project Subject, research notes, a plan, a draft section, or a verification checklist.
 - An active EditorLM account can initialize an empty folder or an existing research folder without moving files until the user approves each proposed move.
 - A user can create a compact Project Subject with Codex before the first normal Source Processing run, including by asking Codex to distill it from a clearly identified registered document through a narrow local-reading path. Its prose body remains one paragraph of 3–5 sentences and no more than 120 words.
+- For an exceptionally long approved source, Codex uses registry/readable-text metrics and incremental structural inspection before full reading, creates exact derived section files that remain attached to the single source, and summarizes them separately before synthesizing the document summary.
 - After initialization, the application displays **Ask the agent how to continue** while Codex derives and explains the next useful step from the managed skills and canonical project artifacts.
 - A user can choose separate conversation and artifact languages and see the resulting policy in project `AGENTS.md`.
 - A user who selects a non-English conversation language receives all default project skills in that language.

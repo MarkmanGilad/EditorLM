@@ -1,6 +1,6 @@
 # Stage 1 — Project Setup
 
-**Status:** Implemented and locally installed. The extension foundation, compact user-facing project layout, Explorer hiding defaults, EditorLM-account gate, project initialization, initialization-only panel, local VSIX packaging, and local update script are implemented.
+**Status:** Implemented and locally installed. The extension foundation, compact user-facing project layout, Explorer hiding defaults, consistently enforced EditorLM-account gate, privacy-preserving `.gitignore` merge, project initialization, initialization-only panel, local VSIX packaging, and local update script are implemented.
 
 ## Goal
 
@@ -29,6 +29,7 @@ Explorer keeps files and the compact EditorLM setup/status panel visible togethe
 - Preview all proposed organization moves for existing files; apply none without user approval.
 - Create visible `sources/` and root `AGENTS.md`; user-facing Markdown artifacts such as `PROJECT_SUBJECT.md`, `PLAN.md`, drafts, and final documents are created at the root when needed.
 - Create hidden `.editorlm/` areas for `excluded/`, `knowledge/`, `processed/`, `skills/defaults/`, `skills/user/`, `state/`, `tools/`, and `PROJECT_MAP.md`. Install managed default project skill folders under `.editorlm/skills/defaults/`; user-created skills belong only under `.editorlm/skills/user/`.
+- Preserve an existing root `.gitignore` and ensure it contains `.editorlm/`, preventing internal normalized text, local state, and vectors from being added by ordinary broad Git staging. EditorLM does not initialize Git or untrack files that a user had already committed.
 - Write `.vscode/settings.json` to hide `.editorlm/`, `AGENTS.md`, and `.vscode/` in Explorer. This is presentation only: Codex can still read the files it needs.
 - Ask separately for conversation language and artifact language; English is the default for each.
 - Ask for those languages before creating the default skill folders. Translate the default project skills into the selected conversation language when it is not English. If the user selects one non-English language for both settings, skills and artifacts use that language by default.
@@ -102,6 +103,8 @@ Existing projects are not moved automatically. Their files remain intact until a
 - The existing Codex IDE extension is installed when necessary and its Codex sidebar opens automatically; EditorLM does not create a second chat or manage Codex authentication.
 - Before initialization, the EditorLM surfaces handle account registration, folder selection, languages, and **Set Up EditorLM Project**. After initialization, they show concise account/file status and **Ask the agent how to continue**, without stage detection, named workflow prompts, explanations, or workflow/settings buttons.
 - An empty or existing folder can be initialized safely.
+- Both the panel and Command Palette initialization paths require an active EditorLM account.
+- Initialization and managed project upgrades preserve existing `.gitignore` rules and add exactly one `.editorlm/` exclusion.
 - Default folders, project files, default skills, `skills/user/`, and language policy are created correctly.
 - Language choices are made before the default skills are created, and every default skill uses the selected conversation language.
 - When conversation language is not English, every default skill is created in that language while artifact language remains independently configurable.

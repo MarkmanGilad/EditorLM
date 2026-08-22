@@ -1,0 +1,59 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+test("Stage 7 hardening migration makes retries, settlement, and rate limiting explicit", async () => {
+  const migration = await readFile("gateway/supabase/migrations/202608210001_editorlm_gateway_hardening.sql", "utf8");
+
+  assert.match(migration, /should_execute boolean/);
+  assert.match(migration, /existing\.state = 'released'/);
+  assert.match(migration, /existing\.state = 'reserved'/);
+  assert.match(migration, /used_tokens \+ reserved_tokens <= allowance_tokens/);
+  assert.match(migration, /p_actual_tokens > request_row\.reserved_tokens/);
+  assert.match(migration, /consume_embedding_rate_limit/);
+  assert.match(migration, /request_count >= 30/);
+});
+
+test("Stage 7 Edge Function blocks duplicate execution and uses a multilingual-safe reservation", async () => {
+  const edgeFunction = await readFile("gateway/supabase/functions/embedding-gateway/index.ts", "utf8");
+
+  assert.match(edgeFunction, /consume_embedding_rate_limit/);
+  assert.match(edgeFunction, /Array\.isArray\(reservation\)/);
+  assert.match(edgeFunction, /request_in_progress/);
+  assert.match(edgeFunction, /new TextEncoder\(\)/);
+  assert.match(edgeFunction, /reservationPaddingTokensPerChunk = 8/);
+  assert.doesNotMatch(edgeFunction, /characterCount \/ 4/);
+});
+
+test("Stage 7 ships a real-database lifecycle test for the hardening migration", async () => {
+  const databaseTest = await readFile("gateway/supabase/tests/embedding_gateway_hardening.sql", "utf8");
+
+  assert.match(databaseTest, /create extension if not exists pgtap/);
+  assert.match(databaseTest, /reserve_embedding_request/);
+  assert.match(databaseTest, /release_embedding_request/);
+  assert.match(databaseTest, /complete_embedding_request/);
+  assert.match(databaseTest, /second in-flight reservation cannot execute/);
+  assert.match(databaseTest, /actual usage above reservation is rejected/);
+});
+
+test("Stage 7 embedding token lookup does not repeat the account-status round trip", async () => {
+  const accountService = await readFile("src/gateway/accountService.ts", "utf8");
+  const start = accountService.indexOf("async getActiveAccessToken");
+  const end = accountService.indexOf("async completePasswordlessSignIn", start);
+  const method = accountService.slice(start, end);
+
+  assert.ok(start >= 0 && end > start);
+  assert.doesNotMatch(method, /this\.state\(\)/);
+  assert.match(method, /refreshSession/);
+});
+
+test("Stage 8 gateway recovery is bounded and does not deduct the user's allowance twice", async () => {
+  const migration = await readFile("gateway/supabase/migrations/202608220001_editorlm_embedding_recovery.sql", "utf8");
+  const edgeFunction = await readFile("gateway/supabase/functions/embedding-gateway/index.ts", "utf8");
+  assert.match(migration, /embedding_requests_one_recovery/);
+  assert.match(migration, /charged_to_account boolean not null default true/);
+  assert.match(migration, /values \(current_account_id, p_recovery_request_id, p_chunk_count, p_estimated_tokens, false/);
+  assert.match(migration, /if request_row\.charged_to_account then/);
+  assert.match(edgeFunction, /reserve_embedding_recovery/);
+  assert.match(edgeFunction, /X-Client-Request-Id/);
+});

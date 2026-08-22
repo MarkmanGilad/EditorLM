@@ -1,0 +1,165 @@
+#!/usr/bin/env node
+import * as path from "node:path";
+import * as readline from "node:readline";
+import * as fs from "node:fs";
+
+import { EmbeddingBridgeError, EditorLmEmbeddingService } from "../embedding/embeddingService.js";
+import { LocalExtensionBridgeClient } from "./bridgeClient.js";
+
+interface JsonRpcRequest {
+  jsonrpc?: string;
+  id?: string | number | null;
+  method?: string;
+  params?: unknown;
+}
+
+interface ToolCall {
+  name?: string;
+  arguments?: Record<string, unknown>;
+}
+
+const bridgePath = argumentValue("--bridge");
+if (!bridgePath) throw new Error("EditorLM MCP requires --bridge <descriptor-path>.");
+const defaultProjectRoot = findProjectRoot(process.cwd());
+const bridge = new LocalExtensionBridgeClient(path.resolve(bridgePath));
+const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+
+input.on("line", (line) => {
+  if (!line.trim()) return;
+  void handleLine(line);
+});
+
+async function handleLine(line: string): Promise<void> {
+  let request: JsonRpcRequest;
+  try { request = JSON.parse(line) as JsonRpcRequest; } catch { return; }
+  if (request.id === undefined || request.id === null) return;
+  try {
+    const result = await dispatch(request.method ?? "", request.params);
+    send({ jsonrpc: "2.0", id: request.id, result });
+  } catch (error) {
+    send({ jsonrpc: "2.0", id: request.id, error: { code: -32603, message: safeMessage(error), data: { editorlmCode: error instanceof EmbeddingBridgeError ? error.code : "internal_error" } } });
+  }
+}
+
+async function dispatch(method: string, params: unknown): Promise<unknown> {
+  if (method === "initialize") {
+    return { protocolVersion: "2025-06-18", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "editorlm", version: "0.0.106" } };
+  }
+  if (method === "ping") return {};
+  if (method === "tools/list") return { tools };
+  if (method === "tools/call") return callTool(params as ToolCall);
+  throw new Error(`Unsupported MCP method: ${method}`);
+}
+
+async function callTool(call: ToolCall): Promise<unknown> {
+  const args = call.arguments ?? {};
+  const projectRoot = typeof args.workspace_root === "string" && args.workspace_root.trim()
+    ? path.resolve(args.workspace_root)
+    : defaultProjectRoot;
+  const service = new EditorLmEmbeddingService(projectRoot, bridge);
+  try {
+    let result: unknown;
+    switch (call.name) {
+      case "editorlm_project_status":
+        result = await service.projectStatus();
+        break;
+      case "editorlm_quote_embedding":
+        result = await service.quoteEmbedding(optionalStringArray(args.sources));
+        break;
+      case "editorlm_embed_sources":
+        result = await service.embedSources(requiredString(args.quote_id, "quote_id"));
+        break;
+      case "editorlm_embedding_status":
+        result = await service.embeddingStatus(optionalStringArray(args.sources));
+        break;
+      case "semantic_search_sources":
+        result = await service.semanticSearch(requiredString(args.query, "query"), optionalStringArray(args.scope), optionalInteger(args.limit) ?? 8);
+        break;
+      case "editorlm_revoke_query_authorization":
+        service.revokeQueryAuthorization();
+        result = { revoked: true };
+        break;
+      default:
+        throw new Error(`Unknown EditorLM tool: ${call.name ?? ""}`);
+    }
+    return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }], structuredContent: result };
+  } catch (error) {
+    const code = error instanceof EmbeddingBridgeError ? error.code : "tool_error";
+    return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: code, message: safeMessage(error) }) }] };
+  }
+}
+
+const tools = [
+  tool("editorlm_project_status", "Refresh EditorLM account allowance status and report local project/index readiness.", {}, []),
+  tool("editorlm_quote_embedding", "Create a local no-provider embedding quote for selected processed sources.", {
+    sources: { type: "array", items: { type: "string" }, description: "Registered source-relative paths beneath sources/. Omit for all processed sources." },
+  }, []),
+  tool("editorlm_embed_sources", "Execute exactly one current approved EditorLM embedding quote.", {
+    quote_id: { type: "string", format: "uuid" },
+  }, ["quote_id"]),
+  tool("editorlm_embedding_status", "Report local embedding readiness, stale sources, and query authorization without reading source text.", {
+    sources: { type: "array", items: { type: "string" } },
+  }, []),
+  tool("semantic_search_sources", "Embed an authorized query and return compact local semantic source pointers for verification.", {
+    query: { type: "string", minLength: 1, maxLength: 4000 },
+    scope: { type: "array", items: { type: "string" } },
+    limit: { type: "integer", minimum: 1, maximum: 50, default: 8 },
+  }, ["query"]),
+  tool("editorlm_revoke_query_authorization", "Revoke this project's time-bounded permission to send semantic search queries for embedding.", {}, []),
+];
+
+function tool(name: string, description: string, properties: Record<string, unknown>, required: string[]): unknown {
+  return {
+    name,
+    description,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        workspace_root: { type: "string", description: "Optional absolute active EditorLM workspace path; normally inferred from the MCP process working directory." },
+        ...properties,
+      },
+      required,
+    },
+  };
+}
+
+function send(value: unknown): void {
+  process.stdout.write(`${JSON.stringify(value)}\n`);
+}
+
+function argumentValue(name: string): string | undefined {
+  const index = process.argv.indexOf(name);
+  return index >= 0 ? process.argv[index + 1] : undefined;
+}
+
+function requiredString(value: unknown, name: string): string {
+  if (typeof value !== "string" || !value.trim()) throw new Error(`${name} is required.`);
+  return value;
+}
+
+function optionalStringArray(value: unknown): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) throw new Error("Source scope must be an array of paths.");
+  return value as string[];
+}
+
+function optionalInteger(value: unknown): number | undefined {
+  if (value === undefined) return undefined;
+  if (!Number.isInteger(value)) throw new Error("limit must be an integer.");
+  return value as number;
+}
+
+function safeMessage(error: unknown): string {
+  return error instanceof Error ? error.message : "EditorLM tool failed.";
+}
+
+function findProjectRoot(start: string): string {
+  let current = path.resolve(start);
+  while (true) {
+    if (fs.existsSync(path.join(current, ".editorlm", "PROJECT_MAP.md"))) return current;
+    const parent = path.dirname(current);
+    if (parent === current) return path.resolve(start);
+    current = parent;
+  }
+}

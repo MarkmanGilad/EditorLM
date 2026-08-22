@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   assessEmbeddingAllowance,
   EditorLmEmbeddingGatewayError,
+  estimateEmbeddingReservationTokens,
   parseEmbeddingRequest,
 } from "../src/gateway/embeddingContract.js";
 
@@ -48,6 +49,26 @@ test("Stage 7 permits an active free-beta allowance and rejects inactive or exha
   );
 });
 
+test("Stage 7 reserves a safe UTF-8 upper bound for multilingual chunks", () => {
+  const chunks = ["English text", "טקסט בעברית"];
+  const request = parseEmbeddingRequest({
+    requestId: "f596d54d-b970-4cbc-91de-2cc43e3672ff",
+    model: "text-embedding-3-large",
+    chunks,
+  });
+
+  const expectedBytes = chunks.reduce((total, chunk) => total + new TextEncoder().encode(chunk).byteLength, 0);
+  const expectedReservation = expectedBytes + (chunks.length * 8);
+  assert.equal(request.estimatedTokens, expectedReservation);
+  assert.equal(estimateEmbeddingReservationTokens(chunks), expectedReservation);
+  assert.ok(request.estimatedTokens > Math.ceil(chunks.join("").length / 4));
+});
+
+test("Stage 7 adds bounded reservation padding for very short embedding inputs", () => {
+  assert.equal(estimateEmbeddingReservationTokens(["a"]), 9);
+  assert.equal(estimateEmbeddingReservationTokens(["a", "ב"]), 19);
+});
+
 test("Stage 7 rejects source identifiers, paths, arbitrary models, and unsafe batches", () => {
   assert.throws(
     () => parseEmbeddingRequest({
@@ -74,4 +95,20 @@ test("Stage 7 rejects source identifiers, paths, arbitrary models, and unsafe ba
     }),
     /requestId must be a UUID/,
   );
+});
+
+test("Stage 8 permits only a bounded request-UUID recovery reference, not project metadata", () => {
+  const request = parseEmbeddingRequest({
+    requestId: "b6b12785-96b8-4ddd-82f4-019968ea8487",
+    recoveryOfRequestId: "bf4a8763-f4f0-4c5c-b93b-f53570a4862b",
+    model: "text-embedding-3-large",
+    chunks: ["Approved recovery chunk"],
+  });
+  assert.equal(request.recoveryOfRequestId, "bf4a8763-f4f0-4c5c-b93b-f53570a4862b");
+  assert.throws(() => parseEmbeddingRequest({
+    requestId: "b6b12785-96b8-4ddd-82f4-019968ea8487",
+    recoveryOfRequestId: "b6b12785-96b8-4ddd-82f4-019968ea8487",
+    model: "text-embedding-3-large",
+    chunks: ["Chunk"],
+  }), /different UUID/);
 });

@@ -22,15 +22,19 @@ This stage is the first implementation of the product's core advantage: the corp
 
 Stage 5 does **not** add a new EditorLM processing engine, command, button, parser, database, tool server, or status UI. Codex already knows how to read Markdown and plain-text files and write Markdown artifacts.
 
-The only required EditorLM implementation is the project guidance: the generated root `AGENTS.md` and editable `skills/source-processing/SKILL.md` tell Codex when to propose processing, how to obtain approval, which three artifacts to create, and what next action to give the user. The user can edit those files to adapt the workflow.
+The main EditorLM implementation is the project guidance: the generated root `AGENTS.md` and managed `.editorlm/skills/defaults/source-processing/SKILL.md` tell Codex when to propose processing, how to obtain approval, which artifacts to create, and what next action to give the user. User customizations belong under `.editorlm/skills/user/`.
 
 Therefore, Stage 5 is implemented by changing and validating those instructions, not by writing custom source-processing code. The acceptance test is a real Codex session that follows the instructions and creates the expected Markdown artifacts after user approval.
 
 ## Entry condition and approval
 
-Stage 4 must already have registered the source. The user then types **Assess Source Processing** in Codex. Codex reads the Project Subject, source registry/status, existing knowledge artifacts, and editable `skills/source-processing/SKILL.md`; it recommends the smallest useful scope and explains why.
+Stage 4 must already have registered the source. The user then types **Assess Source Processing** in Codex. Codex reads the Project Subject, source registry/status, existing knowledge artifacts, and managed `.editorlm/skills/defaults/source-processing/SKILL.md`; it recommends the smallest useful scope and explains why.
 
 For the first corpus run, Codex assesses the **complete registered corpus** using the Project Subject, user instructions, source paths, and filenames. It does not select or exclude a source merely because of its format. It lists sources that appear relevant and any it recommends postponing because their names/paths make them clearly unrelated. If a filename/path does not reveal relevance, Codex proposes reading that file; once read, it creates the normal summaries. The user may approve all proposed files, exclude selected sources/folders, or approve a narrower scope. Later runs normally cover only new or changed sources.
+
+For an exceptionally long approved source, Codex applies the managed skill's long-document path before full reading or summarization. Source byte size is only a preliminary signal. After readable text exists, Codex uses recorded or locally measured character, line, and estimated-token counts, incrementally inspects structure, and decides coherent boundaries. No smart EditorLM splitter is added.
+
+Codex creates exact physical section files under `.editorlm/processed/<source-id>/sections/` and a `DOCUMENT_MAP.md`, verifies ordered complete coverage without duplicated overlap, then creates section-level neutral and active-context summaries. The document-level summaries are synthesized from those section summaries. All sections remain derived children of the original registered source.
 
 For any approved file that requires conversion—HTML/HTM, RTF, CSV, Excel, selectable-text PDF, DOCX, or PPTX—Codex first runs the documented Stage 6 local extractor, then reads the parsed text and creates the same summaries. Images use the approved vision rule; an image with long/dense text stops for later OCR. Codex must not silently omit files, install software, or summarize an unextracted special format.
 
@@ -91,4 +95,5 @@ For Markdown and plain text, there is no duplicate parsed-text file: the origina
 - Each approved source produces the three documented knowledge levels: a one-to-three-sentence overview entry, a general summary, and an active-context summary.
 - Codex preserves the original source and opens it again when verifying an important claim, quotation, or conclusion.
 - A new Project Subject creates a new context summary without recreating the unchanged general summary.
+- An exceptionally long source is not summarized as a whole first: Codex creates exact derived sections after approval, summarizes them one at a time, and synthesizes the document summaries while preserving the original source and canonical extracted text.
 - The final Codex response identifies the next useful user action.

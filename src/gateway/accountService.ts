@@ -5,6 +5,29 @@ const sessionSecretKey = "editorlm.accountSession";
 
 export type EditorLmAccountState = "unconfigured" | "signed-out" | "active" | "pending" | "unavailable";
 
+export interface EditorLmAllowanceSnapshot {
+  schemaVersion: 1;
+  fetchedAt: string;
+  expiresAt: string;
+  accountStatus: "active" | "pending";
+  allowanceTokens: number;
+  usedTokens: number;
+  reservedTokens: number;
+  model: string;
+  pricingVersion: string;
+  inputMicrousdPerMillionTokens?: number;
+}
+
+interface AccountStatusRow {
+  status: "active" | "pending";
+  allowanceTokens: number;
+  usedTokens: number;
+  reservedTokens: number;
+  model: string;
+  pricingVersion: string;
+  inputMicrousdPerMillionTokens?: number;
+}
+
 interface AccountSession {
   accessToken: string;
   refreshToken: string;
@@ -30,14 +53,14 @@ export class EditorLmAccountService {
       }
       const status = await this.accountStatus(session.accessToken);
       this.lastStatusError = undefined;
-      return status === "active" ? "active" : "pending";
+      return status.status;
     } catch (error) {
       if (isUnauthorizedStatusError(error)) {
         try {
           session = await this.refreshSession(session);
           const status = await this.accountStatus(session.accessToken);
           this.lastStatusError = undefined;
-          return status === "active" ? "active" : "pending";
+          return status.status;
         } catch (refreshError) {
           this.lastStatusError = refreshError instanceof Error ? refreshError.message : "Unknown account-status error.";
           return "unavailable";
@@ -66,15 +89,43 @@ export class EditorLmAccountService {
   }
 
   /** Returns a current EditorLM token only for the narrow hosted gateway client. */
-  async getActiveAccessToken(): Promise<string> {
-    if (await this.state() !== "active") {
-      throw new Error("An active EditorLM account is required for embeddings.");
-    }
-    const session = await this.readSession();
+  async getActiveAccessToken(forceRefresh = false): Promise<string> {
+    requireGatewayConfiguration();
+    let session = await this.readSession();
     if (!session) {
       throw new Error("EditorLM sign-in is required for embeddings.");
     }
+    // The gateway authenticates the token and atomically checks active account
+    // status and allowance. Avoid a redundant account-status request here.
+    if (forceRefresh || session.expiresAt <= Date.now() + 30_000) {
+      session = await this.refreshSession(session);
+    }
     return session.accessToken;
+  }
+
+  async getAllowanceSnapshot(): Promise<EditorLmAllowanceSnapshot> {
+    let accessToken = await this.getActiveAccessToken();
+    let status: AccountStatusRow;
+    try {
+      status = await this.accountStatus(accessToken);
+    } catch (error) {
+      if (!isUnauthorizedStatusError(error)) throw error;
+      accessToken = await this.getActiveAccessToken(true);
+      status = await this.accountStatus(accessToken);
+    }
+    const fetchedAt = new Date();
+    return {
+      schemaVersion: 1,
+      fetchedAt: fetchedAt.toISOString(),
+      expiresAt: new Date(fetchedAt.getTime() + 5 * 60_000).toISOString(),
+      accountStatus: status.status,
+      allowanceTokens: status.allowanceTokens,
+      usedTokens: status.usedTokens,
+      reservedTokens: status.reservedTokens,
+      model: status.model,
+      pricingVersion: status.pricingVersion,
+      inputMicrousdPerMillionTokens: status.inputMicrousdPerMillionTokens,
+    };
   }
 
   async completePasswordlessSignIn(uri: vscode.Uri): Promise<EditorLmAccountState> {
@@ -93,7 +144,7 @@ export class EditorLmAccountService {
     return this.state();
   }
 
-  private async accountStatus(accessToken: string): Promise<"active" | "pending"> {
+  private async accountStatus(accessToken: string): Promise<AccountStatusRow> {
     const configuration = requireGatewayConfiguration();
     const response = await fetch(`${configuration.url}/rest/v1/rpc/get_current_editorlm_account`, {
       method: "POST",
@@ -117,7 +168,26 @@ export class EditorLmAccountService {
     if (!Array.isArray(rows)) {
       throw new Error("EditorLM received an invalid account-status response.");
     }
-    return rows[0]?.status === "active" ? "active" : "pending";
+    const row = rows[0] as Record<string, unknown> | undefined;
+    const numberValue = (snake: string, camel: string): number => {
+      const value = Number(row?.[snake] ?? row?.[camel] ?? 0);
+      if (!Number.isSafeInteger(value) || value < 0) throw new Error("EditorLM received invalid account allowance values.");
+      return value;
+    };
+    const inputPrice = row?.input_microusd_per_million_tokens ?? row?.inputMicrousdPerMillionTokens;
+    const parsedInputPrice = inputPrice === undefined || inputPrice === null ? undefined : Number(inputPrice);
+    if (parsedInputPrice !== undefined && (!Number.isSafeInteger(parsedInputPrice) || parsedInputPrice < 0)) {
+      throw new Error("EditorLM received invalid server pricing metadata.");
+    }
+    return {
+      status: row?.status === "active" ? "active" : "pending",
+      allowanceTokens: numberValue("allowance_tokens", "allowanceTokens"),
+      usedTokens: numberValue("used_tokens", "usedTokens"),
+      reservedTokens: numberValue("reserved_tokens", "reservedTokens"),
+      model: typeof row?.model === "string" ? row.model : "text-embedding-3-large",
+      pricingVersion: typeof row?.pricing_version === "string" ? row.pricing_version : "beta-unpriced-v1",
+      inputMicrousdPerMillionTokens: parsedInputPrice,
+    };
   }
 
   private async refreshSession(session: AccountSession): Promise<AccountSession> {
