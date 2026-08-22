@@ -155,7 +155,7 @@ Later options are:
 
 ## Open decisions
 
-The local architecture decisions are implemented: stdio MCP with explicit personal registration/removal, a named-pipe extension bridge that keeps SecretStorage inside VS Code, eight-hour revocable query authorization, and built-in SQLite with Float32 BLOBs and exact cosine ranking.
+The local architecture decisions are implemented: stdio MCP with extension-initiated one-click consent plus explicit recovery/removal, a named-pipe extension bridge that keeps SecretStorage inside VS Code, eight-hour revocable query authorization, and built-in SQLite with Float32 BLOBs and exact cosine ranking.
 
 Remaining decisions are evaluation-driven:
 

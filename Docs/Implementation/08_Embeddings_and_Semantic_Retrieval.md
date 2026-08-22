@@ -1,6 +1,6 @@
 # Stage 8 — Embeddings and Semantic Retrieval
 
-**Status:** Core MVP implemented and tested locally. Deterministic chunking, durable per-batch incremental SQLite vectors, exact ranking, local quotes, approval-bound execution, stable retries, bounded EditorLM-funded recovery, time-bounded query authorization, the narrow stdio MCP server, explicit Codex registration/removal commands, uninstall cleanup, constant-time local bridge authentication, and the authenticated extension bridge are present. The new Supabase migrations and Edge Function revision, real database tests, actual Codex discovery after installing the packaged VSIX, and a real approved-corpus retrieval evaluation remain deployment/acceptance gates.
+**Status:** Core MVP implemented and tested locally. Deterministic chunking, durable per-batch incremental SQLite vectors, exact ranking, local quotes, approval-bound execution, stable retries, bounded EditorLM-funded recovery, time-bounded query authorization, the narrow stdio MCP server, extension-initiated one-click Codex registration, explicit removal/recovery commands, uninstall cleanup, constant-time local bridge authentication, and the authenticated extension bridge are present. The new Supabase migrations and Edge Function revision, real database tests, actual Codex discovery after installing the packaged VSIX, and a real approved-corpus retrieval evaluation remain deployment/acceptance gates.
 
 ## Goal
 
@@ -15,8 +15,8 @@ The EditorLM panel does not gain embedding, retrieval, processing, or workflow b
 - `src/embedding/` owns source validation, SHA-256 fingerprints, deterministic paragraph/line-aware chunking, the `.editorlm/index.sqlite` schema, vector serialization, durable per-batch checkpoints, incremental reuse, quote/job persistence, query caching, and exact cosine ranking.
 - `src/mcp/server.ts` exposes only `editorlm_project_status`, `editorlm_quote_embedding`, `editorlm_embed_sources`, `editorlm_embedding_status`, `semantic_search_sources`, and `editorlm_revoke_query_authorization` over stdio.
 - `src/integrations/editorLmBridge.ts` keeps the EditorLM session inside the extension and accepts authenticated local named-pipe requests only for the active VS Code workspace. Its ephemeral bridge secret is stored in extension global storage, never in a project or Codex configuration.
-- `src/integrations/codexMcpRegistration.ts` installs the packaged runtime into stable extension global storage and changes the personal Codex MCP configuration only after the user confirms **EditorLM: Enable Tools in Codex**. **EditorLM: Remove Tools from Codex** removes only EditorLM's section. The Node-only `vscode:uninstall` hook in `src/integrations/uninstall.ts` performs the same scoped cleanup when VS Code completes extension removal.
-- The panel remains initialization/status only. Tool registration is intentionally available through the Command Palette rather than as a workflow button.
+- `src/integrations/codexMcpRegistration.ts` detects a missing registration when the extension activates and offers to finish installation with one explicit confirmation. After approval it installs the packaged runtime into stable extension global storage and adds only EditorLM's personal Codex MCP section. A declined offer is not repeatedly shown; **EditorLM: Enable Tools in Codex** remains a recovery command and **EditorLM: Remove Tools from Codex** removes only EditorLM's section. The Node-only `vscode:uninstall` hook in `src/integrations/uninstall.ts` performs the same scoped cleanup when VS Code completes extension removal.
+- The panel remains initialization/status only. Tool registration is extension lifecycle work rather than a workflow button or a normal user-directed step.
 
 ## Approved architectural direction
 
@@ -211,17 +211,17 @@ Keyword search remains a normal Codex/workspace operation for names, quotations,
 
 ## Implementation sequence
 
-1. **Implemented locally:** stdio MCP transport, explicit consent/removal, uninstall cleanup, active-workspace validation, read-only project status, and the secure extension bridge.
+1. **Implemented locally:** stdio MCP transport, extension-initiated one-click consent, explicit recovery/removal, uninstall cleanup, active-workspace validation, read-only project status, and the secure extension bridge.
 2. **Implemented locally:** deterministic chunking, source fingerprints, SQLite schema, Float32 serialization, and exact ranker.
 3. **Implemented locally:** versioned account snapshots, local quotes, approval-bound execution, stable request IDs, incremental reuse, one EditorLM-funded recovery, status, search, query cache, and revocation.
 4. **Implemented locally:** managed embedding skill and project map/tool guidance.
-5. **Pending external verification:** apply the Stage 7/8 migrations and matching Edge Function together, run pgTAP/concurrency tests, enable the MCP entry from a packaged VSIX, and make an approved real-project embedding/retrieval call.
+5. **Pending external verification:** apply the Stage 7/8 migrations and matching Edge Function together, run pgTAP/concurrency tests, accept the packaged extension's one-click MCP offer, and make an approved real-project embedding/retrieval call.
 6. **Pending broader evaluation:** run privacy, billing, multilingual and format-representative retrieval, incremental-change, performance, update/uninstall, and lost-response evaluations before final Stage 8 approval.
 
 ## Required tests
 
 - Codex discovers and calls the read-only MCP status tool in a packaged extension environment.
-- MCP registration is explicit and removable; initialization never changes Codex configuration silently.
+- MCP registration is offered automatically by the extension but occurs only after explicit confirmation and remains removable; project initialization never changes Codex configuration silently.
 - No credential appears in project files, MCP arguments, logs, errors, or generated skills.
 - Quote creation is local, uses a cached versioned account snapshot, makes no gateway or provider call, sends no source text externally, and reserves no allowance.
 - A missing or stale account snapshot makes the quote tool return `account_snapshot_required`; it never refreshes through the network, and a successful `editorlm_project_status` call allows a later quote retry.
@@ -259,7 +259,7 @@ Keyword search remains a normal Codex/workspace operation for names, quotations,
 
 ## Remaining implementation decisions
 
-1. Verify discovery, workspace identity, extension restart/update behavior, and removal using the explicitly enabled MCP entry from a packaged VSIX.
+1. Verify discovery, workspace identity, extension restart/update behavior, and removal using the packaged extension's one-click confirmed MCP entry.
 2. Fix representative corpus-size and query-latency release targets using real academic and legal corpora; the current exact ranker remains the MVP until evidence requires acceleration.
 3. Validate chunking/retrieval quality across English, Hebrew, extracted office/PDF/spreadsheet text, and decomposed long documents; tune the implemented bounds only from evaluation evidence.
 4. Decide the post-beta subscription/credit model only after measured usage; Stage 8 implements allowance-ready metering but no payment collection.

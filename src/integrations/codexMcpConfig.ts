@@ -24,3 +24,7 @@ export function removeEditorLmMcpSection(content: string): string {
 export function hasEditorLmMcpSection(content: string): boolean {
   return content.includes(sectionHeader);
 }
+
+export function shouldOfferEditorLmMcpRegistration(registered: boolean, alreadyOffered: boolean): boolean {
+  return !registered && !alreadyOffered;
+}

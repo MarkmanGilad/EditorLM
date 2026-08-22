@@ -23,7 +23,7 @@ import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/w
 import { EditorLmAccountService } from "./gateway/accountService.js";
 import { EditorLmEmbeddingGatewayClient } from "./gateway/embeddingGatewayClient.js";
 import { startEditorLmBridge } from "./integrations/editorLmBridge.js";
-import { disableEditorLmMcp, enableEditorLmMcp, refreshRegisteredMcpRuntime } from "./integrations/codexMcpRegistration.js";
+import { disableEditorLmMcp, enableEditorLmMcp, offerEditorLmMcpRegistration, refreshRegisteredMcpRuntime } from "./integrations/codexMcpRegistration.js";
 
 let activeWelcomePanel: vscode.WebviewPanel | undefined;
 let welcomeSetupInProgress = false;
@@ -48,7 +48,10 @@ export function activate(context: vscode.ExtensionContext): void {
     context.subscriptions.push(bridge);
     return bridge;
   });
-  void bridgePromise.then(() => refreshRegisteredMcpRuntime(context)).catch((error) => {
+  void bridgePromise.then(async (bridge) => {
+    await refreshRegisteredMcpRuntime(context);
+    await offerEditorLmMcpRegistration(context, bridge.descriptorPath);
+  }).catch((error) => {
     void vscode.window.showWarningMessage(`EditorLM local tools are unavailable: ${error instanceof Error ? error.message : String(error)}`);
   });
   const provider = new EditorLmPanelProvider(accountService, () => void refreshWelcomePanel(accountService));

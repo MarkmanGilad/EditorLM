@@ -83,6 +83,8 @@ npm run install:local
 
 The script runs the tests, creates `release/editorlm-<version>.vsix`, and force-installs that package over the previous local EditorLM version. Then run **Developer: Reload Window** in each normal VS Code window that should use the updated extension. It does not modify user projects or source files.
 
+On first activation without an existing EditorLM MCP entry, the extension offers to finish local tool setup with one confirmation and performs the Codex registration itself. The user does not need to discover a Command Palette command. Declining makes no configuration change; **EditorLM: Enable Tools in Codex** remains available only as a recovery path.
+
 The first package version is `0.0.1`. Before every later local VSIX update, increment the patch version in `package.json` (`0.0.2`, `0.0.3`, and so on). Completion of Stage 10 changes the package version to `0.1.0`.
 
 Existing projects are not moved automatically. Their files remain intact until a later migration feature can preview every proposed move and obtain explicit user approval.

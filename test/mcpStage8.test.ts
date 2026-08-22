@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { addEditorLmMcpSection, removeEditorLmMcpSection } from "../src/integrations/codexMcpConfig.js";
+import { addEditorLmMcpSection, removeEditorLmMcpSection, shouldOfferEditorLmMcpRegistration } from "../src/integrations/codexMcpConfig.js";
 import { secureSecretMatch } from "../src/integrations/bridgeSecurity.js";
 import { nodeRuntimeSupportsSqlite } from "../src/integrations/nodeRuntime.js";
 
@@ -16,6 +16,14 @@ test("Stage 8 MCP registration is explicit, scoped, removable, and contains no c
   assert.match(enabled, /server\.js/);
   assert.doesNotMatch(enabled, /access[_-]?token|refresh[_-]?token|OPENAI_API_KEY/i);
   assert.equal(removeEditorLmMcpSection(enabled).trim(), original.trim());
+});
+
+test("Stage 8 installation offers one-click MCP registration only when it is missing", async () => {
+  assert.equal(shouldOfferEditorLmMcpRegistration(false, false), true);
+  assert.equal(shouldOfferEditorLmMcpRegistration(true, false), false);
+  assert.equal(shouldOfferEditorLmMcpRegistration(false, true), false);
+  const extension = await readFile("src/extension.ts", "utf8");
+  assert.match(extension, /offerEditorLmMcpRegistration\(context, bridge\.descriptorPath\)/);
 });
 
 test("Stage 8 MCP runtime verifies built-in SQLite before registration", async () => {

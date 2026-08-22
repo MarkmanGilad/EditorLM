@@ -43,7 +43,7 @@ async function handleLine(line: string): Promise<void> {
 
 async function dispatch(method: string, params: unknown): Promise<unknown> {
   if (method === "initialize") {
-    return { protocolVersion: "2025-06-18", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "editorlm", version: "0.0.106" } };
+    return { protocolVersion: "2025-06-18", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "editorlm", version: "0.0.107" } };
   }
   if (method === "ping") return {};
   if (method === "tools/list") return { tools };

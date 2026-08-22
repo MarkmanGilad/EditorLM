@@ -519,7 +519,7 @@ Converse with the user in ${conversationLanguage}.
 
 ${languageDirective}
 
-Use the EditorLM MCP tools, normal Codex conversation, and ordinary file-review behavior. Do not embed a corpus automatically. If the tools are unavailable, tell the user to run **EditorLM: Enable Tools in Codex** from the VS Code Command Palette and then open a new Codex task. Do not edit Codex configuration yourself.
+Use the EditorLM MCP tools, normal Codex conversation, and ordinary file-review behavior. Do not embed a corpus automatically. EditorLM normally offers one-click tool enablement when the extension starts. If the user previously declined or the tools remain unavailable, tell them to use the recovery command **EditorLM: Enable Tools in Codex** and then open a new Codex task. Do not edit Codex configuration yourself.
 
 ## Assessment and approval
 
@@ -885,7 +885,7 @@ Codex first explains the proposed processing or embedding scope and waits for th
 
 Markdown and plain-text processing does not need a command: after approval, Codex uses normal workspace reading and file-edit approval behavior to create the documented summaries and corpus-navigation artifacts.
 
-Embedding and semantic retrieval use the EditorLM MCP tools registered through the explicit **EditorLM: Enable Tools in Codex** command. They are product tools packaged with the extension, not scripts copied into this folder. Follow \`../skills/defaults/embedding/SKILL.md\`: refresh project status, create a local quote, present it, wait for approval, and execute only that quote. Never construct direct gateway calls or place credentials in this project.
+Embedding and semantic retrieval use the EditorLM MCP tools that the extension offers to enable with one confirmation during installation or activation. **EditorLM: Enable Tools in Codex** remains a recovery command if that offer was declined. The tools are product code packaged with the extension, not scripts copied into this folder. Follow \`../skills/defaults/embedding/SKILL.md\`: refresh project status, create a local quote, present it, wait for approval, and execute only that quote. Never construct direct gateway calls or place credentials in this project.
 
 ${managedToolsReadmeGuidance()}
 

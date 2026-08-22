@@ -55,7 +55,7 @@ The important privacy boundary is that the local project stays on the computer. 
 | `src/` | TypeScript source code for the extension. | No; compiled first |
 | `src/gateway/` | **Local extension-side client code**: EditorLM passwordless account/session handling and pure validation rules for the narrow embedding request. It runs inside VS Code and never contains the OpenAI provider key. | Yes, after compilation under `out/src/gateway/` |
 | `src/embedding/` | Deterministic local chunking, fingerprints, SQLite index/quote/job persistence, vector serialization, incremental reuse, query cache, and exact ranking. | Yes, after compilation |
-| `src/mcp/` | Narrow stdio MCP server and local bridge client used by Codex after explicit registration. | Yes, after compilation |
+| `src/mcp/` | Narrow stdio MCP server and local bridge client used by Codex after the extension's one-click registration confirmation. | Yes, after compilation |
 | `src/integrations/` | Codex sidebar integration plus explicit MCP configuration and the authenticated extension-host named-pipe bridge. | Yes, after compilation |
 | `out/src/` | JavaScript compiled from `src/`. VS Code runs `out/src/extension.js`. | Yes |
 | `test/` | Node automated tests for workflows, source conversion, and gateway rules. | No |
