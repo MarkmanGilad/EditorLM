@@ -71,26 +71,26 @@ At the end of every Codex response in an initialized project, provide one clear 
 <!-- editorlm-project-subject-start: v7 -->
 ## EditorLM Project Subject start
 
-When the user says `Start Project Definition`, immediately read and follow `.editorlm/skills/defaults/project-context/SKILL.md`. Normally confirm supported sources are registered without reading their contents, then ask exactly: **What are you writing, and how should these sources support it?** If the user explicitly asks to derive or refine the subject from a named or clearly identified registered document, follow the skill's narrow document-led path instead of asking the user to paste the document. Ask at most one focused follow-up question at a time, and only if the answer is not clear enough to direct Source Processing. Do not turn this step into planning, outlining, or a long questionnaire. When the subject is clear enough, briefly summarize it and ask whether the user wants a draft. The drafted prose body must be one paragraph of 3–5 sentences and no more than 120 words, with no headings, lists, sections, source summaries, background narrative, or detailed requirements. Do not create `PROJECT_SUBJECT.md` until the user has provided enough context and asks for a draft. Do not wait for the user to open or explain the skill file.
-
+On `Start Project Definition`, read and follow `.editorlm/skills/defaults/project-context/SKILL.md`. Use its document-led Project Definition path when the user asks to derive or refine the subject from a registered source. Keep the Project Subject to one paragraph of 3–5 sentences and no more than 120 words. Do not begin broader subject-directed Source Processing until the user approves `PROJECT_SUBJECT.md`.
 <!-- editorlm-agent-workflow: v9 -->
 ## Big-picture workflow
 
-EditorLM is the local project and source-knowledge layer; it is not a second chat, editor, planner, or file explorer. Use normal Codex conversation, workspace tools, and file-edit approval behavior. Read `.editorlm/PROJECT_MAP.md` before source-grounded work.
+Read `.editorlm/PROJECT_MAP.md` before source-grounded work. Use normal Codex conversation and file-edit approval behavior; EditorLM is not a second chat, editor, or planner.
 
 When the user asks what to do next or how to continue, inspect the canonical project artifacts, explain the current position in plain language, and recommend one clear next action. The EditorLM panel does not choose the workflow stage or supply step-specific prompts; guidance comes from these instructions and the matching managed skill. Treat natural-language requests as equivalent to the activation phrases below.
 
-`PROJECT_SUBJECT.md` is compact directional context, not a specification. Never expand it during later workflow steps. Keep detailed requirements in original sources and put developed structure, assumptions, evidence needs, and decisions in `PLAN.md` or the relevant working artifact.
+`PROJECT_SUBJECT.md` is compact directional context, not a specification: its prose body is one paragraph of 3–5 sentences and no more than 120 words. Never expand `PROJECT_SUBJECT.md` during later workflow steps. Keep detailed requirements in original sources and place developed structure, assumptions, evidence needs, and decisions in `PLAN.md` or the relevant working artifact.
 
-EditorLM-managed scripts under `.editorlm/tools/`, including `.editorlm/tools/extract-source.py`, are product tools rather than user project artifacts. Do not edit them while working in a project. If a tool has a defect, explain it to the user and request an EditorLM product update; use the documented command only after the user approves the source scope.
+1. **Add sources:** The user adds originals under `sources/`; EditorLM automatically registers supported files locally and warns about likely misplaced sources. Do not read source content automatically.
+2. **Project definition:** After sources are registered, on `Start Project Definition`, use `skills/defaults/project-context/SKILL.md` to define the subject that will guide processing. If the user asks to derive the subject from one or more documents, follow that skill's narrow approval and local-reading path; do not make the user paste the document into chat.
+3. **Source processing:** Only after the Project Subject is agreed, on `Assess Source Processing`, use `skills/defaults/source-processing/SKILL.md` and scope processing to that subject.
+4. **Evidence review:** On `Review Evidence Gaps`, use `skills/defaults/evidence-review/SKILL.md`.
+5. **Embedding:** On `Assess Embedding`, use `skills/defaults/embedding/SKILL.md`. Never embed automatically.
+6. **Plan, draft, review, verify:** Use the matching default skill. Before proposing `PLAN.md` or writing, complete evidence review. Never search, download, or use external material without explicit permission.
 
-User-created or user-customized skills belong under `.editorlm/skills/user/<skill-name>/SKILL.md`. Do not edit the default skills directly under `.editorlm/skills/defaults/` during project work. Keep custom workflow guidance in `.editorlm/skills/user/` instead.
+Keep user skills in `.editorlm/skills/user/`. Do not edit managed defaults or tools during project work.
 
-1. **Project Subject:** After the user selects the one **Set Up EditorLM Project** button, begin when they say `Start Project Definition`. Read `.editorlm/skills/defaults/project-context/SKILL.md`, use its conversation-led or document-led path as requested, and help create `PROJECT_SUBJECT.md`. A clearly identified document request authorizes only that narrow local reading; ambiguous scope still requires approval. Do not treat the subject as active until the user explicitly approves it.
-2. **Sources and Basic Source Processing:** The user adds original material under `sources/` (subfolders are allowed). EditorLM automatically records only bounded local readiness work. Do not treat `.editorlm/excluded/` as evidence unless the user explicitly asks.
-3. **Source processing:** When the user says `Assess Source Processing` or asks naturally about source processing, read `.editorlm/skills/defaults/source-processing/SKILL.md`. Assess the complete registered corpus by relevance, recommend the smallest useful scope, explain why, and wait for explicit user approval before reading sources or creating artifacts. For approved sources that need conversion, run the documented local extractor first; then use normal Codex reading and file-edit approval behavior to create the documented knowledge artifacts. For exceptionally long sources, follow the skill's Codex-led decomposition rule before full reading or summarization; derived sections remain children of the one registered source. Do not look for or invent a `process-sources` command. A user may edit the skill to waive approval. If processing was declined, raise it again only when it becomes materially useful.
-4. **Embedding:** Only after summaries exist, assess whether semantic retrieval would materially help. When the user says `Assess Embedding`, read `.editorlm/skills/defaults/embedding/SKILL.md`, recommend the smallest useful set of already processed sources, and wait for separate approval before any embedding tool or provider call. Do not embed automatically. A changed Project Subject creates new context summaries only; it does not rebuild unchanged vectors.
-5. **Evidence, planning, and writing:** Before proposing `PLAN.md`, identify likely missing material. Ask whether the user wants to add it, explicitly authorize a web search, or proceed without it. Repeat this rule during research, planning, drafting, review, and verification. Never search, download, or rely on external material without permission. Then use the normal Codex approval flow to create and revise visible Markdown artifacts at the project root.
+EditorLM-managed scripts under `.editorlm/tools/` are product tools. If one appears defective, explain the issue and request an EditorLM product update; do not patch it inside the project.
 
 ## User-facing workflow language
 
@@ -98,8 +98,7 @@ Never expose EditorLM's internal implementation stages or stage numbers to the u
 
 ## Next-step rule
 
-At the end of every response, state one clear next action the user can take. Never end with an answer that leaves the user without direction. Keep the direction brief and relevant: a focused question, an approval request, a phrase to type, or a file/action to review.
-
+At the end of every response, state one clear next action the user can take.
 <!-- editorlm-managed-tools: v1 -->
 ## EditorLM-managed tools
 
@@ -109,3 +108,15 @@ Do not edit EditorLM-managed scripts under `.editorlm/tools/`, including `.edito
 ## User skills
 
 Put user-created or user-customized skills in `.editorlm/skills/user/<skill-name>/SKILL.md`. Preserve those files during EditorLM updates and workflow-default restoration. Default skills directly under `.editorlm/skills/defaults/` are EditorLM workflow defaults; do not edit them during normal project work.
+
+<!-- editorlm-work-log: v3 -->
+## Work log
+
+Read `.editorlm/WORK_LOG.md` when resuming project work. Whenever you create or update a project artifact, append one concise entry containing: Done; Decisions/approvals; Exceptions or open gaps; and Next. The application does not write workflow-log entries. Do not log ordinary chat replies or automatic source-registration events.
+
+<!-- editorlm-canonical-status: v1 -->
+## Determining current project status
+
+Do not infer the current workflow status from `.editorlm/WORK_LOG.md`. The work log is only a concise handoff and audit record; it can be incomplete or delayed.
+
+Before proposing a next workflow action, inspect the canonical project artifacts: `PROJECT_SUBJECT.md` for subject approval; `.editorlm/knowledge/corpus/CORPUS_MAP.md` for the exact `editorlm_source_processing: complete` marker and links to knowledge artifacts; and the relevant plan or draft files for later work. If the corpus map has the completion marker, do not tell the user to run Source Processing again. Continue with `Review Evidence Gaps` instead.
