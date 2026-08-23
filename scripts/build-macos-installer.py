@@ -1,0 +1,54 @@
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+
+def add_file(archive: ZipFile, archive_path: str, data: bytes, mode: int) -> None:
+    info = ZipInfo(archive_path)
+    info.create_system = 3
+    info.external_attr = (mode & 0xFFFF) << 16
+    info.compress_type = ZIP_DEFLATED
+    archive.writestr(info, data)
+
+
+def normalized_text(path: Path) -> bytes:
+    return path.read_text(encoding="utf-8").replace("\r\n", "\n").encode("utf-8")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Build the unsigned EditorLM macOS beta installer bundle.")
+    parser.add_argument("--version", required=True)
+    parser.add_argument("--repository-root", type=Path, default=Path(__file__).resolve().parent.parent)
+    args = parser.parse_args()
+
+    root = args.repository_root.resolve()
+    version = args.version
+    release = root / "release"
+    release.mkdir(parents=True, exist_ok=True)
+    vsix = release / f"editorlm-{version}.vsix"
+    if not vsix.is_file():
+        raise SystemExit(f"Expected VSIX was not found: {vsix}")
+
+    installer_root = root / "installer"
+    macos_root = installer_root / "macos"
+    prefix = f"EditorLM-Setup-{version}-macOS"
+    output = release / f"{prefix}.zip"
+    output.unlink(missing_ok=True)
+
+    command = normalized_text(macos_root / "Install-EditorLM.command").replace(
+        b"__EDITORLM_VERSION__", version.encode("ascii")
+    )
+    with ZipFile(output, "w") as archive:
+        add_file(archive, f"{prefix}/Install EditorLM.command", command, 0o100755)
+        add_file(archive, f"{prefix}/EditorLM-Consent.js", normalized_text(macos_root / "EditorLM-Consent.js"), 0o100644)
+        add_file(archive, f"{prefix}/README.txt", normalized_text(macos_root / "README.txt"), 0o100644)
+        add_file(archive, f"{prefix}/python-requirements-runtime.txt", normalized_text(installer_root / "python-requirements-runtime.txt"), 0o100644)
+        add_file(archive, f"{prefix}/{vsix.name}", vsix.read_bytes(), 0o100644)
+
+    print(f"Created unsigned macOS installer bundle: {output}")
+
+
+if __name__ == "__main__":
+    main()

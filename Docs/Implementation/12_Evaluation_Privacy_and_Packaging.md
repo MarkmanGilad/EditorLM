@@ -1,6 +1,6 @@
-# Stage 10 — Evaluation, Privacy, and Packaging
+# Stage 12 — Evaluation, Privacy, and Packaging
 
-**Status:** In progress. The Windows installer now provisions an isolated VS Code profile and a verified private Python extraction runtime; signing, distribution, and broader release evaluation remain.
+**Status:** In progress. Windows and unsigned macOS beta installers provision an isolated VS Code profile and verified private Python extraction runtime; signing, notarization, distribution, and broader release evaluation remain.
 
 ## Intended goal
 
@@ -23,6 +23,28 @@ The evaluation passes only when:
 
 Record the generated artifact tree, source and reconstructed-text hashes, registry state, Codex tool trace, and any deviations. A failure blocks final workflow sign-off but does not block unrelated Stage 8 development.
 
+## Deferred OCR evaluation
+
+After Stage 10 implementation and before final release approval, run its reproducible English/Hebrew OCR corpus on every supported operating system. Include scanned and mixed PDFs, text-heavy images, rotation, columns, poor contrast, empty output, low-confidence text, and an intentionally overconfident recognition failure. Verify original hashes, page and bounding-box provenance, raw/reviewed-text separation, required Codex review of every flagged region, honest unresolved-text reporting, interruption/resume behavior, and downstream summary/embedding gating. Record engine and language-data versions, input/output hashes, review records, timing, and measured accuracy. Failure blocks OCR release approval.
+
+## Deferred writing and rendered-deliverable evaluation
+
+Before final release approval, run the Stage 9 behavioral evaluations in a real initialized EditorLM project. Generated skill-text assertions are necessary migration checks but do not prove that Codex can preserve a base document, use examples without treating them as evidence, verify claims, or create a correct final deliverable.
+
+First add a small reproducible Stage 9 capability package: fixed Markdown/DOCX/PPTX inputs, an exact command sequence or evaluation script, original/output hashes, tool and runtime versions, rendered-preview checks, and a generated evidence report. Generated outputs may remain temporary, but another supported EditorLM environment must be able to repeat the run. The earlier temporary capability spike is manual evidence only and does not close this release gate.
+
+The release evaluation must include:
+
+- A DOCX base document whose original hash remains unchanged while a working copy and final DOCX are developed.
+- A non-editable base such as PDF or image, proving Codex uses it as a reference and creates a separate editable artifact.
+- Multiple files under `examples/`, proving their approved structure/style affects the result while their factual content, citations, and references do not become evidence.
+- An intentionally unsupported claim inherited from a base document, which must remain unsupported until corrected, removed, or explicitly accepted.
+- A final DOCX and PPTX rendered to pages/slides and visually inspected for clipping, overflow, broken multilingual text, missing content, and unreadable references.
+- Source/reference checks proving that final claims and citations resolve to original registered evidence and precise locations.
+- Registry and corpus-map checks proving that `base/`, `examples/`, `draft/`, and `deliverables/` never became sources, summaries, chunks, or embeddings.
+
+Record the input/output hashes, artifact tree, verification record, rendered previews, registry state, and deviations. Failure blocks final release approval.
+
 ## Windows installer foundation
 
 The supported Windows delivery is one `EditorLM-Setup-<version>.exe` built with Inno Setup. The user runs that file directly; it extracts the embedded VSIX, PowerShell installer, and pinned runtime requirements to a temporary directory, runs PowerShell invisibly while the setup wizard shows progress, and removes the temporary payload afterward. Technical output is recorded under `%LOCALAPPDATA%\EditorLM\logs`. A failed installation offers to open the log and exits unsuccessfully rather than exposing or blocking on a command window. The internal installer:
@@ -37,7 +59,7 @@ The VSIX has no external Node.js runtime dependency, so the user does not run `n
 
 The installer must not collect passwords, API keys, ChatGPT credentials, or source documents. It cannot sign the user in to Codex; if Codex requires it, the user completes **Next** and **Sign In** in Codex's own panel.
 
-This is a Windows-only, x64 user-installer path for the MVP. Code signing, macOS/Linux installers, offline VS Code bundles, enterprise-managed installation, automatic updates, and a standalone Code - OSS desktop app remain later work.
+The Windows package remains unsigned for the beta. Code signing, offline VS Code bundles, enterprise-managed installation, automatic updates, Linux packaging, and a standalone Code - OSS desktop app remain later work.
 
 Developers may still use the versioned `.vsix` directly, but user testing should use the single-file setup executable. The beta executable is not yet code-signed, so Windows SmartScreen may show an unknown-publisher warning until release signing is implemented.
 
@@ -46,3 +68,9 @@ Developers may still use the versioned `.vsix` directly, but user testing should
 An isolated CLI probe confirmed that `code --profile <missing> --install-extension <local-vsix>` exits with `Profile '<name>' not found`; extension installation cannot create the named profile without first opening it. The installer therefore retains the GUI bootstrap but enforces an actual ten-second profile deadline and continuously re-hides every new VS Code handle from launch through dependency installation. It closes the tracked hidden handles and stops the hider in a `finally` block, then opens only the intentional final EditorLM window.
 
 The first installer screen and the installation progress message warn that VS Code may open and close more than once and tell the user to wait until setup finishes and the final EditorLM window opens.
+
+## macOS beta installer foundation
+
+The macOS beta delivery is `EditorLM-Setup-<version>-macOS.zip`. It contains an executable `Install EditorLM.command`, the matching VSIX, the pinned extraction requirements, and one native consent screen with both required acknowledgements. The installer supports Intel and Apple silicon through official universal VS Code and Python downloads, verifies their vendor signatures, creates the same `EditorLM` VS Code profile, installs and verifies all required extensions, provisions the private Python runtime under `~/Library/Application Support/EditorLM`, records consent there, and opens the completed profile. Logs are written under `~/Library/Logs/EditorLM`.
+
+This package is functionally assembled on Windows with Unix executable permissions preserved in the ZIP, but it is not signed or notarized and cannot receive a real end-to-end macOS execution test on the Windows build host. A clean Intel or Apple-silicon Mac installation test is required before distributing it beyond the closed beta.

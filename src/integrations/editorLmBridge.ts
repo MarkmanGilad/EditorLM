@@ -18,7 +18,7 @@ interface BridgeRequest {
 }
 
 export interface EditorLmBridgeHandle extends vscode.Disposable {
-  descriptorPath: string;
+  registryPath: string;
 }
 
 export async function startEditorLmBridge(
@@ -26,11 +26,14 @@ export async function startEditorLmBridge(
   accountService: EditorLmAccountService,
 ): Promise<EditorLmBridgeHandle> {
   await fs.mkdir(context.globalStorageUri.fsPath, { recursive: true });
+  const bridgeId = `${process.pid}-${randomBytes(8).toString("hex")}`;
   const secret = randomBytes(32).toString("hex");
   const pipeName = process.platform === "win32"
-    ? `\\\\.\\pipe\\editorlm-${process.pid}-${randomBytes(8).toString("hex")}`
-    : path.join(context.globalStorageUri.fsPath, `bridge-${process.pid}.sock`);
-  const descriptorPath = path.join(context.globalStorageUri.fsPath, "mcp-bridge.json");
+    ? `\\\\.\\pipe\\editorlm-${bridgeId}`
+    : path.join(context.globalStorageUri.fsPath, `bridge-${bridgeId}.sock`);
+  const registryPath = path.join(context.globalStorageUri.fsPath, "mcp-bridges");
+  const descriptorPath = path.join(registryPath, `bridge-${bridgeId}.json`);
+  await fs.mkdir(registryPath, { recursive: true });
   const server = net.createServer((socket) => {
     socket.setEncoding("utf8");
     let buffer = "";
@@ -55,14 +58,17 @@ export async function startEditorLmBridge(
     server.listen(pipeName, () => { server.off("error", reject); resolve(); });
   });
   await fs.writeFile(descriptorPath, `${JSON.stringify({
-    schemaVersion: 1,
+    schemaVersion: 2,
+    bridgeId,
+    workspaceRoot: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? null,
     pipeName,
     secret,
+    createdAt: new Date().toISOString(),
     expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60_000).toISOString(),
   }, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
 
   return {
-    descriptorPath,
+    registryPath,
     dispose: () => {
       server.close();
       void fs.unlink(descriptorPath).catch(() => {});

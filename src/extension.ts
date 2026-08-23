@@ -12,6 +12,12 @@ import {
   type ProjectLanguages,
   upgradeProjectSubjectStartGuidance,
 } from "./project/projectInitializer.js";
+import {
+  applyProjectFileVisibility,
+  getProjectFileVisibilityState,
+  type FilesExcludeSetting,
+  type ProjectFileVisibilityMode,
+} from "./project/projectFileVisibility.js";
 import { collectSourceInventory, type SourceInventory } from "./sources/sourceDiscovery.js";
 import {
   getBasicProcessingSummary,
@@ -51,7 +57,7 @@ export function activate(context: vscode.ExtensionContext): void {
   });
   void bridgePromise.then(async (bridge) => {
     await refreshRegisteredMcpRuntime(context);
-    await applyInstallationMcpRegistration(context, bridge.descriptorPath);
+    await applyInstallationMcpRegistration(context, bridge.registryPath);
   }).catch((error) => {
     void vscode.window.showWarningMessage(`EditorLM local tools are unavailable: ${error instanceof Error ? error.message : String(error)}`);
   });
@@ -74,6 +80,12 @@ export function activate(context: vscode.ExtensionContext): void {
     pending: new Map(),
   };
   context.subscriptions.push(vscode.window.registerWebviewViewProvider("editorlm.home", provider));
+  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((event) => {
+    const root = getWorkspaceRoot();
+    if (root && event.affectsConfiguration("files.exclude", root)) {
+      provider.refresh();
+    }
+  }));
   const existingRoot = getWorkspaceRoot();
   if (existingRoot) {
     sourceReconciliation.run = migrateProjectMapName(existingRoot.fsPath)
@@ -115,7 +127,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("editorlm.testEmbeddingGateway", () => testEmbeddingGateway(accountService)),
     vscode.commands.registerCommand("editorlm.enableCodexTools", async () => {
       const bridge = await bridgePromise;
-      await enableEditorLmMcp(context, bridge.descriptorPath);
+      await enableEditorLmMcp(context, bridge.registryPath);
     }),
     vscode.commands.registerCommand("editorlm.disableCodexTools", () => disableEditorLmMcp()),
   );
@@ -333,6 +345,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   private view: vscode.WebviewView | undefined;
   private setupLanguages: SetupLanguages | undefined;
   private signInEmail: string | undefined;
+  private projectFileVisibilityError: string | undefined;
   constructor(
     private readonly accountService: EditorLmAccountService,
     private readonly onStateChanged: () => void = () => {},
@@ -397,6 +410,19 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
         this.refresh();
         return;
       }
+      if (message.command === "set-clean-view" || message.command === "show-editorlm-files") {
+        const root = getWorkspaceRoot();
+        if (!root || !await pathExists(path.join(root.fsPath, "AGENTS.md"))) return;
+        try {
+          await setProjectFileVisibility(root, message.command === "set-clean-view" ? "clean" : "show-editorlm");
+          this.projectFileVisibilityError = undefined;
+          await vscode.commands.executeCommand("workbench.files.action.refreshFilesExplorer");
+        } catch {
+          this.projectFileVisibilityError = "EditorLM could not change the project-file view.";
+        }
+        this.refresh();
+        return;
+      }
     });
     this.refresh();
   }
@@ -423,6 +449,9 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       ? await getBasicProcessingSummary(root.fsPath, sourceInventory.unprocessed.map((source) => source.path))
       : undefined;
     const primaryAction = getPrimaryInitializationAction(snapshot);
+    const projectFileVisibility = snapshot.initialized && root
+      ? readProjectFileVisibility(root)
+      : undefined;
 
     this.view.webview.html = getEditorLmPanelHtml({
       initialized: snapshot.initialized,
@@ -434,6 +463,8 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       setupLanguages: !snapshot.initialized ? this.setupLanguages : undefined,
       sourceInventory,
       basicProcessing,
+      projectFileVisibility,
+      projectFileVisibilityError: this.projectFileVisibilityError,
     });
   }
 }
@@ -441,6 +472,38 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
 async function discoverSourceInventory(root: vscode.Uri): Promise<SourceInventory> {
   const files = await vscode.workspace.findFiles(new vscode.RelativePattern(root, "**/*"));
   return collectSourceInventory(files.map((file) => vscode.workspace.asRelativePath(file, false)));
+}
+
+function readProjectFileVisibility(root: vscode.Uri) {
+  const configuration = vscode.workspace.getConfiguration("files", root);
+  const inspected = configuration.inspect<FilesExcludeSetting>("exclude");
+  const local = getLocalFilesExclude(inspected);
+  const effective = configuration.get<FilesExcludeSetting>("exclude", {});
+  return getProjectFileVisibilityState(local, effective);
+}
+
+async function setProjectFileVisibility(root: vscode.Uri, mode: ProjectFileVisibilityMode): Promise<void> {
+  const configuration = vscode.workspace.getConfiguration("files", root);
+  const inspected = configuration.inspect<FilesExcludeSetting>("exclude");
+  const target = getFilesExcludeTarget();
+  const local = getLocalFilesExclude(inspected);
+  await configuration.update("exclude", applyProjectFileVisibility(local, mode), target);
+}
+
+function getFilesExcludeTarget(): vscode.ConfigurationTarget {
+  return vscode.workspace.workspaceFile
+    ? vscode.ConfigurationTarget.WorkspaceFolder
+    : vscode.ConfigurationTarget.Workspace;
+}
+
+function getLocalFilesExclude(
+  inspected: ReturnType<vscode.WorkspaceConfiguration["inspect"]> | undefined,
+): FilesExcludeSetting {
+  const values = inspected as {
+    workspaceValue?: FilesExcludeSetting;
+    workspaceFolderValue?: FilesExcludeSetting;
+  } | undefined;
+  return (vscode.workspace.workspaceFile ? values?.workspaceFolderValue : values?.workspaceValue) ?? {};
 }
 
 async function openCodexSidebar(): Promise<void> {

@@ -90,7 +90,7 @@ AGENTS.md
 .vscode/
 ```
 
-`.editorlm/skills/defaults/` contains EditorLM-managed Codex skill folders. The default order is `project-context`, `source-processing`, evidence review, embedding, research, plan, draft, review, and verify. `project-context` helps Codex distill the compact root-level `PROJECT_SUBJECT.md`; `source-processing` assesses the registered corpus and waits for explicit approval before reading or creating knowledge artifacts. Fully processed sources are embedded automatically with an exact internal scope under the standing installation consent; no later quote or search approval is requested. The `plan` skill creates root-level `PLAN.md`, where detailed structure and requirements belong. Each initialized project receives translated copies of the defaults in the selected conversation language. User-created or customized skills belong under `.editorlm/skills/user/` and are preserved when defaults refresh.
+`.editorlm/skills/defaults/` contains EditorLM-managed Codex skill folders. The recommended writing order is Plan, Draft, combined Review and Verify, and Finalize; it is not compulsory. Codex recommends a skipped step once, then follows the user's choice without creating omitted artifacts. The task-specific body of each writing skill remains short and links shared rules instead of repeating them. `project-context` helps Codex distill the compact root-level `PROJECT_SUBJECT.md`; `source-processing` normally assesses the corpus and obtains scope approval, while a direct instruction to process one named existing source approves only that local scope. Fully processed sources are embedded automatically under the standing installation consent. The writing skills may start from a preserved file under `base/` and may use files under `examples/`; neither role becomes corpus evidence. The `finalize` skill creates and visually checks a requested DOCX or PPTX. User skills remain preserved during default refresh.
 
 Skills are ordinary files, not SQLite records. A future user-level “My Skills” library may add a file-copy convenience after Codex's supported user-level skill discovery is validated; it must not require a separate EditorLM skills database.
 
@@ -98,14 +98,14 @@ Skills are ordinary files, not SQLite records. A future user-level “My Skills�
 
 ## Agent-led workflow
 
-The agent-led workflow is proactive but never compulsory. The EditorLM panel says only **Ask the agent how to continue**. When the user asks naturally, Codex inspects the canonical project artifacts and generated `AGENTS.md`, selects the relevant managed skill, explains the current position, and recommends one clear next action. The user may always request different work and use Codex freely.
+The agent-led workflow is proactive but never compulsory. The EditorLM panel says only **Ask the agent how to continue**. When the user asks naturally, Codex inspects the canonical project artifacts and recommends one clear next action. When the user requests a different action, Codex briefly recommends any skipped step, asks whether to follow it or proceed directly, and then respects the choice. An explicit request to skip the step needs no repeated question.
 
 1. **After initialization:** The user asks Codex how to continue. Codex inspects registration and canonical project artifacts rather than relying on application stage detection.
 2. **If sources are missing:** Codex asks the user to add the relevant files through Windows or VS Code Explorer; EditorLM registers them automatically.
 3. **If sources exist and no subject is agreed:** Codex reads `.editorlm/skills/defaults/project-context/SKILL.md` and guides Project Definition. A proposal, assignment, brief, or other registered document may supply the subject through the skill's narrow document-led path.
 4. **When Project Definition is agreed:** Codex assesses Source Processing, recommends the smallest useful scope, and obtains explicit approval before processing or provider use.
 5. **After Source Processing:** Codex runs the evidence-gap check before proposing a plan. It asks whether to add missing material, explicitly authorize a web search, or proceed without it.
-6. **After each approved milestone:** Codex suggests the next suitable skill—plan, research, draft, review, or verify—without automatically writing artifacts or starting billable processing. Every Codex response ends with one clear next action for the user.
+6. **After each approved milestone:** Codex suggests one next action—Plan, Draft, Review and Verify, or Finalize—without automatically writing artifacts. It never creates `PLAN.md` merely because the user requested a document. If the user chooses direct drafting or finalization, Codex proceeds within the stated scope and records unverified limitations. Every created or updated user-facing document is reported with both its file name and containing folder.
 
 The application does not initiate workflow prompts, suggestions, or artifact views. Codex provides those directions from project skills and must not silently process files, use external material, or apply file edits outside the relevant approval boundary. EditorLM embedding and semantic-query calls use the standing installation consent and therefore need no repeated prompt.
 
@@ -121,7 +121,7 @@ The subject may be supplied partly or entirely by a registered source document. 
 
 Users add or change source files through Windows or the standard VS Code Explorer. EditorLM automatically performs only local source registration after the watcher settles, then updates concise registered, pending, failed, and unsupported counts in the panel. Codex later recommends whether and which sources should receive AI Source Processing; it does not rebuild the unchanged corpus without the user's approval.
 
-For the first run, an approved Project Subject is required. Codex reads the managed Source Processing skill, assesses the registered corpus, proposes the smallest useful scope, and waits for explicit user approval. Source Processing records which source versions, context, processing type, and scope produced each result.
+For the normal first run, Codex recommends an approved Project Subject, assesses the registered corpus, proposes the smallest useful scope, and waits for approval. If the user instead instructs Codex to process one named existing source, Codex may process only that source after the shared skipped-step choice, without inspecting the broader corpus. Source Processing records which source versions, context, processing type, and scope produced each result.
 
 For an exceptionally long approved source, byte size is only a preliminary warning. Codex uses recorded or locally measured readable-text metrics, inspects the table of contents, headings, location map, and selected ranges incrementally, and chooses coherent boundaries. It creates exact physical derived sections plus a document map before full reading or summarization, processes one section at a time, and synthesizes the document-level summaries from those section summaries. EditorLM does not implement a smart splitter, and the sections do not become separate registered sources.
 
@@ -145,6 +145,8 @@ A source-file change invalidates only the generated information derived from tha
 ```text
 EditorLMProject/
 ├── sources/                       # User-owned source inputs
+├── base/                          # Optional preserved starting documents; not evidence
+├── examples/                      # Optional examples of the desired result; not evidence
 ├── excluded/                      # User-managed documents intentionally outside the active corpus
 ├── knowledge/                     # Readable generated knowledge artifacts
 │   ├── corpus/
@@ -156,10 +158,13 @@ EditorLMProject/
 │               └── <context_id>.md
 ├── planning/                      # User/Codex Markdown working documents
 ├── draft/                         # User/Codex Markdown working documents
+├── deliverables/                  # Final DOCX/PPTX files created when requested
 ├── skills/                        # Editable Codex skills
 ├── .editorlm/                     # Internal extracted text, index, mappings, logs
 └── AGENTS.md                      # Project instructions for Codex
 ```
+
+`base/`, `examples/`, `draft/`, and `deliverables/` are created only when needed. All four are excluded from source registration and misplaced-source warnings.
 
 Git is optional. Initialization preserves existing `.gitignore` rules and adds `.editorlm/` so internal normalized text, vectors, and state are not broadly staged by default. EditorLM does not initialize Git or untrack files already committed. User-facing working documents and `AGENTS.md` remain ordinary project files that the user may choose to version.
 
@@ -182,6 +187,7 @@ Git is optional. Initialization preserves existing `.gitignore` rules and adds `
 - Initialization records independent conversation and artifact language choices in project `AGENTS.md`, with English as the default for each.
 - The EditorLM panel remains limited to initialization, account/file-registration counts, and **Ask the agent how to continue**; Codex guides later work from managed skills and canonical artifacts.
 - A user can process the full corpus, a folder, or selected files.
+- A user can begin from a preserved base document and use separate output examples without either role entering Source Processing or semantic retrieval.
 - A second context produces separate context-directed summaries without re-embedding unchanged sources.
 - A changed source marks only its dependent artifacts out of date.
 - The project remains usable without Git; when Git is enabled, EditorLM does not replace the existing Git/VS Code version-control workflow.

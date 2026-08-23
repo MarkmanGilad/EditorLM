@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  applyProjectFileVisibility,
+  editorLmFileExclusionKeys,
+  getProjectFileVisibilityState,
+} from "../src/project/projectFileVisibility.js";
+import { getEditorLmPanelHtml } from "../src/ui/panel.js";
+
+test("clean view adds only EditorLM-owned exclusions", () => {
+  const original = { "**/*.tmp": true, "**/generated": { when: "$(basename).ts" } };
+  const updated = applyProjectFileVisibility(original, "clean");
+
+  assert.deepEqual(updated, {
+    ...original,
+    "**/.editorlm": true,
+    "**/.vscode": true,
+    "**/AGENTS.md": true,
+  });
+  assert.deepEqual(original, { "**/*.tmp": true, "**/generated": { when: "$(basename).ts" } });
+});
+
+test("show EditorLM files removes only EditorLM-owned exclusions", () => {
+  const updated = applyProjectFileVisibility({
+    "**/.editorlm": true,
+    "**/.vscode": true,
+    "**/AGENTS.md": true,
+    "**/*.tmp": true,
+  }, "show-editorlm");
+
+  assert.deepEqual(updated, { "**/*.tmp": true });
+  assert.equal(editorLmFileExclusionKeys.length, 3);
+});
+
+test("visibility state distinguishes local clean view from inherited hiding", () => {
+  assert.deepEqual(getProjectFileVisibilityState({
+    "**/.editorlm": true,
+    "**/.vscode": true,
+    "**/AGENTS.md": true,
+  }), { mode: "clean", limitedByOtherSettings: false });
+
+  assert.deepEqual(getProjectFileVisibilityState({}, { "**/.editorlm": true }), {
+    mode: "show-editorlm",
+    limitedByOtherSettings: true,
+  });
+});
+
+test("initialized panel renders the project-file selector without workflow controls", () => {
+  const clean = getEditorLmPanelHtml({
+    initialized: true,
+    projectFileVisibility: { mode: "clean", limitedByOtherSettings: false },
+  });
+  assert.match(clean, /Project files/);
+  assert.match(clean, /data-command="set-clean-view">Clean view/);
+  assert.match(clean, /data-command="show-editorlm-files">Show EditorLM files/);
+  assert.match(clean, /choice selected" data-command="set-clean-view"/);
+  assert.doesNotMatch(clean, /Start Project Definition|Assess Source Processing|Review Evidence Gaps/);
+
+  const beforeSetup = getEditorLmPanelHtml({
+    initialized: false,
+    projectFileVisibility: { mode: "clean", limitedByOtherSettings: false },
+  });
+  assert.doesNotMatch(beforeSetup, /data-command="set-clean-view"/);
+});
+
+test("panel reports inherited exclusions and escapes visibility errors", () => {
+  const html = getEditorLmPanelHtml({
+    initialized: true,
+    projectFileVisibility: { mode: "show-editorlm", limitedByOtherSettings: true },
+    projectFileVisibilityError: "Could not update <settings>.",
+  });
+  assert.match(html, /Some EditorLM files are still hidden by your VS Code settings/);
+  assert.match(html, /Could not update &lt;settings&gt;\./);
+});

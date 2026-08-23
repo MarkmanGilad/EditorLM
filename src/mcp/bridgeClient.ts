@@ -1,13 +1,16 @@
 import * as fs from "node:fs/promises";
 import * as net from "node:net";
+import * as path from "node:path";
 
 import { EmbeddingBridgeError, type EmbeddingBridge } from "../embedding/embeddingService.js";
 import type { AccountAllowanceSnapshot } from "../embedding/models.js";
 
 interface BridgeDescriptor {
-  schemaVersion: 1;
+  schemaVersion: 1 | 2;
+  workspaceRoot?: string | null;
   pipeName: string;
   secret: string;
+  createdAt?: string;
   expiresAt: string;
 }
 
@@ -18,7 +21,7 @@ interface BridgeResponse {
 }
 
 export class LocalExtensionBridgeClient implements EmbeddingBridge {
-  constructor(private readonly descriptorPath: string) {}
+  constructor(private readonly registryPath: string) {}
 
   async accountSnapshot(projectRoot: string): Promise<AccountAllowanceSnapshot> {
     return this.request(projectRoot, "account_snapshot", {}) as Promise<AccountAllowanceSnapshot>;
@@ -29,7 +32,30 @@ export class LocalExtensionBridgeClient implements EmbeddingBridge {
   }
 
   private async request(projectRoot: string, method: string, params: unknown): Promise<unknown> {
-    const descriptor = await this.readDescriptor();
+    const descriptors = await this.readDescriptors(projectRoot);
+    if (descriptors.length === 0) {
+      throw new EmbeddingBridgeError(
+        "extension_unavailable",
+        "No active EditorLM extension bridge is available for this workspace.",
+      );
+    }
+
+    let lastConnectionError: unknown;
+    for (const descriptor of descriptors) {
+      try {
+        return await this.requestDescriptor(descriptor, projectRoot, method, params);
+      } catch (error) {
+        if (!(error instanceof EmbeddingBridgeError) || error.code !== "extension_unavailable") throw error;
+        lastConnectionError = error;
+      }
+    }
+    throw new EmbeddingBridgeError(
+      "extension_unavailable",
+      lastConnectionError instanceof Error ? lastConnectionError.message : "EditorLM extension bridge is unavailable.",
+    );
+  }
+
+  private async requestDescriptor(descriptor: BridgeDescriptor, projectRoot: string, method: string, params: unknown): Promise<unknown> {
     const payload = JSON.stringify({ secret: descriptor.secret, projectRoot, method, params });
     const response = await new Promise<BridgeResponse>((resolve, reject) => {
       const socket = net.createConnection(descriptor.pipeName);
@@ -55,15 +81,53 @@ export class LocalExtensionBridgeClient implements EmbeddingBridge {
     return response.result;
   }
 
-  private async readDescriptor(): Promise<BridgeDescriptor> {
+  private async readDescriptors(projectRoot: string): Promise<BridgeDescriptor[]> {
     try {
-      const descriptor = JSON.parse(await fs.readFile(this.descriptorPath, "utf8")) as BridgeDescriptor;
-      if (descriptor.schemaVersion !== 1 || !descriptor.pipeName || !descriptor.secret || Date.parse(descriptor.expiresAt) <= Date.now()) {
-        throw new Error("Bridge descriptor is missing or expired.");
+      const stat = await fs.stat(this.registryPath);
+      if (stat.isFile()) {
+        const descriptor = await this.readDescriptorFile(this.registryPath);
+        return descriptor ? [descriptor] : [];
       }
-      return descriptor;
-    } catch (error) {
-      throw new EmbeddingBridgeError("extension_unavailable", error instanceof Error ? error.message : "EditorLM extension bridge is unavailable.");
+      if (!stat.isDirectory()) return [];
+      const fileNames = await fs.readdir(this.registryPath);
+      const descriptors = await Promise.all(fileNames
+        .filter((name) => /^bridge-.+\.json$/i.test(name))
+        .map((name) => this.readDescriptorFile(path.join(this.registryPath, name))));
+      return descriptors
+        .filter((descriptor): descriptor is BridgeDescriptor => Boolean(descriptor))
+        .filter((descriptor) => descriptor.schemaVersion === 1 || sameWorkspace(descriptor.workspaceRoot, projectRoot))
+        .sort((left, right) => descriptorTime(right) - descriptorTime(left));
+    } catch {
+      return [];
     }
   }
+
+  private async readDescriptorFile(descriptorPath: string): Promise<BridgeDescriptor | undefined> {
+    try {
+      const descriptor = JSON.parse(await fs.readFile(descriptorPath, "utf8")) as BridgeDescriptor;
+      if ((descriptor.schemaVersion !== 1 && descriptor.schemaVersion !== 2)
+        || !descriptor.pipeName
+        || !descriptor.secret
+        || Date.parse(descriptor.expiresAt) <= Date.now()) {
+        return undefined;
+      }
+      return descriptor;
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+function sameWorkspace(left: string | null | undefined, right: string): boolean {
+  if (!left) return false;
+  const resolvedLeft = path.resolve(left);
+  const resolvedRight = path.resolve(right);
+  return process.platform === "win32"
+    ? resolvedLeft.toLowerCase() === resolvedRight.toLowerCase()
+    : resolvedLeft === resolvedRight;
+}
+
+function descriptorTime(descriptor: BridgeDescriptor): number {
+  const created = descriptor.createdAt ? Date.parse(descriptor.createdAt) : Number.NaN;
+  return Number.isFinite(created) ? created : 0;
 }

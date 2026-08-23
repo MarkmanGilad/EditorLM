@@ -1,0 +1,37 @@
+ObjC.import("Cocoa");
+
+function checkbox(title, y) {
+  const control = $.NSButton.alloc.initWithFrame($.NSMakeRect(0, y, 620, 24));
+  control.setButtonType($.NSSwitchButton);
+  control.title = title;
+  return control;
+}
+
+function requestConsent() {
+  const alert = $.NSAlert.alloc.init;
+  alert.messageText = "Before installing EditorLM";
+  alert.informativeText = "Confirm both usage conditions. These acknowledgements do not authorize a future token purchase.";
+  alert.addButtonWithTitle("Install EditorLM");
+  alert.addButtonWithTitle("Cancel");
+
+  const view = $.NSView.alloc.initWithFrame($.NSMakeRect(0, 0, 620, 70));
+  const chatGpt = checkbox("Codex uses my ChatGPT account and is subject to my ChatGPT plan and usage limits.", 40);
+  const tokens = checkbox("Embeddings and semantic search consume EditorLM tokens under my EditorLM plan.", 8);
+  view.addSubview(chatGpt);
+  view.addSubview(tokens);
+  alert.accessoryView = view;
+
+  while (true) {
+    const response = Number(alert.runModal);
+    if (response !== 1000) return "cancelled";
+    if (Number(chatGpt.state) === 1 && Number(tokens.state) === 1) return "accepted";
+
+    const warning = $.NSAlert.alloc.init;
+    warning.messageText = "Select both conditions";
+    warning.informativeText = "Both acknowledgements are required to install EditorLM.";
+    warning.addButtonWithTitle("Return");
+    warning.runModal;
+  }
+}
+
+requestConsent();

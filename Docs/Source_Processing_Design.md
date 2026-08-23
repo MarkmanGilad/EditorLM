@@ -96,12 +96,12 @@ The source version is the boundary for reusable global work. If it has not chang
 | CSV | Preserve headers, row numbers, column names, and cell values in deterministic derived text. | File path, sheet-free row and column. |
 | Excel (`.xlsx`, `.xls`) | Preserve workbook, sheet, row, column, and cell information in deterministic derived text. | File path, sheet, row, column, and cell reference. |
 | RTF | Locally convert readable paragraphs and standard Unicode escapes without changing the original. | File path and paragraph. |
-| Selectable-text PDF | User-approved local `extract-source.py` extraction with `pypdf`; no OCR. | File path and page. |
+| Selectable-text PDF | User-approved local `extract-source.py` extraction with `pypdf`; scanned-page OCR is planned in Stage 10. | File path and page. |
 | DOCX | User-approved local `extract-source.py` extraction with `python-docx`. | File path, paragraph, table, and row where available. |
 | PPTX | User-approved local `extract-source.py` extraction with `python-pptx`. | File path, slide, text shape, table row, and speaker notes where available. |
-| Image or scanned page | After approval, Codex/model vision produces a labeled visual description for non-textual or short-label content. It stops for long text images until OCR exists. | File path, image/page, and a label that the content is AI-derived. |
+| Image or scanned page | After approval, Codex/model vision produces a labeled visual description for non-textual or short-label content. It currently stops for long text images; Stage 10 plans local OCR and agent review. | File path, image/page, and a label that the content is AI-derived. |
 
-Dedicated OCR for long text-heavy scans is not part of the MVP. A file that cannot be reliably processed is marked **not extractable** with the reason and retry options; EditorLM does not silently invent extracted text.
+Dedicated OCR for long text-heavy scans is not implemented yet. Stage 10 defines the local OCR and agent-review plan. Until it is implemented, a file that cannot be reliably processed is marked **not extractable** with the reason and retry options; EditorLM does not silently invent extracted text.
 
 ## Chunks and source pointers
 
@@ -160,9 +160,13 @@ RAG is source-version data, not context data. A new context never rebuilds, adju
 
 ## Evidence-gap check before planning
 
-After AI Source Processing completes and before Codex proposes `planning/plan.md`, Codex must assess whether the processed corpus appears sufficient for the active Project Subject. It flags material gaps that may be central to the work—for example, a governing law, contract, amendment, cited precedent, referenced paper, or missing primary source.
+Base documents under `base/` and result examples under `examples/` are writing-workflow inputs, not evidence sources. They do not enter Source Processing, corpus summaries, chunks, embeddings, or evidence-gap sufficiency unless the user separately places a file under `sources/` for evidentiary use.
 
-Codex explains each apparent gap briefly and asks the user to choose whether to add the document, explicitly authorize a web search, or proceed without it. It must not search the web, download a document, or use external material without that specific permission. The same rule applies whenever a material gap becomes apparent during research, planning, drafting, review, or verification.
+After AI Source Processing completes and before Codex proposes `planning/plan.md`, Codex must assess whether the available project evidence appears sufficient for the active Project Subject. It flags material gaps that may be central to the work—for example, a governing law, contract, amendment, cited precedent, referenced paper, dataset, or missing primary source.
+
+Before calling evidence missing, Codex compares registered sources with the Corpus Map's per-source processing records and considers whether a registered but unprocessed source may contain it. It uses only the source's path, filename, type, and status at this point. If the source may be relevant, Codex offers to process it through the normal approval flow; it does not read it automatically.
+
+If no registered source appears likely to contain the evidence, Codex asks the user to add the document, explicitly authorize a focused web search, or proceed without it. It must not search the web, download a document, process a source, or use external material without the required permission. The same rule applies whenever a material gap becomes apparent during research, planning, drafting, review, or verification.
 
 The panel shows the current state of each selected file: new, queued, processing, processed, stale, failed, or not extractable. It shows a concise reason for failure and provides retry for only the affected files.
 

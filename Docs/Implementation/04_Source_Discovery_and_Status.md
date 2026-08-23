@@ -43,7 +43,7 @@ Codex does not need a registry-search tool. The registry lets EditorLM keep its 
 
 The EditorLM panel shows concise counts for source files, registered files, pending or failed registrations, unsupported files, excluded files, and possible source files outside `sources/`. It does not list those paths or explain the corrective workflow. EditorLM never moves a file; the user may move it normally or ask Codex for help.
 
-`excluded/` is intentionally outside the corpus. Its contents trigger no alert and receive no registry record. `planning/`, `draft/`, `skills/`, `tools/`, `.editorlm/`, and generated Markdown in `docs/` or `knowledge/` are also excluded from placement alerts.
+`excluded/` is intentionally outside the corpus. Its contents trigger no alert and receive no registry record. `planning/`, `base/`, `examples/`, `draft/`, `deliverables/`, `skills/`, `tools/`, `.editorlm/`, and generated Markdown in `docs/` or `knowledge/` are also excluded from placement alerts. The four writing-artifact folders never enter source registration.
 
 The panel has no processing or stage-specific action. It always displays **Ask the agent how to continue** after initialization. Codex decides whether deeper processing would help, recommends the smallest useful scope, and waits for explicit approval.
 

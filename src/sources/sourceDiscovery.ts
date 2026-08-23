@@ -14,7 +14,7 @@ export interface SourceInventory {
 }
 
 const ignoredTopLevelFolders = new Set([
-  ".editorlm", ".git", ".vscode", "docs", "draft", "excluded", "knowledge", "planning", "skills", "tools",
+  ".editorlm", ".git", ".vscode", "base", "deliverables", "docs", "draft", "examples", "excluded", "knowledge", "planning", "skills", "tools",
 ]);
 
 const generatedKnowledgeExtensions = new Set([".md", ".markdown"]);

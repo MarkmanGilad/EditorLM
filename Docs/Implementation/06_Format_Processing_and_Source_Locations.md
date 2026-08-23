@@ -1,12 +1,12 @@
 # Stage 6 — Format Processing and Source Locations
 
-**Status:** Implemented and automated-tested for Stage 6.1–6.7. Stage 6.8 is implemented as approval-gated Codex-vision guidance; it deliberately has no OCR extractor. A real Codex session must still validate the user-facing approval conversation and generated Level A–C knowledge artifacts.
+**Status:** Implemented and automated-tested for Stage 6.1–6.7. Stage 6.8 is implemented as approval-gated Codex-vision guidance; OCR is planned separately in Stage 10 and is not implemented yet. A real Codex session must still validate the user-facing approval conversation and generated Level A–C knowledge artifacts.
 
 ## Local extraction environment
 
 Stage 6 uses deterministic local Python libraries, not a provider or a second agent. The development package list is pinned in [`python-requirements-dev.txt`](../../python-requirements-dev.txt): Beautiful Soup for HTML, Python's built-in `csv` module for CSV, `openpyxl` for `.xlsx`, `xlrd` for `.xls`, `pypdf` for selectable-text PDFs, `python-docx` for DOCX, and `python-pptx` for PPTX. `xlwt` is a development test-fixture library only.
 
-During development, these packages are installed manually in the developer's Python environment. They are not installed inside an EditorLM project and are not part of the VSIX. The Windows installer creates and verifies one EditorLM-owned private Python runtime per user, including when the user has no system Python. Projects invoke that fixed runtime explicitly. Installation provisions the deterministic local libraries; source contents are not read and extraction does not run until the user approves the relevant work.
+During development, these packages are installed manually in the developer's Python environment. They are not installed inside an EditorLM project and are not part of the VSIX. The Windows and macOS installers create and verify one EditorLM-owned private Python runtime per user, including when the user has no suitable Python. Projects invoke that fixed runtime explicitly. Installation provisions the deterministic local libraries; source contents are not read and extraction does not run until the user approves the relevant work.
 
 ## Intended goal
 
@@ -18,7 +18,7 @@ CSV and Excel are source inputs, not working documents. The user can view them i
 
 ### Stage 6.1 — HTML and HTM
 
-Implemented. The preferred `tools/extract-source.py` command handles HTML/HTM and the other locally extractable formats; the earlier `tools/extract-html.py` remains available for compatibility. After the user explicitly approves a registered HTML/HTM source, Codex runs the documented `%LOCALAPPDATA%\EditorLM\runtime\python-3.12.10\Scripts\python.exe` command from the project root. The tool uses Beautiful Soup to extract local static HTML only: it never downloads pages, executes JavaScript, follows links, uses a browser, or calls a provider. It writes parsed text and a tag/row-to-text-line location map under `.editorlm/processed/<source-id>/`, then updates the existing registry and processing log. It accepts one source below `sources/` per invocation and preserves the original unchanged.
+Implemented. The preferred `tools/extract-source.py` command handles HTML/HTM and the other locally extractable formats; the earlier `tools/extract-html.py` remains available for compatibility. After the user explicitly approves a registered HTML/HTM source, Codex runs the documented private-runtime command for the current operating system from the project root. The tool uses Beautiful Soup to extract local static HTML only: it never downloads pages, executes JavaScript, follows links, uses a browser, or calls a provider. It writes parsed text and a tag/row-to-text-line location map under `.editorlm/processed/<source-id>/`, then updates the existing registry and processing log. It accepts one source below `sources/` per invocation and preserves the original unchanged.
 
 Automated tests cover metadata-only automatic registration, headings, links, tables, ignored script content, malformed markup, source preservation, parsed-text output, location-map output, and registry/log updates. A real Codex session must still validate the approval prompt and the subsequent Level A–C knowledge-artifact workflow.
 
@@ -48,7 +48,7 @@ Implemented. `extract-source.py` locally converts RTF without an additional depe
 
 ### Stage 6.8 — Images
 
-Implemented as Codex guidance, not a custom image-processing engine. Only after the user approves the source scope, Codex may use vision to describe a chart, diagram, photograph, layout, or short visible label. It must mark the saved description and corpus-map reference as AI-derived visual interpretation. If an image is primarily long or dense text, Codex must stop and report that OCR is not implemented yet; it must not transcribe, guess, or call an OCR service. A later OCR stage may use vision only where OCR output remains unclear.
+Implemented as Codex guidance, not a custom image-processing engine. Only after the user approves the source scope, Codex may use vision to describe a chart, diagram, photograph, layout, or short visible label. It must mark the saved description and corpus-map reference as AI-derived visual interpretation. If an image is primarily long or dense text, Codex must stop and report that OCR is not implemented yet; it must not transcribe, guess, or call an OCR service. Stage 10 plans local OCR with targeted vision review only where OCR output remains unclear.
 
 Each sub-stage must preserve originals, write a precise location map where the format permits, show a retryable failure for unsupported variants, and pass its representative tests before the next format begins.
 

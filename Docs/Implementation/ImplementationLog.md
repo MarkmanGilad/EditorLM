@@ -2,6 +2,7 @@
 
 ## Contents
 
+- [2026-08-22 — Stage 9 writing and delivery workflow](#2026-08-22--stage-9-writing-and-delivery-workflow)
 - [2026-08-22 — Installation consent and automatic embedding](#2026-08-22--installation-consent-and-automatic-embedding)
 - [2026-08-22 — Code and structured-text sources](#2026-08-22--code-and-structured-text-sources)
 - [2026-08-22 — Stage 8 local embedding and semantic retrieval core](#2026-08-22--stage-8-local-embedding-and-semantic-retrieval-core)
@@ -24,10 +25,19 @@
 - [2026-08-18 — RTF local conversion](#2026-08-18--rtf-local-conversion)
 - [2026-08-18 — PDF extraction selection fix](#2026-08-18--pdf-extraction-selection-fix)
 - [2026-08-18 — Workflow-default restoration](#2026-08-18--workflow-default-restoration)
-- [2026-08-17 — Stage 10 Windows installer foundation](#2026-08-17--stage-10-windows-installer-foundation)
+- [2026-08-17 — Stage 12 Windows installer foundation](#2026-08-17--stage-12-windows-installer-foundation)
 - [2026-08-18 — Stage 7 gateway foundation](#2026-08-18--stage-7-gateway-foundation)
 - [2026-08-19 — Stage 7 end-to-end verification](#2026-08-19--stage-7-end-to-end-verification)
 - [2026-08-19 — Development handoff](#2026-08-19--development-handoff)
+
+## 2026-08-22 — Stage 9 writing and delivery workflow
+
+- Manually verified DOCX and PPTX creation, retained-base copy editing, English/Hebrew preservation, rendered inspection, and source-file hash preservation with isolated temporary artifacts. PowerPoint overflow and template-fidelity checks passed; a reproducible fixture and evidence report remain a Stage 12 release requirement.
+- Added concise managed Plan, Draft, combined Review and Verify, compatibility Verify, and Finalize skills. Shared base/example/evidence rules live once in generated `AGENTS.md`.
+- Excluded optional `base/`, `examples/`, `draft/`, and `deliverables/` folders from source discovery without creating them during initialization; generated and migrated project maps link to them as optional writing artifacts.
+- Existing-project refresh and default restoration preserve user skills, sources, base files, examples, plans, drafts, verification records, and deliverables.
+- Ran `npm test`: 93 tests passed; the external Supabase integration test remained intentionally skipped. Real rendered deliverables remain Stage 12 release gates.
+- Packaged matching `editorlm-0.0.117.vsix` and `EditorLM-Setup-0.0.117.exe` release artifacts, verified their embedded/product versions and required compiled workflow files, and removed the superseded `0.0.116` pair.
 
 ## 2026-08-22 — Installation consent and automatic embedding
 
@@ -86,7 +96,7 @@
 - Updated the managed Source Processing skill to make Codex inspect exceptionally long sources incrementally and choose coherent boundaries instead of adding a smart EditorLM splitting algorithm.
 - Physical exact-text section files are created by default under the source's processed folder, linked through `DOCUMENT_MAP.md`, validated for complete ordered coverage, and retained as children of one registered source.
 - Section-level neutral and active-context summaries now precede document-level synthesis, preventing the complete long document from being loaded before decomposition.
-- Assigned the real-project long-document behavioral evaluation and its release-blocking pass conditions to Stage 10 rather than treating generated-skill assertions as end-to-end validation.
+- Assigned the real-project long-document behavioral evaluation and its release-blocking pass conditions to the evaluation and packaging stage rather than treating generated-skill assertions as end-to-end validation.
 - Updated product and implementation documentation, added regression coverage, and bumped the release version to `0.0.101`.
 
 ## 2026-08-21 — Compact Project Subject contract
@@ -330,7 +340,7 @@ Ran `npm test` successfully with 21 passing tests, including local registry/log 
 - Project setup now creates `skills/user/` for user-created or user-customized skills. The restoration action preserves that folder and restores only known EditorLM workflow defaults.
 - `docs/PROJECT_MAP.md` now explicitly links default skills and `skills/user/`; existing maps receive that marked navigation section without replacing their content.
 
-## 2026-08-17 — Stage 10 Windows installer foundation
+## 2026-08-17 — Stage 12 Windows installer foundation
 
 ### Completed
 
@@ -392,3 +402,72 @@ Ran `npm test` successfully with 20 passing tests, including the installer launc
 - An isolated CLI probe confirmed that installing a local VSIX cannot create a missing named profile. The required GUI bootstrap now uses an actual ten-second deadline, continuously re-hides every new VS Code handle through all extension installs, and closes/stops the hidden bootstrap in a `finally` block before presenting the final EditorLM window.
 - Added a prominent first-screen and progress notice that VS Code may open and close during setup and that the user should wait for the final EditorLM window.
 - Verified the change with the full local suite: 93 tests passed and the explicit external Supabase integration test remained skipped.
+
+## 2026-08-22 — Stage 7/8 production gateway deployment
+
+- Ran all three pending Stage 7/8 migrations plus the 23-assertion pgTAP suite inside a rollback transaction against the production schema; all assertions passed before any persistent update.
+- Applied the hardening, bounded-recovery, and service-policy migrations in one transaction and deployed the matching `embedding-gateway` Edge Function. Post-deployment schema checks passed, and the deployed function code exactly matched the repository revision.
+- Verified the live path through the installed EditorLM bridge in `C:\Users\ASUS\EditorLm - Test`: semantic search returned three current results, and two concurrent requests with one request ID produced exactly one execution and one `request_in_progress` response.
+- Confirmed from the VS Code installation and activation logs that packaged version `0.0.117` was installed into the EditorLM profile and was active before those live checks.
+- Confirmed final account/index state of 46,115 used tokens, zero reserved tokens, four indexed sources, and 42 indexed chunks. The complete local suite still passed 93 tests with only the optional raw-RPC external test skipped.
+
+## 2026-08-22 — macOS beta installer packaging
+
+- Added an unsigned universal macOS beta bundle with one two-condition consent screen, verified official VS Code and Python downloads, the isolated `EditorLM` profile, required extension verification, private extraction runtime, local logs, and saved installation consent.
+- Made usage-consent storage, Codex Node-runtime discovery, and generated private-Python commands macOS-aware while preserving the Windows paths.
+- Added versioned ZIP assembly with Unix executable permissions and release scripts for Windows plus macOS. Static and full-suite checks run on Windows; a clean physical Mac test remains required before broader distribution.
+
+## 2026-08-22 — Extension marketing README
+
+- Added the short public-facing EditorLM README, emphasizing source-grounded writing, local project control, guided workflows, and normal VS Code files.
+- Added Gilad Markman as the extension author and rebuilt the Windows, macOS, and VSIX packages as version 0.0.119. The VSIX contents were verified to include the README, and all 96 local tests passed.
+
+## 2026-08-22 — Multi-window MCP bridge routing
+
+- Replaced the single shared `mcp-bridge.json` with one private descriptor per active VS Code window and workspace-aware MCP routing.
+- Closing one installer, bootstrap, or project window now removes only its own descriptor; stale matching descriptors fall back to another live window.
+- EditorLM now reconciles its MCP registration on every activation, automatically upgrading the former single-file bridge path without another user approval.
+- Added concurrent-window and stale-window regression coverage; 100 tests passed, the optional external database test remained skipped, and matching VSIX, Windows, and macOS packages were built as version `0.0.120`.
+
+## 2026-08-22 — Protected drafting formats
+
+- Clarified that Markdown is the default intermediate writing format and that intended final DOCX/PPTX files normally belong to Finalize.
+- Preserved the user's ability to explicitly request an earlier DOCX/PPTX creation or update; such work uses a separate copy under `draft/` and does not imply finalization.
+- Made files under `sources/`, `base/`, and `examples/` immutable workflow inputs. Requested changes always use a separate copy, and only files intended as final outputs belong under `deliverables/`.
+- Updated managed Draft and Finalize skills, automatic existing-project refresh, Stage 9 documentation, and regression assertions.
+- Built matching version `0.0.121` release packages after 100 tests passed; the optional external database test remained skipped.
+
+## 2026-08-22 — Stage 10 OCR planning
+
+- Added Stage 10 for local English/Hebrew OCR of scanned PDFs and text-heavy images, with confidence/location artifacts and mandatory Codex review of empty, low-confidence, anomalous, and sampled high-confidence regions.
+- Kept originals immutable, raw OCR distinct from reviewed readable text, and summaries/embedding blocked until required review is complete or limitations are recorded.
+- Selected Tesseract 5 with `heb+eng` language data plus a local PDF page renderer, and removed the rejected engine and cloud alternatives from the implementation plan.
+- Added an OCR capability/packaging spike, representative quality tests, and one Source Processing approval without per-page prompts. macOS OCR packaging now depends on a clean-Mac end-to-end verification of the existing installer and private-Python runtime before adding the native Tesseract dependency.
+- Renumbered directed retrieval, evaluation/packaging, protected policy, and production operations to Stages 11–14 and updated repository cross-references.
+
+## 2026-08-22 — Incremental user-document editing
+
+- Added a default rule for broad changes to existing user-facing working or deliverable documents: Codex presents one or two proposed changes from the beginning, waits for approval, applies them, and then continues in the same small groups.
+- Preserved an explicit user override to apply all changes at once and kept plans, verification records, work logs, corpus artifacts, summaries, managed guidance, and other internal project files batch-editable.
+- Updated generated project guidance, existing-project refresh markers, Stage 9 documentation, and regression assertions without lengthening each task-specific skill.
+
+## 2026-08-23 — Managed user-project skill cleanup
+
+- Refactored all ten generated EditorLM user-project skills and added required YAML `name` and `description` metadata.
+- Removed repeated language and concise-response blocks from every skill; those shared rules now remain only in project `AGENTS.md`.
+- Moved document-led Project Definition and exceptionally-long-source instructions into two conditional references, preserving their approval and source-integrity boundaries without loading them for ordinary work.
+- Replaced minimum writing-skill word counts with maximum-only limits and reduced generated entrypoints to 62–272 words.
+- Updated initialization, existing-project refresh, default restoration, and tests for the managed references. The full suite passed 100 tests; one optional external database test remained skipped.
+
+## 2026-08-23 — Project file visibility selector
+
+- Added **Clean view / Show EditorLM files** to the initialized EditorLM panel using the native workspace `files.exclude` setting.
+- Limited the change to `.editorlm/`, `.vscode/`, and root `AGENTS.md`; unrelated exclusions, settings, files, registration, and workflow state remain unchanged.
+- New projects start clean, while existing projects and workflow-default restoration preserve the selected view. The full suite passed 106 tests; one optional external database test remained skipped.
+
+## 2026-08-23 — User-controlled workflow order
+
+- Changed the managed workflow sequence from mandatory gates to recommendations: Codex explains a skipped step once, then follows the user's choice without creating omitted artifacts.
+- Direct document requests no longer create `PLAN.md` automatically; direct named-source processing is limited to and approved for that source only.
+- Required created-document reports to include both file name and containing folder, while retaining source protection and separate approval for external actions.
+- Updated the affected Source Processing, Evidence Review, Draft, Review, and Finalize skills without duplicating the shared rule. All 106 runnable tests passed; one optional database test remained skipped.

@@ -1,4 +1,5 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 
@@ -9,9 +10,21 @@ export interface EditorLmUsageConsent {
   codexToolsAccepted: true;
 }
 
-export function defaultUsageConsentPath(localAppData = process.env.LOCALAPPDATA): string {
-  if (!localAppData) throw new Error("LOCALAPPDATA is unavailable; EditorLM cannot store usage consent.");
-  return join(localAppData, "EditorLM", "state", "usage-consent.json");
+export function editorLmApplicationDataRoot(
+  platform = process.platform,
+  environment: NodeJS.ProcessEnv = process.env,
+  home = homedir(),
+): string {
+  if (platform === "win32") {
+    if (!environment.LOCALAPPDATA) throw new Error("LOCALAPPDATA is unavailable; EditorLM cannot store local state.");
+    return environment.LOCALAPPDATA;
+  }
+  if (platform === "darwin") return join(home, "Library", "Application Support");
+  return environment.XDG_DATA_HOME || join(home, ".local", "share");
+}
+
+export function defaultUsageConsentPath(applicationDataRoot = editorLmApplicationDataRoot()): string {
+  return join(applicationDataRoot, "EditorLM", "state", "usage-consent.json");
 }
 
 export async function hasUsageConsent(consentPath = defaultUsageConsentPath()): Promise<boolean> {

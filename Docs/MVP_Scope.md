@@ -44,7 +44,7 @@ The user should be able to turn a folder of mixed research material into a sourc
 - Optional Git initialization only; version history, commits, and reverts remain Git/VS Code features.
 - Source input: selectable-text PDF, DOCX, PPTX, RTF, Excel (`.xlsx`, `.xls`), CSV, Markdown, plain text, common source-code and text-configuration formats, and images.
 - Codex-assisted extraction of supported text and source locations where the format allows it. EditorLM uses Codex's existing document, PDF, presentation, and workspace-tool capabilities rather than building a separate extraction engine; it preserves the resulting normalized text and location metadata locally.
-- Model vision for images, scanned pages, diagrams, charts, layouts, and visual slide content; output is labeled as AI-derived visual interpretation or visible-text transcription.
+- Model vision for diagrams, charts, layouts, visual slide content, and short visible labels; output is labeled as AI-derived visual interpretation. Stage 10 separately plans local OCR and agent review for scanned pages and text-heavy images.
 - Global Processing: source metadata, chunks, embeddings, corpus map, and `GENERAL_SUMMARY.md` files.
 - Context Processing: high-recall context-directed summaries stored with their source version and selected Project Subject.
 - Codex-led decomposition of exceptionally long approved sources into exact physical section files plus a document map, followed by section-level summaries and document-level synthesis; EditorLM does not implement a smart splitting algorithm.
@@ -70,7 +70,7 @@ The MVP is ready for a user test when all of the following work in one local pro
 - A user can choose separate conversation and artifact languages and see the resulting policy in project `AGENTS.md`.
 - A user who selects a non-English conversation language receives all default project skills in that language.
 - A user can process at least one source in each supported text format and see its general and context-directed knowledge artifacts.
-- A user can include an image or scanned page and receive a clearly labeled model-vision result.
+- A user can include a non-text image or short-label image and receive a clearly labeled model-vision result; scanned text remains pending Stage 10 OCR.
 - A user can ask a source-grounded question and follow its source links back to the relevant original file and location where available.
 - A user can run the verify skill and receive a clear result for each checked reference: correct source/location and supported claim, incorrect or incomplete reference, uncertain support, or unsupported claim.
 - A user can use `@` to constrain a Codex request to a file, folder, plan, or draft.
@@ -82,7 +82,7 @@ The MVP is ready for a user test when all of the following work in one local pro
 
 - A custom agent, custom chat engine, parallel session history, custom Markdown diff system, custom model/account controls, or wrappers for Codex's normal file-reading/search operations.
 - Persistent version history outside Git.
-- Dedicated OCR for long text-heavy images or scanned documents.
+- Stage 10 local OCR and agent-reviewed text for long text-heavy images or scanned documents.
 - Formal citation formatting or reference-manager integrations.
 - A custom EditorLM export engine, conversion workflow, or export UI.
 - Payment collection, a user-facing usage dashboard, or a hosted corpus/vector database. The minimal EditorLM account and embedding gateway are in scope solely to provide EditorLM-paid embeddings securely.

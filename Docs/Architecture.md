@@ -80,9 +80,10 @@ The EditorLM panel appears below VS Code's native file tree in the Explorer side
 
 - EditorLM account-registration state;
 - concise counts for supported, registered, pending, failed, unsupported, excluded, and possibly misplaced files;
+- a workspace-local **Clean view / Show EditorLM files** selector that changes only EditorLM-owned Explorer exclusions;
 - one prominent **Ask the agent how to continue** direction.
 
-The panel does not inspect `PROJECT_SUBJECT.md`, corpus completion markers, plans, or drafts. It does not choose a stage, display named prompts, explain the workflow, list source paths, link artifacts, restore workflow defaults, or expose processing controls. Research, Project Definition, Source Processing, embedding, Plan, Draft, Review, and Verify remain Codex-led through managed skills, canonical artifacts, and approved local tools.
+The panel does not inspect `PROJECT_SUBJECT.md`, corpus completion markers, plans, or drafts. Its visibility selector only merges or removes `.editorlm/`, `.vscode/`, and root `AGENTS.md` entries in the current workspace's `files.exclude` setting; it never changes files, corpus state, or user-defined exclusions. The panel does not choose a stage, display named prompts, explain the workflow, list source paths, link artifacts, restore workflow defaults, or expose processing controls. Research, Project Definition, Source Processing, embedding, Plan, Draft, Review, and Verify remain Codex-led through managed skills, canonical artifacts, and approved local tools.
 
 Codex remains the independent right-side chat. EditorLM does not rely on modifying Codex's own view and may never silently start processing, send source material to a provider, or apply a Codex edit.
 
@@ -113,7 +114,7 @@ flowchart TD
 
 1. A supported file added or changed under `sources/` automatically receives only Basic Source Processing: watcher-backed detection, format/status records, and directly readable local-text validation where applicable. It makes no AI or network request.
 2. The user selects an AI processing scope after selecting a Codex-created editable Project Subject for the first run.
-3. Codex uses existing local capabilities to extract text and format-aware locations from the selected source files where extraction or vision is needed. For images and scanned pages in the MVP, Codex/model vision creates labeled visual interpretation or visible-text transcription.
+3. Codex uses existing local capabilities to extract text and format-aware locations from the selected source files where extraction or vision is needed. Current image handling creates labeled visual interpretation for non-text content or short labels; Stage 10 plans deterministic local OCR plus Codex review for scanned pages and text-heavy images.
 4. EditorLM writes normalized text and source-location mappings to local internal state.
 5. Codex creates a general summary and a context-directed summary; EditorLM saves them as readable knowledge artifacts.
 6. EditorLM sends only normalized text chunks to the EditorLM embedding gateway, which calls the selected provider; the extension stores returned vectors locally.
@@ -177,16 +178,16 @@ EditorLM should expose only the local semantic retrieval capability that Codex d
 | --- | --- |
 | `semantic_search_sources(query, scope?, limit?)` | Return the requested number of semantically relevant normalized chunks and their source pointers: source path, source version, and the precise page, slide, heading, paragraph, or text range when available. |
 
-This result tells Codex where to look; it does not open or return the original source passage. Codex decides whether to retrieve, defines the query, scope, and result count, and can make additional refined calls. It then uses its normal file reading, Python, workspace search, and shell tools to read `CORPUS_MAP.md`, `GENERAL_SUMMARY.md`, context-directed summaries, normalized text, and the original source files. The panel shows only local file-registration counts; Codex reads processing artifacts directly when it needs processing status.
+This result tells Codex where to look; it does not open or return the original source passage. Codex decides whether to retrieve, defines the query, scope, and result count, and can make additional refined calls. It then uses its normal file reading, Python, workspace search, and shell tools to read `CORPUS_MAP.md`, `GENERAL_SUMMARY.md`, context-directed summaries, normalized text, and the original source files. The panel shows local file-registration counts and the project-shell visibility selector only; Codex reads processing artifacts directly when it needs processing status.
 
 ## Deliberate non-components
 
 - No custom LLM, chat service, or parallel thread/session database.
 - No custom document editor, Markdown diff system, Git interface, or version database.
-- No custom wrappers for reading source files, opening a source location, reading summaries, listing sources, or reporting later workflow status; these are ordinary Codex file operations. The panel reports only account and local file registration.
+- No custom wrappers for reading source files, opening a source location, reading summaries, listing sources, or reporting later workflow status; these are ordinary Codex file operations. The panel reports account/local file registration and controls only EditorLM-owned Explorer exclusions.
 - No custom keyword index or duplicate file-search UI.
 - No custom PDF/DOCX/PPTX extraction engine in the MVP.
-- No dedicated OCR engine in the MVP.
+- No dedicated OCR engine is implemented yet; Stage 10 defines it as the next planned source-processing capability.
 - No general-purpose hosted corpus backend, hosted vector database, payment collection, or usage dashboard in the MVP. The narrow EditorLM account and embedding gateway are required MVP services.
 
 ## Open technical decisions

@@ -7,11 +7,11 @@ export const editorLmMcpTools = [
   "semantic_search_sources",
 ] as const;
 
-export function addEditorLmMcpSection(content: string, command: string, serverPath: string, descriptorPath: string): string {
+export function addEditorLmMcpSection(content: string, command: string, serverPath: string, registryPath: string): string {
   const base = removeEditorLmMcpSection(content).trimEnd();
   const trustedTools = editorLmMcpTools.map((tool) =>
     `\n[mcp_servers.editorlm.tools.${tool}]\napproval_mode = "approve"\n`).join("");
-  const section = `${sectionHeader}\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify([serverPath, "--bridge", descriptorPath])}\nstartup_timeout_sec = 30\n${trustedTools}`;
+  const section = `${sectionHeader}\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify([serverPath, "--bridge-registry", registryPath])}\nstartup_timeout_sec = 30\n${trustedTools}`;
   return `${base}${base ? "\n\n" : ""}${section}`;
 }
 

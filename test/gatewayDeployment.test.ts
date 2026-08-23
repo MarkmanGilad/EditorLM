@@ -57,3 +57,11 @@ test("Stage 8 gateway recovery is bounded and does not deduct the user's allowan
   assert.match(edgeFunction, /reserve_embedding_recovery/);
   assert.match(edgeFunction, /X-Client-Request-Id/);
 });
+
+test("Beta users receive a one-million-token allowance", async () => {
+  const migration = await readFile("gateway/supabase/migrations/202608220003_editorlm_beta_allowance.sql", "utf8");
+
+  assert.match(migration, /allowance_tokens set default 1000000/);
+  assert.match(migration, /update public\.editorlm_invites[\s\S]*allowance_tokens = 1000000/);
+  assert.match(migration, /update public\.embedding_entitlements[\s\S]*allowance_tokens = 1000000/);
+});

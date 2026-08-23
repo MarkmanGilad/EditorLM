@@ -13,32 +13,32 @@ export async function isEditorLmMcpRegistered(): Promise<boolean> {
   try { return hasEditorLmMcpSection(await fs.readFile(codexConfigPath(), "utf8")); } catch { return false; }
 }
 
-export async function applyInstallationMcpRegistration(context: vscode.ExtensionContext, descriptorPath: string): Promise<boolean> {
+export async function applyInstallationMcpRegistration(context: vscode.ExtensionContext, registryPath: string): Promise<boolean> {
   if (!await hasUsageConsent()) return false;
-  if (context.globalState.get<boolean>(installationRegistrationAppliedKey, false)) return isEditorLmMcpRegistered();
-  await registerEditorLmMcp(context, descriptorPath);
+  // Reconcile on every activation so upgrades can replace an older bridge path.
+  await registerEditorLmMcp(context, registryPath);
   await context.globalState.update(installationRegistrationAppliedKey, true);
   return true;
 }
 
-export async function enableEditorLmMcp(context: vscode.ExtensionContext, descriptorPath: string): Promise<boolean> {
+export async function enableEditorLmMcp(context: vscode.ExtensionContext, registryPath: string): Promise<boolean> {
   if (!await hasUsageConsent()) {
     void vscode.window.showWarningMessage("Accept the EditorLM installation conditions before enabling its Codex tools.");
     return false;
   }
-  await registerEditorLmMcp(context, descriptorPath);
+  await registerEditorLmMcp(context, registryPath);
   await context.globalState.update(installationRegistrationAppliedKey, true);
   void vscode.window.showInformationMessage("EditorLM tools were registered. Restart Codex or open a new Codex task to load them.");
   return true;
 }
 
-async function registerEditorLmMcp(context: vscode.ExtensionContext, descriptorPath: string): Promise<void> {
+async function registerEditorLmMcp(context: vscode.ExtensionContext, registryPath: string): Promise<void> {
   const runtimeServer = await installRuntime(context);
   const nodeCommand = await findSqliteCapableNodeRuntime();
   const configPath = codexConfigPath();
   await fs.mkdir(path.dirname(configPath), { recursive: true });
   const current = await fs.readFile(configPath, "utf8").catch(() => "");
-  const updated = addEditorLmMcpSection(current, nodeCommand, runtimeServer, descriptorPath);
+  const updated = addEditorLmMcpSection(current, nodeCommand, runtimeServer, registryPath);
   await atomicWrite(configPath, updated);
 }
 

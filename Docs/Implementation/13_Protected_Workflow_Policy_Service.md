@@ -1,4 +1,4 @@
-# Stage 11 — Protected Workflow Policy Service
+# Stage 13 — Protected Workflow Policy Service
 
 **Status:** Planned. This stage follows the design and testing of the detailed Research, Plan, Draft, Review, and Verify workflows. It protects high-value EditorLM workflow know-how without turning EditorLM into a hosted document service.
 

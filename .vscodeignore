@@ -1,5 +1,6 @@
 .editorlm/**
 AGENTS.md
+CLAUDE.md
 .gitignore
 Docs/**
 gateway/**

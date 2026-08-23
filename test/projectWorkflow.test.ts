@@ -30,6 +30,30 @@ import { getEditorLmPanelHtml } from "../src/ui/panel.js";
 
 const execFileAsync = promisify(execFile);
 
+function wordCount(value: string): number {
+  return value.trim().split(/\s+/).filter(Boolean).length;
+}
+
+const managedSkillNames = [
+  "project-context",
+  "source-processing",
+  "evidence-review",
+  "embedding",
+  "research",
+  "plan",
+  "draft",
+  "review",
+  "verify",
+  "finalize",
+] as const;
+
+function assertManagedSkillEnvelope(skill: string, name: string, maximumWords: number): void {
+  assert.match(skill, new RegExp(`^---\\nname: ${name}\\ndescription: [^\\n]+\\n---`));
+  assert.match(skill, /shared language, brevity, approval, evidence, writing, and next-action rules in project `AGENTS\.md`/);
+  assert.doesNotMatch(skill, /editorlm-response-language|editorlm-concise-responses|Converse with the user in/);
+  assert.ok(wordCount(skill) <= maximumWords, `${name} must remain at or below ${maximumWords} words`);
+}
+
 async function runSourceExtractor(root: string, source: string, environment?: NodeJS.ProcessEnv): Promise<void> {
   await execFileAsync("python", [
     join(root, ".editorlm", "tools", "extract-source.py"),
@@ -107,6 +131,32 @@ test("project setup opens Office formats with the local Office Viewer by default
   }
 });
 
+test("project setup preserves existing workspace settings while enabling clean view", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-existing-settings-"));
+  try {
+    await mkdir(join(root, ".vscode"), { recursive: true });
+    await writeFile(join(root, ".vscode", "settings.json"), JSON.stringify({
+      "files.exclude": { "**/*.tmp": true },
+      "workbench.editorAssociations": { "*.md": "default" },
+      "editor.wordWrap": "on",
+    }), "utf8");
+
+    await initializeProject(root, { conversation: "English", artifact: "English" });
+    const settings = JSON.parse(await readFile(join(root, ".vscode", "settings.json"), "utf8")) as Record<string, any>;
+    assert.deepEqual(settings["files.exclude"], {
+      "**/*.tmp": true,
+      "**/.editorlm": true,
+      "**/.vscode": true,
+      "**/AGENTS.md": true,
+    });
+    assert.equal(settings["workbench.editorAssociations"]["*.md"], "default");
+    assert.equal(settings["workbench.editorAssociations"]["*.docx"], "office-viewer.docx");
+    assert.equal(settings["editor.wordWrap"], "on");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("project setup preserves existing gitignore rules and excludes EditorLM local state", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-gitignore-"));
   try {
@@ -129,7 +179,7 @@ test("every project-initialization entry point enforces the active account gate"
   assert.match(initializer, /return;/);
 });
 
-test("restoring EditorLM workflow defaults preserves sources, knowledge, and user skills", async () => {
+test("restoring EditorLM workflow defaults preserves sources, knowledge, user skills, and writing artifacts", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-restore-defaults-"));
   try {
     await initializeProject(root, { conversation: "Hebrew", artifact: "English" });
@@ -141,6 +191,17 @@ test("restoring EditorLM workflow defaults preserves sources, knowledge, and use
     await mkdir(join(root, "sources"), { recursive: true });
     await writeFile(join(root, "sources", "evidence.txt"), "Original evidence\n", "utf8");
     await writeFile(join(root, ".editorlm", "knowledge", "corpus", "GENERAL_SUMMARY.md"), "Existing summary\n", "utf8");
+    await Promise.all(["base", "examples", "draft", "deliverables"].map((folder) => mkdir(join(root, folder), { recursive: true })));
+    await writeFile(join(root, "base", "original.md"), "Original base\n", "utf8");
+    await writeFile(join(root, "examples", "example.md"), "Example only\n", "utf8");
+    await writeFile(join(root, "draft", "working.md"), "Working draft\n", "utf8");
+    await writeFile(join(root, "deliverables", "final.docx"), "Binary placeholder\n", "utf8");
+    await writeFile(join(root, "PLAN.md"), "Plan\n", "utf8");
+    await writeFile(join(root, "VERIFICATION.md"), "Verification\n", "utf8");
+    await writeFile(join(root, ".vscode", "settings.json"), JSON.stringify({
+      "files.exclude": { "**/*.tmp": true },
+      "editor.wordWrap": "on",
+    }), "utf8");
 
     await restoreEditorLmWorkflowDefaults(root);
 
@@ -148,12 +209,25 @@ test("restoring EditorLM workflow defaults preserves sources, knowledge, and use
     assert.match(agents, /Converse with the user in: Hebrew/);
     assert.match(agents, /Keep user skills in `\.editorlm\/skills\/user\//);
     assert.doesNotMatch(agents, /Changed workflow/);
-    assert.match(await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "utf8"), /# Source Processing/);
+    const restoredSourceSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "utf8");
+    assertManagedSkillEnvelope(restoredSourceSkill, "source-processing", 280);
+    await stat(join(root, ".editorlm", "skills", "defaults", "source-processing", "references", "long-document-decomposition.md"));
+    await stat(join(root, ".editorlm", "skills", "defaults", "project-context", "references", "document-led-definition.md"));
     assert.match(await readFile(join(root, ".editorlm", "tools", "extract-source.py"), "utf8"), /def extract_pdf/);
     await stat(join(root, ".editorlm", "skills", "user"));
     assert.equal(await readFile(join(root, ".editorlm", "skills", "user", "my-method", "SKILL.md"), "utf8"), "# My user skill\n");
     assert.equal(await readFile(join(root, "sources", "evidence.txt"), "utf8"), "Original evidence\n");
     assert.equal(await readFile(join(root, ".editorlm", "knowledge", "corpus", "GENERAL_SUMMARY.md"), "utf8"), "Existing summary\n");
+    assert.equal(await readFile(join(root, "base", "original.md"), "utf8"), "Original base\n");
+    assert.equal(await readFile(join(root, "examples", "example.md"), "utf8"), "Example only\n");
+    assert.equal(await readFile(join(root, "draft", "working.md"), "utf8"), "Working draft\n");
+    assert.equal(await readFile(join(root, "deliverables", "final.docx"), "utf8"), "Binary placeholder\n");
+    assert.equal(await readFile(join(root, "PLAN.md"), "utf8"), "Plan\n");
+    assert.equal(await readFile(join(root, "VERIFICATION.md"), "utf8"), "Verification\n");
+    assert.match(await readFile(join(root, ".editorlm", "skills", "defaults", "finalize", "SKILL.md"), "utf8"), /# Finalize/);
+    const restoredSettings = JSON.parse(await readFile(join(root, ".vscode", "settings.json"), "utf8")) as Record<string, any>;
+    assert.deepEqual(restoredSettings["files.exclude"], { "**/*.tmp": true });
+    assert.equal(restoredSettings["editor.wordWrap"], "on");
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -173,6 +247,10 @@ test("Stage 4 classifies sources without reading their contents", () => {
     "sources/~$evidence.docx",
     "sources/archive.zip",
     "outside-paper.docx",
+    "base/original.docx",
+    "examples/model-report.pdf",
+    "draft/working.md",
+    "deliverables/final.pptx",
     "knowledge/generated.md",
     "knowledge/misplaced-source.pdf",
     ".editorlm/excluded/not-for-this-project.pdf",
@@ -671,6 +749,7 @@ test("opening an initialized project queues its existing directly readable sourc
 
 test("EditorLM contributes its setup and registration-status view below the standard Explorer tree", async () => {
   const manifest = JSON.parse(await readFile("package.json", "utf8")) as {
+    author?: string;
     activationEvents: string[];
     scripts: Record<string, string>;
     extensionDependencies: string[];
@@ -691,6 +770,7 @@ test("EditorLM contributes its setup and registration-status view below the stan
     visibility: "visible",
   }]);
   assert.equal(manifest.contributes.viewsContainers?.activitybar, undefined);
+  assert.equal(manifest.author, "Gilad Markman");
   assert.ok(manifest.activationEvents.includes("onStartupFinished"));
   assert.ok(manifest.extensionDependencies.includes("openai.chatgpt"));
   assert.ok(manifest.extensionDependencies.includes("mathematic.vscode-pdf"));
@@ -709,6 +789,9 @@ test("EditorLM contributes its setup and registration-status view below the stan
   assert.match(vscodeIgnore, /^release\/$/m);
   assert.match(vscodeIgnore, /^scripts\/$/m);
   assert.match(vscodeIgnore, /^python-requirements-dev\.txt$/m);
+  const readme = await readFile("README.md", "utf8");
+  assert.match(readme, /source-grounded writing/i);
+  assert.match(readme, /Author:\*\* Gilad Markman/);
 });
 
 test("the Windows release launcher installs the adjacent VSIX and can bootstrap VS Code", async () => {
@@ -813,6 +896,39 @@ test("the Windows release launcher installs the adjacent VSIX and can bootstrap 
   assert.match(installerDefinition, /if WizardSilent then/);
   assert.match(installerDefinition, /Silent installation is not supported because EditorLM requires two usage acknowledgements/);
   assert.match(installerDefinition, /Result := False;/);
+});
+
+test("the macOS beta installer preserves consent, private runtime, profile, and package permissions", async () => {
+  const installer = await readFile("installer/macos/Install-EditorLM.command", "utf8");
+  const consent = await readFile("installer/macos/EditorLM-Consent.js", "utf8");
+  const readme = await readFile("installer/macos/README.txt", "utf8");
+  const builder = await readFile("scripts/build-macos-installer.py", "utf8");
+  const manifest = JSON.parse(await readFile("package.json", "utf8")) as { scripts: Record<string, string> };
+
+  assert.match(installer, /^#!\/bin\/bash/m);
+  assert.match(installer, /uname -s.*Darwin/);
+  assert.match(installer, /latest\/darwin-universal\/stable/);
+  assert.match(installer, /TeamIdentifier=UBF8T346G9/);
+  assert.match(installer, /python-3\.12\.10-macos11\.pkg/);
+  assert.match(installer, /BMM5U3QVKW/);
+  assert.match(installer, /Library\/Application Support\/EditorLM/);
+  assert.match(installer, /RUNTIME_ROOT="\$APP_SUPPORT_ROOT\/runtime\/python-/);
+  assert.match(installer, /usage-consent\.json/);
+  assert.match(installer, /--profile "\$EDITORLM_PROFILE"/);
+  assert.match(installer, /openai\.chatgpt/);
+  assert.match(installer, /mathematic\.vscode-pdf/);
+  assert.match(installer, /imfing\.office-viewer-vscode/);
+  assert.match(installer, /force_install="\$\{4:-\}"/);
+  assert.match(installer, /"EditorLM" force/);
+  assert.match(consent, /NSSwitchButton/g);
+  assert.match(consent, /chatGpt\.state/);
+  assert.match(consent, /tokens\.state/);
+  assert.match(readme, /not yet signed or notarized/);
+  assert.match(builder, /0o100755/);
+  assert.match(builder, /create_system = 3/);
+  assert.match(manifest.scripts["package:macos"], /build-macos-installer\.py/);
+  assert.match(manifest.scripts["package:release"], /build-installer\.ps1/);
+  assert.match(manifest.scripts["package:release"], /build-macos-installer\.py/);
 });
 
 test("EditorLM opens its welcome page only until the project is initialized", () => {
@@ -1035,6 +1151,9 @@ test("initialization creates the approved local project shell", async () => {
     await Promise.all(
       defaultProjectFolders.map((folder) => stat(join(root, folder))),
     );
+    for (const optionalFolder of ["base", "examples", "draft", "deliverables"]) {
+      await assert.rejects(stat(join(root, optionalFolder)));
+    }
 
     const agents = await readFile(join(root, "AGENTS.md"), "utf8");
     assert.match(agents, /Converse with the user in: Hebrew/);
@@ -1045,15 +1164,33 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(agents, /Start Project Definition/);
     assert.match(agents, /\.editorlm\/skills\/defaults\/project-context\/SKILL\.md/);
     assert.match(agents, /follow `\.editorlm\/skills\/defaults\/project-context\/SKILL\.md`/);
-    assert.match(agents, /editorlm-project-subject-start: v7/);
+    assert.match(agents, /editorlm-project-subject-start: v8/);
     assert.match(agents, /document-led Project Definition/);
-    assert.match(agents, /Do not begin broader subject-directed Source Processing until the user approves/);
+    assert.match(agents, /Project Definition is recommended before broader subject-directed Source Processing/);
     assert.match(agents, /one paragraph of 3–5 sentences and no more than 120 words/);
     assert.match(agents, /Never expand `PROJECT_SUBJECT\.md` during later workflow steps/);
     assert.match(agents, /At the end of every response, state one clear next action/);
     assert.match(agents, /editorlm-canonical-status: v1/);
     assert.match(agents, /do not tell the user to run Source Processing again/);
-    assert.match(agents, /editorlm-agent-workflow: v12/);
+    assert.match(agents, /editorlm-agent-workflow: v15/);
+    assert.match(agents, /editorlm-writing-workflow: v4/);
+    assert.match(agents, /recommended writing flow has four actions: \*\*Plan\*\*, \*\*Draft\*\*, \*\*Review and Verify\*\*, and \*\*Finalize\*\*/);
+    assert.match(agents, /workflow order is a recommendation, not a restriction/);
+    assert.match(agents, /do not create the missing artifact automatically/);
+    assert.match(agents, /never create `PLAN\.md` unless the user chooses planning/);
+    assert.match(agents, /create only the requested document/);
+    assert.match(agents, /explicit request to process one existing source defines and approves that local scope/);
+    assert.match(agents, /report both its file name and its containing folder/);
+    assert.match(agents, /A base may supply content, structure\/style, or both, but it is not evidence/);
+    assert.match(agents, /Examples may guide only the recorded structure, tone, depth, layout/);
+    assert.match(agents, /Never modify files under `sources\/`, `base\/`, or `examples\/`/);
+    assert.match(agents, /do not create or modify DOCX\/PPTX files unless the user explicitly requests it/);
+    assert.match(agents, /early binary working copy belongs under `draft\/`/);
+    assert.match(agents, /`deliverables\/` contains files intended as final outputs/);
+    assert.match(agents, /open-ended request to change an existing user-facing working or deliverable document/);
+    assert.match(agents, /present one or two concrete proposed changes and wait for approval/);
+    assert.match(agents, /explicitly asks to apply all changes at once/);
+    assert.match(agents, /does not apply to plans, verification records, work logs, corpus artifacts, summaries, managed guidance/);
     assert.match(agents, /editorlm-concise-responses: v1/);
     assert.match(agents, /only the outcome or decision-essential information/);
     assert.match(agents, /does not shorten a project artifact/);
@@ -1061,7 +1198,7 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(agents, /panel does not choose the workflow stage/);
     assert.ok(agents.indexOf("**Add sources:**") < agents.indexOf("**Project definition:**"));
     assert.match(agents, /Review Evidence Gaps/);
-    assert.match(agents, /Before proposing `PLAN\.md`/);
+    assert.match(agents, /recommended order, not a compulsory sequence/);
     assert.match(agents, /EditorLM-managed scripts under `\.editorlm\/tools\/`/);
 
     const projectMap = await readFile(join(root, ".editorlm", "PROJECT_MAP.md"), "utf8");
@@ -1071,80 +1208,122 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(projectMap, /compact directional context/);
     assert.match(projectMap, /\[Default EditorLM skills\]\(skills\/defaults\/\)/);
     assert.match(projectMap, /\[User skills\]\(skills\/user\/\)/);
+    assert.match(projectMap, /\[Base documents\]\(\.\.\/base\/\)/);
+    assert.match(projectMap, /\[Examples\]\(\.\.\/examples\/\)/);
+    assert.match(projectMap, /\[Drafts\]\(\.\.\/draft\/\)/);
+    assert.match(projectMap, /\[Deliverables\]\(\.\.\/deliverables\/\)/);
     assert.match(agents, /Read `\.editorlm\/PROJECT_MAP\.md`/);
     await assert.rejects(stat(join(root, "PROJECT_MAP.md")));
 
     const skill = await readFile(join(root, ".editorlm", "skills", "defaults", "project-context", "SKILL.md"), "utf8");
-    assert.match(skill, /Converse with the user in Hebrew/);
-    assert.match(skill, /חובה לכתוב כל תשובה למשתמש בעברית/);
     assert.match(skill, /Start Project Definition/);
     assert.match(skill, /What are you writing, and how should these sources support it\?/);
-    assert.match(skill, /Confirm that supported sources are registered/);
-    assert.match(skill, /Do not turn this step into planning, outlining, or a long questionnaire/);
-    assert.match(skill, /Do not create `PROJECT_SUBJECT\.md` yet/);
-    assert.match(skill, /do not ask the user to paste or restate a document/i);
-    assert.match(skill, /named or clearly identified registered source/);
-    assert.match(skill, /request itself is approval/);
-    assert.match(skill, /smallest relevant scope.*wait for explicit approval/s);
-    assert.match(skill, /\.editorlm\/tools\/README\.md/);
-    assert.match(skill, /does not mark normal Source Processing as complete/);
-    assert.match(skill, /outside `sources\/`.*ask the user to add it/s);
+    assert.match(skill, /references\/document-led-definition\.md/);
     assert.match(skill, /exactly one prose paragraph/);
     assert.match(skill, /3–5 complete sentences/);
-    assert.match(skill, /hard maximum of 120 words/);
-    assert.match(skill, /No Markdown headings, lists, tables, sections, source summaries, background narrative, or detailed requirements/);
-    assert.match(skill, /Keep detailed requirements in the original source and move them into `PLAN\.md` only when planning needs them/);
-    assert.doesNotMatch(skill, /Do not add, organize, process, or summarize source files in this skill/);
+    assert.match(skill, /no more than 120 words/);
     assert.match(skill, /editorlm_project_subject: agreed/);
+    const documentLedReference = await readFile(
+      join(root, ".editorlm", "skills", "defaults", "project-context", "references", "document-led-definition.md"),
+      "utf8",
+    );
+    assert.match(documentLedReference, /named or clearly identified registered source authorizes reading or locally converting only that source/);
+    assert.match(documentLedReference, /propose the smallest scope, and wait for approval/);
+    assert.match(documentLedReference, /\.editorlm\/tools\/README\.md/);
+    assert.match(documentLedReference, /does not complete normal Source Processing/);
+    assert.match(documentLedReference, /outside `sources\/`/);
     const processingSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "utf8");
     assert.match(processingSkill, /# Source Processing/);
     assert.match(processingSkill, /Review Evidence Gaps/);
-    assert.match(processingSkill, /smallest useful scope/);
-    assert.match(processingSkill, /Do not install packages/);
-    assert.match(processingSkill, /one-to-three-sentence corpus overview entry/);
-    assert.match(processingSkill, /assess the complete registered corpus/i);
-    assert.match(processingSkill, /Do not include or exclude a source merely because of its format/);
-    assert.match(processingSkill, /include unclear filenames so they can be read/);
-    assert.match(processingSkill, /source code, and supported text configuration/);
-    assert.match(processingSkill, /HTML\/HTM, RTF, CSV/);
-    assert.match(processingSkill, /parsed text, not an original binary file/);
-    assert.match(processingSkill, /completion marker/);
+    assert.match(processingSkill, /smallest relevant cross-format scope/);
+    assert.match(processingSkill, /direct named-source instruction already supplies it/);
+    assert.match(processingSkill, /file is the complete scope/);
+    assert.match(processingSkill, /not the subject, corpus map, or other sources/);
+    assert.match(processingSkill, /\.editorlm\/tools\/README\.md/);
+    assert.match(processingSkill, /references\/long-document-decomposition\.md/);
+    assert.match(processingSkill, /`GENERAL_SUMMARY\.md`/);
+    assert.match(processingSkill, /`ACTIVE_CONTEXT_SUMMARY\.md`/);
     assert.match(processingSkill, /editorlm_source_processed: sources\/path\/to\/file\.ext/);
-    assert.match(processingSkill, /automatic incremental embedding before corpus-wide completion/);
-    assert.match(processingSkill, /Installation consent replaces a separate embedding approval/);
-    assert.match(processingSkill, /Use `PROJECT_SUBJECT\.md` only as compact directional context/);
-    assert.match(processingSkill, /Do not expand or rewrite it during Source Processing/);
-    assert.match(processingSkill, /editorlm-long-document-decomposition: v1/);
-    assert.match(processingSkill, /source byte size only as a preliminary signal/);
-    assert.match(processingSkill, /about 25,000 readable tokens/);
-    assert.match(processingSkill, /Codex—not an EditorLM splitting algorithm—chooses coherent boundaries/);
-    assert.match(processingSkill, /physical derived section files under `\.editorlm\/processed\/<source-id>\/sections\/`/);
-    assert.match(processingSkill, /`\.editorlm\/processed\/<source-id>\/DOCUMENT_MAP\.md`/);
-    assert.match(processingSkill, /exact, ordered, non-overlapping text ranges/);
-    assert.match(processingSkill, /must not become additional corpus sources/);
-    assert.match(processingSkill, /summarize one section at a time/);
-    assert.match(processingSkill, /long or dense text/);
+    assert.match(processingSkill, /Immediately run the embedding skill for each completed source/);
+    assert.match(processingSkill, /editorlm_source_processing: complete/);
     assert.doesNotMatch(processingSkill, /Stage\s+\d/);
     assert.doesNotMatch(processingSkill, /unsupported formats such as HTML or RTF/);
+    const longDocumentReference = await readFile(
+      join(root, ".editorlm", "skills", "defaults", "source-processing", "references", "long-document-decomposition.md"),
+      "utf8",
+    );
+    assert.match(longDocumentReference, /byte size only as a preliminary signal/);
+    assert.match(longDocumentReference, /25,000 readable tokens/);
+    assert.match(longDocumentReference, /Codex chooses coherent boundaries/);
+    assert.match(longDocumentReference, /5,000–10,000 tokens per section/);
+    assert.match(longDocumentReference, /`\.editorlm\/processed\/<source-id>\/sections\/`/);
+    assert.match(longDocumentReference, /`\.editorlm\/processed\/<source-id>\/DOCUMENT_MAP\.md`/);
+    assert.match(longDocumentReference, /ordered, non-overlapping canonical text/);
+    assert.match(longDocumentReference, /never become corpus sources/);
+    assert.match(longDocumentReference, /Summarize one section at a time/);
     const embeddingSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "embedding", "SKILL.md"), "utf8");
-    assert.match(embeddingSkill, /Automatically embed only sources whose required Source Processing artifacts are complete/);
-    assert.match(embeddingSkill, /Corpus-wide Source Processing need not be complete/);
-    assert.match(embeddingSkill, /do not present partial retrieval as whole-corpus coverage/);
-    assert.match(embeddingSkill, /always pass an explicit source-path list/);
+    assert.match(embeddingSkill, /Embed only sources with complete Source Processing artifacts/);
+    assert.match(embeddingSkill, /corpus-wide completion is not required/);
+    assert.match(embeddingSkill, /incomplete corpus, always pass exact source paths and describe retrieval as partial/);
+    assert.match(embeddingSkill, /Installation consent covers both operations; ask for no further approval/);
+    assert.match(embeddingSkill, /extension supplies the 75% warning/);
+    assert.match(embeddingSkill, /Treat results only as navigation pointers and open the local evidence/);
     assert.doesNotMatch(embeddingSkill, /Show the user the selected source count, changed\/reused chunk counts/);
-    assert.match(embeddingSkill, /Do not ask for approval/);
-    assert.match(embeddingSkill, /At 75% usage the extension warns the user/);
     assert.doesNotMatch(embeddingSkill, /time-limited search approval|eight-hour authorization/);
-    for (const skillName of ["project-context", "source-processing", "evidence-review", "embedding", "research", "plan", "draft", "review", "verify"]) {
+    const maximumSkillWords: Record<(typeof managedSkillNames)[number], number> = {
+      "project-context": 220,
+      "source-processing": 280,
+      "evidence-review": 160,
+      "embedding": 240,
+      "research": 80,
+      "plan": 150,
+      "draft": 170,
+      "review": 170,
+      "verify": 80,
+      "finalize": 180,
+    };
+    for (const skillName of managedSkillNames) {
       const managedSkill = await readFile(join(root, ".editorlm", "skills", "defaults", skillName, "SKILL.md"), "utf8");
-      assert.match(managedSkill, /editorlm-concise-responses: v1/);
-      assert.match(managedSkill, /If the user asks for more detail, expand only the requested point/);
+      assertManagedSkillEnvelope(managedSkill, skillName, maximumSkillWords[skillName]);
     }
     const evidenceReviewSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "evidence-review", "SKILL.md"), "utf8");
     assert.match(evidenceReviewSkill, /Review Evidence Gaps/);
+    assert.match(evidenceReviewSkill, /editorlm-evidence-gap-review: v3/);
+    assert.match(evidenceReviewSkill, /\.editorlm\/state\/source-registry\.json/);
+    assert.match(evidenceReviewSkill, /registered but unprocessed source may contain it/);
+    assert.match(evidenceReviewSkill, /using only its path, filename, type, and status/);
+    assert.match(evidenceReviewSkill, /Do not read it automatically/);
+    assert.match(evidenceReviewSkill, /offer normal approved Source Processing/);
+    assert.match(evidenceReviewSkill, /authorize a focused web search/);
     const planSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "plan", "SKILL.md"), "utf8");
-    assert.match(planSkill, /Put detailed structure, requirements, assumptions, and decisions in `PLAN\.md`/);
-    assert.match(planSkill, /Do not expand `PROJECT_SUBJECT\.md`/);
+    assert.match(planSkill, /Create proportional root-level `PLAN\.md`/);
+    assert.match(planSkill, /editorlm_plan: agreed/);
+    assert.match(planSkill, /Record each base\/example path, role, preservation requirement/);
+    const draftSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "draft", "SKILL.md"), "utf8");
+    assert.match(draftSkill, /Default to Markdown under `draft\/`/);
+    assert.match(draftSkill, /shared writing rules govern protected originals, early DOCX\/PPTX copies, final deliverables/);
+    assert.match(draftSkill, /example facts are not evidence/);
+    assert.match(draftSkill, /Never cite a generated summary or invent a citation/);
+    const reviewSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "review", "SKILL.md"), "utf8");
+    assert.match(reviewSkill, /compare the artifact with available subject, plan, requirements, evidence/);
+    assert.match(reviewSkill, /verified with qualification/);
+    assert.match(reviewSkill, /`VERIFICATION\.md`/);
+    assert.match(reviewSkill, /Do not rewrite unless requested/);
+    const verifySkill = await readFile(join(root, ".editorlm", "skills", "defaults", "verify", "SKILL.md"), "utf8");
+    assert.match(verifySkill, /not a separate workflow step/);
+    assert.match(verifySkill, /\.\.\/review\/SKILL\.md/);
+    const finalizeSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "finalize", "SKILL.md"), "utf8");
+    assert.match(finalizeSkill, /Finalize Deliverable/);
+    assert.match(finalizeSkill, /distinguish a final deliverable from an intermediate binary copy/);
+    assert.match(finalizeSkill, /save final output under `deliverables\/` and intermediate output under `draft\/`/);
+    assert.match(finalizeSkill, /Render and inspect every affected page or slide/);
+    assert.match(finalizeSkill, /Report the file name and containing folder/);
+    for (const managedSkill of [planSkill, draftSkill, reviewSkill, finalizeSkill]) {
+      const taskBody = managedSkill.split("## Activation\n\n")[1];
+      assert.ok(taskBody, "writing skill must have a task-specific activation body");
+      assert.ok(wordCount(taskBody) <= 150, "writing skill task body must remain at or below 150 words");
+    }
+    assert.ok(wordCount(verifySkill) <= 80, "compatibility skill must remain short");
     const toolsReadme = await readFile(join(root, ".editorlm", "tools", "README.md"), "utf8");
     assert.match(toolsReadme, /Directly readable sources.*source code.*do not need a conversion command/);
     assert.match(toolsReadme, /create the local quote internally, and execute the valid quote without another approval prompt/);
@@ -1189,6 +1368,9 @@ test("an existing project map receives an explicit user-skills link without repl
     assert.match(map, /Keep this text/);
     assert.match(map, /editorlm-user-skills-map: v1/);
     assert.match(map, /\[User skills\]\(skills\/user\/\)/);
+    assert.match(map, /editorlm-writing-artifacts-map: v1/);
+    assert.match(map, /\[Base documents\]\(\.\.\/base\/\)/);
+    assert.match(map, /\[Deliverables\]\(\.\.\/deliverables\/\)/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -1215,24 +1397,36 @@ test("an existing project receives the clarified Project Subject start rule with
     const agents = await readFile(join(root, "AGENTS.md"), "utf8");
     assert.match(agents, /Keep this text/);
     assert.match(agents, /document-led Project Definition/);
-    assert.match(agents, /Do not begin broader subject-directed Source Processing until the user approves/);
+    assert.match(agents, /Project Definition is recommended before broader subject-directed Source Processing/);
     assert.match(agents, /At the end of every response, state one clear next action/);
-    assert.match(agents, /editorlm-agent-workflow: v12/);
+    assert.match(agents, /editorlm-agent-workflow: v15/);
+    assert.match(agents, /editorlm-writing-workflow: v4/);
+    assert.match(agents, /never create `PLAN\.md` unless the user chooses planning/);
+    assert.match(agents, /present one or two concrete proposed changes and wait for approval/);
     assert.match(agents, /editorlm-concise-responses: v1/);
     assert.match(agents, /one paragraph of 3–5 sentences and no more than 120 words/);
     assert.match(agents, /editorlm-managed-tools: v1/);
     const projectContextSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "project-context", "SKILL.md"), "utf8");
-    assert.match(projectContextSkill, /request itself is approval/);
-    assert.match(projectContextSkill, /does not mark normal Source Processing as complete/);
+    assertManagedSkillEnvelope(projectContextSkill, "project-context", 220);
+    assert.match(projectContextSkill, /references\/document-led-definition\.md/);
+    const documentLedReference = await readFile(join(root, ".editorlm", "skills", "defaults", "project-context", "references", "document-led-definition.md"), "utf8");
+    assert.match(documentLedReference, /authorizes reading or locally converting only that source/);
+    assert.match(documentLedReference, /does not complete normal Source Processing/);
     const processingSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "utf8");
-    assert.match(processingSkill, /Wait for explicit approval/);
-    assert.match(processingSkill, /completion marker/);
-    assert.match(processingSkill, /editorlm-long-document-decomposition: v1/);
-    assert.match(processingSkill, /physical derived section files/);
-    assert.match(processingSkill, /must not become additional corpus sources/);
+    assertManagedSkillEnvelope(processingSkill, "source-processing", 280);
+    assert.match(processingSkill, /direct named-source instruction already supplies it/);
+    assert.match(processingSkill, /editorlm_source_processing: complete/);
+    const longDocumentReference = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "references", "long-document-decomposition.md"), "utf8");
+    assert.match(longDocumentReference, /physical section files/);
+    assert.match(longDocumentReference, /never become corpus sources/);
     assert.doesNotMatch(processingSkill, /RTF remains unsupported/);
     assert.doesNotMatch(processingSkill, /Stage\s+\d/);
     assert.doesNotMatch(processingSkill, /unsupported formats such as HTML or RTF/);
+    const evidenceReviewSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "evidence-review", "SKILL.md"), "utf8");
+    assert.match(evidenceReviewSkill, /editorlm-evidence-gap-review: v3/);
+    assert.match(evidenceReviewSkill, /registered but unprocessed source may contain it/);
+    assert.doesNotMatch(evidenceReviewSkill, /Confirm that Source Processing is complete before continuing/);
+    assert.match(await readFile(join(root, ".editorlm", "skills", "defaults", "finalize", "SKILL.md"), "utf8"), /Render and inspect every affected page or slide/);
     await stat(join(root, ".editorlm", "tools", "extract-html.py"));
     await stat(join(root, ".editorlm", "tools", "extract-source.py"));
     const toolsReadme = await readFile(join(root, ".editorlm", "tools", "README.md"), "utf8");
@@ -1296,7 +1490,7 @@ test("an existing project refreshes the EditorLM-managed source extractor", asyn
   }
 });
 
-test("an existing Hebrew project receives the mandatory Hebrew-response directive", async () => {
+test("an existing Hebrew project keeps the mandatory response directive in AGENTS only", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-project-"));
   try {
     await mkdir(join(root, ".editorlm", "skills", "defaults", "source-processing"), { recursive: true });
@@ -1312,7 +1506,8 @@ test("an existing Hebrew project receives the mandatory Hebrew-response directiv
     const agents = await readFile(join(root, "AGENTS.md"), "utf8");
     const skill = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "utf8");
     assert.match(agents, /חובה לכתוב כל תשובה למשתמש בעברית/);
-    assert.match(skill, /חובה לכתוב כל תשובה למשתמש בעברית/);
+    assertManagedSkillEnvelope(skill, "source-processing", 280);
+    assert.doesNotMatch(skill, /חובה לכתוב כל תשובה למשתמש בעברית/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

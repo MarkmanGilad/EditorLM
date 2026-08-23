@@ -134,11 +134,13 @@ The Explorer panel is a VS Code **Webview View**. It is a small HTML page render
 { command: "open-setup" }
 { command: "set-conversation", language: "Hebrew" }
 { command: "create-project" }
+{ command: "set-clean-view" }
+{ command: "show-editorlm-files" }
 ```
 
 `EditorLmPanelProvider.resolveWebviewView()` receives those messages in TypeScript and performs the actual VS Code or filesystem operation. The HTML itself has no direct disk or network access.
 
-The provider's `render()` method checks only whether the folder is initialized, reads the EditorLM account state, and computes the local source inventory/registration counts before replacing the panel HTML. It does not read `PROJECT_SUBJECT.md`, `CORPUS_MAP.md`, plans, or drafts. After initialization its only direction is **Ask the agent how to continue**.
+The provider's `render()` method checks only whether the folder is initialized, reads the EditorLM account state, computes the local source inventory/registration counts, and reads the current workspace-local `files.exclude` state before replacing the panel HTML. It does not read `PROJECT_SUBJECT.md`, `CORPUS_MAP.md`, plans, or drafts. After initialization its only workflow direction is **Ask the agent how to continue**; the separate file selector changes only EditorLM-owned Explorer exclusions.
 
 ## 5. What happens in an EditorLM project
 
@@ -215,7 +217,7 @@ For approved special formats, Codex reads `.editorlm/tools/README.md` and runs t
 
 The location map lets later work connect an extracted passage back to a page, slide, paragraph, sheet/cell, row, or other original location.
 
-Images are different: Codex may describe a chart, diagram, photograph, or short visible label after approval. If an image is primarily long or dense text, it must stop; dedicated OCR is not implemented yet.
+Images are different: Codex may describe a chart, diagram, photograph, or short visible label after approval. If an image is primarily long or dense text, it currently stops; Stage 10 defines the planned local OCR and agent-review path.
 
 ## 7. The generated project instructions and skills
 
@@ -234,7 +236,7 @@ The managed skills are:
 
 - `project-context`: guides the focused Project Subject conversation.
 - `source-processing`: governs approval, local conversion, summaries, corpus map, and completion marker.
-- `evidence-review`: identifies missing essential sources and asks whether to add them, search with permission, or proceed without them.
+- `evidence-review`: checks processed evidence and potentially relevant registered-but-unprocessed sources before asking whether to process an existing source, add material, search with permission, or proceed with a stated limitation.
 - `embedding`: automatically indexes completed sources and governs semantic retrieval under installation consent.
 - `research`, `plan`, `draft`, `review`, and `verify`: short foundational instructions. Their detailed workflows have not been designed yet.
 
@@ -336,7 +338,7 @@ Stage 7's original invite-only beta slice is deployed and verified. The VS Code 
 
 The 2026-08-21 retry, multilingual reservation, settlement-cap, rate-limit, and client-latency hardening passes local regression tests. Its forward migration and matching Edge Function revision are not yet deployed; they must be deployed together and reverified before Stage 8 sends real source chunks.
 
-Production follow-up belongs to Stage 12: configure custom SMTP delivery, monitoring, service policies, operational rate limiting, and support/recovery procedures. Stage 8 now implements the local vector store, explicit MCP tool boundary, quote/approval flow, and bounded recovery locally; the new migrations and Edge revision must be deployed before real corpus use.
+Production follow-up belongs to Stage 14: configure custom SMTP delivery, monitoring, service policies, operational rate limiting, and support/recovery procedures. Stage 8 now implements the local vector store, explicit MCP tool boundary, quote/approval flow, and bounded recovery locally; the new migrations and Edge revision must be deployed before real corpus use.
 
 ## 9. Files, classes, and modules
 
@@ -352,6 +354,7 @@ Production follow-up belongs to Stage 12: configure custom SMTP delivery, monito
 | `mcp/server.ts` and `mcp/bridgeClient.ts` | Stdio MCP protocol and the narrow local client for project status, internal quoting, embedding, status, and search. | EditorLM MCP executable. |
 | `embedding/` | Local corpus validation, chunking, fingerprints, SQLite index, quote/job state, stable retries, query cache, vector serialization, and exact cosine ranking. | `EditorLmEmbeddingService`, `EmbeddingIndexStore`, `chunkSource`, `rankByCosine`. |
 | `project/projectInitializer.ts` | Creates/restores/upgrades the generated project shell, project `AGENTS.md`, skills, tool docs, settings, map, and work log. | `initializeProject`, `restoreEditorLmWorkflowDefaults`, `upgradeProjectSubjectStartGuidance`. |
+| `project/projectFileVisibility.ts` | Pure merge and state logic for EditorLM's three workspace-local Explorer exclusions. | `applyProjectFileVisibility`, `getProjectFileVisibilityState`. |
 | `project/sourceExtractor.ts` | Contains the source text of the generated Python extractor script. Keeping it here lets the extension refresh the managed project tool. | `buildSourceExtractorScript`. |
 | `sources/sourceDiscovery.ts` | Classifies workspace paths into supported sources, unsupported files, excluded items, and placement warnings without reading contents. | `collectSourceInventory`, `isSupportedSourcePath`. |
 | `sources/basicProcessing.ts` | Records source metadata, validates direct text sources, preserves special-format extraction links, and writes registry/history files. | `processBasicTextSource`, `processExistingBasicTextSources`, `getBasicProcessingSummary`. |
@@ -387,7 +390,7 @@ Production follow-up belongs to Stage 12: configure custom SMTP delivery, monito
 | Path | What it does |
 | --- | --- |
 | `Docs/Implementation/` | Stage specifications and the durable implementation handoff log. |
-| `installer/` and `scripts/build-installer.ps1` | Windows installer experiment and release assembly; this is later packaging work, not the normal VSIX runtime. |
+| `installer/` and installer build scripts | Windows and macOS beta release assembly; this is packaging work, not the normal VSIX runtime. |
 | `skills/` | Skills used by Codex while developing the product, such as planning and review. They are different from skills generated inside a user project. |
 | `python-requirements-dev.txt` | Development dependency list for testing HTML/Office/PDF/etc. extractors; production uses the smaller pinned list under `installer/` in one verified per-user private runtime. |
 
@@ -403,6 +406,8 @@ The commands in `package.json` are:
 | `npm run package:vsix` | Tests then creates `release/editorlm-<version>.vsix`. |
 | `npm run install:local` | Tests, packages, and force-installs the VSIX into local VS Code. |
 | `npm run package:installer` | Builds the single-file `EditorLM-Setup-<version>.exe` around the VSIX with Inno Setup 6. |
+| `npm run package:macos` | Builds the unsigned `EditorLM-Setup-<version>-macOS.zip` beta bundle with Unix executable permissions. |
+| `npm run package:release` | Builds the matching VSIX plus Windows and macOS beta installers. |
 
 For development testing, F5 starts an **Extension Development Host**: another VS Code window with the local compiled extension loaded. For persistent testing, install the VSIX. A normal VS Code window only uses the installed extension, not the code currently open in the development repository.
 
@@ -425,5 +430,5 @@ Not complete yet:
 - A deployed, end-to-end tested EditorLM gateway.
 - Stage 8 hosted migration/function deployment and packaged real-project acceptance; its local embedding persistence, vector index, MCP tools, and semantic retrieval core are implemented.
 - Detailed Research, Plan, Draft, Review, and Verify workflows.
-- OCR for long text images and non-selectable PDFs.
+- Implement the approved Stage 10 OCR plan for long text images and non-selectable PDFs.
 - Production installer, custom email SMTP, billing, payment webhooks, telemetry, support, and standalone Code - OSS application.

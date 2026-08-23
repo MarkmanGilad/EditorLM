@@ -24,7 +24,7 @@ test("Stage 8 MCP registration is explicit, scoped, removable, and contains no c
 test("Stage 8 installation consent registers all local tools without a second confirmation", async () => {
   const extension = await readFile("src/extension.ts", "utf8");
   const registration = await readFile("src/integrations/codexMcpRegistration.ts", "utf8");
-  assert.match(extension, /applyInstallationMcpRegistration\(context, bridge\.descriptorPath\)/);
+  assert.match(extension, /applyInstallationMcpRegistration\(context, bridge\.registryPath\)/);
   assert.match(extension, /executeCommand\("editorlm\.enableCodexTools"\)/);
   assert.doesNotMatch(registration, /showWarningMessage\(\s*"Finish EditorLM installation/);
 });
@@ -40,6 +40,22 @@ test("Stage 8 bridge compares its local authentication secret safely", () => {
   assert.equal(secureSecretMatch("correct-secret", "correct-secret"), true);
   assert.equal(secureSecretMatch("wrong-secret", "correct-secret"), false);
   assert.equal(secureSecretMatch(undefined, "correct-secret"), false);
+});
+
+test("Stage 8 keeps one bridge descriptor per VS Code window", async () => {
+  const bridge = await readFile("src/integrations/editorLmBridge.ts", "utf8");
+  assert.match(bridge, /mcp-bridges/);
+  assert.match(bridge, /`bridge-\$\{bridgeId\}\.json`/);
+  assert.match(bridge, /workspaceRoot:/);
+  assert.doesNotMatch(bridge, /"mcp-bridge\.json"/);
+});
+
+test("Stage 8 reconciles old MCP registration paths automatically", async () => {
+  const registration = await readFile("src/integrations/codexMcpRegistration.ts", "utf8");
+  assert.doesNotMatch(registration, /installationRegistrationAppliedKey,[^\n]+\)\) return/);
+  assert.match(registration, /registerEditorLmMcp\(context, registryPath\)/);
+  const enabled = addEditorLmMcpSection("", "node", "server.js", "bridges");
+  assert.match(enabled, /--bridge-registry/);
 });
 
 test("Stage 8 stdio server completes MCP initialize and exposes only the narrow tool surface", async () => {

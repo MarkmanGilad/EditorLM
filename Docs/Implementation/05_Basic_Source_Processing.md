@@ -9,6 +9,7 @@
 - [Entry condition and approval](#entry-condition-and-approval)
 - [Codex workflow](#codex-workflow)
 - [Generated artifacts](#generated-artifacts)
+- [Evidence-gap review](#evidence-gap-review)
 - [What Stage 5 does not do](#what-stage-5-does-not-do)
 - [Acceptance criteria](#acceptance-criteria)
 
@@ -28,7 +29,9 @@ Therefore, Stage 5 is implemented by changing and validating those instructions,
 
 ## Entry condition and approval
 
-Stage 4 must already have registered the source. The user then types **Assess Source Processing** in Codex. Codex reads the Project Subject, source registry/status, existing knowledge artifacts, and managed `.editorlm/skills/defaults/source-processing/SKILL.md`; it recommends the smallest useful scope and explains why.
+Stage 4 must already have registered the source. For normal corpus assessment, the user types **Assess Source Processing** in Codex. Codex reads the Project Subject, source registry/status, existing knowledge artifacts, and managed `.editorlm/skills/defaults/source-processing/SKILL.md`; it recommends the smallest useful scope and explains why.
+
+The user may instead request processing of one existing named source. If this skips Project Definition or another recommended step, Codex briefly offers the normal route unless the user already chose to skip it. Once the user chooses direct processing, that instruction approves only the named source: Codex inspects only its registry record and required tool guidance, without assessing the corpus or unrelated sources.
 
 For the first corpus run, Codex assesses the **complete registered corpus** using the Project Subject, user instructions, source paths, and filenames. It does not select or exclude a source merely because of its format. It lists sources that appear relevant and any it recommends postponing because their names/paths make them clearly unrelated. If a filename/path does not reveal relevance, Codex proposes reading that file; once read, it creates the normal summaries. The user may approve all proposed files, exclude selected sources/folders, or approve a narrower scope. Later runs normally cover only new or changed sources.
 
@@ -36,9 +39,9 @@ For an exceptionally long approved source, Codex applies the managed skill's lon
 
 Codex creates exact physical section files under `.editorlm/processed/<source-id>/sections/` and a `DOCUMENT_MAP.md`, verifies ordered complete coverage without duplicated overlap, then creates section-level neutral and active-context summaries. The document-level summaries are synthesized from those section summaries. All sections remain derived children of the original registered source.
 
-For any approved file that requires conversion—HTML/HTM, RTF, CSV, Excel, selectable-text PDF, DOCX, or PPTX—Codex first runs the documented Stage 6 local extractor, then reads the parsed text and creates the same summaries. Images use the approved vision rule; an image with long/dense text stops for later OCR. Codex must not silently omit files, install software, or summarize an unextracted special format.
+For any approved file that requires conversion—HTML/HTM, RTF, CSV, Excel, selectable-text PDF, DOCX, or PPTX—Codex first runs the documented Stage 6 local extractor, then reads the parsed text and creates the same summaries. Images use the approved vision rule; an image with long/dense text stops pending the planned Stage 10 OCR workflow. Codex must not silently omit files, install software, or summarize an unextracted special format.
 
-Codex must wait for the user's explicit approval before reading a selected source for processing or creating a knowledge artifact. Assessment alone does not authorize extraction, package installation, provider calls, or generated files. A user may edit the project skill to change this approval rule.
+Codex must wait for explicit approval before processing a proposed scope. A direct instruction to process one named source is that approval. Assessment alone does not authorize extraction, package installation, web use, downloads, non-EditorLM provider calls, or environment changes; those external actions retain their separate approval boundaries.
 
 ## Codex workflow
 
@@ -80,6 +83,16 @@ The processing creates three distinct knowledge levels from each approved source
 
 For directly readable document, code, and configuration text, there is no duplicate parsed-text file: the original is already the readable Level-D source.
 
+## Evidence-gap review
+
+After Source Processing, Codex normally reviews whether the available evidence appears sufficient before planning or drafting. This is a focused agent review, not a separate application feature, knowledge layer, citation system, or verification engine. If the user requests later work directly, Codex recommends the review once and follows the user's choice without creating missing artifacts automatically.
+
+Codex reads the Project Subject, Corpus Map, relevant summaries, and source registry. Before describing evidence as missing, it compares registered sources with the exact per-source processing records and knowledge links in the Corpus Map. A corpus-wide completion marker may include documented exclusions or postponements, so Codex also considers whether a registered but unprocessed source may contain the required evidence.
+
+During this review, Codex uses only an unprocessed source's path, filename, type, and registration or processing status. It does not read or process the source automatically. If the source may be relevant, Codex explains that briefly and offers to process it through the normal Source Processing approval flow.
+
+If no registered source appears likely to contain the evidence, Codex asks the user to add the missing source, explicitly authorize a focused web search, or proceed without it. It does not search, download, process a source, or rely on external material without the required approval. Any accepted limitation remains explicit. The same rule applies if a new material gap appears during planning, drafting, review, or verification.
+
 ## What Stage 5 does not do
 
 - It does not implement the local conversion itself: HTML/HTM, RTF, CSV, Excel, selectable-text PDF, DOCX, and PPTX first enter through the documented Stage 6 tool, then use this same summary flow. Images follow the approval-gated vision rule without OCR.
@@ -92,10 +105,13 @@ For directly readable document, code, and configuration text, there is no duplic
 - For an approved directly readable document, code, or configuration source, Codex creates the Level A–C artifacts in the documented locations and links them in `CORPUS_MAP.md`.
 - Codex never processes a source merely because it was added or because the user typed **Assess Source Processing**.
 - The user can approve a narrow scope and see exactly which sources were processed.
+- A direct named-source request processes only that registered source and does not trigger a corpus-wide assessment.
 - For an initial corpus run, Codex recommends all registered readable-text sources but lets the user exclude any source or folder before processing begins.
 - Each approved source produces the three documented knowledge levels: a one-to-three-sentence overview entry, a general summary, and an active-context summary.
 - Each fully processed source receives its exact per-source completion record; a partial or merely assessed source does not.
 - Codex preserves the original source and opens it again when verifying an important claim, quotation, or conclusion.
 - A new Project Subject creates a new context summary without recreating the unchanged general summary.
 - An exceptionally long source is not summarized as a whole first: Codex creates exact derived sections after approval, summarizes them one at a time, and synthesizes the document summaries while preserving the original source and canonical extracted text.
+- Before reporting missing evidence, Codex considers potentially relevant registered-but-unprocessed sources without reading them automatically and offers approved processing when appropriate.
+- If the evidence is not present locally, Codex asks the user to add it, approve a focused web search, or continue with the limitation.
 - The final Codex response identifies the next useful user action.

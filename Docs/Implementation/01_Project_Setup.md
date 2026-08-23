@@ -30,21 +30,21 @@ Explorer keeps files and the compact EditorLM setup/status panel visible togethe
 - Create visible `sources/` and root `AGENTS.md`; user-facing Markdown artifacts such as `PROJECT_SUBJECT.md`, `PLAN.md`, drafts, and final documents are created at the root when needed.
 - Create hidden `.editorlm/` areas for `excluded/`, `knowledge/`, `processed/`, `skills/defaults/`, `skills/user/`, `state/`, `tools/`, and `PROJECT_MAP.md`. Install managed default project skill folders under `.editorlm/skills/defaults/`; user-created skills belong only under `.editorlm/skills/user/`.
 - Preserve an existing root `.gitignore` and ensure it contains `.editorlm/`, preventing internal normalized text, local state, and vectors from being added by ordinary broad Git staging. EditorLM does not initialize Git or untrack files that a user had already committed.
-- Write `.vscode/settings.json` to hide `.editorlm/`, `AGENTS.md`, and `.vscode/` in Explorer. This is presentation only: Codex can still read the files it needs.
+- Safely merge workspace settings to hide `.editorlm/`, `AGENTS.md`, and `.vscode/` in Explorer by default. This is presentation only: Codex can still read the files it needs.
 - Ask separately for conversation language and artifact language; English is the default for each.
 - Ask for those languages before creating the default skill folders. Translate the default project skills into the selected conversation language when it is not English. If the user selects one non-English language for both settings, skills and artifacts use that language by default.
 - Write the selected language policy into generated, user-editable project `AGENTS.md`.
 - Display account registration and concise source-file registration counts in the EditorLM panel.
 - Open the minimal EditorLM setup tab automatically only while the current folder is not initialized. It handles account, folder, and language setup without documenting the later writing workflow. Close only the known built-in VS Code Getting Started tab through the supported tab API when it is restored; do not use unsupported commands.
 - Create the EditorLM panel's single setup action, **Set Up EditorLM Project**, which opens the local language choices and creates the project shell.
-- After setup, show no workflow or settings controls. Show **Ask the agent how to continue** in a large colored block; Codex derives the next action from the managed skills and canonical project artifacts.
+- After setup, show no workflow controls. Show **Ask the agent how to continue** in a large colored block and the narrow **Clean view / Show EditorLM files** project-shell selector; Codex derives the next action from the managed skills and canonical project artifacts.
 - List both **Default EditorLM skills** and **User skills** explicitly in `.editorlm/PROJECT_MAP.md`.
 
 ## Runtime dependencies and packaging
 
 EditorLM uses ordinary Node.js runtime dependencies only when the extension itself needs a deterministic local capability that neither VS Code nor Codex provides. Dependencies are declared in `package.json`, installed with `npm install` during extension development, included in the packaged `.vsix`, and run locally in the user's extension host. They are not MCP services and do not require a separate user account, API key, or hosted connection.
 
-Stage-specific documents must name and justify each new runtime dependency. Stage 6 uses a small Python extraction environment, recorded in [`python-requirements-dev.txt`](../../python-requirements-dev.txt), for development and format-specific tests. The Windows installer provisions the production subset from `installer/python-requirements-runtime.txt` into the isolated virtual environment at `%LOCALAPPDATA%\EditorLM\runtime\python-3.12.10`. It never installs Python packages inside a writing project or into the bootstrap interpreter.
+Stage-specific documents must name and justify each new runtime dependency. Stage 6 uses a small Python extraction environment, recorded in [`python-requirements-dev.txt`](../../python-requirements-dev.txt), for development and format-specific tests. The installers provision the production subset from `installer/python-requirements-runtime.txt` into an isolated per-user virtual environment: `%LOCALAPPDATA%\EditorLM\runtime\python-3.12.10` on Windows or `~/Library/Application Support/EditorLM/runtime/python-3.12.10` on macOS. They never install Python packages inside a writing project or into the bootstrap interpreter.
 
 The extension has no Node.js runtime dependency, so its VSIX build excludes development modules. The Windows installer finds or installs the signed official Python 3.12.10 interpreter, uses it only to create EditorLM's per-user virtual environment, installs the pinned extraction packages into that environment, and verifies all required imports before installing the VSIX. This avoids the official Python installer's existing-version behavior, which can override a requested custom target directory. The installer also creates or reuses an isolated `EditorLM` VS Code Profile and installs and opens the extension in that profile.
 
@@ -69,7 +69,7 @@ After setup, EditorLM continues to register supported additions, changes, moves,
 
 ## Setup UI
 
-Before a folder is initialized, the panel shows the EditorLM account state first. An inactive account sees sign-in/invitation status and cannot create the project shell. After the account is active, **Set Up EditorLM Project** opens conversation and artifact language choices and creates the local project shell. After setup the panel has no processing, workflow, or settings controls; it reports account and file-registration counts and displays **Ask the agent how to continue**.
+Before a folder is initialized, the panel shows the EditorLM account state first. An inactive account sees sign-in/invitation status and cannot create the project shell. After the account is active, **Set Up EditorLM Project** opens conversation and artifact language choices and creates the local project shell. After setup the panel has no processing or workflow controls; it reports account and file-registration counts, displays **Ask the agent how to continue**, and lets the user show or hide EditorLM's project-shell files in the native Explorer.
 
 ## Local VS Code installation and update
 
@@ -85,7 +85,7 @@ The script runs the tests, creates `release/editorlm-<version>.vsix`, and force-
 
 The installation/first-run consent screen states that continuing registers and approves EditorLM's five local Codex tools. The extension performs that scoped Codex registration automatically after consent, so no later registration or per-tool confirmation is required. **EditorLM: Enable Tools in Codex** remains only a recovery path and removal remains explicit.
 
-The first package version is `0.0.1`. Before every later local VSIX update, increment the patch version in `package.json` (`0.0.2`, `0.0.3`, and so on). Completion of Stage 10 changes the package version to `0.1.0`.
+The first package version is `0.0.1`. Before every later local VSIX update, increment the patch version in `package.json` (`0.0.2`, `0.0.3`, and so on). Completion of Stage 11 changes the package version to `0.1.0`.
 
 Existing projects are not moved automatically. Their files remain intact until a later migration feature can preview every proposed move and obtain explicit user approval.
 
@@ -103,7 +103,8 @@ Existing projects are not moved automatically. Their files remain intact until a
 - EditorLM appears below the native Explorer tree by default, not as a fourth column or a duplicate file browser.
 - The native Explorer is used for folders and files, without a duplicate folder tree.
 - The existing Codex IDE extension is installed when necessary and its Codex sidebar opens automatically; EditorLM does not create a second chat or manage Codex authentication.
-- Before initialization, the EditorLM surfaces handle account registration, folder selection, languages, and **Set Up EditorLM Project**. After initialization, they show concise account/file status and **Ask the agent how to continue**, without stage detection, named workflow prompts, explanations, or workflow/settings buttons.
+- Before initialization, the EditorLM surfaces handle account registration, folder selection, languages, and **Set Up EditorLM Project**. After initialization, they show concise account/file status, **Ask the agent how to continue**, and the project-file visibility selector, without stage detection, named workflow prompts, explanations, or workflow buttons.
+- The visibility selector changes only EditorLM-owned workspace `files.exclude` entries and preserves every unrelated setting and project file.
 - An empty or existing folder can be initialized safely.
 - Both the panel and Command Palette initialization paths require an active EditorLM account.
 - Initialization and managed project upgrades preserve existing `.gitignore` rules and add exactly one `.editorlm/` exclusion.

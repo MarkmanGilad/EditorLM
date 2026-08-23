@@ -18,8 +18,8 @@ interface ToolCall {
   arguments?: Record<string, unknown>;
 }
 
-const bridgePath = argumentValue("--bridge");
-if (!bridgePath) throw new Error("EditorLM MCP requires --bridge <descriptor-path>.");
+const bridgePath = argumentValue("--bridge-registry") ?? argumentValue("--bridge");
+if (!bridgePath) throw new Error("EditorLM MCP requires --bridge-registry <directory-path>.");
 const defaultProjectRoot = findProjectRoot(process.cwd());
 const bridge = new LocalExtensionBridgeClient(path.resolve(bridgePath));
 const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
@@ -43,7 +43,7 @@ async function handleLine(line: string): Promise<void> {
 
 async function dispatch(method: string, params: unknown): Promise<unknown> {
   if (method === "initialize") {
-    return { protocolVersion: "2025-06-18", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "editorlm", version: "0.0.111" } };
+    return { protocolVersion: "2025-06-18", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "editorlm", version: "0.0.120" } };
   }
   if (method === "ping") return {};
   if (method === "tools/list") return { tools };
