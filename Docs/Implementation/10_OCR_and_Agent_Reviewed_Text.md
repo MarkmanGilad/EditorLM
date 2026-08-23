@@ -145,3 +145,16 @@ Codex compares queued regions with the original rendered page, corrects only wha
 1. Set confidence, anomaly, and high-confidence sampling thresholds from representative English/Hebrew evaluation rather than intuition.
 2. Decide whether all rendered OCR pages are retained locally or only pages needed for review and reproducibility.
 3. Define the beta accuracy and processing-time targets before implementation approval.
+
+## Review comment: checked against code — mostly grounded, one packaging gap understated
+
+Checked this plan's factual premises against the current implementation; the doc is well-integrated with real code, unlike some earlier stage docs.
+
+**Confirmed accurate:**
+
+- `src/shared/sourceFormats.ts` already registers `.png/.jpg/.jpeg/.gif/.webp/.bmp/.tif/.tiff` as supported source formats mapped to `"image"`, and `Docs/Implementation/05_Basic_Source_Processing.md` already documents the existing vision rule stopping on long/dense-text images "pending the planned Stage 10 OCR workflow" — this doc's premise that images are already registered and only need an OCR extension is real, not aspirational.
+- `sourceExtractor.ts:298` already raises `"No selectable text was extracted from this PDF. It may require the later OCR or image-vision workflow."` when a PDF has no selectable text — confirming the "selectable-text extraction first" step (line 13) is the actual current behavior, and today a scanned PDF simply fails with this forward-pointing error, consistent with "Planned; not implemented."
+- The claim that OCR artifacts under `.editorlm/processed/<source-id>/ocr/` are "local, derived, gitignored" needs no new work: `ensureEditorLmGitIgnore()` in `projectInitializer.ts` already writes a blanket `.editorlm/` entry, which already covers this path.
+- The macOS prerequisite (line 49) is not a hypothetical gate — `Docs/Implementation/12_Evaluation_Privacy_and_Packaging.md` still states the macOS package "is not signed or notarized and cannot receive a real end-to-end macOS execution test on the Windows build host" and requires a clean-Mac test first. This doc correctly refuses to let Stage 10A's macOS packaging get ahead of that unresolved prerequisite.
+
+**Gap worth flagging:** Stage 10A's bullet "installable binaries and language data that can be pinned, verified, and stored in the existing EditorLM-owned private runtime" undersells the work involved. The only provisioning mechanism that exists today (`installer/Install-EditorLM.ps1`, `.editorlm/tools/README.md`) downloads the official Python installer and `pip install`s pinned packages into `%LOCALAPPDATA%\EditorLM\runtime\python-3.12.10\`. Tesseract is not a Python package — it is a separate native executable plus language-data files, and no PyPI wheel bundles a working self-contained engine. Nothing in the current installer downloads, checksum/signature-verifies, or invokes a third-party native binary; there is no existing precedent for that in this codebase at all. So Stage 10A is not "reusing" the existing private-runtime mechanism for the binary itself — it needs to design a new binary-fetch-and-verify step from scratch, on both Windows and the still-unverified macOS foundation this doc already (correctly) gates on. Worth stating that explicitly as part of the spike's scope rather than folding it into the existing runtime bullet.
