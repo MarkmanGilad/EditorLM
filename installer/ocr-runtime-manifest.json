@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "verifiedAt": "2026-08-24",
+  "windows": {
+    "engine": {
+      "name": "Tesseract OCR",
+      "version": "5.5.3.20260724",
+      "source": "Universitaet Mannheim build published as an official Tesseract 5.5.3 release asset",
+      "url": "https://github.com/tesseract-ocr/tesseract/releases/download/5.5.3/tesseract-ocr-w64-setup-5.5.3.20260724.exe",
+      "sha256": "BEE9E3434BD94FD65387D9BE28CD467A41F61B1275383B55B0F59A1331270AE4",
+      "signerSubject": "CN=Universitaet Mannheim, O=Universitaet Mannheim, S=Baden-Wuerttemberg, C=DE",
+      "licenseFileAfterInstall": "doc/LICENSE"
+    },
+    "languageData": {
+      "repository": "https://github.com/tesseract-ocr/tessdata_fast",
+      "commit": "87416418657359cb625c412a48b6e1d6d41c29bd",
+      "files": {
+        "eng.traineddata": "7D4322BD2A7749724879683FC3912CB542F19906C83BCC1A52132556427170B2",
+        "heb.traineddata": "11F9E43AB227F786352A50F75C94C2E9906F1BABA86D93276DA19DA7CE0904DB",
+        "osd.traineddata": "9CF5D576FCC47564F11265841E5CA839001E7E6F38FF7F7AACF46D15A96B00FF"
+      }
+    }
+  },
+  "python": {
+    "pdfRenderer": "pypdfium2==5.13.0",
+    "imageLibrary": "Pillow==12.3.0"
+  },
+  "verification": "Downloaded each pinned artifact, recomputed SHA-256, inspected the Windows signer, silently installed into an isolated temporary directory, and verified Tesseract version plus eng, heb, and osd availability."
+}

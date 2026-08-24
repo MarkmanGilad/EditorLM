@@ -217,7 +217,7 @@ For approved special formats, Codex reads `.editorlm/tools/README.md` and runs t
 
 The location map lets later work connect an extracted passage back to a page, slide, paragraph, sheet/cell, row, or other original location.
 
-Images are different: Codex may describe a chart, diagram, photograph, or short visible label after approval. If an image is primarily long or dense text, it currently stops; Stage 10 defines the planned local OCR and agent-review path.
+Images use two paths after approval: Codex describes non-text visual content, while supported dense-text images use Stage 10 local OCR and queued agent review before canonical text is published.
 
 ## 7. The generated project instructions and skills
 
@@ -430,5 +430,5 @@ Not complete yet:
 - A deployed, end-to-end tested EditorLM gateway.
 - Stage 8 hosted migration/function deployment and packaged real-project acceptance; its local embedding persistence, vector index, MCP tools, and semantic retrieval core are implemented.
 - Detailed Research, Plan, Draft, Review, and Verify workflows.
-- Implement the approved Stage 10 OCR plan for long text images and non-selectable PDFs.
+- Complete representative OCR evaluation, then finish native macOS packaging and platform validation in Stage 12.
 - Production installer, custom email SMTP, billing, payment webhooks, telemetry, support, and standalone Code - OSS application.

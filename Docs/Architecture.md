@@ -114,7 +114,7 @@ flowchart TD
 
 1. A supported file added or changed under `sources/` automatically receives only Basic Source Processing: watcher-backed detection, format/status records, and directly readable local-text validation where applicable. It makes no AI or network request.
 2. The user selects an AI processing scope after selecting a Codex-created editable Project Subject for the first run.
-3. Codex uses existing local capabilities to extract text and format-aware locations from the selected source files where extraction or vision is needed. Current image handling creates labeled visual interpretation for non-text content or short labels; Stage 10 plans deterministic local OCR plus Codex review for scanned pages and text-heavy images.
+3. Codex uses local conversion tools for format-aware text and locations. Non-text images receive labeled visual interpretation; scanned pages and supported text-heavy images use deterministic local OCR plus queued Codex review.
 4. EditorLM writes normalized text and source-location mappings to local internal state.
 5. Codex creates a general summary and a context-directed summary; EditorLM saves them as readable knowledge artifacts.
 6. EditorLM sends only normalized text chunks to the EditorLM embedding gateway, which calls the selected provider; the extension stores returned vectors locally.
@@ -187,7 +187,7 @@ This result tells Codex where to look; it does not open or return the original s
 - No custom wrappers for reading source files, opening a source location, reading summaries, listing sources, or reporting later workflow status; these are ordinary Codex file operations. The panel reports account/local file registration and controls only EditorLM-owned Explorer exclusions.
 - No custom keyword index or duplicate file-search UI.
 - No custom PDF/DOCX/PPTX extraction engine in the MVP.
-- No dedicated OCR engine is implemented yet; Stage 10 defines it as the next planned source-processing capability.
+- The Stage 10 Tesseract pipeline is implemented with Windows provisioning; Stage 12 owns deferred native macOS packaging and platform validation.
 - No general-purpose hosted corpus backend, hosted vector database, payment collection, or usage dashboard in the MVP. The narrow EditorLM account and embedding gateway are required MVP services.
 
 ## Open technical decisions

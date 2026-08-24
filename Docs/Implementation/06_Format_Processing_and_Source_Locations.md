@@ -1,6 +1,6 @@
 # Stage 6 — Format Processing and Source Locations
 
-**Status:** Implemented and automated-tested for Stage 6.1–6.7. Stage 6.8 is implemented as approval-gated Codex-vision guidance; OCR is planned separately in Stage 10 and is not implemented yet. A real Codex session must still validate the user-facing approval conversation and generated Level A–C knowledge artifacts.
+**Status:** Implemented and automated-tested for Stage 6.1–6.7. Stage 6.8 uses approval-gated Codex vision for non-text content and routes text-heavy images or scanned PDF pages to Stage 10 OCR. A real Codex session must still validate the user-facing approval conversation and generated Level A–C knowledge artifacts.
 
 ## Local extraction environment
 
@@ -48,7 +48,7 @@ Implemented. `extract-source.py` locally converts RTF without an additional depe
 
 ### Stage 6.8 — Images
 
-Implemented as Codex guidance, not a custom image-processing engine. Only after the user approves the source scope, Codex may use vision to describe a chart, diagram, photograph, layout, or short visible label. It must mark the saved description and corpus-map reference as AI-derived visual interpretation. If an image is primarily long or dense text, Codex must stop and report that OCR is not implemented yet; it must not transcribe, guess, or call an OCR service. Stage 10 plans local OCR with targeted vision review only where OCR output remains unclear.
+Implemented as two narrow paths after source-scope approval. Codex vision describes charts, diagrams, photographs, layouts, or short visible labels and marks the result as AI-derived. Supported text-heavy images and scanned PDF pages use local Stage 10 OCR; Codex visually reviews its queue, never guesses unreadable text, and completes canonical text only after recording corrections or uncertainty.
 
 Each sub-stage must preserve originals, write a precise location map where the format permits, show a retryable failure for unsupported variants, and pass its representative tests before the next format begins.
 

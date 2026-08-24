@@ -2,6 +2,7 @@
 
 ## Contents
 
+- [2026-08-23 — First working closed beta 0.1.0](#2026-08-23--first-working-closed-beta-010)
 - [2026-08-22 — Stage 9 writing and delivery workflow](#2026-08-22--stage-9-writing-and-delivery-workflow)
 - [2026-08-22 — Installation consent and automatic embedding](#2026-08-22--installation-consent-and-automatic-embedding)
 - [2026-08-22 — Code and structured-text sources](#2026-08-22--code-and-structured-text-sources)
@@ -29,6 +30,12 @@
 - [2026-08-18 — Stage 7 gateway foundation](#2026-08-18--stage-7-gateway-foundation)
 - [2026-08-19 — Stage 7 end-to-end verification](#2026-08-19--stage-7-end-to-end-verification)
 - [2026-08-19 — Development handoff](#2026-08-19--development-handoff)
+
+## 2026-08-23 — First working closed beta 0.1.0
+
+- Promoted EditorLM from the `0.0.x` development sequence to `0.1.0` as the first working closed beta release.
+- Built matching VSIX, Windows setup, and unsigned macOS beta packages from the verified source tree.
+- Reserved version `0.2.0` for completion, testing, and approval of Stage 10 OCR.
 
 ## 2026-08-22 — Stage 9 writing and delivery workflow
 
@@ -471,3 +478,27 @@ Ran `npm test` successfully with 20 passing tests, including the installer launc
 - Direct document requests no longer create `PLAN.md` automatically; direct named-source processing is limited to and approved for that source only.
 - Required created-document reports to include both file name and containing folder, while retaining source protection and separate approval for external actions.
 - Updated the affected Source Processing, Evidence Review, Draft, Review, and Finalize skills without duplicating the shared rule. All 106 runnable tests passed; one optional database test remained skipped.
+
+## 2026-08-24 — Stage 10 OCR core and Windows runtime
+
+- Added the managed OCR pipeline for scanned/defective PDF pages and supported text-heavy images, with pinned PDF rendering, `eng+heb` Tesseract TSV output, confidence/bounding-box review queues, resumable page artifacts, and source/runtime invalidation.
+- Kept raw OCR separate and blocked canonical parsed text and completed registry state until Codex confirms, corrects, or explicitly marks every queued item unresolved against its page image.
+- Added pinned Windows Tesseract 5.5.3 provisioning and exact engine/language-data integrity verification without modifying system `PATH`; added Pillow and pypdfium2 to the private runtime.
+- Added `installer/ocr-runtime-manifest.json` with immutable artifact provenance and regression checks that keep its hashes aligned with both the installer and generated OCR tool.
+- Restricted the fake Tesseract command override to explicit automated-test mode and clarified that queue items are page-level while word bounding boxes remain in TSV/review metadata.
+- Added automated OCR regression coverage. All 109 runnable tests passed and one optional database test was skipped.
+- Ran a real Windows capability trial: an English/Hebrew image, scanned PDF, and mixed selectable/scanned PDF were recognized with correct selective OCR, resume behavior, review gating, page provenance, and unchanged source hashes.
+- Core Stage 10 implementation is complete for the Windows beta. The representative quality/performance corpus still precedes Stage 10 approval and `0.2.0`; because no Mac is available, native macOS OCR packaging and genuine clean-Mac validation are deferred to Stage 12 and do not block continuing development.
+
+## 2026-08-24 — DOCX template library
+
+- Added built-in `resources/templates/defaults/Hebrew-Template.docx`, copied to managed project `.editorlm/templates/defaults/` during initialization, upgrades, and default restoration; visible user templates remain under preserved `templates/`.
+- Updated Finalize to copy the selected template, insert content, and use only existing styles and layout; missing styles require a user decision rather than agent-created formatting.
+- Kept templates outside sources and retrieval, distinguished reusable formatting templates from project-specific `base/` documents, and added packaging, copy-integrity, refresh, preservation, exclusion, and migration tests.
+- Structurally inspected the supplied A4 Hebrew template. Rendered representative Hebrew-output validation remains a Stage 12 gate because LibreOffice is unavailable on this host.
+
+## 2026-08-24 — OCR and template beta 0.2.0
+
+- Promoted the package to `0.2.0` and built the VSIX, single-file Windows installer, and unsigned macOS installer bundle.
+- Verified that the VSIX contains the byte-identical managed `Hebrew-Template.docx`; all 109 runnable tests passed and one optional external database test was skipped.
+- Kept representative OCR quality/performance, rendered Hebrew deliverable, and clean-Mac validation as explicit evaluation gates rather than claiming final release approval.

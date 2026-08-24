@@ -105,7 +105,7 @@ install_python_runtime() {
 
   echo "Installing EditorLM's pinned local extraction libraries..."
   "$RUNTIME_PYTHON" -m pip install --disable-pip-version-check --no-warn-script-location --requirement "$SCRIPT_DIR/python-requirements-runtime.txt"
-  "$RUNTIME_PYTHON" -c "import bs4, openpyxl, pypdf, docx, pptx, xlrd; print('EditorLM private Python runtime verified.')"
+  "$RUNTIME_PYTHON" -c "import bs4, openpyxl, pypdf, pypdfium2, docx, pptx, xlrd; from PIL import Image; print('EditorLM private Python runtime verified.')"
 }
 
 find_vscode_app() {

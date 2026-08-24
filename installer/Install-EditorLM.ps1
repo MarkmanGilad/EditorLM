@@ -27,6 +27,16 @@ $pythonInstallerUrl = "https://www.python.org/ftp/python/$pythonVersion/python-$
 $runtimeRoot = Join-Path $env:LOCALAPPDATA "EditorLM\runtime\python-$pythonVersion"
 $runtimePython = Join-Path $runtimeRoot "Scripts\python.exe"
 $runtimeRequirements = Join-Path $PSScriptRoot "python-requirements-runtime.txt"
+$tesseractVersion = "5.5.3"
+$tesseractInstallerUrl = "https://github.com/tesseract-ocr/tesseract/releases/download/5.5.3/tesseract-ocr-w64-setup-5.5.3.20260724.exe"
+$tesseractInstallerSha256 = "BEE9E3434BD94FD65387D9BE28CD467A41F61B1275383B55B0F59A1331270AE4"
+$tesseractRuntimeRoot = Join-Path $env:LOCALAPPDATA "EditorLM\runtime\ocr\tesseract-$tesseractVersion"
+$tesseractExecutable = Join-Path $tesseractRuntimeRoot "tesseract.exe"
+$tesseractLanguageHashes = @{
+  "eng" = "7D4322BD2A7749724879683FC3912CB542F19906C83BCC1A52132556427170B2"
+  "heb" = "11F9E43AB227F786352A50F75C94C2E9906F1BABA86D93276DA19DA7CE0904DB"
+  "osd" = "9CF5D576FCC47564F11265841E5CA839001E7E6F38FF7F7AACF46D15A96B00FF"
+}
 
 function Find-BootstrapPython {
   $candidates = @(
@@ -105,10 +115,86 @@ function Install-EditorLmPythonRuntime {
     throw "EditorLM's private Python package installation failed with exit code $LASTEXITCODE."
   }
 
-  & $runtimePython -c "import bs4, openpyxl, pypdf, docx, pptx, xlrd; print('EditorLM private Python runtime verified.')"
+  & $runtimePython -c "import bs4, openpyxl, pypdf, pypdfium2, docx, pptx, xlrd; from PIL import Image; print('EditorLM private Python runtime verified.')"
   if ($LASTEXITCODE -ne 0) {
     throw "EditorLM's private Python runtime verification failed with exit code $LASTEXITCODE."
   }
+}
+
+function Test-EditorLmFileHash([string]$Path, [string]$ExpectedSha256) {
+  if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+    return $false
+  }
+  return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -eq $ExpectedSha256
+}
+
+function Test-EditorLmOcrRuntime {
+  if (-not (Test-Path -LiteralPath $tesseractExecutable -PathType Leaf)) {
+    return $false
+  }
+
+  foreach ($language in $tesseractLanguageHashes.Keys) {
+    $languagePath = Join-Path $tesseractRuntimeRoot "tessdata\$language.traineddata"
+    if (-not (Test-EditorLmFileHash $languagePath $tesseractLanguageHashes[$language])) {
+      return $false
+    }
+  }
+
+  $versionOutput = @(& $tesseractExecutable --version 2>&1)
+  if ($LASTEXITCODE -ne 0 -or $versionOutput.Count -eq 0 -or $versionOutput[0] -notmatch '^tesseract v?5\.5\.3') {
+    return $false
+  }
+  $languages = @(& $tesseractExecutable --list-langs 2>&1)
+  return $LASTEXITCODE -eq 0 -and "eng" -in $languages -and "heb" -in $languages -and "osd" -in $languages
+}
+
+function Install-EditorLmOcrRuntime {
+  if (Test-EditorLmOcrRuntime) {
+    Write-Host "EditorLM local OCR runtime verified."
+    return
+  }
+
+  Write-Host "Downloading EditorLM's pinned local OCR runtime..."
+  $ocrInstallerPath = Join-Path $env:TEMP "EditorLM-Tesseract-$tesseractVersion.exe"
+  try {
+    Invoke-WebRequest -UseBasicParsing -Uri $tesseractInstallerUrl -OutFile $ocrInstallerPath
+    if (-not (Test-EditorLmFileHash $ocrInstallerPath $tesseractInstallerSha256)) {
+      throw "The downloaded OCR runtime failed its integrity check."
+    }
+
+    $signature = Get-AuthenticodeSignature -LiteralPath $ocrInstallerPath
+    if (-not $signature.SignerCertificate -or $signature.SignerCertificate.Subject -notmatch 'Universit.t Mannheim') {
+      throw "The downloaded OCR runtime was not signed by Universitaet Mannheim."
+    }
+
+    New-Item -ItemType Directory -Path (Split-Path -Parent $tesseractRuntimeRoot) -Force | Out-Null
+    if (Test-Path -LiteralPath $tesseractRuntimeRoot) {
+      $resolvedRuntime = (Resolve-Path -LiteralPath $tesseractRuntimeRoot).Path
+      $resolvedOcrParent = (Resolve-Path -LiteralPath (Split-Path -Parent $tesseractRuntimeRoot)).Path
+      if ((Split-Path -Parent $resolvedRuntime) -ne $resolvedOcrParent -or (Split-Path -Leaf $resolvedRuntime) -ne "tesseract-$tesseractVersion") {
+        throw "Refusing to replace an unexpected OCR runtime path."
+      }
+      Remove-Item -LiteralPath $resolvedRuntime -Recurse -Force
+    }
+
+    Write-Host "Installing EditorLM's isolated Tesseract $tesseractVersion runtime..."
+    # This vendor package uses NSIS. /D must be the final, unquoted argument.
+    $ocrSetup = Start-Process -FilePath $ocrInstallerPath -ArgumentList @(
+      "/S",
+      "/D=$tesseractRuntimeRoot"
+    ) -Wait -PassThru
+    if ($ocrSetup.ExitCode -ne 0) {
+      throw "EditorLM's OCR runtime setup ended with exit code $($ocrSetup.ExitCode)."
+    }
+    if (-not (Test-EditorLmOcrRuntime)) {
+      throw "EditorLM's OCR runtime or its English/Hebrew language data could not be verified."
+    }
+  } finally {
+    if (Test-Path -LiteralPath $ocrInstallerPath -PathType Leaf) {
+      Remove-Item -LiteralPath $ocrInstallerPath -Force
+    }
+  }
+  Write-Host "EditorLM local OCR runtime verified."
 }
 
 function Find-CodeCommand {
@@ -351,6 +437,7 @@ function Install-ProfileExtension([string]$CodeCommand, [string]$Extension, [str
 }
 
 Install-EditorLmPythonRuntime
+Install-EditorLmOcrRuntime
 
 if ($RuntimeOnly) {
   Write-Host "EditorLM private runtime installation completed."

@@ -1,6 +1,6 @@
 # Stage 12 — Evaluation, Privacy, and Packaging
 
-**Status:** In progress. Windows and unsigned macOS beta installers provision an isolated VS Code profile and verified private Python extraction runtime; signing, notarization, distribution, and broader release evaluation remain.
+**Status:** In progress. Windows and unsigned macOS beta installers provision an isolated VS Code profile and verified private Python extraction runtime. Windows now also provisions the pinned Stage 10 OCR runtime; macOS OCR packaging, signing, notarization, distribution, and broader release evaluation remain.
 
 ## Intended goal
 

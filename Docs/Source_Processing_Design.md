@@ -96,12 +96,12 @@ The source version is the boundary for reusable global work. If it has not chang
 | CSV | Preserve headers, row numbers, column names, and cell values in deterministic derived text. | File path, sheet-free row and column. |
 | Excel (`.xlsx`, `.xls`) | Preserve workbook, sheet, row, column, and cell information in deterministic derived text. | File path, sheet, row, column, and cell reference. |
 | RTF | Locally convert readable paragraphs and standard Unicode escapes without changing the original. | File path and paragraph. |
-| Selectable-text PDF | User-approved local `extract-source.py` extraction with `pypdf`; scanned-page OCR is planned in Stage 10. | File path and page. |
+| PDF | Preserve usable selectable text with `pypdf`; render and OCR only scanned or defective pages through Stage 10. | File path and page. |
 | DOCX | User-approved local `extract-source.py` extraction with `python-docx`. | File path, paragraph, table, and row where available. |
 | PPTX | User-approved local `extract-source.py` extraction with `python-pptx`. | File path, slide, text shape, table row, and speaker notes where available. |
-| Image or scanned page | After approval, Codex/model vision produces a labeled visual description for non-textual or short-label content. It currently stops for long text images; Stage 10 plans local OCR and agent review. | File path, image/page, and a label that the content is AI-derived. |
+| Image or scanned page | Codex vision creates labeled descriptions for non-text content; supported text-heavy images use local OCR and mandatory queued review. | File path and image/page; OCR confidence/bounding boxes or an AI-derived visual label. |
 
-Dedicated OCR for long text-heavy scans is not implemented yet. Stage 10 defines the local OCR and agent-review plan. Until it is implemented, a file that cannot be reliably processed is marked **not extractable** with the reason and retry options; EditorLM does not silently invent extracted text.
+Dedicated OCR is implemented for supported text-heavy images and scanned PDF pages on Windows. Unreviewed queued OCR cannot become canonical source text; unreadable content is recorded explicitly, never invented. Native macOS runtime packaging and validation are deferred to Stage 12.
 
 ## Chunks and source pointers
 

@@ -1,6 +1,34 @@
 # Stage 9 — Planning, Drafting, Verification, and Delivery
 
-**Status:** Implemented and packaged through EditorLM `0.0.123`. DOCX/PPTX authoring was manually verified; a reproducible real-project evaluation remains a Stage 12 release requirement.
+**Status:** Implemented and packaged, including the managed Hebrew DOCX template in EditorLM `0.2.0`. DOCX/PPTX authoring was manually verified; a reproducible real-project evaluation remains a Stage 12 release requirement.
+
+## Implemented Finalize template library
+
+EditorLM supports prepared DOCX templates without making the agent design Word styles during Finalize.
+
+### Storage and ownership
+
+- Built-in templates belong in the EditorLM development repository under `resources/templates/defaults/`, beginning with `Hebrew-Template.docx`. Packaging must include this directory.
+- Project initialization and managed-default restoration copy built-ins to `.editorlm/templates/defaults/`. These are EditorLM-managed files and may be refreshed by later releases.
+- Users add project-specific templates under visible top-level `templates/`. EditorLM updates and default restoration must preserve every user file there.
+- Templates, like `base/` and `examples/`, are outside the source corpus and never become evidence, summaries, chunks, or embeddings.
+- A template supplies reusable formatting only. A file under `base/` instead supplies project-specific starting content or structure; the two roles must not be conflated.
+
+### Finalize behavior
+
+When Finalize creates a DOCX, the agent uses an explicitly named user template first. If none is named and the artifact language is Hebrew, it uses the managed Hebrew template. If several plausible user templates exist, it asks which one to use rather than guessing.
+
+The agent copies the selected template to the intended file under `deliverables/` and edits only that copy. It inserts the document content and assigns only styles already present in the template. It must not create or modify styles, fonts, margins, themes, headers, footers, numbering definitions, or page layout. Headings, body paragraphs, quotations, lists, and other semantic elements may be assigned to their corresponding prepared styles; this is not free-form styling. If the needed prepared style or destination is missing, the agent asks the user instead of inventing one.
+
+The normal Finalize rules still apply: preserve the template original, verify claims and references as requested, render every output page, inspect Hebrew direction and layout, and report the final file name and containing folder.
+
+### Implementation and tests
+
+- `resources/templates/defaults/Hebrew-Template.docx` is packaged and copied to `.editorlm/templates/defaults/` during initialization, existing-project refresh, and default restoration.
+- Visible user-owned `templates/` is excluded from source registration and preserved by updates; EditorLM does not create it until the user adds it.
+- The project map records both template locations, and the concise Finalize skill loads detailed template rules only for DOCX creation.
+- Automated tests verify the packaged DOCX signature, byte-identical managed copies, safe built-in refresh, user-template preservation, source exclusion, migration, and existing-styles-only instructions.
+- Structural inspection confirmed a valid A4 DOCX with Hebrew bidirectional body styling, prepared styles, headers/footers, and page-number fields. A rendered representative Hebrew output remains a Stage 12 evaluation gate because LibreOffice is unavailable on this Windows test host.
 
 ## Implemented outcome
 
@@ -95,9 +123,9 @@ The complete test suite passes **106 runnable tests**; the optional external Sup
 
 ## Release artifacts
 
-- `release/editorlm-0.0.123.vsix`
-- `release/EditorLM-Setup-0.0.123.exe`
-- `release/EditorLM-Setup-0.0.123-macOS.zip`
+- `release/editorlm-0.2.0.vsix`
+- `release/EditorLM-Setup-0.2.0.exe`
+- `release/EditorLM-Setup-0.2.0-macOS.zip`
 
 These are the latest packaged artifacts. The current development packages are unsigned.
 

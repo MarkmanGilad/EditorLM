@@ -85,7 +85,7 @@ The script runs the tests, creates `release/editorlm-<version>.vsix`, and force-
 
 The installation/first-run consent screen states that continuing registers and approves EditorLM's five local Codex tools. The extension performs that scoped Codex registration automatically after consent, so no later registration or per-tool confirmation is required. **EditorLM: Enable Tools in Codex** remains only a recovery path and removal remains explicit.
 
-The first package version is `0.0.1`. Before every later local VSIX update, increment the patch version in `package.json` (`0.0.2`, `0.0.3`, and so on). Completion of Stage 11 changes the package version to `0.1.0`.
+The first package version was `0.0.1`. Version `0.1.0` marks the first working closed beta. Before every later local VSIX or installer update, increment the package version in `package.json`; completed, tested, and approved Stage 10 OCR promotes the release to `0.2.0`.
 
 Existing projects are not moved automatically. Their files remain intact until a later migration feature can preview every proposed move and obtain explicit user approval.
 

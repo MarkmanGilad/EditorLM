@@ -39,7 +39,7 @@ For an exceptionally long approved source, Codex applies the managed skill's lon
 
 Codex creates exact physical section files under `.editorlm/processed/<source-id>/sections/` and a `DOCUMENT_MAP.md`, verifies ordered complete coverage without duplicated overlap, then creates section-level neutral and active-context summaries. The document-level summaries are synthesized from those section summaries. All sections remain derived children of the original registered source.
 
-For any approved file that requires conversion—HTML/HTM, RTF, CSV, Excel, selectable-text PDF, DOCX, or PPTX—Codex first runs the documented Stage 6 local extractor, then reads the parsed text and creates the same summaries. Images use the approved vision rule; an image with long/dense text stops pending the planned Stage 10 OCR workflow. Codex must not silently omit files, install software, or summarize an unextracted special format.
+For any approved file that requires conversion—HTML/HTM, RTF, CSV, Excel, PDF, DOCX, PPTX, or a supported text-heavy image—Codex first runs the documented extractor or OCR tool, then reads reviewed parsed text and creates the same summaries. Non-text images use the approved vision rule. Codex must not silently omit files, install software, or summarize unreviewed OCR text.
 
 Codex must wait for explicit approval before processing a proposed scope. A direct instruction to process one named source is that approval. Assessment alone does not authorize extraction, package installation, web use, downloads, non-EditorLM provider calls, or environment changes; those external actions retain their separate approval boundaries.
 
@@ -95,7 +95,7 @@ If no registered source appears likely to contain the evidence, Codex asks the u
 
 ## What Stage 5 does not do
 
-- It does not implement the local conversion itself: HTML/HTM, RTF, CSV, Excel, selectable-text PDF, DOCX, and PPTX first enter through the documented Stage 6 tool, then use this same summary flow. Images follow the approval-gated vision rule without OCR.
+- It does not implement local conversion itself: supported binaries first enter through the documented conversion/OCR tools, then use this same summary flow. Non-text visual content follows the approval-gated vision rule.
 - It does not embed sources, create SQLite data, or perform semantic search.
 - It does not use the web, download material, or fill evidence gaps without asking the user.
 - It does not install dependencies as part of assessment or processing unless the user separately approves that environment change.

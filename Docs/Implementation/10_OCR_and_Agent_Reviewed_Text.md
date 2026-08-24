@@ -1,6 +1,16 @@
 # Stage 10 — OCR and Agent-Reviewed Text
 
-**Status:** Planned; Tesseract design approved, not implemented.
+**Status:** Core implementation is packaged in the Windows `0.2.0` beta. The local pipeline, managed guidance, pinned Windows runtime, automated tests, and a real English/Hebrew Windows trial are implemented. Representative quality/performance evaluation remains before Stage 10 approval. Native macOS OCR packaging and clean-Mac validation are explicitly deferred to Stage 12 and do not block continuing current Windows development.
+
+## Implemented summary
+
+- Added managed `.editorlm/tools/ocr-source.py` for PDF, PNG, JPEG, BMP, TIFF, and WebP. It preserves usable selectable PDF text and renders only scanned or defective pages with pinned `pypdfium2` at 300 DPI.
+- Added local Tesseract 5.5.3 `eng+heb` recognition, OSD orientation attempts, TSV confidence/bounding boxes, source/runtime fingerprints, resumable page manifests, deterministic review sampling, and separate raw/reviewed artifacts.
+- Canonical `parsed-text.txt`, `location-map.json`, and a completed registry record appear only after every queued item is confirmed, corrected, or explicitly unresolved. Originals are never changed.
+- The Windows installers verify and provision a pinned Universität Mannheim runtime below `%LOCALAPPDATA%\EditorLM\runtime\ocr\`; the private Python runtime pins Pillow 12.3.0 and pypdfium2 5.13.0.
+- Automated tests cover review gating, correction, provenance, source preservation, and resume. A real Windows trial verified exact English/Hebrew recognition for an image and scanned PDF, mixed-PDF selective OCR, review completion, and unchanged source hashes.
+
+The beta retains every rendered OCR page locally for review, reproducibility, and resume. These artifacts are rebuildable and gitignored.
 
 ## Goal
 
@@ -40,15 +50,19 @@ Before final implementation, verify a pinned Tesseract 5 pipeline with a narrowl
 - orientation handling;
 - deterministic command-line or library invocation;
 - redistribution terms compatible with EditorLM;
-- installable binaries and language data that can be pinned, verified, and stored in the existing EditorLM-owned private runtime.
+- a redistributable binary source for every supported operating-system/architecture target;
+- pinned binaries and `eng`/`heb` language data with checksums or vendor-signature verification, license notices, and reproducible provenance;
+- installation under a separate EditorLM-owned native OCR runtime, not inside the private Python environment and not on the user's system `PATH`.
 
 Tesseract 5 with official `heb+eng` language data is the selected OCR engine. Existing usable PDF text remains authoritative; only scanned or defective pages are rendered and sent to OCR. Tesseract TSV output supplies word confidence and bounding-box signals for the Codex review queue. Codex checks the output against rendered originals and corrects only derived text; it is not the OCR engine.
 
-Implementation approval still depends on verified native dependencies, package size, licensing and redistribution, Windows behavior, representative English/Hebrew quality, and practical processing time. The spike also selects and pins the smallest suitable local PDF renderer. The initial implementation remains entirely local and uses no second OCR engine.
+The Windows installer now provisions this separate runtime by pinned download and never uses system `PATH`; the vendor package includes license files. `installer/ocr-runtime-manifest.json` records the exact download URL, engine and language-data SHA-256 values, signer, immutable `tessdata_fast` commit, library versions, and verification method. macOS still needs an approved redistributable Intel/Apple-silicon artifact and genuine clean-Mac validation without Homebrew, MacPorts, or a user-selected executable; Stage 12 owns that deferred work.
 
-### macOS prerequisite
+Use an isolated layout such as `%LOCALAPPDATA%\EditorLM\runtime\ocr\tesseract-<version>\` on Windows and `~/Library/Application Support/EditorLM/runtime/ocr/tesseract-<version>/` on macOS. Implementation approval still depends on verified native dependencies, package size, licensing and redistribution, Windows behavior, representative English/Hebrew quality, and practical processing time. The spike also selects and pins the smallest suitable local PDF renderer and decides whether it belongs in the same native runtime. The initial implementation remains entirely local and uses no second OCR engine.
 
-The macOS OCR packaging work must not build on the current unverified installer foundation. Before bundling or validating Tesseract on macOS, complete a genuine clean-Mac end-to-end test of the existing EditorLM installer and its simpler private-Python runtime provisioning. Windows-host static inspection is not sufficient. After that prerequisite passes, verify the pinned Tesseract binary and language data on the supported Apple-silicon and Intel targets before approving macOS OCR packaging.
+### Deferred macOS release gate
+
+Stage 12 will complete a genuine clean-Mac end-to-end test of the existing installer and private-Python runtime before bundling or validating native OCR. Windows-host static inspection is not sufficient. Stage 12 must then verify the pinned Tesseract binary and language data on the supported Apple-silicon and Intel targets before approving macOS OCR distribution. This is not a prerequisite for completing the Windows implementation or continuing to later development stages.
 
 Selection evidence:
 
@@ -83,7 +97,7 @@ Use versioned, rebuildable artifacts such as:
   OCR_REVIEW.md
 ```
 
-`raw/` preserves the engine result. `review-queue.json` identifies empty, low-confidence, or anomalous regions with page coordinates and reasons. `corrections.jsonl` records the raw text, corrected text, page/region, and whether uncertainty remains. `parsed-text.txt` is the canonical reviewed readable text used downstream. `location-map.json` maps every retained block back to the original page and, when available, its bounding box. Rendered page images are local, derived, gitignored, and rebuildable.
+`raw/` preserves the engine text and word-level TSV confidence/bounding boxes. `review-queue.json` contains one item per affected or sampled page, its reasons and rendered-page path, plus nested low-confidence word regions where available. `corrections.jsonl` records the page item, decision, corrected page text when needed, and unresolved uncertainty; it references rather than duplicates the preserved raw text. `parsed-text.txt` is the canonical reviewed readable text used downstream. `location-map.json` maps retained page text to the original page and references its OCR TSV; word-level bounding boxes remain in that TSV and the applicable review item. Rendered page images are local, derived, gitignored, and rebuildable.
 
 ### Agent review
 
@@ -94,16 +108,16 @@ Codex must inspect:
 - missing page numbers, unexpectedly short pages, severe character noise, broken reading order, or abrupt language/script changes;
 - a small deterministic sample of apparently successful pages, so a systematically overconfident OCR failure can be detected.
 
-Codex compares queued regions with the original rendered page, corrects only what is visibly supported, and records unresolved spans. It may improve line breaks and reading order for readability while preserving content and page provenance. It must not silently reconstruct words from context, use a summary as a substitute for unreadable text, or mark a source complete while required review items remain unresolved without disclosure.
+Codex compares each queued page and its flagged word regions with the rendered original, corrects only what is visibly supported, and records unresolved spans. It may improve line breaks and reading order for readability while preserving content and page provenance. It must not silently reconstruct words from context, use a summary as a substitute for unreadable text, or mark a source complete while required review items remain unresolved without disclosure.
 
-## Skill and tool changes
+## Implemented skill and tool changes
 
-- Extend the managed Source Processing skill so scanned PDFs and text-heavy images enter OCR instead of stopping.
-- Update `.editorlm/tools/extract-source.py` or add one narrowly documented OCR tool in `.editorlm/tools/`; do not require Codex to assemble ad hoc shell commands.
-- Keep one source-processing approval. The skill briefly reports only a blocking OCR failure or material unreadable sections.
-- Update source registry records with OCR engine/version, language set, source fingerprint, OCR page count, review status, and canonical reviewed-text path.
-- Permit `editorlm_source_processed` and embedding only after required OCR review is complete or unresolved limitations are explicitly recorded.
-- Preserve the existing vision path for charts, diagrams, photographs, layout, and other non-text content.
+- The managed Source Processing skill routes scanned PDFs and text-heavy images into the documented `ocr-source.py` tool instead of ad hoc commands.
+- One source-processing approval covers local OCR and review; only blocking failures or material unreadable sections need a concise report.
+- Registry records include engine/runtime identity, language set, source fingerprint, OCR page count, review status, and canonical reviewed-text path.
+- Source completion and embedding remain unavailable until required OCR review is complete or unresolved limitations are explicitly recorded.
+- The existing vision path remains available for charts, diagrams, photographs, layout, and other non-text content.
+- `EDITORLM_TESSERACT_COMMAND_JSON` and `EDITORLM_TESSDATA_DIR` work only when `EDITORLM_OCR_TEST_MODE=1`; they exist solely for automated fixtures. Installers and normal project guidance never set or expose this test mode.
 
 ## Failure and update behavior
 
@@ -126,7 +140,7 @@ Codex compares queued regions with the original rendered page, corrects only wha
 - Original source hashes remain unchanged after OCR, review, retry, update, and failure.
 - Interrupted processing resumes without repeating completed pages.
 - Reviewed text feeds normal summaries and embeddings; unreviewed required items block completion.
-- Windows and macOS installers provision and verify the pinned engine and English/Hebrew language data without modifying the user's system Python or project folder.
+- The Windows installer provisions and verifies the pinned engine and English/Hebrew language data without modifying the user's system Python or project folder. Stage 12 applies the equivalent requirement to macOS before macOS OCR distribution.
 - A representative real corpus confirms acceptable English/Hebrew accuracy and practical processing time before release approval.
 
 ## Acceptance criteria
@@ -138,23 +152,9 @@ Codex compares queued regions with the original rendered page, corrects only wha
 - Mixed PDFs preserve existing selectable text and OCR only necessary pages.
 - No source is summarized, embedded, or marked complete from unreviewed OCR when required review items remain.
 - The workflow adds no repeated approvals or new panel controls.
-- Packaging, privacy, multilingual quality, resume, and source-preservation tests pass on every supported operating system.
+- Packaging, privacy, multilingual quality, resume, and source-preservation tests pass for the current Windows beta. Stage 12 repeats the platform gates before macOS OCR distribution.
 
 ## Remaining decisions
 
 1. Set confidence, anomaly, and high-confidence sampling thresholds from representative English/Hebrew evaluation rather than intuition.
-2. Decide whether all rendered OCR pages are retained locally or only pages needed for review and reproducibility.
-3. Define the beta accuracy and processing-time targets before implementation approval.
-
-## Review comment: checked against code — mostly grounded, one packaging gap understated
-
-Checked this plan's factual premises against the current implementation; the doc is well-integrated with real code, unlike some earlier stage docs.
-
-**Confirmed accurate:**
-
-- `src/shared/sourceFormats.ts` already registers `.png/.jpg/.jpeg/.gif/.webp/.bmp/.tif/.tiff` as supported source formats mapped to `"image"`, and `Docs/Implementation/05_Basic_Source_Processing.md` already documents the existing vision rule stopping on long/dense-text images "pending the planned Stage 10 OCR workflow" — this doc's premise that images are already registered and only need an OCR extension is real, not aspirational.
-- `sourceExtractor.ts:298` already raises `"No selectable text was extracted from this PDF. It may require the later OCR or image-vision workflow."` when a PDF has no selectable text — confirming the "selectable-text extraction first" step (line 13) is the actual current behavior, and today a scanned PDF simply fails with this forward-pointing error, consistent with "Planned; not implemented."
-- The claim that OCR artifacts under `.editorlm/processed/<source-id>/ocr/` are "local, derived, gitignored" needs no new work: `ensureEditorLmGitIgnore()` in `projectInitializer.ts` already writes a blanket `.editorlm/` entry, which already covers this path.
-- The macOS prerequisite (line 49) is not a hypothetical gate — `Docs/Implementation/12_Evaluation_Privacy_and_Packaging.md` still states the macOS package "is not signed or notarized and cannot receive a real end-to-end macOS execution test on the Windows build host" and requires a clean-Mac test first. This doc correctly refuses to let Stage 10A's macOS packaging get ahead of that unresolved prerequisite.
-
-**Gap worth flagging:** Stage 10A's bullet "installable binaries and language data that can be pinned, verified, and stored in the existing EditorLM-owned private runtime" undersells the work involved. The only provisioning mechanism that exists today (`installer/Install-EditorLM.ps1`, `.editorlm/tools/README.md`) downloads the official Python installer and `pip install`s pinned packages into `%LOCALAPPDATA%\EditorLM\runtime\python-3.12.10\`. Tesseract is not a Python package — it is a separate native executable plus language-data files, and no PyPI wheel bundles a working self-contained engine. Nothing in the current installer downloads, checksum/signature-verifies, or invokes a third-party native binary; there is no existing precedent for that in this codebase at all. So Stage 10A is not "reusing" the existing private-runtime mechanism for the binary itself — it needs to design a new binary-fetch-and-verify step from scratch, on both Windows and the still-unverified macOS foundation this doc already (correctly) gates on. Worth stating that explicitly as part of the spike's scope rather than folding it into the existing runtime bullet.
+2. Define the beta accuracy and processing-time targets before implementation approval.
