@@ -17,6 +17,8 @@ import {
   upgradeProjectSubjectStartGuidance,
 } from "../src/project/projectInitializer.js";
 import { buildOcrSourceScript } from "../src/project/ocrSourceTool.js";
+import { buildEvidencePdfTool } from "../src/project/evidencePdfTool.js";
+import { buildHebrewDocxTool } from "../src/project/hebrewDocxTool.js";
 import { buildSourceExtractorScript } from "../src/project/sourceExtractor.js";
 import { ensureCodexSidebar, type CodexHost } from "../src/integrations/codexSidebar.js";
 import { collectSourceInventory } from "../src/sources/sourceDiscovery.js";
@@ -46,6 +48,8 @@ const managedSkillNames = [
   "review",
   "verify",
   "finalize",
+  "evidence-packet",
+  "hebrew-docx-generation",
 ] as const;
 
 function assertManagedSkillEnvelope(skill: string, name: string, maximumWords: number): void {
@@ -63,13 +67,22 @@ async function runSourceExtractor(root: string, source: string, environment?: No
   ], { env: environment });
 }
 
-async function runOcrSource(root: string, source: string, completeReview = false, environment?: NodeJS.ProcessEnv): Promise<void> {
+async function runOcrSource(
+  root: string,
+  source: string,
+  completeReview = false,
+  environment?: NodeJS.ProcessEnv,
+  agentVision = false,
+  agentVisionPages?: string,
+): Promise<void> {
   const args = [
     join(root, ".editorlm", "tools", "ocr-source.py"),
     "--project-root", root,
     "--source", source,
   ];
   if (completeReview) args.push("--complete-review");
+  if (agentVision) args.push("--agent-vision");
+  if (agentVisionPages) args.push("--agent-vision-pages", agentVisionPages);
   await execFileAsync("python", args, { env: environment });
 }
 
@@ -190,21 +203,25 @@ test("setup creates a compact project layout with all internal folders under .ed
   ]);
 });
 
-test("project setup opens Office formats with the local Office Viewer by default", async () => {
+test("project setup opens Office formats with the local OOXML Viewer by default", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-office-viewer-settings-"));
   try {
     await initializeProject(root, { conversation: "English", artifact: "English" });
     const settings = JSON.parse(await readFile(join(root, ".vscode", "settings.json"), "utf8")) as {
       "workbench.editorAssociations": Record<string, string>;
+      "ooxmlViewer.useGoogleFonts": boolean;
+      "ooxmlViewer.mcpServer.enabled": string;
     };
     assert.deepEqual(settings["workbench.editorAssociations"], {
       "*.md": "vscode.markdown.preview.editor",
       "*.markdown": "vscode.markdown.preview.editor",
       "*.pdf": "pdf.view",
-      "*.docx": "office-viewer.docx",
-      "*.xlsx": "office-viewer.xlsx",
-      "*.pptx": "office-viewer.pptx",
+      "*.docx": "ooxmlViewer.docxEditor",
+      "*.xlsx": "ooxmlViewer.xlsxEditor",
+      "*.pptx": "ooxmlViewer.pptxEditor",
     });
+    assert.equal(settings["ooxmlViewer.useGoogleFonts"], false);
+    assert.equal(settings["ooxmlViewer.mcpServer.enabled"], "never");
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -216,7 +233,11 @@ test("project setup preserves existing workspace settings while enabling clean v
     await mkdir(join(root, ".vscode"), { recursive: true });
     await writeFile(join(root, ".vscode", "settings.json"), JSON.stringify({
       "files.exclude": { "**/*.tmp": true },
-      "workbench.editorAssociations": { "*.md": "default" },
+      "workbench.editorAssociations": {
+        "*.md": "default",
+        "*.docx": "office-viewer.docx",
+        "*.pptx": "user.custom-pptx",
+      },
       "editor.wordWrap": "on",
     }), "utf8");
 
@@ -229,7 +250,8 @@ test("project setup preserves existing workspace settings while enabling clean v
       "**/AGENTS.md": true,
     });
     assert.equal(settings["workbench.editorAssociations"]["*.md"], "default");
-    assert.equal(settings["workbench.editorAssociations"]["*.docx"], "office-viewer.docx");
+    assert.equal(settings["workbench.editorAssociations"]["*.docx"], "ooxmlViewer.docxEditor");
+    assert.equal(settings["workbench.editorAssociations"]["*.pptx"], "user.custom-pptx");
     assert.equal(settings["editor.wordWrap"], "on");
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -293,9 +315,14 @@ test("restoring EditorLM workflow defaults preserves sources, knowledge, user sk
     const restoredSourceSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "utf8");
     assertManagedSkillEnvelope(restoredSourceSkill, "source-processing", 280);
     await stat(join(root, ".editorlm", "skills", "defaults", "source-processing", "references", "long-document-decomposition.md"));
+    await stat(join(root, ".editorlm", "skills", "defaults", "source-processing", "references", "targeted-visual-verification.md"));
     await stat(join(root, ".editorlm", "skills", "defaults", "project-context", "references", "document-led-definition.md"));
     await stat(join(root, ".editorlm", "skills", "defaults", "finalize", "references", "docx-templates.md"));
+    await stat(join(root, ".editorlm", "skills", "defaults", "hebrew-docx-generation", "SKILL.md"));
+    await stat(join(root, ".editorlm", "skills", "defaults", "evidence-packet", "SKILL.md"));
     assert.match(await readFile(join(root, ".editorlm", "tools", "extract-source.py"), "utf8"), /def extract_pdf/);
+    assert.equal(await readFile(join(root, ".editorlm", "tools", "build_hebrew_docx.py"), "utf8"), buildHebrewDocxTool());
+    assert.equal(await readFile(join(root, ".editorlm", "tools", "build-evidence-pdf.py"), "utf8"), buildEvidencePdfTool());
     await stat(join(root, ".editorlm", "skills", "user"));
     assert.equal(await readFile(join(root, ".editorlm", "skills", "user", "my-method", "SKILL.md"), "utf8"), "# My user skill\n");
     assert.equal(await readFile(join(root, "sources", "evidence.txt"), "utf8"), "Original evidence\n");
@@ -578,6 +605,9 @@ test("Stage 6.4 extracts selectable PDF text with page locations", async () => {
     const extracted = await readExtractedText(root, "sources/evidence.pdf");
     assert.match(extracted.text, /Selectable PDF evidence/);
     assert.match(JSON.stringify(extracted.locations), /page\[1\]/);
+    const locations = extracted.locations as { entries: Array<{ sourcePath?: string; pageNumber?: number }> };
+    assert.equal(locations.entries[0].sourcePath, "sources/evidence.pdf");
+    assert.equal(locations.entries[0].pageNumber, 1);
     assert.deepEqual(await readFile(join(root, "sources", "evidence.pdf")), source);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -719,7 +749,62 @@ test("Stage 10 OCR creates a review queue and only publishes reviewed canonical 
     assert.equal(processed.ocrReviewStatus, "complete");
     assert.equal(registry.sources["sources/scan.png"].ocrPending, undefined);
     assert.match(await readFile(join(root, ...processed.parsedTextPath.split("/")), "utf8"), /Reviewed OCR evidence/);
-    assert.match(JSON.stringify(JSON.parse(await readFile(join(root, ...processed.locationMapPath.split("/")), "utf8"))), /ocr-reviewed-corrected/);
+    const locations = JSON.parse(await readFile(join(root, ...processed.locationMapPath.split("/")), "utf8"));
+    assert.match(JSON.stringify(locations), /ocr-reviewed-corrected/);
+    assert.equal(locations.entries[0].sourcePath, "sources/scan.png");
+    assert.equal(locations.entries[0].pageNumber, 1);
+    assert.deepEqual(await readFile(imagePath), original);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Stage 10 agent vision renders without Tesseract and requires a complete page transcription", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-agent-vision-"));
+  try {
+    await initializeProject(root, { conversation: "English", artifact: "English" });
+    const imagePath = join(root, "sources", "hebrew-scan.png");
+    await execFileAsync("python", ["-c", "from PIL import Image; import sys; Image.new('RGB',(500,300),'white').save(sys.argv[1])", imagePath]);
+    const original = await readFile(imagePath);
+
+    await runOcrSource(root, "sources/hebrew-scan.png", false, undefined, true);
+
+    const registryPath = join(root, ".editorlm", "state", "source-registry.json");
+    let registry = JSON.parse(await readFile(registryPath, "utf8"));
+    const pending = registry.sources["sources/hebrew-scan.png"].ocrPending;
+    assert.equal(pending.recognitionMode, "agent-vision");
+    assert.equal(pending.ocrPageCount, 0);
+    assert.equal(pending.visionPageCount, 1);
+    const queue = JSON.parse(await readFile(join(root, ...pending.reviewQueuePath.split("/")), "utf8"));
+    assert.deepEqual(queue.items[0].reasons, ["agent-vision-transcription"]);
+    await assert.rejects(runOcrSource(root, "sources/hebrew-scan.png", true), /review is incomplete/);
+
+    await writeFile(
+      join(root, ...pending.correctionsPath.split("/")),
+      `${JSON.stringify({ itemId: "page-0001", status: "confirmed" })}\n`,
+      "utf8",
+    );
+    await assert.rejects(runOcrSource(root, "sources/hebrew-scan.png", true), /needs a complete corrected transcription/);
+    await writeFile(
+      join(root, ...pending.correctionsPath.split("/")),
+      `${JSON.stringify({ itemId: "page-0001", status: "corrected", reviewedText: "Visible page." })}\n${JSON.stringify({ itemId: "page-9999", status: "corrected", reviewedText: "Unknown page." })}\n`,
+      "utf8",
+    );
+    await assert.rejects(runOcrSource(root, "sources/hebrew-scan.png", true), /unknown page items/);
+    await writeFile(
+      join(root, ...pending.correctionsPath.split("/")),
+      `${JSON.stringify({ itemId: "page-0001", status: "corrected", reviewedText: "תמלול חזותי מאומת." })}\n`,
+      "utf8",
+    );
+    await runOcrSource(root, "sources/hebrew-scan.png", true);
+
+    registry = JSON.parse(await readFile(registryPath, "utf8"));
+    const processed = registry.sources["sources/hebrew-scan.png"].lastProcessed;
+    assert.equal(processed.recognitionMode, "agent-vision");
+    assert.equal(processed.visionPageCount, 1);
+    assert.match(processed.kind, /agent-vision-reviewed/);
+    assert.match(await readFile(join(root, ...processed.parsedTextPath.split("/")), "utf8"), /תמלול חזותי מאומת/);
+    assert.match(JSON.stringify(JSON.parse(await readFile(join(root, ...processed.locationMapPath.split("/")), "utf8"))), /agent-vision-transcribed/);
     assert.deepEqual(await readFile(imagePath), original);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -787,6 +872,42 @@ test("Stage 10 OCR preserves usable PDF text and OCRs only the scanned page", as
     assert.equal(queue.items[0].page, 2);
     const log = await readFile(environment.FAKE_TESSERACT_LOG!, "utf8");
     assert.equal((log.match(/ txt tsv$/gm) ?? []).length, 1);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Stage 10 routes individual scanned pages through OCR or agent vision in one source", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-mixed-page-routing-"));
+  try {
+    await initializeProject(root, { conversation: "English", artifact: "English" });
+    const selectablePath = join(root, "selectable.pdf");
+    const blankPath = join(root, "blank.pdf");
+    const sourcePath = join(root, "sources", "mixed-routing.pdf");
+    await writeFile(selectablePath, buildSelectablePdf("A selectable first page remains authoritative and sufficiently substantial."));
+    await writeFile(blankPath, buildSelectablePdf(""));
+    await execFileAsync("python", ["-c", [
+      "from pypdf import PdfReader, PdfWriter",
+      "import sys",
+      "w=PdfWriter()",
+      "[w.add_page(p) for name in [sys.argv[1],sys.argv[2],sys.argv[2]] for p in PdfReader(name).pages]",
+      "f=open(sys.argv[3],'wb'); w.write(f); f.close()",
+    ].join(";"), selectablePath, blankPath, sourcePath]);
+    const environment = await fakeOcrEnvironment(root, true);
+
+    await runOcrSource(root, "sources/mixed-routing.pdf", false, environment);
+    await runOcrSource(root, "sources/mixed-routing.pdf", false, environment, false, "2");
+
+    const registry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8"));
+    const queuePath = registry.sources["sources/mixed-routing.pdf"].ocrPending.reviewQueuePath as string;
+    const artifactRoot = join(root, ...queuePath.split("/").slice(0, -2));
+    const manifest = JSON.parse(await readFile(join(artifactRoot, "ocr", "manifest.json"), "utf8"));
+    assert.deepEqual(manifest.pages.map((page: { mode: string }) => page.mode), ["selectable", "agent-vision", "ocr"]);
+    const queue = JSON.parse(await readFile(join(root, ...queuePath.split("/")), "utf8"));
+    assert.deepEqual(queue.items.map((item: { page: number }) => item.page), [2, 3]);
+    assert.deepEqual(queue.items[0].reasons, ["agent-vision-transcription"]);
+    const log = await readFile(environment.FAKE_TESSERACT_LOG!, "utf8");
+    assert.equal((log.match(/ txt tsv$/gm) ?? []).length, 2, "the unchanged OCR page is reused after routing discovery");
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -986,7 +1107,8 @@ test("EditorLM contributes its setup and registration-status view below the stan
   assert.ok(manifest.extensionDependencies.includes("openai.chatgpt"));
   assert.ok(manifest.extensionDependencies.includes("mathematic.vscode-pdf"));
   assert.ok(!manifest.extensionDependencies.includes("KunalPathak.safe-pdf-viewer"));
-  assert.ok(manifest.extensionDependencies.includes("imfing.office-viewer-vscode"));
+  assert.ok(manifest.extensionDependencies.includes("silurus.office-open-xml-viewer"));
+  assert.equal(manifest.extensionDependencies.includes("imfing.office-viewer-vscode"), false);
   assert.match(manifest.scripts["package:vsix"], /vsce package/);
   assert.match(manifest.scripts["package:vsix"], /--no-dependencies/);
   assert.match(manifest.scripts["package:vsix"], /release\\editorlm-/);
@@ -1067,7 +1189,8 @@ test("the Windows release launcher installs the adjacent VSIX and can bootstrap 
   assert.match(installer, /taskkill\.exe \/PID \$installProcess\.Id \/T \/F/);
   assert.match(installer, /openai\.chatgpt/);
   assert.match(installer, /mathematic\.vscode-pdf/);
-  assert.match(installer, /imfing\.office-viewer-vscode/);
+  assert.match(installer, /silurus\.office-open-xml-viewer/);
+  assert.match(installer, /Remove-LegacyProfileExtension \$codeCommand "imfing\.office-viewer-vscode"/);
   assert.match(installer, /Required extension '\$requiredExtension' was not verified/);
   assert.match(installer, /Start-Process/);
   assert.match(installer, /pythonVersion = "3\.12\.10"/);
@@ -1159,7 +1282,8 @@ test("the macOS beta installer preserves consent, private runtime, profile, and 
   assert.match(installer, /--profile "\$EDITORLM_PROFILE"/);
   assert.match(installer, /openai\.chatgpt/);
   assert.match(installer, /mathematic\.vscode-pdf/);
-  assert.match(installer, /imfing\.office-viewer-vscode/);
+  assert.match(installer, /silurus\.office-open-xml-viewer/);
+  assert.match(installer, /remove_legacy_profile_extension "\$code_command" "imfing\.office-viewer-vscode"/);
   assert.match(installer, /force_install="\$\{4:-\}"/);
   assert.match(installer, /"EditorLM" force/);
   assert.match(consent, /NSSwitchButton/g);
@@ -1414,8 +1538,8 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(agents, /At the end of every response, state one clear next action/);
     assert.match(agents, /editorlm-canonical-status: v1/);
     assert.match(agents, /do not tell the user to run Source Processing again/);
-    assert.match(agents, /editorlm-agent-workflow: v15/);
-    assert.match(agents, /editorlm-writing-workflow: v5/);
+    assert.match(agents, /editorlm-agent-workflow: v17/);
+    assert.match(agents, /editorlm-writing-workflow: v10/);
     assert.match(agents, /recommended writing flow has four actions: \*\*Plan\*\*, \*\*Draft\*\*, \*\*Review and Verify\*\*, and \*\*Finalize\*\*/);
     assert.match(agents, /workflow order is a recommendation, not a restriction/);
     assert.match(agents, /do not create the missing artifact automatically/);
@@ -1427,6 +1551,15 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(agents, /Examples may guide only the recorded structure, tone, depth, layout/);
     assert.match(agents, /Never modify files under `sources\/`, `base\/`, `examples\/`, or `templates\/`/);
     assert.match(agents, /Templates supply formatting only/);
+    assert.match(agents, /Before creating any DOCX, first read `\.editorlm\/skills\/defaults\/finalize\/SKILL\.md`/);
+    assert.match(agents, /check both EditorLM's built-in templates and the user's `templates\/` folder/);
+    assert.match(agents, /If one unnamed template is clearly suitable, state that it will be used and proceed/);
+    assert.match(agents, /If none fits, briefly offer to proceed without one or let the user add one/);
+    assert.match(agents, /insert unformatted content and assign only its existing paragraph or character styles/);
+    assert.match(agents, /Never add direct alignment, fonts, indentation, spacing, sizing/);
+    assert.match(agents, /hebrew-docx-generation\/SKILL\.md/);
+    assert.match(agents, /narrowly scoped bidi\/language metadata and native-list instances/);
+    assert.match(agents, /no other direct overrides were added/);
     assert.match(agents, /do not create or modify DOCX\/PPTX files unless the user explicitly requests it/);
     assert.match(agents, /early binary working copy belongs under `draft\/`/);
     assert.match(agents, /`deliverables\/` contains files intended as final outputs/);
@@ -1486,6 +1619,7 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(processingSkill, /not the subject, corpus map, or other sources/);
     assert.match(processingSkill, /\.editorlm\/tools\/README\.md/);
     assert.match(processingSkill, /references\/long-document-decomposition\.md/);
+    assert.match(processingSkill, /references\/targeted-visual-verification\.md/);
     assert.match(processingSkill, /`GENERAL_SUMMARY\.md`/);
     assert.match(processingSkill, /`ACTIVE_CONTEXT_SUMMARY\.md`/);
     assert.match(processingSkill, /editorlm_source_processed: sources\/path\/to\/file\.ext/);
@@ -1506,13 +1640,29 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(longDocumentReference, /ordered, non-overlapping canonical text/);
     assert.match(longDocumentReference, /never become corpus sources/);
     assert.match(longDocumentReference, /Summarize one section at a time/);
+    const targetedVisualReference = await readFile(
+      join(root, ".editorlm", "skills", "defaults", "source-processing", "references", "targeted-visual-verification.md"),
+      "utf8",
+    );
+    assert.match(targetedVisualReference, /--agent-vision-pages/);
+    assert.match(targetedVisualReference, /Do not use OCR confidence alone/);
+    assert.match(targetedVisualReference, /inspect each rendered non-selectable page at low detail/);
+    assert.match(targetedVisualReference, /Sol at medium reasoning when the user has that model selected/);
+    assert.match(targetedVisualReference, /deterministic 10% sample/);
+    assert.match(targetedVisualReference, /SHA-256 of `sourceFingerprint:pageNumber`/);
+    assert.match(targetedVisualReference, /TARGETED_VERIFICATION\.md/);
+    assert.match(targetedVisualReference, /editorlm_targeted_visual_verification: complete/);
+    assert.match(targetedVisualReference, /never edit `parsed-text\.txt` directly/);
+    assert.match(targetedVisualReference, /substantive hidden error.*full physical section/);
+    assert.match(targetedVisualReference, /Only after material items and sampling are complete/);
     const embeddingSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "embedding", "SKILL.md"), "utf8");
     assert.match(embeddingSkill, /Embed only sources with complete Source Processing artifacts/);
     assert.match(embeddingSkill, /corpus-wide completion is not required/);
     assert.match(embeddingSkill, /incomplete corpus, always pass exact source paths and describe retrieval as partial/);
     assert.match(embeddingSkill, /Installation consent covers both operations; ask for no further approval/);
     assert.match(embeddingSkill, /extension supplies the 75% warning/);
-    assert.match(embeddingSkill, /Treat results only as navigation pointers and open the local evidence/);
+    assert.match(embeddingSkill, /Results may span adjacent pages; use typed metadata/);
+    assert.match(embeddingSkill, /Results are navigation only/);
     assert.doesNotMatch(embeddingSkill, /Show the user the selected source count, changed\/reused chunk counts/);
     assert.doesNotMatch(embeddingSkill, /time-limited search approval|eight-hour authorization/);
     const maximumSkillWords: Record<(typeof managedSkillNames)[number], number> = {
@@ -1526,6 +1676,8 @@ test("initialization creates the approved local project shell", async () => {
       "review": 170,
       "verify": 80,
       "finalize": 180,
+      "evidence-packet": 180,
+      "hebrew-docx-generation": 210,
     };
     for (const skillName of managedSkillNames) {
       const managedSkill = await readFile(join(root, ".editorlm", "skills", "defaults", skillName, "SKILL.md"), "utf8");
@@ -1561,18 +1713,55 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(finalizeSkill, /Finalize Deliverable/);
     assert.match(finalizeSkill, /distinguish a final deliverable from an intermediate binary copy/);
     assert.match(finalizeSkill, /save final output under `deliverables\/` and intermediate output under `draft\/`/);
-    assert.match(finalizeSkill, /Render and inspect every affected page or slide/);
+    assert.match(finalizeSkill, /Always complete structural validation/);
+    assert.match(finalizeSkill, /If no renderer is available, do not install one/);
+    assert.match(finalizeSkill, /before claiming full visual verification/);
     assert.match(finalizeSkill, /Report the file name and containing folder/);
     assert.match(finalizeSkill, /references\/docx-templates\.md/);
+    const hebrewDocxSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "hebrew-docx-generation", "SKILL.md"), "utf8");
+    assert.match(hebrewDocxSkill, /build_hebrew_docx\.py/);
+    assert.match(hebrewDocxSkill, /route every inserted paragraph through `add_paragraph` or `write_paragraph`/);
+    assert.match(hebrewDocxSkill, /Run `validate_filename_fields` before writing/);
+    assert.match(hebrewDocxSkill, /[Pp]refer `add_markdown`/);
+    assert.match(hebrewDocxSkill, /rejects unsupported inline markup rather than emitting visible markers/);
+    assert.match(hebrewDocxSkill, /actual Hebrew-character presence/);
+    assert.match(hebrewDocxSkill, /run `validate_structure\(template_path, output_path\)`/);
+    assert.match(hebrewDocxSkill, /Never type literal bullet or number prefixes/);
+    assert.match(hebrewDocxSkill, /new `w:num` instances pointing to an existing template `abstractNum`/);
+    assert.match(hebrewDocxSkill, /Do not add direct alignment, fonts, sizes, indentation, spacing, or styles/);
+    const evidencePacketSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "evidence-packet", "SKILL.md"), "utf8");
+    assert.match(evidencePacketSkill, /one approval for the complete list/);
+    assert.match(evidencePacketSkill, /build-evidence-pdf\.py/);
+    assert.match(evidencePacketSkill, /Retrieval cannot prove completeness/);
+    assert.match(evidencePacketSkill, /never infer a diagnosis/);
     const docxTemplateReference = await readFile(
       join(root, ".editorlm", "skills", "defaults", "finalize", "references", "docx-templates.md"),
       "utf8",
     );
-    assert.match(docxTemplateReference, /If the user explicitly names a template under `templates\/`, use it/);
+    assert.match(docxTemplateReference, /Check both `\.editorlm\/templates\/defaults\/` and the user's `templates\/` folder/);
+    assert.match(docxTemplateReference, /If the user explicitly names a template, use it/);
     assert.match(docxTemplateReference, /Hebrew-Template\.docx/);
-    assert.match(docxTemplateReference, /assign only styles already present in the template/);
-    assert.match(docxTemplateReference, /Do not create or modify styles, fonts, themes, margins, headers, footers/);
-    assert.match(docxTemplateReference, /ask the user instead of inventing one/);
+    assert.match(docxTemplateReference, /If one unnamed template is clearly suitable, state that it will be used and proceed/);
+    assert.match(docxTemplateReference, /If none fits, briefly offer to proceed without one or let the user add one/);
+    assert.match(docxTemplateReference, /insert unformatted content, and assign only existing paragraph or character styles/);
+    assert.match(docxTemplateReference, /hebrew-docx-generation\/SKILL\.md/);
+    assert.match(docxTemplateReference, /Do not set direct alignment, fonts, sizes, indentation, spacing/);
+    assert.match(docxTemplateReference, /do not inject direct `w:jc`/);
+    assert.match(docxTemplateReference, /Hebrew DOCX tool is the only default exception/);
+    assert.match(docxTemplateReference, /`FILENAME` field explicitly left-aligned and LTR/);
+    assert.match(docxTemplateReference, /Validate structurally first/);
+    assert.match(docxTemplateReference, /Body paragraphs\/runs may differ only through content, style references/);
+    assert.match(docxTemplateReference, /restart-at-1 override/);
+    assert.match(docxTemplateReference, /run the managed tool's `validate_structure\(template_path, output_path\)`/);
+    assert.match(docxTemplateReference, /do not reconstruct this comparison manually/);
+    assert.match(docxTemplateReference, /Open inspection inputs read-only and never let a checking tool rewrite the deliverable/);
+    assert.match(docxTemplateReference, /Run rendering with a bounded timeout/);
+    assert.match(docxTemplateReference, /stop only the renderer process started for this check—never the user's existing Word session/);
+    assert.match(docxTemplateReference, /Structural validation is mandatory and does not require LibreOffice/);
+    assert.match(docxTemplateReference, /If LibreOffice\/soffice is available, use the standard Codex DOCX renderer/);
+    assert.match(docxTemplateReference, /Never install, download, package, or configure LibreOffice or another renderer/);
+    assert.match(docxTemplateReference, /label visual QA unavailable/);
+    assert.match(docxTemplateReference, /Do not claim full visual verification until that confirmation is received/);
     assert.deepEqual(
       await readFile(join(root, ".editorlm", "templates", "defaults", "Hebrew-Template.docx")),
       await readFile(join("resources", "templates", "defaults", "Hebrew-Template.docx")),
@@ -1587,14 +1776,32 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(toolsReadme, /Directly readable sources.*source code.*do not need a conversion command/);
     assert.match(toolsReadme, /create the local quote internally, and execute the valid quote without another approval prompt/);
     assert.doesNotMatch(toolsReadme, /create a local quote, present it/);
-    assert.match(toolsReadme, /editorlm-managed-tools: v1/);
+    assert.match(toolsReadme, /editorlm-managed-tools: v2/);
     assert.match(toolsReadme, /extract-html\.py/);
     assert.match(toolsReadme, /editorlm-html-extractor: v1/);
     assert.match(toolsReadme, /editorlm-local-source-extractor: v2/);
     assert.match(toolsReadme, /ocr-source\.py --source/);
+    assert.match(toolsReadme, /ocr-source\.py --source sources\/path\/to\/file\.ext --agent-vision/);
+    assert.match(toolsReadme, /--agent-vision-pages 2,5-7/);
+    assert.match(toolsReadme, /targeted-visual-verification\.md/);
     assert.match(toolsReadme, /extract-source\.py/);
     assert.match(toolsReadme, /HTML\/HTM, RTF, CSV/);
+    assert.match(toolsReadme, /editorlm-hebrew-docx-tool: v1/);
+    assert.match(toolsReadme, /build_hebrew_docx\.py/);
+    assert.match(toolsReadme, /editorlm-evidence-pdf-tool: v1/);
+    assert.match(toolsReadme, /build-evidence-pdf\.py --selection draft\/name_EVIDENCE_SELECTION\.json/);
+    assert.match(toolsReadme, /validates technical filename fields, maps supported Markdown/);
+    assert.match(toolsReadme, /rejects unsupported inline markup/);
+    assert.match(toolsReadme, /checks protected DOCX structure after saving/);
     assert.doesNotMatch(toolsReadme, /Stage\s+\d/);
+    assert.equal(
+      await readFile(join(root, ".editorlm", "tools", "build_hebrew_docx.py"), "utf8"),
+      buildHebrewDocxTool(),
+    );
+    assert.equal(
+      await readFile(join(root, ".editorlm", "tools", "build-evidence-pdf.py"), "utf8"),
+      buildEvidencePdfTool(),
+    );
     const htmlExtractor = await readFile(join(root, ".editorlm", "tools", "extract-html.py"), "utf8");
     assert.match(htmlExtractor, /BeautifulSoup/);
     assert.match(htmlExtractor, /html-extraction/);
@@ -1661,13 +1868,15 @@ test("an existing project receives the clarified Project Subject start rule with
     assert.match(agents, /document-led Project Definition/);
     assert.match(agents, /Project Definition is recommended before broader subject-directed Source Processing/);
     assert.match(agents, /At the end of every response, state one clear next action/);
-    assert.match(agents, /editorlm-agent-workflow: v15/);
-    assert.match(agents, /editorlm-writing-workflow: v5/);
+    assert.match(agents, /editorlm-agent-workflow: v17/);
+    assert.match(agents, /editorlm-writing-workflow: v10/);
+    assert.match(agents, /Before creating any DOCX, first read `\.editorlm\/skills\/defaults\/finalize\/SKILL\.md`/);
+    assert.match(agents, /hebrew-docx-generation\/SKILL\.md/);
     assert.match(agents, /never create `PLAN\.md` unless the user chooses planning/);
     assert.match(agents, /present one or two concrete proposed changes and wait for approval/);
     assert.match(agents, /editorlm-concise-responses: v1/);
     assert.match(agents, /one paragraph of 3–5 sentences and no more than 120 words/);
-    assert.match(agents, /editorlm-managed-tools: v1/);
+    assert.match(agents, /editorlm-managed-tools: v2/);
     const projectContextSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "project-context", "SKILL.md"), "utf8");
     assertManagedSkillEnvelope(projectContextSkill, "project-context", 220);
     assert.match(projectContextSkill, /references\/document-led-definition\.md/);
@@ -1681,6 +1890,9 @@ test("an existing project receives the clarified Project Subject start rule with
     const longDocumentReference = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "references", "long-document-decomposition.md"), "utf8");
     assert.match(longDocumentReference, /physical section files/);
     assert.match(longDocumentReference, /never become corpus sources/);
+    const targetedVisualReference = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "references", "targeted-visual-verification.md"), "utf8");
+    assert.match(targetedVisualReference, /--agent-vision-pages/);
+    assert.match(targetedVisualReference, /TARGETED_VERIFICATION\.md/);
     assert.doesNotMatch(processingSkill, /RTF remains unsupported/);
     assert.doesNotMatch(processingSkill, /Stage\s+\d/);
     assert.doesNotMatch(processingSkill, /unsupported formats such as HTML or RTF/);
@@ -1688,7 +1900,8 @@ test("an existing project receives the clarified Project Subject start rule with
     assert.match(evidenceReviewSkill, /editorlm-evidence-gap-review: v3/);
     assert.match(evidenceReviewSkill, /registered but unprocessed source may contain it/);
     assert.doesNotMatch(evidenceReviewSkill, /Confirm that Source Processing is complete before continuing/);
-    assert.match(await readFile(join(root, ".editorlm", "skills", "defaults", "finalize", "SKILL.md"), "utf8"), /Render and inspect every affected page or slide/);
+    assert.match(await readFile(join(root, ".editorlm", "skills", "defaults", "finalize", "SKILL.md"), "utf8"), /Always complete structural validation/);
+    await stat(join(root, ".editorlm", "skills", "defaults", "hebrew-docx-generation", "SKILL.md"));
     await stat(join(root, ".editorlm", "skills", "defaults", "finalize", "references", "docx-templates.md"));
     await stat(join(root, ".editorlm", "templates", "defaults", "Hebrew-Template.docx"));
     await stat(join(root, ".editorlm", "tools", "extract-html.py"));
@@ -1696,6 +1909,7 @@ test("an existing project receives the clarified Project Subject start rule with
     const toolsReadme = await readFile(join(root, ".editorlm", "tools", "README.md"), "utf8");
     assert.match(toolsReadme, /editorlm-local-source-extractor: v2/);
     await stat(join(root, ".editorlm", "tools", "ocr-source.py"));
+    assert.equal(await readFile(join(root, ".editorlm", "tools", "build_hebrew_docx.py"), "utf8"), buildHebrewDocxTool());
     assert.match(toolsReadme, /Managed-tool update rule/);
     assert.doesNotMatch(toolsReadme, /Stage\s+\d/);
     assert.match(toolsReadme, /editorlm-html-extractor: v1/);

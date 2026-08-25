@@ -398,6 +398,11 @@ def main():
     now = utc_now()
     try:
         text, entries = extract(original, format_name)
+        for entry in entries:
+            page_match = re.fullmatch(r"page\\[(\\d+)\\]", str(entry.get("sourceLocation", "")))
+            if page_match:
+                entry["sourcePath"] = relative_path
+                entry["pageNumber"] = int(page_match.group(1))
         identifier = artifact_id(relative_path)
         parsed_relative = f".editorlm/processed/{identifier}/parsed-text.txt"
         map_relative = f".editorlm/processed/{identifier}/location-map.json"

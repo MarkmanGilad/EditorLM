@@ -1,6 +1,6 @@
 # Stage 11 — Directed Document Retrieval for Evidence Gaps
 
-**Status:** Planned; scope defined. Implementation is blocked on the Stage 11A capability and authorization spike.
+**Status:** Planned; scope defined. This stage is independent of DOCX generation and Office viewing. Implementation is blocked on the Stage 11A browser capability and authorization spike.
 
 ## Goal
 
@@ -24,7 +24,7 @@ This stage keeps the underlying capability (reuse an authenticated session to fi
 
 - This capability has no standalone entry point. It only activates from inside an active, user-approved evidence-gap review — there is no always-available "search the web" tool or command.
 - The only output is a downloaded local file, never a summary, extracted fact, or conclusion drawn from page content. The search is for a document, not for knowledge.
-- A downloaded file never lands directly in `sources/`. It first lands in `retrieved/<site>/`, a visible, user-owned staging folder outside the corpus — the same status as `base/`, `examples/`, `draft/`, and `deliverables/` from Stage 9: excluded from source registration and misplaced-source warnings, not placed under `.editorlm/`, not hidden. Concretely, this requires adding `retrieved` to `sourceDiscovery.ts`'s `ignoredTopLevelFolders` set, alongside the `base`/`examples`/`deliverables` entries Stage 9 already needs there — implement both together rather than describing either as done before that code change lands.
+- A downloaded file never lands directly in `sources/`. It first lands in `retrieved/<site>/`, a visible, user-owned staging folder outside the corpus — the same status as the already-excluded `base/`, `examples/`, `templates/`, `draft/`, and `deliverables/` folders: excluded from source registration and misplaced-source warnings, not placed under `.editorlm/`, and not hidden. Implementing this stage requires adding only `retrieved` to `sourceDiscovery.ts`'s `ignoredTopLevelFolders` set.
 - Adding a staged file to `sources/` requires the user's own separate, explicit approval — distinct from the earlier approval of which candidate to download in the workflow below. Approving a candidate for download is not approval to add it to the corpus; the user reviews what was actually retrieved before it becomes a source. Only after that approval does the file move into `sources/`, where it is picked up by the existing automatic registration (Stage 4, unchanged, content-free) and only becomes evidence after the existing Source Processing approval (Stage 5/6, unchanged). This stage changes nothing about what happens once a file is inside `sources/`.
 - A declined file stays in `retrieved/` (or is deleted at the user's request) and is never registered or treated as a source.
 - EditorLM never requests, stores, or transmits credentials for any site. The tool only reuses a browser session the user has already authenticated themselves, through session/profile reuse rather than automated login.
@@ -50,7 +50,7 @@ This stage keeps the underlying capability (reuse an authenticated session to fi
 
 ## Stage 11A — Blocking capability and authorization spike
 
-Before finalizing or implementing the retrieval tool's design, verify — the same way Stage 8 verified its MCP transport and Stage 9 must verify DOCX/PPTX authoring before either stage's remaining design is treated as settled:
+Before finalizing or implementing the retrieval tool's design, verify its browser transport, authorization, confinement, and packaging assumptions through a narrow capability spike, as Stage 8 did for MCP transport. Stage 9's now-implemented DOCX/PPTX authoring and Office-viewer choices do not resolve these separate browser risks:
 
 - That Playwright MCP (or an equivalent Codex-supported browser-automation mechanism) can reliably connect to and reuse an already-authenticated Chrome/Edge session in the supported Windows/VS Code/Codex environment, without EditorLM ever seeing or storing credentials.
 - That it can be registered with Codex under the same explicit-consent discipline as Stage 8's MCP server, offered at extension startup/initialization alongside (not after) the Stage 8 embedding-tool offer — and, specifically learning from the Stage 8 approval-mode bug, that whatever per-tool approval setting is used is verified empirically to behave as intended (no unexpected per-call prompts, and no silent over-trust) rather than assumed from a plausible-sounding config value.

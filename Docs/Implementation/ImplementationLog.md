@@ -502,3 +502,72 @@ Ran `npm test` successfully with 20 passing tests, including the installer launc
 - Promoted the package to `0.2.0` and built the VSIX, single-file Windows installer, and unsigned macOS installer bundle.
 - Verified that the VSIX contains the byte-identical managed `Hebrew-Template.docx`; all 109 runnable tests passed and one optional external database test was skipped.
 - Kept representative OCR quality/performance, rendered Hebrew deliverable, and clean-Mac validation as explicit evaluation gates rather than claiming final release approval.
+
+## 2026-08-24 — DOCX template routing
+
+- Required every DOCX-creation request to load Finalize and inspect both managed and user templates before choosing formatting.
+- A clearly suitable template is announced and used without another approval; multiple matches require a choice, while no match offers either no-template creation or adding a user template.
+- Preserved the explicit named-template rule and allowed custom style changes only when the user specifically requests them.
+- Strengthened the template rule after a real Word output applied direct right-alignment and RTL overrides to every paragraph, defeating prepared styles such as the centered Heading 1.
+- Required unformatted insertion, existing-style assignment, no unrequested direct paragraph/run formatting, and separate structural OOXML plus visual-render validation.
+- Added a bounded render timeout and protection for the user's existing Word session; the following optional-renderer update supersedes the initial alternate-renderer retry rule.
+- Packaged the corrected routing and formatting safeguards as `0.2.2`.
+
+## 2026-08-24 — Optional DOCX rendering
+
+- Made structural DOCX validation mandatory while treating LibreOffice and other renderers as optional existing capabilities.
+- Prohibited automatic renderer installation or packaging during document creation; when visual rendering is unavailable, Finalize keeps the structurally checked file, reports the limitation, and requires user visual confirmation before claiming full verification.
+- Reviewed the implementation against the packaged code and Stage 9 record. Confirmed that bundled `python-docx` is currently an extraction dependency rather than a shared authoring tool; Claude-compatible DOCX editing remains a separate future feature, not an incomplete part of the Codex beta.
+
+## 2026-08-24 — Managed Hebrew DOCX generation
+
+- Generalized the proven project-specific Claude helper into the managed `hebrew-docx-generation` skill and `.editorlm/tools/build_hebrew_docx.py`, refreshed into every new and existing EditorLM project.
+- Added explicit bidi/language runs, paragraph direction, template-native bullets, and restart-at-1 numbered-list instances while continuing to prohibit direct alignment, fonts, spacing, new styles, and new abstract numbering definitions.
+- Added behavioral generation tests covering Hebrew, English, mixed text, bullets, two independently restarting numbered lists, unchanged template styles/abstract numbering, and original-template preservation.
+- Packaged the managed skill/tool as EditorLM `0.2.4`; all 111 runnable tests passed and one optional external database test was skipped. The standalone skill validator remained unavailable because the host lacks its pre-existing `yaml` dependency, so repository tests enforce the generated skill envelope and behavior without changing the environment.
+
+## 2026-08-24 — Hebrew DOCX generation completion
+
+- Corrected the built-in template's `FILENAME \\p` footer to explicit LTR, left alignment and removed active RTL run overrides; generation now validates this technical field before writing.
+- Changed paragraph direction to depend on actual Hebrew-character presence, retained explicit mixed-language run metadata, and stripped invisible bidi controls.
+- Added a simple Markdown mapper for existing heading/body styles and native bullet/numbered lists, including blank-line list-group restarts, plus exact semantic text verification.
+- Expanded regression coverage for the footer, Markdown mapping, literal-marker removal, mixed-language direction, content mismatch rejection, native numbering, unchanged styles/abstract numbering, and template immutability.
+- Packaged EditorLM `0.2.5` as VSIX, Windows setup, and unsigned macOS bundle; all 111 runnable tests passed and one optional external database test was skipped. Structural verification remains mandatory and rendered page inspection remains required when a compatible renderer is available.
+
+## 2026-08-24 — Callable DOCX structural validation
+
+- Addressed the Stage 9 review by adding `validate_structure(template_path, output_path)` to the managed Hebrew DOCX tool instead of leaving mandatory OOXML comparison to ad-hoc agent reasoning.
+- The validator protects styles, themes, headers, footers, section layout, abstract numbering, and existing numbering instances while allowing only restart-at-1 instances that reuse template definitions.
+- Prevented unsupported inline emphasis, code, or links from silently appearing as literal Markdown markers; the simple mapper now stops and routes such content to a template-aware writer using existing character styles.
+- Updated managed skills, references, tests, and documentation; removed the resolved review comments and packaged EditorLM `0.2.6` as VSIX, Windows setup, and unsigned macOS bundle. All 111 runnable tests passed and one optional external database test was skipped.
+
+## 2026-08-24 — Hebrew-capable Office viewer
+
+- Replaced `imfing.office-viewer-vscode` with the user-validated `silurus.office-open-xml-viewer` dependency for DOCX, XLSX, and PPTX previews because it displays Hebrew correctly.
+- Updated Windows/macOS installers and workspace editor associations to the viewer's actual `ooxmlViewer.*Editor` identifiers; installers remove the replaced viewer from the isolated EditorLM profile, and existing EditorLM-created legacy associations migrate automatically while unrelated user choices remain unchanged.
+- Kept the viewer local and narrow by disabling its optional MCP server and Google-font network loading by default in initialized workspaces.
+- Packaged the replacement as EditorLM `0.2.7`; all 111 runnable tests passed and one optional external database test was skipped.
+
+## 2026-08-25 — Targeted visual verification for scanned text
+
+- Added an `--agent-vision` preparation mode that renders scanned pages without requiring Tesseract and publishes readable text only after every queued page has a complete visual transcription or an explicit unresolved result.
+- Routed Hebrew and structurally mixed scans through agent vision while retaining OCR-first processing for conventional English print.
+- Added a managed verification reference that checks summary-supporting spans, exact fields, anomalies, and a deterministic 10% sample, with section or document escalation only after substantive failures.
+- Added migration and behavioral coverage for existing projects, source immutability, review gating, unknown corrections, provenance, and completion. All 112 runnable tests pass; one optional external database test remains skipped.
+- Kept gateway-backed usage/latency measurement and native macOS validation as release-evaluation gates; this source change has not yet been packaged.
+
+## 2026-08-25 — Universal page provenance and evidence packets
+
+- Added typed `sourcePath` and `pageNumber` provenance to selectable and reviewed scanned page maps while retaining legacy `page[N]` compatibility; existing schema-1 maps are enriched at read time.
+- Added per-page `--agent-vision-pages` routing so one source may preserve selectable pages, send selected difficult pages to agent vision, and keep other non-selectable pages on local OCR.
+- Upgraded the local embedding schema to version 4 with optional `pageStart`, `pageEnd`, ordered `pages`, and exact canonical `pageSpans`; coherent chunks may cross adjacent page boundaries and semantic results return the same provenance.
+- Added the concise managed `evidence-packet` skill and `build-evidence-pdf.py`. After one approved page list, it validates unchanged registered PDFs, copies original page objects in deterministic order, and writes a hashed source/output manifest without modifying originals.
+- Added focused tests for mixed routing, typed/legacy location compatibility, cross-page chunks, quote/vector persistence, schema-3 migration, semantic-result provenance, exact copied pages, source/path validation, and failure cleanup. The full suite passed 120 tests; one optional external-database test remained skipped. Representative retrieval recall and complex-PDF rendered fidelity remain release-evaluation gates.
+
+## 2026-08-25 — Stage 9–10 review resolution
+
+- Added a hash-bound evidence-publication transaction marker and hard-interruption recovery. A forced process exit between manifest and PDF publication now leaves an owned marker; retry removes only a hash-matching orphan and rebuilds the approved pair.
+- Defined mixed-page routing discovery: prepare ordinary OCR once to render unknown pages, visually classify every non-selectable page at low detail without trusting confidence alone, and reroute only Hebrew, structurally mixed, or uncertain pages to agent vision.
+- Preserved OCR work across routing changes when the source, processor, and OCR runtime are unchanged; changed modes are rebuilt page by page.
+- Removed both resolved review comments from Stages 9 and 10 and added regression coverage for crash recovery, routing discovery guidance, and OCR-page reuse.
+- The full suite passed 121 tests; one optional external-database test remained skipped.

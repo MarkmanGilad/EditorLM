@@ -1,6 +1,6 @@
 export function buildOcrSourceScript(): string {
   return String.raw`#!/usr/bin/env python
-"""EditorLM local OCR pipeline for one approved PDF or image source."""
+"""EditorLM readable-text pipeline for one approved PDF or image source."""
 
 import argparse
 import csv
@@ -17,7 +17,7 @@ from pathlib import Path, PurePosixPath
 
 
 SCHEMA_VERSION = 1
-PROCESSOR_VERSION = 2
+PROCESSOR_VERSION = 4
 OCR_DPI = 300
 LANGUAGES = "eng+heb"
 LOW_CONFIDENCE = 70.0
@@ -289,20 +289,27 @@ def reusable_page(previous, expected_mode, paths):
         return False
     if not paths["rawText"].is_file():
         return False
-    return expected_mode == "selectable" or (paths["image"].is_file() and paths["rawTsv"].is_file())
+    if expected_mode == "selectable":
+        return True
+    if expected_mode == "agent-vision":
+        return paths["image"].is_file()
+    return paths["image"].is_file() and paths["rawTsv"].is_file()
 
 
 def build_review_queue(project_root, manifest):
     queue = []
-    ocr_pages = [page for page in manifest["pages"] if page["mode"] == "ocr"]
-    for ordinal, page in enumerate(ocr_pages):
+    review_pages = [page for page in manifest["pages"] if page["mode"] in {"ocr", "agent-vision"}]
+    for ordinal, page in enumerate(review_pages):
         raw_text = project_root / Path(*PurePosixPath(page["rawTextPath"]).parts)
-        raw_tsv = project_root / Path(*PurePosixPath(page["rawTsvPath"]).parts)
         text = raw_text.read_text(encoding="utf-8", errors="replace")
-        words = parse_tsv(raw_tsv)
-        reasons, low = text_anomalies(text, words)
+        if page["mode"] == "agent-vision":
+            reasons, low = ["agent-vision-transcription"], []
+        else:
+            raw_tsv = project_root / Path(*PurePosixPath(page["rawTsvPath"]).parts)
+            words = parse_tsv(raw_tsv)
+            reasons, low = text_anomalies(text, words)
         sample_value = int(hashlib.sha256(f"{manifest['sourceFingerprint']}:{page['page']}".encode()).hexdigest()[:8], 16)
-        if ordinal == 0 or sample_value % 10 == 0:
+        if page["mode"] == "ocr" and (ordinal == 0 or sample_value % 10 == 0):
             reasons.append("deterministic-sample")
         reasons = list(dict.fromkeys(reasons))
         if reasons:
@@ -320,47 +327,40 @@ def build_review_queue(project_root, manifest):
 def review_markdown(source, queue, complete=False, unresolved=0):
     if complete:
         suffix = f" with {unresolved} unresolved page(s)" if unresolved else ""
-        return f"# OCR Review\n\nReview complete{suffix}. The canonical reviewed text is parsed-text.txt.\n"
+        return f"# Readable Text Review\n\nReview complete{suffix}. The canonical reviewed text is parsed-text.txt.\n"
     lines = [
-        "# OCR Review", "",
+        "# Readable Text Review", "",
         f"Source: {source}", "",
-        "Compare every queued page with its rendered image. Add one JSON object per line to ocr/corrections.jsonl using the page item ID and status confirmed, corrected, or unresolved. For corrected, include the complete visibly supported page text as reviewedText; for unresolved, include a short note and any readable reviewedText. Never guess.", "",
+        "Compare every queued page with its rendered image. Add one JSON object per line to ocr/corrections.jsonl. An agent-vision item requires corrected with the complete visible page transcription, or unresolved with a short note and any readable text. An OCR item may also use confirmed. Never guess.", "",
     ]
     for item in queue:
         lines.extend([f"- {item['id']} — {', '.join(item['reasons'])}; image {item['imagePath']}; raw text {item['rawTextPath']}"])
     return "\n".join(lines) + "\n"
 
 
-def process_ocr(project_root, relative_path, original, registry):
-    command, tessdata, engine_version, runtime_signature = verify_runtime()
-    fingerprint = file_fingerprint(original)
-    identifier = artifact_id(relative_path)
-    artifact_root = project_root / ".editorlm" / "processed" / identifier
-    ocr_root = artifact_root / "ocr"
-    manifest_path = ocr_root / "manifest.json"
-    previous = {}
-    try:
-        candidate = json.loads(manifest_path.read_text(encoding="utf-8"))
-        if (candidate.get("sourceFingerprint") == fingerprint
-                and candidate.get("processorVersion") == PROCESSOR_VERSION
-                and candidate.get("runtimeSignature") == runtime_signature):
-            previous = {page["page"]: page for page in candidate.get("pages", [])}
-    except (FileNotFoundError, json.JSONDecodeError):
-        pass
+def parse_page_selection(value):
+    selected = set()
+    if not value:
+        return selected
+    for part in value.split(","):
+        part = part.strip()
+        if not part:
+            raise ValueError("Agent-vision page selection contains an empty item.")
+        if "-" in part:
+            start_text, end_text = part.split("-", 1)
+            start, end = int(start_text), int(end_text)
+            if start < 1 or end < start:
+                raise ValueError("Agent-vision page ranges must use positive ascending page numbers.")
+            selected.update(range(start, end + 1))
+        else:
+            page = int(part)
+            if page < 1:
+                raise ValueError("Agent-vision page numbers must be positive.")
+            selected.add(page)
+    return selected
 
-    manifest = {
-        "schemaVersion": SCHEMA_VERSION,
-        "processorVersion": PROCESSOR_VERSION,
-        "sourcePath": relative_path,
-        "sourceFingerprint": fingerprint,
-        "engineVersion": engine_version,
-        "runtimeSignature": runtime_signature,
-        "languages": LANGUAGES,
-        "dpi": OCR_DPI,
-        "createdAt": utc_now(),
-        "reviewStatus": "processing",
-        "pages": [],
-    }
+
+def process_ocr(project_root, relative_path, original, registry, agent_vision=False, agent_vision_pages=None):
     suffix = original.suffix.lower()
     if suffix == ".pdf":
         from pypdf import PdfReader
@@ -372,9 +372,71 @@ def process_ocr(project_root, relative_path, original, registry):
         page_inputs = [(number, "") for number in range(1, len(frames) + 1)]
         image_inputs = frames
 
+    requested_vision_pages = set(range(1, len(page_inputs) + 1)) if agent_vision else set(agent_vision_pages or set())
+    invalid_pages = sorted(requested_vision_pages - set(range(1, len(page_inputs) + 1)))
+    if invalid_pages:
+        raise ValueError(f"Agent-vision page selection is outside the source: {invalid_pages}")
+    non_selectable_pages = {
+        number for number, selected_text in page_inputs
+        if not (suffix == ".pdf" and selectable_is_usable(selected_text))
+    }
+    vision_pages = requested_vision_pages & non_selectable_pages
+    ocr_pages = non_selectable_pages - vision_pages
+    if ocr_pages:
+        command, tessdata, ocr_engine_version, ocr_runtime_signature = verify_runtime()
+    else:
+        command, tessdata = None, None
+        ocr_engine_version, ocr_runtime_signature = None, None
+    if vision_pages and ocr_pages:
+        recognition_mode = "mixed"
+        engine_version = f"{ocr_engine_version}; Codex agent vision"
+        languages = f"{LANGUAGES}; agent-selected"
+    elif vision_pages:
+        recognition_mode = "agent-vision"
+        engine_version = "Codex agent vision"
+        languages = "agent-selected"
+    else:
+        recognition_mode = "local-ocr"
+        engine_version = ocr_engine_version
+        languages = LANGUAGES
+    runtime_signature = hashlib.sha256(
+        f"{recognition_mode}|{ocr_runtime_signature or 'none'}|{','.join(map(str, sorted(vision_pages)))}|{PROCESSOR_VERSION}|{OCR_DPI}".encode("utf-8")
+    ).hexdigest()
+    fingerprint = file_fingerprint(original)
+    identifier = artifact_id(relative_path)
+    artifact_root = project_root / ".editorlm" / "processed" / identifier
+    ocr_root = artifact_root / "ocr"
+    manifest_path = ocr_root / "manifest.json"
+    previous = {}
+    try:
+        candidate = json.loads(manifest_path.read_text(encoding="utf-8"))
+        candidate_ocr_signature = candidate.get("ocrRuntimeSignature")
+        reusable_ocr_runtime = not ocr_pages or candidate_ocr_signature == ocr_runtime_signature
+        if (candidate.get("sourceFingerprint") == fingerprint
+                and candidate.get("processorVersion") == PROCESSOR_VERSION
+                and reusable_ocr_runtime):
+            previous = {page["page"]: page for page in candidate.get("pages", [])}
+    except (FileNotFoundError, json.JSONDecodeError):
+        pass
+
+    manifest = {
+        "schemaVersion": SCHEMA_VERSION,
+        "processorVersion": PROCESSOR_VERSION,
+        "sourcePath": relative_path,
+        "sourceFingerprint": fingerprint,
+        "engineVersion": engine_version,
+        "ocrRuntimeSignature": ocr_runtime_signature,
+        "runtimeSignature": runtime_signature,
+        "languages": languages,
+        "recognitionMode": recognition_mode,
+        "dpi": OCR_DPI,
+        "createdAt": utc_now(),
+        "reviewStatus": "processing",
+        "pages": [],
+    }
     for page_number, selected_text in page_inputs:
         paths = page_paths(project_root, ocr_root, page_number)
-        mode = "selectable" if suffix == ".pdf" and selectable_is_usable(selected_text) else "ocr"
+        mode = "selectable" if suffix == ".pdf" and selectable_is_usable(selected_text) else ("agent-vision" if page_number in vision_pages else "ocr")
         old_page = previous.get(page_number)
         if reusable_page(old_page, mode, paths):
             page_record = old_page
@@ -392,15 +454,24 @@ def process_ocr(project_root, relative_path, original, registry):
                 image = image_inputs[page_number - 1]
                 paths["image"].parent.mkdir(parents=True, exist_ok=True)
                 image.save(paths["image"], format="PNG")
-            image, rotation = orient_image(image, paths["image"], command, tessdata)
-            text, words = ocr_image(paths["image"], paths["rawBase"], command, tessdata)
-            page_record = {
-                "page": page_number, "mode": mode, "rotationApplied": rotation,
-                "imagePath": relative_artifact(project_root, paths["image"]),
-                "rawTextPath": relative_artifact(project_root, paths["rawText"]),
-                "rawTsvPath": relative_artifact(project_root, paths["rawTsv"]),
-                "wordCount": len(words),
-            }
+            if mode == "agent-vision":
+                paths["rawText"].parent.mkdir(parents=True, exist_ok=True)
+                paths["rawText"].write_text("", encoding="utf-8")
+                page_record = {
+                    "page": page_number, "mode": mode, "rotationApplied": 0,
+                    "imagePath": relative_artifact(project_root, paths["image"]),
+                    "rawTextPath": relative_artifact(project_root, paths["rawText"]),
+                }
+            else:
+                image, rotation = orient_image(image, paths["image"], command, tessdata)
+                text, words = ocr_image(paths["image"], paths["rawBase"], command, tessdata)
+                page_record = {
+                    "page": page_number, "mode": mode, "rotationApplied": rotation,
+                    "imagePath": relative_artifact(project_root, paths["image"]),
+                    "rawTextPath": relative_artifact(project_root, paths["rawText"]),
+                    "rawTsvPath": relative_artifact(project_root, paths["rawTsv"]),
+                    "wordCount": len(words),
+                }
         manifest["pages"].append(page_record)
         write_json(manifest_path, manifest)
 
@@ -427,8 +498,10 @@ def process_ocr(project_root, relative_path, original, registry):
             "sourceFingerprint": fingerprint,
             "engineVersion": engine_version,
             "runtimeSignature": runtime_signature,
-            "languages": LANGUAGES,
+            "languages": languages,
+            "recognitionMode": manifest["recognitionMode"],
             "ocrPageCount": sum(page["mode"] == "ocr" for page in manifest["pages"]),
+            "visionPageCount": sum(page["mode"] == "agent-vision" for page in manifest["pages"]),
             "reviewStatus": manifest["reviewStatus"],
             "reviewQueuePath": relative_artifact(project_root, queue_path),
             "correctionsPath": relative_artifact(project_root, corrections_path),
@@ -436,12 +509,13 @@ def process_ocr(project_root, relative_path, original, registry):
         "lastAttempt": {"at": now, "outcome": "review-required" if queue else "review-ready"},
     }
     save_state(project_root, registry, {
-        "at": now, "operation": "ocr-extraction", "relativePath": relative_path,
+        "at": now, "operation": "agent-vision-preparation" if recognition_mode == "agent-vision" else ("mixed-readable-text-preparation" if recognition_mode == "mixed" else "ocr-extraction"), "relativePath": relative_path,
         "outcome": registry["sources"][relative_path]["lastAttempt"]["outcome"],
         "ocrPageCount": registry["sources"][relative_path]["ocrPending"]["ocrPageCount"],
         "reviewItemCount": len(queue),
     })
-    print(f"Created OCR review artifacts for {console_safe(relative_path)} ({len(queue)} review item(s)).")
+    label = "mixed OCR/agent-vision review" if recognition_mode == "mixed" else ("agent-vision transcription" if recognition_mode == "agent-vision" else "OCR review")
+    print(f"Created {label} artifacts for {console_safe(relative_path)} ({len(queue)} review item(s)).")
 
 
 def read_corrections(path):
@@ -462,13 +536,14 @@ def read_corrections(path):
     return corrections
 
 
-def append_page(lines, entries, page, text, kind, metadata=None):
+def append_page(lines, entries, source_path, page, text, kind, metadata=None):
     if lines:
         lines.append("")
     start = len(lines) + 1
     page_lines = text.strip().splitlines() or [""]
     lines.extend(page_lines)
     entry = {
+        "sourcePath": source_path, "pageNumber": page,
         "sourceLocation": f"page[{page}]", "kind": kind,
         "parsedTextLineStart": start, "parsedTextLineEnd": len(lines),
     }
@@ -491,8 +566,11 @@ def complete_review(project_root, relative_path, original, registry):
     if missing:
         raise ValueError(f"OCR review is incomplete; missing: {', '.join(missing)}")
 
-    for item_id in required:
-        correction = corrections[item_id]
+    page_modes = {f"page-{page['page']:04d}": page["mode"] for page in manifest["pages"]}
+    unknown = sorted(corrections.keys() - page_modes.keys())
+    if unknown:
+        raise ValueError(f"OCR review contains unknown page items: {', '.join(unknown)}")
+    for item_id, correction in corrections.items():
         status = correction.get("status")
         if status not in {"confirmed", "corrected", "unresolved"}:
             raise ValueError(f"OCR review item {item_id} has an invalid status.")
@@ -500,6 +578,9 @@ def complete_review(project_root, relative_path, original, registry):
             raise ValueError(f"OCR review item {item_id} needs complete reviewedText.")
         if status == "unresolved" and not clean(correction.get("note", "")):
             raise ValueError(f"OCR review item {item_id} needs an uncertainty note.")
+        page_mode = page_modes[item_id]
+        if page_mode == "agent-vision" and status == "confirmed":
+            raise ValueError(f"Agent-vision item {item_id} needs a complete corrected transcription or an unresolved note.")
 
     lines, entries, unresolved = [], [], 0
     for page in manifest["pages"]:
@@ -507,26 +588,31 @@ def complete_review(project_root, relative_path, original, registry):
         text = raw_path.read_text(encoding="utf-8", errors="replace")
         item_id = f"page-{page['page']:04d}"
         correction = corrections.get(item_id)
-        kind = "pdf-selectable" if page["mode"] == "selectable" else "ocr-unreviewed-sample-not-required"
+        if page["mode"] == "selectable":
+            kind = "pdf-selectable"
+        elif page["mode"] == "agent-vision":
+            kind = "agent-vision-unreviewed"
+        else:
+            kind = "ocr-unreviewed-sample-not-required"
         metadata = {}
         if correction:
             status = correction["status"]
             if status == "corrected":
                 text = correction["reviewedText"]
-                kind = "ocr-reviewed-corrected"
+                kind = "agent-vision-transcribed" if page["mode"] == "agent-vision" else "ocr-reviewed-corrected"
             elif status == "confirmed":
                 kind = "ocr-reviewed-confirmed"
             else:
                 unresolved += 1
                 text = correction.get("reviewedText") or text
                 text = text.rstrip() + f"\n[OCR uncertainty: {clean(correction['note'])}]\n"
-                kind = "ocr-reviewed-unresolved"
+                kind = "agent-vision-unresolved" if page["mode"] == "agent-vision" else "ocr-reviewed-unresolved"
             metadata["ocrReviewItem"] = item_id
         elif page["mode"] == "ocr":
             kind = "ocr-high-confidence"
         if page.get("rawTsvPath"):
             metadata["ocrTsvPath"] = page["rawTsvPath"]
-        append_page(lines, entries, page["page"], text, kind, metadata)
+        append_page(lines, entries, relative_path, page["page"], text, kind, metadata)
 
     canonical_text = "\n".join(lines).strip() + "\n"
     parsed_path = artifact_root / "parsed-text.txt"
@@ -555,7 +641,13 @@ def complete_review(project_root, relative_path, original, registry):
             "sourceSizeBytes": stats.st_size,
             "processedAt": now,
             "processorVersion": PROCESSOR_VERSION,
-            "kind": "pdf-ocr-reviewed" if original.suffix.lower() == ".pdf" else "image-ocr-reviewed",
+            "kind": (
+                "pdf-agent-vision-reviewed" if original.suffix.lower() == ".pdf" else "image-agent-vision-reviewed"
+            ) if manifest.get("recognitionMode") == "agent-vision" else ((
+                "pdf-mixed-readable-text-reviewed" if original.suffix.lower() == ".pdf" else "image-mixed-readable-text-reviewed"
+            ) if manifest.get("recognitionMode") == "mixed" else (
+                "pdf-ocr-reviewed" if original.suffix.lower() == ".pdf" else "image-ocr-reviewed"
+            )),
             "characterCount": len(canonical_text),
             "lineCount": len(canonical_text.splitlines()),
             "estimatedTokenCount": max(1, (len(canonical_text) + 3) // 4),
@@ -566,6 +658,8 @@ def complete_review(project_root, relative_path, original, registry):
             "ocrRuntimeSignature": manifest["runtimeSignature"],
             "ocrLanguages": manifest["languages"],
             "ocrPageCount": sum(page["mode"] == "ocr" for page in manifest["pages"]),
+            "visionPageCount": sum(page["mode"] == "agent-vision" for page in manifest["pages"]),
+            "recognitionMode": manifest.get("recognitionMode", "local-ocr"),
             "ocrReviewStatus": manifest["reviewStatus"],
             "ocrUnresolvedCount": unresolved,
         },
@@ -579,10 +673,12 @@ def complete_review(project_root, relative_path, original, registry):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="OCR one approved EditorLM PDF or image source.")
+    parser = argparse.ArgumentParser(description="Prepare readable text for one approved EditorLM PDF or image source.")
     parser.add_argument("--project-root", default=".")
     parser.add_argument("--source", required=True)
     parser.add_argument("--complete-review", action="store_true")
+    parser.add_argument("--agent-vision", action="store_true", help="Render non-selectable pages for Codex visual transcription without running Tesseract.")
+    parser.add_argument("--agent-vision-pages", help="Comma-separated 1-based pages or ranges to route through agent vision; other non-selectable pages use local OCR.")
     args = parser.parse_args()
     project_root = Path(args.project_root).resolve()
     relative_path = source_path(args.source)
@@ -598,7 +694,9 @@ def main():
         if args.complete_review:
             complete_review(project_root, relative_path, original, registry)
         else:
-            process_ocr(project_root, relative_path, original, registry)
+            if args.agent_vision and args.agent_vision_pages:
+                raise ValueError("Use either --agent-vision or --agent-vision-pages, not both.")
+            process_ocr(project_root, relative_path, original, registry, args.agent_vision, parse_page_selection(args.agent_vision_pages))
     except Exception as error:
         now = utc_now()
         existing = registry["sources"].get(relative_path, {})
@@ -608,7 +706,7 @@ def main():
             "lastAttempt": {"at": now, "outcome": "failed", "error": str(error)},
         }
         save_state(project_root, registry, {
-            "at": now, "operation": "ocr-review-completion" if args.complete_review else "ocr-extraction",
+            "at": now, "operation": "ocr-review-completion" if args.complete_review else ("agent-vision-preparation" if args.agent_vision else ("mixed-readable-text-preparation" if args.agent_vision_pages else "ocr-extraction")),
             "relativePath": relative_path, "outcome": "failed", "error": str(error),
         })
         raise SystemExit(f"EditorLM OCR failed: {error}") from error

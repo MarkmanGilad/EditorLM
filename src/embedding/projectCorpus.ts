@@ -26,6 +26,7 @@ interface SourceRecord {
 
 interface LocationMap {
   schemaVersion?: number;
+  sourcePath?: string;
   entries?: SourceLocation[];
 }
 
@@ -273,9 +274,19 @@ function resolveInside(root: string, relativePath: string): string {
 
 async function readLocations(target: string): Promise<SourceLocation[]> {
   const value = await readJson<LocationMap>(target);
-  if (value.schemaVersion !== 1 || !Array.isArray(value.entries)) throw new Error("Source location map is invalid.");
-  return value.entries.filter((entry) => typeof entry.sourceLocation === "string"
-    && Number.isInteger(entry.parsedTextLineStart) && Number.isInteger(entry.parsedTextLineEnd));
+  if (![1, 2].includes(value.schemaVersion ?? -1) || !Array.isArray(value.entries)) throw new Error("Source location map is invalid.");
+  return value.entries
+    .filter((entry) => typeof entry.sourceLocation === "string"
+      && Number.isInteger(entry.parsedTextLineStart) && Number.isInteger(entry.parsedTextLineEnd))
+    .map((entry) => {
+      const legacyPage = /^page\[(\d+)\]$/.exec(entry.sourceLocation);
+      const pageNumber = entry.pageNumber ?? (legacyPage ? Number(legacyPage[1]) : undefined);
+      return {
+        ...entry,
+        sourcePath: entry.sourcePath ?? value.sourcePath,
+        pageNumber: Number.isInteger(pageNumber) && pageNumber! > 0 ? pageNumber : undefined,
+      };
+    });
 }
 
 async function readJson<T>(target: string): Promise<T> {

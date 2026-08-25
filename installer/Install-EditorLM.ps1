@@ -436,6 +436,18 @@ function Install-ProfileExtension([string]$CodeCommand, [string]$Extension, [str
   }
 }
 
+function Remove-LegacyProfileExtension([string]$CodeCommand, [string]$Extension) {
+  $installedExtensions = @(& $CodeCommand --profile $editorLmProfile --list-extensions)
+  if ($Extension -notin $installedExtensions) {
+    return
+  }
+  Write-Host "Removing replaced EditorLM profile extension $Extension..."
+  & $CodeCommand --profile $editorLmProfile --uninstall-extension $Extension
+  if ($LASTEXITCODE -ne 0) {
+    throw "Could not remove replaced extension '$Extension' from the EditorLM profile."
+  }
+}
+
 Install-EditorLmPythonRuntime
 Install-EditorLmOcrRuntime
 
@@ -480,15 +492,17 @@ try {
   foreach ($dependency in @(
     @{ Id = "openai.chatgpt"; Name = "Codex" },
     @{ Id = "mathematic.vscode-pdf"; Name = "PDF Viewer" },
-    @{ Id = "imfing.office-viewer-vscode"; Name = "Office Viewer" }
+    @{ Id = "silurus.office-open-xml-viewer"; Name = "Office Open XML Viewer" }
   )) {
     Install-ProfileExtension $codeCommand $dependency.Id $dependency.Name
   }
 
+  Remove-LegacyProfileExtension $codeCommand "imfing.office-viewer-vscode"
+
   Install-ProfileExtension $codeCommand $vsixFiles[0].FullName "EditorLM from $($vsixFiles[0].Name)" -Force
 
   $installedExtensions = @(& $codeCommand --profile $editorLmProfile --list-extensions)
-  foreach ($requiredExtension in @("openai.chatgpt", "mathematic.vscode-pdf", "imfing.office-viewer-vscode", "editorlm.editorlm")) {
+  foreach ($requiredExtension in @("openai.chatgpt", "mathematic.vscode-pdf", "silurus.office-open-xml-viewer", "editorlm.editorlm")) {
     if ($requiredExtension -notin $installedExtensions) {
       throw "Required extension '$requiredExtension' was not verified in the EditorLM profile."
     }

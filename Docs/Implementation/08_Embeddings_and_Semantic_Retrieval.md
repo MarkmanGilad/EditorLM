@@ -1,6 +1,6 @@
 # Stage 8 — Embeddings and Semantic Retrieval
 
-**Status:** Core MVP implemented locally and the matching Supabase migrations and Edge Function were deployed and live-verified on 2026-08-22. The Windows installer and VSIX first-run flow require two usage acknowledgements, the bridge enforces that shared consent, embedding and semantic search no longer use per-operation or timed authorization, and allowance warnings begin at 75% and exhaustion. Version `0.0.117` was installed and activated in the EditorLM profile before actual Codex tool discovery, real-corpus embedding/retrieval, post-deployment semantic search, and live duplicate-request serialization were verified. The VSIX-only fallback check and broader release evaluation remain acceptance gates.
+**Status:** Core MVP implemented locally and the matching Supabase migrations and Edge Function were deployed and live-verified on 2026-08-22. The Windows installer and VSIX first-run flow require two usage acknowledgements, the bridge enforces that shared consent, embedding and semantic search no longer use per-operation or timed authorization, and allowance warnings begin at 75% and exhaustion. Version `0.0.117` was installed and activated in the EditorLM profile before actual Codex tool discovery, real-corpus embedding/retrieval, post-deployment semantic search, and live duplicate-request serialization were verified. Universal typed page-aware indexing and retrieval are now implemented locally; the VSIX-only fallback check, representative candidate-page recall, and broader release evaluation remain acceptance gates.
 
 ## Goal
 
@@ -301,3 +301,16 @@ The Windows installer rejects `/SILENT` and `/VERYSILENT` during `InitializeSetu
 ## Implemented one-time Codex tool approval
 
 The installer or VSIX first-run gate records the user's approval of EditorLM's five local Codex tools and automatically registers them in the user-level Codex configuration. Each tool receives the documented per-tool `approval_mode = "approve"` override, distinct from the `prompt` mode, so later status, embedding, and semantic-search calls do not require separate permission cards. The explicit enable and removal commands remain available for recovery and revocation, and automated tests verify the complete registered tool list and approval configuration.
+
+## Implemented universal page-aware indexing upgrade
+
+Page metadata is required for ordinary citation checking, source navigation, legal exhibits, academic references, and medical records alike. It is therefore part of Stage 8's general retrieval contract, not a medical feature.
+
+- Consume Stage 10's typed `pageNumber` location entries for every paginated source.
+- Treat a page boundary as a preferred chunk boundary, not a mandatory one. Preserve coherent paragraphs, tables, lists, and entries that continue across adjacent pages when splitting at the page would damage meaning. Normal size limits still apply, and unrelated material must not be joined merely to fill a chunk.
+- Add optional typed `pageStart`, `pageEnd`, ordered `pages`, and `pageSpans` metadata to embedding chunks, SQLite records, and semantic results while retaining line ranges and legacy `sourceLocations` for compatibility. `pageSpans` maps each covered page to its canonical line range, so a multi-page chunk remains exactly traceable.
+- Use stable identity from source path, covered page/span metadata, chunk ordinal, and text fingerprint; store the source fingerprint separately for source-level staleness checks. Do not assume one page equals one chunk.
+- Return exact source path and page metadata from `semantic_search_sources` for every paginated result. Codex still opens the canonical text or original page before relying on the result.
+- Increment the local index schema safely. Mark affected existing sources stale and re-embed only chunks whose old vectors cannot be reused with proven text and identity equivalence; explain any one-time allowance impact concisely.
+
+Implemented coverage confirms single- and multi-page semantic units, typed quote/vector round trips, SQLite schema-3 migration, semantic-result compatibility, and exact page-span retrieval. Existing overlap, long-source, stale-source, and incremental-reuse tests remain green. Representative selectable/scanned/multi-image recall evaluation is still required to confirm that coherent cross-page units improve or preserve retrieval quality without losing provenance. The closed-beta target is at least 95% candidate-page recall on a human-labelled evaluation set, without presenting that threshold as a promise of exhaustive retrieval.

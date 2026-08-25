@@ -1,7 +1,15 @@
 export const embeddingModel = "text-embedding-3-large";
-export const embeddingIndexSchemaVersion = 3;
+export const embeddingIndexSchemaVersion = 4;
+
+export interface PageSpan {
+  pageNumber: number;
+  lineStart: number;
+  lineEnd: number;
+}
 
 export interface SourceLocation {
+  sourcePath?: string;
+  pageNumber?: number;
   sourceLocation: string;
   kind?: string;
   parsedTextLineStart: number;
@@ -29,6 +37,10 @@ export interface EmbeddingChunk {
   lineStart: number;
   lineEnd: number;
   sourceLocations: string[];
+  pageStart?: number;
+  pageEnd?: number;
+  pages?: number[];
+  pageSpans?: PageSpan[];
   estimatedTokens: number;
 }
 
@@ -76,6 +88,10 @@ export interface SemanticSearchResult {
   lineStart: number;
   lineEnd: number;
   sourceLocations: string[];
+  pageStart?: number;
+  pageEnd?: number;
+  pages?: number[];
+  pageSpans?: PageSpan[];
   excerpt: string;
   score: number;
   stale: boolean;

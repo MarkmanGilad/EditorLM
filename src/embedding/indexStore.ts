@@ -55,11 +55,13 @@ export class EmbeddingIndexStore {
           quote.pricingVersion, JSON.stringify(snapshot), 0);
       const insert = this.database.prepare(`INSERT INTO quote_chunks
         (quote_id, chunk_id, source_path, source_fingerprint, ordinal, text, text_fingerprint, line_start, line_end,
-         source_locations_json, estimated_tokens)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+         source_locations_json, page_start, page_end, pages_json, page_spans_json, estimated_tokens)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
       for (const chunk of chunks) {
         insert.run(quote.quoteId, chunk.id, chunk.sourcePath, chunk.sourceFingerprint, chunk.ordinal, chunk.text,
-          chunk.textFingerprint, chunk.lineStart, chunk.lineEnd, JSON.stringify(chunk.sourceLocations), chunk.estimatedTokens);
+          chunk.textFingerprint, chunk.lineStart, chunk.lineEnd, JSON.stringify(chunk.sourceLocations),
+          chunk.pageStart ?? null, chunk.pageEnd ?? null, JSON.stringify(chunk.pages ?? []), JSON.stringify(chunk.pageSpans ?? []),
+          chunk.estimatedTokens);
       }
       this.database.exec("COMMIT");
     } catch (error) {
@@ -115,18 +117,22 @@ export class EmbeddingIndexStore {
         VALUES (?, ?, ?, ?) ON CONFLICT(source_path) DO UPDATE SET source_fingerprint=excluded.source_fingerprint,
         indexed_at=excluded.indexed_at, model=excluded.model`).run(sourcePath, sourceFingerprint, new Date().toISOString(), embeddingModel);
       const chunkInsert = this.database.prepare(`INSERT INTO chunks
-        (chunk_id, source_path, source_fingerprint, ordinal, text, text_fingerprint, line_start, line_end, source_locations_json, estimated_tokens)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (chunk_id, source_path, source_fingerprint, ordinal, text, text_fingerprint, line_start, line_end, source_locations_json,
+         page_start, page_end, pages_json, page_spans_json, estimated_tokens)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(chunk_id) DO UPDATE SET source_fingerprint=excluded.source_fingerprint, ordinal=excluded.ordinal,
         text=excluded.text, text_fingerprint=excluded.text_fingerprint, line_start=excluded.line_start,
         line_end=excluded.line_end, source_locations_json=excluded.source_locations_json,
+        page_start=excluded.page_start, page_end=excluded.page_end, pages_json=excluded.pages_json,
+        page_spans_json=excluded.page_spans_json,
         estimated_tokens=excluded.estimated_tokens`);
       const vectorInsert = this.database.prepare(`INSERT INTO vectors (chunk_id, model, dimensions, vector_blob, created_at)
         VALUES (?, ?, ?, ?, ?) ON CONFLICT(chunk_id) DO UPDATE SET model=excluded.model, dimensions=excluded.dimensions,
         vector_blob=excluded.vector_blob, created_at=excluded.created_at`);
       chunks.forEach((chunk, index) => {
         chunkInsert.run(chunk.id, chunk.sourcePath, chunk.sourceFingerprint, chunk.ordinal, chunk.text, chunk.textFingerprint,
-          chunk.lineStart, chunk.lineEnd, JSON.stringify(chunk.sourceLocations), chunk.estimatedTokens);
+          chunk.lineStart, chunk.lineEnd, JSON.stringify(chunk.sourceLocations), chunk.pageStart ?? null, chunk.pageEnd ?? null,
+          JSON.stringify(chunk.pages ?? []), JSON.stringify(chunk.pageSpans ?? []), chunk.estimatedTokens);
         vectorInsert.run(chunk.id, embeddingModel, vectors[index]!.length, serializeVector(vectors[index]!), new Date().toISOString());
       });
       this.database.exec("COMMIT");
@@ -183,18 +189,22 @@ export class EmbeddingIndexStore {
           .run(sourcePath, sourceFingerprint, new Date().toISOString(), embeddingModel);
       }
       const chunkInsert = this.database.prepare(`INSERT INTO chunks
-        (chunk_id, source_path, source_fingerprint, ordinal, text, text_fingerprint, line_start, line_end, source_locations_json, estimated_tokens)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (chunk_id, source_path, source_fingerprint, ordinal, text, text_fingerprint, line_start, line_end, source_locations_json,
+         page_start, page_end, pages_json, page_spans_json, estimated_tokens)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(chunk_id) DO UPDATE SET source_fingerprint=excluded.source_fingerprint, ordinal=excluded.ordinal,
         text=excluded.text, text_fingerprint=excluded.text_fingerprint, line_start=excluded.line_start,
         line_end=excluded.line_end, source_locations_json=excluded.source_locations_json,
+        page_start=excluded.page_start, page_end=excluded.page_end, pages_json=excluded.pages_json,
+        page_spans_json=excluded.page_spans_json,
         estimated_tokens=excluded.estimated_tokens`);
       const vectorInsert = this.database.prepare(`INSERT INTO vectors (chunk_id, model, dimensions, vector_blob, created_at)
         VALUES (?, ?, ?, ?, ?) ON CONFLICT(chunk_id) DO UPDATE SET model=excluded.model, dimensions=excluded.dimensions,
         vector_blob=excluded.vector_blob, created_at=excluded.created_at`);
       chunks.forEach((chunk, index) => {
         chunkInsert.run(chunk.id, chunk.sourcePath, chunk.sourceFingerprint, chunk.ordinal, chunk.text, chunk.textFingerprint,
-          chunk.lineStart, chunk.lineEnd, JSON.stringify(chunk.sourceLocations), chunk.estimatedTokens);
+          chunk.lineStart, chunk.lineEnd, JSON.stringify(chunk.sourceLocations), chunk.pageStart ?? null, chunk.pageEnd ?? null,
+          JSON.stringify(chunk.pages ?? []), JSON.stringify(chunk.pageSpans ?? []), chunk.estimatedTokens);
         vectorInsert.run(chunk.id, embeddingModel, vectors[index]!.length, serializeVector(vectors[index]!), new Date().toISOString());
       });
       this.saveJobBatch({ ...batch, status: "completed", actualTokens });
@@ -275,7 +285,9 @@ export class EmbeddingIndexStore {
       CREATE TABLE IF NOT EXISTS chunks (
         chunk_id TEXT PRIMARY KEY, source_path TEXT NOT NULL REFERENCES sources(source_path) ON DELETE CASCADE,
         source_fingerprint TEXT NOT NULL, ordinal INTEGER NOT NULL, text TEXT NOT NULL, text_fingerprint TEXT NOT NULL,
-        line_start INTEGER NOT NULL, line_end INTEGER NOT NULL, source_locations_json TEXT NOT NULL, estimated_tokens INTEGER NOT NULL
+        line_start INTEGER NOT NULL, line_end INTEGER NOT NULL, source_locations_json TEXT NOT NULL,
+        page_start INTEGER, page_end INTEGER, pages_json TEXT NOT NULL DEFAULT '[]', page_spans_json TEXT NOT NULL DEFAULT '[]',
+        estimated_tokens INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS chunks_source ON chunks(source_path, ordinal);
       CREATE TABLE IF NOT EXISTS vectors (
@@ -292,7 +304,9 @@ export class EmbeddingIndexStore {
         quote_id TEXT NOT NULL REFERENCES quotes(quote_id) ON DELETE CASCADE, chunk_id TEXT NOT NULL,
         source_path TEXT NOT NULL, source_fingerprint TEXT NOT NULL, ordinal INTEGER NOT NULL, text TEXT NOT NULL,
         text_fingerprint TEXT NOT NULL, line_start INTEGER NOT NULL, line_end INTEGER NOT NULL,
-        source_locations_json TEXT NOT NULL, estimated_tokens INTEGER NOT NULL, PRIMARY KEY(quote_id, chunk_id)
+        source_locations_json TEXT NOT NULL, page_start INTEGER, page_end INTEGER,
+        pages_json TEXT NOT NULL DEFAULT '[]', page_spans_json TEXT NOT NULL DEFAULT '[]',
+        estimated_tokens INTEGER NOT NULL, PRIMARY KEY(quote_id, chunk_id)
       );
       CREATE TABLE IF NOT EXISTS job_batches (
         quote_id TEXT NOT NULL REFERENCES quotes(quote_id) ON DELETE CASCADE, batch_ordinal INTEGER NOT NULL,
@@ -318,6 +332,13 @@ export class EmbeddingIndexStore {
     if (!jobColumns.has("actual_tokens")) {
       this.database.exec("ALTER TABLE job_batches ADD COLUMN actual_tokens INTEGER NOT NULL DEFAULT 0");
     }
+    for (const table of ["chunks", "quote_chunks"]) {
+      const columns = new Set((this.database.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((column) => column.name));
+      if (!columns.has("page_start")) this.database.exec(`ALTER TABLE ${table} ADD COLUMN page_start INTEGER`);
+      if (!columns.has("page_end")) this.database.exec(`ALTER TABLE ${table} ADD COLUMN page_end INTEGER`);
+      if (!columns.has("pages_json")) this.database.exec(`ALTER TABLE ${table} ADD COLUMN pages_json TEXT NOT NULL DEFAULT '[]'`);
+      if (!columns.has("page_spans_json")) this.database.exec(`ALTER TABLE ${table} ADD COLUMN page_spans_json TEXT NOT NULL DEFAULT '[]'`);
+    }
     const version = this.getMetadata("schema_version");
     if (version && Number(version) > embeddingIndexSchemaVersion) throw new Error("EditorLM index was created by a newer extension.");
     this.setMetadata("schema_version", String(embeddingIndexSchemaVersion));
@@ -329,7 +350,12 @@ function rowToChunk(row: Record<string, unknown>): EmbeddingChunk {
     id: String(row.chunk_id), sourcePath: String(row.source_path), sourceFingerprint: String(row.source_fingerprint),
     ordinal: Number(row.ordinal), text: String(row.text), textFingerprint: String(row.text_fingerprint),
     lineStart: Number(row.line_start), lineEnd: Number(row.line_end),
-    sourceLocations: parseJson<string[]>(row.source_locations_json), estimatedTokens: Number(row.estimated_tokens),
+    sourceLocations: parseJson<string[]>(row.source_locations_json),
+    pageStart: row.page_start === null || row.page_start === undefined ? undefined : Number(row.page_start),
+    pageEnd: row.page_end === null || row.page_end === undefined ? undefined : Number(row.page_end),
+    pages: parseJson<number[]>(row.pages_json ?? "[]"),
+    pageSpans: parseJson<EmbeddingChunk["pageSpans"]>(row.page_spans_json ?? "[]") ?? [],
+    estimatedTokens: Number(row.estimated_tokens),
   };
 }
 

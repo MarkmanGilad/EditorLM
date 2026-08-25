@@ -154,6 +154,48 @@ test("partial per-source embedding requires explicit scope and grows incremental
   }
 });
 
+test("Stage 8 semantic retrieval returns exact ordered page provenance", async () => {
+  const root = await createProject();
+  const bridge = new FakeBridge();
+  const service = new EditorLmEmbeddingService(root, bridge);
+  try {
+    const processedDirectory = path.join(root, ".editorlm", "processed", "alpha");
+    await mkdir(processedDirectory, { recursive: true });
+    await writeFile(path.join(processedDirectory, "parsed-text.txt"), "Alpha begins on page one.\n\nAlpha continues on page two.\n", "utf8");
+    await writeFile(path.join(processedDirectory, "location-map.json"), JSON.stringify({
+      schemaVersion: 2,
+      sourcePath: "sources/alpha.md",
+      entries: [
+        { sourcePath: "sources/alpha.md", pageNumber: 1, sourceLocation: "page[1]", parsedTextLineStart: 1, parsedTextLineEnd: 1 },
+        { sourcePath: "sources/alpha.md", pageNumber: 2, sourceLocation: "page[2]", parsedTextLineStart: 3, parsedTextLineEnd: 3 },
+      ],
+    }, null, 2), "utf8");
+    const registryPath = path.join(root, ".editorlm", "state", "source-registry.json");
+    const registry = JSON.parse(await readFile(registryPath, "utf8")) as {
+      sources: Record<string, { lastProcessed: Record<string, unknown> }>;
+    };
+    Object.assign(registry.sources["sources/alpha.md"]!.lastProcessed, {
+      parsedTextPath: ".editorlm/processed/alpha/parsed-text.txt",
+      locationMapPath: ".editorlm/processed/alpha/location-map.json",
+    });
+    await writeFile(registryPath, JSON.stringify(registry, null, 2), "utf8");
+
+    await service.projectStatus();
+    const quote = await service.quoteEmbedding(["sources/alpha.md"]);
+    await service.embedSources(quote.quoteId);
+    const result = (await service.semanticSearch("alpha", ["sources/alpha.md"], 1))[0];
+    assert.equal(result?.pageStart, 1);
+    assert.equal(result?.pageEnd, 2);
+    assert.deepEqual(result?.pages, [1, 2]);
+    assert.deepEqual(result?.pageSpans, [
+      { pageNumber: 1, lineStart: 1, lineEnd: 1 },
+      { pageNumber: 2, lineStart: 3, lineEnd: 3 },
+    ]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("legacy Processed Sources sections remain eligible during incomplete processing", async () => {
   const root = await createProject();
   const bridge = new FakeBridge();

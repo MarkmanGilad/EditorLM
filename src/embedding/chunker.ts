@@ -1,6 +1,6 @@
 import { estimateEmbeddingReservationTokens } from "../gateway/embeddingContract.js";
 import { sha256 } from "./fingerprints.js";
-import type { EmbeddableSource, EmbeddingChunk } from "./models.js";
+import type { EmbeddableSource, EmbeddingChunk, PageSpan } from "./models.js";
 
 export interface ChunkingOptions {
   targetCharacters?: number;
@@ -55,8 +55,13 @@ export function chunkSource(source: EmbeddableSource, options: ChunkingOptions =
     const lineStart = group[0]!.lineStart;
     const lineEnd = group.at(-1)!.lineEnd;
     const textFingerprint = sha256(text);
+    const matchingLocations = source.locations
+      .filter((entry) => entry.parsedTextLineEnd >= lineStart && entry.parsedTextLineStart <= lineEnd);
+    const pageSpans = collectPageSpans(matchingLocations, lineStart, lineEnd);
+    const pages = pageSpans.map((span) => span.pageNumber);
+    const pageIdentity = pageSpans.length > 0 ? `\0${JSON.stringify(pageSpans)}` : "";
     return {
-      id: sha256(`${source.relativePath}\0${ordinal}\0${textFingerprint}`),
+      id: sha256(`${source.relativePath}\0${ordinal}\0${textFingerprint}${pageIdentity}`),
       sourcePath: source.relativePath,
       sourceFingerprint: source.sourceFingerprint,
       ordinal,
@@ -64,12 +69,33 @@ export function chunkSource(source: EmbeddableSource, options: ChunkingOptions =
       textFingerprint,
       lineStart,
       lineEnd,
-      sourceLocations: source.locations
-        .filter((entry) => entry.parsedTextLineEnd >= lineStart && entry.parsedTextLineStart <= lineEnd)
-        .map((entry) => entry.sourceLocation),
+      sourceLocations: [...new Set(matchingLocations.map((entry) => entry.sourceLocation))],
+      pageStart: pages[0],
+      pageEnd: pages.at(-1),
+      pages: pages.length > 0 ? pages : undefined,
+      pageSpans: pageSpans.length > 0 ? pageSpans : undefined,
       estimatedTokens: estimateEmbeddingReservationTokens([text]),
     };
   });
+}
+
+function collectPageSpans(
+  locations: EmbeddableSource["locations"],
+  chunkLineStart: number,
+  chunkLineEnd: number,
+): PageSpan[] {
+  const byPage = new Map<number, PageSpan>();
+  for (const location of locations) {
+    if (!Number.isInteger(location.pageNumber) || location.pageNumber! < 1) continue;
+    const lineStart = Math.max(chunkLineStart, location.parsedTextLineStart);
+    const lineEnd = Math.min(chunkLineEnd, location.parsedTextLineEnd);
+    if (lineStart > lineEnd) continue;
+    const existing = byPage.get(location.pageNumber!);
+    byPage.set(location.pageNumber!, existing
+      ? { pageNumber: location.pageNumber!, lineStart: Math.min(existing.lineStart, lineStart), lineEnd: Math.max(existing.lineEnd, lineEnd) }
+      : { pageNumber: location.pageNumber!, lineStart, lineEnd });
+  }
+  return [...byPage.values()].sort((left, right) => left.pageNumber - right.pageNumber);
 }
 
 function splitIntoUnits(text: string, maximum: number): TextUnit[] {

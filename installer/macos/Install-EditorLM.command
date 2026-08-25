@@ -177,6 +177,15 @@ install_profile_extension() {
   fi
 }
 
+remove_legacy_profile_extension() {
+  local code_command="$1" extension="$2"
+  if ! "$code_command" --profile "$EDITORLM_PROFILE" --list-extensions | /usr/bin/grep -Fxq "$extension"; then
+    return 0
+  fi
+  echo "Removing replaced EditorLM profile extension $extension..."
+  "$code_command" --profile "$EDITORLM_PROFILE" --uninstall-extension "$extension"
+}
+
 install_python_runtime
 vscode_app="$(install_vscode_if_needed)"
 code_command="$vscode_app/Contents/Resources/app/bin/code"
@@ -184,11 +193,12 @@ ensure_profile "$vscode_app" "$code_command"
 
 install_profile_extension "$code_command" "openai.chatgpt" "Codex"
 install_profile_extension "$code_command" "mathematic.vscode-pdf" "PDF Viewer"
-install_profile_extension "$code_command" "imfing.office-viewer-vscode" "Office Viewer"
+install_profile_extension "$code_command" "silurus.office-open-xml-viewer" "Office Open XML Viewer"
+remove_legacy_profile_extension "$code_command" "imfing.office-viewer-vscode"
 install_profile_extension "$code_command" "$SCRIPT_DIR/editorlm-$EDITORLM_VERSION.vsix" "EditorLM" force
 
 installed_extensions="$("$code_command" --profile "$EDITORLM_PROFILE" --list-extensions)"
-for required_extension in "openai.chatgpt" "mathematic.vscode-pdf" "imfing.office-viewer-vscode" "editorlm.editorlm"; do
+for required_extension in "openai.chatgpt" "mathematic.vscode-pdf" "silurus.office-open-xml-viewer" "editorlm.editorlm"; do
   if ! printf '%s\n' "$installed_extensions" | /usr/bin/grep -Fxq "$required_extension"; then
     echo "Required extension '$required_extension' was not verified."
     exit 1

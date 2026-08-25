@@ -81,7 +81,7 @@ VS Code treats `package.json` as the extension's declaration file. Important fie
 
 - `main: "./out/src/extension.js"`: the JavaScript entry point after compilation.
 - `activationEvents: ["onStartupFinished"]`: VS Code activates EditorLM after its main workbench has started.
-- `extensionDependencies`: asks VS Code to have Codex, a PDF viewer, and an Office viewer available.
+- `extensionDependencies`: asks VS Code to have Codex, a PDF viewer, and `silurus.office-open-xml-viewer` available for Hebrew-capable local Office previews.
 - `contributes.commands`: declares the internal commands `editorlm.initializeProject` and `editorlm.openWelcome`.
 - `contributes.views.explorer`: declares the `editorlm.home` Webview View that appears as the EditorLM section below Explorer's standard file tree.
 - `contributes.configuration`: declares the public Supabase project URL and publishable key used by the extension during testing and beta deployment, plus the default-on `editorlm.suppressMicrosoftWelcome` preference. These are not secrets.
@@ -215,9 +215,9 @@ For approved special formats, Codex reads `.editorlm/tools/README.md` and runs t
 .editorlm/processed/<source-id>/location-map.json
 ```
 
-The location map lets later work connect an extracted passage back to a page, slide, paragraph, sheet/cell, row, or other original location.
+The location map lets later work connect an extracted passage back to a page, slide, paragraph, sheet/cell, row, or other original location. Paginated maps retain both the legacy `page[N]` label and typed `sourcePath`/`pageNumber` fields.
 
-Images use two paths after approval: Codex describes non-text visual content, while supported dense-text images use Stage 10 local OCR and queued agent review before canonical text is published.
+Images use two paths after approval: Codex describes non-text visual content, while supported dense-text images use the managed readable-text tool and queued agent review before canonical text is published. In mixed paginated sources, selectable text is preserved and each remaining page can independently use local OCR or agent vision.
 
 ## 7. The generated project instructions and skills
 
@@ -238,7 +238,9 @@ The managed skills are:
 - `source-processing`: governs approval, local conversion, summaries, corpus map, and completion marker.
 - `evidence-review`: checks processed evidence and potentially relevant registered-but-unprocessed sources before asking whether to process an existing source, add material, search with permission, or proceed with a stated limitation.
 - `embedding`: automatically indexes completed sources and governs semantic retrieval under installation consent.
-- `research`, `plan`, `draft`, `review`, and `verify`: short foundational instructions. Their detailed workflows have not been designed yet.
+- `evidence-packet`: governs one approved source/page selection and the managed creation of a copied-page PDF plus provenance manifest.
+- `research`, `plan`, `draft`, `review`, `verify`, and `finalize`: concise writing and delivery instructions.
+- `hebrew-docx-generation`: routes Hebrew or mixed Hebrew/English DOCX creation through the managed `build_hebrew_docx.py` module. It maps supported Markdown without literal list markers, rejects unsupported inline markup, derives direction from actual Hebrew text, validates technical filename fields, reuses template numbering, verifies generated text, and compares protected DOCX structure with the template.
 
 `projectInitializer.ts` also contains upgrade functions. These are needed because an existing EditorLM project may have been created by an older extension version. The upgrade functions add or replace only marked EditorLM-managed blocks and avoid deleting sources and user-owned work.
 
@@ -421,6 +423,8 @@ Implemented now:
 - Codex sidebar availability/opening.
 - Source discovery, source placement warnings, local registry, and automatic direct-text validation.
 - Approved local conversion for HTML, RTF, CSV, Excel, selectable-text PDF, DOCX, and PPTX.
+- Universal typed page provenance, coherent cross-page chunk metadata, and page-aware semantic-search results.
+- Per-page selectable/OCR/agent-vision routing and a managed original-page evidence-PDF builder with an auditable manifest.
 - Managed project skills for subject definition, source processing, evidence review, and automatic embedding.
 - Project work log and managed-workflow reset.
 - Account/gateway code and database foundation.
