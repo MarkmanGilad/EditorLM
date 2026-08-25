@@ -1,6 +1,6 @@
 # Stage 8 — Embeddings and Semantic Retrieval
 
-**Status:** Core MVP implemented locally and the matching Supabase migrations and Edge Function were deployed and live-verified on 2026-08-22. The Windows installer and VSIX first-run flow require two usage acknowledgements, the bridge enforces that shared consent, embedding and semantic search no longer use per-operation or timed authorization, and allowance warnings begin at 75% and exhaustion. Version `0.0.117` was installed and activated in the EditorLM profile before actual Codex tool discovery, real-corpus embedding/retrieval, post-deployment semantic search, and live duplicate-request serialization were verified. Universal typed page-aware indexing and retrieval are now implemented locally; the VSIX-only fallback check, representative candidate-page recall, and broader release evaluation remain acceptance gates.
+**Status:** **Finished.** The local embedding/retrieval implementation, deployed Supabase gateway, shared consent, allowance warnings, recovery behavior, and universal typed page-aware indexing are implemented and verified. All remaining release evaluation and post-beta payment work is tracked only in Stage 15.
 
 ## Goal
 
@@ -220,7 +220,7 @@ Keyword search remains a normal Codex/workspace operation for names, quotations,
 4. **Implemented locally:** two required installer/first-run acknowledgements, shared user-level consent enforcement, automatic managed-skill embedding, and 75%/exhaustion warnings.
 5. **Verified through the packaged setup:** version `0.0.117` installed successfully into the EditorLM profile, activated the extension and local bridge, registered the MCP tools, and supported the real-project embedding/retrieval and post-deployment smoke tests. The separate VSIX-only fallback remains to be checked.
 6. **Verified externally:** the three Stage 7/8 migrations and matching Edge Function were deployed together; the migrated-schema pgTAP suite passed all 23 assertions, post-deployment schema/function checks passed, one consent-gated semantic search returned three current results, and a duplicate-request concurrency test produced exactly one execution with zero stranded reservation.
-7. **Pending broader evaluation:** run privacy, billing, multilingual and format-representative retrieval, incremental-change, performance, update/uninstall, and lost-response evaluations before final Stage 8 approval.
+7. **Implementation finished:** cross-format and release evaluation is recorded in Stage 15 rather than maintained in this stage.
 
 ## Verified real-project beta evidence
 
@@ -281,13 +281,6 @@ The VS Code installation log records successful installation of `editorlm.editor
 - `semantic_search_sources` returns compact, current, precisely located source pointers that Codex verifies using normal local file tools.
 - The implementation passes billing, privacy, incremental-update, multilingual retrieval, performance, and packaged-installation tests.
 
-## Remaining implementation decisions
-
-1. Verify discovery, trusted tool calls without repeated permission cards, workspace identity, extension restart/update behavior, and removal using the packaged installation-consent MCP entry.
-2. Fix representative corpus-size and query-latency release targets using real academic and legal corpora; the current exact ranker remains the MVP until evidence requires acceleration.
-3. Validate chunking/retrieval quality across English, Hebrew, extracted office/PDF/spreadsheet text, and decomposed long documents; tune the implemented bounds only from evaluation evidence.
-4. Decide the post-beta subscription/credit model only after measured usage; Stage 8 implements allowance-ready metering but no payment collection.
-
 ## Implemented status-readiness cache
 
 `editorlm_project_status` stores a per-source readiness result in `.editorlm/index.sqlite`, keyed by a versioned SHA-256 signature of the registry processing fields plus the original-source, canonical-text, and optional location-map file stats. Matching signatures avoid repeated full-text reads and location-map parsing during later status checks. Changed registry data or file stats trigger real validation and replace the cached result.
@@ -313,4 +306,4 @@ Page metadata is required for ordinary citation checking, source navigation, leg
 - Return exact source path and page metadata from `semantic_search_sources` for every paginated result. Codex still opens the canonical text or original page before relying on the result.
 - Increment the local index schema safely. Mark affected existing sources stale and re-embed only chunks whose old vectors cannot be reused with proven text and identity equivalence; explain any one-time allowance impact concisely.
 
-Implemented coverage confirms single- and multi-page semantic units, typed quote/vector round trips, SQLite schema-3 migration, semantic-result compatibility, and exact page-span retrieval. Existing overlap, long-source, stale-source, and incremental-reuse tests remain green. Representative selectable/scanned/multi-image recall evaluation is still required to confirm that coherent cross-page units improve or preserve retrieval quality without losing provenance. The closed-beta target is at least 95% candidate-page recall on a human-labelled evaluation set, without presenting that threshold as a promise of exhaustive retrieval.
+Implemented coverage confirms single- and multi-page semantic units, typed quote/vector round trips, SQLite schema-3 migration, semantic-result compatibility, and exact page-span retrieval. Existing overlap, long-source, stale-source, and incremental-reuse tests remain green. The representative recall release gate and its 95% candidate-page target are consolidated in Stage 15; the target is not a promise of exhaustive retrieval.

@@ -1,6 +1,6 @@
 # Stage 11 — Directed Document Retrieval for Evidence Gaps
 
-**Status:** Planned; scope defined. This stage is independent of DOCX generation and Office viewing. Implementation is blocked on the Stage 11A browser capability and authorization spike.
+**Status:** **Not implemented; outside the current beta.** This specification is retained for possible post-beta work. Its complete outstanding scope and product decision are tracked only in Stage 15.
 
 ## Goal
 
@@ -95,11 +95,3 @@ If any of this fails, or requires a materially different design than assumed her
 - A declined retrieved file is never moved into `sources/` and is never registered.
 - Revoking or never granting a site's one-time acknowledgment blocks retrieval from that site.
 - The site-notes cache, if implemented, contains no authentication data and no content beyond search-interface navigation notes.
-
-## Deferred decisions
-
-- Which sites are supported and tested for the initial beta — Nevo only, per the original proposal, is a reasonable starting scope.
-- Whether site notes ship as EditorLM-managed defaults for common sites or remain purely local, per-project discoveries.
-- The exact UI for presenting candidate results and letting the user pick which to download.
-- Whether broader rollout beyond the initial beta site(s) needs a per-site legal review in addition to the one-time user acknowledgment.
-- Whether Playwright MCP is the final mechanism or another Codex-supported browser-automation approach is required, pending the Stage 11A spike.

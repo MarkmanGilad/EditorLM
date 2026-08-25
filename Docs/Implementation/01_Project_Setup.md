@@ -1,6 +1,6 @@
 # Stage 1 — Project Setup
 
-**Status:** Implemented and locally installed. The extension foundation, compact user-facing project layout, Explorer hiding defaults, consistently enforced EditorLM-account gate, privacy-preserving `.gitignore` merge, project initialization, initialization-only panel, local VSIX packaging, and local update script are implemented.
+**Status:** **Finished.** The extension foundation, compact project layout, Explorer hiding defaults, account gate, privacy-preserving `.gitignore` merge, initialization-only panel, VSIX packaging, and local update path are implemented and locally installed.
 
 ## Goal
 

@@ -1,6 +1,6 @@
 # Stage 1A — Project File Visibility Toggle
 
-**Status:** Implemented and locally verified in version 0.0.122.
+**Status:** **Finished.** Implemented and locally verified in version 0.0.122.
 
 ## Goal
 

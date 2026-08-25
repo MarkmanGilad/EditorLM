@@ -1,6 +1,6 @@
 # Stage 14 — Production Deployment and Operations
 
-**Status:** Planned. This stage follows the implementation and validation of the local application, the account gateway, and semantic retrieval. It does not change the local-first data model.
+**Status:** **Partially implemented.** The beta gateway is deployed and verified; full production distribution and operations are not implemented. The remaining work is tracked only in Stage 15.
 
 ## Goal
 
@@ -28,10 +28,10 @@ Deploy the approved EditorLM services and distribute supported EditorLM releases
 - Stage 7 gateway contract, local development environment, authentication flow, rate limits, and privacy behavior are implemented and tested.
 - Stage 8 local embedding/index flow uses the gateway successfully in a controlled test environment.
 - Stage 9 writing and delivery workflows are implemented and behaviorally evaluated.
-- Stage 10 OCR is implemented and evaluated, or explicitly deferred.
-- Stage 11 directed document retrieval for evidence gaps is implemented and evaluated, or explicitly deferred.
+- Stage 10 OCR is implemented and its selected release evaluations pass.
+- Stage 11 directed document retrieval is either implemented or excluded from the target release in Stage 15.
 - Stage 12 evaluation, privacy, packaging, and recovery criteria are approved.
-- Stage 13 protected workflow policy service is either approved for production use or explicitly deferred.
+- Stage 13 protected workflow policy service is either approved for production use or excluded from the target release in Stage 15.
 - The selected cloud host, domain, email provider, deployment pipeline, and support owner are explicitly approved.
 - A production SMTP provider, sender domain, authentication records, and email-delivery monitoring are configured and tested.
 
@@ -43,13 +43,3 @@ Deploy the approved EditorLM services and distribute supported EditorLM releases
 - The service has health checks, rate-limit alerts, error monitoring, documented rollback, and a tested procedure for revoking an account or rotating a provider key.
 - A failed deployment can be rolled back without loss of local project files or the local retrieval index.
 - Beta users receive clear release notes, privacy information, and a way to report a problem.
-
-## Deferred decisions
-
-- Cloud host and deployment architecture.
-- Domain, email provider, and authentication implementation.
-- SMTP provider, sender identity, email templates, email-delivery monitoring, and final rate-limit policy.
-- Code-signing certificate and extension distribution channel.
-- Production observability vendor, retention schedule, support process, and service-level targets.
-- Whether and when to ship the standalone Code - OSS EditorLM desktop application.
-- Pricing, Stripe product/price configuration, taxes, supported countries, and the approval point for enabling payment collection after the free beta.

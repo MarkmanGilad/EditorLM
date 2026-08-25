@@ -1,6 +1,6 @@
 # Stage 6 — Format Processing and Source Locations
 
-**Status:** Implemented and automated-tested for Stage 6.1–6.7. Stage 6.8 uses approval-gated Codex vision for non-text content and routes text-heavy images or scanned PDF pages to Stage 10 OCR. A real Codex session must still validate the user-facing approval conversation and generated Level A–C knowledge artifacts.
+**Status:** **Finished.** Stage 6.1–6.7 extraction is implemented and automated-tested; Stage 6.8 uses approved Codex vision for non-text content and routes text-heavy images or scanned pages to Stage 10. Release evaluation is tracked only in Stage 15.
 
 ## Local extraction environment
 
@@ -20,11 +20,11 @@ CSV and Excel are source inputs, not working documents. The user can view them i
 
 Implemented. The preferred `tools/extract-source.py` command handles HTML/HTM and the other locally extractable formats; the earlier `tools/extract-html.py` remains available for compatibility. After the user explicitly approves a registered HTML/HTM source, Codex runs the documented private-runtime command for the current operating system from the project root. The tool uses Beautiful Soup to extract local static HTML only: it never downloads pages, executes JavaScript, follows links, uses a browser, or calls a provider. It writes parsed text and a tag/row-to-text-line location map under `.editorlm/processed/<source-id>/`, then updates the existing registry and processing log. It accepts one source below `sources/` per invocation and preserves the original unchanged.
 
-Automated tests cover metadata-only automatic registration, headings, links, tables, ignored script content, malformed markup, source preservation, parsed-text output, location-map output, and registry/log updates. A real Codex session must still validate the approval prompt and the subsequent Level A–C knowledge-artifact workflow.
+Automated tests cover metadata-only automatic registration, headings, links, tables, ignored script content, malformed markup, source preservation, parsed-text output, location-map output, and registry/log updates. Real-session and complex-format release validation is consolidated in Stage 15.
 
 ### Stage 6.2 — CSV
 
-Implemented. `extract-source.py` reads local CSV with UTF-8 BOM, UTF-8, or Latin-1 fallback and delimiter detection. It writes deterministic pipe-separated rows with row-number source locations. Automated coverage includes headers, quoted delimiters, values containing commas, source preservation, and location output. Multiline fields, unusual encodings, very large files, and malformed rows remain follow-up evaluation cases.
+Implemented. `extract-source.py` reads local CSV with UTF-8 BOM, UTF-8, or Latin-1 fallback and delimiter detection. It writes deterministic pipe-separated rows with row-number source locations. Automated coverage includes headers, quoted delimiters, values containing commas, source preservation, and location output. Complex-format release cases are consolidated in Stage 15.
 
 ### Stage 6.3 — Excel workbooks
 

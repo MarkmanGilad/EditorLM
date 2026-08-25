@@ -1,6 +1,6 @@
 # Stage 5 — Processing Readable Text Sources
 
-**Status:** Guidance implemented; end-to-end user validation pending. This is the Codex-led AI Source Processing workflow for every registered source that is relevant to the active Project Subject and is either directly readable or has Stage 6 text extraction available.
+**Status:** **Finished.** This is the implemented Codex-led Source Processing workflow for every registered source relevant to the active Project Subject and either directly readable or supported by local extraction. Release evaluation is tracked only in Stage 15.
 
 ## Contents
 

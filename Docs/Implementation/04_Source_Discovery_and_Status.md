@@ -1,6 +1,6 @@
 # Stage 4 — Source Registration and Status
 
-**Status:** Implemented. EditorLM automatically discovers and registers every supported source under `sources/`; it does not extract, summarize, or send source content anywhere.
+**Status:** **Finished.** EditorLM automatically discovers and registers every supported source under `sources/`; it does not extract, summarize, or send source content anywhere.
 
 ## Contents
 

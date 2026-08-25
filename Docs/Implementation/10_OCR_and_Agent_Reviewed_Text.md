@@ -1,6 +1,6 @@
 # Stage 10 — OCR and Agent-Reviewed Text
 
-**Status:** The targeted-verification redesign and universal page-aware readable-text core are implemented in source and covered by automated tests but are not yet packaged. Selectable text is preserved per page; individual remaining pages can use local OCR or agent vision, and completed location maps retain typed source/page provenance. A gateway-backed usage/latency trial, representative mixed-document quality evaluation, and native macOS validation remain release-evaluation gates.
+**Status:** **Finished and packaged in version 0.2.8.** Targeted visual verification, universal page-aware readable text, and mixed per-page selectable/OCR/agent-vision routing are implemented and automated-tested. Remaining release evaluation is tracked only in Stage 15.
 
 ## Implemented summary
 
@@ -25,7 +25,7 @@ Scanned-text conversion is part of an approved Source Processing scope, not a se
 
 1. The normal extractor first attempts selectable-text extraction.
 2. It detects pages or images that need conversion and preserves exact physical-page identity.
-3. Each page follows the selected OCR or agent-vision path; the planned refinement makes that decision per page within a mixed source.
+3. Each page follows its selected OCR or agent-vision path independently within a mixed source.
 4. EditorLM creates page artifacts, typed/legacy location data, available confidence signals, and a review queue.
 5. Codex verifies material evidence, exact fields, anomalies, and the deterministic sample against original page images. It may correct derived text, but never the source file.
 6. Unreadable text remains explicitly marked as uncertain or missing; Codex must not guess.
@@ -60,13 +60,9 @@ Before final implementation, verify a pinned Tesseract 5 pipeline with a narrowl
 
 Tesseract 5 with official `heb+eng` language data is the selected OCR engine. Existing usable PDF text remains authoritative; only scanned or defective pages are rendered and sent to OCR. Tesseract TSV output supplies word confidence and bounding-box signals for the Codex review queue. Codex checks the output against rendered originals and corrects only derived text; it is not the OCR engine.
 
-The Windows installer now provisions this separate runtime by pinned download and never uses system `PATH`; the vendor package includes license files. `installer/ocr-runtime-manifest.json` records the exact download URL, engine and language-data SHA-256 values, signer, immutable `tessdata_fast` commit, library versions, and verification method. macOS still needs an approved redistributable Intel/Apple-silicon artifact and genuine clean-Mac validation without Homebrew, MacPorts, or a user-selected executable; Stage 12 owns that deferred work.
+The Windows installer now provisions this separate runtime by pinned download and never uses system `PATH`; the vendor package includes license files. `installer/ocr-runtime-manifest.json` records the exact download URL, engine and language-data SHA-256 values, signer, immutable `tessdata_fast` commit, library versions, and verification method. The separate macOS OCR packaging requirement is recorded only in Stage 15.
 
-Use an isolated layout such as `%LOCALAPPDATA%\EditorLM\runtime\ocr\tesseract-<version>\` on Windows and `~/Library/Application Support/EditorLM/runtime/ocr/tesseract-<version>/` on macOS. Implementation approval still depends on verified native dependencies, package size, licensing and redistribution, Windows behavior, representative English/Hebrew quality, and practical processing time. The spike also selects and pins the smallest suitable local PDF renderer and decides whether it belongs in the same native runtime. The initial implementation remains entirely local and uses no second OCR engine.
-
-### Deferred macOS release gate
-
-Stage 12 will complete a genuine clean-Mac end-to-end test of the existing installer and private-Python runtime before bundling or validating native OCR. Windows-host static inspection is not sufficient. Stage 12 must then verify the pinned Tesseract binary and language data on the supported Apple-silicon and Intel targets before approving macOS OCR distribution. This is not a prerequisite for completing the Windows implementation or continuing to later development stages.
+Use an isolated layout such as `%LOCALAPPDATA%\EditorLM\runtime\ocr\tesseract-<version>\` on Windows and `~/Library/Application Support/EditorLM/runtime/ocr/tesseract-<version>/` on macOS. The Windows implementation verifies the native dependencies, licensing, redistribution source, and isolated runtime. The representative English/Hebrew quality, processing-time, and native macOS gates are consolidated in Stage 15. The initial implementation remains entirely local and uses no second OCR engine.
 
 Selection evidence:
 
@@ -153,11 +149,6 @@ Codex compares each queued page and its flagged word regions with the rendered o
 - The workflow adds no repeated approvals or new panel controls.
 - Packaging, privacy, multilingual quality, resume, and source-preservation tests pass for the current Windows beta. Stage 12 repeats the platform gates before macOS OCR distribution.
 
-## Remaining decisions
-
-1. Define and validate the per-page OCR/agent-vision routing signals on representative mixed sources.
-2. Define the beta accuracy, escalation, and processing-time targets before release approval.
-
 ## Real-corpus evaluation — combined-language OCR and full review
 
 A real 20-page scanned Hebrew legal document (a Hebrew-dominant document with occasional embedded English brand names/emails, processed in a live EditorLM project, not a synthetic fixture) went through the current pipeline and came back with all 20/20 pages marked unresolved, with systematic corruption throughout. Investigated directly against the actual pinned runtime (`tesseract.exe` + the pinned `heb`/`eng` tessdata already provisioned on the test machine); no product code was changed.
@@ -168,19 +159,19 @@ A real 20-page scanned Hebrew legal document (a Hebrew-dominant document with oc
 
 **A separate evaluation on the same corpus (pages 1, 10, 20) found real, complementary results that this doc should also fold in:** switching to `tessdata_best` (vs. the pinned `tessdata_fast`) measurably reduced low-confidence words and systematic character errors, at a small processing-time cost (~1.73s/page vs. 1.41s/page). Page-adapted PSM helped on uniform single-column pages but not on complex multi-column ones. That evaluation's own conclusion — no need to replace the Tesseract engine itself — held up, but it did not test the language-selection variable at all, and its residual "mixed-page" failures are the same language-selection problem described above, not something the model tier or PSM setting fixes.
 
-**Cost consequence, checked against this doc's own review-sampling design (lines 104–109):** the confidence/anomaly-driven review queue (still pending its threshold values per "Remaining decisions" #1) is what determines whether OCR is actually cheaper than having Codex read every page image directly. On this real document, the `eng+heb` corruption was severe enough that all 20 pages were flagged, meaning Codex had to read every page image in full to correct the raw text anyway — at that point the OCR pass adds cost (engine run, manifest/queue/corrections bookkeeping) without avoiding the one thing it exists to avoid: full per-page visual reading. A rough token-comparison bears this out at real scale: at ~2480×3507 px/page, reading all 20 page images directly runs into the low hundred-thousands of tokens; reading only the OCR text is meaningfully cheaper, but reading the OCR text *and* all 20 flagged images (what actually happened here) is not cheaper than skipping OCR and reading images directly — it is slightly *more* expensive, because both costs stack. (Exact per-model image-tokenization and pricing figures weren't independently verified here and shouldn't be taken as confirmed without checking against the actual target model's published formula.)
+**Cost consequence, checked against this doc's own review-sampling design:** the anomaly-driven review queue determines whether OCR is cheaper than having Codex read every page image directly. On this real document, the `eng+heb` corruption was severe enough that all 20 pages were flagged, meaning Codex had to read every page image in full to correct the raw text anyway — at that point the OCR pass adds cost without avoiding full per-page visual reading. A rough token comparison bears this out at real scale: OCR text alone is meaningfully cheaper, but OCR text plus all 20 flagged images is slightly more expensive than direct image reading. Exact release measurements belong to Stage 15.
 
-**Recommendation for this doc's design, in order:** (1) make OCR language selection adaptive to the document's/page's actual content rather than a fixed `eng+heb` default — this is the fix that produced the largest, most reproducible quality jump in testing; (2) layer in `tessdata_best` and page-adapted PSM as secondary refinements once (1) is in place; (3) only then treat "Codex reviews a small sample plus genuinely flagged regions" (rather than every page) as a safe, real cost saving — sampling is only trustworthy once the underlying OCR is good enough that a sample is representative, not as a standalone policy layered on top of currently-broken output. Separately worth weighing honestly: in this same real-corpus test, Codex's own direct reading of the page images (no OCR involved) was accurate on both a simple single-column page and the complex multi-column mixed-language page, with no reading-order or language-misclassification errors at all — which is worth keeping as an explicit fallback (or default, for short/low-page-count sources) rather than only as a last resort when OCR fails, since the current default configuration fails on real Hebrew-dominant documents more often than this doc's "representative real corpus" acceptance criterion (line 144, still pending) would tolerate.
+**Recommendation recorded from this evaluation:** route language and structural complexity per page instead of trusting a fixed `eng+heb` configuration; retain direct agent vision for Hebrew, complex, or uncertain pages; and treat OCR sampling as a saving only when representative release evaluation shows that few pages need escalation. The implemented mixed-page routing follows this direction, while its release measurements are centralized in Stage 15.
 
 ### EditorLM assessment of the evaluation
 
-The review identifies a real failure: when all 20 pages are queued for visual review, the current OCR path provides no model-token saving and is more complicated than direct agent vision. The language-only A/B result is useful evidence, but it does not yet prove that fixed `eng+heb` is the sole or universal primary cause. The separate tests also found independent effects from language choice, `tessdata_best`, and page-segmentation mode. Likewise, accurate direct Codex reading on two inspected pages is encouraging but is not yet a representative accuracy result. The next evaluation must compare both paths against the same manually checked pages rather than assume either engine is always more accurate.
+The review identifies a real failure: when all 20 pages are queued for visual review, the current OCR path provides no model-token saving and is more complicated than direct agent vision. The language-only A/B result is useful evidence, but it does not prove that fixed `eng+heb` is the sole or universal primary cause. The separate tests also found independent effects from language choice, `tessdata_best`, and page-segmentation mode. Likewise, accurate direct Codex reading on two inspected pages is encouraging but is not a representative accuracy result. The broader comparative release evaluation is consolidated in Stage 15.
 
 The cost claim can now be made concrete. OpenAI's published GPT-5.6 formula uses 32-by-32-pixel patches and a 1.2 multiplier for image input. At 2480 by 3507 pixels, each tested page is approximately 10,296 input tokens; 20 pages are approximately 205,920 image-input tokens. The current OCR text is approximately 8,657 tokens. Therefore OCR text alone saves about 96% of model input, OCR plus review of two pages saves about 86%, and OCR plus review of all 20 pages uses about 4% more input than direct image reading. These figures use `detail: original`, which OpenAI recommends for OCR and other fine-detail tasks. See [Images and vision](https://developers.openai.com/api/docs/guides/images-vision).
 
 At current GPT-5.6 Sol API rates, the 20 image inputs cost approximately $0.82, while the OCR text input costs approximately $0.035. If direct vision must also emit the complete canonical transcription required by EditorLM, the estimated output raises the direct path to roughly $1 for this 20-page document. At GPT-5.6 Luna rates the comparable direct-path amount is only about $0.05, but equivalent Hebrew transcription quality has not been established. Codex subscription use is not billed to the user per document in this way, yet image processing still consumes materially more model context and usage allowance. Embedding cost is essentially the same after canonical text exists and does not affect this comparison. See [GPT-5.6 model pricing](https://developers.openai.com/api/docs/models/compare).
 
-The preferred product decision should therefore optimize simplicity and measured accuracy for ordinary documents, not preserve local OCR merely because it already exists. Evaluate direct Codex vision as the default for short scanned sources, provisionally up to about 20 pages. Retain the local OCR path only as a candidate for longer sources, where its linear savings can become material, and only if improved configuration keeps visual review to a small minority of pages. As a useful decision threshold, reviewing no more than about 20% of pages retains roughly 75% of the input-token saving; reviewing about half retains only roughly 46%. Do not finalize the page threshold or choose the long-document path until a representative evaluation measures accuracy, elapsed time, review rate, model usage, and end-to-end simplicity for both approaches.
+This assessment led to the implemented mixed per-page routing rather than a fixed source-wide engine choice. As a useful measurement threshold, reviewing no more than about 20% of pages retains roughly 75% of the input-token saving; reviewing about half retains only roughly 46%. Representative accuracy, elapsed-time, review-rate, and model-usage measurement is consolidated in Stage 15.
 
 ### Follow-up: citations independently verified, one overclaim withdrawn, one gap in the cost comparison
 
@@ -215,7 +206,7 @@ Reasoning effort affected transcription quality in this test. Moving Sol from `l
 
 This evidence does not support Luna as EditorLM's unattended first-pass reader: its self-reported uncertainty did not cover several visible errors, so routing only Luna-flagged pages to Sol would allow incorrect canonical text through. GPT-5.5 also has no demonstrated role here because it cost more and performed worse on the tested page. GPT-5.4 `low` is the strongest lower-cost candidate found so far; its published API rate is $2.50 per million input tokens and $15 per million output tokens, compared with $4 and $20 for GPT-5.6 Sol. See [GPT-5.4 pricing](https://developers.openai.com/api/docs/models/gpt-5.4) and [GPT-5.6 Sol pricing](https://developers.openai.com/api/docs/models/gpt-5.6-sol).
 
-The provisional simplest path is therefore direct GPT-5.6 Sol vision at `medium` effort for short scanned sources. For long sources, evaluate GPT-5.4 at `low` effort followed by GPT-5.6 Sol at `medium` effort on a deterministic sample and on pages selected by structural heuristics; do not rely solely on the cheaper model's confidence report. This is an evaluation result, not yet an implementation decision. Before removing local OCR or fixing a page threshold, repeat the comparison over a larger manually checked Hebrew/English corpus and measure word accuracy, elapsed time, escalation rate, and actual API or Codex usage.
+This preimplementation comparison supported GPT-5.6 Sol vision at `medium` effort for difficult pages and rejected unattended Luna transcription. It did not replace the implemented mixed per-page routing. The larger manually checked Hebrew/English comparison is consolidated in Stage 15.
 
 ## Degraded-scan, second-pass, and 200-page cost evaluation — 2026-08-25
 
@@ -253,7 +244,7 @@ At the current Sol rates of $4 per million input tokens and $20 per million outp
 
 The projection excludes variable reasoning tokens because the Codex agent runs did not expose API usage telemetry. Prompt overhead is negligible at this scale, while `medium` reasoning may not be. A conservative EditorLM budget for 200 similarly dense pages remains **$25–$30** until a gateway-backed run records actual reasoning usage and latency. Reusing cached image input could lower the second-pass cost, but the product must not promise that saving until it is measured in the intended request topology. See [Images and vision](https://developers.openai.com/api/docs/guides/images-vision) and [GPT-5.6 Sol pricing](https://developers.openai.com/api/docs/models/gpt-5.6-sol).
 
-## Planned targeted-verification workflow
+## Implemented targeted-verification workflow
 
 The product should not perform a separate second visual transcription of every page by default. Summarization already identifies which passages matter to the resulting knowledge artifact. Verification should therefore be evidence-directed, with deterministic sampling to detect plausible but unreported transcription errors.
 
@@ -305,7 +296,7 @@ The source may proceed to final summary and embedding only when all material sup
 
 ### 7. Cost and evaluation consequence
 
-The earlier $18.74–$20.31 projection represents two image passes across all 200 pages and is now an upper comparison case, not the planned default. If targeted verification inspects about 10–25% of pages, image-review input falls by roughly 75–90% relative to a complete second image pass. Exact total cost still depends on how many passages support the summary and on reasoning tokens. Before implementation, run one gateway-backed ten-page trial that records the selected-page rate, actual reasoning usage, elapsed time, corrections, escalation, and retries.
+The earlier $18.74–$20.31 projection represents two image passes across all 200 pages and is an upper comparison case, not the current default. If targeted verification inspects about 10–25% of pages, image-review input falls by roughly 75–90% relative to a complete second image pass. Exact total cost still depends on supporting passages and reasoning tokens. The gateway-backed usage/latency trial is listed in Stage 15.
 
 ## Implemented universal page-aware readable text
 

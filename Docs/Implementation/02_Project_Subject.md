@@ -1,6 +1,6 @@
 # Stage 2 — Project Subject
 
-**Status:** Implemented for the current VS Code MVP. Agent-side Project Subject agreement recognition, document-led Project Definition, and gated subject-directed Source Processing are implemented. The application no longer detects or displays this workflow stage.
+**Status:** **Finished.** Project Subject agreement, document-led Project Definition, and gated subject-directed Source Processing are implemented. The application does not detect or display this workflow stage.
 
 **Current workflow order:** users add sources first. EditorLM automatically registers supported files locally and warns about likely misplaced sources without reading their contents. Project Subject work begins after at least one supported source is registered. Normally the user explains the intended work conversationally; when the user explicitly asks to derive the subject from a document, Codex may perform the smallest approved local reading or conversion needed for that definition. The approved subject then directs normal AI Source Processing.
 

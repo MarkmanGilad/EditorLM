@@ -1,6 +1,6 @@
 # Stage 3 — Add Sources
 
-**Status:** Implemented for the current VS Code MVP. EditorLM provides and watches the native `sources/` folder; it does not upload, move, or direct later workflow work.
+**Status:** **Finished.** EditorLM provides and watches the native `sources/` folder; it does not upload, move, or direct later workflow work.
 
 ## Goal
 

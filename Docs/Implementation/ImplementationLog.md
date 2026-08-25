@@ -2,6 +2,8 @@
 
 ## Contents
 
+- [2026-08-25 — Stage 10 release 0.2.8](#2026-08-25--stage-10-release-028)
+- [2026-08-25 — Consolidated completion ledger](#2026-08-25--consolidated-completion-ledger)
 - [2026-08-23 — First working closed beta 0.1.0](#2026-08-23--first-working-closed-beta-010)
 - [2026-08-22 — Stage 9 writing and delivery workflow](#2026-08-22--stage-9-writing-and-delivery-workflow)
 - [2026-08-22 — Installation consent and automatic embedding](#2026-08-22--installation-consent-and-automatic-embedding)
@@ -30,6 +32,13 @@
 - [2026-08-18 — Stage 7 gateway foundation](#2026-08-18--stage-7-gateway-foundation)
 - [2026-08-19 — Stage 7 end-to-end verification](#2026-08-19--stage-7-end-to-end-verification)
 - [2026-08-19 — Development handoff](#2026-08-19--development-handoff)
+
+## 2026-08-25 — Stage 10 release 0.2.8
+
+- Promoted the completed universal page-provenance, mixed OCR/agent-vision routing, page-aware semantic retrieval, and original-page evidence-packet implementation to EditorLM `0.2.8`.
+- Ran the full release pipeline: 121 runnable tests passed and the optional external database integration test was skipped as designed.
+- Built and inspected matching `editorlm-0.2.8.vsix`, `EditorLM-Setup-0.2.8.exe`, and unsigned `EditorLM-Setup-0.2.8-macOS.zip`; verified the embedded VSIX and Windows product versions and removed the superseded `0.2.7` artifacts.
+- Native macOS OCR support is not advertised until the Stage 15 clean-Mac runtime gate passes.
 
 ## 2026-08-23 — First working closed beta 0.1.0
 
@@ -571,3 +580,10 @@ Ran `npm test` successfully with 20 passing tests, including the installer launc
 - Preserved OCR work across routing changes when the source, processor, and OCR runtime are unchanged; changed modes are rebuilt page by page.
 - Removed both resolved review comments from Stages 9 and 10 and added regression coverage for crash recovery, routing discovery guidance, and OCR-page reuse.
 - The full suite passed 121 tests; one optional external-database test remained skipped.
+
+## 2026-08-25 — Consolidated completion ledger
+
+- Added Stage 15 as the single authoritative ledger for unfinished implementation, release evaluations, and optional post-beta work.
+- Marked Stages 1–9 finished and Stage 10 finished in source; identified Stage 12 as not finished, Stages 11 and 13 as unimplemented outside the current beta, and Stage 14 as partially implemented.
+- Removed separate deferred/remaining-decision sections from Stages 8–14 while retaining their technical specifications and detailed Stage 12 evaluation procedures.
+- Updated the implementation overview and repository index so a reader can determine completion from one place without interpreting historical comments.

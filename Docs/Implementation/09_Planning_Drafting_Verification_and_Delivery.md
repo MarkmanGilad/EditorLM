@@ -1,6 +1,6 @@
 # Stage 9 — Planning, Drafting, Verification, and Delivery
 
-**Status:** Implemented locally, including the corrected Hebrew DOCX template, callable structural validation, safe Markdown routing, direct-formatting protection, optional-renderer fallback, managed Hebrew DOCX generation, and the general original-page evidence-packet core. DOCX/PPTX authoring was manually verified; representative complex-PDF copying and a reproducible real-project evaluation remain Stage 12 release requirements.
+**Status:** **Finished.** Planning, drafting, combined review/verification, finalization, Hebrew DOCX generation, structural validation, template routing, and original-page evidence packets are implemented. Remaining release evaluation and optional future packet features are tracked only in Stage 15.
 
 ## Implemented source-page evidence-packet core
 
@@ -22,12 +22,7 @@ The automated core test copies approved pages from multiple registered PDFs, con
 
 The normal outputs are an approved selection JSON in `draft/`, a copied-page PDF and provenance manifest in `deliverables/`, and a separately cited Markdown summary or user-requested DOCX. The same source/page verification rules apply in every domain. For medical records specifically, the skill must not infer a diagnosis from a medication, measurement, or isolated finding; must distinguish documented facts from organization or user context; and must disclose uncertain transcription, retrieval limitations, and the need for user/professional review. This is a safety profile for the general delivery capability, not a separate workflow stage.
 
-Core acceptance now covers exact agreement between the approved selection and output pages, unchanged source bytes, correct manifest mappings, path/source-change rejection, atomic validation failure, and owned-orphan recovery after simulated mid-publication process termination. Rendered equivalence across complex PDF features and a representative multi-record end-to-end evaluation remain pending. Retrieval recall is evaluated under Stage 8; page text/provenance is evaluated under Stage 10.
-
-### Deferred evidence-packet decisions
-
-- Whether a later version supports encrypted PDFs through an ephemeral user-supplied password without retaining it.
-- Whether the packet may optionally include a generated cover/index page. The first implementation keeps generated material separate from copied evidence pages.
+Core acceptance now covers exact agreement between the approved selection and output pages, unchanged source bytes, correct manifest mappings, path/source-change rejection, atomic validation failure, and owned-orphan recovery after simulated mid-publication process termination. The consolidated release-evaluation requirements are recorded in Stage 15. Retrieval recall is evaluated under Stage 8; page text/provenance is evaluated under Stage 10.
 
 ## Implemented Finalize template library
 
@@ -161,25 +156,11 @@ The complete test suite passes **111 runnable tests**; the optional external Sup
 
 ## Release artifacts
 
-- `release/editorlm-0.2.7.vsix`
-- `release/EditorLM-Setup-0.2.7.exe`
-- `release/EditorLM-Setup-0.2.7-macOS.zip`
+- `release/editorlm-0.2.8.vsix`
+- `release/EditorLM-Setup-0.2.8.exe`
+- `release/EditorLM-Setup-0.2.8-macOS.zip`
 
 These are the latest packaged artifacts. The current development packages are unsigned.
-
-## Remaining Stage 12 release gate
-
-Before final release approval, Stage 12 must run reproducible real-project scenarios covering:
-
-- DOCX and PPTX base-document preservation.
-- A non-editable base used only as a reference.
-- Multiple examples guiding the result without becoming evidence.
-- An intentionally unsupported inherited claim.
-- Source and citation verification against original registered evidence.
-- English/Hebrew final rendering and visual inspection.
-- Registry and corpus checks proving writing artifacts never entered retrieval.
-
-Generated-skill assertions and the manual spike are not substitutes for these behavioral evaluations.
 
 ## Implemented Hebrew DOCX generation review
 

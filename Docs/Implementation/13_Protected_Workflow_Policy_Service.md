@@ -1,6 +1,6 @@
 # Stage 13 — Protected Workflow Policy Service
 
-**Status:** Planned. This stage follows the design and testing of the detailed Research, Plan, Draft, Review, and Verify workflows. It protects high-value EditorLM workflow know-how without turning EditorLM into a hosted document service.
+**Status:** **Not implemented; optional post-beta work.** This specification is retained, while its product decision and outstanding implementation are tracked only in Stage 15.
 
 ## Goal
 
@@ -71,11 +71,3 @@ The local extension and Codex continue to read local files and perform user-appr
 - User skills remain local and editable, and source data remains local.
 - The local extension does not contain the protected policy rules in readable default skill files after migration.
 - Security and workflow evaluations show that the central policy improves update control and copying resistance without degrading required user guidance.
-
-## Deferred decisions
-
-- Whether the service uses remote MCP, a Codex plugin, or another Codex-supported authenticated tool mechanism.
-- Exact state fields sent to the service and whether any aggregate/non-content telemetry is justified.
-- Subscription/entitlement rules for protected workflow policy access.
-- Whether some low-value default skills remain local for offline use.
-- How policy versions are rolled out, evaluated, rolled back, and explained to users.

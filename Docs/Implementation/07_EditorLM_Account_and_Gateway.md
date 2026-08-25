@@ -1,6 +1,6 @@
 # Stage 7 — EditorLM Account and Embedding Gateway
 
-**Status:** Implemented, deployed, and live-verified for the invite-only beta. This is EditorLM's own small hosted-service stage; it is not a Codex integration stage. The initial beta is free, but its account and allowance design is billing-ready. The Supabase schema, narrow embedding gateway, server-side OpenAI secret, extension sign-in screen, and end-to-end embedding requests have been verified. On 2026-08-22, the retry, reservation, rate-limit, recovery, and service-policy migrations were applied to the production Supabase project and the matching Edge Function was deployed. The migrated-schema pgTAP suite passed all 23 assertions in a rollback transaction, and a full live-gateway concurrency test produced one successful request and one `request_in_progress` response for the same request ID.
+**Status:** **Finished for the invite-only beta.** The Supabase account schema, narrow embedding gateway, server-side provider secret, sign-in screen, allowance behavior, migrations, and end-to-end requests are deployed and live-verified. Full production operations are tracked in Stage 15.
 
 ## Goal
 

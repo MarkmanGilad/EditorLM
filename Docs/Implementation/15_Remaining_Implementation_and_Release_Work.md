@@ -1,0 +1,49 @@
+# Stage 15 — Remaining Implementation and Release Work
+
+**Status:** Active consolidated tracker. This is the only implementation-stage document that lists work intentionally left for later. Earlier stage documents retain their technical specifications but do not maintain separate deferred-work lists.
+
+## Completion ledger
+
+| Stage | Implementation status | Work still required |
+| --- | --- | --- |
+| 1 — Project Setup | **Finished** | None for the implemented beta scope. |
+| 1A — Project File Visibility Toggle | **Finished** | None. |
+| 2 — Project Subject | **Finished** | None. |
+| 3 — Add Sources | **Finished** | None. |
+| 4 — Source Registration and Status | **Finished** | None. |
+| 5 — Processing Readable Text Sources | **Finished** | Real-user behavioral validation belongs to the Stage 12 release evaluation, not implementation. |
+| 6 — Format Processing and Source Locations | **Finished** | Complex-format behavioral validation belongs to the Stage 12 release evaluation. |
+| 7 — Account and Embedding Gateway | **Finished** | The beta gateway is deployed and live-verified. Production email and operations belong to Stage 14. |
+| 8 — Embeddings and Semantic Retrieval | **Finished** | Representative recall, performance, privacy, update/uninstall, and VSIX-only fallback evaluations remain release gates. Payment collection is not part of the free beta. |
+| 9 — Planning, Drafting, Verification, and Delivery | **Finished** | Complex-PDF copied-page fidelity and reproducible real-project DOCX/PPTX evaluations remain release gates. Encrypted evidence PDFs and generated packet cover pages are optional future features. |
+| 10 — OCR and Agent-Reviewed Text | **Finished and packaged in version 0.2.8** | Before advertising macOS OCR support, add a verified redistributable native OCR runtime and run a clean-Mac test. Representative mixed-language accuracy, routing, cost, latency, and escalation evaluation remains required. |
+| 11 — Directed Document Retrieval | **Not implemented; outside the current beta** | Run the authenticated-browser capability/authorization spike; if approved, implement the constrained retrieval tool, `retrieved/` exclusion, consent, download-to-corpus approvals, and security tests. |
+| 12 — Evaluation, Privacy, and Packaging | **Not finished** | Run the consolidated release evaluations below. Signing/notarization is required before broader trusted distribution, not for the current unsigned closed beta. |
+| 13 — Protected Workflow Policy Service | **Not implemented; optional post-beta work** | Decide whether protection is commercially necessary; then choose the authenticated tool transport, minimum state schema, entitlement/version policy, local fallback, privacy boundary, and security evaluation. |
+| 14 — Production Deployment and Operations | **Partially implemented** | The embedding gateway is deployed. Production readiness still needs a domain/auth completion page, custom SMTP, signed distribution, monitoring, incident response, rollback, support ownership, and an approved payment model before paid service. |
+
+## Consolidated release evaluations
+
+These checks validate finished implementation; they are not additional user-facing workflow stages:
+
+1. Run reproducible real-session source processing across readable and complex formats, including approval behavior, difficult CSV/HTML cases, and a long-document scenario above 30,000 tokens; verify exact coverage, source preservation, summaries, and fresh-task navigation.
+2. Run the representative selectable/OCR/agent-vision corpus across supported platforms, including mixed Hebrew/English pages, rotation, columns, poor scans, interruption/resume, page provenance, and measured accuracy/cost/latency.
+3. Measure page-aware retrieval on a human-labelled corpus, including coherent cross-page chunks and candidate-page recall.
+4. Run reproducible DOCX/PPTX creation from bases and examples, source/reference verification, template preservation, rendered inspection, and proof that writing artifacts never enter the corpus.
+5. Test evidence-PDF copying with scanned Hebrew/English pages, rotation, annotations, forms, layers, and digital signatures; compare every output page visually with its original.
+6. Verify current VSIX-only setup, upgrade, uninstall, MCP cleanup, privacy, allowance, lost-response, and representative performance behavior.
+7. Run the unsigned macOS installer on a clean supported Mac. Add and validate native macOS OCR only before advertising OCR support on macOS.
+
+## Work intentionally outside the closed beta
+
+- Stage 11 authenticated retrieval from third-party sites.
+- Stage 13 protected remote workflow policy.
+- Encrypted evidence-PDF input and generated evidence-packet cover/index pages.
+- Payment collection, subscriptions, Stripe, taxes, and paid top-ups.
+- Automatic translation of managed default skills into arbitrary selected conversation languages.
+- Standalone Code - OSS application.
+- Production signing, notarization, custom SMTP, observability, formal support, and public distribution operations.
+
+## When the roadmap is fully finished
+
+The current closed-beta product implementation is complete and packaged through Stage 10 as version 0.2.8, subject to passing the Stage 12 evaluations chosen for that beta release. The full roadmap is not complete until Stages 11, 13, and 14 are either implemented or explicitly removed from product scope, and Stage 12's required release evaluations pass.

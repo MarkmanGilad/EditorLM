@@ -1,12 +1,12 @@
 # Stage 12 — Evaluation, Privacy, and Packaging
 
-**Status:** In progress. Windows and unsigned macOS beta installers provision an isolated VS Code profile and verified private Python extraction runtime. Windows now also provisions the pinned Stage 10 OCR runtime; macOS OCR packaging, signing, notarization, distribution, and broader release evaluation remain.
+**Status:** **Not finished.** Windows and unsigned macOS beta packages exist, but the required release evaluations are incomplete. Stage 15 is the only consolidated status checklist; this document retains the detailed evaluation procedures.
 
 ## Intended goal
 
 Establish evaluation cases, privacy controls, reliability handling, and release-readiness requirements for the first test build.
 
-## Deferred long-document workflow evaluation
+## Required long-document workflow evaluation
 
 Before final release approval, run an end-to-end evaluation in a real initialized EditorLM project using a synthetic document containing more than 30,000 tokens, known chapter boundaries, and unique boundary markers. This test validates Codex behavior rather than only generated skill wording.
 
@@ -23,11 +23,11 @@ The evaluation passes only when:
 
 Record the generated artifact tree, source and reconstructed-text hashes, registry state, Codex tool trace, and any deviations. A failure blocks final workflow sign-off but does not block unrelated Stage 8 development.
 
-## Deferred OCR evaluation
+## Required OCR evaluation
 
 After Stage 10 implementation and before final release approval, run its reproducible English/Hebrew OCR corpus on every supported operating system. Include scanned and mixed PDFs, text-heavy images, rotation, columns, poor contrast, empty output, low-confidence text, and an intentionally overconfident recognition failure. Verify original hashes, page and bounding-box provenance, raw/reviewed-text separation, required Codex review of every flagged region, honest unresolved-text reporting, interruption/resume behavior, and downstream summary/embedding gating. Record engine and language-data versions, input/output hashes, review records, timing, and measured accuracy. Failure blocks OCR release approval.
 
-## Deferred writing and rendered-deliverable evaluation
+## Required writing and rendered-deliverable evaluation
 
 Before final release approval, run the Stage 9 behavioral evaluations in a real initialized EditorLM project. Generated skill-text assertions are necessary migration checks but do not prove that Codex can preserve a base document, use examples without treating them as evidence, verify claims, or create a correct final deliverable.
 

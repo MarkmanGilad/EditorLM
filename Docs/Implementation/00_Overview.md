@@ -4,7 +4,7 @@
 
 This folder contains the numbered implementation stages for EditorLM. Each stage is a separate Markdown document so it can be reviewed, approved, implemented, and verified independently.
 
-Stages 1 through 4 are approved in detail and implemented locally. Later stages are planned placeholders and must be refined and approved before implementation begins.
+Stages 1 through 10 have finished implementation cores. Stage 12 release evaluation is not finished; Stages 11 and 13 are unimplemented post-beta options, and Stage 14 is partially implemented. [Stage 15](15_Remaining_Implementation_and_Release_Work.md) is the single status ledger for all remaining implementation and release work.
 
 ## Core cross-stage specification
 
@@ -17,16 +17,17 @@ Stages 1 through 4 are approved in detail and implemented locally. Later stages 
 2. [Project Subject](02_Project_Subject.md) — **Implemented**
 3. [Add Sources](03_Add_Sources.md) — **Implemented**
 4. [Source Registration and Status](04_Source_Discovery_and_Status.md) — **Implemented automatic registry records for every supported source; Markdown/plain text receive local readability validation**
-5. [Processing Readable Text Sources](05_Basic_Source_Processing.md) — **Guidance implemented; validate Codex-led summaries and corpus-navigation artifacts for approved relevant sources, whether directly readable or converted by Stage 6. No custom summary engine.**
-6. [Format Processing and Source Locations](06_Format_Processing_and_Source_Locations.md) — **Implemented local extraction for HTML, RTF, CSV, Excel, selectable-text PDF, DOCX, and PPTX; non-text images use Codex vision and text-heavy images route to Stage 10**
-7. [EditorLM Account and Embedding Gateway](07_EditorLM_Account_and_Gateway.md) — **Implemented for the invite-only beta; retry, multilingual reservation, settlement, rate-limit, and client-latency hardening is locally tested and pending coordinated migration/function deployment**
-8. [Embeddings and Semantic Retrieval](08_Embeddings_and_Semantic_Retrieval.md) — **Core MVP and universal typed single-/multi-page retrieval metadata implemented and locally tested; representative recall evaluation remains pending**
-9. [Planning, Drafting, Verification, and Delivery](09_Planning_Drafting_Verification_and_Delivery.md) — **Implemented writing flow, document delivery, and the managed original-page evidence-packet core; complex-PDF fidelity evaluation remains pending**
-10. [OCR and Agent-Reviewed Text](10_OCR_and_Agent_Reviewed_Text.md) — **Universal typed page provenance and per-page selectable/OCR/vision routing implemented locally; representative quality/cost and native macOS validation remain Stage 12 gates**
-11. [Directed Document Retrieval for Evidence Gaps](11_Directed_Document_Retrieval_for_Evidence_Gaps.md) — **Planned; narrow, gap-triggered document search and download using the user's own authenticated browser session, documents only, blocked first on a capability/authorization spike**
-12. [Evaluation, Privacy, and Packaging](12_Evaluation_Privacy_and_Packaging.md) — **In progress; Windows installer foundation implemented, with signing, broader release evaluation, long-document testing, OCR evaluation, and rendered-deliverable evaluation pending before final approval**
-13. [Protected Workflow Policy Service](13_Protected_Workflow_Policy_Service.md) — **Planned; protect stable proprietary workflow policy through narrow authenticated service decisions while keeping documents and retrieval local**
-14. [Production Deployment and Operations](14_Production_Deployment_and_Operations.md) — **Planned; deploy the EditorLM gateway and publish supported application releases**
+5. [Processing Readable Text Sources](05_Basic_Source_Processing.md) — **Finished**
+6. [Format Processing and Source Locations](06_Format_Processing_and_Source_Locations.md) — **Finished**
+7. [EditorLM Account and Embedding Gateway](07_EditorLM_Account_and_Gateway.md) — **Finished for the invite-only beta; deployed and live-verified**
+8. [Embeddings and Semantic Retrieval](08_Embeddings_and_Semantic_Retrieval.md) — **Finished**
+9. [Planning, Drafting, Verification, and Delivery](09_Planning_Drafting_Verification_and_Delivery.md) — **Finished**
+10. [OCR and Agent-Reviewed Text](10_OCR_and_Agent_Reviewed_Text.md) — **Finished and packaged in version 0.2.8**
+11. [Directed Document Retrieval for Evidence Gaps](11_Directed_Document_Retrieval_for_Evidence_Gaps.md) — **Not implemented; outside the current beta**
+12. [Evaluation, Privacy, and Packaging](12_Evaluation_Privacy_and_Packaging.md) — **Not finished**
+13. [Protected Workflow Policy Service](13_Protected_Workflow_Policy_Service.md) — **Not implemented; optional post-beta work**
+14. [Production Deployment and Operations](14_Production_Deployment_and_Operations.md) — **Partially implemented**
+15. [Remaining Implementation and Release Work](15_Remaining_Implementation_and_Release_Work.md) — **Active single ledger for everything not finished**
 
 ## Stage rules
 
