@@ -1254,6 +1254,7 @@ test("EditorLM contributes its setup and registration-status view in its own Act
 });
 
 test("the canonical Windows installer opens one setup window and installs the adjacent VSIX", async () => {
+  const installerBytes = await readFile("installer/Install-EditorLM.ps1");
   const installer = await readFile("installer/Install-EditorLM.ps1", "utf8");
   const runtimeRequirements = await readFile("installer/python-requirements-runtime.txt", "utf8");
   const ocrRuntimeManifest = JSON.parse(await readFile("installer/ocr-runtime-manifest.json", "utf8"));
@@ -1261,6 +1262,7 @@ test("the canonical Windows installer opens one setup window and installs the ad
   const bundleBuilder = await readFile("scripts/build-installer.ps1", "utf8");
   const installerDefinition = await readFile("installer/EditorLM.iss", "utf8");
 
+  assert.ok(installerBytes.every((value) => value <= 0x7f));
   assert.match(installer, /editorlm-\*\.vsix/);
   assert.match(installer, /Get-Command\s+"code\.cmd"/);
   assert.match(installer, /https:\/\/update\.code\.visualstudio\.com\/latest\/win32-x64-user\/stable/);
@@ -1342,6 +1344,8 @@ test("the canonical Windows installer opens one setup window and installs the ad
   assert.doesNotMatch(runtimeRequirements, /^xlwt==/m);
   assert.match(bundleBuilder, /Inno Setup 6\\ISCC\.exe/);
   assert.match(bundleBuilder, /EditorLM-Setup-\$Version\.exe/);
+  assert.match(bundleBuilder, /ASCII-only installer text for Windows PowerShell 5\.1 compatibility/);
+  assert.match(bundleBuilder, /Management\.Automation\.Language\.Parser/);
   assert.doesNotMatch(bundleBuilder, /SingleWindow|DSingleWindowPrototype/);
   await assert.rejects(access("installer/Install-EditorLM-SingleWindow.ps1"));
   await assert.rejects(access("installer/Install-EditorLM.cmd"));
@@ -1354,7 +1358,8 @@ test("the canonical Windows installer opens one setup window and installs the ad
   assert.match(installerDefinition, /SW_HIDE/);
   assert.match(installerDefinition, /ewWaitUntilTerminated/);
   assert.match(installerDefinition, /install-\{#Version\}\.log/);
-  assert.match(installerDefinition, /Open the log now\?/);
+  assert.match(installerDefinition, /LoadStringFromFile\(LogPath, LogContents\)/);
+  assert.match(installerDefinition, /No diagnostic log was written/);
   assert.match(installerDefinition, /npbstMarquee/);
   assert.match(installerDefinition, /CreateInputOptionPage/);
   assert.match(installerDefinition, /UsageConsentPage\.Values\[0\]/);
@@ -1366,7 +1371,7 @@ test("the canonical Windows installer opens one setup window and installs the ad
   assert.match(installerDefinition, /VS Code will open one EditorLM window and show live setup progress/);
   assert.match(installerDefinition, /If that window shows Restricted Mode, click Restricted Mode, choose Trust/);
   assert.match(installer, /Action required if VS Code shows Restricted Mode/);
-  assert.match(installer, /אם VS Code מציג Restricted Mode נדרשת פעולה/);
+  assert.doesNotMatch(installer, /[^\x00-\x7F]/);
   assert.doesNotMatch(installerDefinition, /SingleWindowPrototype|Install-EditorLM-SingleWindow/);
   const postInstallBody = installerDefinition.slice(installerDefinition.indexOf("procedure CurStepChanged"));
   assert.ok(postInstallBody.indexOf("SaveUsageConsent();") < postInstallBody.indexOf("Exec(ExpandConstant"));
@@ -1492,7 +1497,7 @@ test("the macOS beta installer uses the verified single-window flow and preserve
   assert.match(installer, /deadline=\$\(\(SECONDS \+ 600\)\)/);
   assert.match(installer, /did not confirm activation in the open window within 10 minutes/);
   assert.match(installer, /Action required if VS Code shows Restricted Mode/);
-  assert.match(installer, /אם VS Code מציג Restricted Mode נדרשת פעולה/);
+  assert.doesNotMatch(installer, /[^\x00-\x7F]/);
   assert.match(installer, /"schemaVersion": 1, "nonce": sys\.argv\[2\], "activated": True/);
   const execution = installer.slice(installer.lastIndexOf('VSCODE_APP="$(install_vscode_if_needed)"'));
   assert.ok(execution.indexOf('ensure_profile "$VSCODE_APP" "$CODE_COMMAND"') < execution.indexOf("install_python_runtime"));

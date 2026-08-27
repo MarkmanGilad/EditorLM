@@ -687,3 +687,11 @@ Ran `npm test` successfully with 20 passing tests, including the installer launc
 
 - Verified that `mathematic-inc/vscode-pdf` PR #61 implements the reported page-fragment race fix, but remains open and is not included in the current published v0.2.1 release.
 - Added a final release-evaluation reminder to recheck the upstream publication, validate its official package against EditorLM exact-page links, and remove the bundled viewer only after that test passes.
+
+## 2026-08-27 — Installer language and PowerShell correction 0.2.21
+
+- Reproduced the 0.2.20 failure independently of VS Code: Windows PowerShell 5.1 misdecoded the BOM-less UTF-8 Hebrew Restricted Mode line and rejected the script before transcript logging began.
+- Made Windows and macOS installer/checklist text English-only; the separate English/Hebrew choices inside EditorLM onboarding remain unchanged. Added release gates that require ASCII-only Windows PowerShell source and successful Windows PowerShell parsing.
+- Corrected the Inno failure path so an absent or empty log is described as a pre-logging startup failure instead of opening Notepad to create a misleading file.
+- Rechecked PDF viewer PR #61: it was merged as `5eb70112a54b89644704579d6993d32cbefee053` at 2026-08-27 17:12 UTC, after v0.2.1 was published. The bundled viewer remains until the next official release contains the fix and passes exact-page-link validation.
+- All 136 runnable tests passed and one optional live-database test was skipped. Windows PowerShell parsing, Inno Setup 6.7.3 compilation, Bash parsing, macOS ZIP version/ASCII/permission checks, and matching 0.2.21 artifact hashes passed.

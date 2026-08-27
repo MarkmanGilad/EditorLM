@@ -63,8 +63,6 @@ function Set-WelcomeContent([string[]]$CompletedSteps, [string]$CurrentStep, [st
   $lines = @("# Setting up EditorLM", "")
   if ($CurrentStep) {
     $lines += "**Action required if VS Code shows Restricted Mode:** click **Restricted Mode** in the status bar, choose **Trust** for this window/workspace, and confirm. Setup pauses until you approve it."
-    $lines += ""
-    $lines += "**אם VS Code מציג Restricted Mode נדרשת פעולה:** לחצו על **Restricted Mode** בשורת המצב, בחרו **Trust** לחלון/סביבת העבודה ואשרו. ההתקנה ממתינה לאישור זה."
   } else {
     $lines += "Setup is complete. If Codex asks you to sign in, use **Next** and **Sign In** in Codex's own panel."
   }

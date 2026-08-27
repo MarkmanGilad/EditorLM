@@ -123,8 +123,6 @@ set_welcome_content() {
       echo "Setup is complete. If Codex asks you to sign in, use **Next** and **Sign In** in Codex's own panel."
     else
       echo "**Action required if VS Code shows Restricted Mode:** click **Restricted Mode** in the status bar, choose **Trust** for this window/workspace, and confirm. Setup pauses until you approve it."
-      echo
-      echo "**אם VS Code מציג Restricted Mode נדרשת פעולה:** לחצו על **Restricted Mode** בשורת המצב, בחרו **Trust** לחלון/סביבת העבודה ואשרו. ההתקנה ממתינה לאישור זה."
     fi
     echo
     for index in "${!steps[@]}"; do

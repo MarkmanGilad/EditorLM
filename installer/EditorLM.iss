@@ -97,6 +97,7 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
   LogPath: String;
+  LogContents: AnsiString;
   Parameters: String;
 begin
   if CurStep <> ssPostInstall then
@@ -115,11 +116,23 @@ begin
       Parameters, ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ResultCode)) or
       (ResultCode <> 0) then
   begin
-    if MsgBox('EditorLM installation did not complete.' + #13#10 + #13#10 +
-      'The installation log is:' + #13#10 + LogPath + #13#10 + #13#10 +
-      'Open the log now?', mbError, MB_YESNO) = IDYES then
-      ShellExec('', 'notepad.exe', '"' + LogPath + '"', '', SW_SHOWNORMAL, ewNoWait, ResultCode);
-    RaiseException('EditorLM installation failed. See the installation log for details.');
+    if LoadStringFromFile(LogPath, LogContents) and (Length(LogContents) > 0) then
+    begin
+      if MsgBox('EditorLM installation did not complete (PowerShell exit code ' +
+        IntToStr(ResultCode) + ').' + #13#10 + #13#10 +
+        'The installation log is:' + #13#10 + LogPath + #13#10 + #13#10 +
+        'Open the log now?', mbError, MB_YESNO) = IDYES then
+        ShellExec('', 'notepad.exe', '"' + LogPath + '"', '', SW_SHOWNORMAL, ewNoWait, ResultCode);
+      RaiseException('EditorLM installation failed. See the installation log for details.');
+    end
+    else
+    begin
+      MsgBox('EditorLM installation did not start correctly (PowerShell exit code ' +
+        IntToStr(ResultCode) + ').' + #13#10 + #13#10 +
+        'No diagnostic log was written. Do not create the empty log file. ' +
+        'Use a newer EditorLM installer or report this installer version.', mbError, MB_OK);
+      RaiseException('EditorLM installation failed before diagnostic logging started.');
+    end;
   end;
 
   WizardForm.ProgressGauge.Style := npbstNormal;

@@ -12,6 +12,7 @@ $installerSource = Join-Path $repositoryRoot "installer"
 $releaseRoot = Join-Path $repositoryRoot "release"
 $vsixPath = Join-Path $releaseRoot "editorlm-$Version.vsix"
 $installerDefinition = Join-Path $installerSource "EditorLM.iss"
+$powerShellInstaller = Join-Path $installerSource "Install-EditorLM.ps1"
 $setupFileName = "EditorLM-Setup-$Version.exe"
 $setupPath = Join-Path $releaseRoot $setupFileName
 
@@ -21,6 +22,22 @@ if (-not (Test-Path -LiteralPath $vsixPath -PathType Leaf)) {
 
 if (-not (Test-Path -LiteralPath $installerDefinition -PathType Leaf)) {
   throw "Expected Inno Setup definition was not found: $installerDefinition"
+}
+
+$installerText = [System.IO.File]::ReadAllText($powerShellInstaller)
+if ($installerText -match "[^\x00-\x7F]") {
+  throw "Install-EditorLM.ps1 must contain ASCII-only installer text for Windows PowerShell 5.1 compatibility."
+}
+
+$parseErrors = $null
+[System.Management.Automation.Language.Parser]::ParseFile(
+  $powerShellInstaller,
+  [ref]$null,
+  [ref]$parseErrors
+) | Out-Null
+if ($parseErrors.Count -gt 0) {
+  $parseSummary = ($parseErrors | ForEach-Object { $_.Message }) -join "; "
+  throw "Install-EditorLM.ps1 failed Windows PowerShell parsing: $parseSummary"
 }
 
 $compilerCandidates = @(
