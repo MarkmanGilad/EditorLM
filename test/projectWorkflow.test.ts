@@ -1819,7 +1819,7 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(agents, /Start Project Definition/);
     assert.match(agents, /\.editorlm\/skills\/defaults\/project-context\/SKILL\.md/);
     assert.match(agents, /follow `\.editorlm\/skills\/defaults\/project-context\/SKILL\.md`/);
-    assert.match(agents, /editorlm-project-subject-start: v8/);
+    assert.match(agents, /editorlm-project-subject-start: v9/);
     assert.match(agents, /document-led Project Definition/);
     assert.match(agents, /Project Definition is recommended before broader subject-directed Source Processing/);
     assert.match(agents, /one paragraph of 3–5 sentences and no more than 120 words/);
@@ -1827,7 +1827,7 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(agents, /At the end of every response, state one clear next action/);
     assert.match(agents, /editorlm-canonical-status: v1/);
     assert.match(agents, /do not tell the user to run Source Processing again/);
-    assert.match(agents, /editorlm-agent-workflow: v17/);
+    assert.match(agents, /editorlm-agent-workflow: v18/);
     assert.match(agents, /editorlm-writing-workflow: v10/);
     assert.match(agents, /recommended writing flow has four actions: \*\*Plan\*\*, \*\*Draft\*\*, \*\*Review and Verify\*\*, and \*\*Finalize\*\*/);
     assert.match(agents, /workflow order is a recommendation, not a restriction/);
@@ -1887,7 +1887,13 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(skill, /exactly one prose paragraph/);
     assert.match(skill, /3–5 complete sentences/);
     assert.match(skill, /no more than 120 words/);
+    assert.match(skill, /editorlm_project_subject: draft/);
     assert.match(skill, /editorlm_project_subject: agreed/);
+    assert.match(skill, /write `work\/PROJECT_SUBJECT\.md` immediately/);
+    assert.match(skill, /do not propose it in chat or ask permission/);
+    assert.match(skill, /ask the user to read and approve or request changes/);
+    assert.match(skill, /Approval does not authorize Source Processing/);
+    assert.doesNotMatch(skill, /draft only when requested|Briefly state the understood subject and draft only when requested/);
     const documentLedReference = await readFile(
       join(root, ".editorlm", "skills", "defaults", "project-context", "references", "document-led-definition.md"),
       "utf8",
@@ -2157,7 +2163,7 @@ test("an existing project receives the clarified Project Subject start rule with
     assert.match(agents, /document-led Project Definition/);
     assert.match(agents, /Project Definition is recommended before broader subject-directed Source Processing/);
     assert.match(agents, /At the end of every response, state one clear next action/);
-    assert.match(agents, /editorlm-agent-workflow: v17/);
+    assert.match(agents, /editorlm-agent-workflow: v18/);
     assert.match(agents, /editorlm-writing-workflow: v10/);
     assert.match(agents, /Before creating any DOCX, first read `\.editorlm\/skills\/defaults\/finalize\/SKILL\.md`/);
     assert.match(agents, /hebrew-docx-generation\/SKILL\.md/);
@@ -2169,6 +2175,8 @@ test("an existing project receives the clarified Project Subject start rule with
     const projectContextSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "project-context", "SKILL.md"), "utf8");
     assertManagedSkillEnvelope(projectContextSkill, "project-context", 220);
     assert.match(projectContextSkill, /references\/document-led-definition\.md/);
+    assert.match(projectContextSkill, /editorlm_project_subject: draft/);
+    assert.match(projectContextSkill, /continue to the next workflow action/);
     const documentLedReference = await readFile(join(root, ".editorlm", "skills", "defaults", "project-context", "references", "document-led-definition.md"), "utf8");
     assert.match(documentLedReference, /authorizes reading or locally converting only that source/);
     assert.match(documentLedReference, /does not complete normal Source Processing/);

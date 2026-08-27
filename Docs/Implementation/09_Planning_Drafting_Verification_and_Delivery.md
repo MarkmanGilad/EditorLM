@@ -85,7 +85,7 @@ Initialization does not create the four optional folders. Generated and migrated
 
 ### Shared writing rules
 
-`src/project/projectInitializer.ts` generates `editorlm-agent-workflow: v17`, `editorlm-user-choice: v1`, and `editorlm-writing-workflow: v9` guidance in project `AGENTS.md`. The shared blocks keep the managed skills short and establish these rules once:
+`src/project/projectInitializer.ts` generates `editorlm-agent-workflow: v18`, `editorlm-user-choice: v1`, and `editorlm-writing-workflow: v10` guidance in project `AGENTS.md`. The shared blocks keep the managed skills short and establish these rules once:
 
 - Treat the workflow order as recommended. Explain a skipped step once, then follow the user's choice; never create the skipped artifact automatically.
 - Recommend planning before direct document creation, but create `work/PLAN.md` only when the user chooses planning.

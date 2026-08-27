@@ -463,10 +463,10 @@ Review and source/reference verification are one action. Verify material claims 
 }
 
 function projectSubjectStartGuidance(): string {
-  return `<!-- editorlm-project-subject-start: v8 -->
+  return `<!-- editorlm-project-subject-start: v9 -->
 ## EditorLM Project Subject start
 
-On \`Start Project Definition\`, read and follow \`.editorlm/skills/defaults/project-context/SKILL.md\`. Use its document-led Project Definition path when the user asks to derive or refine the subject from a registered source. Keep the Project Subject to one paragraph of 3–5 sentences and no more than 120 words. Project Definition is recommended before broader subject-directed Source Processing, but apply the shared user-choice rule when the user requests direct work.`;
+On \`Start Project Definition\`, read and follow \`.editorlm/skills/defaults/project-context/SKILL.md\`. Use its document-led Project Definition path when the user asks to derive or refine the subject from a registered source. As soon as the subject is clear enough, write the first \`PROJECT_SUBJECT.md\` draft immediately and ask the user to review that file; do not ask separately whether to create a draft. Keep it to one paragraph of 3–5 sentences and no more than 120 words. Project Definition is recommended before broader subject-directed Source Processing, but apply the shared user-choice rule when the user requests direct work.`;
 }
 
 function workLogGuidance(): string {
@@ -486,7 +486,7 @@ Before proposing a next workflow action, inspect the canonical project artifacts
 }
 
 function agentWorkflowGuidance(): string {
-  return `<!-- editorlm-agent-workflow: v17 -->
+  return `<!-- editorlm-agent-workflow: v18 -->
 ## Big-picture workflow
 
 Read \`.editorlm/PROJECT_MAP.md\` before source-grounded work. Use normal Codex conversation and file-edit approval behavior; EditorLM is not a second chat, editor, or planner.
@@ -500,7 +500,7 @@ When the user asks what to do next or how to continue, inspect the canonical pro
 \`PROJECT_SUBJECT.md\` is compact directional context, not a specification: its prose body is one paragraph of 3–5 sentences and no more than 120 words. Never expand \`PROJECT_SUBJECT.md\` during later workflow steps. Keep detailed requirements in original sources and place developed structure, assumptions, evidence needs, and decisions in \`PLAN.md\` or the relevant working artifact.
 
 1. **Add sources:** The user adds originals under \`sources/\`; EditorLM automatically registers supported files locally and warns about likely misplaced sources. Do not read source content automatically.
-2. **Project definition:** After sources are registered, on \`Start Project Definition\`, use \`skills/defaults/project-context/SKILL.md\` to define the subject that will guide processing. If the user asks to derive the subject from one or more documents, follow that skill's narrow approval and local-reading path; do not make the user paste the document into chat.
+2. **Project definition:** After sources are registered, on \`Start Project Definition\`, use \`skills/defaults/project-context/SKILL.md\` to define the subject that will guide processing. If the user asks to derive the subject from one or more documents, follow that skill's narrow approval and local-reading path; do not make the user paste the document into chat. Once the subject is clear enough, write its draft immediately, ask the user to review the file, and mark it agreed after approval; never add a separate ask-before-drafting step.
 3. **Source processing:** Normally after the Project Subject is agreed, on \`Assess Source Processing\`, use \`skills/defaults/source-processing/SKILL.md\` and scope processing to that subject. A direct request for one source follows that skill's narrow path. After an approved source is fully processed, create or refresh its embedding automatically under the installation consent; do not ask for a separate embedding approval.
 4. **Evidence review:** On \`Review Evidence Gaps\`, use \`skills/defaults/evidence-review/SKILL.md\`.
 5. **Embedding:** Use \`skills/defaults/embedding/SKILL.md\` automatically for each completed source scope. The two acknowledgements accepted during EditorLM setup authorize EditorLM embedding and semantic-query calls; do not request per-source, quote, or time-limited search approval. Always use exact processed-source paths, and describe retrieval as partial while useful registered sources remain unprocessed.
@@ -528,7 +528,7 @@ function buildProjectMap(): string {
 
 ## Active Project Subject
 
-- [Project Subject](../PROJECT_SUBJECT.md) is compact directional context for the agent, not a detailed specification. Its prose body is one paragraph of 3–5 sentences and no more than 120 words. Create it only after the user has supplied enough context. It becomes active after the user agrees it and its top frontmatter contains \`editorlm_project_subject: agreed\`.
+- [Project Subject](../PROJECT_SUBJECT.md) is compact directional context for the agent, not a detailed specification. Its prose body is one paragraph of 3–5 sentences and no more than 120 words. Create it immediately after the user or an approved document-led review supplies enough context, using \`editorlm_project_subject: draft\` while it awaits review. It becomes active after the user agrees it and the marker changes to \`editorlm_project_subject: agreed\`.
 
 ## Sources and processed knowledge
 
@@ -653,25 +653,19 @@ function buildDefaultSkill(skillName: DefaultSkillName): string {
 
 ## Activation
 
-On **Start Project Definition**, confirm that supported sources are registered. Do not create \`PROJECT_SUBJECT.md\` yet. If the user has not asked to derive the subject from a document, do not read sources; ask exactly: **What are you writing, and how should these sources support it?**
+On **Start Project Definition**, confirm sources are registered. If direction is insufficient and the request is not document-led, do not read sources; ask exactly: **What are you writing, and how should these sources support it?**
 
-If the request is document-led, read [document-led-definition.md](references/document-led-definition.md) before reading content.
+For a document-led request, read [document-led-definition.md](references/document-led-definition.md) first.
 
-## Define and approve the subject
+## Draft, review, and agree the subject
 
-Ask at most one focused follow-up at a time and only if the subject remains unclear; do not begin planning or outlining. Briefly state the understood subject and draft only when requested.
+Ask one focused question only if needed; do not plan. Once the answer or approved document gives enough direction, write \`PROJECT_SUBJECT.md\` immediately. That input authorizes writing; do not propose it in chat or ask permission.
 
-After YAML frontmatter, \`PROJECT_SUBJECT.md\` must contain exactly one prose paragraph of 3–5 complete sentences and no more than 120 words. Include only the output, central question or thesis, perspective or audience, and how sources should support it. Do not add headings, lists, background, source summaries, or detailed requirements; retain detail in sources and later \`PLAN.md\`.
+The body is exactly one prose paragraph of 3–5 complete sentences and no more than 120 words. Include only the output, question or thesis, audience or perspective, and source role. Exclude headings, lists, background, summaries, and detailed requirements; leave details in sources and \`PLAN.md\`.
 
-Only after explicit approval, add:
+Set \`editorlm_project_subject: draft\`. Report the file and folder and ask the user to read and approve or request changes. Apply requested changes immediately and ask again.
 
-\`\`\`md
----
-editorlm_project_subject: agreed
----
-\`\`\`
-
-Do not read or process unrelated sources.`);
+On explicit approval, set \`editorlm_project_subject: agreed\` and continue to the next workflow action. Approval does not authorize Source Processing. Do not read unrelated sources.`);
   }
 
   if (skillName === "source-processing") {
@@ -921,7 +915,7 @@ async function upgradeAgentWorkflowGuidance(rootPath: string): Promise<void> {
     agents = agents.replace(managedToolsBlock, layoutText(managedToolsGuidance()));
   }
   await writeFile(agentsPath, agents, "utf8");
-  if (!agents.includes("editorlm-agent-workflow: v17")) {
+  if (!agents.includes("editorlm-agent-workflow: v18")) {
     await appendFile(agentsPath, `\n${layoutText(agentWorkflowGuidance())}\n`, "utf8");
   }
   if (!agents.includes("editorlm-managed-tools: v2")) {

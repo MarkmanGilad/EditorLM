@@ -721,3 +721,10 @@ Ran `npm test` successfully with 20 passing tests, including the installer launc
 - Added regression checks forbidding Command Prompt dispatch, direct `code.cmd` execution, and visible-window launches through the command script. A live CLI probe against the installed EditorLM profile returned successfully with no new `cmd` or Windows Terminal process.
 - All 140 runnable tests passed and one optional live-database test was skipped. Windows PowerShell parsing and ASCII checks, Inno Setup compilation, macOS ZIP version/ASCII/permission checks, and matching 0.3.2 artifact hashes passed; human end-to-end confirmation remains.
 - Synchronized the implementation as commit `fd2ffc1`, stopped the still-running superseded 0.3.0 installer process that held its executable open, and removed all 0.3.0 and 0.3.1 release packages. Git history remains the rollback path and `release/` now contains only the matching 0.3.2 VSIX, Windows installer, and macOS ZIP.
+
+## 2026-08-27 — Immediate Project Subject draft 0.3.3
+
+- Removed the redundant Project Definition question that summarized a clear subject and then asked whether to create its file. A clear user description or approved document-led review now authorizes immediate creation of `work/PROJECT_SUBJECT.md` with `editorlm_project_subject: draft`.
+- The managed skill asks the user to review the written file, applies requested changes immediately, and changes the marker to `agreed` only after explicit approval. It then continues to the next workflow action without another Project Definition confirmation; Source Processing scope still requires its own approval.
+- Updated generated guidance, existing-project managed-skill refresh, product documentation, roadmap evaluation, and regression coverage. Version advanced to 0.3.3; packaging and a real conversational check follow.
+- All 140 runnable tests passed and one optional live-database test was skipped. Windows packaging, macOS ZIP version/ASCII/permission checks, and matching 0.3.3 artifact hashes passed; the real conversational check remains.

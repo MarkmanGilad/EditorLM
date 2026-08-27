@@ -197,7 +197,7 @@ Do not build a separate "save chat answer as Markdown" feature. The user asks Co
 
 EditorLM's responsibility is to make the relevant context-directed summaries, source pointers, and semantic retrieval available when Codex writes. Codex opens summaries and original sources with its normal tools. VS Code remains the Markdown editor, and Codex remains responsible for proposed file edits and conflict/review behavior.
 
-Do not create a detailed Project Subject template. Codex creates the compact `work/PROJECT_SUBJECT.md` only after the user requests a draft, and creates `work/PLAN.md` when planning begins. The plan contains the outline, detailed requirements, assumptions, and decisions that must not accumulate in the Project Subject.
+Do not create a detailed Project Subject template. Once the subject is clear enough, Codex immediately creates the compact `work/PROJECT_SUBJECT.md` draft and asks the user to review the file; it does not add a separate ask-before-drafting step. Codex creates `work/PLAN.md` only when planning begins. The plan contains the outline, detailed requirements, assumptions, and decisions that must not accumulate in the Project Subject.
 
 ### 9. Define quality, privacy, and evaluation criteria
 
