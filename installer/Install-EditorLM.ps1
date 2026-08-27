@@ -260,15 +260,49 @@ function Find-CodeCommand {
   return $null
 }
 
-function Test-EditorLmProfile([string]$CodeCommand) {
-  $previousErrorActionPreference = $ErrorActionPreference
-  try {
-    $ErrorActionPreference = "Continue"
-    & $CodeCommand --profile $editorLmProfile --list-extensions *> $null
-    return $LASTEXITCODE -eq 0
-  } finally {
-    $ErrorActionPreference = $previousErrorActionPreference
+function Resolve-VsCodeInstallation([string]$CodeCommand) {
+  $binPath = Split-Path -Parent $CodeCommand
+  $installationPath = Split-Path -Parent $binPath
+  $executablePath = Join-Path $installationPath "Code.exe"
+  if (-not (Test-Path -LiteralPath $executablePath -PathType Leaf)) {
+    throw "The VS Code executable could not be found next to its command-line launcher."
   }
+
+  $cliCandidates = @()
+  $launcherText = Get-Content -Raw -LiteralPath $CodeCommand
+  $cliMatch = [regex]::Match(
+    $launcherText,
+    '"%~dp0(?<relative>[^"\r\n]*resources\\app\\out\\cli\.js)"',
+    [System.Text.RegularExpressions.RegexOptions]::IgnoreCase
+  )
+  if ($cliMatch.Success) {
+    $cliCandidates += [System.IO.Path]::GetFullPath((Join-Path $binPath $cliMatch.Groups["relative"].Value))
+  }
+  $cliCandidates += (Join-Path $installationPath "resources\app\out\cli.js")
+  $cliCandidates += @(Get-ChildItem -LiteralPath $installationPath -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+    Join-Path $_.FullName "resources\app\out\cli.js"
+  })
+  $cliScriptPath = $cliCandidates | Where-Object {
+    Test-Path -LiteralPath $_ -PathType Leaf
+  } | Select-Object -First 1
+  if (-not $cliScriptPath) {
+    throw "The VS Code command-line script could not be found next to Code.exe."
+  }
+
+  return @{
+    Executable = $executablePath
+    CliScript = $cliScriptPath
+  }
+}
+
+function Start-EditorLmWindow([string]$CodeCommand) {
+  $installation = Resolve-VsCodeInstallation $CodeCommand
+  Start-Process -FilePath $installation.Executable -ArgumentList "--profile", $editorLmProfile, "--new-window", "`"$welcomeFilePath`""
+}
+
+function Test-EditorLmProfile([string]$CodeCommand) {
+  $result = Invoke-VsCodeCliCapture $CodeCommand @("--profile", $editorLmProfile, "--list-extensions")
+  return $result.ExitCode -eq 0
 }
 
 function Ensure-EditorLmProfile([string]$CodeCommand) {
@@ -277,7 +311,7 @@ function Ensure-EditorLmProfile([string]$CodeCommand) {
   }
 
   Write-Host "Opening the EditorLM window..."
-  Start-Process -FilePath $CodeCommand -ArgumentList "--profile", $editorLmProfile, "--new-window", "`"$welcomeFilePath`""
+  Start-EditorLmWindow $CodeCommand
   $script:editorLmWindowOpenedThisRun = $true
 
   $profileDeadline = [DateTime]::UtcNow.AddSeconds(15)
@@ -291,30 +325,64 @@ function Ensure-EditorLmProfile([string]$CodeCommand) {
   throw "VS Code did not create the '$editorLmProfile' profile within 15 seconds."
 }
 
-function ConvertTo-CmdQuotedArgument([string]$Argument) {
+function ConvertTo-ProcessQuotedArgument([string]$Argument) {
   if ($Argument.Contains('"')) {
     throw "VS Code CLI arguments cannot contain a double quote."
   }
   return '"' + $Argument + '"'
 }
 
-function Start-VsCodeCliProcess([string]$CodeCommand, [string[]]$Arguments) {
-  $commandParts = @($CodeCommand) + $Arguments
-  $commandLine = '"' + (($commandParts | ForEach-Object { ConvertTo-CmdQuotedArgument $_ }) -join ' ') + '"'
-
+function New-VsCodeCliStartInfo([string]$CodeCommand, [string[]]$Arguments, [switch]$RedirectOutput) {
+  $installation = Resolve-VsCodeInstallation $CodeCommand
+  $processArguments = @($installation.CliScript) + $Arguments
   $startInfo = New-Object System.Diagnostics.ProcessStartInfo
-  $startInfo.FileName = $env:ComSpec
-  $startInfo.Arguments = '/d /s /c ' + $commandLine
+  $startInfo.FileName = $installation.Executable
+  $startInfo.Arguments = ($processArguments | ForEach-Object { ConvertTo-ProcessQuotedArgument $_ }) -join ' '
   $startInfo.UseShellExecute = $false
   $startInfo.CreateNoWindow = $true
+  $startInfo.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
+  $startInfo.EnvironmentVariables["ELECTRON_RUN_AS_NODE"] = "1"
+  if ($RedirectOutput) {
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+  }
+  return $startInfo
+}
 
+function Start-VsCodeCliProcess([string]$CodeCommand, [string[]]$Arguments) {
   $process = New-Object System.Diagnostics.Process
-  $process.StartInfo = $startInfo
+  $process.StartInfo = New-VsCodeCliStartInfo $CodeCommand $Arguments
   if (-not $process.Start()) {
     $process.Dispose()
     throw "The VS Code command-line process could not be started."
   }
   return $process
+}
+
+function Invoke-VsCodeCliCapture([string]$CodeCommand, [string[]]$Arguments) {
+  $process = New-Object System.Diagnostics.Process
+  $process.StartInfo = New-VsCodeCliStartInfo $CodeCommand $Arguments -RedirectOutput
+  if (-not $process.Start()) {
+    $process.Dispose()
+    throw "The VS Code command-line process could not be started."
+  }
+
+  try {
+    $standardOutput = $process.StandardOutput.ReadToEndAsync()
+    $standardError = $process.StandardError.ReadToEndAsync()
+    if (-not $process.WaitForExit(60000)) {
+      & taskkill.exe /PID $process.Id /T /F *> $null
+      throw "The VS Code command-line process timed out after 1 minute."
+    }
+    $process.WaitForExit()
+    return @{
+      ExitCode = $process.ExitCode
+      Output = @($standardOutput.Result -split "`r?`n" | Where-Object { $_ })
+      Error = $standardError.Result
+    }
+  } finally {
+    $process.Dispose()
+  }
 }
 
 function Install-ProfileExtension([string]$CodeCommand, [string]$Extension, [string]$DisplayName, [switch]$Force) {
@@ -403,13 +471,16 @@ function Wait-EditorLmActivation {
 }
 
 function Remove-LegacyProfileExtension([string]$CodeCommand, [string]$Extension) {
-  $installedExtensions = @(& $CodeCommand --profile $editorLmProfile --list-extensions)
-  if ($Extension -notin $installedExtensions) {
+  $listResult = Invoke-VsCodeCliCapture $CodeCommand @("--profile", $editorLmProfile, "--list-extensions")
+  if ($listResult.ExitCode -ne 0) {
+    throw "Could not inspect the EditorLM profile before removing replaced extensions."
+  }
+  if ($Extension -notin $listResult.Output) {
     return
   }
   Write-Host "Removing replaced EditorLM profile extension $Extension..."
-  & $CodeCommand --profile $editorLmProfile --uninstall-extension $Extension
-  if ($LASTEXITCODE -ne 0) {
+  $uninstallResult = Invoke-VsCodeCliCapture $CodeCommand @("--profile", $editorLmProfile, "--uninstall-extension", $Extension)
+  if ($uninstallResult.ExitCode -ne 0) {
     throw "Could not remove replaced extension '$Extension' from the EditorLM profile."
   }
 }
@@ -508,7 +579,11 @@ try {
   Install-ProfileExtension $codeCommand $vsixFiles[0].FullName "EditorLM from $($vsixFiles[0].Name)" -Force
 
   $currentStepName = "Verifying the installed extensions"
-  $installedExtensions = @(& $codeCommand --profile $editorLmProfile --list-extensions)
+  $listResult = Invoke-VsCodeCliCapture $codeCommand @("--profile", $editorLmProfile, "--list-extensions")
+  if ($listResult.ExitCode -ne 0) {
+    throw "Could not verify the extensions installed in the EditorLM profile."
+  }
+  $installedExtensions = $listResult.Output
   foreach ($requiredExtension in @("openai.chatgpt", "silurus.office-open-xml-viewer", "pdconsec.vscode-print", "editorlm.editorlm")) {
     if ($requiredExtension -notin $installedExtensions) {
       throw "Required extension '$requiredExtension' was not verified in the EditorLM profile."
@@ -524,7 +599,7 @@ try {
   ) -CurrentStep $currentStepName -PendingSteps @()
   if (-not $editorLmWindowOpenedThisRun) {
     Write-Host "Opening the EditorLM window..."
-    Start-Process -FilePath $codeCommand -ArgumentList "--profile", $editorLmProfile, "--new-window", "`"$welcomeFilePath`""
+    Start-EditorLmWindow $codeCommand
     $editorLmWindowOpenedThisRun = $true
   }
   Wait-EditorLmActivation
@@ -542,7 +617,7 @@ try {
   Clear-EditorLmActivationRequest
   Set-WelcomeFailure -FailedStep $currentStepName -ErrorMessage $_.Exception.Message
   if (-not $editorLmWindowOpenedThisRun -and $codeCommand) {
-    Start-Process -FilePath $codeCommand -ArgumentList "--profile", $editorLmProfile, "--new-window", "`"$welcomeFilePath`""
+    Start-EditorLmWindow $codeCommand
   }
   # Do not stop the transcript here: the top-level `trap` (see top of file)
   # already does that once, after this re-thrown error propagates. Stopping

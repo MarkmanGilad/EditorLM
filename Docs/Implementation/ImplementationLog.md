@@ -705,3 +705,18 @@ Ran `npm test` successfully with 20 passing tests, including the installer launc
 - All 137 runnable tests passed and one optional live-database test was skipped. Windows PowerShell parsing, Inno Setup 6.7.3 compilation, Bash parsing, macOS ZIP version/ASCII/permission checks, and matching 0.3.0 artifact hashes passed.
 - Synchronized 0.3.0 as commit `4c9bacb`, then removed the three superseded 0.2.21 packages so `release/` contains only the matching 0.3.0 VSIX, Windows executable, and macOS ZIP.
 - With no VS Code process running, removed only `editorlm.accountSession` from the active VS Code global-state database and its backup; both were verified at zero remaining records. Codex authentication was not changed, so the next 0.3.0 run exercises EditorLM email registration from the beginning.
+
+## 2026-08-27 — New-folder initialization and panel focus correction 0.3.1
+
+- Reproduced the reported `ENOENT` path from the 0.3.0 onboarding run. Startup was applying initialized-project association upgrades to a new uninitialized folder; `writeWorkspaceSettings` then attempted `.vscode/settings.json` without a guaranteed parent and the shared error reporter mislabeled it as a source-registry failure.
+- Gated all startup migrations and source reconciliation on the canonical `AGENTS.md` initialization marker and made workspace-settings writing create `.vscode/` defensively. Added functional regression coverage for an initialized project with a missing `.vscode` folder and static ordering coverage that upgrades are skipped for ordinary folders.
+- Made language setup await Explorer activation, open the `editorlm.home` view, and explicitly focus the resolved view. Updated the central setup page to say the panel opens automatically and identify the Activity Bar fallback. Version advanced to 0.3.1.
+- All 140 runnable tests passed and one optional live-database test was skipped; packaging and the next human onboarding run remain.
+- Windows PowerShell parsing, Inno Setup 6.7.3 compilation, Bash parsing, macOS ZIP version/ASCII/permission checks, and matching 0.3.1 artifact hashes passed.
+
+## 2026-08-27 — Hidden Windows CLI correction 0.3.2
+
+- Identified the blank Windows Terminal left after installation as a consequence of launching VS Code through `code.cmd`; this machine routes command scripts through Windows Terminal.
+- Kept `code.cmd` only as the discovery anchor. The installer now resolves `Code.exe` and its versioned `cli.js`, runs every install/list/uninstall probe directly as a hidden `Code.exe` process with `ELECTRON_RUN_AS_NODE=1`, and launches the visible EditorLM window directly through `Code.exe`.
+- Added regression checks forbidding Command Prompt dispatch, direct `code.cmd` execution, and visible-window launches through the command script. A live CLI probe against the installed EditorLM profile returned successfully with no new `cmd` or Windows Terminal process.
+- All 140 runnable tests passed and one optional live-database test was skipped. Windows PowerShell parsing and ASCII checks, Inno Setup compilation, macOS ZIP version/ASCII/permission checks, and matching 0.3.2 artifact hashes passed; human end-to-end confirmation remains.

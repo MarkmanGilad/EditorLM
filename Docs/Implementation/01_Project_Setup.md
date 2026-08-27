@@ -70,7 +70,11 @@ After setup, EditorLM continues to register supported additions, changes, moves,
 
 ## Setup UI
 
-Before a folder is initialized, the panel shows the EditorLM account state first. An inactive account sees sign-in/invitation status and cannot create the project shell. After the account is active, **Set Up EditorLM Project** opens conversation and artifact language choices and creates the local project shell. After setup the panel has no processing or workflow controls; it reports account and file-registration counts, displays **Ask the agent how to continue**, and lets the user show or hide EditorLM's project-shell files in the native Explorer.
+Before a folder is initialized, the panel shows the EditorLM account state first. An inactive account sees sign-in/invitation status and cannot create the project shell. After the account is active, **Set Up EditorLM Project** automatically opens and focuses the EditorLM panel, where conversation and artifact language choices are immediately visible above **Create EditorLM Project**; the central setup page also explains how to reopen the panel from the Activity Bar if it is hidden. After setup the panel has no processing or workflow controls; it reports account and file-registration counts, displays **Ask the agent how to continue**, and lets the user show or hide EditorLM's project-shell files in the native Explorer.
+
+Startup migrations and editor-association upgrades run only when the open folder already contains the canonical `AGENTS.md` initialization marker. A new ordinary folder is not mutated or reported as a source-registry failure. For initialized projects, workspace-settings updates create a missing `.vscode/` directory before writing `settings.json`.
+
+On Windows, the installer resolves `Code.exe` and VS Code's versioned CLI script from the discovered `code.cmd` location. All CLI work runs directly through hidden `Code.exe` child processes with `ELECTRON_RUN_AS_NODE=1`; visible EditorLM-window launches also call `Code.exe` directly. The installer must not open or leave a Command Prompt or Windows Terminal window.
 
 ## Local VS Code installation and update
 

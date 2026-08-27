@@ -614,6 +614,7 @@ async function writeWorkspaceSettings(rootPath: string, visibility: "clean" | "p
     "*.pptx": "ooxmlViewer.pptxEditor",
     ...migratedAssociations,
   };
+  await mkdir(dirname(settingsPath), { recursive: true });
   await writeFile(settingsPath, `${JSON.stringify({
     ...settings,
     "files.exclude": filesExclude,

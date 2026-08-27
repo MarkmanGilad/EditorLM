@@ -106,13 +106,13 @@ export function activate(context: vscode.ExtensionContext): void {
   }));
   const existingRoot = getWorkspaceRoot();
   if (existingRoot) {
-    sourceReconciliation.run = migrateProjectMapName(existingRoot.fsPath)
-      .then(() => upgradeProjectSubjectStartGuidance(existingRoot.fsPath))
-      .then(() => upgradeProjectEditorAssociations(existingRoot.fsPath))
-      .then(async () => {
-        if (await pathExists(path.join(existingRoot.fsPath, "AGENTS.md"))) {
-          await processExistingBasicTextSources(existingRoot.fsPath);
-        }
+    sourceReconciliation.run = pathExists(path.join(existingRoot.fsPath, "AGENTS.md"))
+      .then(async (initialized) => {
+        if (!initialized) return;
+        await migrateProjectMapName(existingRoot.fsPath);
+        await upgradeProjectSubjectStartGuidance(existingRoot.fsPath);
+        await upgradeProjectEditorAssociations(existingRoot.fsPath);
+        await processExistingBasicTextSources(existingRoot.fsPath);
       })
       .then(() => provider.refresh())
       .catch((error) => reportSourceReconciliationError(error));
@@ -455,7 +455,7 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
         await provider.startSignIn();
         break;
       case "open-setup":
-        provider.startSetup();
+        await provider.startSetup();
         break;
     }
   });
@@ -488,11 +488,12 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     private readonly onStateChanged: (signInEmail?: string) => void = () => {},
   ) {}
 
-  startSetup(): void {
+  async startSetup(): Promise<void> {
     welcomeSetupInProgress = true;
     this.setupLanguages = { conversation: "English", artifact: "English" };
-    void vscode.commands.executeCommand("workbench.view.explorer");
-    void vscode.commands.executeCommand("workbench.action.openView", "editorlm.home");
+    await vscode.commands.executeCommand("workbench.view.explorer");
+    await vscode.commands.executeCommand("workbench.action.openView", "editorlm.home");
+    this.view?.show(true);
     this.refresh();
   }
 
@@ -523,7 +524,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
         return;
       }
       if (message.command === "open-setup") {
-        this.startSetup();
+        await this.startSetup();
         return;
       }
       if (message.command === "open-welcome") {

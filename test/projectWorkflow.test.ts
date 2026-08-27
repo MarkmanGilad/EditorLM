@@ -14,6 +14,7 @@ import {
   initializeProject,
   migrateProjectMapName,
   restoreEditorLmWorkflowDefaults,
+  upgradeProjectEditorAssociations,
   upgradeProjectSubjectStartGuidance,
 } from "../src/project/projectInitializer.js";
 import {
@@ -276,6 +277,20 @@ test("existing projects migrate the PDF association to EditorLM's packaged viewe
   assert.match(extensionSource, /upgradeProjectEditorAssociations\(existingRoot\.fsPath\)/);
   assert.match(initializerSource, /export async function upgradeProjectEditorAssociations/);
   assert.match(initializerSource, /"\*\.pdf": "editorlm\.pdfView"/);
+});
+
+test("project-association upgrades create a missing .vscode folder", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-missing-vscode-"));
+  try {
+    await writeFile(join(root, "AGENTS.md"), "# EditorLM project\n", "utf8");
+    await upgradeProjectEditorAssociations(root);
+    const settings = JSON.parse(await readFile(join(root, ".vscode", "settings.json"), "utf8")) as {
+      "workbench.editorAssociations": Record<string, string>;
+    };
+    assert.equal(settings["workbench.editorAssociations"]["*.pdf"], "editorlm.pdfView");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("project setup preserves existing gitignore rules and excludes EditorLM local state", async () => {
@@ -1271,8 +1286,8 @@ test("the canonical Windows installer opens one setup window and installs the ad
   assert.match(installer, /editorLmProfile = "EditorLM"/);
   assert.match(installer, /function Ensure-EditorLmProfile/);
   assert.match(installer, /function Test-EditorLmProfile/);
-  assert.match(installer, /--profile \$editorLmProfile --list-extensions/);
-  assert.match(installer, /"--profile", \$editorLmProfile, "--new-window", "`"\$welcomeFilePath`""/);
+  assert.match(installer, /Invoke-VsCodeCliCapture \$CodeCommand @\("--profile", \$editorLmProfile, "--list-extensions"\)/);
+  assert.match(installer, /Start-EditorLmWindow \$CodeCommand/);
   assert.match(installer, /Ensure-EditorLmProfile \$codeCommand/);
   assert.match(installer, /function Set-WelcomeContent/);
   assert.doesNotMatch(installer, /ShowWindowAsync|StartContinuousHide|Close-EditorLmBootstrapWindow/);
@@ -1283,8 +1298,17 @@ test("the canonical Windows installer opens one setup window and installs the ad
   assert.match(installer, /Install-ProfileExtension \$codeCommand \$vsixFiles\[0\]\.FullName .* -Force/);
   assert.match(installer, /function Start-VsCodeCliProcess/);
   assert.match(installer, /System\.Diagnostics\.ProcessStartInfo/);
-  assert.match(installer, /FileName = \$env:ComSpec/);
+  assert.match(installer, /function Resolve-VsCodeInstallation/);
+  assert.match(installer, /Get-Content -Raw -LiteralPath \$CodeCommand/);
+  assert.match(installer, /\$cliMatch\.Groups\["relative"\]\.Value/);
+  assert.match(installer, /FileName = \$installation\.Executable/);
+  assert.match(installer, /EnvironmentVariables\["ELECTRON_RUN_AS_NODE"\] = "1"/);
+  assert.match(installer, /WindowStyle = \[System\.Diagnostics\.ProcessWindowStyle\]::Hidden/);
+  assert.match(installer, /CreateNoWindow = \$true/);
   assert.match(installer, /UseShellExecute = \$false/);
+  assert.doesNotMatch(installer, /FileName = \$env:ComSpec/);
+  assert.doesNotMatch(installer, /Start-Process -FilePath \$[Cc]odeCommand/);
+  assert.doesNotMatch(installer, /& \$[Cc]odeCommand/);
   assert.doesNotMatch(installer, /Start-Process -FilePath \$CodeCommand -ArgumentList @\(/);
   assert.match(installer, /"--do-not-include-pack-dependencies"/);
   assert.match(installer, /WaitForExit\(180000\)/);
@@ -1562,7 +1586,8 @@ test("the welcome page handles setup without explaining the later workflow", () 
 
   const choosingLanguages = getWelcomeHtml({ workspaceOpen: true, initialized: false, accountState: "active", setupInProgress: true });
   assert.match(choosingLanguages, /Choose project languages/);
-  assert.match(choosingLanguages, /Use the EditorLM panel on the left/);
+  assert.match(choosingLanguages, /EditorLM panel opens automatically on the left/);
+  assert.match(choosingLanguages, /click the EditorLM icon in the Activity Bar/);
   assert.doesNotMatch(choosingLanguages, /data-command="open-setup"/);
 
   const initialized = getWelcomeHtml({ workspaceOpen: true, initialized: true, accountState: "active" });
@@ -1712,6 +1737,22 @@ test("the welcome command does not call an unsupported VS Code close-welcome com
   assert.match(extensionSource, /executeCommand\("workbench\.action\.openView", "editorlm\.home"\)/);
   assert.match(extensionSource, /view\.show\(true\)/);
   assert.match(extensionSource, /refreshWelcomePanel\(accountService\)/);
+});
+
+test("language setup opens and focuses the EditorLM panel", async () => {
+  const extensionSource = await readFile("src/extension.ts", "utf8");
+  const startSetup = extensionSource.slice(extensionSource.indexOf("async startSetup()"), extensionSource.indexOf("async startSignIn()"));
+  assert.match(startSetup, /await vscode\.commands\.executeCommand\("workbench\.view\.explorer"\)/);
+  assert.match(startSetup, /await vscode\.commands\.executeCommand\("workbench\.action\.openView", "editorlm\.home"\)/);
+  assert.match(startSetup, /this\.view\?\.show\(true\)/);
+});
+
+test("startup upgrades ignore folders that are not initialized EditorLM projects", async () => {
+  const extensionSource = await readFile("src/extension.ts", "utf8");
+  const startup = extensionSource.slice(extensionSource.indexOf("const existingRoot"), extensionSource.indexOf("const sourceWatcher"));
+  assert.match(startup, /pathExists\(path\.join\(existingRoot\.fsPath, "AGENTS\.md"\)\)/);
+  assert.match(startup, /if \(!initialized\) return/);
+  assert.ok(startup.indexOf("if (!initialized) return") < startup.indexOf("upgradeProjectEditorAssociations"));
 });
 
 test("EditorLM suppresses VS Code's built-in Welcome page by default", async () => {
