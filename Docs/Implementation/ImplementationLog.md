@@ -695,3 +695,4 @@ Ran `npm test` successfully with 20 passing tests, including the installer launc
 - Corrected the Inno failure path so an absent or empty log is described as a pre-logging startup failure instead of opening Notepad to create a misleading file.
 - Rechecked PDF viewer PR #61: it was merged as `5eb70112a54b89644704579d6993d32cbefee053` at 2026-08-27 17:12 UTC, after v0.2.1 was published. The bundled viewer remains until the next official release contains the fix and passes exact-page-link validation.
 - All 136 runnable tests passed and one optional live-database test was skipped. Windows PowerShell parsing, Inno Setup 6.7.3 compilation, Bash parsing, macOS ZIP version/ASCII/permission checks, and matching 0.2.21 artifact hashes passed.
+- Synchronized the correction as commit `3ee3d28`, then removed all three superseded 0.2.20 release packages so `release/` contains only the matching 0.2.21 VSIX, Windows executable, and macOS ZIP.

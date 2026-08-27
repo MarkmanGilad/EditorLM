@@ -33,7 +33,7 @@ Successful activation closes the generated checklist and non-dirty Welcome/walkt
 - The generated ZIP is inspected for the version-substituted command file, matching VSIX, consent script, README, and pinned runtime requirements.
 - No claim is made that checklist refresh, extension activation, signing acceptance, permissions, or onboarding work end to end until the package is run on a clean supported Mac.
 - The full repository suite passed with 136 tests and one optional live-database test skipped. The packaged command passed Bash syntax parsing before and after version substitution and was verified as ASCII-only with executable mode `0755`.
-- Built 0.2.21 artifacts: `editorlm-0.2.21.vsix` (`94AE07CDC8541704590C2694E69639A5CD49C06101ABAFBE8D23EA0CE3711BD9`), `EditorLM-Setup-0.2.21.exe` (`DC6DBE9F5E6BE0ED174B926BFDF67C1D1EA31A651FA1470B0BD80DFDB8F1B1EE`), and `EditorLM-Setup-0.2.21-macOS.zip` (`7EC852B899FF990637D090AD6372AB84BA4A0C15B57968288D7A5643DFA83E6B`). The 0.2.20 artifacts are retained only until the pre-cleanup commit is synchronized, then removed under the approved Git-history rollback policy.
+- Retained 0.2.21 artifacts: `editorlm-0.2.21.vsix` (`94AE07CDC8541704590C2694E69639A5CD49C06101ABAFBE8D23EA0CE3711BD9`), `EditorLM-Setup-0.2.21.exe` (`DC6DBE9F5E6BE0ED174B926BFDF67C1D1EA31A651FA1470B0BD80DFDB8F1B1EE`), and `EditorLM-Setup-0.2.21-macOS.zip` (`7EC852B899FF990637D090AD6372AB84BA4A0C15B57968288D7A5643DFA83E6B`). All superseded 0.2.20 packages were removed after the pre-cleanup commit was synchronized; rollback uses Git history.
 
 ## Deferred clean-Mac matrix
 
