@@ -9,9 +9,9 @@
 3. On a clean install it opens the one visible `EditorLM` profile window needed to create the profile; on an update it installs first and opens one window afterward.
 4. It provisions the isolated Python runtime and pinned extraction libraries, then force-installs Codex, Office Open XML Viewer, Print, and the matching EditorLM VSIX.
 5. It writes a fresh UUID-bearing activation-request file under the macOS temporary directory without dispatching a URL or launching a second window.
-6. If VS Code presents Restricted Mode, the English checklist explicitly directs the user to click it and approve Trust for the window/workspace. The installer waits up to ten minutes for this action.
+6. If VS Code presents Restricted Mode, the English checklist inside VS Code uses a large **ACTION REQUIRED: APPROVE RESTRICTED MODE** heading and states that setup cannot continue until the user clicks it and approves Trust for the window/workspace. The installer waits up to ten minutes for this action.
 7. EditorLM then reads the request in the one intended profile window, opens its account UI and Codex sidebar, and writes the exclusive nonce-bound receipt. The installer validates and removes the exact JSON receipt.
-8. The user continues with EditorLM registration, Codex's own **Next** and **Sign In** flow when requested, folder selection, and separate English/Hebrew choices for conversation and artifact language.
+8. The user continues with an explicit email-registration sequence: enter the address, wait for the message, click its confirmation link, and let the browser return to VS Code; the page also explains Spam/Junk checking and resend. It then covers Codex's own **Next** and **Sign In** flow when requested, folder selection, and separate English/Hebrew choices for conversation and artifact language.
 
 Successful activation closes the generated checklist and non-dirty Welcome/walkthrough tabs. The `EditorLM Setup` editor is closed only for an already-active local account session; otherwise it remains available for registration.
 
@@ -26,14 +26,14 @@ Successful activation closes the generated checklist and non-dirty Welcome/walkt
 - Temporary installer directories are removed only after both their resolved parent and `editorlm-*` basename match the current macOS user temporary directory, including the normal `/var/folders` layout.
 - A failure updates the visible progress document when available, retains `~/Library/Logs/EditorLM/install-<version>.log`, shows the native failure alert, and returns a non-zero status.
 
-## Windows-host verification for 0.2.21
+## Windows-host verification for 0.3.0
 
 - Bash syntax is checked with Git Bash.
 - Automated tests assert progress-window creation, consent ordering, runtime-before-extension ordering, absence of activation URL dispatch, UUID generation, exact receipt validation, timeout behavior, and executable permissions in the ZIP.
 - The generated ZIP is inspected for the version-substituted command file, matching VSIX, consent script, README, and pinned runtime requirements.
 - No claim is made that checklist refresh, extension activation, signing acceptance, permissions, or onboarding work end to end until the package is run on a clean supported Mac.
-- The full repository suite passed with 136 tests and one optional live-database test skipped. The packaged command passed Bash syntax parsing before and after version substitution and was verified as ASCII-only with executable mode `0755`.
-- Retained 0.2.21 artifacts: `editorlm-0.2.21.vsix` (`94AE07CDC8541704590C2694E69639A5CD49C06101ABAFBE8D23EA0CE3711BD9`), `EditorLM-Setup-0.2.21.exe` (`DC6DBE9F5E6BE0ED174B926BFDF67C1D1EA31A651FA1470B0BD80DFDB8F1B1EE`), and `EditorLM-Setup-0.2.21-macOS.zip` (`7EC852B899FF990637D090AD6372AB84BA4A0C15B57968288D7A5643DFA83E6B`). All superseded 0.2.20 packages were removed after the pre-cleanup commit was synchronized; rollback uses Git history.
+- The full repository suite passed with 137 tests and one optional live-database test skipped. The packaged command passed Bash syntax parsing before and after version substitution and was verified as ASCII-only with executable mode `0755`.
+- Built 0.3.0 artifacts: `editorlm-0.3.0.vsix` (`B5B8354F2DA0A9F433E5101F36D95BC781BC50EA00B41E42086272DDE10B9705`), `EditorLM-Setup-0.3.0.exe` (`6B533DD2EAC252ADF0032EBD766D34CD0FF2E9C0C23A1E394606C36CCF3525F8`), and `EditorLM-Setup-0.3.0-macOS.zip` (`A09B13A02AC6DA2CCAF009903DE4A2805156E4B1C8047B8CEE3F757342860B93`). The 0.2.21 packages remain only until the pre-cleanup commit is synchronized, then are removed under the Git-history rollback policy.
 
 ## Deferred clean-Mac matrix
 

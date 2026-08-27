@@ -6,6 +6,7 @@ export interface WelcomeState {
   accountState: EditorLmAccountState;
   usageConsentAccepted?: boolean;
   setupInProgress?: boolean;
+  signInEmail?: string;
 }
 
 export const welcomeStartupDelayMs = 750;
@@ -18,7 +19,7 @@ export function getWelcomeHtml(state: WelcomeState): string {
   const usageConsentAccepted = state.usageConsentAccepted ?? true;
   const accountReady = state.accountState === "active";
   const accountAction = state.accountState === "signed-out" || state.accountState === "unavailable"
-    ? '<button class="primary" data-command="editorlm-sign-in">Sign In to EditorLM</button>'
+    ? `<button class="primary" data-command="editorlm-sign-in">${state.signInEmail ? "Send Another Registration Email" : "Register or Sign In to EditorLM"}</button>`
     : state.accountState === "pending"
       ? '<p class="status">Signed in. Your EditorLM beta invitation is still required.</p>'
       : accountReady
@@ -31,7 +32,17 @@ export function getWelcomeHtml(state: WelcomeState): string {
       <label class="consent"><input id="editorlm-token-consent" type="checkbox"> Embeddings and semantic search consume EditorLM tokens; any applicable token charges are paid to EditorLM under my EditorLM plan.</label>
       <div class="buttons"><button class="primary" data-command="accept-usage-consent" disabled>Accept and Continue</button></div>`
     : !accountReady
-    ? `<h2>Connect your EditorLM account</h2><p>Register or verify the EditorLM account used by this installation.</p><div class="buttons">${accountAction}</div>`
+    ? state.signInEmail
+      ? `<h2>Check your email to finish registration</h2>
+        <div class="notice"><p>EditorLM sent a registration link to <code>${escapeHtml(state.signInEmail)}</code>.</p>
+        <ol class="steps"><li>Wait for the EditorLM email to arrive.</li><li>Open the email and click its confirmation link.</li><li>Allow the browser to return you to VS Code. Keep this window open until EditorLM confirms that the account is registered.</li></ol>
+        <p>If the message does not arrive, check Spam or Junk, verify the address, then send another registration email.</p></div>
+        <div class="buttons">${accountAction}</div>`
+      : `<h2>Register your EditorLM account</h2>
+        <p>Registration uses a secure email confirmation link:</p>
+        <ol class="steps"><li>Click <strong>Register or Sign In to EditorLM</strong> and enter your email address.</li><li>Wait for the EditorLM email to arrive.</li><li>Open the email and click its confirmation link.</li><li>Allow the browser to return you to VS Code to complete registration.</li></ol>
+        <p class="status">Keep VS Code open. If the email does not arrive, check Spam or Junk before requesting another link.</p>
+        <div class="buttons">${accountAction}</div>`
     : !state.workspaceOpen
       ? `<h2>Choose your project folder</h2><p>Open an existing folder or create a new one.</p>
         <div class="buttons"><button class="primary" data-command="open-folder">Open or Create Project Folder</button></div>`
@@ -54,6 +65,8 @@ export function getWelcomeHtml(state: WelcomeState): string {
     p { font-size: 15px; line-height: 1.6; }
     .lead { color: var(--vscode-descriptionForeground); font-size: 17px; margin-top: 0; }
     .buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+    .notice { background: var(--vscode-textBlockQuote-background); border-left: 4px solid var(--vscode-button-background); padding: 12px 16px; }
+    .steps { font-size: 15px; line-height: 1.6; padding-left: 24px; }
     .consent { display: block; font-size: 14px; line-height: 1.45; margin: 12px 0; }
     .status { color: var(--vscode-descriptionForeground); }
     .success { color: var(--vscode-testing-iconPassed); font-weight: 600; }
@@ -93,4 +106,13 @@ export function getWelcomeHtml(state: WelcomeState): string {
   </script>
 </body>
 </html>`;
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>\"]/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    "\"": "&quot;",
+  })[character] ?? character);
 }

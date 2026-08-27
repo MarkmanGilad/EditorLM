@@ -76,7 +76,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
   <main>
     <p class="status">Project: ${state.initialized ? "initialized" : "not initialized"}</p>
     ${getAccountStatusHtml(accountState, state.accountStatusError)}
-    ${state.signInEmail ? `<div class="notice"><p><strong>Check your email.</strong></p><p>A sign-in link was sent to <code>${escapeHtml(state.signInEmail)}</code>.</p></div>` : ""}
+    ${state.signInEmail ? `<div class="notice"><p><strong>Check your email to finish registration.</strong></p><p>EditorLM sent a confirmation link to <code>${escapeHtml(state.signInEmail)}</code>.</p><p>Open the email, click the link, and allow the browser to return to VS Code. Keep VS Code open. If it does not arrive, check Spam or Junk.</p></div>` : ""}
     ${action}
     ${state.initialized && usageConsentAccepted ? '<div class="agent-direction">Ask the agent how to continue</div>' : ""}
     ${state.initialized && state.sourceInventory ? getSourceInventoryHtml(state.sourceInventory, state.basicProcessing) : ""}
@@ -113,7 +113,7 @@ function getAccountAction(accountState: EditorLmAccountState, signInEmail?: stri
   if (accountState !== "signed-out" && accountState !== "unavailable") return "";
   const label = accountState === "unavailable"
     ? "Sign In Again to EditorLM"
-    : signInEmail ? "Send Another Sign-In Link" : "Sign In to EditorLM";
+    : signInEmail ? "Send Another Registration Email" : "Register or Sign In to EditorLM";
   return `<button class="primary" data-command="start-sign-in">${label}</button>`;
 }
 

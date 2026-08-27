@@ -74,7 +74,7 @@ export function activate(context: vscode.ExtensionContext): void {
   }).catch((error) => {
     void vscode.window.showWarningMessage(`EditorLM local tools are unavailable: ${error instanceof Error ? error.message : String(error)}`);
   });
-  const provider = new EditorLmPanelProvider(accountService, () => void refreshWelcomePanel(accountService));
+  const provider = new EditorLmPanelProvider(accountService, (signInEmail) => void refreshWelcomePanel(accountService, signInEmail));
   void handlePendingInstallerActivation(accountService, provider);
   context.subscriptions.push(vscode.window.registerUriHandler({
     handleUri: async (uri) => {
@@ -461,7 +461,7 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
   });
 }
 
-async function refreshWelcomePanel(accountService: EditorLmAccountService): Promise<void> {
+async function refreshWelcomePanel(accountService: EditorLmAccountService, signInEmail?: string): Promise<void> {
   if (!activeWelcomePanel) return;
   const root = getWorkspaceRoot();
   const snapshot = await getInitializationSnapshot(root);
@@ -474,6 +474,7 @@ async function refreshWelcomePanel(accountService: EditorLmAccountService): Prom
     accountState,
     usageConsentAccepted,
     setupInProgress: welcomeSetupInProgress,
+    signInEmail,
   });
 }
 
@@ -484,7 +485,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   private projectFileVisibilityError: string | undefined;
   constructor(
     private readonly accountService: EditorLmAccountService,
-    private readonly onStateChanged: () => void = () => {},
+    private readonly onStateChanged: (signInEmail?: string) => void = () => {},
   ) {}
 
   startSetup(): void {
@@ -496,13 +497,13 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   }
 
   async startSignIn(): Promise<void> {
-    const email = await vscode.window.showInputBox({ title: "Sign in to EditorLM", prompt: "Enter your email address for a passwordless sign-in link", ignoreFocusOut: true });
+    const email = await vscode.window.showInputBox({ title: "Register or sign in to EditorLM", prompt: "Enter your email. EditorLM will send a confirmation link that you must click to finish registration.", ignoreFocusOut: true });
     if (!email) return;
     try {
       await this.accountService.startPasswordlessSignIn(email);
       this.signInEmail = email;
       this.refresh();
-      void vscode.window.showInformationMessage("EditorLM sent a sign-in link. Open it in this device's browser to return to VS Code.");
+      void vscode.window.showInformationMessage("EditorLM sent a confirmation email. Open it, click the link, and allow the browser to return to VS Code.");
     } catch (error) {
       void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM sign-in could not start.");
     }
@@ -564,7 +565,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   }
 
   refresh(): void {
-    this.onStateChanged();
+    this.onStateChanged(this.signInEmail);
     void this.render();
   }
 

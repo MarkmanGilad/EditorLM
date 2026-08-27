@@ -122,7 +122,10 @@ set_welcome_content() {
     if (( active_stage >= ${#steps[@]} )); then
       echo "Setup is complete. If Codex asks you to sign in, use **Next** and **Sign In** in Codex's own panel."
     else
-      echo "**Action required if VS Code shows Restricted Mode:** click **Restricted Mode** in the status bar, choose **Trust** for this window/workspace, and confirm. Setup pauses until you approve it."
+      echo "# ACTION REQUIRED: APPROVE RESTRICTED MODE"
+      echo
+      echo "> If VS Code shows **Restricted Mode**, click **Restricted Mode** in the status bar, choose **Trust** for this window/workspace, and confirm."
+      echo "> **SETUP WILL NOT CONTINUE UNTIL YOU APPROVE TRUST.**"
     fi
     echo
     for index in "${!steps[@]}"; do

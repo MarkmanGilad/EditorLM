@@ -696,3 +696,10 @@ Ran `npm test` successfully with 20 passing tests, including the installer launc
 - Rechecked PDF viewer PR #61: it was merged as `5eb70112a54b89644704579d6993d32cbefee053` at 2026-08-27 17:12 UTC, after v0.2.1 was published. The bundled viewer remains until the next official release contains the fix and passes exact-page-link validation.
 - All 136 runnable tests passed and one optional live-database test was skipped. Windows PowerShell parsing, Inno Setup 6.7.3 compilation, Bash parsing, macOS ZIP version/ASCII/permission checks, and matching 0.2.21 artifact hashes passed.
 - Synchronized the correction as commit `3ee3d28`, then removed all three superseded 0.2.20 release packages so `release/` contains only the matching 0.2.21 VSIX, Windows executable, and macOS ZIP.
+
+## 2026-08-27 — Visible Trust and email-registration guidance 0.3.0
+
+- Replaced the subtle in-window Trust sentence with a large `ACTION REQUIRED: APPROVE RESTRICTED MODE` heading and an explicit warning that setup cannot continue until Trust is approved; aligned the macOS checklist.
+- Expanded `EditorLM Setup` and the sidebar to explain passwordless registration before and after sending: enter the email, wait for the message, click its confirmation link, allow the browser callback to return to VS Code, keep VS Code open, check Spam/Junk, and resend if needed. The sent address remains visible until the account becomes active.
+- Added rendering regression coverage for both registration states, sidebar guidance, and the prominent Trust warning. This larger onboarding milestone advances the release to 0.3.0; packaging and clean-install validation follow.
+- All 137 runnable tests passed and one optional live-database test was skipped. Windows PowerShell parsing, Inno Setup 6.7.3 compilation, Bash parsing, macOS ZIP version/ASCII/permission checks, and matching 0.3.0 artifact hashes passed.

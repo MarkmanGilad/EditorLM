@@ -6,7 +6,7 @@
 
 Build the narrow server boundary that lets EditorLM provide embedding services without placing the provider key in the local extension or user project. The server supports EditorLM accounts, access control, usage measurement, and embedding requests. It does not control Codex. The free beta must be able to switch later to paid EditorLM access without changing this contract.
 
-EditorLM account creation/sign-in is the first user-facing EditorLM step. It comes before local project initialization, language selection, managed skill creation, and any source-processing workflow. A valid active EditorLM account is therefore required to enable **Set Up EditorLM Project**.
+EditorLM account creation/sign-in is the first user-facing EditorLM step. It comes before local project initialization, language selection, managed skill creation, and any source-processing workflow. A valid active EditorLM account is therefore required to enable **Set Up EditorLM Project**. The setup page explicitly explains the passwordless registration sequence before the user starts: enter an email address, wait for the EditorLM message, open it and click its confirmation link, and allow the browser to return to VS Code. After sending, the page and sidebar retain the destination address, repeat those instructions, advise checking Spam/Junk, and offer a resend action.
 
 ## Current implementation slice
 

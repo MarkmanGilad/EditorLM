@@ -1370,7 +1370,8 @@ test("the canonical Windows installer opens one setup window and installs the ad
   assert.match(installerDefinition, /allows its five local Codex tools/);
   assert.match(installerDefinition, /VS Code will open one EditorLM window and show live setup progress/);
   assert.match(installerDefinition, /If that window shows Restricted Mode, click Restricted Mode, choose Trust/);
-  assert.match(installer, /Action required if VS Code shows Restricted Mode/);
+  assert.match(installer, /ACTION REQUIRED: APPROVE RESTRICTED MODE/);
+  assert.match(installer, /SETUP WILL NOT CONTINUE UNTIL YOU APPROVE TRUST/);
   assert.doesNotMatch(installer, /[^\x00-\x7F]/);
   assert.doesNotMatch(installerDefinition, /SingleWindowPrototype|Install-EditorLM-SingleWindow/);
   const postInstallBody = installerDefinition.slice(installerDefinition.indexOf("procedure CurStepChanged"));
@@ -1496,7 +1497,8 @@ test("the macOS beta installer uses the verified single-window flow and preserve
   assert.match(installer, /uuidgen/);
   assert.match(installer, /deadline=\$\(\(SECONDS \+ 600\)\)/);
   assert.match(installer, /did not confirm activation in the open window within 10 minutes/);
-  assert.match(installer, /Action required if VS Code shows Restricted Mode/);
+  assert.match(installer, /ACTION REQUIRED: APPROVE RESTRICTED MODE/);
+  assert.match(installer, /SETUP WILL NOT CONTINUE UNTIL YOU APPROVE TRUST/);
   assert.doesNotMatch(installer, /[^\x00-\x7F]/);
   assert.match(installer, /"schemaVersion": 1, "nonce": sys\.argv\[2\], "activated": True/);
   const execution = installer.slice(installer.lastIndexOf('VSCODE_APP="$(install_vscode_if_needed)"'));
@@ -1530,13 +1532,23 @@ test("the welcome page handles setup without explaining the later workflow", () 
   assert.match(needsConsent, /Codex uses my ChatGPT account/);
   assert.match(needsConsent, /Embeddings and semantic search consume EditorLM tokens/);
   assert.match(needsConsent, /data-command="accept-usage-consent" disabled/);
-  assert.doesNotMatch(needsConsent, /Sign In to EditorLM/);
+  assert.doesNotMatch(needsConsent, /Register or Sign In to EditorLM/);
 
   const signedOut = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "signed-out" });
-  assert.match(signedOut, /Connect your EditorLM account/);
-  assert.match(signedOut, /data-command="editorlm-sign-in">Sign In to EditorLM/);
+  assert.match(signedOut, /Register your EditorLM account/);
+  assert.match(signedOut, /data-command="editorlm-sign-in">Register or Sign In to EditorLM/);
+  assert.match(signedOut, /Wait for the EditorLM email to arrive/);
+  assert.match(signedOut, /click its confirmation link/);
+  assert.match(signedOut, /check Spam or Junk/);
   assert.match(signedOut, /Codex needs its own sign-in too/);
   assert.doesNotMatch(signedOut, /Open or Create Project Folder/);
+
+  const emailSent = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "signed-out", signInEmail: "writer@example.com" });
+  assert.match(emailSent, /Check your email to finish registration/);
+  assert.match(emailSent, /writer@example\.com/);
+  assert.match(emailSent, /Open the email and click its confirmation link/);
+  assert.match(emailSent, /allow the browser to return you to VS Code/i);
+  assert.match(emailSent, /Send Another Registration Email/);
 
   const noFolder = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "active" });
   assert.match(noFolder, /Choose your project folder/);
@@ -1630,6 +1642,20 @@ test("the EditorLM panel distinguishes an account-status failure from a pending 
   assert.match(html, /404: missing function/);
   assert.match(html, /Sign In Again to EditorLM/);
   assert.doesNotMatch(html, /waiting for a beta invitation/);
+});
+
+test("the EditorLM panel explains how to complete email registration", () => {
+  const html = getEditorLmPanelHtml({
+    initialized: false,
+    accountState: "signed-out",
+    signInEmail: "writer@example.com",
+  });
+
+  assert.match(html, /Check your email to finish registration/);
+  assert.match(html, /click the link/);
+  assert.match(html, /return to VS Code/);
+  assert.match(html, /check Spam or Junk/);
+  assert.match(html, /Send Another Registration Email/);
 });
 
 test("the EditorLM panel offers English and Hebrew setup dropdowns", () => {
