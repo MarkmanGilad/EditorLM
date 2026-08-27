@@ -729,3 +729,12 @@ Ran `npm test` successfully with 20 passing tests, including the installer launc
 - Updated generated guidance, existing-project managed-skill refresh, product documentation, roadmap evaluation, and regression coverage. Version advanced to 0.3.3; packaging and a real conversational check follow.
 - All 140 runnable tests passed and one optional live-database test was skipped. Windows packaging, macOS ZIP version/ASCII/permission checks, and matching 0.3.3 artifact hashes passed; the real conversational check remains.
 - Synchronized the implementation as commit `9e96815` and removed all superseded 0.3.2 release packages. Git history remains the rollback path and `release/` now contains only the matching 0.3.3 VSIX, Windows installer, and macOS ZIP.
+
+## 2026-08-27 — Simplified workflow approvals 0.3.4
+
+- Removed the redundant Plan agreement marker: a Plan request authorizes the write and the resulting plan is active immediately.
+- A direct request for a later workflow action now records the user's choice to proceed. Codex notes the omitted recommendation once and continues in the same response without another follow/proceed question or an automatically created artifact.
+- A complete exact evidence-packet page list supplied by the user now approves validation and building; only agent-selected page lists require one approval. Incremental broad-document review remains the default, with an immediate all-remaining-changes escape when requested.
+- Made work-log entries discretionary for material changes, combined related updates, and consolidated detailed DOCX/template/validation rules under Finalize's canonical reference. The Hebrew skill retains only its managed-tool-specific behavior.
+- Updated generated guidance, existing-project refresh behavior, mirrored root agent guides, product documentation, release evaluation, and regression coverage. Version advanced to 0.3.4.
+- All 140 runnable tests passed and one optional live-database test was skipped. Matching VSIX, Windows, and macOS packages built successfully; the macOS ZIP contains the matching VSIX, ASCII-only paths, and an executable installer command. Superseded 0.3.3 cleanup follows after the implementation commit is synchronized.
