@@ -32,7 +32,7 @@ These checks validate finished implementation; they are not additional user-faci
 4. Run reproducible DOCX/PPTX creation from starters and examples, source/reference verification, template preservation, rendered inspection, and proof that writing artifacts never enter the corpus.
 5. Test evidence-PDF copying with scanned Hebrew/English pages, rotation, annotations, forms, layers, and digital signatures; compare every output page visually with its original.
 6. Verify current VSIX-only setup, upgrade, uninstall, MCP cleanup, privacy, allowance, lost-response, and representative performance behavior. Run the canonical single-window Windows installer through fresh-install, existing-profile, runtime-only, controlled-failure, EditorLM registration, Codex sign-in guidance, folder selection, English/Hebrew selection, and project-creation cases.
-7. Run the unsigned macOS installer on a clean supported Mac. Add and validate native macOS OCR only before advertising OCR support on macOS.
+7. Run the unsigned single-window macOS installer on a clean Apple-silicon Mac and later an Intel Mac, covering activation receipt routing, checklist refresh, exactly one intended window, update/failure behavior, complete onboarding, and permissions. Add and validate native macOS OCR only before advertising OCR support on macOS.
 
 ## Work intentionally outside the closed beta
 

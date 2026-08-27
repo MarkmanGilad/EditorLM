@@ -42,5 +42,5 @@ A clean-machine visual test remains required before claiming complete release ve
 - The user then directed that the replacement become canonical and that the old installer and its components be removed, with Git history as the sole rollback mechanism.
 - Version 0.2.17 removes the duplicate implementation and packaging branches and produces normally named Windows, macOS, and VSIX artifacts for the current version.
 - PowerShell parsing and the full suite passed with 134 tests and one optional live-database test skipped. Inno Setup 6.7.3 built the canonical Windows executable, and the macOS ZIP was inspected to confirm that it contains the matching VSIX.
-- Retained artifacts: `editorlm-0.2.17.vsix` (`FADFF12E5A9A746C2D320FC1054653551C13102E52CC702BE98F9F53EB6EB333`), `EditorLM-Setup-0.2.17.exe` (`921C187F616231BB6D68C5F4997EDB72636219BA8D13F505833125E5628F79B0`), and `EditorLM-Setup-0.2.17-macOS.zip` (`3B0DB83E02F9C80096F7B82F6743555032A3D1551B113CDB06C71EF53267E0C4`).
+- The matching 0.2.17 artifacts were retained at adoption and then removed when the cross-platform 0.2.18 packages superseded them.
 - Removed artifacts: `EditorLM-Setup-0.2.15.exe`, `EditorLM-Setup-0.2.15-macOS.zip`, `editorlm-0.2.16.vsix`, and `EditorLM-SingleWindow-Setup-0.2.16.exe`.

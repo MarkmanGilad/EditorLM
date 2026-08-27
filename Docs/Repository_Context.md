@@ -30,6 +30,7 @@ Packaging context: the project-setup and packaging documents now cover the Windo
 | [Stage 11 — Directed Document Retrieval for Evidence Gaps](Implementation/11_Directed_Document_Retrieval_for_Evidence_Gaps.md) | Not implemented and outside the current beta; retained as a possible post-beta specification. |
 | [Stage 12 — Evaluation, Privacy, and Packaging](Implementation/12_Evaluation_Privacy_and_Packaging.md) | Not finished; contains detailed release-evaluation procedures while Stage 15 holds the status checklist. |
 | [Windows Installer](Implementation/Windows_Installer.md) | Canonical single-window Windows setup flow, safety behavior, packaging structure, adoption record, and remaining clean-machine evaluation. |
+| [macOS Installer](Implementation/macOS_Installer.md) | macOS single-window setup and verified activation design, Windows-host static checks, and the deferred clean-Mac evaluation matrix. |
 | [Stage 13 — Protected Workflow Policy Service](Implementation/13_Protected_Workflow_Policy_Service.md) | Not implemented optional post-beta policy-protection service. |
 | [Stage 14 — Production Deployment and Operations](Implementation/14_Production_Deployment_and_Operations.md) | Partially implemented: beta gateway deployed; public production operations remain. |
 | [Stage 15 — Remaining Implementation and Release Work](Implementation/15_Remaining_Implementation_and_Release_Work.md) | Single authoritative ledger for unfinished implementation, release evaluations, optional post-beta features, and full-roadmap completion. |

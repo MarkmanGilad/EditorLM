@@ -12,22 +12,39 @@ APP_SUPPORT_ROOT="$HOME/Library/Application Support/EditorLM"
 RUNTIME_ROOT="$APP_SUPPORT_ROOT/runtime/python-$PYTHON_VERSION"
 RUNTIME_PYTHON="$RUNTIME_ROOT/bin/python3"
 CONSENT_PATH="$APP_SUPPORT_ROOT/state/usage-consent.json"
+WELCOME_PATH="$APP_SUPPORT_ROOT/WELCOME.md"
 LOG_ROOT="$HOME/Library/Logs/EditorLM"
 LOG_PATH="$LOG_ROOT/install-$EDITORLM_VERSION.log"
 TEMP_ROOT=""
 INSTALL_SUCCEEDED=0
+WINDOW_OPENED=0
+CURRENT_STEP="Preparing your EditorLM workspace"
+VSCODE_APP=""
+CODE_COMMAND=""
+ACTIVATION_RECEIPT_PATH=""
 
 mkdir -p "$LOG_ROOT"
 exec > >(tee -a "$LOG_PATH") 2>&1
 
 cleanup() {
-  if [[ -n "$TEMP_ROOT" && ( "$TEMP_ROOT" == /tmp/editorlm-* || "$TEMP_ROOT" == /private/tmp/editorlm-* ) ]]; then
+  local expected_temp_root="${TMPDIR:-/tmp}"
+  expected_temp_root="${expected_temp_root%/}"
+  if [[ -n "$ACTIVATION_RECEIPT_PATH" && "$(basename "$ACTIVATION_RECEIPT_PATH")" == EditorLM-extension-activation-*.json ]]; then
+    rm -f "$ACTIVATION_RECEIPT_PATH"
+  fi
+  if [[ -n "$TEMP_ROOT" && "$(dirname "$TEMP_ROOT")" == "$expected_temp_root" && "$(basename "$TEMP_ROOT")" == editorlm-* ]]; then
     rm -rf "$TEMP_ROOT"
   fi
 }
 
 finish() {
   local status=$?
+  if [[ $status -ne 0 ]] && declare -F set_welcome_failure >/dev/null; then
+    set_welcome_failure "$CURRENT_STEP" "See the installation log for technical details: $LOG_PATH"
+    if [[ $WINDOW_OPENED -eq 0 && -n "$VSCODE_APP" && -d "$VSCODE_APP" ]]; then
+      /usr/bin/open -na "$VSCODE_APP" --args --profile "$EDITORLM_PROFILE" --new-window "$WELCOME_PATH" >/dev/null 2>&1 || true
+    fi
+  fi
   cleanup
   trap - EXIT
   if [[ $status -ne 0 ]]; then
@@ -55,6 +72,15 @@ if [[ "$consent_result" != "accepted" ]]; then
   exit 1
 fi
 
+mkdir -p "$(dirname "$CONSENT_PATH")"
+/usr/bin/printf '%s\n' \
+  '{' \
+  '  "schemaVersion": 2,' \
+  '  "chatGptAccountAccepted": true,' \
+  '  "editorLmTokenCostsAccepted": true,' \
+  '  "codexToolsAccepted": true' \
+  '}' > "$CONSENT_PATH"
+
 TEMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/editorlm-XXXXXX")"
 
 find_python_312() {
@@ -72,6 +98,50 @@ find_python_312() {
     fi
   done
   return 1
+}
+
+set_welcome_content() {
+  local active_stage="$1" index
+  local steps=(
+    "Preparing your EditorLM workspace"
+    "Preparing local processing tools"
+    "Installing Codex and supporting extensions"
+    "Installing EditorLM"
+    "Opening EditorLM"
+  )
+  mkdir -p "$(dirname "$WELCOME_PATH")"
+  {
+    echo "# Setting up EditorLM"
+    echo
+    if (( active_stage >= ${#steps[@]} )); then
+      echo "Setup is complete. If Codex asks you to sign in, use **Next** and **Sign In** in Codex's own panel."
+    else
+      echo "Please wait - this window will become your EditorLM workspace automatically. No action is needed yet."
+    fi
+    echo
+    for index in "${!steps[@]}"; do
+      if (( index < active_stage )); then
+        echo "- [x] ${steps[$index]}"
+      elif (( index == active_stage )); then
+        echo "- [ ] ${steps[$index]} (in progress...)"
+      else
+        echo "- [ ] ${steps[$index]}"
+      fi
+    done
+  } > "$WELCOME_PATH"
+}
+
+set_welcome_failure() {
+  local failed_step="$1" error_message="$2"
+  mkdir -p "$(dirname "$WELCOME_PATH")"
+  /usr/bin/printf '%s\n' \
+    '# EditorLM setup did not finish' \
+    '' \
+    "Setup stopped during: **$failed_step**" \
+    '' \
+    "$error_message" \
+    '' \
+    'You can close this window and run the installer again.' > "$WELCOME_PATH"
 }
 
 install_python_runtime() {
@@ -149,13 +219,18 @@ install_vscode_if_needed() {
 }
 
 ensure_profile() {
-  local vscode_app="$1" code_command="$2" deadline
+  local vscode_app="$1" code_command="$2" deadline profile_exists=0
   if "$code_command" --profile "$EDITORLM_PROFILE" --list-extensions >/dev/null 2>&1; then
+    profile_exists=1
+  fi
+
+  echo "Opening the '$EDITORLM_PROFILE' VS Code profile..."
+  /usr/bin/open -na "$vscode_app" --args --profile "$EDITORLM_PROFILE" --new-window "$WELCOME_PATH"
+  WINDOW_OPENED=1
+  if [[ $profile_exists -eq 1 ]]; then
     return 0
   fi
 
-  echo "Creating the '$EDITORLM_PROFILE' VS Code profile..."
-  /usr/bin/open -g -na "$vscode_app" --args --profile "$EDITORLM_PROFILE" --new-window
   deadline=$((SECONDS + 30))
   while (( SECONDS < deadline )); do
     if "$code_command" --profile "$EDITORLM_PROFILE" --list-extensions >/dev/null 2>&1; then
@@ -165,6 +240,36 @@ ensure_profile() {
   done
   echo "VS Code did not create the '$EDITORLM_PROFILE' profile within 30 seconds."
   exit 1
+}
+
+request_editorlm_activation() {
+  local code_command="$1" activation_nonce activation_uri deadline receipt_root
+  activation_nonce="$(/usr/bin/uuidgen | /usr/bin/tr '[:upper:]' '[:lower:]')"
+  receipt_root="${TMPDIR:-/tmp}"
+  ACTIVATION_RECEIPT_PATH="${receipt_root%/}/EditorLM-extension-activation-$activation_nonce.json"
+  activation_uri="vscode://editorlm.editorlm/installer-ready?nonce=$activation_nonce"
+  rm -f "$ACTIVATION_RECEIPT_PATH"
+
+  echo "Starting the installed EditorLM extension..."
+  if ! "$code_command" --profile "$EDITORLM_PROFILE" "$activation_uri"; then
+    echo "VS Code rejected the EditorLM activation request."
+    return 1
+  fi
+
+  deadline=$((SECONDS + 30))
+  while (( SECONDS < deadline )); do
+    if [[ -f "$ACTIVATION_RECEIPT_PATH" ]] && "$RUNTIME_PYTHON" -c \
+      'import json,sys; data=json.load(open(sys.argv[1], encoding="utf-8")); raise SystemExit(0 if data == {"schemaVersion": 1, "nonce": sys.argv[2], "activated": True} else 1)' \
+      "$ACTIVATION_RECEIPT_PATH" "$activation_nonce" 2>/dev/null; then
+      rm -f "$ACTIVATION_RECEIPT_PATH"
+      ACTIVATION_RECEIPT_PATH=""
+      return 0
+    fi
+    sleep 0.2
+  done
+
+  echo "The EditorLM extension did not confirm activation within 30 seconds."
+  return 1
 }
 
 install_profile_extension() {
@@ -186,18 +291,27 @@ remove_legacy_profile_extension() {
   "$code_command" --profile "$EDITORLM_PROFILE" --uninstall-extension "$extension"
 }
 
+VSCODE_APP="$(install_vscode_if_needed)"
+CODE_COMMAND="$VSCODE_APP/Contents/Resources/app/bin/code"
+set_welcome_content 0
+ensure_profile "$VSCODE_APP" "$CODE_COMMAND"
+
+CURRENT_STEP="Preparing local processing tools"
+set_welcome_content 1
 install_python_runtime
-vscode_app="$(install_vscode_if_needed)"
-code_command="$vscode_app/Contents/Resources/app/bin/code"
-ensure_profile "$vscode_app" "$code_command"
 
-install_profile_extension "$code_command" "openai.chatgpt" "Codex" force
-install_profile_extension "$code_command" "silurus.office-open-xml-viewer" "Office Open XML Viewer" force
-install_profile_extension "$code_command" "pdconsec.vscode-print" "Print" force
-remove_legacy_profile_extension "$code_command" "imfing.office-viewer-vscode"
-install_profile_extension "$code_command" "$SCRIPT_DIR/editorlm-$EDITORLM_VERSION.vsix" "EditorLM" force
+CURRENT_STEP="Installing Codex and supporting extensions"
+set_welcome_content 2
+install_profile_extension "$CODE_COMMAND" "openai.chatgpt" "Codex" force
+install_profile_extension "$CODE_COMMAND" "silurus.office-open-xml-viewer" "Office Open XML Viewer" force
+install_profile_extension "$CODE_COMMAND" "pdconsec.vscode-print" "Print" force
+remove_legacy_profile_extension "$CODE_COMMAND" "imfing.office-viewer-vscode"
 
-installed_extensions="$("$code_command" --profile "$EDITORLM_PROFILE" --list-extensions)"
+CURRENT_STEP="Installing EditorLM"
+set_welcome_content 3
+install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-$EDITORLM_VERSION.vsix" "EditorLM" force
+
+installed_extensions="$("$CODE_COMMAND" --profile "$EDITORLM_PROFILE" --list-extensions)"
 for required_extension in "openai.chatgpt" "silurus.office-open-xml-viewer" "pdconsec.vscode-print" "editorlm.editorlm"; do
   if ! printf '%s\n' "$installed_extensions" | /usr/bin/grep -Fxq "$required_extension"; then
     echo "Required extension '$required_extension' was not verified."
@@ -205,15 +319,10 @@ for required_extension in "openai.chatgpt" "silurus.office-open-xml-viewer" "pdc
   fi
 done
 
-mkdir -p "$(dirname "$CONSENT_PATH")"
-/usr/bin/printf '%s\n' \
-  '{' \
-  '  "schemaVersion": 2,' \
-  '  "chatGptAccountAccepted": true,' \
-  '  "editorLmTokenCostsAccepted": true,' \
-  '  "codexToolsAccepted": true' \
-  '}' > "$CONSENT_PATH"
+CURRENT_STEP="Opening EditorLM"
+set_welcome_content 4
+request_editorlm_activation "$CODE_COMMAND"
+set_welcome_content 5
 
-echo "EditorLM installation completed. Opening the EditorLM VS Code profile..."
+echo "EditorLM is installed and active in the '$EDITORLM_PROFILE' VS Code profile."
 INSTALL_SUCCEEDED=1
-/usr/bin/open -a "$vscode_app" --args --profile "$EDITORLM_PROFILE"

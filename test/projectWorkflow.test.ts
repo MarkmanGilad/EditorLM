@@ -1294,10 +1294,10 @@ test("the canonical Windows installer opens one setup window and installs the ad
   assert.match(installer, /silurus\.office-open-xml-viewer/);
   assert.match(installer, /pdconsec\.vscode-print/);
   const macInstaller = await readFile("installer/macos/Install-EditorLM.command", "utf8");
-  assert.match(macInstaller, /install_profile_extension "\$code_command" "openai\.chatgpt" "Codex" force/);
+  assert.match(macInstaller, /install_profile_extension "\$CODE_COMMAND" "openai\.chatgpt" "Codex" force/);
   assert.doesNotMatch(macInstaller, /mathematic\.vscode-pdf/);
-  assert.match(macInstaller, /install_profile_extension "\$code_command" "silurus\.office-open-xml-viewer" "Office Open XML Viewer" force/);
-  assert.match(macInstaller, /install_profile_extension "\$code_command" "pdconsec\.vscode-print" "Print" force/);
+  assert.match(macInstaller, /install_profile_extension "\$CODE_COMMAND" "silurus\.office-open-xml-viewer" "Office Open XML Viewer" force/);
+  assert.match(macInstaller, /install_profile_extension "\$CODE_COMMAND" "pdconsec\.vscode-print" "Print" force/);
   assert.match(installer, /Remove-LegacyProfileExtension \$codeCommand "imfing\.office-viewer-vscode"/);
   assert.match(installer, /Required extension '\$requiredExtension' was not verified/);
   assert.match(installer, /Start-Process/);
@@ -1416,7 +1416,7 @@ test("installer activation receipts accept only a UUID-bound request", async () 
   }
 });
 
-test("the macOS beta installer preserves consent, private runtime, profile, and package permissions", async () => {
+test("the macOS beta installer uses the verified single-window flow and preserves package permissions", async () => {
   const installer = await readFile("installer/macos/Install-EditorLM.command", "utf8");
   const consent = await readFile("installer/macos/EditorLM-Consent.js", "utf8");
   const readme = await readFile("installer/macos/README.txt", "utf8");
@@ -1430,23 +1430,41 @@ test("the macOS beta installer preserves consent, private runtime, profile, and 
   assert.match(installer, /python-3\.12\.10-macos11\.pkg/);
   assert.match(installer, /BMM5U3QVKW/);
   assert.match(installer, /Library\/Application Support\/EditorLM/);
+  assert.match(installer, /expected_temp_root="\$\{TMPDIR:-\/tmp\}"/);
+  assert.match(installer, /"\$\(dirname "\$TEMP_ROOT"\)" == "\$expected_temp_root"/);
   assert.match(installer, /RUNTIME_ROOT="\$APP_SUPPORT_ROOT\/runtime\/python-/);
   assert.match(installer, /import bs4, openpyxl, pypdf, pypdfium2, docx, pptx, xlrd/);
   assert.match(installer, /from PIL import Image/);
   assert.doesNotMatch(installer, /install_ocr_runtime/);
   assert.match(installer, /usage-consent\.json/);
+  assert.match(installer, /WELCOME_PATH="\$APP_SUPPORT_ROOT\/WELCOME\.md"/);
+  assert.match(installer, /function set_welcome_content|set_welcome_content\(\)/);
   assert.match(installer, /--profile "\$EDITORLM_PROFILE"/);
+  assert.match(installer, /--new-window "\$WELCOME_PATH"/);
+  assert.doesNotMatch(installer, /open -g/);
   assert.match(installer, /openai\.chatgpt/);
   assert.doesNotMatch(installer, /mathematic\.vscode-pdf/);
   assert.match(installer, /silurus\.office-open-xml-viewer/);
   assert.match(installer, /pdconsec\.vscode-print/);
-  assert.match(installer, /remove_legacy_profile_extension "\$code_command" "imfing\.office-viewer-vscode"/);
+  assert.match(installer, /remove_legacy_profile_extension "\$CODE_COMMAND" "imfing\.office-viewer-vscode"/);
   assert.match(installer, /force_install="\$\{4:-\}"/);
   assert.match(installer, /"EditorLM" force/);
+  assert.match(installer, /request_editorlm_activation\(\)/);
+  assert.match(installer, /vscode:\/\/editorlm\.editorlm\/installer-ready\?nonce=\$activation_nonce/);
+  assert.match(installer, /EditorLM-extension-activation-\$activation_nonce\.json/);
+  assert.match(installer, /uuidgen/);
+  assert.match(installer, /did not confirm activation within 30 seconds/);
+  assert.match(installer, /"schemaVersion": 1, "nonce": sys\.argv\[2\], "activated": True/);
+  const execution = installer.slice(installer.lastIndexOf('VSCODE_APP="$(install_vscode_if_needed)"'));
+  assert.ok(execution.indexOf('ensure_profile "$VSCODE_APP" "$CODE_COMMAND"') < execution.indexOf("install_python_runtime"));
+  assert.ok(execution.indexOf("install_python_runtime") < execution.indexOf('install_profile_extension "$CODE_COMMAND" "openai.chatgpt"'));
+  assert.ok(execution.indexOf('install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-$EDITORLM_VERSION.vsix"') < execution.indexOf('request_editorlm_activation "$CODE_COMMAND"'));
+  assert.ok(installer.indexOf('"chatGptAccountAccepted": true') < installer.indexOf('VSCODE_APP="$(install_vscode_if_needed)"'));
   assert.match(consent, /NSSwitchButton/g);
   assert.match(consent, /chatGpt\.state/);
   assert.match(consent, /tokens\.state/);
   assert.match(readme, /not yet signed or notarized/);
+  assert.match(readme, /one EditorLM VS Code window/);
   assert.match(builder, /0o100755/);
   assert.match(builder, /create_system = 3/);
   assert.match(manifest.scripts["package:macos"], /build-macos-installer\.py/);

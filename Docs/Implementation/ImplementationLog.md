@@ -659,3 +659,12 @@ Ran `npm test` successfully with 20 passing tests, including the installer launc
 - Renamed and updated the installer plan, corrected the packaging and remaining-work documentation, and advanced all replacement packages to 0.2.17.
 - Passed PowerShell parsing and the full suite with 134 tests and one optional live-database test skipped. Built and hashed matching `editorlm-0.2.17.vsix`, `EditorLM-Setup-0.2.17.exe`, and `EditorLM-Setup-0.2.17-macOS.zip`; inspected the macOS archive for the matching VSIX.
 - Removed the superseded `EditorLM-Setup-0.2.15.exe`, `EditorLM-Setup-0.2.15-macOS.zip`, `editorlm-0.2.16.vsix`, and `EditorLM-SingleWindow-Setup-0.2.16.exe`. Clean-machine Windows and clean-Mac execution remain release-evaluation gates.
+
+## 2026-08-27 — macOS single-window installer 0.2.18
+
+- Aligned the macOS beta installer with the canonical Windows flow: consent is saved before startup, one visible profile window shows live progress before runtime provisioning, and the installed extension must return the exact UUID-bound receipt within 30 seconds.
+- Added visible failure-state handling, receipt cleanup, Codex/account handoff, and README guidance for keeping the single setup window open.
+- Corrected temporary-directory cleanup for the normal macOS `TMPDIR` under `/var/folders` while retaining strict parent and basename guards around recursive removal.
+- Added macOS-specific implementation and deferred-test documentation plus automated ordering, routing, receipt, timeout, and archive-permission coverage.
+- The Windows host can verify Bash syntax, tests, packaging, hashes, and ZIP contents only. Clean Apple-silicon and Intel execution remain explicit release gates and no end-to-end macOS claim is made.
+- Bash parsing and the full suite passed with 134 tests and one optional live-database test skipped. Built matching 0.2.18 VSIX, Windows, and macOS packages; verified version substitution, activation wiring, ZIP membership, and executable mode, recorded hashes in `macOS_Installer.md`, and removed all 0.2.17 artifacts.
