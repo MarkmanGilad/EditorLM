@@ -682,3 +682,8 @@ Ran `npm test` successfully with 20 passing tests, including the installer launc
 - Preserved Workspace Trust instead of disabling it. Replaced the incorrect “No action is needed” wording with a prominent English/Hebrew instruction in the live checklist, added the same direction to the Windows consent/progress UI and macOS README, and extended the activation wait from one to ten minutes.
 - Added deterministic successful-install cleanup for the generated `WELCOME.md` and non-dirty Welcome/walkthrough tabs. `EditorLM Setup` is closed when the account session is already active and retained when sign-in or registration is still required.
 - Added regression assertions for the instruction, both languages, and the bounded human-action timeout. All 136 runnable tests passed, one optional live-database test was skipped, and matching 0.2.20 packages were built and statically verified. Clean-profile confirmation remains required; macOS execution remains deferred.
+
+## 2026-08-27 — Upstream PDF viewer follow-up
+
+- Verified that `mathematic-inc/vscode-pdf` PR #61 implements the reported page-fragment race fix, but remains open and is not included in the current published v0.2.1 release.
+- Added a final release-evaluation reminder to recheck the upstream publication, validate its official package against EditorLM exact-page links, and remove the bundled viewer only after that test passes.

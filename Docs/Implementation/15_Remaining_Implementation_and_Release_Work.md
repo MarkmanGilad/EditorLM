@@ -33,6 +33,7 @@ These checks validate finished implementation; they are not additional user-faci
 5. Test evidence-PDF copying with scanned Hebrew/English pages, rotation, annotations, forms, layers, and digital signatures; compare every output page visually with its original.
 6. Verify current VSIX-only setup, upgrade, uninstall, MCP cleanup, privacy, allowance, lost-response, and representative performance behavior. Run the canonical single-window Windows installer through fresh-install, existing-profile, runtime-only, controlled-failure, EditorLM registration, Codex sign-in guidance, folder selection, English/Hebrew selection, and project-creation cases.
 7. Run the unsigned single-window macOS installer on a clean Apple-silicon Mac and later an Intel Mac, covering activation receipt routing, checklist refresh, exactly one intended window, update/failure behavior, complete onboarding, and permissions. Add and validate native macOS OCR only before advertising OCR support on macOS.
+8. Recheck [mathematic-inc/vscode-pdf PR #61](https://github.com/mathematic-inc/vscode-pdf/pull/61). Once it is merged and included in a published Marketplace/Open VSX release, install and verify that official version against EditorLM's exact-page links; if it passes, replace and remove EditorLM's bundled PDF viewer and its copied PDF.js assets.
 
 ## Work intentionally outside the closed beta
 
