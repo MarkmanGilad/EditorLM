@@ -24,13 +24,14 @@ Explorer keeps files and the compact EditorLM setup/status panel visible togethe
 - After Stage 7 confirms an active EditorLM account, initialize an empty or existing VS Code folder as an EditorLM project from the EditorLM panel; the welcome-page initialization button is optional convenience only.
 - Contribute an EditorLM setup/status section below the native Explorer tree, without a duplicate folder browser.
 - Declare Codex (`openai.chatgpt`) as an extension dependency; when EditorLM activates, install it if needed and open its existing Codex sidebar.
-- Declare the read-only PDF Viewer (`mathematic.vscode-pdf`) as an extension dependency so users can view original PDFs in a VS Code editor tab. It is a viewer only; it does not extract, process, upload, or send PDF content to AI services.
-- Declare Office Open XML Viewer (`silurus.office-open-xml-viewer`) as the extension dependency for local DOCX, XLSX, and PPTX viewing. It replaces the earlier Office Viewer because real-project testing showed correct Hebrew display. EditorLM selects its three custom editors, disables its optional MCP server by default, and leaves Google-font network loading disabled. It remains a viewer only and does not replace EditorLM extraction or visual rendering checks.
+- Package EditorLM's read-only PDF viewer directly in the VSIX. It embeds the Apache-2.0 `mathematic.vscode-pdf` 0.1.11/PDF.js assets with an EditorLM fix that waits for page creation before applying `#page=N`; it does not extract, process, upload, or send PDF content to AI services. The former Marketplace dependency is no longer required.
+- Declare Office Open XML Viewer (`silurus.office-open-xml-viewer`) as a required extension dependency for local DOCX, XLSX, and PPTX viewing. It replaces the earlier Office Viewer because real-project testing showed correct Hebrew display. EditorLM selects its three custom editors, disables its optional MCP server by default, and leaves Google-font network loading disabled. It remains a viewer only and does not replace EditorLM extraction or visual rendering checks. The full installer force-reinstalls it to repair a stale profile registration or missing extension directory.
+- Declare Print (`pdconsec.vscode-print`) as a required extension dependency so every EditorLM profile can print rendered Markdown and editor text through the local browser. The full installer force-reinstalls and verifies it with the other required companion extensions.
 - Preview all proposed organization moves for existing files; apply none without user approval.
-- Create visible `sources/` and root `AGENTS.md`; user-facing Markdown artifacts such as `PROJECT_SUBJECT.md`, `PLAN.md`, drafts, and final documents are created at the root when needed.
+- Create visible `sources/` and `work/` plus technical root `AGENTS.md`. Every editable or generated artifact belongs under `work/`; optional non-evidence starters, examples, and user templates are created only when needed under the three reserved direct subfolders of `sources/`.
 - Create hidden `.editorlm/` areas for `excluded/`, `knowledge/`, `processed/`, `skills/defaults/`, `skills/user/`, `state/`, `tools/`, and `PROJECT_MAP.md`. Install managed default project skill folders under `.editorlm/skills/defaults/`; user-created skills belong only under `.editorlm/skills/user/`.
 - Preserve an existing root `.gitignore` and ensure it contains `.editorlm/`, preventing internal normalized text, local state, and vectors from being added by ordinary broad Git staging. EditorLM does not initialize Git or untrack files that a user had already committed.
-- Safely merge workspace settings to hide `.editorlm/`, `AGENTS.md`, and `.vscode/` in Explorer by default. This is presentation only: Codex can still read the files it needs.
+- Safely merge workspace settings to hide `.editorlm/`, `AGENTS.md`, `.gitignore`, and `.vscode/` in Explorer by default. This is presentation only: Codex can still read the files it needs.
 - Ask separately for conversation language and artifact language; English is the default for each.
 - Ask for those languages before creating the default skill folders. Translate the default project skills into the selected conversation language when it is not English. If the user selects one non-English language for both settings, skills and artifacts use that language by default.
 - Write the selected language policy into generated, user-editable project `AGENTS.md`.
@@ -87,7 +88,7 @@ The installation/first-run consent screen states that continuing registers and a
 
 The first package version was `0.0.1`. Version `0.1.0` marks the first working closed beta. Before every later local VSIX or installer update, increment the package version in `package.json`; completed, tested, and approved Stage 10 OCR promotes the release to `0.2.0`.
 
-Existing projects are not moved automatically. Their files remain intact until a later migration feature can preview every proposed move and obtain explicit user approval.
+Existing projects are not moved automatically. **EditorLM: Simplify Project Structure** preflights and previews every legacy move, aborts on any exact destination collision, and migrates only after one explicit confirmation.
 
 ## Out of scope
 

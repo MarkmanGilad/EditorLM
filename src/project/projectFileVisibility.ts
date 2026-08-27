@@ -2,6 +2,7 @@ export const editorLmFileExclusionKeys = [
   "**/.editorlm",
   "**/.vscode",
   "**/AGENTS.md",
+  "**/.gitignore",
 ] as const;
 
 export type ProjectFileVisibilityMode = "clean" | "show-editorlm";

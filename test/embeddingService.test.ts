@@ -37,6 +37,10 @@ test("Stage 8 quote is local, execution is quote-bound, unchanged vectors are re
     assert.equal(status.corpusMappedSources, 2);
     assert.equal(status.sourceProcessingComplete, true);
     assert.equal(status.embeddableSources, 2);
+    await assert.rejects(
+      () => service.quoteEmbedding(["sources/examples/model.md"]),
+      /must contain only relative paths beneath sources/,
+    );
     const quote = await service.quoteEmbedding();
     assert.equal(bridge.calls.length, 0);
     assert.equal(quote.changedChunkCount, 2);
@@ -433,6 +437,7 @@ async function createProject(): Promise<string> {
   await mkdir(path.join(root, ".editorlm", "knowledge", "corpus"), { recursive: true });
   await mkdir(path.join(root, "sources"), { recursive: true });
   await writeFile(path.join(root, "AGENTS.md"), "EditorLM\n");
+  await writeFile(path.join(root, ".editorlm", "state", "project-settings.json"), JSON.stringify({ layoutVersion: 2 }, null, 2));
   await writeFile(path.join(root, ".editorlm", "PROJECT_MAP.md"), "# Project Map\n");
   await writeFile(path.join(root, ".editorlm", "knowledge", "corpus", "CORPUS_MAP.md"), "---\neditorlm_source_processing: complete\n---\n- sources/alpha.md\n- sources/beta.md\n");
   const records: Record<string, unknown> = {};

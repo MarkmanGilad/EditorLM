@@ -51,7 +51,7 @@ project/
 │
 ├─ PROJECT_SUBJECT.md
 │
-├─ planning/
+├─ work/
 │  └─ plan.md
 │
 ├─ sources/                                      Original evidence
@@ -75,7 +75,7 @@ project/
 │        └─ task_summaries/
 │           └─ <context-id>.md                   Level C: high-recall context summary
 │
-├─ draft/
+├─ work/
 │  └─ <working-document>.md
 │
 ├─ skills/                                       Editable Codex workflow skills
@@ -100,9 +100,9 @@ Root instructions for Codex. It records language and evidence rules, explains `e
 
 The short project navigation page. It links the active Project Subject, source folders, corpus overview, corpus map, generated knowledge, working artifacts, and skills. It tells Codex what exists; it does not repeat what those files say.
 
-### `PROJECT_SUBJECT.md`
+### `work/PROJECT_SUBJECT.md`
 
-Compact directional context for context-sensitive processing. After optional agreement frontmatter, its body is one paragraph of 3–5 sentences and no more than 120 words. It states only the intended output, central question or thesis, relevant perspective or audience, and how sources should support the work. Detailed requirements belong in original sources and `PLAN.md`.
+Compact directional context for context-sensitive processing. After optional agreement frontmatter, its body is one paragraph of 3–5 sentences and no more than 120 words. It states only the intended output, central question or thesis, relevant perspective or audience, and how sources should support the work. Detailed requirements belong in original sources and `work/PLAN.md`.
 
 ### `knowledge/corpus/CORPUS_OVERVIEW.md` — Level A
 
@@ -144,9 +144,9 @@ The section files are derived navigation artifacts belonging to the original reg
 
 The original files remain the final evidence layer. Codex opens them to verify a passage, quotation, image interpretation, claim, or citation.
 
-### `planning/plan.md` and `draft/`
+### `work/`
 
-These are the user's writing artifacts, not corpus knowledge. `plan.md` contains the writing plan and outline. `draft/` holds Markdown documents that Codex and the user write and revise.
+This contains the user's writing artifacts, not corpus knowledge. `work/PLAN.md` contains the writing plan when one exists; all other editable and generated formats stay beside it under `work/`.
 
 ## Knowledge levels
 
@@ -219,7 +219,7 @@ It does **not** rebuild the Corpus Overview, General Summaries, extracted text, 
 ## Codex navigation playbook
 
 1. Read `AGENTS.md` and `docs/PROJECT_MAP.md`.
-2. Read the active compact `PROJECT_SUBJECT.md` before selecting sources.
+2. Read the active compact `work/PROJECT_SUBJECT.md` before selecting sources.
 3. Read all of `CORPUS_OVERVIEW.md` to form a quick mental model of the corpus.
 4. If it is a routing overview, open only the relevant detailed group overview.
 5. Select relevant sources based on the applicable overview, user directions, or semantic-search results.
@@ -227,7 +227,7 @@ It does **not** rebuild the Corpus Overview, General Summaries, extracted text, 
 7. Read the selected general summaries.
 8. Read the relevant context summaries for the active Project Subject or current task.
 9. Open Level D text and original passages to verify material used in the answer, plan, or draft.
-10. Write or revise `planning/plan.md` and `draft/` through Codex's normal approval flow.
+10. Write or revise artifacts under `work/` through Codex's normal approval flow.
 
 ## What EditorLM uses internally
 

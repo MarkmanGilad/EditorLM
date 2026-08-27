@@ -39,7 +39,7 @@ The user should be able to turn a folder of mixed research material into a sourc
 - An EditorLM account and narrow embedding gateway. The extension sends authenticated normalized chunk batches; the gateway uses EditorLM-owned provider credentials and returns vectors. It does not store the corpus or vectors.
 - Two required installation or first-run acknowledgements cover ChatGPT-account usage and EditorLM token costs. Invite-only EditorLM beta access then uses a server-configured allowance and rate limit; warnings appear at 75% and exhaustion.
 - OpenAI `text-embedding-3-large` for MVP embeddings, behind the replaceable EditorLM gateway boundary.
-- A normal local project folder with `sources/`, `excluded/`, `knowledge/`, `planning/`, `draft/`, and `.editorlm/` state. `excluded/` is user-managed and intentionally outside the active corpus.
+- A normal local project folder with visible `sources/` and `work/`, plus hidden `.editorlm/` knowledge and state. Optional `sources/starter/`, `sources/examples/`, and `sources/templates/` are reserved non-evidence subtrees.
 - One local `.editorlm/index.sqlite` database for source records, chunks, locations, processing data, and vector BLOBs. The MVP performs exact local dot-product ranking and does not require a SQLite vector-search extension.
 - Optional Git initialization only; version history, commits, and reverts remain Git/VS Code features.
 - Source input: selectable-text PDF, DOCX, PPTX, RTF, Excel (`.xlsx`, `.xls`), CSV, Markdown, plain text, common source-code and text-configuration formats, and images.
@@ -74,7 +74,7 @@ The MVP is ready for a user test when all of the following work in one local pro
 - A user can ask a source-grounded question and follow its source links back to the relevant original file and location where available.
 - A user can run the verify skill and receive a clear result for each checked reference: correct source/location and supported claim, incorrect or incomplete reference, uncertain support, or unsupported claim.
 - A user can use `@` to constrain a Codex request to a file, folder, plan, or draft.
-- A user can ask Codex to create or revise `planning/plan.md` using the processed corpus, then review the change through Codex's normal approval flow.
+- A user can ask Codex to create or revise `work/PLAN.md` using the processed corpus, then review the change through Codex's normal approval flow.
 - A user can create a second context for the same unchanged corpus and receive different context-directed summaries without re-embedding the corpus.
 - A user can inspect processing failures and retry only the affected source files.
 

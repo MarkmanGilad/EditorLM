@@ -491,10 +491,10 @@ try {
 
   foreach ($dependency in @(
     @{ Id = "openai.chatgpt"; Name = "Codex" },
-    @{ Id = "mathematic.vscode-pdf"; Name = "PDF Viewer" },
-    @{ Id = "silurus.office-open-xml-viewer"; Name = "Office Open XML Viewer" }
+    @{ Id = "silurus.office-open-xml-viewer"; Name = "Office Open XML Viewer" },
+    @{ Id = "pdconsec.vscode-print"; Name = "Print" }
   )) {
-    Install-ProfileExtension $codeCommand $dependency.Id $dependency.Name
+    Install-ProfileExtension $codeCommand $dependency.Id $dependency.Name -Force
   }
 
   Remove-LegacyProfileExtension $codeCommand "imfing.office-viewer-vscode"
@@ -502,7 +502,7 @@ try {
   Install-ProfileExtension $codeCommand $vsixFiles[0].FullName "EditorLM from $($vsixFiles[0].Name)" -Force
 
   $installedExtensions = @(& $codeCommand --profile $editorLmProfile --list-extensions)
-  foreach ($requiredExtension in @("openai.chatgpt", "mathematic.vscode-pdf", "silurus.office-open-xml-viewer", "editorlm.editorlm")) {
+  foreach ($requiredExtension in @("openai.chatgpt", "silurus.office-open-xml-viewer", "pdconsec.vscode-print", "editorlm.editorlm")) {
     if ($requiredExtension -notin $installedExtensions) {
       throw "Required extension '$requiredExtension' was not verified in the EditorLM profile."
     }

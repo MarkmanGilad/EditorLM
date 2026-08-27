@@ -2,6 +2,8 @@
 
 ## Contents
 
+- [2026-08-26 — Claude review of an activation-time MCP registration race](#2026-08-26--claude-review-of-an-activation-time-mcp-registration-race)
+- [2026-08-25 — Simplified project structure release 0.2.9](#2026-08-25--simplified-project-structure-release-029)
 - [2026-08-25 — Stage 10 release 0.2.8](#2026-08-25--stage-10-release-028)
 - [2026-08-25 — Consolidated completion ledger](#2026-08-25--consolidated-completion-ledger)
 - [2026-08-23 — First working closed beta 0.1.0](#2026-08-23--first-working-closed-beta-010)
@@ -587,3 +589,65 @@ Ran `npm test` successfully with 20 passing tests, including the installer launc
 - Marked Stages 1–9 finished and Stage 10 finished in source; identified Stage 12 as not finished, Stages 11 and 13 as unimplemented outside the current beta, and Stage 14 as partially implemented.
 - Removed separate deferred/remaining-decision sections from Stages 8–14 while retaining their technical specifications and detailed Stage 12 evaluation procedures.
 - Updated the implementation overview and repository index so a reader can determine completion from one place without interpreting historical comments.
+
+## 2026-08-25 — Claude review of the proposed simplified user-project structure
+
+- Reviewed `TEMP_Simplified_User_Project_Structure.md` (approved structure, implementation not started) before any code changed and logged findings directly in that document.
+- Flagged that moving `starter/`/`examples/`/`templates/` from sibling folders to reserved subtrees inside `sources/` turns evidence exclusion from a structural guarantee into an enumerated check across roughly ten separate call sites (six-plus TypeScript locations and four generated Python tools); the plan already lists all of them and requires regression coverage, but this is the same class of "rule stated, not enforced at every call site" bug found repeatedly elsewhere in this codebase this session, so it warrants the closest scrutiny once implemented.
+- Flagged a silent-exclusion risk: a user's genuine evidence folder coincidentally named `sources/examples/` would be excluded from processing with no warning under the stated rule, and the plan has no notice mechanism for that specific collision.
+- Flagged that merging `draft/` and `deliverables/` into one flat `work/` will likely hit same-named collisions often rather than rarely, since that split existed specifically to hold in-progress and final versions of the same document; the plan aborts safely on collision but doesn't say whether the abort report names the colliding paths.
+- Flagged a documentation-list gap: `Docs/Implementation/02_Project_Subject.md` is the stage document about creating `PROJECT_SUBJECT.md`, whose canonical path this plan relocates, but it is missing from the plan's list of documents to update; `00_Overview.md` is also absent and worth a quick check.
+- No code or the plan's own contract changed; findings are recorded as a review-comment section appended to the temporary plan document for the author to address before implementation begins.
+
+## 2026-08-25 — Second Claude review after plan revision, plus full-codebase completeness search
+
+- Re-checked `TEMP_Simplified_User_Project_Structure.md` and confirmed all four prior findings were substantively fixed: exact stable-order collision reporting before any migration mutation, a persisted one-time silent-exclusion notice for populated `examples`/`templates` folders, a single shared `project_layout.py` helper replacing per-tool duplicated enforcement (backed by a direct-entry-point test matrix), and both previously missing documents added to the update list.
+- Independently grepped all of `src/`, `test/`, `package.json`, and `installer/`, and all of `Docs/*.md`, for every old folder name with and without a trailing slash rather than trusting the plan's own enumeration. Found no code file or product document with a real old-structure reference that the plan's lists do not already cover; the only unlisted matches were the historical `ImplementationLog.md` (correctly not meant to be rewritten) and the plan document itself.
+- Flagged two smaller points for a conscious decision during implementation rather than as defects: confirming the shared Python helper's cross-file import needs an explicit `sys.path` adjustment since generated tools run as standalone scripts, not an installed package; and confirming the silent-exclusion notice's scope (`examples`/`templates` but not `starter`) is a deliberate choice given `starter` is a less generic real-world folder name.
+- No code changed; findings recorded as a second review-comment section in the temporary plan document.
+
+## 2026-08-25 — Simplified project structure release 0.2.9
+
+- Replaced the visible legacy writing folders with `sources/`, `work/`, and hidden `.editorlm/`; all editable and generated formats now remain under `work/`.
+- Reserved optional direct `sources/starter/`, `sources/examples/`, and `sources/templates/` subtrees as non-evidence, with one-time notices and shared TypeScript/Python guards across discovery, processing, OCR, embedding, retrieval, and evidence packets.
+- Added **EditorLM: Simplify Project Structure** with complete preflight, exact collision reporting, confirmation, mapping record, work-log entry, rollback, and legacy compatibility.
+- Updated generated guidance, Explorer clean view, evidence-PDF paths, repository guidance, product documentation, and tests; removed the completed temporary plan.
+- Passed 125 runnable tests with only the optional live-database integration test skipped. Built and inspected matching 0.2.9 VSIX, Windows installer, and unsigned macOS bundle; verified the embedded macOS VSIX hash and removed 0.2.8 release artifacts.
+
+## 2026-08-26 — Claude review of an activation-time MCP registration race
+
+- Verified, against the current `src/extension.ts` rather than only a pasted diagnosis, that EditorLM's MCP tool registration is not sequenced before the Codex sidebar opens: `activate()` is synchronous, the bridge-then-registration chain (`refreshRegisteredMcpRuntime` / `applyInstallationMcpRegistration`) runs in a detached `void bridgePromise.then(...)`, and `void openCodexSidebar();` has no dependency on that chain completing. `openCodexSidebar()` itself only waits on Codex's own install/open steps and has no awareness of EditorLM's registration state.
+- Confirmed this explains the reported symptom (EditorLM's five tools unavailable to a Codex task started immediately after install/reload, recovered only by a manual **Developer: Reload Window**) rather than treating the report as sufficient on its own.
+- Reviewed a proposed fix (sequence registration before opening the sidebar; verify tool availability; one automatic reload guarded by a registration-fingerprint anti-loop check; re-verify after reload; demote the manual "Enable Tools in Codex" command to recovery-only; extend the installer's existing continuous-hide bootstrap to also wait for MCP verification) and assessed it as sound and appropriately scoped, including why the guarded-reload fallback is necessary rather than redundant.
+- Findings recorded as a review-comment section in `Docs/Implementation/08_Embeddings_and_Semantic_Retrieval.md`, after "Implemented one-time Codex tool approval." No code changed; implementation was not requested this turn.
+
+## 2026-08-26 — MCP packaged-runtime repair 0.2.10
+
+- Reproduced the new-project tool failure directly: the installed MCP server exited before initialization because `embedding/projectCorpus.js` required the omitted `core/projectLayout.js` module.
+- Added `core/` to the runtime copied into extension global storage, so automatic activation and the recovery command both install a complete MCP dependency set.
+- Added a regression test that reconstructs the installed runtime from the production copy list and requires its MCP server to complete initialization; the full suite passed with 126 runnable tests and one optional live-database test skipped.
+
+## 2026-08-26 — Required-viewer installation repair 0.2.11
+
+- Diagnosed VS Code's misleading "dependency is disabled" error: the Office viewer remained listed in the EditorLM profile registry, but its physical extension directory was missing, so a normal install incorrectly treated it as already installed.
+- Kept Codex and both viewers as required dependencies. Windows and macOS installers now force-reinstall all three companion extensions, repairing stale or physically incomplete installations before EditorLM activates.
+
+## 2026-08-26 — Sectioned evidence-packet schema
+
+- Added backward-compatible evidence selection schema version 2 with ordered sections, externally generated and verified one-page covers under `work/`, concise section metadata, and deterministic cover/source assembly.
+- Allowed a source page to recur in different sections while retaining duplicate rejection inside each section; extended the provenance manifest with page types, section mappings, cover hashes, and section output ranges.
+- Updated the managed skill, tool README, Stage 9 specification, Stage 15 deferred list, repository index, and automated coverage for section order, validation, geometry, and compatibility.
+
+## 2026-08-27 — Required Print extension and release 0.2.15
+
+- Added `pdconsec.vscode-print` as a required dependency for rendered Markdown and editor-text printing through the local browser.
+- Updated the Windows and macOS installers to force-install and verify Print with Codex and the Office viewer, and added packaging regression coverage.
+- Built matching EditorLM `0.2.15` release packages after the full test suite passed.
+
+## 2026-08-27 — Single-window installer test package 0.2.16
+
+- Re-reviewed the single-window installer and replaced its unverified two-second URI delay with a UUID-bound activation request and exclusive receipt written by the activated extension. The installer now fails after a bounded deadline instead of treating extension installation as proof of activation.
+- Removed the prototype's profile-wide `security.workspace.trust.enabled: false` mutation. EditorLM now declares only its own Restricted Mode capability; user and profile Workspace Trust remains enabled.
+- Added a separate Inno build mode and npm command for `EditorLM-SingleWindow-Setup-0.2.16.exe`, leaving the normal release-installer selection unchanged. Consent is persisted before extension activation so onboarding does not repeat the two acknowledgements.
+- Added coverage for URI/nonce validation, receipt exclusivity, activation wiring, trust safety, separate packaging, consent order, Codex guidance, and language choices. The full suite passed with 134 tests and one optional live-database test skipped; PowerShell parsing and both prototype and normal Inno compilation branches also passed.
+- Built the versioned test executable and matching 0.2.16 VSIX. Human clean-install and update/repair observation remains required before deciding whether the prototype replaces the current installer.

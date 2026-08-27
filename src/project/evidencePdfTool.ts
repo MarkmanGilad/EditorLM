@@ -9,6 +9,7 @@ import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
+from project_layout import require_evidence_source
 
 
 def sha256_file(path):
@@ -65,6 +66,23 @@ def validate_source(project_root, registry, relative_path):
     return source
 
 
+def validate_cover(project_root, relative_path, output_path):
+    from pypdf import PdfReader
+
+    relative_path = normalized_relative(relative_path, "work", ".pdf")
+    cover_path = resolved_inside(project_root, relative_path)
+    if cover_path == output_path:
+        raise ValueError("A section cover cannot be the evidence output itself.")
+    if not cover_path.is_file():
+        raise ValueError(f"Section cover does not exist: {relative_path}")
+    reader = PdfReader(cover_path, strict=False)
+    if reader.is_encrypted:
+        raise ValueError(f"Encrypted section covers are not supported: {relative_path}")
+    if len(reader.pages) != 1:
+        raise ValueError(f"Every section cover must contain exactly one page: {relative_path}")
+    return relative_path, cover_path, reader
+
+
 def recover_interrupted_publish(project_root, output_path, manifest_path, transaction_path):
     if not transaction_path.is_file():
         return
@@ -93,13 +111,20 @@ def recover_interrupted_publish(project_root, output_path, manifest_path, transa
 def build(project_root, selection_relative):
     from pypdf import PdfReader, PdfWriter
 
-    selection_relative = normalized_relative(selection_relative, "draft", ".json")
+    selection_relative = normalized_relative(selection_relative, "work", ".json")
     selection_path = resolved_inside(project_root, selection_relative)
     selection_bytes = selection_path.read_bytes()
     selection = json.loads(selection_bytes.decode("utf-8"))
-    if selection.get("schemaVersion") != 1 or not isinstance(selection.get("pages"), list) or not selection["pages"]:
-        raise ValueError("Selection must use schemaVersion 1 and contain at least one page.")
-    output_relative = normalized_relative(selection.get("outputPath"), "deliverables", ".pdf")
+    schema_version = selection.get("schemaVersion")
+    if schema_version == 1:
+        if not isinstance(selection.get("pages"), list) or not selection["pages"]:
+            raise ValueError("Selection schemaVersion 1 must contain at least one page.")
+    elif schema_version == 2:
+        if not isinstance(selection.get("sections"), list) or not selection["sections"]:
+            raise ValueError("Selection schemaVersion 2 must contain at least one section.")
+    else:
+        raise ValueError("Selection must use schemaVersion 1 or 2.")
+    output_relative = normalized_relative(selection.get("outputPath"), "work", ".pdf")
     output_path = resolved_inside(project_root, output_relative)
     manifest_path = output_path.with_suffix(".manifest.json")
     transaction_path = output_path.with_name(f".{output_path.name}.editorlm-publish.json")
@@ -113,11 +138,13 @@ def build(project_root, selection_relative):
     readers = {}
     source_hashes = {}
     manifest_pages = []
-    seen = set()
-    for output_index, item in enumerate(selection["pages"], start=1):
+    manifest_sections = []
+
+    def append_source_page(item, section=None, seen=None):
         if not isinstance(item, dict):
             raise ValueError("Every selection page must be an object.")
         source_relative = normalized_relative(item.get("sourcePath"), "sources", ".pdf")
+        require_evidence_source(project_root, source_relative)
         page_number = item.get("pageNumber")
         reason = item.get("reason")
         if not isinstance(page_number, int) or isinstance(page_number, bool) or page_number < 1:
@@ -125,9 +152,10 @@ def build(project_root, selection_relative):
         if not isinstance(reason, str) or not reason.strip():
             raise ValueError("Every selected page needs a reason.")
         identity = (source_relative, page_number)
-        if identity in seen:
+        if seen is not None and identity in seen:
             raise ValueError(f"Duplicate source page: {source_relative} page {page_number}")
-        seen.add(identity)
+        if seen is not None:
+            seen.add(identity)
         if source_relative not in readers:
             source_path = validate_source(project_root, registry, source_relative)
             reader = PdfReader(source_path, strict=False)
@@ -139,13 +167,67 @@ def build(project_root, selection_relative):
         if page_number > len(reader.pages):
             raise ValueError(f"Page {page_number} is outside {source_relative} ({len(reader.pages)} pages).")
         writer.add_page(reader.pages[page_number - 1])
-        manifest_pages.append({
+        manifest_item = {
             "sourcePath": source_relative,
             "sourceSha256": source_hashes[source_relative],
             "sourcePage": page_number,
-            "outputPage": output_index,
+            "outputPage": len(manifest_pages) + 1,
             "reason": reason.strip(),
-        })
+        }
+        if section is not None:
+            manifest_item["type"] = "source"
+            manifest_item["sectionId"] = section["id"]
+            manifest_item["sectionTitle"] = section["title"]
+        manifest_pages.append(manifest_item)
+
+    if schema_version == 1:
+        seen = set()
+        for item in selection["pages"]:
+            append_source_page(item, seen=seen)
+    else:
+        seen_section_ids = set()
+        for section in selection["sections"]:
+            if not isinstance(section, dict):
+                raise ValueError("Every section must be an object.")
+            section_id = section.get("id")
+            title = section.get("title")
+            summary = section.get("summary")
+            pages = section.get("pages")
+            if not isinstance(section_id, str) or not section_id.strip():
+                raise ValueError("Every section needs a non-empty id.")
+            section_id = section_id.strip()
+            if section_id in seen_section_ids:
+                raise ValueError(f"Duplicate section id: {section_id}")
+            seen_section_ids.add(section_id)
+            if not isinstance(title, str) or not title.strip():
+                raise ValueError("Every section needs a non-empty title.")
+            if not isinstance(summary, str) or not summary.strip():
+                raise ValueError("Every section needs a non-empty summary.")
+            if not isinstance(pages, list) or not pages:
+                raise ValueError(f"Section must contain at least one source page: {section_id}")
+            section_record = {"id": section_id, "title": title.strip()}
+            cover_relative, cover_path, cover_reader = validate_cover(project_root, section.get("coverPdfPath"), output_path)
+            cover_hash = sha256_file(cover_path)
+            writer.add_page(cover_reader.pages[0])
+            section_start = len(manifest_pages) + 1
+            manifest_pages.append({
+                "type": "cover",
+                "sectionId": section_id,
+                "sectionTitle": title.strip(),
+                "coverPath": cover_relative,
+                "coverSha256": cover_hash,
+                "outputPage": section_start,
+            })
+            section_record["summary"] = summary.strip()
+            section_record["coverPath"] = cover_relative
+            section_record["coverSha256"] = cover_hash
+            section_record["outputPageStart"] = section_start
+            section_seen = set()
+            for item in pages:
+                append_source_page(item, section=section_record, seen=section_seen)
+            section_record["outputPageEnd"] = len(manifest_pages)
+            section_record["sourcePageCount"] = len(pages)
+            manifest_sections.append(section_record)
 
     token = f"{os.getpid()}-{uuid.uuid4().hex}"
     temporary_pdf = output_path.with_name(f".{output_path.name}.{token}.tmp")
@@ -161,17 +243,19 @@ def build(project_root, selection_relative):
             raise RuntimeError("Evidence PDF page-count validation failed.")
         output_hash = sha256_file(temporary_pdf)
         manifest = {
-            "schemaVersion": 1,
+            "schemaVersion": schema_version,
             "createdAt": datetime.now(timezone.utc).isoformat(),
             "selectionPath": selection_relative,
             "selectionSha256": hashlib.sha256(selection_bytes).hexdigest(),
             "outputPath": output_relative,
             "outputSha256": output_hash,
-            "copyMethod": "original-pdf-page-objects",
+            "copyMethod": "original-pdf-page-objects" if schema_version == 1 else "section-cover-and-original-pdf-page-objects",
             "byteIdenticalToSources": False,
             "cryptographicSignatureValidityPreserved": False,
             "pages": manifest_pages,
         }
+        if schema_version == 2:
+            manifest["sections"] = manifest_sections
         temporary_manifest.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         json.loads(temporary_manifest.read_text(encoding="utf-8"))
         transaction = {

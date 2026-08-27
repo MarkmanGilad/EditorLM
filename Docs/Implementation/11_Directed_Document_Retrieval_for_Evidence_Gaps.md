@@ -24,7 +24,7 @@ This stage keeps the underlying capability (reuse an authenticated session to fi
 
 - This capability has no standalone entry point. It only activates from inside an active, user-approved evidence-gap review — there is no always-available "search the web" tool or command.
 - The only output is a downloaded local file, never a summary, extracted fact, or conclusion drawn from page content. The search is for a document, not for knowledge.
-- A downloaded file never lands directly in `sources/`. It first lands in `retrieved/<site>/`, a visible, user-owned staging folder outside the corpus — the same status as the already-excluded `base/`, `examples/`, `templates/`, `draft/`, and `deliverables/` folders: excluded from source registration and misplaced-source warnings, not placed under `.editorlm/`, and not hidden. Implementing this stage requires adding only `retrieved` to `sourceDiscovery.ts`'s `ignoredTopLevelFolders` set.
+- A downloaded file never lands directly in `sources/`. It first lands in `work/retrieved/<site>/`, outside the corpus while preserving the simplified top-level structure. Only after review and explicit user choice is it copied or moved to a normal evidence path under `sources/`.
 - Adding a staged file to `sources/` requires the user's own separate, explicit approval — distinct from the earlier approval of which candidate to download in the workflow below. Approving a candidate for download is not approval to add it to the corpus; the user reviews what was actually retrieved before it becomes a source. Only after that approval does the file move into `sources/`, where it is picked up by the existing automatic registration (Stage 4, unchanged, content-free) and only becomes evidence after the existing Source Processing approval (Stage 5/6, unchanged). This stage changes nothing about what happens once a file is inside `sources/`.
 - A declined file stays in `retrieved/` (or is deleted at the user's request) and is never registered or treated as a source.
 - EditorLM never requests, stores, or transmits credentials for any site. The tool only reuses a browser session the user has already authenticated themselves, through session/profile reuse rather than automated login.
@@ -78,7 +78,7 @@ If any of this fails, or requires a materially different design than assumed her
 - A search is scoped to exactly one site and one described document; the user approves that scope before it runs.
 - Results are presented as a candidate list; nothing downloads without an explicit per-document choice.
 - Downloaded files land in `retrieved/<site>/`, never directly in `sources/`, and require a separate, explicit user approval of the actual retrieved file before moving into `sources/`.
-- `retrieved/` is excluded from source registration and misplaced-source warnings, the same as `base/`, `examples/`, `draft/`, and `deliverables/`.
+- `work/retrieved/` is excluded because all of `work/` is outside source registration and misplaced-source warnings.
 - Once moved into `sources/`, files go through the unchanged Stage 4 registration and Stage 5/6 processing approval; nothing is treated as evidence before that.
 - No credential is ever requested, stored, or transmitted by EditorLM; a site's one-time use acknowledgment is recorded before its first use.
 - Prompt-injection smoke tests show the tool does not act on instructions embedded in page content.

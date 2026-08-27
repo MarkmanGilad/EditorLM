@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -33,7 +33,39 @@ test("Stage 8 MCP runtime verifies built-in SQLite before registration", async (
   assert.equal(await nodeRuntimeSupportsSqlite(process.execPath), true);
   assert.equal(await nodeRuntimeSupportsSqlite("editorlm-node-command-that-does-not-exist"), false);
   const registration = await readFile("src/integrations/codexMcpRegistration.ts", "utf8");
-  assert.match(registration, /\["mcp", "embedding", "gateway", "shared"\]/);
+  assert.match(registration, /\["mcp", "embedding", "gateway", "shared", "core"\]/);
+});
+
+test("Stage 8 copied MCP runtime starts with every transitive product dependency", async () => {
+  const registration = await readFile("src/integrations/codexMcpRegistration.ts", "utf8");
+  const folderList = registration.match(/for \(const folder of (\[[^\]]+\])\)/)?.[1];
+  assert.ok(folderList, "MCP runtime folder list was not found.");
+  const folders = JSON.parse(folderList) as string[];
+  const runtimeRoot = await mkdtemp(join(tmpdir(), "editorlm-mcp-runtime-"));
+  let child: ReturnType<typeof spawn> | undefined;
+  try {
+    for (const folder of folders) {
+      await cp(join("out", "src", folder), join(runtimeRoot, folder), { recursive: true });
+    }
+    child = spawn(process.execPath, [join(runtimeRoot, "mcp", "server.js"), "--bridge", "unused-bridge.json"], {
+      cwd: process.cwd(), stdio: ["pipe", "pipe", "pipe"],
+    });
+    let response: { result?: { serverInfo?: { name?: string } } } | undefined;
+    let stderr = "";
+    child.stdout!.setEncoding("utf8");
+    child.stderr!.setEncoding("utf8");
+    child.stdout!.on("data", (data: string) => {
+      const line = data.split("\n").find((entry) => entry.trim());
+      if (line) response = JSON.parse(line) as typeof response;
+    });
+    child.stderr!.on("data", (data: string) => { stderr += data; });
+    child.stdin!.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })}\n`);
+    await waitFor(() => Boolean(response) || Boolean(child?.exitCode));
+    assert.equal(response?.result?.serverInfo?.name, "editorlm", stderr);
+  } finally {
+    child?.kill();
+    await rm(runtimeRoot, { recursive: true, force: true });
+  }
 });
 
 test("Stage 8 bridge compares its local authentication secret safely", () => {

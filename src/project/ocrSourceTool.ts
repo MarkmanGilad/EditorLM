@@ -14,6 +14,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
+from project_layout import require_evidence_source
 
 
 SCHEMA_VERSION = 1
@@ -48,11 +49,12 @@ def write_json(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def source_path(value):
+def source_path(project_root, value):
     value = value.replace("\\", "/")
     path = PurePosixPath(value)
     if path.is_absolute() or ".." in path.parts or len(path.parts) < 2 or path.parts[0] != "sources":
         raise ValueError("--source must be a relative file path beneath sources/.")
+    require_evidence_source(project_root, path.as_posix())
     if path.suffix.lower() not in SUPPORTED:
         raise ValueError("OCR accepts only PDF or supported image sources.")
     return path.as_posix()
@@ -681,7 +683,7 @@ def main():
     parser.add_argument("--agent-vision-pages", help="Comma-separated 1-based pages or ranges to route through agent vision; other non-selectable pages use local OCR.")
     args = parser.parse_args()
     project_root = Path(args.project_root).resolve()
-    relative_path = source_path(args.source)
+    relative_path = source_path(project_root, args.source)
     original = (project_root / Path(*PurePosixPath(relative_path).parts)).resolve()
     try:
         original.relative_to((project_root / "sources").resolve())

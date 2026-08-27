@@ -83,7 +83,7 @@ The EditorLM panel appears below VS Code's native file tree in the Explorer side
 - a workspace-local **Clean view / Show EditorLM files** selector that changes only EditorLM-owned Explorer exclusions;
 - one prominent **Ask the agent how to continue** direction.
 
-The panel does not inspect `PROJECT_SUBJECT.md`, corpus completion markers, plans, or drafts. Its visibility selector only merges or removes `.editorlm/`, `.vscode/`, and root `AGENTS.md` entries in the current workspace's `files.exclude` setting; it never changes files, corpus state, or user-defined exclusions. The panel does not choose a stage, display named prompts, explain the workflow, list source paths, link artifacts, restore workflow defaults, or expose processing controls. Research, Project Definition, Source Processing, embedding, Plan, Draft, Review, and Verify remain Codex-led through managed skills, canonical artifacts, and approved local tools.
+The panel does not inspect `work/PROJECT_SUBJECT.md`, corpus completion markers, plans, or working documents. Its visibility selector only merges or removes `.editorlm/`, `.vscode/`, root `AGENTS.md`, and root `.gitignore` entries in the current workspace's `files.exclude` setting; it never changes files, corpus state, or user-defined exclusions. The panel does not choose a stage, display named prompts, explain the workflow, list source paths, link artifacts, restore workflow defaults, or expose processing controls. Research, Project Definition, Source Processing, embedding, Plan, Draft, Review, and Verify remain Codex-led through managed skills, canonical artifacts, and approved local tools.
 
 Codex remains the independent right-side chat. EditorLM does not rely on modifying Codex's own view and may never silently start processing, send source material to a provider, or apply a Codex edit.
 
@@ -149,8 +149,8 @@ Exact-word search is not an EditorLM feature. Codex uses its existing Python and
 | `sources/` | Original user source files | User |
 | `excluded/` | User-managed documents deliberately outside the active corpus; no processing or index records | User |
 | `docs/PROJECT_MAP.md` | Main Codex navigation file: links active Project Subject, corpus map, knowledge, working artifacts, and skills | EditorLM-generated, user-readable and editable |
-| `planning/plan.md` | Main user/Codex plan containing the document outline and section structure | User and Codex |
-| `planning/`, `draft/` | Markdown working documents | User and Codex |
+| `work/PLAN.md` | Main user/Codex plan containing the document outline and section structure | User and Codex |
+| `work/` | Every editable or generated project artifact and format | User and Codex |
 | `knowledge/` | Corpus map, general summaries, context-directed summaries | EditorLM-generated but user-readable |
 | `skills/`, `AGENTS.md` | Project Codex instructions and reusable skills | User-editable |
 | `.editorlm/` | Normalized text, source mappings, and `index.sqlite` with vectors, chunks, and only the source-version/location links needed to keep retrieval correct | EditorLM internal state |

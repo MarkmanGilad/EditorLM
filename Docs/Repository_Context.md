@@ -14,7 +14,7 @@ Packaging context: the project-setup and packaging documents now cover the Windo
 | [EditorLM Project Summary](EditorLM_Project_Summary.md) | The enduring product vision, core differentiation, workflow, and principles. |
 | [Planning Outline](Planning_Outline.md) | Ordered planning work, approved decisions, and the remaining planning sequence. |
 | [Implementation Stages](Implementation/00_Overview.md) | Numbered implementation-stage documents, with completion status and all unfinished work consolidated in Stage 15. |
-| [Stage 1 — Project Setup](Implementation/01_Project_Setup.md) | Implemented compact workspace layout: consistently enforced EditorLM account gate, folder/language initialization, hidden and Git-ignored `.editorlm/` area, managed skills/tools, automatic source registration, initialization-only panel/welcome surfaces, and local VSIX update workflow. |
+| [Stage 1 — Project Setup](Implementation/01_Project_Setup.md) | Implemented and packaged in 0.2.9: visible `sources/` and `work/`, hidden `.editorlm/`, reserved non-evidence source-material subtrees, collision-safe legacy migration, account/language setup, managed skills/tools, and automatic source registration. |
 | [Stage 1A — Project File Visibility Toggle](Implementation/01A_Project_File_Visibility_Toggle.md) | Implemented initialized-panel selector that switches the native Explorer between a clean view and visible EditorLM project-shell files while preserving user settings and all project contents. |
 | [Stage 2 — Project Subject](Implementation/02_Project_Subject.md) | Implemented user-and-Codex agreement on the active Project Subject after local source registration and before AI source processing. |
 | [Stage 3 — Add Sources](Implementation/03_Add_Sources.md) | Implemented pre-subject source collection using normal Windows or VS Code file operations, automatic local registration, and placement warnings. |
@@ -25,10 +25,11 @@ Packaging context: the project-setup and packaging documents now cover the Windo
 | [Stage 6 — Format Processing and Source Locations](Implementation/06_Format_Processing_and_Source_Locations.md) | Finished local extraction and source-location handling for supported special formats and non-text visual routing. |
 | [Stage 7 — EditorLM Account and Embedding Gateway](Implementation/07_EditorLM_Account_and_Gateway.md) | Finished, deployed, and live-verified invite-only-beta account and embedding gateway. |
 | [Stage 8 — Embeddings and Semantic Retrieval](Implementation/08_Embeddings_and_Semantic_Retrieval.md) | Finished local embedding, SQLite retrieval, MCP tools, consent, recovery, and typed page-span results. |
-| [Stage 9 — Planning, Drafting, Verification, and Delivery](Implementation/09_Planning_Drafting_Verification_and_Delivery.md) | Finished writing flow, DOCX/PPTX delivery guidance, Hebrew DOCX tooling, and original-page evidence packets. |
+| [Stage 9 — Planning, Drafting, Verification, and Delivery](Implementation/09_Planning_Drafting_Verification_and_Delivery.md) | Finished writing flow, DOCX/PPTX delivery guidance, Hebrew DOCX tooling, and sectioned original-page evidence packets with verified cover pages. |
 | [Stage 10 — OCR and Agent-Reviewed Text](Implementation/10_OCR_and_Agent_Reviewed_Text.md) | Finished page-aware readable text and per-page selectable/OCR/vision routing, packaged in EditorLM 0.2.8. |
 | [Stage 11 — Directed Document Retrieval for Evidence Gaps](Implementation/11_Directed_Document_Retrieval_for_Evidence_Gaps.md) | Not implemented and outside the current beta; retained as a possible post-beta specification. |
 | [Stage 12 — Evaluation, Privacy, and Packaging](Implementation/12_Evaluation_Privacy_and_Packaging.md) | Not finished; contains detailed release-evaluation procedures while Stage 15 holds the status checklist. |
+| [TEMP — Single-Window Windows Installer Prototype](Implementation/TEMP_Single_Window_Windows_Installer.md) | Exploratory, unapproved, separately packaged Windows installer that shows one visible progress window and verifies post-VSIX activation with a nonce receipt before first-run onboarding evaluation. |
 | [Stage 13 — Protected Workflow Policy Service](Implementation/13_Protected_Workflow_Policy_Service.md) | Not implemented optional post-beta policy-protection service. |
 | [Stage 14 — Production Deployment and Operations](Implementation/14_Production_Deployment_and_Operations.md) | Partially implemented: beta gateway deployed; public production operations remain. |
 | [Stage 15 — Remaining Implementation and Release Work](Implementation/15_Remaining_Implementation_and_Release_Work.md) | Single authoritative ledger for unfinished implementation, release evaluations, optional post-beta features, and full-roadmap completion. |
@@ -41,7 +42,7 @@ Packaging context: the project-setup and packaging documents now cover the Windo
 | [Supabase Gateway Deployment](../gateway/supabase/README.md) | Deployment order for the invite-only beta account records and the narrow server-side embedding gateway. |
 | [Source Processing Design](Source_Processing_Design.md) | The user-controlled flow for turning sources into context-directed knowledge artifacts and local semantic retrieval data. |
 | [Corpus Navigation and Knowledge Architecture](Corpus_Navigation_and_Knowledge_Architecture.md) | Draft complete artifact hierarchy and Codex reading strategy for navigating a large source corpus. |
-| [Project Map File Design](Project_Context_File_Design.md) | The hidden `.editorlm/PROJECT_MAP.md` navigation entry point, including optional base, example, draft, and deliverable links. |
+| [Project Map File Design](Project_Context_File_Design.md) | The hidden `.editorlm/PROJECT_MAP.md` navigation entry point for `sources/`, `work/`, local knowledge, and managed/user skills. |
 | [Repository Context](Repository_Context.md) | This index of repository documentation. |
 | [Project Guide](../AGENTS.md) | Repository-wide working rules for people and agents. |
 

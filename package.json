@@ -2,7 +2,7 @@
   "name": "editorlm",
   "displayName": "EditorLM",
   "description": "A source-grounded document-development environment for VS Code.",
-  "version": "0.2.8",
+  "version": "0.2.16",
   "publisher": "editorlm",
   "author": "Gilad Markman",
   "private": true,
@@ -14,14 +14,33 @@
   ],
   "main": "./out/src/extension.js",
   "activationEvents": [
-    "onStartupFinished"
+    "onStartupFinished",
+    "onUri"
   ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true,
+      "description": "EditorLM registers local source metadata and shows project setup in Restricted Mode. Source processing and external actions still require the normal user and agent approvals."
+    }
+  },
   "extensionDependencies": [
     "openai.chatgpt",
-    "mathematic.vscode-pdf",
-    "silurus.office-open-xml-viewer"
+    "silurus.office-open-xml-viewer",
+    "pdconsec.vscode-print"
   ],
   "contributes": {
+    "customEditors": [
+      {
+        "viewType": "editorlm.pdfView",
+        "displayName": "EditorLM PDF Viewer",
+        "selector": [
+          {
+            "filenamePattern": "*.pdf"
+          }
+        ],
+        "priority": "default"
+      }
+    ],
     "commands": [
       {
         "command": "editorlm.initializeProject",
@@ -42,14 +61,26 @@
       {
         "command": "editorlm.disableCodexTools",
         "title": "EditorLM: Remove Tools from Codex"
+      },
+      {
+        "command": "editorlm.simplifyProjectStructure",
+        "title": "EditorLM: Simplify Project Structure"
       }
     ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "editorlm-activitybar",
+          "title": "EditorLM",
+          "icon": "media/editorlm.svg"
+        }
+      ]
+    },
     "views": {
-      "explorer": [
+      "editorlm-activitybar": [
         {
           "id": "editorlm.home",
           "name": "EditorLM",
-          "icon": "media/editorlm.svg",
           "type": "webview",
           "visibility": "visible"
         }
@@ -72,6 +103,20 @@
           "type": "boolean",
           "default": true,
           "description": "Hide VS Code's built-in Welcome page while EditorLM handles initial account and project setup. This updates the global workbench startup editor preference."
+        },
+        "editorlm.pdfDefaultZoomValue": {
+          "type": "string",
+          "default": "auto",
+          "scope": "resource",
+          "enum": ["auto", "page-actual", "page-fit", "page-width", "50", "75", "100", "125", "150", "200"],
+          "description": "Default zoom level for the local EditorLM PDF viewer."
+        },
+        "editorlm.pdfSidebarViewOnLoad": {
+          "type": "number",
+          "default": 0,
+          "scope": "resource",
+          "enum": [-1, 0, 1, 2, 3, 4],
+          "description": "PDF sidebar shown on load: restore, none, thumbnails, outline, attachments, or layers."
         }
       }
     }
@@ -84,6 +129,7 @@
     "test": "npm run compile && node --test out/test/*.test.js",
     "package:vsix": "npm test && powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"New-Item -ItemType Directory -Force -Path release | Out-Null\" && npx.cmd --yes --package=@vscode/vsce vsce package --allow-missing-repository --no-dependencies --out release\\editorlm-%npm_package_version%.vsix",
     "package:installer": "npm run package:vsix && powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\\build-installer.ps1 -Version %npm_package_version%",
+    "package:installer:single-window": "npm run package:vsix && powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\\build-installer.ps1 -Version %npm_package_version% -SingleWindow",
     "package:macos": "npm run package:vsix && python scripts\\build-macos-installer.py --version %npm_package_version%",
     "package:release": "npm run package:vsix && powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\\build-installer.ps1 -Version %npm_package_version% && python scripts\\build-macos-installer.py --version %npm_package_version%",
     "install:local": "npm run package:vsix && code --install-extension release\\editorlm-%npm_package_version%.vsix --force"

@@ -5,6 +5,18 @@
   #error RepositoryRoot must be supplied by the build script.
 #endif
 
+#ifdef SingleWindowPrototype
+  #define InstallerScript "Install-EditorLM-SingleWindow.ps1"
+  #define SetupOutputName "EditorLM-SingleWindow-Setup-" + Version
+  #define SetupInstruction "VS Code will open one EditorLM window and show live setup progress. Keep that window open until the EditorLM account screen appears."
+  #define SetupProgressCaption "Installing EditorLM. Keep the one EditorLM window open until its account screen appears..."
+#else
+  #define InstallerScript "Install-EditorLM.ps1"
+  #define SetupOutputName "EditorLM-Setup-" + Version
+  #define SetupInstruction "During setup, VS Code may open and close more than once. Do not close these temporary windows or start working yet. Wait until setup finishes and the final EditorLM window opens."
+  #define SetupProgressCaption "Installing EditorLM. VS Code may open and close; wait for the final EditorLM window..."
+#endif
+
 [Setup]
 AppId=EditorLM
 AppName=EditorLM
@@ -15,7 +27,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 CreateAppDir=no
 DisableProgramGroupPage=yes
 OutputDir={#RepositoryRoot}\release
-OutputBaseFilename=EditorLM-Setup-{#Version}
+OutputBaseFilename={#SetupOutputName}
 Compression=lzma2/max
 SolidCompression=yes
 PrivilegesRequired=lowest
@@ -27,7 +39,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
 Source: "{#RepositoryRoot}\release\editorlm-{#Version}.vsix"; DestDir: "{tmp}"; Flags: deleteafterinstall
-Source: "{#RepositoryRoot}\installer\Install-EditorLM.ps1"; DestDir: "{tmp}"; Flags: deleteafterinstall
+Source: "{#RepositoryRoot}\installer\{#InstallerScript}"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "{#RepositoryRoot}\installer\python-requirements-runtime.txt"; DestDir: "{tmp}"; Flags: deleteafterinstall
 
 [Code]
@@ -51,7 +63,7 @@ begin
   UsageConsentPage := CreateInputOptionPage(wpWelcome,
     'Before installing EditorLM',
     'Confirm both usage conditions',
-    'During setup, VS Code may open and close more than once. Do not close these temporary windows or start working yet. Wait until setup finishes and the final EditorLM window opens.' + #13#10 + #13#10 +
+    '{#SetupInstruction}' + #13#10 + #13#10 +
     'EditorLM also registers and allows its five local Codex tools so they can run without repeated prompts. You can remove them later. These acknowledgements do not authorize a future token purchase.',
     False, False);
   UsageConsentPage.Add('Codex uses my ChatGPT account and is subject to my ChatGPT plan and usage limits.');
@@ -97,12 +109,14 @@ begin
   if CurStep <> ssPostInstall then
     exit;
 
+  { Save consent before VS Code activation so first-run does not ask for the same acknowledgements again. }
+  SaveUsageConsent();
   LogPath := ExpandConstant('{localappdata}\EditorLM\logs\install-{#Version}.log');
-  WizardForm.StatusLabel.Caption := 'Installing EditorLM. VS Code may open and close; wait for the final EditorLM window...';
+  WizardForm.StatusLabel.Caption := '{#SetupProgressCaption}';
   WizardForm.ProgressGauge.Style := npbstMarquee;
 
   Parameters := '-NoProfile -ExecutionPolicy Bypass -File "' +
-    ExpandConstant('{tmp}\Install-EditorLM.ps1') + '" -LogPath "' + LogPath + '"';
+    ExpandConstant('{tmp}\{#InstallerScript}') + '" -LogPath "' + LogPath + '"';
 
   if (not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
       Parameters, ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ResultCode)) or
@@ -115,7 +129,6 @@ begin
     RaiseException('EditorLM installation failed. See the installation log for details.');
   end;
 
-  SaveUsageConsent();
   WizardForm.ProgressGauge.Style := npbstNormal;
   WizardForm.StatusLabel.Caption := 'EditorLM installation completed.';
 end;

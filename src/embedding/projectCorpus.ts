@@ -1,5 +1,6 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import { isEvidenceSourcePath, readProjectLayoutVersion } from "../core/projectLayout.js";
 
 import { getSourceFormat, isDirectTextSourcePath } from "../shared/sourceFormats.js";
 import { fingerprintSource, normalizeRelativePath, sha256 } from "./fingerprints.js";
@@ -46,6 +47,7 @@ export interface CorpusProcessingStatus {
 
 export async function readCorpusProcessingStatus(projectRoot: string): Promise<CorpusProcessingStatus> {
   const root = path.resolve(projectRoot);
+  const layoutVersion = await readProjectLayoutVersion(root);
   await assertInitializedProject(root);
   const corpusMap = await readCorpusMap(root);
   let registry: SourceRegistry;
@@ -55,7 +57,7 @@ export async function readCorpusProcessingStatus(projectRoot: string): Promise<C
     return { registeredSources: 0, corpusMappedSources: 0, mappedSourcePaths: [], sourceProcessingComplete: false, embeddableSources: 0 };
   }
   if (registry.schemaVersion !== 1 || !registry.sources) throw new Error("The EditorLM source registry is invalid.");
-  const registeredPaths = Object.keys(registry.sources).sort();
+  const registeredPaths = Object.keys(registry.sources).filter((value) => isEvidenceSourcePath(value, layoutVersion)).sort();
   const mapState = inspectCorpusMap(corpusMap, registeredPaths);
   const readinessScope = mapState.sourceProcessingComplete
     ? mapState.mappedSourcePaths
@@ -79,19 +81,20 @@ export async function readCorpusProcessingStatus(projectRoot: string): Promise<C
 
 export async function loadEmbeddableSources(projectRoot: string, requestedPaths?: readonly string[]): Promise<EmbeddableSource[]> {
   const root = path.resolve(projectRoot);
+  const layoutVersion = await readProjectLayoutVersion(root);
   await assertInitializedProject(root);
   const corpusMap = await readCorpusMap(root);
   const registry = await readJson<SourceRegistry>(path.join(root, ".editorlm", "state", "source-registry.json"));
   if (registry.schemaVersion !== 1 || !registry.sources) throw new Error("The EditorLM source registry is invalid.");
 
-  const available = Object.keys(registry.sources).sort();
+  const available = Object.keys(registry.sources).filter((value) => isEvidenceSourcePath(value, layoutVersion)).sort();
   const mapState = inspectCorpusMap(corpusMap, available);
   if (!mapState.sourceProcessingComplete && requestedPaths === undefined) {
     throw new Error("Name an explicit processed-source scope while corpus Source Processing is incomplete.");
   }
   const selected = requestedPaths === undefined
     ? mapState.mappedSourcePaths
-    : [...new Set(requestedPaths.map(validateSourcePath))].sort();
+    : [...new Set(requestedPaths.map((value) => validateSourcePath(value, layoutVersion)))].sort();
   if (selected.length === 0) throw new Error("No registered sources were selected.");
 
   const sources: EmbeddableSource[] = [];
@@ -255,9 +258,9 @@ export async function assertInitializedProject(projectRoot: string): Promise<voi
   if (!agents || !projectMap) throw new Error("The active folder is not an initialized EditorLM project.");
 }
 
-function validateSourcePath(value: string): string {
+function validateSourcePath(value: string, layoutVersion: 1 | 2): string {
   const normalized = normalizeRelativePath(value);
-  if (!normalized.startsWith("sources/") || normalized.includes("../") || path.isAbsolute(value)) {
+  if (!isEvidenceSourcePath(normalized, layoutVersion)) {
     throw new Error(`Embedding scope must contain only relative paths beneath sources/: ${value}`);
   }
   return normalized;

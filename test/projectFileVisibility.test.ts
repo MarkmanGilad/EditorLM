@@ -17,6 +17,7 @@ test("clean view adds only EditorLM-owned exclusions", () => {
     "**/.editorlm": true,
     "**/.vscode": true,
     "**/AGENTS.md": true,
+    "**/.gitignore": true,
   });
   assert.deepEqual(original, { "**/*.tmp": true, "**/generated": { when: "$(basename).ts" } });
 });
@@ -26,11 +27,12 @@ test("show EditorLM files removes only EditorLM-owned exclusions", () => {
     "**/.editorlm": true,
     "**/.vscode": true,
     "**/AGENTS.md": true,
+    "**/.gitignore": true,
     "**/*.tmp": true,
   }, "show-editorlm");
 
   assert.deepEqual(updated, { "**/*.tmp": true });
-  assert.equal(editorLmFileExclusionKeys.length, 3);
+  assert.equal(editorLmFileExclusionKeys.length, 4);
 });
 
 test("visibility state distinguishes local clean view from inherited hiding", () => {
@@ -38,6 +40,7 @@ test("visibility state distinguishes local clean view from inherited hiding", ()
     "**/.editorlm": true,
     "**/.vscode": true,
     "**/AGENTS.md": true,
+    "**/.gitignore": true,
   }), { mode: "clean", limitedByOtherSettings: false });
 
   assert.deepEqual(getProjectFileVisibilityState({}, { "**/.editorlm": true }), {

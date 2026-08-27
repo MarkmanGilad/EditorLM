@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
   [Parameter(Mandatory)]
-  [string]$Version
+  [string]$Version,
+  [switch]$SingleWindow
 )
 
 Set-StrictMode -Version Latest
@@ -12,7 +13,8 @@ $installerSource = Join-Path $repositoryRoot "installer"
 $releaseRoot = Join-Path $repositoryRoot "release"
 $vsixPath = Join-Path $releaseRoot "editorlm-$Version.vsix"
 $installerDefinition = Join-Path $installerSource "EditorLM.iss"
-$setupPath = Join-Path $releaseRoot "EditorLM-Setup-$Version.exe"
+$setupFileName = if ($SingleWindow) { "EditorLM-SingleWindow-Setup-$Version.exe" } else { "EditorLM-Setup-$Version.exe" }
+$setupPath = Join-Path $releaseRoot $setupFileName
 
 if (-not (Test-Path -LiteralPath $vsixPath -PathType Leaf)) {
   throw "Expected VSIX was not found: $vsixPath"
@@ -36,7 +38,11 @@ if (Test-Path -LiteralPath $setupPath) {
   Remove-Item -LiteralPath $setupPath -Force
 }
 
-& $compiler "/DVersion=$Version" "/DRepositoryRoot=$repositoryRoot" $installerDefinition
+$compilerArguments = @("/DVersion=$Version", "/DRepositoryRoot=$repositoryRoot")
+if ($SingleWindow) {
+  $compilerArguments += "/DSingleWindowPrototype=1"
+}
+& $compiler @compilerArguments $installerDefinition
 if ($LASTEXITCODE -ne 0) {
   throw "Inno Setup failed with exit code $LASTEXITCODE."
 }

@@ -191,14 +191,14 @@ vscode_app="$(install_vscode_if_needed)"
 code_command="$vscode_app/Contents/Resources/app/bin/code"
 ensure_profile "$vscode_app" "$code_command"
 
-install_profile_extension "$code_command" "openai.chatgpt" "Codex"
-install_profile_extension "$code_command" "mathematic.vscode-pdf" "PDF Viewer"
-install_profile_extension "$code_command" "silurus.office-open-xml-viewer" "Office Open XML Viewer"
+install_profile_extension "$code_command" "openai.chatgpt" "Codex" force
+install_profile_extension "$code_command" "silurus.office-open-xml-viewer" "Office Open XML Viewer" force
+install_profile_extension "$code_command" "pdconsec.vscode-print" "Print" force
 remove_legacy_profile_extension "$code_command" "imfing.office-viewer-vscode"
 install_profile_extension "$code_command" "$SCRIPT_DIR/editorlm-$EDITORLM_VERSION.vsix" "EditorLM" force
 
 installed_extensions="$("$code_command" --profile "$EDITORLM_PROFILE" --list-extensions)"
-for required_extension in "openai.chatgpt" "mathematic.vscode-pdf" "silurus.office-open-xml-viewer" "editorlm.editorlm"; do
+for required_extension in "openai.chatgpt" "silurus.office-open-xml-viewer" "pdconsec.vscode-print" "editorlm.editorlm"; do
   if ! printf '%s\n' "$installed_extensions" | /usr/bin/grep -Fxq "$required_extension"; then
     echo "Required extension '$required_extension' was not verified."
     exit 1

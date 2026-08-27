@@ -4,12 +4,20 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 
 import { getPrimaryInitializationAction } from "./core/projectWorkflow.js";
+import { isReservedSourceMaterialPath, readProjectLayoutVersion } from "./core/projectLayout.js";
 import { acceptUsageConsent, hasUsageConsent } from "./core/usageConsent.js";
 import { codexExtensionId, ensureCodexSidebar } from "./integrations/codexSidebar.js";
 import {
+  resolveInstallerActivationRequest,
+  writeInstallerActivationReceipt,
+} from "./integrations/installerActivation.js";
+import {
   initializeProject,
   migrateProjectMapName,
+  refreshProjectMap,
+  restoreEditorLmWorkflowDefaults,
   type ProjectLanguages,
+  upgradeProjectEditorAssociations,
   upgradeProjectSubjectStartGuidance,
 } from "./project/projectInitializer.js";
 import {
@@ -25,12 +33,15 @@ import {
   processExistingBasicTextSources,
   removeBasicSourcePath,
 } from "./sources/basicProcessing.js";
-import { getEditorLmPanelHtml, type PanelAction, type SetupLanguages } from "./ui/panel.js";
+import { getEditorLmPanelHtml, SUPPORTED_SETUP_LANGUAGES, type PanelAction, type SetupLanguages } from "./ui/panel.js";
 import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/welcome.js";
 import { EditorLmAccountService } from "./gateway/accountService.js";
 import { EditorLmEmbeddingGatewayClient } from "./gateway/embeddingGatewayClient.js";
 import { startEditorLmBridge } from "./integrations/editorLmBridge.js";
 import { applyInstallationMcpRegistration, disableEditorLmMcp, enableEditorLmMcp, refreshRegisteredMcpRuntime } from "./integrations/codexMcpRegistration.js";
+import { resolvePdfPageTarget } from "./integrations/pdfPageNavigation.js";
+import { EditorLmPdfViewerProvider, editorLmPdfViewType } from "./integrations/pdfViewer.js";
+import { executeProjectStructureMigration, planProjectStructureMigration } from "./project/projectStructureMigration.js";
 
 let activeWelcomePanel: vscode.WebviewPanel | undefined;
 let welcomeSetupInProgress = false;
@@ -44,6 +55,7 @@ interface SourceReconciliationState {
 type SourceWatcherChange = "upsert" | "remove";
 
 export function activate(context: vscode.ExtensionContext): void {
+  context.subscriptions.push(EditorLmPdfViewerProvider.register(context));
   void suppressMicrosoftWelcome();
   const closeWelcomeTimer = setTimeout(() => void closeMicrosoftWelcomeTabs(), 250);
   context.subscriptions.push(
@@ -64,6 +76,17 @@ export function activate(context: vscode.ExtensionContext): void {
   const provider = new EditorLmPanelProvider(accountService, () => void refreshWelcomePanel(accountService));
   context.subscriptions.push(vscode.window.registerUriHandler({
     handleUri: async (uri) => {
+      const installerActivation = resolveInstallerActivationRequest(uri.path, uri.query);
+      if (installerActivation) {
+        await openCodexSidebar();
+        await openWelcome(accountService, provider);
+        await writeInstallerActivationReceipt(installerActivation);
+        return;
+      }
+      if (uri.path === "/open-pdf") {
+        await handlePdfPageUri(uri);
+        return;
+      }
       if (uri.path !== "/auth-callback") return;
       try {
         const state = await accountService.completePasswordlessSignIn(uri);
@@ -90,6 +113,7 @@ export function activate(context: vscode.ExtensionContext): void {
   if (existingRoot) {
     sourceReconciliation.run = migrateProjectMapName(existingRoot.fsPath)
       .then(() => upgradeProjectSubjectStartGuidance(existingRoot.fsPath))
+      .then(() => upgradeProjectEditorAssociations(existingRoot.fsPath))
       .then(async () => {
         if (await pathExists(path.join(existingRoot.fsPath, "AGENTS.md"))) {
           await processExistingBasicTextSources(existingRoot.fsPath);
@@ -130,6 +154,36 @@ export function activate(context: vscode.ExtensionContext): void {
       await enableEditorLmMcp(context, bridge.registryPath);
     }),
     vscode.commands.registerCommand("editorlm.disableCodexTools", () => disableEditorLmMcp()),
+    vscode.commands.registerCommand("editorlm.openPdfAtPage", async (relativePath: string, page: number) => {
+      const query = new URLSearchParams({ path: relativePath, page: String(page) }).toString();
+      await openPdfAtPage(resolvePdfPageTarget(requireWorkspaceRoot().fsPath, query));
+    }),
+    vscode.commands.registerCommand("editorlm.simplifyProjectStructure", async () => {
+      const root = getWorkspaceRoot();
+      if (!root || !await pathExists(path.join(root.fsPath, "AGENTS.md"))) {
+        void vscode.window.showWarningMessage("Open an initialized EditorLM project first.");
+        return;
+      }
+      if (await readProjectLayoutVersion(root.fsPath) === 2) {
+        void vscode.window.showInformationMessage("This project already uses the simplified structure.");
+        return;
+      }
+      const migration = await planProjectStructureMigration(root.fsPath);
+      if (migration.conflicts.length > 0) {
+        const details = migration.conflicts.map((item) => `${item.from} → ${item.to}`).join("\n");
+        void vscode.window.showErrorMessage(`Resolve these path conflicts before migration:\n${details}`, { modal: true });
+        return;
+      }
+      const preview = migration.moves.length === 0 ? "Create work/ and enable the simplified layout." : migration.moves.map((item) => `${item.from} → ${item.to}`).join("\n");
+      const choice = await vscode.window.showWarningMessage(`Apply the simplified EditorLM project structure?\n${preview}`, { modal: true }, "Apply Migration");
+      if (choice !== "Apply Migration") return;
+      await executeProjectStructureMigration(root.fsPath, migration);
+      await restoreEditorLmWorkflowDefaults(root.fsPath);
+      await refreshProjectMap(root.fsPath);
+      await processExistingBasicTextSources(root.fsPath);
+      provider.refresh();
+      void vscode.window.showInformationMessage("EditorLM project structure updated. Ask the agent to update any old paths inside user documents.");
+    }),
   );
 
   void openCodexSidebar();
@@ -142,6 +196,45 @@ export function activate(context: vscode.ExtensionContext): void {
       clearTimeout(sourceReconciliation.timer);
     }
   }));
+
+}
+
+async function handlePdfPageUri(uri: vscode.Uri): Promise<void> {
+  try {
+    const target = resolvePdfPageTarget(requireWorkspaceRoot().fsPath, uri.query);
+    await openPdfAtPage(target);
+  } catch (error) {
+    void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM could not open the PDF page.");
+  }
+}
+
+async function openPdfAtPage(target: { absolutePath: string; page: number }): Promise<void> {
+  const resource = vscode.Uri.file(target.absolutePath);
+  await vscode.workspace.fs.stat(resource);
+
+  const matchingTabs = vscode.window.tabGroups.all.flatMap((group) => group.tabs).filter((tab) => {
+    const input = tab.input;
+    return input instanceof vscode.TabInputCustom
+      && input.uri.fsPath.localeCompare(resource.fsPath, undefined, { sensitivity: "accent" }) === 0;
+  });
+  if (matchingTabs.length > 0) {
+    await vscode.window.tabGroups.close(matchingTabs, true);
+  }
+
+  await vscode.commands.executeCommand(
+    "vscode.openWith",
+    resource.with({ fragment: `page=${target.page}` }),
+    editorLmPdfViewType,
+    { preview: false },
+  );
+}
+
+function requireWorkspaceRoot(): vscode.Uri {
+  const root = getWorkspaceRoot();
+  if (!root) {
+    throw new Error("Open an EditorLM project folder first.");
+  }
+  return root;
 }
 
 /** A deliberate, non-workflow diagnostic used only to validate the hosted gateway. */
@@ -286,6 +379,11 @@ async function openWelcomeIfNeeded(accountService: EditorLmAccountService, provi
 }
 
 async function openWelcome(accountService: EditorLmAccountService, provider: EditorLmPanelProvider): Promise<void> {
+  if (activeWelcomePanel) {
+    activeWelcomePanel.reveal(vscode.ViewColumn.Active);
+    await refreshWelcomePanel(accountService);
+    return;
+  }
   const panel = vscode.window.createWebviewPanel(
     "editorlm.welcome",
     "EditorLM Setup",
@@ -471,7 +569,25 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
 
 async function discoverSourceInventory(root: vscode.Uri): Promise<SourceInventory> {
   const files = await vscode.workspace.findFiles(new vscode.RelativePattern(root, "**/*"));
-  return collectSourceInventory(files.map((file) => vscode.workspace.asRelativePath(file, false)));
+  const relativePaths = files.map((file) => vscode.workspace.asRelativePath(file, false));
+  const layoutVersion = await readProjectLayoutVersion(root.fsPath);
+  if (layoutVersion === 2) await notifyReservedSourceFolders(root.fsPath, relativePaths);
+  return collectSourceInventory(relativePaths, layoutVersion);
+}
+
+async function notifyReservedSourceFolders(root: string, relativePaths: readonly string[]): Promise<void> {
+  const settingsPath = path.join(root, ".editorlm", "state", "project-settings.json");
+  let settings: Record<string, unknown> = {};
+  try { settings = JSON.parse(await fs.readFile(settingsPath, "utf8")) as Record<string, unknown>; } catch { return; }
+  const acknowledged = new Set(Array.isArray(settings.reservedFolderNotices) ? settings.reservedFolderNotices.filter((v): v is string => typeof v === "string") : []);
+  const populated = [...new Set(relativePaths.filter((value) => isReservedSourceMaterialPath(value, 2)).map((value) => value.replace(/\\/g, "/").split("/")[1]!.toLowerCase()))];
+  for (const folder of populated) {
+    if (acknowledged.has(folder)) continue;
+    acknowledged.add(folder);
+    void vscode.window.showInformationMessage(`Files under sources/${folder}/ are not evidence. Move genuine evidence elsewhere under sources/.`);
+  }
+  settings.reservedFolderNotices = [...acknowledged].sort();
+  await fs.writeFile(settingsPath, `${JSON.stringify(settings, null, 2)}\n`, "utf8");
 }
 
 function readProjectFileVisibility(root: vscode.Uri) {
@@ -599,7 +715,7 @@ async function initializeActiveProject(
 }
 
 function isSetupLanguage(value: string | undefined): value is SetupLanguages["conversation"] {
-  return value === "English" || value === "Hebrew";
+  return value !== undefined && (SUPPORTED_SETUP_LANGUAGES as readonly string[]).includes(value);
 }
 
 async function pathExists(target: string): Promise<boolean> {

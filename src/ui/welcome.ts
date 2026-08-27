@@ -68,8 +68,9 @@ export function getWelcomeHtml(state: WelcomeState): string {
 </head>
 <body>
   <main>
-    <h1>EditorLM Setup</h1>
+    <h1>Welcome to EditorLM</h1>
     <p class="lead">Register the account, initialize the folder, and register local source files.</p>
+    <p class="status">Codex needs its own sign-in too: if it asks, complete Next and Sign In in Codex's own panel.</p>
     ${currentStep}
   </main>
   <script>

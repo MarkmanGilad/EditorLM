@@ -29,19 +29,19 @@ After Stage 10 implementation and before final release approval, run its reprodu
 
 ## Required writing and rendered-deliverable evaluation
 
-Before final release approval, run the Stage 9 behavioral evaluations in a real initialized EditorLM project. Generated skill-text assertions are necessary migration checks but do not prove that Codex can preserve a base document, use examples without treating them as evidence, verify claims, or create a correct final deliverable.
+Before final release approval, run the Stage 9 behavioral evaluations in a real initialized EditorLM project. Generated skill-text assertions are necessary migration checks but do not prove that Codex can preserve a starter document, use examples without treating them as evidence, verify claims, or create a correct final deliverable.
 
 First add a small reproducible Stage 9 capability package: fixed Markdown/DOCX/PPTX inputs, an exact command sequence or evaluation script, original/output hashes, tool and runtime versions, rendered-preview checks, and a generated evidence report. Generated outputs may remain temporary, but another supported EditorLM environment must be able to repeat the run. The earlier temporary capability spike is manual evidence only and does not close this release gate.
 
 The release evaluation must include:
 
-- A DOCX base document whose original hash remains unchanged while a working copy and final DOCX are developed.
+- A DOCX starter document whose original hash remains unchanged while a working copy and final DOCX are developed.
 - A non-editable base such as PDF or image, proving Codex uses it as a reference and creates a separate editable artifact.
-- Multiple files under `examples/`, proving their approved structure/style affects the result while their factual content, citations, and references do not become evidence.
-- An intentionally unsupported claim inherited from a base document, which must remain unsupported until corrected, removed, or explicitly accepted.
+- Multiple files under `sources/examples/`, proving their approved structure/style affects the result while their factual content, citations, and references do not become evidence.
+- An intentionally unsupported claim inherited from a starter document, which must remain unsupported until corrected, removed, or explicitly accepted.
 - A final DOCX and PPTX rendered to pages/slides and visually inspected for clipping, overflow, broken multilingual text, missing content, and unreadable references.
 - Source/reference checks proving that final claims and citations resolve to original registered evidence and precise locations.
-- Registry and corpus-map checks proving that `base/`, `examples/`, `draft/`, and `deliverables/` never became sources, summaries, chunks, or embeddings.
+- Registry and corpus-map checks proving that the three reserved direct source subtrees and `work/` never became sources, summaries, chunks, or embeddings, while same-named nested evidence folders still do.
 
 Record the input/output hashes, artifact tree, verification record, rendered previews, registry state, and deviations. Failure blocks final release approval.
 
@@ -68,6 +68,12 @@ Developers may still use the versioned `.vsix` directly, but user testing should
 An isolated CLI probe confirmed that `code --profile <missing> --install-extension <local-vsix>` exits with `Profile '<name>' not found`; extension installation cannot create the named profile without first opening it. The installer therefore retains the GUI bootstrap but enforces an actual ten-second profile deadline and continuously re-hides every new VS Code handle from launch through dependency installation. It closes the tracked hidden handles and stops the hider in a `finally` block, then opens only the intentional final EditorLM window.
 
 The first installer screen and the installation progress message warn that VS Code may open and close more than once and tell the user to wait until setup finishes and the final EditorLM window opens.
+
+## Single-window Windows installer evaluation package
+
+The unapproved single-window alternative remains separate from the supported installer. `npm run package:installer:single-window` builds `EditorLM-SingleWindow-Setup-<version>.exe`, embedding `Install-EditorLM-SingleWindow.ps1`; the ordinary packaging command still embeds `Install-EditorLM.ps1`. The test wrapper saves the two accepted usage acknowledgements before PowerShell starts so the extension sees the same consent when it activates.
+
+The prototype opens one visible staging window before private-runtime provisioning, updates a local Markdown checklist, installs the required extensions, and then sends a UUID-bearing `installer-ready` URI to the `EditorLM` profile. EditorLM declares only its own Restricted Mode support; the installer does not disable Workspace Trust in profile settings. The extension opens its account UI and Codex sidebar and creates an exclusive temporary receipt containing the UUID. PowerShell validates that exact receipt within 30 seconds, removes it, and fails if activation is not confirmed. Static and unit coverage does not replace a clean-machine visual test through EditorLM registration, Codex sign-in guidance, folder selection, both English/Hebrew selectors, and project creation.
 
 ## macOS beta installer foundation
 

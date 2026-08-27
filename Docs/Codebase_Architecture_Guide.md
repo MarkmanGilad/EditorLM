@@ -80,8 +80,9 @@ The installed `.vsix` deliberately contains only `package.json` and the compiled
 VS Code treats `package.json` as the extension's declaration file. Important fields are:
 
 - `main: "./out/src/extension.js"`: the JavaScript entry point after compilation.
-- `activationEvents: ["onStartupFinished"]`: VS Code activates EditorLM after its main workbench has started.
-- `extensionDependencies`: asks VS Code to have Codex, a PDF viewer, and `silurus.office-open-xml-viewer` available for Hebrew-capable local Office previews.
+- `activationEvents: ["onStartupFinished", "onUri"]`: VS Code activates EditorLM after normal startup or for a registered EditorLM URI, including the nonce-bound single-window installer handoff.
+- `capabilities.untrustedWorkspaces.supported: true`: EditorLM's setup UI and local registration metadata remain available in Restricted Mode. The extension does not disable Workspace Trust for the profile; source processing and external actions retain their normal approvals.
+- `extensionDependencies`: requires Codex, the Hebrew-capable Office viewer, and Print. The PDF viewer is packaged inside EditorLM. The full installer force-reinstalls all three external dependencies so a stale or physically missing dependency cannot block EditorLM activation.
 - `contributes.commands`: declares the internal commands `editorlm.initializeProject` and `editorlm.openWelcome`.
 - `contributes.views.explorer`: declares the `editorlm.home` Webview View that appears as the EditorLM section below Explorer's standard file tree.
 - `contributes.configuration`: declares the public Supabase project URL and publishable key used by the extension during testing and beta deployment, plus the default-on `editorlm.suppressMicrosoftWelcome` preference. These are not secrets.
@@ -99,7 +100,7 @@ During activation EditorLM:
 1. Sets VS Code's global `workbench.startupEditor` preference to `none` when `editorlm.suppressMicrosoftWelcome` is enabled (the default), and closes only VS Code's built-in Getting Started tab if VS Code restores it from the last window. This prevents Microsoft’s Welcome page competing with EditorLM’s welcome page. A policy-managed setting may prevent the preference update without blocking the extension.
 2. Creates `EditorLmAccountService`, which knows how to start and finish EditorLM passwordless sign-in.
 2. Creates `EditorLmPanelProvider`, which renders the EditorLM Explorer panel.
-3. Registers a URI handler for `vscode://editorlm.editorlm/auth-callback`. This is how the browser returns a completed EditorLM sign-in to VS Code.
+3. Registers URI handling for the passwordless `auth-callback`, PDF-page navigation, and the nonce-bound `installer-ready` activation handoff. The installer route opens Codex and EditorLM setup, then writes a one-use receipt proving that this extension host ran `activate()`.
 4. Registers the panel provider under the manifest's `editorlm.home` view ID.
 5. If a workspace folder is open, performs safe upgrade/migration work and registers already-existing source files.
 6. Creates workspace file watchers.
@@ -114,6 +115,7 @@ VS Code is event-driven. EditorLM does not run a permanent loop. Instead, VS Cod
 | Event source | Registration in code | Callback result |
 | --- | --- | --- |
 | VS Code finished starting | `activationEvents` in `package.json` | Calls `activate(context)`. |
+| Single-window installer sends `installer-ready` | `onUri` plus `installerActivation.ts` | Activates EditorLM, opens Codex and setup, and writes the exact nonce receipt awaited by the installer. |
 | Browser returns from email sign-in | `vscode.window.registerUriHandler(...)` | Reads the returned session, stores it in secure storage, refreshes the panel. |
 | Explorer needs the EditorLM panel | `registerWebviewViewProvider("editorlm.home", provider)` | Calls `EditorLmPanelProvider.resolveWebviewView`. |
 | User clicks a button inside the panel | `webview.onDidReceiveMessage(...)` | Starts sign-in, opens/selects a folder, shows language choices, or creates the project. |
@@ -140,7 +142,7 @@ The Explorer panel is a VS Code **Webview View**. It is a small HTML page render
 
 `EditorLmPanelProvider.resolveWebviewView()` receives those messages in TypeScript and performs the actual VS Code or filesystem operation. The HTML itself has no direct disk or network access.
 
-The provider's `render()` method checks only whether the folder is initialized, reads the EditorLM account state, computes the local source inventory/registration counts, and reads the current workspace-local `files.exclude` state before replacing the panel HTML. It does not read `PROJECT_SUBJECT.md`, `CORPUS_MAP.md`, plans, or drafts. After initialization its only workflow direction is **Ask the agent how to continue**; the separate file selector changes only EditorLM-owned Explorer exclusions.
+The provider's `render()` method checks only whether the folder is initialized, reads the EditorLM account state, computes the local source inventory/registration counts, and reads the current workspace-local `files.exclude` state before replacing the panel HTML. It does not read `work/PROJECT_SUBJECT.md`, `CORPUS_MAP.md`, plans, or working documents. After initialization its only workflow direction is **Ask the agent how to continue**; the separate file selector changes only EditorLM-owned Explorer exclusions.
 
 ## 5. What happens in an EditorLM project
 
@@ -154,7 +156,7 @@ When the user has an active EditorLM account and selects **Set Up EditorLM Proje
 `initializeActiveProject()` in `extension.ts` calls `initializeProject()` in `projectInitializer.ts`. The initializer creates the visible `sources/` folder and the internal `.editorlm/` folders, then creates:
 
 - Root `AGENTS.md`: a short route map for Codex.
-- Root `PROJECT_SUBJECT.md` later, once the user and Codex agree it.
+- `work/PROJECT_SUBJECT.md` later, once the user and Codex agree it.
 - `.editorlm/PROJECT_MAP.md`: the hidden map from the project purpose to sources, knowledge artifacts, working files, and skills.
 - `.editorlm/WORK_LOG.md`: short agent-maintained handoff record for meaningful artifact changes.
 - `.editorlm/skills/defaults/<name>/SKILL.md`: managed default instructions.
@@ -230,7 +232,7 @@ There are two ownership areas:
 | `.editorlm/skills/defaults/` | EditorLM | Refreshed by EditorLM updates; no initialized-panel reset action is exposed. |
 | `.editorlm/skills/user/` | User | Preserved by updates. |
 | `.editorlm/tools/` | EditorLM | Managed scripts; Codex should report a product defect rather than silently patch them in a user project. |
-| User-facing files such as `PROJECT_SUBJECT.md`, plans, drafts, and source knowledge | User and Codex | Preserved. |
+| User-facing files under `work/` and source knowledge | User and Codex | Preserved. |
 
 The managed skills are:
 
@@ -238,7 +240,7 @@ The managed skills are:
 - `source-processing`: governs approval, local conversion, summaries, corpus map, and completion marker.
 - `evidence-review`: checks processed evidence and potentially relevant registered-but-unprocessed sources before asking whether to process an existing source, add material, search with permission, or proceed with a stated limitation.
 - `embedding`: automatically indexes completed sources and governs semantic retrieval under installation consent.
-- `evidence-packet`: governs one approved source/page selection and the managed creation of a copied-page PDF plus provenance manifest.
+- `evidence-packet`: governs one approved section/source/page selection and the managed creation of a sectioned copied-page PDF, verified one-page covers, and provenance manifest; flat schema-version-1 selections remain supported.
 - `research`, `plan`, `draft`, `review`, `verify`, and `finalize`: concise writing and delivery instructions.
 - `hebrew-docx-generation`: routes Hebrew or mixed Hebrew/English DOCX creation through the managed `build_hebrew_docx.py` module. It maps supported Markdown without literal list markers, rejects unsupported inline markup, derives direction from actual Hebrew text, validates technical filename fields, reuses template numbering, verifies generated text, and compares protected DOCX structure with the template.
 
@@ -273,7 +275,7 @@ The extension never receives the OpenAI key. The database never receives the sou
 
 ### 8.2 Plain-language SQL model
 
-The SQL migrations are in `gateway/supabase/migrations/`.
+The SQL migrations are in `gateway/supasources/starter/migrations/`.
 
 Think of `auth.users` as Supabase's built-in identity table. EditorLM adds these application tables:
 
@@ -318,7 +320,7 @@ The current beta flow has required Supabase settings (email delivery and redirec
 
 ### 8.5 The Edge Function
 
-`gateway/supabase/functions/embedding-gateway/index.ts` is Deno code intended to run on Supabase, not in VS Code.
+`gateway/supasources/starter/functions/embedding-gateway/index.ts` is Deno code intended to run on Supabase, not in VS Code.
 
 It accepts only HTTP `POST` with:
 
@@ -351,6 +353,7 @@ Production follow-up belongs to Stage 14: configure custom SMTP delivery, monito
 | `extension.ts` | Composition root: activation, VS Code registrations, filesystem events, welcome, account callback, panel wiring, project setup. | `activate(context)`; private `EditorLmPanelProvider` class. |
 | `core/projectWorkflow.ts` | Pure initialization-action decision; no VS Code UI or disk access. | `getPrimaryInitializationAction`. |
 | `integrations/codexSidebar.ts` | Small adapter that finds, installs if missing, activates, and opens the existing Codex sidebar. | `ensureCodexSidebar`. |
+| `integrations/installerActivation.ts` | Validates the single-window installer URI nonce and writes an exclusive temporary activation receipt. | `resolveInstallerActivationRequest`; `writeInstallerActivationReceipt`. |
 | `integrations/codexMcpConfig.ts` and `codexMcpRegistration.ts` | Pure scoped TOML section handling plus explicitly confirmed install/removal of the stable local MCP runtime. | `addEditorLmMcpSection`, `enableEditorLmMcp`, `disableEditorLmMcp`. |
 | `integrations/editorLmBridge.ts` | Authenticated named-pipe boundary that validates the active workspace and keeps SecretStorage/account calls inside VS Code. | `startEditorLmBridge`. |
 | `mcp/server.ts` and `mcp/bridgeClient.ts` | Stdio MCP protocol and the narrow local client for project status, internal quoting, embedding, status, and search. | EditorLM MCP executable. |
@@ -374,7 +377,7 @@ Production follow-up belongs to Stage 14: configure custom SMTP delivery, monito
 | `projectWorkflow.test.ts` | Project initialization, language behavior, initialization-only UI boundaries, watcher-driven source registration, source conversion, project upgrades, and extension integration boundaries. |
 | `embeddingGatewayContract.test.ts` | Fixed-model request shape, safe allowance decisions, and rejection of unsafe gateway inputs. |
 
-### Gateway: `gateway/supabase/`
+### Gateway: `gateway/supasources/starter/`
 
 | File | What it does |
 | --- | --- |
@@ -408,6 +411,7 @@ The commands in `package.json` are:
 | `npm run package:vsix` | Tests then creates `release/editorlm-<version>.vsix`. |
 | `npm run install:local` | Tests, packages, and force-installs the VSIX into local VS Code. |
 | `npm run package:installer` | Builds the single-file `EditorLM-Setup-<version>.exe` around the VSIX with Inno Setup 6. |
+| `npm run package:installer:single-window` | Builds the separate unapproved `EditorLM-SingleWindow-Setup-<version>.exe` test package without replacing the normal installer. |
 | `npm run package:macos` | Builds the unsigned `EditorLM-Setup-<version>-macOS.zip` beta bundle with Unix executable permissions. |
 | `npm run package:release` | Builds the matching VSIX plus Windows and macOS beta installers. |
 

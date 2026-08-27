@@ -5,9 +5,13 @@ import type { ProjectFileVisibilityState } from "../project/projectFileVisibilit
 
 export type PanelAction = "open-folder" | "open-setup" | "open-welcome" | "set-conversation" | "set-artifact" | "create-project" | "start-sign-in" | "set-clean-view" | "show-editorlm-files";
 
+// Add a language here to offer it in the conversation/artifact setup dropdowns.
+export const SUPPORTED_SETUP_LANGUAGES = ["English", "Hebrew"] as const;
+export type SetupLanguage = (typeof SUPPORTED_SETUP_LANGUAGES)[number];
+
 export interface SetupLanguages {
-  conversation: "English" | "Hebrew";
-  artifact: "English" | "Hebrew";
+  conversation: SetupLanguage;
+  artifact: SetupLanguage;
 }
 
 export interface EditorLmPanelState {
@@ -58,6 +62,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
     .choices { display: flex; gap: 7px; }
     .choice { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); width: auto; }
     .choice.selected { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+    .language-select { background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border); border-radius: 3px; color: var(--vscode-dropdown-foreground); font: inherit; padding: 6px 8px; width: 100%; }
     .file-visibility { border-top: 1px solid var(--vscode-widget-border); margin-top: 14px; padding-top: 10px; }
     .file-visibility .choices { display: grid; grid-template-columns: 1fr 1fr; }
     .file-visibility .choice { text-align: center; }
@@ -81,6 +86,9 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
     const vscode = acquireVsCodeApi();
     document.querySelectorAll('button[data-command]').forEach((button) => {
       button.addEventListener('click', () => vscode.postMessage({ command: button.dataset.command, language: button.dataset.language }));
+    });
+    document.querySelectorAll('select[data-command]').forEach((select) => {
+      select.addEventListener('change', () => vscode.postMessage({ command: select.dataset.command, language: select.value }));
     });
   </script>
 </body>
@@ -130,9 +138,10 @@ function getLanguageChoices(
   command: "set-conversation" | "set-artifact",
   selected: SetupLanguages["conversation"],
 ): string {
-  return `<div class="setup-group"><p>${label}</p><div class="choices">${(["English", "Hebrew"] as const)
-    .map((language) => `<button class="choice${language === selected ? " selected" : ""}" data-command="${command}" data-language="${language}">${language}</button>`)
-    .join("")}</div></div>`;
+  const options = SUPPORTED_SETUP_LANGUAGES
+    .map((language) => `<option value="${language}"${language === selected ? " selected" : ""}>${language}</option>`)
+    .join("");
+  return `<div class="setup-group"><p>${label}</p><select class="language-select" data-command="${command}">${options}</select></div>`;
 }
 
 function getSourceInventoryHtml(

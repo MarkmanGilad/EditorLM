@@ -40,30 +40,20 @@ EditorLM/
 │   ├── cases/
 │   ├── papers/
 │   ├── evidence/
-│   └── notes/
-│
-├── excluded/                     # Documents intentionally outside the active corpus
-│
-├── knowledge/
-│   ├── corpus/
-│   │   └── CORPUS_MAP.md
-│   └── documents/
-│       └── smith_knowledge/
-│           ├── GENERAL_SUMMARY.md
-│           └── task_summaries/
-│               └── fair_use_analysis.md
-│
-├── planning/
-│   ├── project_subject.md
-│   └── plan.md
-│
-└── draft/
-    └── article.md
+│   ├── notes/
+│   ├── starter/                  # Optional protected starting documents; not evidence
+│   ├── examples/                 # Optional result examples; not evidence
+│   └── templates/                # Optional user templates; not evidence
+├── work/                         # Every editable or generated artifact and format
+│   ├── PROJECT_SUBJECT.md
+│   ├── PLAN.md
+│   └── article.md
+└── .editorlm/                    # Hidden knowledge, state, skills, templates, and tools
 ```
 
 VS Code remains the **editor and file-management environment** in the first product stage. EditorLM is the project layer that prepares sources and installs optional workflow guidance as skills and artifact templates. The application UI does not offer workflow shortcuts; Codex reads those project instructions and explains the next step when asked. Codex keeps user-facing replies minimal by default—only the outcome, decision-essential information, and one next action—and expands a point only when the user asks; requested project artifacts retain the detail their purpose requires.
 
-The project's normal editable working artifacts are Markdown files. The user and Codex plan, draft, review, and revise the `.md` files directly; DOCX and PPTX are final delivery formats created with existing Codex capabilities, while EditorLM does not build a separate export engine. A user may instead begin from a preserved file under `base/` in any safely usable local format, and may place files under `examples/` to demonstrate desired structure, tone, formatting, layout, or presentation style. Base and example documents guide the writing workflow but are not evidence, summaries, chunks, or embeddings unless the user separately adds a file to `sources/`. Source files are different: they may be PDF, DOCX, PPTX, RTF, Excel, CSV, Markdown, plain text, common source code or text configuration, or images. EditorLM processes those sources into text, source locations, summaries, and retrieval data without treating them as the documents the agent edits. Images use model vision for non-text content or short labels; supported text-heavy images and scanned PDF pages use local OCR plus mandatory Codex review before canonical source text is available. Native macOS OCR packaging is deferred to Stage 12.
+The project's editable and generated artifacts normally begin as Markdown and all remain under `work/`, including later DOCX, PDF, HTML, or PPTX forms. A protected starter under `sources/starter/` is copied to `work/` before editing; `sources/examples/` and `sources/templates/` provide non-evidence result and formatting guidance. Those are the only three direct reserved subtrees under `sources/`; every supported file in any other recursive source folder is evidence. EditorLM processes evidence into local text, source locations, summaries, and retrieval data without changing the originals.
 
 Git can be offered as an optional local version-history layer. A user may initialize a Git repository for an EditorLM project or use an existing one to keep snapshots, inspect changes, and revert files safely. EditorLM does not build a separate version database. Codex's existing proposed-edit review provides the temporary before-write comparison; persistent history and safe reverts are provided by Git when the user enables it. Without Git, EditorLM still works normally and the user has VS Code's ordinary undo, but no EditorLM-managed version history.
 
@@ -277,11 +267,11 @@ EditorLM keeps the target design to three columns. The left sidebar keeps VS Cod
 │  cases/        │                           │                 │
 │  papers/       │ # 4. Fair Use             │ Current task    │
 │                │                           │                 │
-│ planning/      │ The court held that...    │                 │
+│ work/      │ The court held that...    │                 │
 │  plan.md       │                           │                 │
 │  section4.md   │                           │                 │
 │                │                           │                 │
-│ draft/         │                           │                 │
+│ work/         │                           │                 │
 │  article.md    │                           │                 │
 │                │                           │ Ask Codex...    │
 └────────────────┴───────────────────────────┴─────────────────┘

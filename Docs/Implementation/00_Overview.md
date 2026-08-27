@@ -12,7 +12,7 @@ Stages 1 through 10 have finished implementation cores. Stage 12 release evaluat
 
 ## Stage order
 
-1. [Project Setup](01_Project_Setup.md) — **Implemented — compact visible project layout and hidden internal EditorLM area**
+1. [Project Setup](01_Project_Setup.md) — **Implemented and packaged in 0.2.9 — visible `sources/` and `work/`, hidden internal EditorLM area, and explicit legacy migration**
    - [Project File Visibility Toggle](01A_Project_File_Visibility_Toggle.md) — **Implemented; panel selector for clean or visible EditorLM project-shell files, without changing the workflow or project contents**
 2. [Project Subject](02_Project_Subject.md) — **Implemented**
 3. [Add Sources](03_Add_Sources.md) — **Implemented**

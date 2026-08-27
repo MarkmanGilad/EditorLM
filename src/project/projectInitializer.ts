@@ -2,11 +2,13 @@ import { access, appendFile, copyFile, mkdir, readFile, rename, writeFile } from
 import { dirname, join } from "node:path";
 
 import { defaultProjectFolders } from "../core/projectWorkflow.js";
+import { readProjectLayoutVersion, type ProjectLayoutVersion } from "../core/projectLayout.js";
 import { applyProjectFileVisibility } from "./projectFileVisibility.js";
 import { buildEvidencePdfTool } from "./evidencePdfTool.js";
 import { buildHebrewDocxTool } from "./hebrewDocxTool.js";
 import { buildOcrSourceScript } from "./ocrSourceTool.js";
 import { buildSourceExtractorScript } from "./sourceExtractor.js";
+import { buildProjectLayoutPythonTool } from "./projectLayoutTool.js";
 
 export interface ProjectLanguages {
   conversation: string;
@@ -44,70 +46,78 @@ export async function initializeProject(
   languages: ProjectLanguages,
 ): Promise<void> {
   const projectAlreadyInitialized = await pathExists(join(rootPath, "AGENTS.md"));
+  const layoutVersion: ProjectLayoutVersion = projectAlreadyInitialized ? await readProjectLayoutVersion(rootPath) : 2;
+  const existingSettings = projectAlreadyInitialized ? await readProjectSettingsRecord(rootPath) : {};
+  const layoutText = (content: string) => adaptGuidanceToLayout(content, layoutVersion);
   await Promise.all(
-    defaultProjectFolders.map((folder) => mkdir(join(rootPath, folder), { recursive: true })),
+    defaultProjectFolders.filter((folder) => layoutVersion === 2 || folder !== "work").map((folder) => mkdir(join(rootPath, folder), { recursive: true })),
   );
   await ensureEditorLmGitIgnore(rootPath);
 
   await Promise.all([
-    writeIfMissing(join(rootPath, "AGENTS.md"), buildProjectAgents(languages)),
-    writeIfMissing(join(rootPath, ".editorlm", "PROJECT_MAP.md"), buildProjectMap()),
+    writeIfMissing(join(rootPath, "AGENTS.md"), layoutText(buildProjectAgents(languages))),
+    writeIfMissing(join(rootPath, ".editorlm", "PROJECT_MAP.md"), layoutText(buildProjectMap())),
     writeIfMissing(join(rootPath, ".editorlm", "WORK_LOG.md"), buildWorkLog()),
-    writeIfMissing(join(rootPath, ".editorlm", "tools", "README.md"), buildToolsReadme()),
+    writeIfMissing(join(rootPath, ".editorlm", "tools", "README.md"), layoutText(buildToolsReadme())),
     writeIfMissing(join(rootPath, ".editorlm", "tools", "extract-html.py"), buildHtmlExtractorScript()),
     writeFile(join(rootPath, ".editorlm", "tools", "extract-source.py"), buildSourceExtractorScript(), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "ocr-source.py"), buildOcrSourceScript(), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "build-evidence-pdf.py"), buildEvidencePdfTool(), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "build_hebrew_docx.py"), buildHebrewDocxTool(), "utf8"),
+    writeFile(join(rootPath, ".editorlm", "tools", "project_layout.py"), buildProjectLayoutPythonTool(), "utf8"),
     refreshManagedDocxTemplates(rootPath),
     ...defaultSkillNames.map((skillName) =>
       writeIfMissing(
         join(rootPath, ".editorlm", "skills", "defaults", skillName, "SKILL.md"),
-        buildDefaultSkill(skillName),
+        layoutText(buildDefaultSkill(skillName)),
       ),
     ),
     ...defaultSkillReferences.map(({ skillName, fileName }) =>
       writeIfMissing(
         join(rootPath, ".editorlm", "skills", "defaults", skillName, "references", fileName),
-        buildDefaultSkillReference(skillName, fileName),
+        layoutText(buildDefaultSkillReference(skillName, fileName)),
       ),
     ),
     mkdir(join(rootPath, ".editorlm", "skills", "user"), { recursive: true }),
-    writeFile(join(rootPath, ".editorlm", "state", "project-settings.json"), `${JSON.stringify(languages, null, 2)}\n`, "utf8"),
+    writeFile(join(rootPath, ".editorlm", "state", "project-settings.json"), `${JSON.stringify({ ...existingSettings, ...languages, layoutVersion }, null, 2)}\n`, "utf8"),
     writeWorkspaceSettings(rootPath, projectAlreadyInitialized ? "preserve" : "clean"),
   ]);
 }
 
 export async function restoreEditorLmWorkflowDefaults(rootPath: string): Promise<void> {
   const languages = await readProjectLanguages(rootPath);
+  const layoutVersion = await readProjectLayoutVersion(rootPath);
+  const existingSettings = await readProjectSettingsRecord(rootPath);
+  const layoutText = (content: string) => adaptGuidanceToLayout(content, layoutVersion);
   await Promise.all(
-    defaultProjectFolders.map((folder) => mkdir(join(rootPath, folder), { recursive: true })),
+    defaultProjectFolders.filter((folder) => layoutVersion === 2 || folder !== "work").map((folder) => mkdir(join(rootPath, folder), { recursive: true })),
   );
   await ensureEditorLmGitIgnore(rootPath);
   await Promise.all([
-    writeFile(join(rootPath, "AGENTS.md"), buildProjectAgents(languages), "utf8"),
-    writeFile(join(rootPath, ".editorlm", "tools", "README.md"), buildToolsReadme(), "utf8"),
+    writeFile(join(rootPath, "AGENTS.md"), layoutText(buildProjectAgents(languages)), "utf8"),
+    writeFile(join(rootPath, ".editorlm", "tools", "README.md"), layoutText(buildToolsReadme()), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "extract-html.py"), buildHtmlExtractorScript(), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "extract-source.py"), buildSourceExtractorScript(), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "ocr-source.py"), buildOcrSourceScript(), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "build-evidence-pdf.py"), buildEvidencePdfTool(), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "build_hebrew_docx.py"), buildHebrewDocxTool(), "utf8"),
+    writeFile(join(rootPath, ".editorlm", "tools", "project_layout.py"), buildProjectLayoutPythonTool(), "utf8"),
     refreshManagedDocxTemplates(rootPath),
     mkdir(join(rootPath, ".editorlm", "skills", "user"), { recursive: true }),
-    writeFile(join(rootPath, ".editorlm", "state", "project-settings.json"), `${JSON.stringify(languages, null, 2)}\n`, "utf8"),
+    writeFile(join(rootPath, ".editorlm", "state", "project-settings.json"), `${JSON.stringify({ ...existingSettings, ...languages, layoutVersion }, null, 2)}\n`, "utf8"),
     writeWorkspaceSettings(rootPath, "preserve"),
     ...defaultSkillNames.map((skillName) =>
       (async () => {
         const skillPath = join(rootPath, ".editorlm", "skills", "defaults", skillName, "SKILL.md");
         await mkdir(dirname(skillPath), { recursive: true });
-        await writeFile(skillPath, buildDefaultSkill(skillName), "utf8");
+        await writeFile(skillPath, layoutText(buildDefaultSkill(skillName)), "utf8");
       })(),
     ),
     ...defaultSkillReferences.map(({ skillName, fileName }) =>
       (async () => {
         const referencePath = join(rootPath, ".editorlm", "skills", "defaults", skillName, "references", fileName);
         await mkdir(dirname(referencePath), { recursive: true });
-        await writeFile(referencePath, buildDefaultSkillReference(skillName, fileName), "utf8");
+        await writeFile(referencePath, layoutText(buildDefaultSkillReference(skillName, fileName)), "utf8");
       })(),
     ),
   ]);
@@ -136,8 +146,58 @@ async function readProjectLanguages(rootPath: string): Promise<ProjectLanguages>
   return { conversation: "English", artifact: "English" };
 }
 
+async function readProjectSettingsRecord(rootPath: string): Promise<Record<string, unknown>> {
+  try {
+    const value: unknown = JSON.parse(await readFile(join(rootPath, ".editorlm", "state", "project-settings.json"), "utf8"));
+    return isRecord(value) ? value : {};
+  } catch {
+    return {};
+  }
+}
+
 function isLanguage(value: unknown): value is "English" | "Hebrew" {
   return value === "English" || value === "Hebrew";
+}
+
+function adaptGuidanceToLayout(content: string, layoutVersion: ProjectLayoutVersion): string {
+  if (layoutVersion < 2) return content;
+  return content
+    .replaceAll("../PROJECT_SUBJECT.md", "../work/PROJECT_SUBJECT.md")
+    .replaceAll("../PLAN.md", "../work/PLAN.md")
+    .replaceAll("../VERIFICATION.md", "../work/VERIFICATION.md")
+    .replaceAll("`PROJECT_SUBJECT.md`", "`work/PROJECT_SUBJECT.md`")
+    .replaceAll("`PLAN.md`", "`work/PLAN.md`")
+    .replaceAll("`VERIFICATION.md`", "`work/VERIFICATION.md`")
+    .replaceAll("../base/", "../sources/starter/")
+    .replaceAll("../examples/", "../sources/examples/")
+    .replaceAll("../templates/", "../sources/templates/")
+    .replaceAll("../draft/", "../work/")
+    .replaceAll("../deliverables/", "../work/")
+    .replaceAll("`base/`", "`sources/starter/`")
+    .replaceAll("`examples/`", "`sources/examples/`")
+    .replaceAll("`templates/`", "`sources/templates/`")
+    .replaceAll("`draft/`", "`work/`")
+    .replaceAll("`deliverables/`", "`work/`")
+    .replaceAll("draft/", "work/")
+    .replaceAll("deliverables/", "work/")
+    .replaceAll("under `draft/`", "under `work/`")
+    .replaceAll("under `deliverables/`", "under `work/`")
+    .replaceAll("Base documents", "Starter documents")
+    .replaceAll("Base document", "Starter document")
+    .replaceAll("base document", "starter document")
+    .replaceAll("A base may", "A starter may")
+    .replaceAll("base/example", "starter/example")
+    .replaceAll("base or example", "starter or example")
+    .replaceAll("base/examples", "starter/examples")
+    .replaceAll("base/example paths", "starter/example paths")
+    .replaceAll("keep the user's visible project files at the project root", "keep the user's visible project files under `work/`")
+    .replaceAll("Create proportional root-level `work/PLAN.md`", "Create proportional `work/PLAN.md`")
+    .replaceAll("Default to Markdown under `work/`", "Create or update the requested Markdown document under `work/`")
+    .replaceAll("save final output under `work/` and intermediate output under `work/`", "save every editable or generated output under `work/`")
+    .replaceAll("An explicitly requested early binary working copy belongs under `work/`; `work/` contains files intended as final outputs.", "All editable and generated formats belong under `work/`; finalization is a verification and conversion action, not a folder move.")
+    .replaceAll("`sources/starter/`, `sources/examples/`, `sources/templates/`, `work/`, and `work/` are outside the source corpus.", "`sources/starter/`, `sources/examples/`, `sources/templates/`, and `work/` are outside the source corpus.")
+    .replaceAll("- [Drafts](../work/) — optional editable working documents\n- [Verification record](../work/VERIFICATION.md) — created for a full combined review\n- [Deliverables](../work/) — optional final DOCX or PPTX files", "- [Work](../work/) — plans, verification records, editable documents, and generated formats")
+    .replaceAll("- [Project plan](../work/PLAN.md) — created when planning begins\n- [Starter documents](../sources/starter/) — optional preserved starting documents; not evidence\n- [Examples](../sources/examples/) — optional examples of the desired result; not evidence\n- [Drafts](../work/) — optional editable working documents\n- [Verification record](../work/VERIFICATION.md) — created for a full combined review\n- [Deliverables](../work/) — optional final DOCX or PPTX files", "- [Work](../work/) — subject, plan, verification records, editable documents, and generated formats\n- [Starter documents](../sources/starter/) — optional protected starting documents; not evidence\n- [Examples](../sources/examples/) — optional result examples; not evidence");
 }
 
 export async function migrateProjectMapName(rootPath: string): Promise<void> {
@@ -147,7 +207,17 @@ export async function migrateProjectMapName(rootPath: string): Promise<void> {
   void rootPath;
 }
 
+export async function refreshProjectMap(rootPath: string): Promise<void> {
+  const layoutVersion = await readProjectLayoutVersion(rootPath);
+  await writeFile(join(rootPath, ".editorlm", "PROJECT_MAP.md"), adaptGuidanceToLayout(buildProjectMap(), layoutVersion), "utf8");
+}
+
+export async function upgradeProjectEditorAssociations(rootPath: string): Promise<void> {
+  await writeWorkspaceSettings(rootPath, "preserve");
+}
+
 export async function upgradeProjectSubjectStartGuidance(rootPath: string): Promise<void> {
+  const layoutVersion = await readProjectLayoutVersion(rootPath);
   const agentsPath = join(rootPath, "AGENTS.md");
   let content: string;
   try {
@@ -161,9 +231,9 @@ export async function upgradeProjectSubjectStartGuidance(rootPath: string): Prom
 
   const projectSubjectBlock = /<!-- editorlm-project-subject-start: v\d+ -->[\s\S]*?(?=\r?\n<!-- editorlm-|$)/;
   if (projectSubjectBlock.test(content)) {
-    await writeFile(agentsPath, content.replace(projectSubjectBlock, projectSubjectStartGuidance()), "utf8");
+    await writeFile(agentsPath, content.replace(projectSubjectBlock, adaptGuidanceToLayout(projectSubjectStartGuidance(), layoutVersion)), "utf8");
   } else {
-    await appendFile(agentsPath, `\n${projectSubjectStartGuidance()}\n`, "utf8");
+    await appendFile(agentsPath, `\n${adaptGuidanceToLayout(projectSubjectStartGuidance(), layoutVersion)}\n`, "utf8");
   }
   // These operations update overlapping managed files. Keep them serial so a
   // language or workflow refresh cannot overwrite another refresh.
@@ -239,6 +309,8 @@ async function upgradeCanonicalStatusGuidance(agentsPath: string): Promise<void>
 }
 
 async function upgradeProjectMapUserSkills(rootPath: string): Promise<void> {
+  const layoutVersion = await readProjectLayoutVersion(rootPath);
+  const layoutText = (content: string) => adaptGuidanceToLayout(content, layoutVersion);
   const mapPath = join(rootPath, ".editorlm", "PROJECT_MAP.md");
   let content: string;
   try {
@@ -250,13 +322,13 @@ async function upgradeProjectMapUserSkills(rootPath: string): Promise<void> {
     throw error;
   }
   if (!content.includes("editorlm-user-skills-map: v1")) {
-    await appendFile(mapPath, `\n${userSkillsMapGuidance()}\n`, "utf8");
+    await appendFile(mapPath, `\n${layoutText(userSkillsMapGuidance())}\n`, "utf8");
   }
   if (!content.includes("editorlm-writing-artifacts-map: v1")) {
-    await appendFile(mapPath, `\n${writingArtifactsMapGuidance()}\n`, "utf8");
+    await appendFile(mapPath, `\n${layoutText(writingArtifactsMapGuidance())}\n`, "utf8");
   }
   if (!content.includes("editorlm-template-library-map: v1")) {
-    await appendFile(mapPath, `\n${templateLibraryMapGuidance()}\n`, "utf8");
+    await appendFile(mapPath, `\n${layoutText(templateLibraryMapGuidance())}\n`, "utf8");
   }
 }
 
@@ -434,6 +506,8 @@ When the user asks what to do next or how to continue, inspect the canonical pro
 5. **Embedding:** Use \`skills/defaults/embedding/SKILL.md\` automatically for each completed source scope. The two acknowledgements accepted during EditorLM setup authorize EditorLM embedding and semantic-query calls; do not request per-source, quote, or time-limited search approval. Always use exact processed-source paths, and describe retrieval as partial while useful registered sources remain unprocessed.
 6. **Plan, draft, review and verify, finalize:** This is the recommended order, not a compulsory sequence. Use the skill matching the user's requested action and apply the shared user-choice rule for skipped steps. Review and source/reference verification are one user-facing action; a legacy verify request routes to that combined review. Never search, download, or use external material without explicit permission.
 
+When citing an original PDF page, use a visible source/page label linked as \`vscode://editorlm.editorlm/open-pdf?path=<URL-encoded project-relative PDF path>&page=<1-based page>\`. This opens the original local PDF at the cited page; it does not create a copy.
+
 ${writingWorkflowGuidance()}
 
 Keep user skills in \`.editorlm/skills/user/\`. Do not edit managed defaults or tools during project work.
@@ -534,7 +608,7 @@ async function writeWorkspaceSettings(rootPath: string, visibility: "clean" | "p
   const editorAssociations = {
     "*.md": "vscode.markdown.preview.editor",
     "*.markdown": "vscode.markdown.preview.editor",
-    "*.pdf": "pdf.view",
+    "*.pdf": "editorlm.pdfView",
     "*.docx": "ooxmlViewer.docxEditor",
     "*.xlsx": "ooxmlViewer.xlsxEditor",
     "*.pptx": "ooxmlViewer.pptxEditor",
@@ -712,7 +786,7 @@ Always complete structural validation. When a compatible renderer exists, inspec
     return buildSkillDocument(skillName, "Evidence Packet", "Create a verified PDF containing approved original source pages and a provenance manifest.", `
 On **Create Evidence Packet**, confirm the issue and scope. Use semantic and exact search to locate candidates, then open canonical text and original pages. Inspect adjacent context when an entry continues, but never include it silently.
 
-Present one source/page list with reasons. After one approval for the complete list, write it to \`draft/<name>_EVIDENCE_SELECTION.json\` and run the documented \`.editorlm/tools/build-evidence-pdf.py\`; never use an ad hoc assembler. Report both output names and folder, noting that the new PDF does not preserve source signature validity.
+Present one complete section/source/page list with reasons. After one approval for the complete list, save its JSON under \`work/\` and run \`.editorlm/tools/build-evidence-pdf.py\`; never assemble it ad hoc. For sections, create and verify one single-page cover PDF per section under \`work/\`, use schema version 2, and repeat a source page only across different sections. Report the PDF, manifest and folder; source signature validity is not preserved.
 
 Retrieval cannot prove completeness. Preserve originals and disclose uncertain transcription or omissions. For medical material, never infer a diagnosis from an isolated medicine, measurement, or finding; separate documented facts from user/agent context and recommend review.`);
   }
@@ -812,39 +886,42 @@ async function upgradeEvidenceGapSkill(rootPath: string): Promise<void> {
 }
 
 async function upgradeAgentWorkflowGuidance(rootPath: string): Promise<void> {
+  const layoutVersion = await readProjectLayoutVersion(rootPath);
+  const layoutText = (content: string) => adaptGuidanceToLayout(content, layoutVersion);
   const agentsPath = join(rootPath, "AGENTS.md");
   const toolsPath = join(rootPath, ".editorlm", "tools", "README.md");
   const embeddingSkillPath = join(rootPath, ".editorlm", "skills", "defaults", "embedding", "SKILL.md");
   const sourceSkillPath = join(rootPath, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md");
   const evidenceReviewSkillPath = join(rootPath, ".editorlm", "skills", "defaults", "evidence-review", "SKILL.md");
   await mkdir(dirname(toolsPath), { recursive: true });
-  await writeFile(toolsPath, buildToolsReadme(), "utf8");
+  await writeFile(toolsPath, layoutText(buildToolsReadme()), "utf8");
   await writeIfMissing(join(rootPath, ".editorlm", "tools", "extract-html.py"), buildHtmlExtractorScript());
   await writeFile(join(rootPath, ".editorlm", "tools", "extract-source.py"), buildSourceExtractorScript(), "utf8");
   await writeFile(join(rootPath, ".editorlm", "tools", "ocr-source.py"), buildOcrSourceScript(), "utf8");
   await writeFile(join(rootPath, ".editorlm", "tools", "build-evidence-pdf.py"), buildEvidencePdfTool(), "utf8");
   await writeFile(join(rootPath, ".editorlm", "tools", "build_hebrew_docx.py"), buildHebrewDocxTool(), "utf8");
+  await writeFile(join(rootPath, ".editorlm", "tools", "project_layout.py"), buildProjectLayoutPythonTool(), "utf8");
   await upgradeHtmlExtractorToolReadme(toolsPath);
   await upgradeLocalSourceExtractorToolReadme(toolsPath);
   await upgradeManagedToolsReadme(toolsPath);
   await mkdir(dirname(embeddingSkillPath), { recursive: true });
-  await writeFile(embeddingSkillPath, buildDefaultSkill("embedding"), "utf8");
+  await writeFile(embeddingSkillPath, layoutText(buildDefaultSkill("embedding")), "utf8");
   await mkdir(dirname(sourceSkillPath), { recursive: true });
-  await writeFile(sourceSkillPath, buildDefaultSkill("source-processing"), "utf8");
-  await writeIfMissing(evidenceReviewSkillPath, buildDefaultSkill("evidence-review"));
+  await writeFile(sourceSkillPath, layoutText(buildDefaultSkill("source-processing")), "utf8");
+  await writeIfMissing(evidenceReviewSkillPath, layoutText(buildDefaultSkill("evidence-review")));
   let agents = await readFile(agentsPath, "utf8");
   agents = removeUserFacingStageLabels(agents);
   const workflowBlock = /<!-- editorlm-agent-workflow: v\d+ -->[\s\S]*?(?=\r?\n<!-- editorlm-|$)/;
   if (workflowBlock.test(agents)) {
-    agents = agents.replace(workflowBlock, agentWorkflowGuidance());
+    agents = agents.replace(workflowBlock, layoutText(agentWorkflowGuidance()));
   }
   const managedToolsBlock = /<!-- editorlm-managed-tools: v\d+ -->[\s\S]*?(?=\r?\n<!-- editorlm-|$)/;
   if (managedToolsBlock.test(agents)) {
-    agents = agents.replace(managedToolsBlock, managedToolsGuidance());
+    agents = agents.replace(managedToolsBlock, layoutText(managedToolsGuidance()));
   }
   await writeFile(agentsPath, agents, "utf8");
   if (!agents.includes("editorlm-agent-workflow: v17")) {
-    await appendFile(agentsPath, `\n${agentWorkflowGuidance()}\n`, "utf8");
+    await appendFile(agentsPath, `\n${layoutText(agentWorkflowGuidance())}\n`, "utf8");
   }
   if (!agents.includes("editorlm-managed-tools: v2")) {
     await appendFile(agentsPath, `\n${managedToolsGuidance()}\n`, "utf8");
@@ -855,16 +932,18 @@ async function upgradeAgentWorkflowGuidance(rootPath: string): Promise<void> {
 }
 
 async function refreshManagedDefaultSkills(rootPath: string): Promise<void> {
+  const layoutVersion = await readProjectLayoutVersion(rootPath);
+  const layoutText = (content: string) => adaptGuidanceToLayout(content, layoutVersion);
   await Promise.all([
     ...defaultSkillNames.map(async (skillName) => {
       const skillPath = join(rootPath, ".editorlm", "skills", "defaults", skillName, "SKILL.md");
       await mkdir(dirname(skillPath), { recursive: true });
-      await writeFile(skillPath, buildDefaultSkill(skillName), "utf8");
+      await writeFile(skillPath, layoutText(buildDefaultSkill(skillName)), "utf8");
     }),
     ...defaultSkillReferences.map(async ({ skillName, fileName }) => {
       const referencePath = join(rootPath, ".editorlm", "skills", "defaults", skillName, "references", fileName);
       await mkdir(dirname(referencePath), { recursive: true });
-      await writeFile(referencePath, buildDefaultSkillReference(skillName, fileName), "utf8");
+      await writeFile(referencePath, layoutText(buildDefaultSkillReference(skillName, fileName)), "utf8");
     }),
   ]);
 }
@@ -931,7 +1010,7 @@ function managedToolsGuidance(): string {
   return `<!-- editorlm-managed-tools: v2 -->
 ## EditorLM-managed tools
 
-Do not edit EditorLM-managed scripts under \`.editorlm/tools/\`, including \`.editorlm/tools/extract-source.py\`, \`.editorlm/tools/ocr-source.py\`, \`.editorlm/tools/build-evidence-pdf.py\`, and \`.editorlm/tools/build_hebrew_docx.py\`, during project work. They are refreshed by EditorLM updates and are not user project artifacts. If a script appears defective, explain the issue, preserve the source, and ask the user whether they want an EditorLM product update; do not patch the script inside the project.`;
+Do not edit EditorLM-managed scripts under \`.editorlm/tools/\`, including \`.editorlm/tools/project_layout.py\`, \`.editorlm/tools/extract-source.py\`, \`.editorlm/tools/ocr-source.py\`, \`.editorlm/tools/build-evidence-pdf.py\`, and \`.editorlm/tools/build_hebrew_docx.py\`, during project work. They are refreshed by EditorLM updates and are not user project artifacts. If a script appears defective, explain the issue, preserve the source, and ask the user whether they want an EditorLM product update; do not patch the script inside the project.`;
 }
 
 function userSkillsGuidance(): string {
@@ -1152,16 +1231,16 @@ Before adding a processed-source marker or embedding, follow \`../skills/default
 }
 
 function evidencePdfToolReadmeGuidance(): string {
-  return `<!-- editorlm-evidence-pdf-tool: v1 -->
-### Evidence PDF from approved original pages
+  return `<!-- editorlm-evidence-pdf-tool: v2 -->
+### Evidence PDF from approved original pages and section covers
 
-Follow \`../skills/defaults/evidence-packet/SKILL.md\`. After the user approves one complete source/page list, save its canonical JSON under \`draft/\` and run:
+Follow \`../skills/defaults/evidence-packet/SKILL.md\`. After the user approves one complete section/source/page list, save its canonical JSON under \`work/\` and run:
 
 \`\`\`${privatePythonCodeFence()}
-${privatePythonCommand()} .editorlm/tools/build-evidence-pdf.py --selection draft/name_EVIDENCE_SELECTION.json
+${privatePythonCommand()} .editorlm/tools/build-evidence-pdf.py --selection work/name_EVIDENCE_SELECTION.json
 \`\`\`
 
-The tool accepts only registered unchanged PDFs under \`sources/\`, explicit 1-based pages, and an output path under \`deliverables/\`. It preserves originals, rejects encrypted or duplicate pages, and creates a new PDF plus a SHA-256 provenance manifest. Do not replace it with an ad hoc page-copy command.`;
+Schema version 1 accepts a flat \`pages\` list. Schema version 2 accepts ordered \`sections\`; each needs \`id\`, \`title\`, \`summary\`, a verified single-page \`coverPdfPath\` under \`work/\`, and a non-empty \`pages\` list. The tool accepts only registered unchanged source PDFs, explicit 1-based pages, and an output path under \`work/\`. It preserves originals, allows the same source page in different sections but rejects duplicates inside one section, and creates a new PDF plus a SHA-256 provenance manifest. Do not replace it with an ad hoc assembler.`;
 }
 
 function hebrewDocxToolReadmeGuidance(): string {
@@ -1186,7 +1265,7 @@ function managedToolsReadmeGuidance(): string {
   return `<!-- editorlm-managed-tools: v2 -->
 ## Managed-tool update rule
 
-\`extract-source.py\`, \`ocr-source.py\`, \`build-evidence-pdf.py\`, and \`build_hebrew_docx.py\` are EditorLM-managed scripts. An EditorLM update may replace them; do not customize them inside a project. Keep project-specific instructions in skills or other project artifacts instead.`;
+\`project_layout.py\`, \`extract-source.py\`, \`ocr-source.py\`, \`build-evidence-pdf.py\`, and \`build_hebrew_docx.py\` are EditorLM-managed scripts. An EditorLM update may replace them; do not customize them inside a project. Keep project-specific instructions in skills or other project artifacts instead.`;
 }
 
 function removeUserFacingStageLabels(content: string): string {
@@ -1218,6 +1297,7 @@ import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
+from project_layout import require_evidence_source
 
 try:
     from bs4 import BeautifulSoup
@@ -1357,6 +1437,7 @@ def main():
 
     project_root = Path(args.project_root).resolve()
     relative_path = normalized_source_path(args.source)
+    require_evidence_source(project_root, relative_path)
     source_path = (project_root / Path(*PurePosixPath(relative_path).parts)).resolve()
     try:
         source_path.relative_to((project_root / \"sources\").resolve())

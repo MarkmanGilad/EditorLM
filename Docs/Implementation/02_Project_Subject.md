@@ -6,7 +6,7 @@
 
 ## Goal
 
-Help the user and Codex agree and save a compact directional context before normal subject-directed Source Processing. `PROJECT_SUBJECT.md` is not a project specification: after optional agreement frontmatter, its body is one prose paragraph of 3–5 complete sentences and no more than 120 words. It gives later Source Processing enough direction without imposing repeated context cost.
+Help the user and Codex agree and save a compact directional context before normal subject-directed Source Processing. `work/PROJECT_SUBJECT.md` is not a project specification: after optional agreement frontmatter, its body is one prose paragraph of 3–5 complete sentences and no more than 120 words. It gives later Source Processing enough direction without imposing repeated context cost.
 
 Stage 2 is complete only when the user has agreed and saved the compact Project Subject with its canonical agreement marker. Adding source files, source discovery, and corpus-wide or context-directed processing remain separate stages. Limited document reading during Project Definition does not complete them.
 
@@ -20,7 +20,7 @@ The `.editorlm/PROJECT_MAP.md` file created in Stage 1 is a navigation file; it 
 
 1. After initialization, the application says only **Ask the agent how to continue**. When the user asks naturally, Codex inspects the registered paths and canonical project artifacts, then selects the project-context skill when Project Definition is the appropriate next step.
 2. The generated project `AGENTS.md` routes Project Definition to the project-context skill; **Start Project Definition** remains a supported phrase but is not displayed or required by the panel. By default, Codex confirms registered sources exist without reading their contents and begins with: **What are you writing, and how should these sources support it?** If the user explicitly asks to derive or refine the subject from a named or clearly identified registered document, Codex does not ask the user to paste it: that request authorizes only that narrow local reading. If several documents could match, Codex proposes the smallest relevant scope and waits for approval. Binary documents use the documented local extractor; Codex distills only the minimum directional context and does not reproduce document structure, background, or detailed requirements.
-3. Once the subject is clear enough, Codex briefly summarizes its understanding and asks whether the user wants a draft. Only after the user asks for one do Codex and the user create or revise `PROJECT_SUBJECT.md` through Codex's normal approval flow.
+3. Once the subject is clear enough, Codex briefly summarizes its understanding and asks whether the user wants a draft. Only after the user asks for one do Codex and the user create or revise `work/PROJECT_SUBJECT.md` through Codex's normal approval flow.
 4. The draft body contains one paragraph of 3–5 sentences, maximum 120 words. It includes only the intended output, central question or thesis, relevant perspective or audience, and how sources should support the work. It contains no headings, lists, tables, sections, source summaries, background narrative, or detailed requirements.
 5. After explicit user agreement, Codex adds `editorlm_project_subject: agreed` to the top Markdown frontmatter. Codex uses that canonical marker when deciding what to recommend next; the application does not inspect it or offer a processing prompt.
 
@@ -41,9 +41,9 @@ For an already initialized project, EditorLM appends this Project Subject-start 
 - The application does not display **Start Project Definition** or detect Project Subject state; generated project instructions let Codex route natural requests and the supported phrase to `.editorlm/skills/defaults/project-context/SKILL.md`.
 - Codex begins with the approved single question unless the user invokes document-led Project Definition, uses at most one focused follow-up at a time only when necessary, and never turns subject definition into planning or a long questionnaire.
 - A user can ask Codex to derive the Project Subject from a clearly identified registered document without pasting its contents; ambiguous scope still requires explicit approval.
-- Codex creates `PROJECT_SUBJECT.md` only after the subject is clear enough and the user explicitly requests a draft.
+- Codex creates `work/PROJECT_SUBJECT.md` only after the subject is clear enough and the user explicitly requests a draft.
 - The Project Subject prose body is exactly one paragraph of 3–5 complete sentences and no more than 120 words, without headings, lists, sections, source summaries, background narrative, or detailed requirements.
-- Detailed requirements remain in their original source and move into `PLAN.md` only when planning needs them; later skills never expand `PROJECT_SUBJECT.md`.
+- Detailed requirements remain in their original source and move into `work/PLAN.md` only when planning needs them; later skills never expand `work/PROJECT_SUBJECT.md`.
 - Codex treats that artifact as the active Project Subject only after the user agrees it and the agreement marker is in its top frontmatter.
 - Before the Project Subject is agreed, document processing is limited to the smallest user-requested or explicitly approved local scope needed for Project Definition and cannot mark normal Source Processing complete.
 - The EditorLM panel remains limited to account/file-registration status and **Ask the agent how to continue**.

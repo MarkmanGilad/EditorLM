@@ -28,7 +28,7 @@ The active state is always visible. A click applies immediately and refreshes th
 
 The label **Show EditorLM files** is preferred over **Show all files** because the feature must respect unrelated exclusions configured by the user or VS Code.
 
-User work remains visible in both modes, including `sources/`, `base/`, `examples/`, `draft/`, `deliverables/`, `PROJECT_SUBJECT.md`, `PLAN.md`, and `VERIFICATION.md` when present.
+User content remains visible in both modes, including `sources/` and `work/`. Clean view hides only EditorLM-owned technical entries: `.editorlm/`, `.vscode/`, `AGENTS.md`, and `.gitignore`.
 
 ## Settings and persistence
 

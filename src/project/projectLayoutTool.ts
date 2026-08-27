@@ -1,0 +1,24 @@
+export function buildProjectLayoutPythonTool(): string {
+  return `"""Shared EditorLM project-layout path validation."""
+import json
+from pathlib import PurePosixPath
+
+RESERVED = {"starter", "examples", "templates"}
+
+def layout_version(project_root):
+    try:
+        value = json.loads((project_root / ".editorlm" / "state" / "project-settings.json").read_text(encoding="utf-8"))
+        return 2 if value.get("layoutVersion") == 2 else 1
+    except (OSError, ValueError, TypeError):
+        return 1
+
+def require_evidence_source(project_root, value):
+    value = str(value).replace("\\\\", "/")
+    path = PurePosixPath(value)
+    if path.is_absolute() or ".." in path.parts or len(path.parts) < 2 or path.parts[0].lower() != "sources":
+        raise ValueError("Source must be a relative file path beneath sources/.")
+    if layout_version(project_root) >= 2 and path.parts[1].lower() in RESERVED:
+        raise ValueError(f"Reserved source-material path is not evidence: {path.as_posix()}")
+    return path.as_posix()
+`;
+}

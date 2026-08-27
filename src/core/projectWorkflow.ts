@@ -1,5 +1,6 @@
 export const defaultProjectFolders = [
   "sources",
+  "work",
   ".editorlm",
   ".editorlm/excluded",
   ".editorlm/knowledge/corpus",

@@ -16,11 +16,19 @@ import {
   restoreEditorLmWorkflowDefaults,
   upgradeProjectSubjectStartGuidance,
 } from "../src/project/projectInitializer.js";
+import {
+  executeProjectStructureMigration,
+  planProjectStructureMigration,
+} from "../src/project/projectStructureMigration.js";
 import { buildOcrSourceScript } from "../src/project/ocrSourceTool.js";
 import { buildEvidencePdfTool } from "../src/project/evidencePdfTool.js";
 import { buildHebrewDocxTool } from "../src/project/hebrewDocxTool.js";
 import { buildSourceExtractorScript } from "../src/project/sourceExtractor.js";
 import { ensureCodexSidebar, type CodexHost } from "../src/integrations/codexSidebar.js";
+import {
+  resolveInstallerActivationRequest,
+  writeInstallerActivationReceipt,
+} from "../src/integrations/installerActivation.js";
 import { collectSourceInventory } from "../src/sources/sourceDiscovery.js";
 import {
   processBasicSourcePath,
@@ -190,6 +198,7 @@ async function readExtractedText(root: string, source: string): Promise<{ text: 
 test("setup creates a compact project layout with all internal folders under .editorlm", () => {
   assert.deepEqual(defaultProjectFolders, [
     "sources",
+    "work",
     ".editorlm",
     ".editorlm/excluded",
     ".editorlm/knowledge/corpus",
@@ -215,7 +224,7 @@ test("project setup opens Office formats with the local OOXML Viewer by default"
     assert.deepEqual(settings["workbench.editorAssociations"], {
       "*.md": "vscode.markdown.preview.editor",
       "*.markdown": "vscode.markdown.preview.editor",
-      "*.pdf": "pdf.view",
+      "*.pdf": "editorlm.pdfView",
       "*.docx": "ooxmlViewer.docxEditor",
       "*.xlsx": "ooxmlViewer.xlsxEditor",
       "*.pptx": "ooxmlViewer.pptxEditor",
@@ -248,6 +257,7 @@ test("project setup preserves existing workspace settings while enabling clean v
       "**/.editorlm": true,
       "**/.vscode": true,
       "**/AGENTS.md": true,
+      "**/.gitignore": true,
     });
     assert.equal(settings["workbench.editorAssociations"]["*.md"], "default");
     assert.equal(settings["workbench.editorAssociations"]["*.docx"], "ooxmlViewer.docxEditor");
@@ -256,6 +266,15 @@ test("project setup preserves existing workspace settings while enabling clean v
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("existing projects migrate the PDF association to EditorLM's packaged viewer", async () => {
+  const extensionSource = await readFile("src/extension.ts", "utf8");
+  const initializerSource = await readFile("src/project/projectInitializer.ts", "utf8");
+
+  assert.match(extensionSource, /upgradeProjectEditorAssociations\(existingRoot\.fsPath\)/);
+  assert.match(initializerSource, /export async function upgradeProjectEditorAssociations/);
+  assert.match(initializerSource, /"\*\.pdf": "editorlm\.pdfView"/);
 });
 
 test("project setup preserves existing gitignore rules and excludes EditorLM local state", async () => {
@@ -395,6 +414,95 @@ test("Stage 4 classifies sources without reading their contents", () => {
   assert.equal(inventory.unprocessed.some((source) => source.path.includes("~$")), false);
 });
 
+test("layout version 2 excludes only direct reserved source-material subtrees", () => {
+  const inventory = collectSourceInventory([
+    "sources/starter/original.docx",
+    "sources/EXAMPLES/model.pdf",
+    "sources/Templates/style.docx",
+    "sources/research/examples/evidence.pdf",
+    "sources/cases/templates/exhibit.pdf",
+    "work/report.md",
+  ], 2);
+
+  assert.deepEqual(inventory.unprocessed.map((item) => item.path), [
+    "sources/cases/templates/exhibit.pdf",
+    "sources/research/examples/evidence.pdf",
+  ]);
+  assert.deepEqual(inventory.needsPlacementReview, []);
+
+  const legacy = collectSourceInventory(["sources/examples/model.pdf"], 1);
+  assert.deepEqual(legacy.unprocessed.map((item) => item.path), ["sources/examples/model.pdf"]);
+});
+
+test("reserved source-material paths are rejected by direct processing tools", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-reserved-source-"));
+  try {
+    await initializeProject(root, { conversation: "English", artifact: "English" });
+    await mkdir(join(root, "sources", "starter"), { recursive: true });
+    await writeFile(join(root, "sources", "starter", "original.txt"), "Protected starter\n", "utf8");
+    assert.deepEqual(await processBasicSourcePath(root, "sources/starter/original.txt"), []);
+    await assert.rejects(runSourceExtractor(root, "sources/starter/original.txt"), /Reserved source-material path is not evidence/);
+    await assert.rejects(runOcrSource(root, "sources/starter/original.txt"), /Reserved source-material path is not evidence/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("simplified-structure migration preflights conflicts and is repeat-safe", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-layout-migration-"));
+  try {
+    await mkdir(join(root, ".editorlm", "state"), { recursive: true });
+    await writeFile(join(root, ".editorlm", "WORK_LOG.md"), "# Work Log\n", "utf8");
+    await mkdir(join(root, "base"));
+    await mkdir(join(root, "draft"));
+    await writeFile(join(root, "base", "start.md"), "Starter\n", "utf8");
+    await writeFile(join(root, "draft", "report.md"), "Report\n", "utf8");
+    await writeFile(join(root, "PLAN.md"), "Plan\n", "utf8");
+
+    const plan = await planProjectStructureMigration(root);
+    assert.deepEqual(plan.conflicts, []);
+    assert.deepEqual(plan.moves, [
+      { from: "base/start.md", to: "sources/starter/start.md" },
+      { from: "draft/report.md", to: "work/report.md" },
+      { from: "PLAN.md", to: "work/PLAN.md" },
+    ]);
+    await executeProjectStructureMigration(root, plan);
+    assert.equal(await readFile(join(root, "sources", "starter", "start.md"), "utf8"), "Starter\n");
+    assert.equal(await readFile(join(root, "work", "report.md"), "utf8"), "Report\n");
+    assert.equal(await readFile(join(root, "work", "PLAN.md"), "utf8"), "Plan\n");
+    const settings = JSON.parse(await readFile(join(root, ".editorlm", "state", "project-settings.json"), "utf8")) as { layoutVersion: number };
+    assert.equal(settings.layoutVersion, 2);
+    assert.match(await readFile(join(root, ".editorlm", "WORK_LOG.md"), "utf8"), /Migrated the project to the simplified sources\/work layout/);
+    assert.deepEqual(await planProjectStructureMigration(root), { moves: [], conflicts: [] });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("simplified-structure migration reports every stable collision before changing files", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-layout-conflict-"));
+  try {
+    await mkdir(join(root, "draft"));
+    await mkdir(join(root, "deliverables"));
+    await mkdir(join(root, "work"));
+    await writeFile(join(root, "draft", "same.md"), "Draft\n", "utf8");
+    await writeFile(join(root, "deliverables", "same.md"), "Final\n", "utf8");
+    await writeFile(join(root, "work", "same.md"), "Existing\n", "utf8");
+
+    const plan = await planProjectStructureMigration(root);
+    assert.deepEqual(plan.conflicts, [
+      { from: "deliverables/same.md", to: "work/same.md" },
+      { from: "draft/same.md", to: "work/same.md" },
+    ]);
+    await assert.rejects(executeProjectStructureMigration(root, plan), /unresolved path conflicts/);
+    assert.equal(await readFile(join(root, "draft", "same.md"), "utf8"), "Draft\n");
+    assert.equal(await readFile(join(root, "deliverables", "same.md"), "utf8"), "Final\n");
+    assert.equal(await readFile(join(root, "work", "same.md"), "utf8"), "Existing\n");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("Basic Source Processing validates and registers code and configuration files as readable text", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-code-processing-"));
   try {
@@ -420,9 +528,10 @@ test("Basic Source Processing validates and registers code and configuration fil
 test("Basic Source Processing automatically records a directly readable source locally", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-basic-processing-"));
   try {
-    await writeFile(join(root, "notes.md"), "# Notes\n\nA local source.\n", "utf8");
+    await mkdir(join(root, "sources"));
+    await writeFile(join(root, "sources", "notes.md"), "# Notes\n\nA local source.\n", "utf8");
 
-    const result = await processBasicTextSource(root, "notes.md");
+    const result = await processBasicTextSource(root, "sources/notes.md");
 
     assert.equal(result.outcome, "processed");
     const registry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8")) as {
@@ -431,13 +540,13 @@ test("Basic Source Processing automatically records a directly readable source l
         lastProcessed: { characterCount: number; lineCount: number; estimatedTokenCount: number };
       }>;
     };
-    assert.equal(registry.sources["notes.md"].format, "markdown");
-    assert.equal(registry.sources["notes.md"].lastProcessed.characterCount, 25);
-    assert.equal(registry.sources["notes.md"].lastProcessed.lineCount, 4);
-    assert.equal(registry.sources["notes.md"].lastProcessed.estimatedTokenCount, 7);
+    assert.equal(registry.sources["sources/notes.md"].format, "markdown");
+    assert.equal(registry.sources["sources/notes.md"].lastProcessed.characterCount, 25);
+    assert.equal(registry.sources["sources/notes.md"].lastProcessed.lineCount, 4);
+    assert.equal(registry.sources["sources/notes.md"].lastProcessed.estimatedTokenCount, 7);
     const log = await readFile(join(root, ".editorlm", "state", "processing-log.jsonl"), "utf8");
     assert.match(log, /"outcome":"processed"/);
-    assert.equal(await readFile(join(root, "notes.md"), "utf8"), "# Notes\n\nA local source.\n");
+    assert.equal(await readFile(join(root, "sources", "notes.md"), "utf8"), "# Notes\n\nA local source.\n");
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -1079,7 +1188,7 @@ test("opening an initialized project queues its existing directly readable sourc
   assert.match(extensionSource, /removeBasicSourcePath\(root\.fsPath, relativePath\)/);
 });
 
-test("EditorLM contributes its setup and registration-status view below the standard Explorer tree", async () => {
+test("EditorLM contributes its setup and registration-status view in its own Activity Bar container", async () => {
   const manifest = JSON.parse(await readFile("package.json", "utf8")) as {
     author?: string;
     activationEvents: string[];
@@ -1087,6 +1196,7 @@ test("EditorLM contributes its setup and registration-status view below the stan
     extensionDependencies: string[];
     dependencies?: Record<string, string>;
     contributes: {
+      customEditors?: Array<{ viewType: string; displayName: string; selector: Array<{ filenamePattern: string }> }>;
       views?: Record<string, Array<{ id: string; name: string; icon?: string; type?: string }>>;
       viewsContainers?: {
         activitybar?: Array<{ id: string; title: string; icon: string }>;
@@ -1094,20 +1204,32 @@ test("EditorLM contributes its setup and registration-status view below the stan
     };
   };
 
-  assert.deepEqual(manifest.contributes.views?.explorer, [{
+  assert.deepEqual(manifest.contributes.viewsContainers?.activitybar, [{
+    id: "editorlm-activitybar",
+    title: "EditorLM",
+    icon: "media/editorlm.svg",
+  }]);
+  assert.deepEqual(manifest.contributes.views?.["editorlm-activitybar"], [{
     id: "editorlm.home",
     name: "EditorLM",
-    icon: "media/editorlm.svg",
     type: "webview",
     visibility: "visible",
   }]);
-  assert.equal(manifest.contributes.viewsContainers?.activitybar, undefined);
+  assert.equal(manifest.contributes.views?.explorer, undefined);
   assert.equal(manifest.author, "Gilad Markman");
   assert.ok(manifest.activationEvents.includes("onStartupFinished"));
+  assert.ok(manifest.activationEvents.includes("onUri"));
   assert.ok(manifest.extensionDependencies.includes("openai.chatgpt"));
-  assert.ok(manifest.extensionDependencies.includes("mathematic.vscode-pdf"));
+  assert.equal(manifest.extensionDependencies.includes("mathematic.vscode-pdf"), false);
   assert.ok(!manifest.extensionDependencies.includes("KunalPathak.safe-pdf-viewer"));
   assert.ok(manifest.extensionDependencies.includes("silurus.office-open-xml-viewer"));
+  assert.ok(manifest.extensionDependencies.includes("pdconsec.vscode-print"));
+  assert.deepEqual(manifest.contributes.customEditors, [{
+    viewType: "editorlm.pdfView",
+    displayName: "EditorLM PDF Viewer",
+    selector: [{ filenamePattern: "*.pdf" }],
+    priority: "default",
+  }]);
   assert.equal(manifest.extensionDependencies.includes("imfing.office-viewer-vscode"), false);
   assert.match(manifest.scripts["package:vsix"], /vsce package/);
   assert.match(manifest.scripts["package:vsix"], /--no-dependencies/);
@@ -1173,8 +1295,7 @@ test("the Windows release launcher installs the adjacent VSIX and can bootstrap 
   assert.match(installer, /function Install-ProfileExtension/);
   assert.match(installer, /\[switch\]\$Force/);
   assert.match(installer, /if \(\$Force\) \{\s*\$installArguments \+= "--force"/);
-  assert.match(installer, /Install-ProfileExtension \$codeCommand \$dependency\.Id \$dependency\.Name\s*\r?\n/);
-  assert.doesNotMatch(installer, /Install-ProfileExtension \$codeCommand \$dependency\.Id \$dependency\.Name -Force/);
+  assert.match(installer, /Install-ProfileExtension \$codeCommand \$dependency\.Id \$dependency\.Name -Force/);
   assert.match(installer, /Install-ProfileExtension \$codeCommand \$vsixFiles\[0\]\.FullName .* -Force/);
   assert.match(installer, /function Start-VsCodeCliProcess/);
   assert.match(installer, /System\.Diagnostics\.ProcessStartInfo/);
@@ -1188,8 +1309,14 @@ test("the Windows release launcher installs the adjacent VSIX and can bootstrap 
   assert.match(installer, /\$installProcess\.Dispose\(\)/);
   assert.match(installer, /taskkill\.exe \/PID \$installProcess\.Id \/T \/F/);
   assert.match(installer, /openai\.chatgpt/);
-  assert.match(installer, /mathematic\.vscode-pdf/);
+  assert.doesNotMatch(installer, /mathematic\.vscode-pdf/);
   assert.match(installer, /silurus\.office-open-xml-viewer/);
+  assert.match(installer, /pdconsec\.vscode-print/);
+  const macInstaller = await readFile("installer/macos/Install-EditorLM.command", "utf8");
+  assert.match(macInstaller, /install_profile_extension "\$code_command" "openai\.chatgpt" "Codex" force/);
+  assert.doesNotMatch(macInstaller, /mathematic\.vscode-pdf/);
+  assert.match(macInstaller, /install_profile_extension "\$code_command" "silurus\.office-open-xml-viewer" "Office Open XML Viewer" force/);
+  assert.match(macInstaller, /install_profile_extension "\$code_command" "pdconsec\.vscode-print" "Print" force/);
   assert.match(installer, /Remove-LegacyProfileExtension \$codeCommand "imfing\.office-viewer-vscode"/);
   assert.match(installer, /Required extension '\$requiredExtension' was not verified/);
   assert.match(installer, /Start-Process/);
@@ -1232,8 +1359,10 @@ test("the Windows release launcher installs the adjacent VSIX and can bootstrap 
   assert.match(runtimeRequirements, /^Pillow==12\.3\.0$/m);
   assert.doesNotMatch(runtimeRequirements, /^xlwt==/m);
   assert.match(bundleBuilder, /Inno Setup 6\\ISCC\.exe/);
-  assert.match(bundleBuilder, /EditorLM-Setup-\$Version\.exe/);
-  assert.match(installerDefinition, /OutputBaseFilename=EditorLM-Setup-/);
+  assert.match(bundleBuilder, /EditorLM-SingleWindow-Setup-\$Version\.exe/);
+  assert.match(bundleBuilder, /DSingleWindowPrototype/);
+  assert.match(installerDefinition, /#define SetupOutputName "EditorLM-Setup-" \+ Version/);
+  assert.match(installerDefinition, /OutputBaseFilename=\{#SetupOutputName\}/);
   assert.match(installerDefinition, /DestDir: "\{tmp\}"; Flags: deleteafterinstall/);
   assert.doesNotMatch(installerDefinition, /Install-EditorLM\.cmd/);
   assert.match(installerDefinition, /Install-EditorLM\.ps1/);
@@ -1253,11 +1382,54 @@ test("the Windows release launcher installs the adjacent VSIX and can bootstrap 
   assert.match(installerDefinition, /VS Code may open and close more than once/);
   assert.match(installerDefinition, /Wait until setup finishes and the final EditorLM window opens/);
   assert.match(installerDefinition, /VS Code may open and close; wait for the final EditorLM window/);
+  const postInstallBody = installerDefinition.slice(installerDefinition.indexOf("procedure CurStepChanged"));
+  assert.ok(postInstallBody.indexOf("SaveUsageConsent();") < postInstallBody.indexOf("Exec(ExpandConstant"));
   assert.match(installerDefinition, /usage-consent\.json/);
   assert.match(installerDefinition, /function InitializeSetup\(\): Boolean;/);
   assert.match(installerDefinition, /if WizardSilent then/);
   assert.match(installerDefinition, /Silent installation is not supported because EditorLM requires two usage acknowledgements/);
   assert.match(installerDefinition, /Result := False;/);
+});
+
+test("the single-window installer verifies activation and keeps Workspace Trust enabled", async () => {
+  const installer = await readFile("installer/Install-EditorLM-SingleWindow.ps1", "utf8");
+  const extension = await readFile("src/extension.ts", "utf8");
+  const manifest = JSON.parse(await readFile("package.json", "utf8")) as {
+    activationEvents: string[];
+    capabilities: { untrustedWorkspaces: { supported: boolean } };
+    scripts: Record<string, string>;
+  };
+
+  assert.match(installer, /function Request-EditorLmActivation/);
+  assert.match(installer, /vscode:\/\/editorlm\.editorlm\/installer-ready\?nonce=\$activationNonce/);
+  assert.doesNotMatch(installer, /--open-url/);
+  assert.match(installer, /EditorLM-extension-activation-\$activationNonce\.json/);
+  assert.match(installer, /did not confirm activation within 30 seconds/);
+  assert.doesNotMatch(installer, /Start-Sleep -Seconds 2/);
+  assert.doesNotMatch(installer, /security\.workspace\.trust\.enabled/);
+  assert.match(extension, /resolveInstallerActivationRequest\(uri\.path, uri\.query\)/);
+  assert.match(extension, /writeInstallerActivationReceipt\(installerActivation\)/);
+  assert.deepEqual(manifest.activationEvents, ["onStartupFinished", "onUri"]);
+  assert.equal(manifest.capabilities.untrustedWorkspaces.supported, true);
+  assert.match(manifest.scripts["package:installer:single-window"], /-SingleWindow/);
+});
+
+test("installer activation receipts accept only a UUID-bound request", async () => {
+  const nonce = "61d4c4f2-818c-4dc5-9aa7-643d10f5046f";
+  const request = resolveInstallerActivationRequest("/installer-ready", `nonce=${nonce}`);
+  assert.ok(request);
+  assert.equal(request.nonce, nonce);
+  assert.equal(resolveInstallerActivationRequest("/auth-callback", `nonce=${nonce}`), undefined);
+  assert.throws(() => resolveInstallerActivationRequest("/installer-ready", "nonce=not-a-uuid"), /invalid installer activation request/);
+
+  try {
+    await writeInstallerActivationReceipt(request);
+    const receipt = JSON.parse(await readFile(request.receiptPath, "utf8")) as Record<string, unknown>;
+    assert.deepEqual(receipt, { schemaVersion: 1, nonce, activated: true });
+    await assert.rejects(writeInstallerActivationReceipt(request));
+  } finally {
+    await rm(request.receiptPath, { force: true });
+  }
 });
 
 test("the macOS beta installer preserves consent, private runtime, profile, and package permissions", async () => {
@@ -1281,8 +1453,9 @@ test("the macOS beta installer preserves consent, private runtime, profile, and 
   assert.match(installer, /usage-consent\.json/);
   assert.match(installer, /--profile "\$EDITORLM_PROFILE"/);
   assert.match(installer, /openai\.chatgpt/);
-  assert.match(installer, /mathematic\.vscode-pdf/);
+  assert.doesNotMatch(installer, /mathematic\.vscode-pdf/);
   assert.match(installer, /silurus\.office-open-xml-viewer/);
+  assert.match(installer, /pdconsec\.vscode-print/);
   assert.match(installer, /remove_legacy_profile_extension "\$code_command" "imfing\.office-viewer-vscode"/);
   assert.match(installer, /force_install="\$\{4:-\}"/);
   assert.match(installer, /"EditorLM" force/);
@@ -1315,6 +1488,7 @@ test("the welcome page handles setup without explaining the later workflow", () 
   const signedOut = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "signed-out" });
   assert.match(signedOut, /Connect your EditorLM account/);
   assert.match(signedOut, /data-command="editorlm-sign-in">Sign In to EditorLM/);
+  assert.match(signedOut, /Codex needs its own sign-in too/);
   assert.doesNotMatch(signedOut, /Open or Create Project Folder/);
 
   const noFolder = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "active" });
@@ -1411,15 +1585,16 @@ test("the EditorLM panel distinguishes an account-status failure from a pending 
   assert.doesNotMatch(html, /waiting for a beta invitation/);
 });
 
-test("the EditorLM panel offers English and Hebrew setup buttons", () => {
+test("the EditorLM panel offers English and Hebrew setup dropdowns", () => {
   const html = getEditorLmPanelHtml({
     initialized: false,
     setupLanguages: { conversation: "English", artifact: "Hebrew" },
   });
   assert.match(html, /Conversation language/);
   assert.match(html, /Artifact language/);
-  assert.match(html, /data-command="set-conversation" data-language="English"/);
-  assert.match(html, /data-command="set-artifact" data-language="Hebrew"/);
+  assert.match(html, /<select class="language-select" data-command="set-conversation">[\s\S]*?<option value="English" selected>/);
+  assert.match(html, /<select class="language-select" data-command="set-artifact">[\s\S]*?<option value="Hebrew" selected>/);
+  assert.doesNotMatch(html, /class="choice"/);
   assert.match(html, /data-command="create-project">Create EditorLM Project/);
 });
 
@@ -1534,7 +1709,7 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(agents, /document-led Project Definition/);
     assert.match(agents, /Project Definition is recommended before broader subject-directed Source Processing/);
     assert.match(agents, /one paragraph of 3–5 sentences and no more than 120 words/);
-    assert.match(agents, /Never expand `PROJECT_SUBJECT\.md` during later workflow steps/);
+    assert.match(agents, /Never expand `work\/PROJECT_SUBJECT\.md` during later workflow steps/);
     assert.match(agents, /At the end of every response, state one clear next action/);
     assert.match(agents, /editorlm-canonical-status: v1/);
     assert.match(agents, /do not tell the user to run Source Processing again/);
@@ -1543,16 +1718,16 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(agents, /recommended writing flow has four actions: \*\*Plan\*\*, \*\*Draft\*\*, \*\*Review and Verify\*\*, and \*\*Finalize\*\*/);
     assert.match(agents, /workflow order is a recommendation, not a restriction/);
     assert.match(agents, /do not create the missing artifact automatically/);
-    assert.match(agents, /never create `PLAN\.md` unless the user chooses planning/);
+    assert.match(agents, /never create `work\/PLAN\.md` unless the user chooses planning/);
     assert.match(agents, /create only the requested document/);
     assert.match(agents, /explicit request to process one existing source defines and approves that local scope/);
     assert.match(agents, /report both its file name and its containing folder/);
-    assert.match(agents, /A base may supply content, structure\/style, or both, but it is not evidence/);
+    assert.match(agents, /A starter may supply content, structure\/style, or both, but it is not evidence/);
     assert.match(agents, /Examples may guide only the recorded structure, tone, depth, layout/);
-    assert.match(agents, /Never modify files under `sources\/`, `base\/`, `examples\/`, or `templates\/`/);
+    assert.match(agents, /Never modify files under `sources\/`, `sources\/starter\/`, `sources\/examples\/`, or `sources\/templates\/`/);
     assert.match(agents, /Templates supply formatting only/);
     assert.match(agents, /Before creating any DOCX, first read `\.editorlm\/skills\/defaults\/finalize\/SKILL\.md`/);
-    assert.match(agents, /check both EditorLM's built-in templates and the user's `templates\/` folder/);
+    assert.match(agents, /check both EditorLM's built-in templates and the user's `sources\/templates\/` folder/);
     assert.match(agents, /If one unnamed template is clearly suitable, state that it will be used and proceed/);
     assert.match(agents, /If none fits, briefly offer to proceed without one or let the user add one/);
     assert.match(agents, /insert unformatted content and assign only its existing paragraph or character styles/);
@@ -1561,8 +1736,7 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(agents, /narrowly scoped bidi\/language metadata and native-list instances/);
     assert.match(agents, /no other direct overrides were added/);
     assert.match(agents, /do not create or modify DOCX\/PPTX files unless the user explicitly requests it/);
-    assert.match(agents, /early binary working copy belongs under `draft\/`/);
-    assert.match(agents, /`deliverables\/` contains files intended as final outputs/);
+    assert.match(agents, /All editable and generated formats belong under `work\/`/);
     assert.match(agents, /open-ended request to change an existing user-facing working or deliverable document/);
     assert.match(agents, /present one or two concrete proposed changes and wait for approval/);
     assert.match(agents, /explicitly asks to apply all changes at once/);
@@ -1584,12 +1758,11 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(projectMap, /compact directional context/);
     assert.match(projectMap, /\[Default EditorLM skills\]\(skills\/defaults\/\)/);
     assert.match(projectMap, /\[User skills\]\(skills\/user\/\)/);
-    assert.match(projectMap, /\[Base documents\]\(\.\.\/base\/\)/);
-    assert.match(projectMap, /\[Examples\]\(\.\.\/examples\/\)/);
-    assert.match(projectMap, /\[Drafts\]\(\.\.\/draft\/\)/);
-    assert.match(projectMap, /\[Deliverables\]\(\.\.\/deliverables\/\)/);
+    assert.match(projectMap, /\[Starter documents\]\(\.\.\/sources\/starter\/\)/);
+    assert.match(projectMap, /\[Examples\]\(\.\.\/sources\/examples\/\)/);
+    assert.match(projectMap, /\[Work\]\(\.\.\/work\/\)/);
     assert.match(projectMap, /\[Built-in document templates\]\(templates\/defaults\/\)/);
-    assert.match(projectMap, /\[User document templates\]\(\.\.\/templates\/\)/);
+    assert.match(projectMap, /\[User document templates\]\(\.\.\/sources\/templates\/\)/);
     assert.match(agents, /Read `\.editorlm\/PROJECT_MAP\.md`/);
     await assert.rejects(stat(join(root, "PROJECT_MAP.md")));
 
@@ -1693,18 +1866,18 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(evidenceReviewSkill, /offer normal approved Source Processing/);
     assert.match(evidenceReviewSkill, /authorize a focused web search/);
     const planSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "plan", "SKILL.md"), "utf8");
-    assert.match(planSkill, /Create proportional root-level `PLAN\.md`/);
+    assert.match(planSkill, /Create proportional `work\/PLAN\.md`/);
     assert.match(planSkill, /editorlm_plan: agreed/);
-    assert.match(planSkill, /Record each base\/example path, role, preservation requirement/);
+    assert.match(planSkill, /Record each starter\/example path, role, preservation requirement/);
     const draftSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "draft", "SKILL.md"), "utf8");
-    assert.match(draftSkill, /Default to Markdown under `draft\/`/);
+    assert.match(draftSkill, /requested Markdown document under `work\/`/);
     assert.match(draftSkill, /shared writing rules govern protected originals, early DOCX\/PPTX copies, final deliverables/);
     assert.match(draftSkill, /example facts are not evidence/);
     assert.match(draftSkill, /Never cite a generated summary or invent a citation/);
     const reviewSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "review", "SKILL.md"), "utf8");
     assert.match(reviewSkill, /compare the artifact with available subject, plan, requirements, evidence/);
     assert.match(reviewSkill, /verified with qualification/);
-    assert.match(reviewSkill, /`VERIFICATION\.md`/);
+    assert.match(reviewSkill, /`work\/VERIFICATION\.md`/);
     assert.match(reviewSkill, /Do not rewrite unless requested/);
     const verifySkill = await readFile(join(root, ".editorlm", "skills", "defaults", "verify", "SKILL.md"), "utf8");
     assert.match(verifySkill, /not a separate workflow step/);
@@ -1712,7 +1885,7 @@ test("initialization creates the approved local project shell", async () => {
     const finalizeSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "finalize", "SKILL.md"), "utf8");
     assert.match(finalizeSkill, /Finalize Deliverable/);
     assert.match(finalizeSkill, /distinguish a final deliverable from an intermediate binary copy/);
-    assert.match(finalizeSkill, /save final output under `deliverables\/` and intermediate output under `draft\/`/);
+    assert.match(finalizeSkill, /save every editable or generated output under `work\/`/);
     assert.match(finalizeSkill, /Always complete structural validation/);
     assert.match(finalizeSkill, /If no renderer is available, do not install one/);
     assert.match(finalizeSkill, /before claiming full visual verification/);
@@ -1738,7 +1911,7 @@ test("initialization creates the approved local project shell", async () => {
       join(root, ".editorlm", "skills", "defaults", "finalize", "references", "docx-templates.md"),
       "utf8",
     );
-    assert.match(docxTemplateReference, /Check both `\.editorlm\/templates\/defaults\/` and the user's `templates\/` folder/);
+    assert.match(docxTemplateReference, /Check both `\.editorlm\/templates\/defaults\/` and the user's `sources\/templates\/` folder/);
     assert.match(docxTemplateReference, /If the user explicitly names a template, use it/);
     assert.match(docxTemplateReference, /Hebrew-Template\.docx/);
     assert.match(docxTemplateReference, /If one unnamed template is clearly suitable, state that it will be used and proceed/);
@@ -1788,8 +1961,10 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(toolsReadme, /HTML\/HTM, RTF, CSV/);
     assert.match(toolsReadme, /editorlm-hebrew-docx-tool: v1/);
     assert.match(toolsReadme, /build_hebrew_docx\.py/);
-    assert.match(toolsReadme, /editorlm-evidence-pdf-tool: v1/);
-    assert.match(toolsReadme, /build-evidence-pdf\.py --selection draft\/name_EVIDENCE_SELECTION\.json/);
+    assert.match(toolsReadme, /editorlm-evidence-pdf-tool: v2/);
+    assert.match(toolsReadme, /build-evidence-pdf\.py --selection work\/name_EVIDENCE_SELECTION\.json/);
+    assert.match(toolsReadme, /schema version 2 accepts ordered `sections`/i);
+    assert.match(toolsReadme, /same source page in different sections/);
     assert.match(toolsReadme, /validates technical filename fields, maps supported Markdown/);
     assert.match(toolsReadme, /rejects unsupported inline markup/);
     assert.match(toolsReadme, /checks protected DOCX structure after saving/);
@@ -1836,10 +2011,10 @@ test("an existing project map receives an explicit user-skills link without repl
     assert.match(map, /editorlm-user-skills-map: v1/);
     assert.match(map, /\[User skills\]\(skills\/user\/\)/);
     assert.match(map, /editorlm-writing-artifacts-map: v1/);
-    assert.match(map, /\[Base documents\]\(\.\.\/base\/\)/);
-    assert.match(map, /\[Deliverables\]\(\.\.\/deliverables\/\)/);
+    assert.match(map, /\[Starter documents\]\(\.\.\/sources\/starter\/\)/);
+    assert.match(map, /\[Work\]\(\.\.\/work\/\)/);
     assert.match(map, /editorlm-template-library-map: v1/);
-    assert.match(map, /\[User templates\]\(\.\.\/templates\/\)/);
+    assert.match(map, /\[User templates\]\(\.\.\/sources\/templates\/\)/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

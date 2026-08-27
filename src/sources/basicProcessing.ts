@@ -3,6 +3,7 @@ import * as path from "node:path";
 import type { Dirent } from "node:fs";
 
 import { getSourceFormat, isDirectTextSourcePath, isSupportedSourcePath, type SourceFormat } from "../shared/sourceFormats.js";
+import { isEvidenceSourcePath, readProjectLayoutVersion, type ProjectLayoutVersion } from "../core/projectLayout.js";
 
 export type BasicProcessingOutcome = "processed" | "failed" | "not-applicable";
 
@@ -52,7 +53,8 @@ export async function processBasicTextSource(
   projectRoot: string,
   relativePath: string,
 ): Promise<BasicProcessingResult> {
-  if (!isSupportedSourcePath(relativePath)) {
+  const layoutVersion = await readProjectLayoutVersion(projectRoot);
+  if (!isSupportedSourcePath(relativePath) || !isEvidenceSourcePath(relativePath, layoutVersion)) {
     return { outcome: "not-applicable", relativePath };
   }
 
@@ -131,8 +133,9 @@ export async function processBasicTextSource(
 }
 
 export async function processExistingBasicTextSources(projectRoot: string): Promise<BasicProcessingResult[]> {
+  const layoutVersion = await readProjectLayoutVersion(projectRoot);
   const sourcesDirectory = path.join(projectRoot, "sources");
-  const relativePaths = await collectSupportedSourcePaths(sourcesDirectory, "sources");
+  const relativePaths = await collectSupportedSourcePaths(sourcesDirectory, "sources", layoutVersion);
   await removeMissingSourceRecords(projectRoot, new Set(relativePaths));
   return processBasicSourcePaths(projectRoot, relativePaths);
 }
@@ -142,7 +145,8 @@ export async function processBasicSourcePath(
   relativePath: string,
 ): Promise<BasicProcessingResult[]> {
   const normalizedPath = normalizeSourcePath(relativePath);
-  if (!(normalizedPath === "sources" || normalizedPath.startsWith("sources/"))) {
+  const layoutVersion = await readProjectLayoutVersion(projectRoot);
+  if (normalizedPath !== "sources" && !isEvidenceSourcePath(normalizedPath, layoutVersion)) {
     return [];
   }
 
@@ -166,7 +170,7 @@ export async function processBasicSourcePath(
     return [];
   }
 
-  const relativePaths = await collectSupportedSourcePaths(absolutePath, normalizedPath);
+  const relativePaths = await collectSupportedSourcePaths(absolutePath, normalizedPath, layoutVersion);
   return processBasicSourcePaths(projectRoot, relativePaths);
 }
 
@@ -267,7 +271,7 @@ export async function getBasicProcessingSummary(
   };
 }
 
-async function collectSupportedSourcePaths(directory: string, relativeDirectory: string): Promise<string[]> {
+async function collectSupportedSourcePaths(directory: string, relativeDirectory: string, layoutVersion: ProjectLayoutVersion): Promise<string[]> {
   let entries: Dirent<string>[];
   try {
     entries = await fs.readdir(directory, { withFileTypes: true });
@@ -281,8 +285,9 @@ async function collectSupportedSourcePaths(directory: string, relativeDirectory:
   const paths: string[] = [];
   for (const entry of entries) {
     const relativePath = `${relativeDirectory}/${entry.name}`;
+    if (!isEvidenceSourcePath(relativePath, layoutVersion)) continue;
     if (entry.isDirectory()) {
-      paths.push(...await collectSupportedSourcePaths(path.join(directory, entry.name), relativePath));
+      paths.push(...await collectSupportedSourcePaths(path.join(directory, entry.name), relativePath, layoutVersion));
     } else if (entry.isFile() && isSupportedSourcePath(relativePath)) {
       paths.push(relativePath);
     }

@@ -54,9 +54,9 @@ Before a full rebuild or an action that replaces generated artifacts, EditorLM i
 
 ## Project Subject
 
-The user and Codex build `PROJECT_SUBJECT.md` together using normal Codex chat, skills, and file-writing behavior. It is compact directional context rather than a specification: after optional agreement frontmatter, its body is exactly one prose paragraph of 3–5 complete sentences and no more than 120 words. It contains only the intended output, central question or thesis, relevant perspective or audience, and how sources should support the work. It has no headings, lists, sections, source summaries, background narrative, or detailed requirements.
+The user and Codex build `work/PROJECT_SUBJECT.md` together using normal Codex chat, skills, and file-writing behavior. It is compact directional context rather than a specification: after optional agreement frontmatter, its body is exactly one prose paragraph of 3–5 complete sentences and no more than 120 words. It contains only the intended output, central question or thesis, relevant perspective or audience, and how sources should support the work. It has no headings, lists, sections, source summaries, background narrative, or detailed requirements.
 
-Codex reads this compact artifact when creating context-directed summaries and never expands or rewrites it during Source Processing. Detailed requirements remain in their original source and move into `PLAN.md` or another working artifact only when later work needs them.
+Codex reads this compact artifact when creating context-directed summaries and never expands or rewrites it during Source Processing. Detailed requirements remain in their original source and move into `work/PLAN.md` or another working artifact only when later work needs them.
 
 ## Exceptionally long sources
 
@@ -160,9 +160,9 @@ RAG is source-version data, not context data. A new context never rebuilds, adju
 
 ## Evidence-gap check before planning
 
-Base documents under `base/` and result examples under `examples/` are writing-workflow inputs, not evidence sources. They do not enter Source Processing, corpus summaries, chunks, embeddings, or evidence-gap sufficiency unless the user separately places a file under `sources/` for evidentiary use.
+Starter documents under `sources/starter/` and result examples under `sources/examples/` are writing-workflow inputs, not evidence sources. They do not enter Source Processing, corpus summaries, chunks, embeddings, or evidence-gap sufficiency unless the user separately places a file under `sources/` for evidentiary use.
 
-After AI Source Processing completes and before Codex proposes `planning/plan.md`, Codex must assess whether the available project evidence appears sufficient for the active Project Subject. It flags material gaps that may be central to the work—for example, a governing law, contract, amendment, cited precedent, referenced paper, dataset, or missing primary source.
+After AI Source Processing completes and before Codex proposes `work/PLAN.md`, Codex must assess whether the available project evidence appears sufficient for the active Project Subject. It flags material gaps that may be central to the work—for example, a governing law, contract, amendment, cited precedent, referenced paper, dataset, or missing primary source.
 
 Before calling evidence missing, Codex compares registered sources with the Corpus Map's per-source processing records and considers whether a registered but unprocessed source may contain it. It uses only the source's path, filename, type, and status at this point. If the source may be relevant, Codex offers to process it through the normal approval flow; it does not read it automatically.
 

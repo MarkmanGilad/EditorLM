@@ -1,4 +1,5 @@
 import { isSupportedSourcePath, isTemporaryOfficeFile } from "../shared/sourceFormats.js";
+import { isReservedSourceMaterialPath, type ProjectLayoutVersion } from "../core/projectLayout.js";
 
 export { isSupportedSourcePath, isTemporaryOfficeFile } from "../shared/sourceFormats.js";
 
@@ -14,13 +15,13 @@ export interface SourceInventory {
 }
 
 const ignoredTopLevelFolders = new Set([
-  ".editorlm", ".git", ".vscode", "base", "deliverables", "docs", "draft", "examples", "excluded", "knowledge", "planning", "skills", "templates", "tools",
+  ".editorlm", ".git", ".vscode", "base", "deliverables", "docs", "draft", "examples", "excluded", "knowledge", "planning", "skills", "templates", "tools", "work",
 ]);
 
 const generatedKnowledgeExtensions = new Set([".md", ".markdown"]);
 const reservedRootFiles = new Set(["AGENTS.md", "PROJECT_MAP.md"]);
 
-export function collectSourceInventory(relativePaths: readonly string[]): SourceInventory {
+export function collectSourceInventory(relativePaths: readonly string[], layoutVersion: ProjectLayoutVersion = 2): SourceInventory {
   const inventory: SourceInventory = {
     unprocessed: [],
     unsupported: [],
@@ -52,6 +53,9 @@ export function collectSourceInventory(relativePaths: readonly string[]): Source
     }
 
     if (topLevel === "sources") {
+      if (isReservedSourceMaterialPath(relativePath, layoutVersion)) {
+        continue;
+      }
       if (isTemporaryOfficeFile(relativePath)) {
         continue;
       }
