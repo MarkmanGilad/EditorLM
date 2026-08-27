@@ -675,3 +675,10 @@ Ran `npm test` successfully with 20 passing tests, including the installer launc
 - Preserved the canonical single-visible-window architecture. Replaced the post-install URL launch with a fresh, ten-minute, UUID-bound local request that the extension reads in the same window and confirms through the existing exclusive receipt.
 - Clean installs still open the one window required to create a missing profile. Existing-profile updates install first and then open exactly one window, ensuring the newly installed extension handles the request without a reload or second launch.
 - Kept Workspace Trust enabled and retained `capabilities.untrustedWorkspaces.supported: true`; no hidden bootstrap behavior was restored. Windows execution remains to be verified with the manually cleared profile, and macOS remains a deferred clean-Mac gate.
+
+## 2026-08-27 — Explicit Restricted Mode approval 0.2.20
+
+- Recorded the successful clean-profile 0.2.19 result: exactly one EditorLM window opened, but extension activation paused until the user clicked Restricted Mode and approved Trust.
+- Preserved Workspace Trust instead of disabling it. Replaced the incorrect “No action is needed” wording with a prominent English/Hebrew instruction in the live checklist, added the same direction to the Windows consent/progress UI and macOS README, and extended the activation wait from one to ten minutes.
+- Added deterministic successful-install cleanup for the generated `WELCOME.md` and non-dirty Welcome/walkthrough tabs. `EditorLM Setup` is closed when the account session is already active and retained when sign-in or registration is still required.
+- Added regression assertions for the instruction, both languages, and the bounded human-action timeout. All 136 runnable tests passed, one optional live-database test was skipped, and matching 0.2.20 packages were built and statically verified. Clean-profile confirmation remains required; macOS execution remains deferred.

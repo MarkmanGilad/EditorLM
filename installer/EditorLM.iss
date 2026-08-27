@@ -7,8 +7,8 @@
 
 #define InstallerScript "Install-EditorLM.ps1"
 #define SetupOutputName "EditorLM-Setup-" + Version
-#define SetupInstruction "VS Code will open one EditorLM window and show live setup progress. Keep that window open until the EditorLM account screen appears."
-#define SetupProgressCaption "Installing EditorLM. Keep the EditorLM window open until its account screen appears..."
+#define SetupInstruction "VS Code will open one EditorLM window and show live setup progress. If that window shows Restricted Mode, click Restricted Mode, choose Trust for the window/workspace, and confirm. Setup waits for this approval."
+#define SetupProgressCaption "Installing EditorLM. If VS Code shows Restricted Mode, click it and approve Trust..."
 
 [Setup]
 AppId=EditorLM

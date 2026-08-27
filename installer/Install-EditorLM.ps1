@@ -62,7 +62,9 @@ function Find-BootstrapPython {
 function Set-WelcomeContent([string[]]$CompletedSteps, [string]$CurrentStep, [string[]]$PendingSteps) {
   $lines = @("# Setting up EditorLM", "")
   if ($CurrentStep) {
-    $lines += "Please wait - this window will become your EditorLM workspace automatically. No action is needed yet."
+    $lines += "**Action required if VS Code shows Restricted Mode:** click **Restricted Mode** in the status bar, choose **Trust** for this window/workspace, and confirm. Setup pauses until you approve it."
+    $lines += ""
+    $lines += "**אם VS Code מציג Restricted Mode נדרשת פעולה:** לחצו על **Restricted Mode** בשורת המצב, בחרו **Trust** לחלון/סביבת העבודה ואשרו. ההתקנה ממתינה לאישור זה."
   } else {
     $lines += "Setup is complete. If Codex asks you to sign in, use **Next** and **Sign In** in Codex's own panel."
   }
@@ -379,7 +381,7 @@ function Wait-EditorLmActivation {
 
   try {
     Write-Host "Waiting for the installed EditorLM extension in the open window..."
-    $activationDeadline = [DateTime]::UtcNow.AddSeconds(60)
+    $activationDeadline = [DateTime]::UtcNow.AddMinutes(10)
     while ([DateTime]::UtcNow -lt $activationDeadline) {
       if (Test-Path -LiteralPath $activationReceiptPath -PathType Leaf) {
         try {
@@ -393,7 +395,7 @@ function Wait-EditorLmActivation {
       }
       Start-Sleep -Milliseconds 200
     }
-    throw "EditorLM was installed, but its extension did not confirm activation in the open window within 60 seconds."
+    throw "EditorLM was installed, but its extension did not confirm activation in the open window within 10 minutes. If VS Code shows Restricted Mode, click it and approve Trust before retrying."
   } finally {
     Clear-EditorLmActivationRequest
   }

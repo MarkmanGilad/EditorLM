@@ -8,14 +8,18 @@
 2. PowerShell resolves or installs VS Code. On a clean install it opens the one visible `EditorLM` profile window needed to create the profile; on an update it delays that one window until the extensions are installed.
 3. The installer provisions the private Python and OCR runtimes and force-installs the required Codex, Office, Print, and EditorLM extensions while updating the progress document.
 4. Before installing the EditorLM VSIX, it writes a fresh UUID-bearing activation-request file in the user's temporary directory. It does not dispatch a VS Code URL or launch another window.
-5. EditorLM reads the request when it activates in the already-open window, opens the account UI and Codex sidebar, writes an exclusive nonce-bound receipt, and lets PowerShell verify and remove it within 60 seconds.
-6. First-run onboarding continues with EditorLM account registration, guidance to complete Codex's own **Next** and **Sign In** flow when requested, project-folder selection, and separate English/Hebrew choices for conversation and artifact language.
+5. If VS Code presents Restricted Mode, the progress document and Inno screen explicitly direct the user—in English and Hebrew—to click it and approve Trust for the window/workspace. The installer waits up to ten minutes for this user action.
+6. EditorLM then reads the request in the already-open window, opens the account UI and Codex sidebar, writes an exclusive nonce-bound receipt, and lets PowerShell verify and remove it.
+7. First-run onboarding continues with EditorLM account registration, guidance to complete Codex's own **Next** and **Sign In** flow when requested, project-folder selection, and separate English/Hebrew choices for conversation and artifact language.
+
+At successful completion, EditorLM closes the generated `WELCOME.md` and any non-dirty Welcome/walkthrough tabs opened by VS Code or supporting extensions. If the locally stored EditorLM account session is already active, it also closes the redundant `EditorLM Setup` editor and leaves setup available in the EditorLM sidebar. If the account is not active, `EditorLM Setup` remains open for registration.
 
 Codex sign-in is instructional rather than an authentication-state gate because no supported status API is used.
 
 ## Safety and failure behavior
 
 - The installer does not disable Workspace Trust. EditorLM declares only its own Restricted Mode support.
+- The observed Windows run requires an explicit Trust action before newly installed extensions activate. This is now a documented user step rather than a hidden stall.
 - A VSIX installation result is not treated as proof of activation; the exact nonce receipt is required.
 - Runtime-only repair does not create the progress file or open VS Code.
 - Failures update the visible progress document, retain the technical log under `%LOCALAPPDATA%\EditorLM\logs`, and return a non-zero result to Inno Setup.
@@ -50,3 +54,5 @@ A clean-machine visual test remains required before claiming complete release ve
 - The 0.2.18 clean-profile run proved that extension installation and `onStartupFinished` activation occurred in the first window, while the subsequent URI command opened a second window and did not deliver the installer route to the intended profile.
 - Adding `--open-url` was rejected after a controlled probe routed the URL to another active VS Code profile and still produced no receipt.
 - Version 0.2.19 keeps the canonical visible single-window design and replaces only the activation handoff with a local, fresh, nonce-bound request file. No hidden bootstrap or second application launch was restored.
+- The first 0.2.19 clean-profile run opened exactly one window and completed after the user clicked Restricted Mode. Version 0.2.20 makes that Trust approval an explicit bilingual instruction and extends the bounded wait from one to ten minutes.
+- The same run retained three setup-related tabs. Version 0.2.20 closes the generated progress document and Welcome/walkthrough tabs at successful activation, while preserving the account-registration editor only when registration is still needed.

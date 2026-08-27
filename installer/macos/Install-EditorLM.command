@@ -122,7 +122,9 @@ set_welcome_content() {
     if (( active_stage >= ${#steps[@]} )); then
       echo "Setup is complete. If Codex asks you to sign in, use **Next** and **Sign In** in Codex's own panel."
     else
-      echo "Please wait - this window will become your EditorLM workspace automatically. No action is needed yet."
+      echo "**Action required if VS Code shows Restricted Mode:** click **Restricted Mode** in the status bar, choose **Trust** for this window/workspace, and confirm. Setup pauses until you approve it."
+      echo
+      echo "**אם VS Code מציג Restricted Mode נדרשת פעולה:** לחצו על **Restricted Mode** בשורת המצב, בחרו **Trust** לחלון/סביבת העבודה ואשרו. ההתקנה ממתינה לאישור זה."
     fi
     echo
     for index in "${!steps[@]}"; do
@@ -263,7 +265,7 @@ initialize_editorlm_activation_request() {
 wait_for_editorlm_activation() {
   local deadline
   echo "Waiting for the installed EditorLM extension in the open window..."
-  deadline=$((SECONDS + 60))
+  deadline=$((SECONDS + 600))
   while (( SECONDS < deadline )); do
     if [[ -f "$ACTIVATION_RECEIPT_PATH" ]] && "$RUNTIME_PYTHON" -c \
       'import json,sys; data=json.load(open(sys.argv[1], encoding="utf-8")); raise SystemExit(0 if data == {"schemaVersion": 1, "nonce": sys.argv[2], "activated": True} else 1)' \
@@ -276,7 +278,7 @@ wait_for_editorlm_activation() {
     sleep 0.2
   done
 
-  echo "The EditorLM extension did not confirm activation in the open window within 60 seconds."
+  echo "The EditorLM extension did not confirm activation in the open window within 10 minutes. If VS Code shows Restricted Mode, click it and approve Trust before retrying."
   return 1
 }
 

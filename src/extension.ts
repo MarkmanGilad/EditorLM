@@ -5,7 +5,7 @@ import * as vscode from "vscode";
 
 import { getPrimaryInitializationAction } from "./core/projectWorkflow.js";
 import { isReservedSourceMaterialPath, readProjectLayoutVersion } from "./core/projectLayout.js";
-import { acceptUsageConsent, hasUsageConsent } from "./core/usageConsent.js";
+import { acceptUsageConsent, editorLmApplicationDataRoot, hasUsageConsent } from "./core/usageConsent.js";
 import { codexExtensionId, ensureCodexSidebar } from "./integrations/codexSidebar.js";
 import {
   readPendingInstallerActivationRequest,
@@ -36,7 +36,7 @@ import {
 } from "./sources/basicProcessing.js";
 import { getEditorLmPanelHtml, SUPPORTED_SETUP_LANGUAGES, type PanelAction, type SetupLanguages } from "./ui/panel.js";
 import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/welcome.js";
-import { EditorLmAccountService } from "./gateway/accountService.js";
+import { EditorLmAccountService, type EditorLmAccountState } from "./gateway/accountService.js";
 import { EditorLmEmbeddingGatewayClient } from "./gateway/embeddingGatewayClient.js";
 import { startEditorLmBridge } from "./integrations/editorLmBridge.js";
 import { applyInstallationMcpRegistration, disableEditorLmMcp, enableEditorLmMcp, refreshRegisteredMcpRuntime } from "./integrations/codexMcpRegistration.js";
@@ -202,7 +202,13 @@ async function handlePendingInstallerActivation(
     const installerActivation = await readPendingInstallerActivationRequest();
     if (!installerActivation) return;
     await openCodexSidebar();
-    await openWelcome(accountService, provider);
+    const accountState = await accountService.state();
+    if (accountState !== "active") {
+      await openWelcome(accountService, provider);
+    }
+    await closeInstallerTabs(accountState);
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    await closeInstallerTabs(accountState);
     await writeInstallerActivationReceipt(installerActivation);
     await removePendingInstallerActivationRequest();
   } catch (error) {
@@ -316,7 +322,26 @@ async function closeMicrosoftWelcomeTabs(): Promise<void> {
   }
 }
 
+async function closeInstallerTabs(accountState: EditorLmAccountState): Promise<void> {
+  const installerWelcomePath = path.join(editorLmApplicationDataRoot(), "EditorLM", "WELCOME.md");
+  const tabs = vscode.window.tabGroups.all
+    .flatMap((group) => group.tabs)
+    .filter((tab) => {
+      if (tab.isDirty) return false;
+      if (isMicrosoftWelcomeTab(tab)) return true;
+      return tab.input instanceof vscode.TabInputText
+        && path.resolve(tab.input.uri.fsPath).localeCompare(path.resolve(installerWelcomePath), undefined, { sensitivity: "accent" }) === 0;
+    });
+  if (tabs.length > 0) {
+    await vscode.window.tabGroups.close(tabs, true);
+  }
+  if (accountState === "active") {
+    activeWelcomePanel?.dispose();
+  }
+}
+
 function isMicrosoftWelcomeTab(tab: vscode.Tab): boolean {
+  if (!tab.isDirty && tab.label === "Welcome") return true;
   if (tab.input instanceof vscode.TabInputText) {
     return tab.input.uri.scheme.toLowerCase() === "walkthrough"
       && tab.input.uri.authority === "vscode_getting_started";
