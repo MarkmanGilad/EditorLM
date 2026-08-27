@@ -739,3 +739,11 @@ Ran `npm test` successfully with 20 passing tests, including the installer launc
 - Updated generated guidance, existing-project refresh behavior, mirrored root agent guides, product documentation, release evaluation, and regression coverage. Version advanced to 0.3.4.
 - All 140 runnable tests passed and one optional live-database test was skipped. Matching VSIX, Windows, and macOS packages built successfully; the macOS ZIP contains the matching VSIX, ASCII-only paths, and an executable installer command. Superseded 0.3.3 cleanup follows after the implementation commit is synchronized.
 - Synchronized the implementation as commit `e93f7bd`, then removed the superseded 0.3.3 VSIX and Windows/macOS installers. `release/` now contains only the matching 0.3.4 set; Git history remains the rollback path.
+
+## 2026-08-27 — Reliable repeated PDF navigation 0.3.5
+
+- Verified that the reported Markdown links correctly request physical pages 1 and 23–39 of a 353-page Unicode-named source. Git history also showed that the original fragment-based PDF path had not changed since its earlier successful test, identifying a state-dependent custom-editor handoff rather than malformed links or a later code regression.
+- Preserved the bundled upstream viewer and its page-readiness correction, but removed EditorLM exact-page links' dependency on VS Code retaining a URI fragment. An open panel now receives `goToPage`; a new panel consumes a short-lived page request keyed by the fragment-free file path.
+- The webview waits for `pagesPromise`, validates and applies the exact page, then reports it to the local **EditorLM PDF Navigation** output channel. Requests beyond the actual page count are rejected instead of silently opening the last page.
+- Added regression coverage for open-panel messaging, new-panel initial-page transfer, fragment-free `vscode.openWith`, readiness ordering, and applied-page reporting. Version advanced to 0.3.5.
+- All 140 runnable tests passed and one optional live-database test was skipped. Matching VSIX, Windows, and macOS packages built successfully; the macOS ZIP contains the matching VSIX, ASCII-only paths, and executable mode `0755`. Installing the VSIX and reloading the EditorLM profile is sufficient for the Windows retest because no installer/runtime component changed.

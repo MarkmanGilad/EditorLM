@@ -25,6 +25,7 @@ function loadConfig() {
 }
 
 const config = loadConfig();
+const vscode = acquireVsCodeApi();
 
 PDFViewerApplicationOptions.set("defaultUrl", "");
 PDFViewerApplicationOptions.set("disablePreferences", true);
@@ -49,12 +50,28 @@ document.addEventListener(
   true
 );
 
+async function applyPage(page) {
+  await window.PDFViewerApplication.initializedPromise;
+  await window.PDFViewerApplication.pdfViewer.pagesPromise;
+  if (!Number.isInteger(page) || page < 1) return;
+  const pagesCount = window.PDFViewerApplication.pdfViewer.pagesCount;
+  if (page > pagesCount) {
+    console.error(`Requested PDF page ${page} exceeds page count ${pagesCount}.`);
+    return;
+  }
+  window.PDFViewerApplication.pdfViewer.currentPageNumber = page;
+  vscode.postMessage({ pdfPageApplied: page });
+}
+
 void (async () => {
   await window.PDFViewerApplication.initializedPromise;
   await window.PDFViewerApplication.open(config);
   await window.PDFViewerApplication.pdfViewer.pagesPromise;
-  const [, hash] = config.url.split("#");
-  if (hash) {
+  if (Number.isInteger(config.initialPage)) {
+    await applyPage(config.initialPage);
+  } else {
+    const [, hash] = config.url.split("#");
+    if (!hash) return;
     window.PDFViewerApplication.pdfLinkService.setHash(
       decodeURIComponent(hash)
     );
@@ -66,6 +83,9 @@ window.addEventListener("message", async (event) => {
   const currentPageNumber =
     window.PDFViewerApplication.pdfViewer.currentPageNumber;
   switch (event.data.action) {
+    case "goToPage":
+      await applyPage(event.data.page);
+      break;
     case "reload":
       await window.PDFViewerApplication.open(config);
       await window.PDFViewerApplication.pdfViewer.pagesPromise;

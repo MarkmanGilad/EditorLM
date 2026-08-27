@@ -56,7 +56,8 @@ interface SourceReconciliationState {
 type SourceWatcherChange = "upsert" | "remove";
 
 export function activate(context: vscode.ExtensionContext): void {
-  context.subscriptions.push(EditorLmPdfViewerProvider.register(context));
+  const pdfViewerProvider = new EditorLmPdfViewerProvider(context);
+  context.subscriptions.push(pdfViewerProvider.register());
   void suppressMicrosoftWelcome();
   const closeWelcomeTimer = setTimeout(() => void closeMicrosoftWelcomeTabs(), 250);
   context.subscriptions.push(
@@ -79,7 +80,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(vscode.window.registerUriHandler({
     handleUri: async (uri) => {
       if (uri.path === "/open-pdf") {
-        await handlePdfPageUri(uri);
+        await handlePdfPageUri(uri, pdfViewerProvider);
         return;
       }
       if (uri.path !== "/auth-callback") return;
@@ -151,7 +152,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("editorlm.disableCodexTools", () => disableEditorLmMcp()),
     vscode.commands.registerCommand("editorlm.openPdfAtPage", async (relativePath: string, page: number) => {
       const query = new URLSearchParams({ path: relativePath, page: String(page) }).toString();
-      await openPdfAtPage(resolvePdfPageTarget(requireWorkspaceRoot().fsPath, query));
+      await openPdfAtPage(resolvePdfPageTarget(requireWorkspaceRoot().fsPath, query), pdfViewerProvider);
     }),
     vscode.commands.registerCommand("editorlm.simplifyProjectStructure", async () => {
       const root = getWorkspaceRoot();
@@ -218,18 +219,23 @@ async function handlePendingInstallerActivation(
   }
 }
 
-async function handlePdfPageUri(uri: vscode.Uri): Promise<void> {
+async function handlePdfPageUri(uri: vscode.Uri, pdfViewerProvider: EditorLmPdfViewerProvider): Promise<void> {
   try {
     const target = resolvePdfPageTarget(requireWorkspaceRoot().fsPath, uri.query);
-    await openPdfAtPage(target);
+    await openPdfAtPage(target, pdfViewerProvider);
   } catch (error) {
     void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM could not open the PDF page.");
   }
 }
 
-async function openPdfAtPage(target: { absolutePath: string; page: number }): Promise<void> {
+async function openPdfAtPage(
+  target: { absolutePath: string; page: number },
+  pdfViewerProvider: EditorLmPdfViewerProvider,
+): Promise<void> {
   const resource = vscode.Uri.file(target.absolutePath);
   await vscode.workspace.fs.stat(resource);
+
+  if (await pdfViewerProvider.navigateOpenPanel(resource, target.page)) return;
 
   const matchingTabs = vscode.window.tabGroups.all.flatMap((group) => group.tabs).filter((tab) => {
     const input = tab.input;
@@ -240,12 +246,18 @@ async function openPdfAtPage(target: { absolutePath: string; page: number }): Pr
     await vscode.window.tabGroups.close(matchingTabs, true);
   }
 
-  await vscode.commands.executeCommand(
-    "vscode.openWith",
-    resource.with({ fragment: `page=${target.page}` }),
-    editorLmPdfViewType,
-    { preview: false },
-  );
+  const requestId = pdfViewerProvider.prepareOpenAtPage(resource, target.page);
+  try {
+    await vscode.commands.executeCommand(
+      "vscode.openWith",
+      resource,
+      editorLmPdfViewType,
+      { preview: false },
+    );
+  } catch (error) {
+    pdfViewerProvider.clearPreparedPage(resource, requestId);
+    throw error;
+  }
 }
 
 function requireWorkspaceRoot(): vscode.Uri {

@@ -9,6 +9,12 @@ interface PdfViewerConfig {
   docBaseUrl: string;
   defaultZoomValue: string;
   sidebarViewOnLoad: number;
+  initialPage?: number;
+}
+
+interface PendingPageRequest {
+  id: number;
+  page: number;
 }
 
 class PdfDocument implements vscode.CustomDocument {
@@ -37,21 +43,58 @@ class PdfDocument implements vscode.CustomDocument {
 
 export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorProvider<PdfDocument> {
   private readonly panels = new Map<string, Set<vscode.WebviewPanel>>();
+  private readonly pendingPages = new Map<string, PendingPageRequest>();
+  private readonly output: vscode.OutputChannel;
   private readonly viewerHtml: string;
+  private nextRequestId = 1;
 
   constructor(private readonly context: vscode.ExtensionContext) {
+    this.output = vscode.window.createOutputChannel("EditorLM PDF Navigation");
+    context.subscriptions.push(this.output);
     this.viewerHtml = readFileSync(
       path.join(context.extensionPath, "resources", "pdf-viewer", "assets", "pdf.js", "web", "viewer.html"),
       "utf8",
     );
   }
 
-  static register(context: vscode.ExtensionContext): vscode.Disposable {
+  register(): vscode.Disposable {
     return vscode.window.registerCustomEditorProvider(
       editorLmPdfViewType,
-      new EditorLmPdfViewerProvider(context),
+      this,
       { supportsMultipleEditorsPerDocument: false },
     );
+  }
+
+  async navigateOpenPanel(uri: vscode.Uri, page: number): Promise<boolean> {
+    const panels = this.panels.get(this.documentKey(uri));
+    if (!panels?.size) return false;
+
+    let delivered = false;
+    for (const panel of panels) {
+      panel.reveal(panel.viewColumn, false);
+      delivered = await panel.webview.postMessage({ action: "goToPage", page }) || delivered;
+    }
+    this.log(uri, page, delivered ? "sent to open panel" : "open panel did not accept message");
+    return delivered;
+  }
+
+  prepareOpenAtPage(uri: vscode.Uri, page: number): number {
+    const key = this.documentKey(uri);
+    const request = { id: this.nextRequestId++, page };
+    this.pendingPages.set(key, request);
+    this.log(uri, page, "queued for new panel");
+    setTimeout(() => {
+      if (this.pendingPages.get(key)?.id === request.id) {
+        this.pendingPages.delete(key);
+        this.log(uri, page, "expired before panel creation");
+      }
+    }, 30_000);
+    return request.id;
+  }
+
+  clearPreparedPage(uri: vscode.Uri, requestId: number): void {
+    const key = this.documentKey(uri);
+    if (this.pendingPages.get(key)?.id === requestId) this.pendingPages.delete(key);
   }
 
   openCustomDocument(uri: vscode.Uri): PdfDocument {
@@ -59,7 +102,9 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
   }
 
   resolveCustomEditor(document: PdfDocument, panel: vscode.WebviewPanel): void {
-    const key = document.uri.toString();
+    const key = this.documentKey(document.uri);
+    const initialPage = this.pendingPages.get(key)?.page;
+    this.pendingPages.delete(key);
     const documentPanels = this.panels.get(key) ?? new Set<vscode.WebviewPanel>();
     documentPanels.add(panel);
     this.panels.set(key, documentPanels);
@@ -77,9 +122,14 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
       enableScripts: true,
       localResourceRoots: [documentDirectory, viewerRoot],
     };
-    panel.webview.html = this.getHtml(document.uri, panel.webview);
+    panel.webview.html = this.getHtml(document.uri, panel.webview, initialPage);
     panel.webview.onDidReceiveMessage((message: unknown) => {
-      if (!message || typeof message !== "object" || !("open" in message)) return;
+      if (!message || typeof message !== "object") return;
+      if ("pdfPageApplied" in message && Number.isInteger((message as { pdfPageApplied?: unknown }).pdfPageApplied)) {
+        this.log(document.uri, Number((message as { pdfPageApplied: number }).pdfPageApplied), "applied by viewer");
+        return;
+      }
+      if (!("open" in message)) return;
       const requested = (message as { open?: unknown }).open;
       if (typeof requested !== "string") return;
       const [resourcePath, fragment = ""] = requested
@@ -96,7 +146,7 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
     });
   }
 
-  private getHtml(documentUri: vscode.Uri, webview: vscode.Webview): string {
+  private getHtml(documentUri: vscode.Uri, webview: vscode.Webview, initialPage?: number): string {
     const assets = (...segments: string[]) => webview.asWebviewUri(
       vscode.Uri.joinPath(this.context.extensionUri, "resources", "pdf-viewer", "assets", ...segments),
     );
@@ -106,6 +156,7 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
       docBaseUrl: webview.asWebviewUri(documentUri).toString(),
       defaultZoomValue: configuration.get("pdfDefaultZoomValue", "auto"),
       sidebarViewOnLoad: configuration.get("pdfSidebarViewOnLoad", 0),
+      initialPage,
     };
     const encodedConfig = JSON.stringify(config)
       .replace(/&/g, "&amp;")
@@ -128,5 +179,14 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
 <script src="${assets("main.mjs")}" type="module"></script>
 <link rel="resource" type="application/l10n" href="${assets("pdf.js", "web", "locale", "locale.json")}">`)
       .trim();
+  }
+
+  private documentKey(uri: vscode.Uri): string {
+    const key = path.resolve(uri.fsPath);
+    return process.platform === "win32" ? key.toLocaleLowerCase("en-US") : key;
+  }
+
+  private log(uri: vscode.Uri, page: number, status: string): void {
+    this.output.appendLine(`${new Date().toISOString()} ${path.basename(uri.fsPath)} page=${page}: ${status}`);
   }
 }

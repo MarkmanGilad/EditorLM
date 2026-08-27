@@ -29,11 +29,21 @@ test("PDF page requests reject traversal, absolute paths, non-PDF files, and inv
 test("the packaged EditorLM viewer waits for PDF.js pages before applying the requested page", async () => {
   const viewerScript = await readFile("resources/pdf-viewer/assets/main.mjs", "utf8");
   const providerSource = await readFile("src/integrations/pdfViewer.ts", "utf8");
+  const extensionSource = await readFile("src/extension.ts", "utf8");
   const license = await readFile("resources/pdf-viewer/LICENSE.txt", "utf8");
 
   const waitIndex = viewerScript.indexOf("pdfViewer.pagesPromise");
-  const hashIndex = viewerScript.indexOf("pdfLinkService.setHash");
-  assert.ok(waitIndex >= 0 && hashIndex > waitIndex);
+  const pageIndex = viewerScript.indexOf("currentPageNumber = page");
+  assert.ok(waitIndex >= 0 && pageIndex > waitIndex);
+  assert.match(viewerScript, /case "goToPage":[\s\S]*applyPage\(event\.data\.page\)/);
+  assert.match(viewerScript, /vscode\.postMessage\(\{ pdfPageApplied: page \}\)/);
   assert.match(providerSource, /editorlm\.pdfView/);
+  assert.match(providerSource, /navigateOpenPanel/);
+  assert.match(providerSource, /prepareOpenAtPage/);
+  assert.match(providerSource, /initialPage/);
+  assert.match(providerSource, /EditorLM PDF Navigation/);
+  assert.match(extensionSource, /navigateOpenPanel\(resource, target\.page\)/);
+  assert.match(extensionSource, /prepareOpenAtPage\(resource, target\.page\)[\s\S]*"vscode\.openWith",\s*resource,/);
+  assert.doesNotMatch(extensionSource, /resource\.with\(\{ fragment: `page=/);
   assert.match(license, /Apache License/);
 });

@@ -26,14 +26,14 @@ Successful activation closes the generated checklist and non-dirty Welcome/walkt
 - Temporary installer directories are removed only after both their resolved parent and `editorlm-*` basename match the current macOS user temporary directory, including the normal `/var/folders` layout.
 - A failure updates the visible progress document when available, retains `~/Library/Logs/EditorLM/install-<version>.log`, shows the native failure alert, and returns a non-zero status.
 
-## Windows-host verification for 0.3.4
+## Windows-host verification for 0.3.5
 
 - Bash syntax is checked with Git Bash.
 - Automated tests assert progress-window creation, consent ordering, runtime-before-extension ordering, absence of activation URL dispatch, UUID generation, exact receipt validation, timeout behavior, and executable permissions in the ZIP.
 - The generated ZIP is inspected for the version-substituted command file, matching VSIX, consent script, README, and pinned runtime requirements.
 - No claim is made that checklist refresh, extension activation, signing acceptance, permissions, or onboarding work end to end until the package is run on a clean supported Mac.
 - The full repository suite passed with 140 tests and one optional live-database test skipped. The packaged command passed Bash syntax parsing before and after version substitution and was verified as ASCII-only with executable mode `0755`.
-- Built 0.3.4 artifacts: `editorlm-0.3.4.vsix` (`C65C969FF57B3DA0AED9A48919AC9592F6E9D156824FAC4C597063E8A4E06106`), `EditorLM-Setup-0.3.4.exe` (`9E3BC559BBA9E6D623E8449B624A4D9ABBD6CB98F2FF470375B0CF1A3ED7439E`), and `EditorLM-Setup-0.3.4-macOS.zip` (`447E8F3D1B580B2BCD023EE47350D2CB1611C47A0045A58DCF994104D66F6F2F`). After the implementation commit was synchronized, all superseded 0.3.3 packages were removed; `release/` contains only this matching 0.3.4 set and Git history is the rollback path.
+- Built 0.3.5 artifacts: `editorlm-0.3.5.vsix` (`98EBB3ED6E37FCB7A2065BF237E789E0A5AF755761DC79E4348E5857E691D4FB`), `EditorLM-Setup-0.3.5.exe` (`D20E398B11CDA9E9A57995EAE9D31EDDAA7998572B4381A3E299B99BACFD5204`), and `EditorLM-Setup-0.3.5-macOS.zip` (`2903DFC480278157B05E18FD339F5585AD4EFE3A5DFE440B1F3156C2DF5DBDD4`). The superseded 0.3.4 packages remain only until the implementation commit is synchronized, after which Git history is the rollback path.
 
 ## Deferred clean-Mac matrix
 
