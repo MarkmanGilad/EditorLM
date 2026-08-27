@@ -6,10 +6,10 @@
 
 1. The native consent dialog requires both usage acknowledgements, and the installer saves them before VS Code starts.
 2. The installer resolves or downloads the signed universal VS Code application.
-3. It opens one visible `EditorLM` profile window with `~/Library/Application Support/EditorLM/WELCOME.md` and updates the checklist during setup.
+3. On a clean install it opens the one visible `EditorLM` profile window needed to create the profile; on an update it installs first and opens one window afterward.
 4. It provisions the isolated Python runtime and pinned extraction libraries, then force-installs Codex, Office Open XML Viewer, Print, and the matching EditorLM VSIX.
-5. It sends a UUID-bearing `vscode://editorlm.editorlm/installer-ready` URI to the same profile.
-6. EditorLM opens its account UI and the Codex sidebar and writes the exclusive nonce-bound receipt under the macOS temporary directory. The installer validates the exact JSON receipt within 30 seconds, removes it, and fails otherwise.
+5. It writes a fresh UUID-bearing activation-request file under the macOS temporary directory without dispatching a URL or launching a second window.
+6. EditorLM reads the request in the one intended profile window, opens its account UI and Codex sidebar, and writes the exclusive nonce-bound receipt. The installer validates the exact JSON receipt within 60 seconds, removes it, and fails otherwise.
 7. The user continues with EditorLM registration, Codex's own **Next** and **Sign In** flow when requested, folder selection, and separate English/Hebrew choices for conversation and artifact language.
 
 ## Safety and failure behavior
@@ -22,14 +22,14 @@
 - Temporary installer directories are removed only after both their resolved parent and `editorlm-*` basename match the current macOS user temporary directory, including the normal `/var/folders` layout.
 - A failure updates the visible progress document when available, retains `~/Library/Logs/EditorLM/install-<version>.log`, shows the native failure alert, and returns a non-zero status.
 
-## Windows-host verification for 0.2.18
+## Windows-host verification for 0.2.19
 
 - Bash syntax is checked with Git Bash.
-- Automated tests assert progress-window creation, consent ordering, runtime-before-extension ordering, URI construction, UUID generation, exact receipt validation, timeout behavior, and executable permissions in the ZIP.
+- Automated tests assert progress-window creation, consent ordering, runtime-before-extension ordering, absence of activation URL dispatch, UUID generation, exact receipt validation, timeout behavior, and executable permissions in the ZIP.
 - The generated ZIP is inspected for the version-substituted command file, matching VSIX, consent script, README, and pinned runtime requirements.
-- No claim is made that Launch Services routing, checklist refresh, extension activation, signing acceptance, permissions, or onboarding work end to end until the package is run on a clean supported Mac.
+- No claim is made that checklist refresh, extension activation, signing acceptance, permissions, or onboarding work end to end until the package is run on a clean supported Mac.
 - The full repository suite passed with 134 tests and one optional live-database test skipped. The packaged command passed Bash syntax parsing before and after version substitution.
-- Retained 0.2.18 artifacts: `editorlm-0.2.18.vsix` (`74D25B97C226A35E4F27C6518E29D99C5F2F8696DACDE2E89419F9C97BAFCC52`), `EditorLM-Setup-0.2.18.exe` (`A1A6FC4FFB3034AE2287AB582D1B8844D31CA59710CED6BFE95B0B4A63535F2D`), and `EditorLM-Setup-0.2.18-macOS.zip` (`42D7222F8D3AC88E3A444C4418BE84F06039007CE6945EB040E4BC6FB89CC427`). All 0.2.17 release artifacts were removed.
+- Retained 0.2.19 artifacts: `editorlm-0.2.19.vsix` (`4C0CB9B8E00D3BD0729D3D24531496D91476AD14C297D5E28782D5AE1B92A99A`), `EditorLM-Setup-0.2.19.exe` (`8B3F76FA46C89A8797ECA88FA6531DC6D4A7401B7AB3A4468F0A598F3174A3C6`), and `EditorLM-Setup-0.2.19-macOS.zip` (`BD808499A155CF98F6CE7F4D70F13A3C3236D53C19D44991B7E68E38AACE2DD7`). The packaged macOS command passed Bash parsing after version substitution; all 0.2.18 artifacts were then removed.
 
 ## Deferred clean-Mac matrix
 

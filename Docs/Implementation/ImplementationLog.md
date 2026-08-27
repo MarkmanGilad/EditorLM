@@ -668,3 +668,10 @@ Ran `npm test` successfully with 20 passing tests, including the installer launc
 - Added macOS-specific implementation and deferred-test documentation plus automated ordering, routing, receipt, timeout, and archive-permission coverage.
 - The Windows host can verify Bash syntax, tests, packaging, hashes, and ZIP contents only. Clean Apple-silicon and Intel execution remain explicit release gates and no end-to-end macOS claim is made.
 - Bash parsing and the full suite passed with 134 tests and one optional live-database test skipped. Built matching 0.2.18 VSIX, Windows, and macOS packages; verified version substitution, activation wiring, ZIP membership, and executable mode, recorded hashes in `macOS_Installer.md`, and removed all 0.2.17 artifacts.
+
+## 2026-08-27 — Single-window activation correction 0.2.19
+
+- Diagnosed the 0.2.18 clean-profile run from VS Code logs: the first intended window installed and activated EditorLM, but the subsequent installer URI created a second window and never reached the intended profile. A controlled `--open-url` probe routed to another active profile and was rejected as a fix.
+- Preserved the canonical single-visible-window architecture. Replaced the post-install URL launch with a fresh, ten-minute, UUID-bound local request that the extension reads in the same window and confirms through the existing exclusive receipt.
+- Clean installs still open the one window required to create a missing profile. Existing-profile updates install first and then open exactly one window, ensuring the newly installed extension handles the request without a reload or second launch.
+- Kept Workspace Trust enabled and retained `capabilities.untrustedWorkspaces.supported: true`; no hidden bootstrap behavior was restored. Windows execution remains to be verified with the manually cleared profile, and macOS remains a deferred clean-Mac gate.

@@ -22,6 +22,9 @@ CURRENT_STEP="Preparing your EditorLM workspace"
 VSCODE_APP=""
 CODE_COMMAND=""
 ACTIVATION_RECEIPT_PATH=""
+ACTIVATION_REQUEST_PATH="${TMPDIR:-/tmp}"
+ACTIVATION_REQUEST_PATH="${ACTIVATION_REQUEST_PATH%/}/EditorLM-extension-activation-request.json"
+ACTIVATION_NONCE=""
 
 mkdir -p "$LOG_ROOT"
 exec > >(tee -a "$LOG_PATH") 2>&1
@@ -31,6 +34,9 @@ cleanup() {
   expected_temp_root="${expected_temp_root%/}"
   if [[ -n "$ACTIVATION_RECEIPT_PATH" && "$(basename "$ACTIVATION_RECEIPT_PATH")" == EditorLM-extension-activation-*.json ]]; then
     rm -f "$ACTIVATION_RECEIPT_PATH"
+  fi
+  if [[ "$(basename "$ACTIVATION_REQUEST_PATH")" == "EditorLM-extension-activation-request.json" ]]; then
+    rm -f "$ACTIVATION_REQUEST_PATH"
   fi
   if [[ -n "$TEMP_ROOT" && "$(dirname "$TEMP_ROOT")" == "$expected_temp_root" && "$(basename "$TEMP_ROOT")" == editorlm-* ]]; then
     rm -rf "$TEMP_ROOT"
@@ -242,33 +248,35 @@ ensure_profile() {
   exit 1
 }
 
-request_editorlm_activation() {
-  local code_command="$1" activation_nonce activation_uri deadline receipt_root
-  activation_nonce="$(/usr/bin/uuidgen | /usr/bin/tr '[:upper:]' '[:lower:]')"
+initialize_editorlm_activation_request() {
+  local receipt_root created_at
+  ACTIVATION_NONCE="$(/usr/bin/uuidgen | /usr/bin/tr '[:upper:]' '[:lower:]')"
   receipt_root="${TMPDIR:-/tmp}"
-  ACTIVATION_RECEIPT_PATH="${receipt_root%/}/EditorLM-extension-activation-$activation_nonce.json"
-  activation_uri="vscode://editorlm.editorlm/installer-ready?nonce=$activation_nonce"
+  ACTIVATION_RECEIPT_PATH="${receipt_root%/}/EditorLM-extension-activation-$ACTIVATION_NONCE.json"
+  created_at="$(/bin/date -u +"%Y-%m-%dT%H:%M:%SZ")"
+  rm -f "$ACTIVATION_REQUEST_PATH"
   rm -f "$ACTIVATION_RECEIPT_PATH"
+  ( set -o noclobber; /usr/bin/printf '{"schemaVersion":1,"nonce":"%s","createdAt":"%s"}\n' \
+      "$ACTIVATION_NONCE" "$created_at" > "$ACTIVATION_REQUEST_PATH" )
+}
 
-  echo "Starting the installed EditorLM extension..."
-  if ! "$code_command" --profile "$EDITORLM_PROFILE" "$activation_uri"; then
-    echo "VS Code rejected the EditorLM activation request."
-    return 1
-  fi
-
-  deadline=$((SECONDS + 30))
+wait_for_editorlm_activation() {
+  local deadline
+  echo "Waiting for the installed EditorLM extension in the open window..."
+  deadline=$((SECONDS + 60))
   while (( SECONDS < deadline )); do
     if [[ -f "$ACTIVATION_RECEIPT_PATH" ]] && "$RUNTIME_PYTHON" -c \
       'import json,sys; data=json.load(open(sys.argv[1], encoding="utf-8")); raise SystemExit(0 if data == {"schemaVersion": 1, "nonce": sys.argv[2], "activated": True} else 1)' \
-      "$ACTIVATION_RECEIPT_PATH" "$activation_nonce" 2>/dev/null; then
+      "$ACTIVATION_RECEIPT_PATH" "$ACTIVATION_NONCE" 2>/dev/null; then
       rm -f "$ACTIVATION_RECEIPT_PATH"
+      rm -f "$ACTIVATION_REQUEST_PATH"
       ACTIVATION_RECEIPT_PATH=""
       return 0
     fi
     sleep 0.2
   done
 
-  echo "The EditorLM extension did not confirm activation within 30 seconds."
+  echo "The EditorLM extension did not confirm activation in the open window within 60 seconds."
   return 1
 }
 
@@ -294,7 +302,12 @@ remove_legacy_profile_extension() {
 VSCODE_APP="$(install_vscode_if_needed)"
 CODE_COMMAND="$VSCODE_APP/Contents/Resources/app/bin/code"
 set_welcome_content 0
-ensure_profile "$VSCODE_APP" "$CODE_COMMAND"
+PROFILE_EXISTED=0
+if "$CODE_COMMAND" --profile "$EDITORLM_PROFILE" --list-extensions >/dev/null 2>&1; then
+  PROFILE_EXISTED=1
+else
+  ensure_profile "$VSCODE_APP" "$CODE_COMMAND"
+fi
 
 CURRENT_STEP="Preparing local processing tools"
 set_welcome_content 1
@@ -309,6 +322,7 @@ remove_legacy_profile_extension "$CODE_COMMAND" "imfing.office-viewer-vscode"
 
 CURRENT_STEP="Installing EditorLM"
 set_welcome_content 3
+initialize_editorlm_activation_request
 install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-$EDITORLM_VERSION.vsix" "EditorLM" force
 
 installed_extensions="$("$CODE_COMMAND" --profile "$EDITORLM_PROFILE" --list-extensions)"
@@ -321,7 +335,12 @@ done
 
 CURRENT_STEP="Opening EditorLM"
 set_welcome_content 4
-request_editorlm_activation "$CODE_COMMAND"
+if [[ $PROFILE_EXISTED -eq 1 ]]; then
+  echo "Opening the '$EDITORLM_PROFILE' VS Code profile..."
+  /usr/bin/open -na "$VSCODE_APP" --args --profile "$EDITORLM_PROFILE" --new-window "$WELCOME_PATH"
+  WINDOW_OPENED=1
+fi
+wait_for_editorlm_activation
 set_welcome_content 5
 
 echo "EditorLM is installed and active in the '$EDITORLM_PROFILE' VS Code profile."

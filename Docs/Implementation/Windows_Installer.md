@@ -5,10 +5,10 @@
 ## Product flow
 
 1. The Inno Setup wrapper requires the user to accept both usage acknowledgements and writes that consent before extension activation.
-2. PowerShell resolves or installs VS Code and opens one visible `EditorLM` profile window with a local progress document.
+2. PowerShell resolves or installs VS Code. On a clean install it opens the one visible `EditorLM` profile window needed to create the profile; on an update it delays that one window until the extensions are installed.
 3. The installer provisions the private Python and OCR runtimes and force-installs the required Codex, Office, Print, and EditorLM extensions while updating the progress document.
-4. It sends a UUID-bearing `vscode://editorlm.editorlm/installer-ready` URI to the same profile.
-5. EditorLM validates the UUID, opens the EditorLM account UI and Codex sidebar, writes an exclusive nonce-bound receipt, and lets PowerShell verify and remove that receipt within 30 seconds.
+4. Before installing the EditorLM VSIX, it writes a fresh UUID-bearing activation-request file in the user's temporary directory. It does not dispatch a VS Code URL or launch another window.
+5. EditorLM reads the request when it activates in the already-open window, opens the account UI and Codex sidebar, writes an exclusive nonce-bound receipt, and lets PowerShell verify and remove it within 60 seconds.
 6. First-run onboarding continues with EditorLM account registration, guidance to complete Codex's own **Next** and **Sign In** flow when requested, project-folder selection, and separate English/Hebrew choices for conversation and artifact language.
 
 Codex sign-in is instructional rather than an authentication-state gate because no supported status API is used.
@@ -31,7 +31,7 @@ Codex sign-in is instructional rather than an authentication-state gate because 
 
 ## Verification
 
-Automated coverage must verify PowerShell parsing, canonical packaging names, absence of hidden-window P/Invoke and legacy build switches, consent-before-activation ordering, Workspace Trust safety, URI/nonce validation, exclusive receipt creation, activation wiring, Codex guidance, and both language selectors. The full TypeScript suite and packaging checks must pass before release artifacts are retained.
+Automated coverage must verify PowerShell parsing, canonical packaging names, absence of hidden-window P/Invoke, activation URL dispatch, and legacy build switches, consent-before-activation ordering, Workspace Trust safety, fresh request validation, exclusive receipt creation, activation wiring, Codex guidance, and both language selectors. The full TypeScript suite and packaging checks must pass before release artifacts are retained.
 
 A clean-machine visual test remains required before claiming complete release verification. It must cover fresh install, existing-profile update/repair, runtime-only repair, controlled failure, progress refresh, EditorLM registration, Codex sign-in guidance, folder selection, English/Hebrew selection, project creation, and visible window behavior.
 
@@ -44,3 +44,9 @@ A clean-machine visual test remains required before claiming complete release ve
 - PowerShell parsing and the full suite passed with 134 tests and one optional live-database test skipped. Inno Setup 6.7.3 built the canonical Windows executable, and the macOS ZIP was inspected to confirm that it contains the matching VSIX.
 - The matching 0.2.17 artifacts were retained at adoption and then removed when the cross-platform 0.2.18 packages superseded them.
 - Removed artifacts: `EditorLM-Setup-0.2.15.exe`, `EditorLM-Setup-0.2.15-macOS.zip`, `editorlm-0.2.16.vsix`, and `EditorLM-SingleWindow-Setup-0.2.16.exe`.
+
+## Activation correction — 2026-08-27
+
+- The 0.2.18 clean-profile run proved that extension installation and `onStartupFinished` activation occurred in the first window, while the subsequent URI command opened a second window and did not deliver the installer route to the intended profile.
+- Adding `--open-url` was rejected after a controlled probe routed the URL to another active VS Code profile and still produced no receipt.
+- Version 0.2.19 keeps the canonical visible single-window design and replaces only the activation handoff with a local, fresh, nonce-bound request file. No hidden bootstrap or second application launch was restored.

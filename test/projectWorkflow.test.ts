@@ -26,7 +26,8 @@ import { buildHebrewDocxTool } from "../src/project/hebrewDocxTool.js";
 import { buildSourceExtractorScript } from "../src/project/sourceExtractor.js";
 import { ensureCodexSidebar, type CodexHost } from "../src/integrations/codexSidebar.js";
 import {
-  resolveInstallerActivationRequest,
+  readPendingInstallerActivationRequest,
+  removePendingInstallerActivationRequest,
   writeInstallerActivationReceipt,
 } from "../src/integrations/installerActivation.js";
 import { collectSourceInventory } from "../src/sources/sourceDiscovery.js";
@@ -1383,14 +1384,16 @@ test("the canonical Windows installer verifies activation and keeps Workspace Tr
     scripts: Record<string, string>;
   };
 
-  assert.match(installer, /function Request-EditorLmActivation/);
-  assert.match(installer, /vscode:\/\/editorlm\.editorlm\/installer-ready\?nonce=\$activationNonce/);
-  assert.doesNotMatch(installer, /--open-url/);
+  assert.match(installer, /function Initialize-EditorLmActivationRequest/);
+  assert.match(installer, /function Wait-EditorLmActivation/);
+  assert.match(installer, /EditorLM-extension-activation-request\.json/);
+  assert.doesNotMatch(installer, /--open-url|\$activationUri/);
   assert.match(installer, /EditorLM-extension-activation-\$activationNonce\.json/);
-  assert.match(installer, /did not confirm activation within 30 seconds/);
+  assert.match(installer, /did not confirm activation in the open window within 60 seconds/);
   assert.doesNotMatch(installer, /Start-Sleep -Seconds 2/);
   assert.doesNotMatch(installer, /security\.workspace\.trust\.enabled/);
-  assert.match(extension, /resolveInstallerActivationRequest\(uri\.path, uri\.query\)/);
+  assert.match(extension, /readPendingInstallerActivationRequest\(\)/);
+  assert.match(extension, /removePendingInstallerActivationRequest\(\)/);
   assert.match(extension, /writeInstallerActivationReceipt\(installerActivation\)/);
   assert.deepEqual(manifest.activationEvents, ["onStartupFinished", "onUri"]);
   assert.equal(manifest.capabilities.untrustedWorkspaces.supported, true);
@@ -1398,13 +1401,36 @@ test("the canonical Windows installer verifies activation and keeps Workspace Tr
   assert.equal(manifest.scripts["package:installer:single-window"], undefined);
 });
 
+test("a fresh installer activation file is resolved to its nonce-bound receipt", async () => {
+  const nonce = "ed60a224-6e96-45db-a7d7-eb5d61ee05be";
+  const requestPath = join(tmpdir(), `EditorLM-activation-request-test-${nonce}.json`);
+  await writeFile(requestPath, JSON.stringify({ schemaVersion: 1, nonce, createdAt: new Date().toISOString() }));
+  try {
+    const request = await readPendingInstallerActivationRequest(requestPath);
+    assert.ok(request);
+    assert.equal(request.nonce, nonce);
+    assert.equal(request.receiptPath, join(tmpdir(), `EditorLM-extension-activation-${nonce}.json`));
+    await removePendingInstallerActivationRequest(requestPath);
+    await assert.rejects(readFile(requestPath), /ENOENT/);
+  } finally {
+    await rm(requestPath, { force: true });
+  }
+});
+
+test("installer activation files reject expired requests", async () => {
+  const nonce = "94d1e410-0b89-4e49-8b47-a09db3d1a369";
+  const requestPath = join(tmpdir(), `EditorLM-activation-request-test-${nonce}.json`);
+  await writeFile(requestPath, JSON.stringify({ schemaVersion: 1, nonce, createdAt: "2020-01-01T00:00:00Z" }));
+  try {
+    await assert.rejects(readPendingInstallerActivationRequest(requestPath), /invalid or expired/);
+  } finally {
+    await rm(requestPath, { force: true });
+  }
+});
+
 test("installer activation receipts accept only a UUID-bound request", async () => {
   const nonce = "61d4c4f2-818c-4dc5-9aa7-643d10f5046f";
-  const request = resolveInstallerActivationRequest("/installer-ready", `nonce=${nonce}`);
-  assert.ok(request);
-  assert.equal(request.nonce, nonce);
-  assert.equal(resolveInstallerActivationRequest("/auth-callback", `nonce=${nonce}`), undefined);
-  assert.throws(() => resolveInstallerActivationRequest("/installer-ready", "nonce=not-a-uuid"), /invalid installer activation request/);
+  const request = { nonce, receiptPath: join(tmpdir(), `EditorLM-extension-activation-${nonce}.json`) };
 
   try {
     await writeInstallerActivationReceipt(request);
@@ -1449,16 +1475,19 @@ test("the macOS beta installer uses the verified single-window flow and preserve
   assert.match(installer, /remove_legacy_profile_extension "\$CODE_COMMAND" "imfing\.office-viewer-vscode"/);
   assert.match(installer, /force_install="\$\{4:-\}"/);
   assert.match(installer, /"EditorLM" force/);
-  assert.match(installer, /request_editorlm_activation\(\)/);
-  assert.match(installer, /vscode:\/\/editorlm\.editorlm\/installer-ready\?nonce=\$activation_nonce/);
-  assert.match(installer, /EditorLM-extension-activation-\$activation_nonce\.json/);
+  assert.match(installer, /initialize_editorlm_activation_request\(\)/);
+  assert.match(installer, /wait_for_editorlm_activation\(\)/);
+  assert.match(installer, /EditorLM-extension-activation-request\.json/);
+  assert.doesNotMatch(installer, /--open-url|activation_uri/);
+  assert.match(installer, /EditorLM-extension-activation-\$ACTIVATION_NONCE\.json/);
   assert.match(installer, /uuidgen/);
-  assert.match(installer, /did not confirm activation within 30 seconds/);
+  assert.match(installer, /did not confirm activation in the open window within 60 seconds/);
   assert.match(installer, /"schemaVersion": 1, "nonce": sys\.argv\[2\], "activated": True/);
   const execution = installer.slice(installer.lastIndexOf('VSCODE_APP="$(install_vscode_if_needed)"'));
   assert.ok(execution.indexOf('ensure_profile "$VSCODE_APP" "$CODE_COMMAND"') < execution.indexOf("install_python_runtime"));
   assert.ok(execution.indexOf("install_python_runtime") < execution.indexOf('install_profile_extension "$CODE_COMMAND" "openai.chatgpt"'));
-  assert.ok(execution.indexOf('install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-$EDITORLM_VERSION.vsix"') < execution.indexOf('request_editorlm_activation "$CODE_COMMAND"'));
+  assert.ok(execution.indexOf("initialize_editorlm_activation_request") < execution.indexOf('install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-$EDITORLM_VERSION.vsix"'));
+  assert.ok(execution.indexOf('install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-$EDITORLM_VERSION.vsix"') < execution.indexOf("wait_for_editorlm_activation"));
   assert.ok(installer.indexOf('"chatGptAccountAccepted": true') < installer.indexOf('VSCODE_APP="$(install_vscode_if_needed)"'));
   assert.match(consent, /NSSwitchButton/g);
   assert.match(consent, /chatGpt\.state/);

@@ -8,7 +8,8 @@ import { isReservedSourceMaterialPath, readProjectLayoutVersion } from "./core/p
 import { acceptUsageConsent, hasUsageConsent } from "./core/usageConsent.js";
 import { codexExtensionId, ensureCodexSidebar } from "./integrations/codexSidebar.js";
 import {
-  resolveInstallerActivationRequest,
+  readPendingInstallerActivationRequest,
+  removePendingInstallerActivationRequest,
   writeInstallerActivationReceipt,
 } from "./integrations/installerActivation.js";
 import {
@@ -74,15 +75,9 @@ export function activate(context: vscode.ExtensionContext): void {
     void vscode.window.showWarningMessage(`EditorLM local tools are unavailable: ${error instanceof Error ? error.message : String(error)}`);
   });
   const provider = new EditorLmPanelProvider(accountService, () => void refreshWelcomePanel(accountService));
+  void handlePendingInstallerActivation(accountService, provider);
   context.subscriptions.push(vscode.window.registerUriHandler({
     handleUri: async (uri) => {
-      const installerActivation = resolveInstallerActivationRequest(uri.path, uri.query);
-      if (installerActivation) {
-        await openCodexSidebar();
-        await openWelcome(accountService, provider);
-        await writeInstallerActivationReceipt(installerActivation);
-        return;
-      }
       if (uri.path === "/open-pdf") {
         await handlePdfPageUri(uri);
         return;
@@ -197,6 +192,24 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   }));
 
+}
+
+async function handlePendingInstallerActivation(
+  accountService: EditorLmAccountService,
+  provider: EditorLmPanelProvider,
+): Promise<void> {
+  try {
+    const installerActivation = await readPendingInstallerActivationRequest();
+    if (!installerActivation) return;
+    await openCodexSidebar();
+    await openWelcome(accountService, provider);
+    await writeInstallerActivationReceipt(installerActivation);
+    await removePendingInstallerActivationRequest();
+  } catch (error) {
+    void vscode.window.showErrorMessage(
+      `EditorLM could not finish installer activation: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
 }
 
 async function handlePdfPageUri(uri: vscode.Uri): Promise<void> {
