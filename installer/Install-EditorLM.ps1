@@ -4,6 +4,8 @@ param(
   [string]$LogPath = ""
 )
 
+# Canonical Windows installer. See Docs/Implementation/Windows_Installer.md.
+
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
@@ -20,9 +22,6 @@ if ($LogPath) {
 $vsCodeUserInstallerUrl = "https://update.code.visualstudio.com/latest/win32-x64-user/stable"
 $pythonVersion = "3.12.10"
 $editorLmProfile = "EditorLM"
-$editorLmWindowsBeforeBootstrap = @()
-$editorLmBootstrapHandles = @()
-$editorLmBootstrapCreated = $false
 $pythonInstallerUrl = "https://www.python.org/ftp/python/$pythonVersion/python-$pythonVersion-amd64.exe"
 $runtimeRoot = Join-Path $env:LOCALAPPDATA "EditorLM\runtime\python-$pythonVersion"
 $runtimePython = Join-Path $runtimeRoot "Scripts\python.exe"
@@ -37,6 +36,8 @@ $tesseractLanguageHashes = @{
   "heb" = "11F9E43AB227F786352A50F75C94C2E9906F1BABA86D93276DA19DA7CE0904DB"
   "osd" = "9CF5D576FCC47564F11265841E5CA839001E7E6F38FF7F7AACF46D15A96B00FF"
 }
+$welcomeFilePath = Join-Path $env:LOCALAPPDATA "EditorLM\WELCOME.md"
+$editorLmWindowOpenedThisRun = $false
 
 function Find-BootstrapPython {
   $candidates = @(
@@ -53,6 +54,41 @@ function Find-BootstrapPython {
     }
   }
   return $null
+}
+
+function Set-WelcomeContent([string[]]$CompletedSteps, [string]$CurrentStep, [string[]]$PendingSteps) {
+  $lines = @("# Setting up EditorLM", "")
+  if ($CurrentStep) {
+    $lines += "Please wait - this window will become your EditorLM workspace automatically. No action is needed yet."
+  } else {
+    $lines += "Setup is complete. If Codex asks you to sign in, use **Next** and **Sign In** in Codex's own panel."
+  }
+  $lines += ""
+  foreach ($step in $CompletedSteps) {
+    $lines += "- [x] $step"
+  }
+  if ($CurrentStep) {
+    $lines += "- [ ] $CurrentStep (in progress...)"
+  }
+  foreach ($step in $PendingSteps) {
+    $lines += "- [ ] $step"
+  }
+  New-Item -ItemType Directory -Path (Split-Path -Parent $welcomeFilePath) -Force | Out-Null
+  Set-Content -LiteralPath $welcomeFilePath -Value ($lines -join "`r`n") -Encoding utf8
+}
+
+function Set-WelcomeFailure([string]$FailedStep, [string]$ErrorMessage) {
+  $lines = @(
+    "# EditorLM setup did not finish",
+    "",
+    "Setup stopped during: **$FailedStep**",
+    "",
+    $ErrorMessage,
+    "",
+    "You can close this window and run the installer again."
+  )
+  New-Item -ItemType Directory -Path (Split-Path -Parent $welcomeFilePath) -Force | Out-Null
+  Set-Content -LiteralPath $welcomeFilePath -Value ($lines -join "`r`n") -Encoding utf8
 }
 
 function Install-EditorLmPythonRuntime {
@@ -218,155 +254,6 @@ function Find-CodeCommand {
   return $null
 }
 
-Add-Type @"
-using System;
-using System.Collections.Generic;
-using System.Runtime.InteropServices;
-using System.Threading;
-
-public static class EditorLmWindows {
-  public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
-
-  private static readonly object HideSync = new object();
-  private static HashSet<IntPtr> hideExcludedHandles = new HashSet<IntPtr>();
-  private static HashSet<IntPtr> hiddenHandles = new HashSet<IntPtr>();
-  private static Thread hideThread;
-  private static volatile bool keepHiding;
-
-  [DllImport("user32.dll")]
-  private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
-
-  [DllImport("user32.dll")]
-  private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
-
-  [DllImport("user32.dll")]
-  public static extern bool PostMessage(IntPtr hWnd, uint message, IntPtr wParam, IntPtr lParam);
-
-  [DllImport("user32.dll")]
-  public static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
-
-  [DllImport("user32.dll")]
-  public static extern bool IsWindow(IntPtr hWnd);
-
-  public static IntPtr[] WindowsForProcessName(string processName) {
-    var handles = new List<IntPtr>();
-    EnumWindows(delegate(IntPtr hWnd, IntPtr lParam) {
-      uint processId;
-      GetWindowThreadProcessId(hWnd, out processId);
-      try {
-        var process = System.Diagnostics.Process.GetProcessById((int)processId);
-        if (String.Equals(process.ProcessName, processName, StringComparison.OrdinalIgnoreCase)) {
-          handles.Add(hWnd);
-        }
-      } catch { }
-      return true;
-    }, IntPtr.Zero);
-    return handles.ToArray();
-  }
-
-  public static void StartContinuousHide(string processName, IntPtr[] excludedHandles) {
-    StopContinuousHide();
-    lock (HideSync) {
-      hideExcludedHandles = new HashSet<IntPtr>(excludedHandles ?? new IntPtr[0]);
-      hiddenHandles = new HashSet<IntPtr>();
-    }
-    keepHiding = true;
-    hideThread = new Thread(delegate() {
-      while (keepHiding) {
-        try {
-          foreach (var handle in WindowsForProcessName(processName)) {
-            bool shouldHide;
-            lock (HideSync) {
-              shouldHide = !hideExcludedHandles.Contains(handle);
-              if (shouldHide) hiddenHandles.Add(handle);
-            }
-            if (shouldHide) ShowWindowAsync(handle, 0);
-          }
-        } catch { }
-        Thread.Sleep(50);
-      }
-    });
-    hideThread.IsBackground = true;
-    hideThread.Start();
-  }
-
-  public static IntPtr[] HiddenWindowHandles() {
-    lock (HideSync) {
-      var handles = new IntPtr[hiddenHandles.Count];
-      hiddenHandles.CopyTo(handles);
-      return handles;
-    }
-  }
-
-  public static IntPtr[] StopContinuousHide() {
-    keepHiding = false;
-    var thread = hideThread;
-    hideThread = null;
-    if (thread != null && thread != Thread.CurrentThread) thread.Join(1000);
-    return HiddenWindowHandles();
-  }
-}
-"@
-
-function Get-VsCodeWindowHandles {
-  return @([EditorLmWindows]::WindowsForProcessName("Code"))
-}
-
-function Close-EditorLmBootstrapWindow {
-  if (-not $editorLmBootstrapCreated) {
-    return
-  }
-
-  Write-Host "Closing the temporary EditorLM profile window..."
-  try {
-    $remainingHandles = @(Get-VsCodeWindowHandles | Where-Object { $_ -notin $editorLmWindowsBeforeBootstrap })
-    $trackedHandles = @([EditorLmWindows]::HiddenWindowHandles())
-    $bootstrapHandles = @($editorLmBootstrapHandles + $trackedHandles + $remainingHandles | Select-Object -Unique)
-    foreach ($handle in $bootstrapHandles) {
-      if ([EditorLmWindows]::IsWindow($handle)) {
-        [EditorLmWindows]::ShowWindowAsync($handle, 0) | Out-Null
-        [EditorLmWindows]::PostMessage($handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
-      }
-    }
-    $closeDeadline = [DateTime]::UtcNow.AddSeconds(10)
-    while ([DateTime]::UtcNow -lt $closeDeadline) {
-      $remaining = @($bootstrapHandles | Where-Object { [EditorLmWindows]::IsWindow($_) })
-      if ($remaining.Count -eq 0) {
-        return
-      }
-      Start-Sleep -Milliseconds 50
-    }
-    throw "The temporary EditorLM profile window did not close within 10 seconds."
-  } finally {
-    [EditorLmWindows]::StopContinuousHide() | Out-Null
-  }
-}
-
-function Ensure-EditorLmProfile([string]$CodeCommand) {
-  if (Test-EditorLmProfile $CodeCommand) {
-    return
-  }
-
-  Write-Host "Creating the '$editorLmProfile' VS Code profile..."
-  $windowsBefore = @(Get-VsCodeWindowHandles)
-  $script:editorLmWindowsBeforeBootstrap = $windowsBefore
-  $script:editorLmBootstrapHandles = @()
-  [EditorLmWindows]::StartContinuousHide("Code", [IntPtr[]]$windowsBefore)
-  $script:editorLmBootstrapCreated = $true
-  Start-Process -FilePath $CodeCommand -ArgumentList "--profile", $editorLmProfile, "--new-window" -WindowStyle Hidden
-
-  $profileDeadline = [DateTime]::UtcNow.AddSeconds(10)
-  while ([DateTime]::UtcNow -lt $profileDeadline) {
-    Start-Sleep -Milliseconds 50
-    $script:editorLmBootstrapHandles = @([EditorLmWindows]::HiddenWindowHandles())
-    if ((Test-EditorLmProfile $CodeCommand) -and $script:editorLmBootstrapHandles.Count -gt 0) {
-      return
-    }
-  }
-
-  throw "VS Code did not create the '$editorLmProfile' profile within 10 seconds."
-}
-
 function Test-EditorLmProfile([string]$CodeCommand) {
   $previousErrorActionPreference = $ErrorActionPreference
   try {
@@ -378,6 +265,26 @@ function Test-EditorLmProfile([string]$CodeCommand) {
   }
 }
 
+function Ensure-EditorLmProfile([string]$CodeCommand) {
+  if (Test-EditorLmProfile $CodeCommand) {
+    return
+  }
+
+  Write-Host "Opening the EditorLM window..."
+  Start-Process -FilePath $CodeCommand -ArgumentList "--profile", $editorLmProfile, "--new-window", "`"$welcomeFilePath`""
+  $script:editorLmWindowOpenedThisRun = $true
+
+  $profileDeadline = [DateTime]::UtcNow.AddSeconds(15)
+  while ([DateTime]::UtcNow -lt $profileDeadline) {
+    Start-Sleep -Milliseconds 200
+    if (Test-EditorLmProfile $CodeCommand) {
+      return
+    }
+  }
+
+  throw "VS Code did not create the '$editorLmProfile' profile within 15 seconds."
+}
+
 function ConvertTo-CmdQuotedArgument([string]$Argument) {
   if ($Argument.Contains('"')) {
     throw "VS Code CLI arguments cannot contain a double quote."
@@ -386,10 +293,6 @@ function ConvertTo-CmdQuotedArgument([string]$Argument) {
 }
 
 function Start-VsCodeCliProcess([string]$CodeCommand, [string[]]$Arguments) {
-  # Start-Process -PassThru does not reliably populate ExitCode after a timed
-  # WaitForExit under Windows PowerShell 5.1, even after Refresh. Use the .NET
-  # process API directly and invoke the .cmd launcher through cmd.exe so the
-  # timeout and final exit code both remain reliable.
   $commandParts = @($CodeCommand) + $Arguments
   $commandLine = '"' + (($commandParts | ForEach-Object { ConvertTo-CmdQuotedArgument $_ }) -join ' ') + '"'
 
@@ -436,6 +339,57 @@ function Install-ProfileExtension([string]$CodeCommand, [string]$Extension, [str
   }
 }
 
+function Request-EditorLmActivation([string]$CodeCommand) {
+  $activationNonce = [Guid]::NewGuid().ToString()
+  $activationReceiptPath = Join-Path $env:TEMP "EditorLM-extension-activation-$activationNonce.json"
+  $activationUri = "vscode://editorlm.editorlm/installer-ready?nonce=$activationNonce"
+
+  if (Test-Path -LiteralPath $activationReceiptPath) {
+    Remove-Item -LiteralPath $activationReceiptPath -Force
+  }
+
+  try {
+    Write-Host "Starting the installed EditorLM extension..."
+    $activationProcess = Start-VsCodeCliProcess $CodeCommand @(
+      "--profile", $editorLmProfile,
+      $activationUri
+    )
+    try {
+      if (-not $activationProcess.WaitForExit(30000)) {
+        & taskkill.exe /PID $activationProcess.Id /T /F *> $null
+        throw "VS Code did not accept the EditorLM activation request within 30 seconds."
+      }
+      $activationProcess.WaitForExit()
+      $activationExitCode = $activationProcess.ExitCode
+    } finally {
+      $activationProcess.Dispose()
+    }
+    if ($activationExitCode -ne 0) {
+      throw "VS Code rejected the EditorLM activation request with exit code $activationExitCode."
+    }
+
+    $activationDeadline = [DateTime]::UtcNow.AddSeconds(30)
+    while ([DateTime]::UtcNow -lt $activationDeadline) {
+      if (Test-Path -LiteralPath $activationReceiptPath -PathType Leaf) {
+        try {
+          $activationReceipt = Get-Content -Raw -LiteralPath $activationReceiptPath | ConvertFrom-Json
+          if ($activationReceipt.nonce -eq $activationNonce -and $activationReceipt.activated -eq $true) {
+            return
+          }
+        } catch {
+          # The extension may still be completing the small receipt write.
+        }
+      }
+      Start-Sleep -Milliseconds 200
+    }
+    throw "EditorLM was installed, but its extension did not confirm activation within 30 seconds."
+  } finally {
+    if (Test-Path -LiteralPath $activationReceiptPath -PathType Leaf) {
+      Remove-Item -LiteralPath $activationReceiptPath -Force
+    }
+  }
+}
+
 function Remove-LegacyProfileExtension([string]$CodeCommand, [string]$Extension) {
   $installedExtensions = @(& $CodeCommand --profile $editorLmProfile --list-extensions)
   if ($Extension -notin $installedExtensions) {
@@ -448,10 +402,12 @@ function Remove-LegacyProfileExtension([string]$CodeCommand, [string]$Extension)
   }
 }
 
-Install-EditorLmPythonRuntime
-Install-EditorLmOcrRuntime
-
 if ($RuntimeOnly) {
+  # Runtime-only repair runs never touch a VS Code window or the welcome
+  # file: nothing would ever display it, so writing it would just be stale
+  # state left on disk.
+  Install-EditorLmPythonRuntime
+  Install-EditorLmOcrRuntime
   Write-Host "EditorLM private runtime installation completed."
   if ($LogPath) {
     Stop-Transcript | Out-Null
@@ -464,30 +420,58 @@ if ($vsixFiles.Count -ne 1) {
   throw "The installer folder must contain exactly one editorlm-<version>.vsix file."
 }
 
-$codeCommand = Find-CodeCommand
-if (-not $codeCommand) {
-  Write-Host "VS Code was not found. Downloading the official Windows x64 User Installer..."
-  $setupPath = Join-Path $env:TEMP "EditorLM-VSCodeUserSetup.exe"
-
-  Invoke-WebRequest -UseBasicParsing -Uri $vsCodeUserInstallerUrl -OutFile $setupPath
-  $signature = Get-AuthenticodeSignature -FilePath $setupPath
-  if ($signature.Status -ne "Valid") {
-    throw "The downloaded VS Code installer does not have a valid Windows signature."
-  }
-
-  $setup = Start-Process -FilePath $setupPath -ArgumentList "/VERYSILENT", "/MERGETASKS=!runcode" -Wait -PassThru
-  if ($setup.ExitCode -ne 0) {
-    throw "VS Code setup ended with exit code $($setup.ExitCode)."
-  }
+$codeCommand = $null
+$currentStepName = "Preparing your EditorLM workspace"
+try {
+  Set-WelcomeContent -CompletedSteps @() -CurrentStep $currentStepName -PendingSteps @(
+    "Preparing local processing tools (Python, OCR)",
+    "Installing Codex",
+    "Installing EditorLM extensions",
+    "Opening EditorLM"
+  )
 
   $codeCommand = Find-CodeCommand
   if (-not $codeCommand) {
-    throw "VS Code was installed, but its command-line launcher was not found. Restart Windows and run this installer again."
-  }
-}
+    Write-Host "VS Code was not found. Downloading the official Windows x64 User Installer..."
+    $setupPath = Join-Path $env:TEMP "EditorLM-VSCodeUserSetup.exe"
 
-try {
+    Invoke-WebRequest -UseBasicParsing -Uri $vsCodeUserInstallerUrl -OutFile $setupPath
+    $signature = Get-AuthenticodeSignature -FilePath $setupPath
+    if ($signature.Status -ne "Valid") {
+      throw "The downloaded VS Code installer does not have a valid Windows signature."
+    }
+
+    $setup = Start-Process -FilePath $setupPath -ArgumentList "/VERYSILENT", "/MERGETASKS=!runcode" -Wait -PassThru
+    if ($setup.ExitCode -ne 0) {
+      throw "VS Code setup ended with exit code $($setup.ExitCode)."
+    }
+
+    $codeCommand = Find-CodeCommand
+    if (-not $codeCommand) {
+      throw "VS Code was installed, but its command-line launcher was not found. Restart Windows and run this installer again."
+    }
+  }
+
+  # Open the one visible window before the (potentially longest) runtime
+  # provisioning step, so the user has feedback for the full setup duration
+  # instead of a silent console-only phase followed by a burst of activity.
   Ensure-EditorLmProfile $codeCommand
+
+  $currentStepName = "Preparing local processing tools (Python, OCR)"
+  Set-WelcomeContent -CompletedSteps @("Preparing your EditorLM workspace") -CurrentStep $currentStepName -PendingSteps @(
+    "Installing Codex",
+    "Installing EditorLM extensions",
+    "Opening EditorLM"
+  )
+
+  Install-EditorLmPythonRuntime
+  Install-EditorLmOcrRuntime
+
+  $currentStepName = "Installing Codex"
+  Set-WelcomeContent -CompletedSteps @(
+    "Preparing your EditorLM workspace",
+    "Preparing local processing tools (Python, OCR)"
+  ) -CurrentStep $currentStepName -PendingSteps @("Installing EditorLM extensions", "Opening EditorLM")
 
   foreach ($dependency in @(
     @{ Id = "openai.chatgpt"; Name = "Codex" },
@@ -499,21 +483,51 @@ try {
 
   Remove-LegacyProfileExtension $codeCommand "imfing.office-viewer-vscode"
 
+  $currentStepName = "Installing EditorLM extensions"
+  Set-WelcomeContent -CompletedSteps @(
+    "Preparing your EditorLM workspace",
+    "Preparing local processing tools (Python, OCR)",
+    "Installing Codex"
+  ) -CurrentStep $currentStepName -PendingSteps @("Opening EditorLM")
+
   Install-ProfileExtension $codeCommand $vsixFiles[0].FullName "EditorLM from $($vsixFiles[0].Name)" -Force
 
+  $currentStepName = "Verifying the installed extensions"
   $installedExtensions = @(& $codeCommand --profile $editorLmProfile --list-extensions)
   foreach ($requiredExtension in @("openai.chatgpt", "silurus.office-open-xml-viewer", "pdconsec.vscode-print", "editorlm.editorlm")) {
     if ($requiredExtension -notin $installedExtensions) {
       throw "Required extension '$requiredExtension' was not verified in the EditorLM profile."
     }
   }
-} finally {
-  Close-EditorLmBootstrapWindow
-}
 
-Write-Host "EditorLM is installed in the '$editorLmProfile' VS Code profile. Opening it now..."
-Start-Process -FilePath $codeCommand -ArgumentList "--profile", $editorLmProfile
-Write-Host "If Codex asks you to sign in, complete Next and Sign In in Codex's own panel."
+  $currentStepName = "Opening EditorLM"
+  Set-WelcomeContent -CompletedSteps @(
+    "Preparing your EditorLM workspace",
+    "Preparing local processing tools (Python, OCR)",
+    "Installing Codex",
+    "Installing EditorLM extensions"
+  ) -CurrentStep $currentStepName -PendingSteps @()
+  Request-EditorLmActivation $codeCommand
+
+  Set-WelcomeContent -CompletedSteps @(
+    "Preparing your EditorLM workspace",
+    "Preparing local processing tools (Python, OCR)",
+    "Installing Codex",
+    "Installing EditorLM extensions",
+    "Opening EditorLM"
+  ) -CurrentStep $null -PendingSteps @()
+
+  Write-Host "EditorLM is installed and active in the '$editorLmProfile' VS Code profile."
+} catch {
+  Set-WelcomeFailure -FailedStep $currentStepName -ErrorMessage $_.Exception.Message
+  if (-not $editorLmWindowOpenedThisRun -and $codeCommand) {
+    Start-Process -FilePath $codeCommand -ArgumentList "--profile", $editorLmProfile, "--new-window", "`"$welcomeFilePath`""
+  }
+  # Do not stop the transcript here: the top-level `trap` (see top of file)
+  # already does that once, after this re-thrown error propagates. Stopping
+  # it in both places would make the trap's own Stop-Transcript call fail.
+  throw
+}
 
 if ($LogPath) {
   Stop-Transcript | Out-Null

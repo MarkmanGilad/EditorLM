@@ -651,3 +651,11 @@ Ran `npm test` successfully with 20 passing tests, including the installer launc
 - Added a separate Inno build mode and npm command for `EditorLM-SingleWindow-Setup-0.2.16.exe`, leaving the normal release-installer selection unchanged. Consent is persisted before extension activation so onboarding does not repeat the two acknowledgements.
 - Added coverage for URI/nonce validation, receipt exclusivity, activation wiring, trust safety, separate packaging, consent order, Codex guidance, and language choices. The full suite passed with 134 tests and one optional live-database test skipped; PowerShell parsing and both prototype and normal Inno compilation branches also passed.
 - Built the versioned test executable and matching 0.2.16 VSIX. Human clean-install and update/repair observation remains required before deciding whether the prototype replaces the current installer.
+
+## 2026-08-27 — Canonical Windows installer cleanup 0.2.17
+
+- Adopted the single-window implementation as `installer/Install-EditorLM.ps1` and removed the former hidden-bootstrap implementation after preserving it in commit `72caf9e`.
+- Removed the duplicate PowerShell script, obsolete CMD ZIP launcher, conditional Inno branch, `-SingleWindow` build switch, extra npm command, prototype artifact naming, and obsolete release packages; Git history is now the rollback mechanism.
+- Renamed and updated the installer plan, corrected the packaging and remaining-work documentation, and advanced all replacement packages to 0.2.17.
+- Passed PowerShell parsing and the full suite with 134 tests and one optional live-database test skipped. Built and hashed matching `editorlm-0.2.17.vsix`, `EditorLM-Setup-0.2.17.exe`, and `EditorLM-Setup-0.2.17-macOS.zip`; inspected the macOS archive for the matching VSIX.
+- Removed the superseded `EditorLM-Setup-0.2.15.exe`, `EditorLM-Setup-0.2.15-macOS.zip`, `editorlm-0.2.16.vsix`, and `EditorLM-SingleWindow-Setup-0.2.16.exe`. Clean-machine Windows and clean-Mac execution remain release-evaluation gates.

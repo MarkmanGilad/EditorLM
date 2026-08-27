@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -1252,8 +1252,7 @@ test("EditorLM contributes its setup and registration-status view in its own Act
   assert.match(readme, /Author:\*\* Gilad Markman/);
 });
 
-test("the Windows release launcher installs the adjacent VSIX and can bootstrap VS Code", async () => {
-  const launcher = await readFile("installer/Install-EditorLM.cmd", "utf8");
+test("the canonical Windows installer opens one setup window and installs the adjacent VSIX", async () => {
   const installer = await readFile("installer/Install-EditorLM.ps1", "utf8");
   const runtimeRequirements = await readFile("installer/python-requirements-runtime.txt", "utf8");
   const ocrRuntimeManifest = JSON.parse(await readFile("installer/ocr-runtime-manifest.json", "utf8"));
@@ -1261,7 +1260,6 @@ test("the Windows release launcher installs the adjacent VSIX and can bootstrap 
   const bundleBuilder = await readFile("scripts/build-installer.ps1", "utf8");
   const installerDefinition = await readFile("installer/EditorLM.iss", "utf8");
 
-  assert.match(launcher, /Install-EditorLM\.ps1/);
   assert.match(installer, /editorlm-\*\.vsix/);
   assert.match(installer, /Get-Command\s+"code\.cmd"/);
   assert.match(installer, /https:\/\/update\.code\.visualstudio\.com\/latest\/win32-x64-user\/stable/);
@@ -1270,28 +1268,11 @@ test("the Windows release launcher installs the adjacent VSIX and can bootstrap 
   assert.match(installer, /editorLmProfile = "EditorLM"/);
   assert.match(installer, /function Ensure-EditorLmProfile/);
   assert.match(installer, /function Test-EditorLmProfile/);
-  assert.match(installer, /previousErrorActionPreference/);
-  assert.match(installer, /ErrorActionPreference = "Continue"/);
   assert.match(installer, /--profile \$editorLmProfile --list-extensions/);
-  assert.match(installer, /"--profile", \$editorLmProfile, "--new-window"/);
+  assert.match(installer, /"--profile", \$editorLmProfile, "--new-window", "`"\$welcomeFilePath`""/);
   assert.match(installer, /Ensure-EditorLmProfile \$codeCommand/);
-  assert.match(installer, /editorLmWindowsBeforeBootstrap/);
-  assert.match(installer, /editorLmBootstrapHandles/);
-  assert.match(installer, /editorLmBootstrapCreated/);
-  assert.match(installer, /WindowsForProcessName/);
-  assert.match(installer, /ShowWindowAsync/);
-  assert.match(installer, /StartContinuousHide/);
-  assert.match(installer, /HiddenWindowHandles/);
-  assert.match(installer, /StopContinuousHide/);
-  assert.match(installer, /while \(\[DateTime\]::UtcNow -lt \$profileDeadline\)/);
-  assert.match(installer, /while \(\[DateTime\]::UtcNow -lt \$closeDeadline\)/);
-  assert.doesNotMatch(installer, /for \(\$attempt = 0; \$attempt -lt 40; \$attempt\+\+\) \{\s*Start-Sleep -Milliseconds 50/);
-  assert.match(installer, /Close-EditorLmBootstrapWindow/);
-  assert.match(installer, /Get-VsCodeWindowHandles \| Where-Object \{ \$_ -notin \$editorLmWindowsBeforeBootstrap \}/);
-  assert.match(installer, /PostMessage\(\$handle, 0x0010/);
-  assert.match(installer, /finally \{\s*Close-EditorLmBootstrapWindow/);
-  assert.match(installer, /"--profile", \$editorLmProfile, "--new-window" -WindowStyle Hidden/);
-  assert.doesNotMatch(installer, /"--profile", \$editorLmProfile, "--reuse-window"/);
+  assert.match(installer, /function Set-WelcomeContent/);
+  assert.doesNotMatch(installer, /ShowWindowAsync|StartContinuousHide|Close-EditorLmBootstrapWindow/);
   assert.match(installer, /function Install-ProfileExtension/);
   assert.match(installer, /\[switch\]\$Force/);
   assert.match(installer, /if \(\$Force\) \{\s*\$installArguments \+= "--force"/);
@@ -1359,8 +1340,10 @@ test("the Windows release launcher installs the adjacent VSIX and can bootstrap 
   assert.match(runtimeRequirements, /^Pillow==12\.3\.0$/m);
   assert.doesNotMatch(runtimeRequirements, /^xlwt==/m);
   assert.match(bundleBuilder, /Inno Setup 6\\ISCC\.exe/);
-  assert.match(bundleBuilder, /EditorLM-SingleWindow-Setup-\$Version\.exe/);
-  assert.match(bundleBuilder, /DSingleWindowPrototype/);
+  assert.match(bundleBuilder, /EditorLM-Setup-\$Version\.exe/);
+  assert.doesNotMatch(bundleBuilder, /SingleWindow|DSingleWindowPrototype/);
+  await assert.rejects(access("installer/Install-EditorLM-SingleWindow.ps1"));
+  await assert.rejects(access("installer/Install-EditorLM.cmd"));
   assert.match(installerDefinition, /#define SetupOutputName "EditorLM-Setup-" \+ Version/);
   assert.match(installerDefinition, /OutputBaseFilename=\{#SetupOutputName\}/);
   assert.match(installerDefinition, /DestDir: "\{tmp\}"; Flags: deleteafterinstall/);
@@ -1379,9 +1362,9 @@ test("the Windows release launcher installs the adjacent VSIX and can bootstrap 
   assert.match(installerDefinition, /editorLmTokenCostsAccepted/);
   assert.match(installerDefinition, /codexToolsAccepted/);
   assert.match(installerDefinition, /allows its five local Codex tools/);
-  assert.match(installerDefinition, /VS Code may open and close more than once/);
-  assert.match(installerDefinition, /Wait until setup finishes and the final EditorLM window opens/);
-  assert.match(installerDefinition, /VS Code may open and close; wait for the final EditorLM window/);
+  assert.match(installerDefinition, /VS Code will open one EditorLM window and show live setup progress/);
+  assert.match(installerDefinition, /Keep the EditorLM window open until its account screen appears/);
+  assert.doesNotMatch(installerDefinition, /SingleWindowPrototype|Install-EditorLM-SingleWindow/);
   const postInstallBody = installerDefinition.slice(installerDefinition.indexOf("procedure CurStepChanged"));
   assert.ok(postInstallBody.indexOf("SaveUsageConsent();") < postInstallBody.indexOf("Exec(ExpandConstant"));
   assert.match(installerDefinition, /usage-consent\.json/);
@@ -1391,8 +1374,8 @@ test("the Windows release launcher installs the adjacent VSIX and can bootstrap 
   assert.match(installerDefinition, /Result := False;/);
 });
 
-test("the single-window installer verifies activation and keeps Workspace Trust enabled", async () => {
-  const installer = await readFile("installer/Install-EditorLM-SingleWindow.ps1", "utf8");
+test("the canonical Windows installer verifies activation and keeps Workspace Trust enabled", async () => {
+  const installer = await readFile("installer/Install-EditorLM.ps1", "utf8");
   const extension = await readFile("src/extension.ts", "utf8");
   const manifest = JSON.parse(await readFile("package.json", "utf8")) as {
     activationEvents: string[];
@@ -1411,7 +1394,8 @@ test("the single-window installer verifies activation and keeps Workspace Trust 
   assert.match(extension, /writeInstallerActivationReceipt\(installerActivation\)/);
   assert.deepEqual(manifest.activationEvents, ["onStartupFinished", "onUri"]);
   assert.equal(manifest.capabilities.untrustedWorkspaces.supported, true);
-  assert.match(manifest.scripts["package:installer:single-window"], /-SingleWindow/);
+  assert.match(manifest.scripts["package:installer"], /build-installer\.ps1/);
+  assert.equal(manifest.scripts["package:installer:single-window"], undefined);
 });
 
 test("installer activation receipts accept only a UUID-bound request", async () => {

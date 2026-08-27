@@ -51,9 +51,9 @@ The supported Windows delivery is one `EditorLM-Setup-<version>.exe` built with 
 
 1. Finds the normal VS Code command-line launcher if VS Code is already installed.
 2. If VS Code is missing, downloads the official current Windows x64 User Installer from `update.code.visualstudio.com`, installs it for the current user, and finds its launcher.
-3. Creates or reuses an empty `EditorLM` VS Code Profile and installs the adjacent `editorlm-<version>.vsix` into that profile.
-4. Provisions a signed Python 3.12.10 runtime and pinned extraction libraries under `%LOCALAPPDATA%\EditorLM\runtime`, then verifies all required imports.
-5. Opens VS Code with `--profile EditorLM` after a successful install.
+3. Creates or reuses the `EditorLM` VS Code Profile by opening one visible window with a local progress document.
+4. Provisions a signed Python 3.12.10 runtime and pinned extraction libraries under `%LOCALAPPDATA%\EditorLM\runtime`, verifies all required imports, and installs the required profile extensions while updating that document.
+5. Sends a nonce-bound activation URI to the same profile and requires the activated extension to open the account UI and Codex sidebar and return the exact temporary receipt within 30 seconds.
 
 The VSIX has no external Node.js runtime dependency, so the user does not run `npm install`. VS Code installs the declared Codex and viewer dependencies into the isolated profile when network access is available. The installer uses `installer/python-requirements-runtime.txt` for the production extraction subset and does not rely on or modify a system Python installation.
 
@@ -63,17 +63,11 @@ The Windows package remains unsigned for the beta. Code signing, offline VS Code
 
 Developers may still use the versioned `.vsix` directly, but user testing should use the single-file setup executable. The beta executable is not yet code-signed, so Windows SmartScreen may show an unknown-publisher warning until release signing is implemented.
 
-## Implemented hidden profile bootstrap
+## Implemented single-window activation
 
-An isolated CLI probe confirmed that `code --profile <missing> --install-extension <local-vsix>` exits with `Profile '<name>' not found`; extension installation cannot create the named profile without first opening it. The installer therefore retains the GUI bootstrap but enforces an actual ten-second profile deadline and continuously re-hides every new VS Code handle from launch through dependency installation. It closes the tracked hidden handles and stops the hider in a `finally` block, then opens only the intentional final EditorLM window.
+An isolated CLI probe confirmed that `code --profile <missing> --install-extension <local-vsix>` cannot create the named profile without first opening it. The canonical installer therefore uses that necessary first window as the final EditorLM window and displays live setup progress there. It does not contain the former Win32 polling hider or a second final-window launch.
 
-The first installer screen and the installation progress message warn that VS Code may open and close more than once and tell the user to wait until setup finishes and the final EditorLM window opens.
-
-## Single-window Windows installer evaluation package
-
-The unapproved single-window alternative remains separate from the supported installer. `npm run package:installer:single-window` builds `EditorLM-SingleWindow-Setup-<version>.exe`, embedding `Install-EditorLM-SingleWindow.ps1`; the ordinary packaging command still embeds `Install-EditorLM.ps1`. The test wrapper saves the two accepted usage acknowledgements before PowerShell starts so the extension sees the same consent when it activates.
-
-The prototype opens one visible staging window before private-runtime provisioning, updates a local Markdown checklist, installs the required extensions, and then sends a UUID-bearing `installer-ready` URI to the `EditorLM` profile. EditorLM declares only its own Restricted Mode support; the installer does not disable Workspace Trust in profile settings. The extension opens its account UI and Codex sidebar and creates an exclusive temporary receipt containing the UUID. PowerShell validates that exact receipt within 30 seconds, removes it, and fails if activation is not confirmed. Static and unit coverage does not replace a clean-machine visual test through EditorLM registration, Codex sign-in guidance, folder selection, both English/Hebrew selectors, and project creation.
+The Inno wrapper saves both accepted usage acknowledgements before PowerShell starts. After installing the extensions, PowerShell sends a UUID-bearing `installer-ready` URI; EditorLM opens its account UI and Codex sidebar and creates an exclusive temporary receipt containing that UUID. PowerShell validates the exact receipt within 30 seconds, removes it, and fails if activation is not confirmed. EditorLM declares only its own Restricted Mode support and the installer does not disable Workspace Trust. Static and unit coverage does not replace a clean-machine visual test through EditorLM registration, Codex sign-in guidance, folder selection, both English/Hebrew selectors, and project creation.
 
 ## macOS beta installer foundation
 

@@ -411,7 +411,6 @@ The commands in `package.json` are:
 | `npm run package:vsix` | Tests then creates `release/editorlm-<version>.vsix`. |
 | `npm run install:local` | Tests, packages, and force-installs the VSIX into local VS Code. |
 | `npm run package:installer` | Builds the single-file `EditorLM-Setup-<version>.exe` around the VSIX with Inno Setup 6. |
-| `npm run package:installer:single-window` | Builds the separate unapproved `EditorLM-SingleWindow-Setup-<version>.exe` test package without replacing the normal installer. |
 | `npm run package:macos` | Builds the unsigned `EditorLM-Setup-<version>-macOS.zip` beta bundle with Unix executable permissions. |
 | `npm run package:release` | Builds the matching VSIX plus Windows and macOS beta installers. |
 

@@ -31,7 +31,7 @@ These checks validate finished implementation; they are not additional user-faci
 3. Measure page-aware retrieval on a human-labelled corpus, including coherent cross-page chunks and candidate-page recall.
 4. Run reproducible DOCX/PPTX creation from starters and examples, source/reference verification, template preservation, rendered inspection, and proof that writing artifacts never enter the corpus.
 5. Test evidence-PDF copying with scanned Hebrew/English pages, rotation, annotations, forms, layers, and digital signatures; compare every output page visually with its original.
-6. Verify current VSIX-only setup, upgrade, uninstall, MCP cleanup, privacy, allowance, lost-response, and representative performance behavior. Separately run the versioned single-window Windows test package through fresh-install, existing-profile, failure, EditorLM registration, Codex sign-in guidance, folder selection, English/Hebrew selection, and project-creation cases before deciding whether it replaces the current installer.
+6. Verify current VSIX-only setup, upgrade, uninstall, MCP cleanup, privacy, allowance, lost-response, and representative performance behavior. Run the canonical single-window Windows installer through fresh-install, existing-profile, runtime-only, controlled-failure, EditorLM registration, Codex sign-in guidance, folder selection, English/Hebrew selection, and project-creation cases.
 7. Run the unsigned macOS installer on a clean supported Mac. Add and validate native macOS OCR only before advertising OCR support on macOS.
 
 ## Work intentionally outside the closed beta

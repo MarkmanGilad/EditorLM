@@ -5,17 +5,10 @@
   #error RepositoryRoot must be supplied by the build script.
 #endif
 
-#ifdef SingleWindowPrototype
-  #define InstallerScript "Install-EditorLM-SingleWindow.ps1"
-  #define SetupOutputName "EditorLM-SingleWindow-Setup-" + Version
-  #define SetupInstruction "VS Code will open one EditorLM window and show live setup progress. Keep that window open until the EditorLM account screen appears."
-  #define SetupProgressCaption "Installing EditorLM. Keep the one EditorLM window open until its account screen appears..."
-#else
-  #define InstallerScript "Install-EditorLM.ps1"
-  #define SetupOutputName "EditorLM-Setup-" + Version
-  #define SetupInstruction "During setup, VS Code may open and close more than once. Do not close these temporary windows or start working yet. Wait until setup finishes and the final EditorLM window opens."
-  #define SetupProgressCaption "Installing EditorLM. VS Code may open and close; wait for the final EditorLM window..."
-#endif
+#define InstallerScript "Install-EditorLM.ps1"
+#define SetupOutputName "EditorLM-Setup-" + Version
+#define SetupInstruction "VS Code will open one EditorLM window and show live setup progress. Keep that window open until the EditorLM account screen appears."
+#define SetupProgressCaption "Installing EditorLM. Keep the EditorLM window open until its account screen appears..."
 
 [Setup]
 AppId=EditorLM
