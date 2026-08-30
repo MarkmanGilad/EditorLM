@@ -31,6 +31,13 @@ def normalized_relative(value, required_root, suffix=None):
     return path.as_posix()
 
 
+def normalized_internal_relative(value, suffix=None):
+    relative_path = normalized_relative(value, ".editorlm", suffix)
+    if len(PurePosixPath(relative_path).parts) < 3 or PurePosixPath(relative_path).parts[1] != "tmp":
+        raise ValueError(f"Internal helper files must remain beneath .editorlm/tmp/: {value}")
+    return relative_path
+
+
 def resolved_inside(project_root, relative_path):
     target = (project_root / Path(*PurePosixPath(relative_path).parts)).resolve()
     try:
@@ -69,7 +76,7 @@ def validate_source(project_root, registry, relative_path):
 def validate_cover(project_root, relative_path, output_path):
     from pypdf import PdfReader
 
-    relative_path = normalized_relative(relative_path, "work", ".pdf")
+    relative_path = normalized_internal_relative(relative_path, ".pdf")
     cover_path = resolved_inside(project_root, relative_path)
     if cover_path == output_path:
         raise ValueError("A section cover cannot be the evidence output itself.")
@@ -111,7 +118,7 @@ def recover_interrupted_publish(project_root, output_path, manifest_path, transa
 def build(project_root, selection_relative):
     from pypdf import PdfReader, PdfWriter
 
-    selection_relative = normalized_relative(selection_relative, "work", ".json")
+    selection_relative = normalized_internal_relative(selection_relative, ".json")
     selection_path = resolved_inside(project_root, selection_relative)
     selection_bytes = selection_path.read_bytes()
     selection = json.loads(selection_bytes.decode("utf-8"))
@@ -126,12 +133,15 @@ def build(project_root, selection_relative):
         raise ValueError("Selection must use schemaVersion 1 or 2.")
     output_relative = normalized_relative(selection.get("outputPath"), "work", ".pdf")
     output_path = resolved_inside(project_root, output_relative)
-    manifest_path = output_path.with_suffix(".manifest.json")
-    transaction_path = output_path.with_name(f".{output_path.name}.editorlm-publish.json")
+    output_id = hashlib.sha256(output_relative.encode("utf-8")).hexdigest()[:16]
+    manifest_path = project_root / ".editorlm" / "knowledge" / "evidence" / f"{output_id}.manifest.json"
+    transaction_path = project_root / ".editorlm" / "tmp" / "evidence-publish" / f"{output_id}.json"
     recover_interrupted_publish(project_root, output_path, manifest_path, transaction_path)
     if output_path.exists() or manifest_path.exists():
         raise ValueError("Evidence PDF or manifest already exists; choose a new output name.")
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    transaction_path.parent.mkdir(parents=True, exist_ok=True)
 
     registry = load_registry(project_root)
     writer = PdfWriter()

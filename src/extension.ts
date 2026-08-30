@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import * as path from "node:path";
 import * as vscode from "vscode";
 
+import { getEditorLmOpenFolderCommand } from "./core/editorLmProfile.js";
 import { getPrimaryInitializationAction } from "./core/projectWorkflow.js";
 import { isReservedSourceMaterialPath, readProjectLayoutVersion } from "./core/projectLayout.js";
 import { acceptUsageConsent, editorLmApplicationDataRoot, hasUsageConsent } from "./core/usageConsent.js";
@@ -46,6 +47,7 @@ import { executeProjectStructureMigration, planProjectStructureMigration } from 
 
 let activeWelcomePanel: vscode.WebviewPanel | undefined;
 let welcomeSetupInProgress = false;
+const mcpReloadedExtensionVersionKey = "editorlm.mcpReloadedExtensionVersion";
 
 interface SourceReconciliationState {
   timer?: ReturnType<typeof setTimeout>;
@@ -69,14 +71,18 @@ export function activate(context: vscode.ExtensionContext): void {
     context.subscriptions.push(bridge);
     return bridge;
   });
-  void bridgePromise.then(async (bridge) => {
+  const mcpRegistrationPromise = bridgePromise.then(async (bridge) => {
     await refreshRegisteredMcpRuntime(context);
-    await applyInstallationMcpRegistration(context, bridge.registryPath);
-  }).catch((error) => {
+    const registration = await applyInstallationMcpRegistration(context, bridge.registryPath);
+    if (registration.changed && vscode.extensions.getExtension(codexExtensionId)?.isActive) {
+      await reloadCodexForChangedMcpRegistration(context);
+    }
+  });
+  void mcpRegistrationPromise.catch((error) => {
     void vscode.window.showWarningMessage(`EditorLM local tools are unavailable: ${error instanceof Error ? error.message : String(error)}`);
   });
   const provider = new EditorLmPanelProvider(accountService, (signInEmail) => void refreshWelcomePanel(accountService, signInEmail));
-  void handlePendingInstallerActivation(accountService, provider);
+  void handlePendingInstallerActivation(accountService, provider, mcpRegistrationPromise);
   context.subscriptions.push(vscode.window.registerUriHandler({
     handleUri: async (uri) => {
       if (uri.path === "/open-pdf") {
@@ -147,7 +153,10 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("editorlm.testEmbeddingGateway", () => testEmbeddingGateway(accountService)),
     vscode.commands.registerCommand("editorlm.enableCodexTools", async () => {
       const bridge = await bridgePromise;
-      await enableEditorLmMcp(context, bridge.registryPath);
+      const registration = await enableEditorLmMcp(context, bridge.registryPath);
+      if (registration.changed && vscode.extensions.getExtension(codexExtensionId)?.isActive) {
+        await reloadCodexForChangedMcpRegistration(context);
+      }
     }),
     vscode.commands.registerCommand("editorlm.disableCodexTools", () => disableEditorLmMcp()),
     vscode.commands.registerCommand("editorlm.openPdfAtPage", async (relativePath: string, page: number) => {
@@ -182,7 +191,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
 
-  void openCodexSidebar();
+  void mcpRegistrationPromise.then(() => openCodexSidebar()).catch(() => {});
   const welcomeTimer = setTimeout(() => {
     void openWelcomeIfNeeded(accountService, provider);
   }, welcomeStartupDelayMs);
@@ -198,10 +207,12 @@ export function activate(context: vscode.ExtensionContext): void {
 async function handlePendingInstallerActivation(
   accountService: EditorLmAccountService,
   provider: EditorLmPanelProvider,
+  mcpRegistrationPromise: Promise<void>,
 ): Promise<void> {
   try {
     const installerActivation = await readPendingInstallerActivationRequest();
     if (!installerActivation) return;
+    await mcpRegistrationPromise;
     await openCodexSidebar();
     const accountState = await accountService.state();
     if (accountState !== "active") {
@@ -217,6 +228,13 @@ async function handlePendingInstallerActivation(
       `EditorLM could not finish installer activation: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
+}
+
+async function reloadCodexForChangedMcpRegistration(context: vscode.ExtensionContext): Promise<void> {
+  const extensionVersion = String(context.extension.packageJSON.version ?? "unknown");
+  if (context.globalState.get<string>(mcpReloadedExtensionVersionKey) === extensionVersion) return;
+  await context.globalState.update(mcpReloadedExtensionVersionKey, extensionVersion);
+  await vscode.commands.executeCommand("workbench.action.reloadWindow");
 }
 
 async function handlePdfPageUri(uri: vscode.Uri, pdfViewerProvider: EditorLmPdfViewerProvider): Promise<void> {
@@ -457,7 +475,7 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
         }
         break;
       case "open-folder":
-        await vscode.commands.executeCommand("vscode.openFolder", undefined, false);
+        await openEditorLmProjectFolder();
         break;
       case "explorer":
         await vscode.commands.executeCommand("workbench.view.explorer");
@@ -532,7 +550,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
         return;
       }
       if (message.command === "open-folder") {
-        await vscode.commands.executeCommand("vscode.openFolder", undefined, false);
+        await openEditorLmProjectFolder();
         return;
       }
       if (message.command === "open-setup") {
@@ -617,6 +635,21 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       projectFileVisibilityError: this.projectFileVisibilityError,
     });
   }
+}
+
+async function openEditorLmProjectFolder(): Promise<void> {
+  const selected = await vscode.window.showOpenDialog({
+    canSelectFiles: false,
+    canSelectFolders: true,
+    canSelectMany: false,
+    openLabel: "Open Project Folder",
+    title: "Open or Create EditorLM Project Folder",
+  });
+  const folder = selected?.[0];
+  if (!folder) return;
+
+  const request = getEditorLmOpenFolderCommand(folder);
+  await vscode.commands.executeCommand(request.command, request.folder, request.options);
 }
 
 async function discoverSourceInventory(root: vscode.Uri): Promise<SourceInventory> {

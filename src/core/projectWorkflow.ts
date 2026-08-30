@@ -9,6 +9,7 @@ export const defaultProjectFolders = [
   ".editorlm/skills/user",
   ".editorlm/state",
   ".editorlm/templates/defaults",
+  ".editorlm/tmp",
   ".editorlm/tools",
   ".vscode",
 ] as const;

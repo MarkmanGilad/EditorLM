@@ -10,6 +10,7 @@ import {
   defaultProjectFolders,
   getPrimaryInitializationAction,
 } from "../src/core/projectWorkflow.js";
+import { getEditorLmOpenFolderCommand } from "../src/core/editorLmProfile.js";
 import {
   initializeProject,
   migrateProjectMapName,
@@ -59,6 +60,7 @@ const managedSkillNames = [
   "verify",
   "finalize",
   "evidence-packet",
+  "medical-committee-argument",
   "hebrew-docx-generation",
 ] as const;
 
@@ -209,6 +211,7 @@ test("setup creates a compact project layout with all internal folders under .ed
     ".editorlm/skills/user",
     ".editorlm/state",
     ".editorlm/templates/defaults",
+    ".editorlm/tmp",
     ".editorlm/tools",
     ".vscode",
   ]);
@@ -1345,10 +1348,13 @@ test("the canonical Windows installer opens one setup window and installs the ad
   assert.match(installer, /tesseract-ocr-w64-setup-5\.5\.3\.20260724\.exe/);
   assert.match(installer, /tesseractInstallerSha256 = "BEE9E3434BD94FD65387D9BE28CD467A41F61B1275383B55B0F59A1331270AE4"/);
   assert.match(installer, /function Install-EditorLmOcrRuntime/);
+  assert.match(installer, /function Install-EditorLmOcrLanguageData/);
   assert.match(installer, /function Test-EditorLmOcrRuntime/);
   assert.match(installer, /"eng" = "7D4322BD2A7749724879683FC3912CB542F19906C83BCC1A52132556427170B2"/);
   assert.match(installer, /"heb" = "11F9E43AB227F786352A50F75C94C2E9906F1BABA86D93276DA19DA7CE0904DB"/);
   assert.match(installer, /"osd" = "9CF5D576FCC47564F11265841E5CA839001E7E6F38FF7F7AACF46D15A96B00FF"/);
+  assert.match(installer, /raw\.githubusercontent\.com\/tesseract-ocr\/tessdata_fast\/\$tesseractLanguageDataCommit/);
+  assert.match(installer, /Install-EditorLmOcrLanguageData/);
   assert.match(installer, /"\/S"/);
   assert.match(installer, /"\/D=\$tesseractRuntimeRoot"/);
   assert.match(installer, /Install-EditorLmOcrRuntime/);
@@ -1769,9 +1775,27 @@ test("EditorLM suppresses VS Code's built-in Welcome page by default", async () 
   assert.equal(manifest.contributes.configuration.properties["editorlm.suppressMicrosoftWelcome"].default, true);
 });
 
-test("the welcome folder action explicitly reuses the current VS Code window", async () => {
+test("folder opening explicitly pins the selected folder to the EditorLM profile", async () => {
+  const folder = { scheme: "file", path: "/new-editorlm-project" };
+  assert.deepEqual(getEditorLmOpenFolderCommand(folder), {
+    command: "vscode.openFolder",
+    folder,
+    options: {
+      forceReuseWindow: true,
+      forceProfile: "EditorLM",
+    },
+  });
+
   const extensionSource = await readFile("src/extension.ts", "utf8");
-  assert.match(extensionSource, /executeCommand\("vscode\.openFolder", undefined, false\)/);
+  assert.equal(extensionSource.match(/await openEditorLmProjectFolder\(\)/g)?.length, 2);
+  const openFolderHelper = extensionSource.slice(
+    extensionSource.indexOf("async function openEditorLmProjectFolder"),
+    extensionSource.indexOf("async function", extensionSource.indexOf("async function openEditorLmProjectFolder") + 1),
+  );
+  assert.match(openFolderHelper, /showOpenDialog/);
+  assert.match(openFolderHelper, /getEditorLmOpenFolderCommand\(folder\)/);
+  assert.match(openFolderHelper, /executeCommand\(request\.command, request\.folder, request\.options\)/);
+  assert.doesNotMatch(extensionSource, /executeCommand\("vscode\.openFolder", undefined, false\)/);
 });
 
 test("the app chooses only the initialization action", () => {
@@ -1827,9 +1851,9 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(agents, /At the end of every response, state one clear next action/);
     assert.match(agents, /editorlm-canonical-status: v1/);
     assert.match(agents, /do not tell the user to run Source Processing again/);
-    assert.match(agents, /editorlm-agent-workflow: v19/);
+    assert.match(agents, /editorlm-agent-workflow: v20/);
     assert.match(agents, /editorlm-user-choice: v2/);
-    assert.match(agents, /editorlm-writing-workflow: v11/);
+    assert.match(agents, /editorlm-writing-workflow: v12/);
     assert.match(agents, /recommended writing flow has four actions: \*\*Plan\*\*, \*\*Draft\*\*, \*\*Review and Verify\*\*, and \*\*Finalize\*\*/);
     assert.match(agents, /workflow order is a recommendation, not a restriction/);
     assert.match(agents, /Never create an omitted artifact automatically/);
@@ -1844,6 +1868,9 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(agents, /Templates supply formatting only/);
     assert.match(agents, /For DOCX work, read `\.editorlm\/skills\/defaults\/finalize\/SKILL\.md`/);
     assert.match(agents, /single source for template selection, styling, structural validation, and visual QA/);
+    assert.match(agents, /Keep `work\/` limited to user-facing documents and explicitly requested deliverables/);
+    assert.match(agents, /Never put helper scripts, JSON manifests or selections, scratch files, renderings, logs, or other internal working files there/);
+    assert.match(agents, /Use `\.editorlm\/tmp\/` for temporary DOCX-generation files/);
     assert.doesNotMatch(agents, /Check both `\.editorlm\/templates\/defaults\/`/);
     assert.match(agents, /hebrew-docx-generation\/SKILL\.md/);
     assert.match(agents, /do not create or modify DOCX\/PPTX files unless the user explicitly requests it/);
@@ -1968,12 +1995,21 @@ test("initialization creates the approved local project shell", async () => {
       "verify": 80,
       "finalize": 180,
       "evidence-packet": 180,
+      "medical-committee-argument": 380,
       "hebrew-docx-generation": 210,
     };
     for (const skillName of managedSkillNames) {
       const managedSkill = await readFile(join(root, ".editorlm", "skills", "defaults", skillName, "SKILL.md"), "utf8");
       assertManagedSkillEnvelope(managedSkill, skillName, maximumSkillWords[skillName]);
     }
+    const medicalCommitteeSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "medical-committee-argument", "SKILL.md"), "utf8");
+    assert.match(medicalCommitteeSkill, /Draft from the available evidence immediately/);
+    assert.match(medicalCommitteeSkill, /Ministry of Defense/);
+    assert.match(medicalCommitteeSkill, /National Insurance/);
+    assert.match(medicalCommitteeSkill, /Income Tax/);
+    assert.match(medicalCommitteeSkill, /Insurer/);
+    assert.match(medicalCommitteeSkill, /Do not search for law, regulations, policies, or impairment provisions without explicit permission/);
+    assert.match(medicalCommitteeSkill, /Keep user-facing drafts, timelines, and approved deliverables under `work\/`/);
     const evidenceReviewSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "evidence-review", "SKILL.md"), "utf8");
     assert.match(evidenceReviewSkill, /Review Evidence Gaps/);
     assert.match(evidenceReviewSkill, /editorlm-evidence-gap-review: v3/);
@@ -2085,7 +2121,7 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(toolsReadme, /editorlm-hebrew-docx-tool: v1/);
     assert.match(toolsReadme, /build_hebrew_docx\.py/);
     assert.match(toolsReadme, /editorlm-evidence-pdf-tool: v2/);
-    assert.match(toolsReadme, /build-evidence-pdf\.py --selection work\/name_EVIDENCE_SELECTION\.json/);
+    assert.match(toolsReadme, /build-evidence-pdf\.py --selection \.editorlm\/tmp\/name_EVIDENCE_SELECTION\.json/);
     assert.match(toolsReadme, /schema version 2 accepts ordered `sections`/i);
     assert.match(toolsReadme, /same source page in different sections/);
     assert.match(toolsReadme, /validates technical filename fields, maps supported Markdown/);
@@ -2166,14 +2202,15 @@ test("an existing project receives the clarified Project Subject start rule with
     assert.match(agents, /document-led Project Definition/);
     assert.match(agents, /Project Definition is recommended before broader subject-directed Source Processing/);
     assert.match(agents, /At the end of every response, state one clear next action/);
-    assert.match(agents, /editorlm-agent-workflow: v19/);
+    assert.match(agents, /editorlm-agent-workflow: v20/);
     assert.match(agents, /editorlm-user-choice: v2/);
-    assert.match(agents, /editorlm-writing-workflow: v11/);
+    assert.match(agents, /editorlm-writing-workflow: v12/);
     assert.match(agents, /For DOCX work, read `\.editorlm\/skills\/defaults\/finalize\/SKILL\.md`/);
     assert.match(agents, /hebrew-docx-generation\/SKILL\.md/);
     assert.match(agents, /never create `PLAN\.md` unless the user requests planning/);
     assert.match(agents, /present one or two concrete proposed changes and wait for approval/);
     assert.match(agents, /editorlm-concise-responses: v1/);
+    await stat(join(root, ".editorlm", "tmp"));
     assert.match(agents, /one paragraph of 3–5 sentences and no more than 120 words/);
     assert.match(agents, /editorlm-managed-tools: v2/);
     const projectContextSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "project-context", "SKILL.md"), "utf8");

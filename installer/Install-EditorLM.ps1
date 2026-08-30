@@ -36,6 +36,8 @@ $tesseractLanguageHashes = @{
   "heb" = "11F9E43AB227F786352A50F75C94C2E9906F1BABA86D93276DA19DA7CE0904DB"
   "osd" = "9CF5D576FCC47564F11265841E5CA839001E7E6F38FF7F7AACF46D15A96B00FF"
 }
+$tesseractLanguageDataCommit = "87416418657359cb625c412a48b6e1d6d41c29bd"
+$tesseractLanguageDataUrl = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/$tesseractLanguageDataCommit"
 $welcomeFilePath = Join-Path $env:LOCALAPPDATA "EditorLM\WELCOME.md"
 $editorLmWindowOpenedThisRun = $false
 $activationRequestPath = Join-Path $env:TEMP "EditorLM-extension-activation-request.json"
@@ -190,6 +192,30 @@ function Test-EditorLmOcrRuntime {
   return $LASTEXITCODE -eq 0 -and "eng" -in $languages -and "heb" -in $languages -and "osd" -in $languages
 }
 
+function Install-EditorLmOcrLanguageData {
+  $tessdataDirectory = Join-Path $tesseractRuntimeRoot "tessdata"
+  New-Item -ItemType Directory -Path $tessdataDirectory -Force | Out-Null
+  foreach ($language in $tesseractLanguageHashes.Keys) {
+    $languagePath = Join-Path $tessdataDirectory "$language.traineddata"
+    if (Test-EditorLmFileHash $languagePath $tesseractLanguageHashes[$language]) {
+      continue
+    }
+
+    $downloadPath = Join-Path $env:TEMP "EditorLM-tessdata-$language-$tesseractLanguageDataCommit.traineddata"
+    try {
+      Invoke-WebRequest -UseBasicParsing -Uri "$tesseractLanguageDataUrl/$language.traineddata" -OutFile $downloadPath
+      if (-not (Test-EditorLmFileHash $downloadPath $tesseractLanguageHashes[$language])) {
+        throw "The downloaded OCR language data for $language failed its integrity check."
+      }
+      Move-Item -LiteralPath $downloadPath -Destination $languagePath -Force
+    } finally {
+      if (Test-Path -LiteralPath $downloadPath -PathType Leaf) {
+        Remove-Item -LiteralPath $downloadPath -Force
+      }
+    }
+  }
+}
+
 function Install-EditorLmOcrRuntime {
   if (Test-EditorLmOcrRuntime) {
     Write-Host "EditorLM local OCR runtime verified."
@@ -228,6 +254,8 @@ function Install-EditorLmOcrRuntime {
     if ($ocrSetup.ExitCode -ne 0) {
       throw "EditorLM's OCR runtime setup ended with exit code $($ocrSetup.ExitCode)."
     }
+    Write-Host "Installing EditorLM's pinned English and Hebrew OCR language data..."
+    Install-EditorLmOcrLanguageData
     if (-not (Test-EditorLmOcrRuntime)) {
       throw "EditorLM's OCR runtime or its English/Hebrew language data could not be verified."
     }

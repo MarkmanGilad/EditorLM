@@ -2,6 +2,9 @@
 
 ## Contents
 
+- [2026-08-28 — Project-folder profile pinning repair](#2026-08-28--project-folder-profile-pinning-repair)
+- [2026-08-28 — Installer MCP registration sequencing repair](#2026-08-28--installer-mcp-registration-sequencing-repair)
+- [2026-08-28 — Windows OCR language-data installer repair](#2026-08-28--windows-ocr-language-data-installer-repair)
 - [2026-08-26 — Claude review of an activation-time MCP registration race](#2026-08-26--claude-review-of-an-activation-time-mcp-registration-race)
 - [2026-08-25 — Simplified project structure release 0.2.9](#2026-08-25--simplified-project-structure-release-029)
 - [2026-08-25 — Stage 10 release 0.2.8](#2026-08-25--stage-10-release-028)
@@ -34,6 +37,19 @@
 - [2026-08-18 — Stage 7 gateway foundation](#2026-08-18--stage-7-gateway-foundation)
 - [2026-08-19 — Stage 7 end-to-end verification](#2026-08-19--stage-7-end-to-end-verification)
 - [2026-08-19 — Development handoff](#2026-08-19--development-handoff)
+
+## 2026-08-28 — Project-folder profile pinning repair
+
+- Replaced the profile-implicit native folder picker path with explicit folder selection followed by `vscode.openFolder` using `forceReuseWindow` and `forceProfile: "EditorLM"`. Added a functional command-contract regression test and wiring checks for both onboarding surfaces; the former test had verified only window reuse and could not detect a default-profile association.
+- Released the repair as EditorLM `0.3.9`. All 140 runnable tests passed and one optional live-database test was skipped; the packaged VSIX contains the profile-pinning module, the Windows installer reports product version `0.3.9`, and the macOS archive contains the byte-identical VSIX. SHA-256: VSIX `F0D9489B48B04BA595D6C0AB560DCAF8D57C5B89652AC12CEFE9030ADC71E2EE`; Windows `2BD39B476CD916E508C71FE7704B9E581ED8CF585658D993187F54E73B6AD74D`; macOS `C582D190D23B789818E2A8ADD1AAC9BFF4F678DDB4ABA7AB8CBCD43E6F26814E`.
+
+## 2026-08-28 — Installer MCP registration sequencing repair
+
+- Fixed the activation-time MCP registration race. EditorLM now completes automatic tool registration before opening Codex or acknowledging installer activation; if Codex was already active with changed registration, it performs one guarded window reload per extension version so the fresh task reads the updated tool configuration.
+
+## 2026-08-28 — Windows OCR language-data installer repair
+
+- Fixed the clean-machine Windows installer failure after Tesseract setup. The installer now downloads the pinned `tessdata_fast` English, Hebrew, and orientation files from the recorded commit, verifies each SHA-256 hash, and installs them before validating OCR.
 
 ## 2026-08-25 — Stage 10 release 0.2.8
 

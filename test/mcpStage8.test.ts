@@ -25,6 +25,10 @@ test("Stage 8 installation consent registers all local tools without a second co
   const extension = await readFile("src/extension.ts", "utf8");
   const registration = await readFile("src/integrations/codexMcpRegistration.ts", "utf8");
   assert.match(extension, /applyInstallationMcpRegistration\(context, bridge\.registryPath\)/);
+  assert.match(extension, /mcpRegistrationPromise\.then\(\(\) => openCodexSidebar\(\)\)/);
+  assert.match(extension, /await mcpRegistrationPromise;/);
+  assert.match(extension, /enableEditorLmMcp\(context, bridge\.registryPath\)/);
+  assert.match(extension, /workbench\.action\.reloadWindow/);
   assert.match(extension, /executeCommand\("editorlm\.enableCodexTools"\)/);
   assert.doesNotMatch(registration, /showWarningMessage\(\s*"Finish EditorLM installation/);
 });

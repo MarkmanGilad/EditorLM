@@ -27,6 +27,7 @@ const defaultSkillNames = [
   "verify",
   "finalize",
   "evidence-packet",
+  "medical-committee-argument",
   "hebrew-docx-generation",
 ] as const;
 
@@ -442,7 +443,7 @@ After creating or updating any user-facing document, report both its file name a
 }
 
 function writingWorkflowGuidance(): string {
-  return `<!-- editorlm-writing-workflow: v11 -->
+  return `<!-- editorlm-writing-workflow: v12 -->
 ## Writing and delivery
 
 The recommended writing flow has four actions: **Plan**, **Draft**, **Review and Verify**, and **Finalize**. Apply the shared user-choice rule whenever the user requests a later action directly.
@@ -452,6 +453,8 @@ A request to use a clearly identified local base, example, or template authorize
 For DOCX work, read \`.editorlm/skills/defaults/finalize/SKILL.md\`; its template reference is the single source for template selection, styling, structural validation, and visual QA. For Hebrew or mixed Hebrew/English DOCX content, also read \`.editorlm/skills/defaults/hebrew-docx-generation/SKILL.md\` and use its managed tool. Do not duplicate those format-specific rules elsewhere.
 
 Markdown is the default editable intermediate format. During Plan, Draft, and Review and Verify, do not create or modify DOCX/PPTX files unless the user explicitly requests it. An explicitly requested early binary working copy belongs under \`draft/\`; \`deliverables/\` contains files intended as final outputs. \`base/\`, \`examples/\`, \`templates/\`, \`draft/\`, and \`deliverables/\` are outside the source corpus.
+
+Keep \`work/\` limited to user-facing documents and explicitly requested deliverables. Never put helper scripts, JSON manifests or selections, scratch files, renderings, logs, or other internal working files there. Use \`.editorlm/tmp/\` for temporary DOCX-generation files and internal JSON, and \`.editorlm/tools/\` only for EditorLM-managed tools; remove temporary files when they are no longer needed.
 
 When the user asks to collect original source pages into a PDF, read \`.editorlm/skills/defaults/evidence-packet/SKILL.md\`. This is a general delivery action, not a medical-only workflow. Use the managed manifest-driven tool and never modify originals.
 
@@ -484,7 +487,7 @@ Before proposing a next workflow action, inspect the canonical project artifacts
 }
 
 function agentWorkflowGuidance(): string {
-  return `<!-- editorlm-agent-workflow: v19 -->
+  return `<!-- editorlm-agent-workflow: v20 -->
 ## Big-picture workflow
 
 Read \`.editorlm/PROJECT_MAP.md\` before source-grounded work. Use normal Codex conversation and file-edit approval behavior; EditorLM is not a second chat, editor, or planner.
@@ -779,9 +782,30 @@ Always complete structural validation. When a compatible renderer exists, inspec
     return buildSkillDocument(skillName, "Evidence Packet", "Build a verified PDF of approved original pages with provenance.", `
 On **Create Evidence Packet**, clarify scope only if needed. Locate candidates with semantic/exact search, then inspect canonical text, original pages, and needed adjacent context.
 
-If the user supplies a complete exact section/source/page list, that request approves the manifest and build after validation; do not ask again. For agent-chosen pages, present one complete reasoned list and wait for one approval. Save its JSON under \`work/\` and run \`.editorlm/tools/build-evidence-pdf.py\`; never assemble it ad hoc. Section packets use verified single-page covers and schema 2; repeat pages only across sections. Report the PDF, manifest, and folder; source signatures are not preserved.
+If the user supplies a complete exact section/source/page list, that request approves the manifest and build after validation; do not ask again. For agent-chosen pages, present one complete reasoned list and wait for one approval. Save its JSON and any generated section covers under \`.editorlm/tmp/\`, then run \`.editorlm/tools/build-evidence-pdf.py\`; never assemble it ad hoc. The PDF goes under \`work/\`; its provenance manifest is retained under \`.editorlm/knowledge/evidence/\`. Section packets use verified single-page covers and schema 2; repeat pages only across sections. Report the PDF and folder; source signatures are not preserved.
 
 Retrieval cannot prove completeness. Preserve originals and disclose uncertainty or omissions. For medical material, never infer a diagnosis from an isolated item; distinguish documented facts from context.`);
+  }
+
+  if (skillName === "medical-committee-argument") {
+    return buildSkillDocument(skillName, "Medical Committee Argument", "Prepare and update source-grounded advocacy for Israeli medical committees and insurance medical assessments.", `
+Use for a medical committee, disability assessment, insurance medical assessment, medical annexes, or a related evidence timeline.
+
+Draft from the available evidence immediately. Derive the body, procedure, disputed question, condition, decisive date, and requested outcome. Do not halt for a missing law, impairment item, test, or document: mark it **to complete** and continue without assuming facts. Ask one focused question only when the gap prevents a material claim, source identification, or a choice that changes the argument.
+
+When the user supplies an answer, transcription, or document, update the argument, timeline, annex list, and evidence matrix that depend on it in the same turn. Do not restart. Create a timeline or document-clarification request only when it will clarify chronology, gaps, or unreadable text.
+
+Identify the decision-maker from its documents; do not transfer rules between procedures:
+
+- **Ministry of Defense:** distinguish recognition/causation from disability percentage, aggravation, appeal, or reconsideration.
+- **National Insurance:** identify the exact route—such as general disability, work injury, special services, or mobility—and address the recorded question only.
+- **Income Tax:** rely only on supplied medical criteria or impairment provisions.
+- **Insurer:** derive the insured event and eligibility test from the policy and correspondence.
+- **Other body:** record its authority and question before drawing a conclusion.
+
+Do not search for law, regulations, policies, or impairment provisions without explicit permission. Tie every factual assertion, date, quotation, and criterion mapping to a named original source and exact page/location. Separate readable source, user transcription, and uncertain interpretation; never invent a quotation, date, finding, or criterion match. Keep material contradictions, improvement, gaps, and unclear text in internal representative notes; do not make a quotation misleading.
+
+Keep user-facing drafts, timelines, and approved deliverables under \`work/\`; keep internal notes, selections, and manifests under \`.editorlm/\`. Before creating an agent-chosen PDF evidence packet, present the exact annex/page list for approval; a complete user-provided list is already approval. For Hebrew Word output, follow Finalize and Hebrew DOCX Generation, then complete structural and available visual verification.`);
   }
 
   if (skillName === "hebrew-docx-generation") {
@@ -887,6 +911,7 @@ async function upgradeAgentWorkflowGuidance(rootPath: string): Promise<void> {
   const sourceSkillPath = join(rootPath, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md");
   const evidenceReviewSkillPath = join(rootPath, ".editorlm", "skills", "defaults", "evidence-review", "SKILL.md");
   await mkdir(dirname(toolsPath), { recursive: true });
+  await mkdir(join(rootPath, ".editorlm", "tmp"), { recursive: true });
   await writeFile(toolsPath, layoutText(buildToolsReadme()), "utf8");
   await writeIfMissing(join(rootPath, ".editorlm", "tools", "extract-html.py"), buildHtmlExtractorScript());
   await writeFile(join(rootPath, ".editorlm", "tools", "extract-source.py"), buildSourceExtractorScript(), "utf8");
@@ -913,7 +938,7 @@ async function upgradeAgentWorkflowGuidance(rootPath: string): Promise<void> {
     agents = agents.replace(managedToolsBlock, layoutText(managedToolsGuidance()));
   }
   await writeFile(agentsPath, agents, "utf8");
-  if (!agents.includes("editorlm-agent-workflow: v19")) {
+  if (!agents.includes("editorlm-agent-workflow: v20")) {
     await appendFile(agentsPath, `\n${layoutText(agentWorkflowGuidance())}\n`, "utf8");
   }
   if (!agents.includes("editorlm-managed-tools: v2")) {
@@ -1227,13 +1252,13 @@ function evidencePdfToolReadmeGuidance(): string {
   return `<!-- editorlm-evidence-pdf-tool: v2 -->
 ### Evidence PDF from approved original pages and section covers
 
-Follow \`../skills/defaults/evidence-packet/SKILL.md\`. After the user approves one complete section/source/page list, save its canonical JSON under \`work/\` and run:
+Follow \`../skills/defaults/evidence-packet/SKILL.md\`. After the user approves one complete section/source/page list, save its canonical JSON under \`.editorlm/tmp/\` and run:
 
 \`\`\`${privatePythonCodeFence()}
-${privatePythonCommand()} .editorlm/tools/build-evidence-pdf.py --selection work/name_EVIDENCE_SELECTION.json
+${privatePythonCommand()} .editorlm/tools/build-evidence-pdf.py --selection .editorlm/tmp/name_EVIDENCE_SELECTION.json
 \`\`\`
 
-Schema version 1 accepts a flat \`pages\` list. Schema version 2 accepts ordered \`sections\`; each needs \`id\`, \`title\`, \`summary\`, a verified single-page \`coverPdfPath\` under \`work/\`, and a non-empty \`pages\` list. The tool accepts only registered unchanged source PDFs, explicit 1-based pages, and an output path under \`work/\`. It preserves originals, allows the same source page in different sections but rejects duplicates inside one section, and creates a new PDF plus a SHA-256 provenance manifest. Do not replace it with an ad hoc assembler.`;
+Schema version 1 accepts a flat \`pages\` list. Schema version 2 accepts ordered \`sections\`; each needs \`id\`, \`title\`, \`summary\`, a verified single-page \`coverPdfPath\` under \`.editorlm/tmp/\`, and a non-empty \`pages\` list. The tool accepts only registered unchanged source PDFs, explicit 1-based pages, and an output path under \`work/\`. It preserves originals, allows the same source page in different sections but rejects duplicates inside one section, and creates a new PDF plus a SHA-256 provenance manifest under \`.editorlm/knowledge/evidence/\`. Do not replace it with an ad hoc assembler.`;
 }
 
 function hebrewDocxToolReadmeGuidance(): string {

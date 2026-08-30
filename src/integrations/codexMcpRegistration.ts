@@ -9,37 +9,44 @@ import { findSqliteCapableNodeRuntime } from "./nodeRuntime.js";
 
 const installationRegistrationAppliedKey = "editorlm.mcpInstallationRegistrationApplied.v2";
 
+export interface EditorLmMcpRegistrationResult {
+  applied: boolean;
+  changed: boolean;
+}
+
 export async function isEditorLmMcpRegistered(): Promise<boolean> {
   try { return hasEditorLmMcpSection(await fs.readFile(codexConfigPath(), "utf8")); } catch { return false; }
 }
 
-export async function applyInstallationMcpRegistration(context: vscode.ExtensionContext, registryPath: string): Promise<boolean> {
-  if (!await hasUsageConsent()) return false;
+export async function applyInstallationMcpRegistration(context: vscode.ExtensionContext, registryPath: string): Promise<EditorLmMcpRegistrationResult> {
+  if (!await hasUsageConsent()) return { applied: false, changed: false };
   // Reconcile on every activation so upgrades can replace an older bridge path.
-  await registerEditorLmMcp(context, registryPath);
+  const changed = await registerEditorLmMcp(context, registryPath);
   await context.globalState.update(installationRegistrationAppliedKey, true);
-  return true;
+  return { applied: true, changed };
 }
 
-export async function enableEditorLmMcp(context: vscode.ExtensionContext, registryPath: string): Promise<boolean> {
+export async function enableEditorLmMcp(context: vscode.ExtensionContext, registryPath: string): Promise<EditorLmMcpRegistrationResult> {
   if (!await hasUsageConsent()) {
     void vscode.window.showWarningMessage("Accept the EditorLM installation conditions before enabling its Codex tools.");
-    return false;
+    return { applied: false, changed: false };
   }
-  await registerEditorLmMcp(context, registryPath);
+  const changed = await registerEditorLmMcp(context, registryPath);
   await context.globalState.update(installationRegistrationAppliedKey, true);
-  void vscode.window.showInformationMessage("EditorLM tools were registered. Restart Codex or open a new Codex task to load them.");
-  return true;
+  void vscode.window.showInformationMessage("EditorLM tools were registered.");
+  return { applied: true, changed };
 }
 
-async function registerEditorLmMcp(context: vscode.ExtensionContext, registryPath: string): Promise<void> {
+async function registerEditorLmMcp(context: vscode.ExtensionContext, registryPath: string): Promise<boolean> {
   const runtimeServer = await installRuntime(context);
   const nodeCommand = await findSqliteCapableNodeRuntime();
   const configPath = codexConfigPath();
   await fs.mkdir(path.dirname(configPath), { recursive: true });
   const current = await fs.readFile(configPath, "utf8").catch(() => "");
   const updated = addEditorLmMcpSection(current, nodeCommand, runtimeServer, registryPath);
+  if (updated === current) return false;
   await atomicWrite(configPath, updated);
+  return true;
 }
 
 export async function disableEditorLmMcp(): Promise<void> {

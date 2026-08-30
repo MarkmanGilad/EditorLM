@@ -295,22 +295,21 @@ The Windows installer rejects `/SILENT` and `/VERYSILENT` during `InitializeSetu
 
 The installer or VSIX first-run gate records the user's approval of EditorLM's five local Codex tools and automatically registers them in the user-level Codex configuration. Each tool receives the documented per-tool `approval_mode = "approve"` override, distinct from the `prompt` mode, so later status, embedding, and semantic-search calls do not require separate permission cards. The explicit enable and removal commands remain available for recovery and revocation, and automated tests verify the complete registered tool list and approval configuration.
 
-### Review comment: activation-time registration is not sequenced before the Codex sidebar opens
+### Resolved: activation-time registration is sequenced before the Codex sidebar opens
 
-Verified directly against `src/extension.ts` (not just plausible from a bug report): `export function activate(context: vscode.ExtensionContext): void` is synchronous, so the VS Code extension host does not wait on any internal promise chain before treating activation as complete. Inside it, `const bridgePromise = startEditorLmBridge(...)` starts the bridge, and separately:
+The previous implementation started bridge registration and Codex sidebar opening independently. On a slow bridge start or configuration write, Codex could load before the five EditorLM tools were registered.
 
 ```typescript
-void bridgePromise.then(async (bridge) => {
+const mcpRegistrationPromise = bridgePromise.then(async (bridge) => {
   await refreshRegisteredMcpRuntime(context);
   await applyInstallationMcpRegistration(context, bridge.registryPath);
-}).catch((error) => { ... });
+});
+void mcpRegistrationPromise.then(() => openCodexSidebar());
 ```
 
-is fired with `void` — detached from `activate()`'s own control flow — and later in the same function, `void openCodexSidebar();` (which installs/opens the Codex extension) is also called with `void` and has no `await` or `.then()` dependency on the registration chain above. `openCodexSidebar()` itself (confirmed by reading it in full) only waits on `ensureCodexSidebar`'s extension-install/open steps; it has no knowledge of, or wait on, EditorLM's own MCP registration.
+ensures that Codex does not open until local runtime installation and automatic MCP registration complete. Installer activation also awaits the same promise before acknowledging success.
 
-Net effect, confirmed rather than inferred: nothing in the current code guarantees `applyInstallationMcpRegistration` finishes before the Codex sidebar opens, and by extension before Codex's own extension host reads its MCP server config. On a slow bridge start or slow registration write, a Codex sidebar opened in the same activation can start a task before EditorLM's five tools are visible to it — exactly the symptom reported separately (tools not available until a manual **Developer: Reload Window**). This is a real ordering gap in the shipped code, not a hypothetical.
-
-**Assessment of a proposed fix reviewed but not implemented here:** sequencing registration ahead of opening the Codex sidebar, verifying tool availability afterward, falling back to one automatic reload guarded by a registration-fingerprint (to avoid a reload loop if Codex had already loaded a stale tool list before this run), re-verifying after that reload, demoting the existing manual "Enable Tools in Codex" command to exceptional-recovery use, and extending the installer's existing continuous-hide bootstrap pattern (Stage 12's ten-second profile deadline / continuous re-hide) to also wait for MCP verification during first install — is sound and appropriately scoped. The reload-with-fingerprint fallback is not redundant: EditorLM's own internal sequencing can guarantee its own registration write completes before it opens the sidebar, but it cannot guarantee Codex's extension host re-reads MCP config after that write if Codex had already activated and cached its tool list earlier in the same VS Code session — only a guarded reload (or an equivalent Codex-side re-registration signal, if one exists) closes that residual case. No code changed for this finding; implementing it needs an explicit go-ahead.
+If Codex was already active while EditorLM changes the registration, EditorLM reloads the window once per extension version. The next activation sees an unchanged configuration, so this cannot create a reload loop. **EditorLM: Enable Tools in Codex** remains recovery-only.
 
 ## Implemented universal page-aware indexing upgrade
 
