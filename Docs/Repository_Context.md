@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This is the navigation index for the repository. It lists every Markdown document currently kept in the project and explains its role. Read the linked product documents before making a related planning decision.
+This is the navigation index for the repository. It lists every Markdown document currently kept in the project, explains its role, and is maintained alongside documentation changes. Read the linked product documents before making a related planning decision.
 
 Packaging context: the project-setup and packaging documents now cover the Windows setup executable, unsigned macOS beta bundle, isolated `EditorLM` VS Code Profile, and verified per-user private Python runtime. Remaining packaging work concerns platform execution testing, signing/notarization, distribution, and release evaluation.
 

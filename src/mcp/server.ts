@@ -4,6 +4,7 @@ import * as readline from "node:readline";
 import * as fs from "node:fs";
 
 import { EmbeddingBridgeError, EditorLmEmbeddingService } from "../embedding/embeddingService.js";
+import { searchImpairmentSchedule } from "../impairmentSchedule/schedule.js";
 import { LocalExtensionBridgeClient } from "./bridgeClient.js";
 
 interface JsonRpcRequest {
@@ -75,6 +76,14 @@ async function callTool(call: ToolCall): Promise<unknown> {
       case "semantic_search_sources":
         result = await service.semanticSearch(requiredString(args.query, "query"), optionalStringArray(args.scope), optionalInteger(args.limit) ?? 8);
         break;
+      case "search_impairment_schedule":
+        result = searchImpairmentSchedule({
+          query: optionalString(args.query),
+          chapter: optionalString(args.chapter),
+          provisionId: optionalString(args.provision_id),
+          limit: optionalInteger(args.limit) ?? 8,
+        });
+        break;
       default:
         throw new Error(`Unknown EditorLM tool: ${call.name ?? ""}`);
     }
@@ -101,6 +110,12 @@ const tools = [
     scope: { type: "array", items: { type: "string" } },
     limit: { type: "integer", minimum: 1, maximum: 50, default: 8 },
   }, ["query"]),
+  tool("search_impairment_schedule", "Search managed Israeli impairment-schedule data locally, or retrieve one complete provision with its conditions and percentages. This is navigation support, not a disability determination.", {
+    query: { type: "string", minLength: 1, maxLength: 500, description: "Hebrew or English impairment, condition, or criterion term." },
+    chapter: { type: "string", minLength: 1, maxLength: 200, description: "Optional exact Hebrew schedule chapter." },
+    provision_id: { type: "string", minLength: 1, maxLength: 500, description: "Optional managed provision ID returned by an earlier search." },
+    limit: { type: "integer", minimum: 1, maximum: 20, default: 8 },
+  }, []),
 ];
 
 function tool(name: string, description: string, properties: Record<string, unknown>, required: string[]): unknown {
@@ -143,6 +158,12 @@ function optionalInteger(value: unknown): number | undefined {
   if (value === undefined) return undefined;
   if (!Number.isInteger(value)) throw new Error("limit must be an integer.");
   return value as number;
+}
+
+function optionalString(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string") throw new Error("Expected a string value.");
+  return value;
 }
 
 function safeMessage(error: unknown): string {

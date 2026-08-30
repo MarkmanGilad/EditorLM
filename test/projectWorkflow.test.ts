@@ -60,6 +60,7 @@ const managedSkillNames = [
   "verify",
   "finalize",
   "evidence-packet",
+  "medical-evidence-classification",
   "medical-committee-argument",
   "hebrew-docx-generation",
 ] as const;
@@ -351,7 +352,7 @@ test("restoring EditorLM workflow defaults preserves sources, knowledge, user sk
     assert.match(agents, /Keep user skills in `\.editorlm\/skills\/user\//);
     assert.doesNotMatch(agents, /Changed workflow/);
     const restoredSourceSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "utf8");
-    assertManagedSkillEnvelope(restoredSourceSkill, "source-processing", 280);
+    assertManagedSkillEnvelope(restoredSourceSkill, "source-processing", 470);
     await stat(join(root, ".editorlm", "skills", "defaults", "source-processing", "references", "long-document-decomposition.md"));
     await stat(join(root, ".editorlm", "skills", "defaults", "source-processing", "references", "targeted-visual-verification.md"));
     await stat(join(root, ".editorlm", "skills", "defaults", "project-context", "references", "document-led-definition.md"));
@@ -1852,7 +1853,7 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(agents, /editorlm-canonical-status: v1/);
     assert.match(agents, /do not tell the user to run Source Processing again/);
     assert.match(agents, /editorlm-agent-workflow: v20/);
-    assert.match(agents, /editorlm-user-choice: v2/);
+    assert.match(agents, /editorlm-user-choice: v3/);
     assert.match(agents, /editorlm-writing-workflow: v12/);
     assert.match(agents, /recommended writing flow has four actions: \*\*Plan\*\*, \*\*Draft\*\*, \*\*Review and Verify\*\*, and \*\*Finalize\*\*/);
     assert.match(agents, /workflow order is a recommendation, not a restriction/);
@@ -1938,6 +1939,7 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(processingSkill, /\.editorlm\/tools\/README\.md/);
     assert.match(processingSkill, /references\/long-document-decomposition\.md/);
     assert.match(processingSkill, /references\/targeted-visual-verification\.md/);
+    assert.match(processingSkill, /missing or failed local OCR engine is not a blocker/);
     assert.match(processingSkill, /`GENERAL_SUMMARY\.md`/);
     assert.match(processingSkill, /`ACTIVE_CONTEXT_SUMMARY\.md`/);
     assert.match(processingSkill, /editorlm_source_processed: sources\/path\/to\/file\.ext/);
@@ -1983,9 +1985,14 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(embeddingSkill, /Results are navigation only/);
     assert.doesNotMatch(embeddingSkill, /Show the user the selected source count, changed\/reused chunk counts/);
     assert.doesNotMatch(embeddingSkill, /time-limited search approval|eight-hour authorization/);
+    const sourceProcessingSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "utf8");
+    assert.match(sourceProcessingSkill, /Continuous approved work/);
+    assert.match(sourceProcessingSkill, /process the remaining approved pages and sources in the same turn/);
+    assert.match(sourceProcessingSkill, /Do not stop merely to report a batch/);
+    assert.match(sourceProcessingSkill, /promise background work after responding/);
     const maximumSkillWords: Record<(typeof managedSkillNames)[number], number> = {
       "project-context": 220,
-      "source-processing": 280,
+      "source-processing": 470,
       "evidence-review": 160,
       "embedding": 240,
       "research": 80,
@@ -1995,21 +2002,33 @@ test("initialization creates the approved local project shell", async () => {
       "verify": 80,
       "finalize": 180,
       "evidence-packet": 180,
-      "medical-committee-argument": 380,
+      "medical-evidence-classification": 380,
+      "medical-committee-argument": 420,
       "hebrew-docx-generation": 210,
     };
     for (const skillName of managedSkillNames) {
       const managedSkill = await readFile(join(root, ".editorlm", "skills", "defaults", skillName, "SKILL.md"), "utf8");
       assertManagedSkillEnvelope(managedSkill, skillName, maximumSkillWords[skillName]);
     }
+    const medicalEvidenceClassificationSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "medical-evidence-classification", "SKILL.md"), "utf8");
+    assert.match(medicalEvidenceClassificationSkill, /MEDICAL_REFERENCES_BY_IMPAIRMENT/);
+    assert.match(medicalEvidenceClassificationSkill, /\.editorlm\/knowledge\/medical\/MEDICAL_REFERENCES_BY_IMPAIRMENT/);
+    assert.match(medicalEvidenceClassificationSkill, /internal evidence map, not a user-facing document/);
+    assert.match(medicalEvidenceClassificationSkill, /completion marker or embedding/);
+    assert.match(medicalEvidenceClassificationSkill, /original file URL/);
+    assert.match(medicalEvidenceClassificationSkill, /every impairment it materially supports/);
+    assert.match(medicalEvidenceClassificationSkill, /chronological order/);
     const medicalCommitteeSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "medical-committee-argument", "SKILL.md"), "utf8");
-    assert.match(medicalCommitteeSkill, /Draft from the available evidence immediately/);
+    assert.match(medicalCommitteeSkill, /Use Medical Evidence Classification as the foundation/);
+    assert.match(medicalCommitteeSkill, /complete Source Processing and embedding/);
+    assert.doesNotMatch(medicalCommitteeSkill, /Draft from the available evidence immediately/);
     assert.match(medicalCommitteeSkill, /Ministry of Defense/);
     assert.match(medicalCommitteeSkill, /National Insurance/);
     assert.match(medicalCommitteeSkill, /Income Tax/);
     assert.match(medicalCommitteeSkill, /Insurer/);
-    assert.match(medicalCommitteeSkill, /Do not search for law, regulations, policies, or impairment provisions without explicit permission/);
-    assert.match(medicalCommitteeSkill, /Keep user-facing drafts, timelines, and approved deliverables under `work\/`/);
+    assert.match(medicalCommitteeSkill, /Use the managed local impairment schedule/);
+    assert.match(medicalCommitteeSkill, /do not create a parallel evidence matrix or timeline/);
+    assert.match(medicalCommitteeSkill, /agent-only evidence maps, summaries, notes, selections, and manifests under `\.editorlm\/`/);
     const evidenceReviewSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "evidence-review", "SKILL.md"), "utf8");
     assert.match(evidenceReviewSkill, /Review Evidence Gaps/);
     assert.match(evidenceReviewSkill, /editorlm-evidence-gap-review: v3/);
@@ -2203,7 +2222,7 @@ test("an existing project receives the clarified Project Subject start rule with
     assert.match(agents, /Project Definition is recommended before broader subject-directed Source Processing/);
     assert.match(agents, /At the end of every response, state one clear next action/);
     assert.match(agents, /editorlm-agent-workflow: v20/);
-    assert.match(agents, /editorlm-user-choice: v2/);
+    assert.match(agents, /editorlm-user-choice: v3/);
     assert.match(agents, /editorlm-writing-workflow: v12/);
     assert.match(agents, /For DOCX work, read `\.editorlm\/skills\/defaults\/finalize\/SKILL\.md`/);
     assert.match(agents, /hebrew-docx-generation\/SKILL\.md/);
@@ -2222,9 +2241,10 @@ test("an existing project receives the clarified Project Subject start rule with
     assert.match(documentLedReference, /authorizes reading or locally converting only that source/);
     assert.match(documentLedReference, /does not complete normal Source Processing/);
     const processingSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "utf8");
-    assertManagedSkillEnvelope(processingSkill, "source-processing", 280);
+    assertManagedSkillEnvelope(processingSkill, "source-processing", 470);
     assert.match(processingSkill, /direct named-source instruction already supplies it/);
     assert.match(processingSkill, /editorlm_source_processing: complete/);
+    assert.match(processingSkill, /before creating any derived evidence map, draft, annex list/);
     const longDocumentReference = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "references", "long-document-decomposition.md"), "utf8");
     assert.match(longDocumentReference, /physical section files/);
     assert.match(longDocumentReference, /never become corpus sources/);
@@ -2324,7 +2344,7 @@ test("an existing Hebrew project keeps the mandatory response directive in AGENT
     const agents = await readFile(join(root, "AGENTS.md"), "utf8");
     const skill = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "utf8");
     assert.match(agents, /חובה לכתוב כל תשובה למשתמש בעברית/);
-    assertManagedSkillEnvelope(skill, "source-processing", 280);
+    assertManagedSkillEnvelope(skill, "source-processing", 470);
     assert.doesNotMatch(skill, /חובה לכתוב כל תשובה למשתמש בעברית/);
   } finally {
     await rm(root, { recursive: true, force: true });

@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "title": "Israeli impairment schedule navigation data",
+  "scope": "Local classification support for National Insurance work injury and general disability, income-tax medical matters, and tort claims. For Ministry of Defense matters, use only as an explicitly labelled analogue when no dedicated compensation-officer schedule is available.",
+  "sourceFiles": {
+    "chapterDescriptions": "chapter_description.json",
+    "navigationTree": "statute_no_disability.json",
+    "fullProvisions": "statute_dict.json",
+    "provisionIds": "para_ids.json",
+    "sourcePdf": "DisabilityStatue.pdf",
+    "sourceDocx": "DisabilityStatue.docx",
+    "sourceHtml": "DisabilityStatue.html"
+  },
+  "currency": "Not independently verified. Do not describe this schedule as current without a separate legal-currency review.",
+  "permittedUse": "Deterministic local navigation and medical-evidence classification only. It does not determine a diagnosis, entitlement, or final disability percentage."
+}

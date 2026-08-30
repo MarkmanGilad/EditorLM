@@ -37,7 +37,7 @@ test("Stage 8 MCP runtime verifies built-in SQLite before registration", async (
   assert.equal(await nodeRuntimeSupportsSqlite(process.execPath), true);
   assert.equal(await nodeRuntimeSupportsSqlite("editorlm-node-command-that-does-not-exist"), false);
   const registration = await readFile("src/integrations/codexMcpRegistration.ts", "utf8");
-  assert.match(registration, /\["mcp", "embedding", "gateway", "shared", "core"\]/);
+  assert.match(registration, /\["mcp", "embedding", "gateway", "shared", "core", "impairmentSchedule"\]/);
 });
 
 test("Stage 8 copied MCP runtime starts with every transitive product dependency", async () => {
@@ -116,7 +116,7 @@ test("Stage 8 stdio server completes MCP initialize and exposes only the narrow 
   assert.equal(initialize.result?.serverInfo?.name, "editorlm");
   assert.deepEqual(listed.result?.tools?.map((tool) => tool.name), [
     "editorlm_project_status", "editorlm_quote_embedding", "editorlm_embed_sources",
-    "editorlm_embedding_status", "semantic_search_sources",
+    "editorlm_embedding_status", "semantic_search_sources", "search_impairment_schedule",
   ]);
 });
 

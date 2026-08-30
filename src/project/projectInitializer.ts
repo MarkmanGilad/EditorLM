@@ -27,6 +27,7 @@ const defaultSkillNames = [
   "verify",
   "finalize",
   "evidence-packet",
+  "medical-evidence-classification",
   "medical-committee-argument",
   "hebrew-docx-generation",
 ] as const;
@@ -432,10 +433,12 @@ Keep every user-facing chat reply as short as practical. State only the outcome 
 }
 
 function userChoiceGuidance(): string {
-  return `<!-- editorlm-user-choice: v2 -->
+  return `<!-- editorlm-user-choice: v3 -->
 ### Recommended order and user choice
 
 The workflow order is a recommendation, not a restriction. A direct request for a later action is the user's choice to proceed without omitted recommended steps. Briefly note the recommendation and continue in the same response; do not ask whether to follow it or proceed. Never create an omitted artifact automatically. Preserve source-file protection, truthfulness, and separate permission for web searches, downloads, non-EditorLM providers, package installation, or environment changes.
+
+Source-grounded work has a completion gate: after Project Definition, do not create an evidence map, gap review, plan, draft, medical classification, committee packet, annex list, or deliverable until the approved relevant source scope has complete conversion or transcription, verified summaries, the corpus completion marker, and embedding. Do not create an intermediate artifact from a visual review or partial scan. Only an explicit direct request for one named later artifact permits a partial version; label it partial, state that source processing and embedding remain incomplete, and never present it as final.
 
 When the user directly asks to create a document without an existing plan, mention planning once and create only the requested document in the same response; never create \`PLAN.md\` unless the user requests planning. An explicit request to process one existing source defines and approves only that local scope; note omitted Project Definition if needed, then proceed without another choice question and do not inspect unrelated sources.
 
@@ -677,12 +680,21 @@ If the user explicitly requests one existing source, that file is the complete s
 
 For unscoped **Assess Source Processing**, inspect \`PROJECT_SUBJECT.md\`, the registry, and corpus map. If complete, continue to **Review Evidence Gaps**.
 
+## Scanned-document rule
+
+For a Hebrew, mixed-language, or no-selectable-text scan, use agent vision and [targeted-visual-verification.md](references/targeted-visual-verification.md). A missing or failed local OCR engine is not a blocker, does not require installation, and is never a reason to stop or request permission. Mark the source unprocessed only when agent vision itself cannot inspect the pages, and state that exact technical limit.
+
 ## Workflow
 
 1. For normal assessment, use the subject as compact direction and propose the smallest relevant cross-format scope.
 2. Proposed scopes need approval; a direct named-source instruction already supplies it. Web use, downloads, non-EditorLM providers, packages, and environment changes need separate approval.
-3. Read approved text/code normally and convert binaries through \`.editorlm/tools/README.md\`. For scanned text, follow [targeted-visual-verification.md](references/targeted-visual-verification.md): Hebrew or structurally mixed pages use agent vision; conventional English print uses local OCR first. For exceptionally long text, also follow [long-document-decomposition.md](references/long-document-decomposition.md).
-4. Create the corpus overview entry, \`GENERAL_SUMMARY.md\`, \`ACTIVE_CONTEXT_SUMMARY.md\`, and \`CORPUS_MAP.md\` links. Only when one source is complete, add its exact record: \`editorlm_source_processed: sources/path/to/file.ext\`.
+3. Read approved text/code normally and convert binaries through \`.editorlm/tools/README.md\`. For scans, apply the scanned-document rule; conventional English print may use local OCR first. For exceptionally long text, also follow [long-document-decomposition.md](references/long-document-decomposition.md).
+
+## Continuous approved work
+
+When the user approves a full source scope or asks to continue or complete it consecutively, process the remaining approved pages and sources in the same turn. Do not stop merely to report a batch, ask for permission again, or promise background work after responding. For an exceptionally large scope, ask once before starting whether to complete the whole scope in one continuous run. If a genuine technical or turn boundary prevents completion, record the exact completed pages or sections and state that limit plainly.
+
+4. Finish conversion or transcription, required visual verification, summaries, and embedding for the entire approved scope before creating any derived evidence map, draft, annex list, or other downstream artifact. Then create the corpus overview entry, \`GENERAL_SUMMARY.md\`, \`ACTIVE_CONTEXT_SUMMARY.md\`, and \`CORPUS_MAP.md\` links. Only when one source is complete, add its exact record: \`editorlm_source_processed: sources/path/to/file.ext\`.
 5. Immediately run the embedding skill for each completed source; installation consent replaces another embedding approval. An unavailable allowance does not block local knowledge artifacts.
 6. When the scope is complete and failures/postponements are recorded, add this frontmatter atop \`CORPUS_MAP.md\`:
 
@@ -787,13 +799,26 @@ If the user supplies a complete exact section/source/page list, that request app
 Retrieval cannot prove completeness. Preserve originals and disclose uncertainty or omissions. For medical material, never infer a diagnosis from an isolated item; distinguish documented facts from context.`);
   }
 
+  if (skillName === "medical-evidence-classification") {
+    return buildSkillDocument(skillName, "Medical Evidence Classification", "Organize approved medical evidence by impairment before preparing a summary, assessment, or committee argument.", `
+Use for approved medical-source processing, an impairment evidence map, disability-criterion preparation, or medical-committee preparation. Before creating any classification artifact, inspect \`CORPUS_MAP.md\`. If the relevant approved medical-source scope lacks its completion marker or embedding, finish Source Processing first. A user may explicitly request one clearly labeled partial classification; never create one merely because visual review found medical facts.
+
+Create or update \`.editorlm/knowledge/medical/MEDICAL_REFERENCES_BY_IMPAIRMENT.md\` first. This is an internal evidence map, not a user-facing document. Use one heading for each documented or candidate impairment, including its candidate schedule path when known. Under it, add concise factual digests with the original file URL, relative source path, and exact page or location. A source may appear under every impairment it materially supports; preserve supporting, contrary, and uncertain facts as separate entries. Keep entries under each impairment in chronological order by the source event or document date; use an undated section only when no date can be identified.
+
+Do not diagnose, select a disability percentage, or infer an unmet criterion. Use the managed local impairment schedule only to identify candidate criteria and record missing evidence. Local schedule lookup is not an external legal search; searching the web or another provider still requires explicit permission.
+
+Only after the references map exists, create or update \`.editorlm/knowledge/medical/IMPAIRMENT_SUMMARY.md\`. This is an internal working summary, not a user-facing document. Summarize each impairment from all of its mapped evidence, reopening original sources when a material fact is uncertain. Record established facts, candidate criteria, contradictory evidence, and missing evidence. For a requested assessment, consider every supported candidate criterion from the complete impairment summary and state uncertainty rather than a final entitlement conclusion.
+
+For a committee packet or argument, this map is the evidence-selection source: choose the relevant impairment, deduplicate its linked documents and locations, present an exact annex/page list when approval is required, and then hand the map and summary to Medical Committee Argument.`);
+  }
+
   if (skillName === "medical-committee-argument") {
     return buildSkillDocument(skillName, "Medical Committee Argument", "Prepare and update source-grounded advocacy for Israeli medical committees and insurance medical assessments.", `
 Use for a medical committee, disability assessment, insurance medical assessment, medical annexes, or a related evidence timeline.
 
-Draft from the available evidence immediately. Derive the body, procedure, disputed question, condition, decisive date, and requested outcome. Do not halt for a missing law, impairment item, test, or document: mark it **to complete** and continue without assuming facts. Ask one focused question only when the gap prevents a material claim, source identification, or a choice that changes the argument.
+Use Medical Evidence Classification as the foundation. Before drafting an argument, annex list, or packet, verify that the relevant source scope has complete Source Processing and embedding in \`CORPUS_MAP.md\`. Read \`.editorlm/knowledge/medical/MEDICAL_REFERENCES_BY_IMPAIRMENT.md\` and \`.editorlm/knowledge/medical/IMPAIRMENT_SUMMARY.md\`; do not create a parallel evidence matrix or timeline. Draft the argument after the relevant impairment summary exists, unless the user explicitly requests a partial draft. Derive the body, procedure, disputed question, decisive date, and requested outcome from those artifacts and their original sources. Mark missing material **to complete** without assuming facts.
 
-When the user supplies an answer, transcription, or document, update the argument, timeline, annex list, and evidence matrix that depend on it in the same turn. Do not restart. Create a timeline or document-clarification request only when it will clarify chronology, gaps, or unreadable text.
+When the user supplies an answer, transcription, or document, update the impairment references and summary first, then the argument and any derived annex list. Do not restart. The references under each impairment remain chronological.
 
 Identify the decision-maker from its documents; do not transfer rules between procedures:
 
@@ -803,9 +828,9 @@ Identify the decision-maker from its documents; do not transfer rules between pr
 - **Insurer:** derive the insured event and eligibility test from the policy and correspondence.
 - **Other body:** record its authority and question before drawing a conclusion.
 
-Do not search for law, regulations, policies, or impairment provisions without explicit permission. Tie every factual assertion, date, quotation, and criterion mapping to a named original source and exact page/location. Separate readable source, user transcription, and uncertain interpretation; never invent a quotation, date, finding, or criterion match. Keep material contradictions, improvement, gaps, and unclear text in internal representative notes; do not make a quotation misleading.
+Use the managed local impairment schedule for approved classification contexts; do not search the web or another provider for law, regulations, policies, or impairment provisions without explicit permission. Tie every factual assertion, date, quotation, and criterion mapping to a named original source and exact page/location. Separate readable source, user transcription, and uncertain interpretation; never invent a quotation, date, finding, or criterion match. Keep material contradictions, improvement, gaps, and unclear text in internal representative notes; do not make a quotation misleading.
 
-Keep user-facing drafts, timelines, and approved deliverables under \`work/\`; keep internal notes, selections, and manifests under \`.editorlm/\`. Before creating an agent-chosen PDF evidence packet, present the exact annex/page list for approval; a complete user-provided list is already approval. For Hebrew Word output, follow Finalize and Hebrew DOCX Generation, then complete structural and available visual verification.`);
+Keep user-facing drafts and approved deliverables under \`work/\`; keep agent-only evidence maps, summaries, notes, selections, and manifests under \`.editorlm/\`. Derive an annex list only from selected impairment references. Before creating an agent-chosen PDF evidence packet, present the exact annex/page list for approval; a complete user-provided list is already approval. For Hebrew Word output, follow Finalize and Hebrew DOCX Generation, then complete structural and available visual verification.`);
   }
 
   if (skillName === "hebrew-docx-generation") {
