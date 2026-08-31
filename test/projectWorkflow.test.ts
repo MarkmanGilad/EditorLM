@@ -53,6 +53,7 @@ function wordCount(value: string): number {
 const managedSkillNames = [
   "project-subject",
   "source-processing",
+  "resolve-unclear-sources",
   "research",
   "evidence-review",
   "embedding",
@@ -68,6 +69,7 @@ const managedSkillNames = [
 const maximumManagedSkillWords: Record<(typeof managedSkillNames)[number], number> = {
   "project-subject": 220,
   "source-processing": 470,
+  "resolve-unclear-sources": 180,
   "research": 200,
   "evidence-review": 160,
   "embedding": 280,
@@ -86,19 +88,23 @@ function assertManagedSkillEnvelope(skill: string, name: string, maximumWords: n
     assert.match(skill, /short context that keeps source processing and summaries relevant/);
   } else if (name === "source-processing") {
     assert.match(skill, /Turn an approved source into readable text, a neutral source summary, and a Project-Subject summary/);
+  } else if (name === "resolve-unclear-sources") {
+    assert.match(skill, /work\/UNREADABLE_PAGES\.md/);
+    assert.match(skill, /Do not embed until all required text is resolved/);
   } else if (name === "research") {
-    assert.match(skill, /Research is optional and may happen any time after the relevant sources are processed/);
+    assert.match(skill, /Evidence Review normally offers this after it records gaps/);
     assert.match(skill, /give it a direct, precise source link/);
   } else if (name === "embedding") {
     assert.match(skill, /After Source Processing completes a source, embed it automatically/);
   } else if (name === "evidence-review") {
-    assert.match(skill, /Before planning or writing, identify the evidence/);
+    assert.match(skill, /work\/EVIDENCE_GAPS\.md/);
+    assert.match(skill, /Keep `EVIDENCE_GAPS\.md` concise/);
   } else if (name === "plan") {
     assert.match(skill, /Ask the user for the document structure/);
     assert.match(skill, /Check `sources\/examples\/` for relevant examples/);
   } else if (name === "draft") {
-    assert.match(skill, /Use `work\/PLAN\.md` when available/);
-    assert.match(skill, /If not, create a short plan from the requested scope in that file/);
+    assert.match(skill, /`work\/PLAN\.md` cannot be skipped/);
+    assert.match(skill, /decline to help write it/);
     assert.match(skill, /draft one section or propose one or two broad revisions/);
     assert.match(skill, /Check `sources\/examples\/` for relevant examples/);
     assert.match(skill, /Give every material claim a direct, precise link to its source/);
@@ -514,13 +520,15 @@ test("restoring EditorLM workflow defaults preserves sources, knowledge, user sk
 
     const agents = await readFile(join(root, "AGENTS.md"), "utf8");
     assert.equal(agents, await readFile(join("resources", "project-shell", "AGENTS.md"), "utf8"));
-    assert.match(agents, /Research sources is optional and may happen any time after relevant Source Processing/);
+    assert.match(agents, /Evidence Review/);
+    assert.match(agents, /explicitly ask to skip that named stage/);
     const projectSettings = await readFile(join(root, ".editorlm", "PROJECT_SETTINGS.md"), "utf8");
     assert.match(projectSettings, /^conversation_language: Hebrew\r?$/m);
     assert.match(projectSettings, /^artifact_language: English\r?$/m);
     const restoredSourceSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "utf8");
     assertManagedSkillEnvelope(restoredSourceSkill, "source-processing", 470);
-    await stat(join(root, ".editorlm", "skills", "defaults", "source-processing", "references", "targeted-visual-verification.md"));
+    await stat(join(root, ".editorlm", "skills", "defaults", "source-processing", "references", "convertible-sources.md"));
+    await stat(join(root, ".editorlm", "skills", "defaults", "source-processing", "references", "visual-sources.md"));
     await stat(join(root, ".editorlm", "skills", "defaults", "finalize", "references", "docx-templates.md"));
     await stat(join(root, ".editorlm", "skills", "defaults", "finalize", "references", "hebrew-docx.md"));
     await stat(join(root, ".editorlm", "skills", "defaults", "evidence-packet", "SKILL.md"));
@@ -2030,7 +2038,8 @@ test("initialization creates the approved local project shell from packaged Mark
     }
 
     for (const relativePath of [
-      ["source-processing", "references", "targeted-visual-verification.md"],
+      ["source-processing", "references", "convertible-sources.md"],
+      ["source-processing", "references", "visual-sources.md"],
       ["finalize", "references", "docx-templates.md"],
     ]) {
       const source = await readFile(join("resources", "project-shell", "skills", "defaults", ...relativePath), "utf8");
@@ -2153,21 +2162,36 @@ test("an existing project receives all current packaged workflow assets", async 
     const processingSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "utf8");
     assertManagedSkillEnvelope(processingSkill, "source-processing", 470);
     assert.match(processingSkill, /A direct request to process one registered source approves only that source/);
-    assert.match(processingSkill, /create or refresh both files for every approved source/);
-    assert.match(processingSkill, /knowledge\/documents\/<source-id>\/GENERAL_SUMMARY\.md` describes the source neutrally/);
-    assert.match(processingSkill, /task_summaries\/PROJECT_SUBJECT\.md` explains what supports/);
-    assert.match(processingSkill, /Preserve complete ordered coverage and create `DOCUMENT_MAP\.md`/);
-    assert.match(processingSkill, /create or refresh `work\/UNREADABLE_PAGES\.md`/);
-    assert.match(processingSkill, /place for user-supplied text/);
-    const targetedVisualReference = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "references", "targeted-visual-verification.md"), "utf8");
-    assert.match(targetedVisualReference, /--agent-vision-pages/);
-    assert.match(targetedVisualReference, /ocr\/corrections\.jsonl/);
+    assert.match(processingSkill, /Choose exactly one complete route/);
+    const convertibleReference = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "references", "convertible-sources.md"), "utf8");
+    assert.match(convertibleReference, /GENERAL_SUMMARY\.md/);
+    assert.match(convertibleReference, /PROJECT_SUBJECT\.md/);
+    assert.match(convertibleReference, /\[Visual description:/);
+    const visualReference = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "references", "visual-sources.md"), "utf8");
+    assert.match(visualReference, /--agent-vision-pages/);
+    assert.match(visualReference, /ocr\/corrections\.jsonl/);
+    assert.match(visualReference, /more than ten/);
+    assert.match(visualReference, /Do not mark a page unresolved because it is queued or has low OCR confidence/);
+    assert.match(visualReference, /Resolve Unclear Sources/);
+    const unclearSourcesSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "resolve-unclear-sources", "SKILL.md"), "utf8");
+    assert.match(unclearSourcesSkill, /User-supplied text/);
     assert.doesNotMatch(processingSkill, /RTF remains unsupported/);
     assert.doesNotMatch(processingSkill, /Stage\s+\d/);
     assert.doesNotMatch(processingSkill, /unsupported formats such as HTML or RTF/);
     const evidenceReviewSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "evidence-review", "SKILL.md"), "utf8");
-    assert.match(evidenceReviewSkill, /registered but unprocessed source may contain it/);
-    assert.doesNotMatch(evidenceReviewSkill, /Confirm that Source Processing is complete before continuing/);
+    assert.match(evidenceReviewSkill, /work\/EVIDENCE_GAPS\.md/);
+    assert.match(evidenceReviewSkill, /processed and embedded/);
+    assert.match(evidenceReviewSkill, /Research Sources/);
+    assert.match(agents, /Evidence Review/);
+    assert.match(agents, /Agent Workflow/);
+    assert.match(agents, /Resolve Unclear Sources/);
+    await stat(join(root, ".editorlm", "skills", "defaults", "evidence-review", "references", "legal-and-disability.md"));
+    const medicalClassificationSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "medical-evidence-classification", "SKILL.md"), "utf8");
+    assert.match(medicalClassificationSkill, /search_impairment_schedule/);
+    await stat(join(root, ".editorlm", "skills", "defaults", "medical-evidence-classification", "references", "impairment-schedule.md"));
+    const medicalCommitteeSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "medical-committee-argument", "SKILL.md"), "utf8");
+    assert.match(medicalCommitteeSkill, /search_impairment_schedule/);
+    assert.match(medicalCommitteeSkill, /candidate percentage as the committee's result/);
     assert.match(await readFile(join(root, ".editorlm", "skills", "defaults", "finalize", "SKILL.md"), "utf8"), /Always complete structural validation/);
     await stat(join(root, ".editorlm", "skills", "defaults", "finalize", "references", "hebrew-docx.md"));
     await stat(join(root, ".editorlm", "skills", "defaults", "finalize", "references", "docx-templates.md"));
@@ -2209,7 +2233,7 @@ test("an existing project upgrades its work-log rule without losing log entries"
     const agents = await readFile(join(root, "AGENTS.md"), "utf8");
     const log = await readFile(join(root, ".editorlm", "WORK_LOG.md"), "utf8");
     assert.equal(agents, await readFile(join("resources", "project-shell", "AGENTS.md"), "utf8"));
-    assert.match(agents, /Update `.editorlm\/WORK_LOG\.md` only after material project changes/i);
+    assert.match(agents, /Use `.editorlm\/WORK_LOG\.md` for material project changes and handoff/i);
     assert.match(log, /Short handoff record maintained by Codex/);
     assert.match(log, /automatic source-registration events/);
     assert.match(log, /Done: Kept\./);

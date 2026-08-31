@@ -1,6 +1,6 @@
 # Managed Skill Assets and Project Guidance
 
-**Status:** **Implemented locally in 0.3.18.** Packaged Markdown assets are now the source of truth; release packaging and installed-project verification are part of the completion checks below.
+**Status:** **Implemented and packaged through 1.0.3.** Packaged Markdown assets are the source of truth; release packaging and installed-project verification remain completion checks.
 
 ## Purpose
 
@@ -97,16 +97,14 @@ Managed files use unconditional whole-file or whole-tree replacement. They have 
 
 The feature is complete only when packaged Markdown assets are the sole source for every managed default skill and reference, all refresh paths replace those assets deterministically, and user skills plus project settings survive unchanged.
 
-## Implementation test findings (2026-08-31)
+## Skill wording and flow review (2026-08-31)
 
-Tested the implementation directly against this plan's own acceptance criteria (compile, full test suite, and direct simulation of the two riskiest paths), not just the test suite it ships with. `npx tsc -p .` is clean and `node --test` passes 145/148 (the same 2 pre-existing, unrelated failures -- a PDF-path-traversal test and an `xlwt`-dependent XLS test -- plus 1 skipped; the 4 net-new stage-17 tests all pass).
+Reviewed the current `resources/project-shell/AGENTS.md` and all 13 default skills after the workflow rewrite. The agent now receives one numbered ten-stage workflow and the same names in the routing table. Plan is deliberately the sole non-skippable artifact: the user may decline to help, but the agent creates `work/PLAN.md` before Draft. Resolve Unclear Sources now receives only failed visual-processing records; queued pages, low OCR confidence, or missing canonical records return to visual processing rather than becoming user-facing “unreadable” pages.
 
-What works well: `projectInitializer.ts` dropped from 1568 to 549 lines with no `buildDefaultSkill`/`buildDefaultSkillReference`/template-string generator left in it. `resources/project-shell/` contains all 12 skills and 4 references, and `release/editorlm-0.3.18.vsix` was unzipped and confirmed to actually contain the full tree. The placeholder layer (`renderManagedAsset` in `src/project/projectAssets.ts`) uses explicit `{{TOKEN}}` markers and throws on an unresolved one, preventing silent substitution failures. `restoreEditorLmWorkflowDefaults` correctly preserves user skills and `PROJECT_SETTINGS.md` while overwriting deliberately altered defaults (covered by test). Skill-body content and word budgets from the 2026-08-30 readability pass carried over byte-for-byte.
+**Selective handoffs — implemented.** Evidence Review now directs resolved gaps to Plan, and Review directs resolved corrections to Finalize. Other skills continue to rely on the numbered workflow unless they have an exceptional branch.
 
-One problem is serious enough to hold this release.
+**Medical Committee Argument structure — implemented.** The skill now uses five short numbered sections for preparation, case definition, law/evidence comparison, grounding, and delivery. The same safeguards remain without the former dense paragraphs.
 
-**Real operational rules were dropped, not migrated, while skill files still point at them by name.** The previous `AGENTS.md` (restructured in the 2026-08-30 readability pass) had explicit content for: the numbered workflow order (Add sources -> Project Definition -> Source Processing -> Evidence Review -> Embedding -> Plan/Draft/Review/Finalize); the "Completion gate for source-grounded artifacts" (the specific list of blocked artifact types and the partial-labeling exception); "Base, examples, and templates" (never modify files under `sources/`, `base/`, `examples/`, `templates/`); "File locations" (Markdown as the default editable format, `draft/` vs `deliverables/`, `.editorlm/tmp/` usage); and "Editing an existing document" (the present-one-or-two-changes-and-wait procedure). None of that text exists anywhere in `resources/project-shell/` -- confirmed by grepping the whole tree. Yet `skills/defaults/draft/SKILL.md` and `skills/defaults/review/SKILL.md` still say "the shared writing rules govern... incremental approval for broad revisions" and "follow the shared incremental-edit rule" -- pointing at a rule that is defined nowhere in the packaged assets. This was not caught because the roughly 700 golden-string tests that used to pin that exact wording were deleted along with the old generator rather than used as a preservation checklist during the migration.
+**Specialized-action boundary — implemented.** `AGENTS.md` now states once that specialized actions support the required workflow and do not replace a required stage.
 
-Since the whole reason for this workstream was Codex skipping steps and losing track of what to do next, shipping this as-is would plausibly make that exact problem worse, not better -- this is missing operational content with dangling references to it, not a style regression.
-
-Recommendation: do not release 0.3.18 as built. Restore the missing rules either in the router or in an explicit shared reference file that the skills identify directly instead of using a vague shared-rules pointer.
+**Project Subject naming — implemented.** The stage, routing-table action, skill, and `work/PROJECT_SUBJECT.md` now use the same term: Project Subject.

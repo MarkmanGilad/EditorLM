@@ -5,7 +5,7 @@ description: Answer questions from processed sources and, with approval, researc
 
 # Research Sources
 
-Research is optional and may happen any time after the relevant sources are processed.
+Evidence Review normally offers this after it records gaps. The user may also request it after relevant sources are processed; it does not replace Evidence Review.
 
 For a question about local sources, use the corpus map, summaries, and semantic search to find relevant material. Verify every material finding against the original source and give it a direct, precise source link. If an unprocessed registered source may help, offer Source Processing; do not read it automatically.
 

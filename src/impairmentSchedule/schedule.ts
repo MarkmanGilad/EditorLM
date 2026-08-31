@@ -17,6 +17,7 @@ export interface ImpairmentScheduleResult {
   results: Array<{
     provisionId: string;
     chapter: string;
+    chapterDescription: string;
     title: string;
     path: string[];
     conditions: Array<{ provisionId: string; text: string; disability: string | number | null }>;
@@ -33,6 +34,7 @@ interface Manifest {
 interface ScheduleData {
   manifest: Manifest;
   navigation: ScheduleNode;
+  chapterDescriptions: Record<string, string>;
   full: ScheduleNode;
   provisionIds: Set<string>;
 }
@@ -43,6 +45,7 @@ interface Candidate {
   title: string;
   path: string[];
   text: string;
+  score: number;
 }
 
 export function searchImpairmentSchedule(options: ImpairmentScheduleSearchOptions, dataDirectory = resolveDataDirectory()): ImpairmentScheduleResult {
@@ -70,6 +73,7 @@ function loadScheduleData(directory: string): ScheduleData {
   return {
     manifest: readJson<Manifest>(path.join(directory, "editorlm_manifest.json")),
     navigation: readJson<ScheduleNode>(path.join(directory, "statute_no_disability.json")),
+    chapterDescriptions: readJson<Record<string, string>>(path.join(directory, "chapter_description.json")),
     full: readJson<ScheduleNode>(path.join(directory, "statute_dict.json")),
     provisionIds: new Set(readJson<string[]>(path.join(directory, "para_ids.json"))),
   };
@@ -83,15 +87,17 @@ function searchCandidates(data: ScheduleData, query: string, chapterFilter: stri
     if (chapterFilter && chapter !== chapterFilter) continue;
     visit(node, [chapter], (current, nodePath) => {
       const text = `${nodeTitle(current)} ${nodePath.join(" ")}`;
-      const score = matchScore(normalizedQuery, normalize(text));
+      const directScore = matchScore(normalizedQuery, normalize(text));
+      const chapterScore = matchScore(normalizedQuery, normalize(data.chapterDescriptions[chapter] ?? ""));
+      const score = directScore * 10 + chapterScore;
       if (score === 0) return;
       const resolvedId = nearestProvisionId(nodePath, data.provisionIds);
       if (!resolvedId) return;
-      candidates.push({ provisionId: resolvedId, chapter, title: titleAt(data.full, resolvedId), path: resolvedId.split("-"), text: `${score}\u0000${text}` });
+      candidates.push({ provisionId: resolvedId, chapter, title: titleAt(data.full, resolvedId), path: resolvedId.split("-"), text, score });
     });
   }
   return candidates
-    .sort((left, right) => right.text.localeCompare(left.text, "en"))
+    .sort((left, right) => right.score - left.score || left.text.localeCompare(right.text, "he"))
     .slice(0, limit);
 }
 
@@ -103,6 +109,7 @@ function resultForId(data: ScheduleData, provisionId: string): ImpairmentSchedul
   return {
     provisionId,
     chapter,
+    chapterDescription: data.chapterDescriptions[chapter] ?? "",
     title: nodeTitle(node),
     path,
     conditions: flattenConditions(node, path),

@@ -22,13 +22,14 @@
 - [User templates]({{USER_TEMPLATES_LINK}}) — user-owned formatting templates; not evidence
 - [Work]({{WORK_LINK}}) — user-facing editable and generated documents
 - [Verification record]({{VERIFICATION_LINK}}) — created for a full combined review
-- [Unreadable source pages]({{UNREADABLE_PAGES_LINK}}) — created only when source text cannot be recovered
+- [Evidence gaps]({{EVIDENCE_GAPS_LINK}}) — created after embedding and before planning
+- [Unclear source pages]({{UNREADABLE_PAGES_LINK}}) — created for the Resolve Unclear Sources stage
 - [Built-in document templates](templates/defaults/) — EditorLM-managed formatting templates
 
 ## Skills
 
 - [Default EditorLM skills](skills/defaults/) — managed workflow skills, replaced on update
-- [Research sources](skills/defaults/research/SKILL.md) — optional source questions, research notes, and approved web research
+- [Research sources](skills/defaults/research/SKILL.md) — source questions, research notes, and approved web research
 - [User skills](skills/user/) — preserved user-created skills; relevant user procedures take precedence over overlapping defaults
 
 ## Evidence rule

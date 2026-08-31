@@ -1,14 +1,18 @@
 ---
 name: evidence-review
-description: Find material evidence gaps before planning or writing without reading unapproved sources.
+description: Create a user-facing evidence-gap record after embedding and before planning or writing.
 ---
 
 # Evidence Review
 
-Before planning or writing, identify the evidence the Project Subject needs and whether the processed corpus supports it.
+Use this after the relevant scope is processed and embedded. Create or refresh and open `work/EVIDENCE_GAPS.md`.
 
-Check `work/PROJECT_SUBJECT.md`, `CORPUS_MAP.md`, and relevant summaries. Use exact per-source processing records, not only the corpus-wide completion marker.
+Check `work/PROJECT_SUBJECT.md`, `CORPUS_MAP.md`, summaries, and originals. Use exact per-source processing and embedding records.
 
-Before calling material evidence missing, check whether a registered but unprocessed source may contain it, using only its path, name, type, and status. Do not read it automatically. If it may help, offer Source Processing for that source.
+For each required point, record linked support and missing or uncertain evidence. For legal or disability points, read [Legal and Disability Questions](references/legal-and-disability.md). Before calling evidence missing, check registered unprocessed-source metadata and offer Source Processing.
 
-Otherwise, state the gap and ask the user to add a source, authorize a focused web search, or proceed with the limitation recorded. Recommend resolving material gaps before writing, but continue when the user chooses to proceed.
+Keep `EVIDENCE_GAPS.md` concise: each material gap has needed evidence, linked support, and next action. State when none remain.
+
+Offer: add a source, process one, supply unreadable-page text, or authorize focused web research. Then offer Research Sources. Do not plan or draft until gaps resolve or the user explicitly skips Evidence Review; record it in the next artifact.
+
+When gaps are resolved or Evidence Review is explicitly skipped, continue to Plan.

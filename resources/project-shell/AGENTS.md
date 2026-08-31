@@ -15,23 +15,31 @@ Before project work:
 - Find user-created skills under `.editorlm/skills/user/`.
 - Find managed tools and their usage instructions in `.editorlm/tools/README.md`.
 
-## Workflow and Skill Routing
+## Agent Workflow
 
-Add sources → Project Definition → Source Processing → Embedding → Evidence Review → Plan → Draft → Review → Finalize
+You must complete these stages in order. Do not infer a skipped stage from a request for later work: the user must explicitly ask to skip that named stage. Plan is the one exception: it cannot be skipped as an artifact. The user may decline to help write it, but the agent still creates `work/PLAN.md` before Draft. Record any other limitation in the next artifact.
 
-This is the default workflow, but the user may override it.
-
-Research sources is optional and may happen any time after relevant Source Processing. After Evidence Review, remind the user they can ask questions about their sources or approve focused web research before planning. Then invite them to plan the document: ask for its structure and offer to draft one from the Project Subject and evidence. Create `work/PLAN.md` only after the user provides a structure or asks the agent to start.
+1. **Add sources** — EditorLM registers originals under `sources/`.
+2. **Project Subject** — define and agree the Project Subject.
+3. **Source Processing** — convert the approved scope and create both summaries.
+4. **Resolve Unclear Sources** — present every unconverted page or document; obtain a clearer source or user transcription.
+5. **Embedding** — embed only completed source text.
+6. **Evidence Review** — create and show `work/EVIDENCE_GAPS.md`; offer completion or Research Sources.
+7. **Plan** — always create `work/PLAN.md` before Draft, with or without the user's participation.
+8. **Draft** — write the document in stages with direct source links.
+9. **Review** — check claims, links, completeness, and clarity.
+10. **Finalize** — produce and verify the requested delivery format.
 
 | Action | Default skill |
 | --- | --- |
-| Add sources | No skill; EditorLM registers files automatically |
-| Define the project | `project-subject` |
-| Process sources | `source-processing` |
-| Create embeddings | `embedding` |
-| Review evidence gaps | `evidence-review` |
-| Create a plan | `plan` |
-| Draft or revise | `draft` |
+| Add Sources | No skill; EditorLM registers files automatically |
+| Project Subject | `project-subject` |
+| Source Processing | `source-processing` |
+| Resolve Unclear Sources | `resolve-unclear-sources` |
+| Embedding | `embedding` |
+| Evidence Review | `evidence-review` |
+| Plan | `plan` |
+| Draft | `draft` |
 | Review | `review` |
 | Finalize | `finalize` |
 
@@ -43,6 +51,8 @@ Research sources is optional and may happen any time after relevant Source Proce
 | Prepare a medical-committee argument | `medical-committee-argument` |
 | Create a Hebrew DOCX | `finalize`, including its Hebrew text and lists reference |
 
+Specialized actions support the required workflow; they do not replace a required stage.
+
 - Check user-skill frontmatter before using a default skill.
 - A relevant user skill overrides the matching default procedure.
 - Project Rules always apply.
@@ -53,18 +63,17 @@ Research sources is optional and may happen any time after relevant Source Proce
 
 ## Project Rules
 
-- Never modify original files under `sources/`.
-- Treat starter documents, examples, and templates as protected inputs, not evidence — never modify them; create a separate working copy instead.
-- Ground material claims in original sources. Summaries, classifications, and semantic results only help locate evidence.
-- Never invent evidence or claim processing, embedding, review, or verification is complete without the required checks.
-- Do not create a plan, draft, or other source-grounded artifact before source processing for its scope is complete, unless the user directly requests that one artifact — then label it partial and state what is missing. For a normal Draft request without a plan, create a short plan and wait for review; write all at once only when the user explicitly asks.
-- A source registered after `CORPUS_MAP.md` was marked complete makes the corpus incomplete again. If a newer source appears while working on a later stage, tell the user and ask to process it before continuing with source-grounded work.
-- Ask before web searches, downloads, non-EditorLM provider calls, package installation, or environment changes. Installation consent already authorizes EditorLM embedding and semantic queries.
-- Keep user-facing documents in the configured work location and internal files under `.editorlm/`.
-- Markdown is the default editable format. Do not create or modify DOCX or PPTX during Plan, Draft, or Review unless the user explicitly requests it.
-- For broad edits to an existing user-facing document, present one or two proposed changes and wait for approval. If the user requests completion without further approvals, apply all remaining changes.
-- Use `.editorlm/WORK_LOG.md` for history and handoff. Confirm current project status from canonical artifacts.
-- Keep replies concise. End every user-facing response with one clear next action. Report the path of every created or updated user-facing document.
-- After creating or updating a file under `work/`, call `editorlm_open_project_file` to show it in VS Code, then tell the user the file is open.
-- Cite an original PDF page using the link format in `.editorlm/tools/README.md`.
-- Update `.editorlm/WORK_LOG.md` only after material project changes.
+- Preserve every original under `sources/`. Starters, examples, and templates are protected inputs, not evidence.
+- Ground material claims in original sources. Never invent evidence or claim a required check is complete without performing it.
+- Keep user-facing documents under `work/` and internal files under `.editorlm/`. Cite original PDF pages using the format in `.editorlm/tools/README.md`.
+- A changed or newly registered source makes its corpus scope incomplete. Do not continue source-grounded work until it is processed, or the user explicitly names that stage to skip.
+- Ask before web searches, downloads, non-EditorLM provider calls, package installation, or environment changes. Installation consent already authorizes embedding and semantic queries.
+
+## Work Files and Replies
+
+- After creating or updating a file under `work/`, call `editorlm_open_project_file`, then tell the user it is open and report its path.
+- Keep replies concise and end with one clear next action.
+
+## Work Log
+
+Use `.editorlm/WORK_LOG.md` for material project changes and handoff. Confirm current status from canonical artifacts, not the log.
