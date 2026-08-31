@@ -21,6 +21,7 @@
 | 12 — Evaluation, Privacy, and Packaging | **Not finished** | Run the consolidated release evaluations below. Signing/notarization is required before broader trusted distribution, not for the current unsigned closed beta. |
 | 13 — Protected Workflow Policy Service | **Not implemented; optional post-beta work** | Decide whether protection is commercially necessary; then choose the authenticated tool transport, minimum state schema, entitlement/version policy, local fallback, privacy boundary, and security evaluation. |
 | 14 — Production Deployment and Operations | **Partially implemented** | The embedding gateway is deployed. Production readiness still needs a domain/auth completion page, custom SMTP, signed distribution, monitoring, incident response, rollback, support ownership, and an approved payment model before paid service. |
+| 17 — Managed Skill Assets and Project Guidance | **Planned** | Replace TypeScript-built default skills with packaged Markdown assets; refresh all managed defaults while preserving user skills and project settings. |
 
 ## Consolidated release evaluations
 

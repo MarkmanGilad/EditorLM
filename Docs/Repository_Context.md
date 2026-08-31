@@ -34,6 +34,8 @@ Packaging context: the project-setup and packaging documents now cover the Windo
 | [Stage 13 — Protected Workflow Policy Service](Implementation/13_Protected_Workflow_Policy_Service.md) | Not implemented optional post-beta policy-protection service. |
 | [Stage 14 — Production Deployment and Operations](Implementation/14_Production_Deployment_and_Operations.md) | Partially implemented: beta gateway deployed; public production operations remain. |
 | [Stage 15 — Remaining Implementation and Release Work](Implementation/15_Remaining_Implementation_and_Release_Work.md) | Single authoritative ledger for unfinished implementation, release evaluations, optional post-beta features, and full-roadmap completion. |
+| [Stage 16 — Impairment Schedule Navigation](Implementation/16_Impairment_Schedule_Navigation.md) | Local Israeli impairment-schedule data, deterministic MCP lookup, and impairment-first medical-evidence guidance. |
+| [Stage 17 — Managed Skill Assets and Project Guidance](Implementation/17_Managed_Skill_Assets.md) | Planned migration from TypeScript-built default skills to packaged Markdown assets, with preserved user skills and project settings. |
 | [Glossary](Glossary.md) | Shared terms and definitions for the product and its workflows. |
 | [MVP Scope](MVP_Scope.md) | MVP users, workflows, in-scope capabilities, non-goals, and acceptance criteria. |
 | [Project Lifecycle](Project_Lifecycle.md) | How the application initializes/registers an EditorLM project and Codex guides all later source-grounded work. |

@@ -28,6 +28,8 @@ Stages 1 through 10 have finished implementation cores. Stage 12 release evaluat
 13. [Protected Workflow Policy Service](13_Protected_Workflow_Policy_Service.md) — **Not implemented; optional post-beta work**
 14. [Production Deployment and Operations](14_Production_Deployment_and_Operations.md) — **Partially implemented**
 15. [Remaining Implementation and Release Work](15_Remaining_Implementation_and_Release_Work.md) — **Active single ledger for everything not finished**
+16. [Impairment Schedule Navigation](16_Impairment_Schedule_Navigation.md) — **Implemented locally; packaging and legal-currency review remain**
+17. [Managed Skill Assets and Project Guidance](17_Managed_Skill_Assets.md) — **Planned; static packaged defaults, preserved user skills and settings**
 
 ## Stage rules
 

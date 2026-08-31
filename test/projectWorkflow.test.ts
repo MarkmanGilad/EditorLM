@@ -207,6 +207,7 @@ test("setup creates a compact project layout with all internal folders under .ed
     ".editorlm",
     ".editorlm/excluded",
     ".editorlm/knowledge/corpus",
+    ".editorlm/law/impairment-schedule",
     ".editorlm/processed",
     ".editorlm/skills/defaults",
     ".editorlm/skills/user",
@@ -216,6 +217,34 @@ test("setup creates a compact project layout with all internal folders under .ed
     ".editorlm/tools",
     ".vscode",
   ]);
+});
+
+test("project setup copies the complete managed impairment schedule into hidden project state", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-impairment-schedule-"));
+  try {
+    await initializeProject(root, { conversation: "English", artifact: "English" });
+    const sourceDirectory = join("resources", "Law");
+    const targetDirectory = join(root, ".editorlm", "law", "impairment-schedule");
+    for (const fileName of [
+      "DisabilityStatue.pdf",
+      "DisabilityStatue.html",
+      "DisabilityStatue.docx",
+      "DisabilityStatue.doc",
+      "chapter_description.json",
+      "para_ids.json",
+      "statute_no_disability.json",
+      "statute_dict.json",
+      "editorlm_manifest.json",
+    ]) {
+      assert.deepEqual(
+        await readFile(join(targetDirectory, fileName)),
+        await readFile(join(sourceDirectory, fileName)),
+        `${fileName} should be copied unchanged`,
+      );
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("project setup opens Office formats with the local OOXML Viewer by default", async () => {
@@ -1852,9 +1881,9 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(agents, /At the end of every response, state one clear next action/);
     assert.match(agents, /editorlm-canonical-status: v1/);
     assert.match(agents, /do not tell the user to run Source Processing again/);
-    assert.match(agents, /editorlm-agent-workflow: v20/);
-    assert.match(agents, /editorlm-user-choice: v3/);
-    assert.match(agents, /editorlm-writing-workflow: v12/);
+    assert.match(agents, /editorlm-agent-workflow: v21/);
+    assert.match(agents, /editorlm-user-choice: v4/);
+    assert.match(agents, /editorlm-writing-workflow: v13/);
     assert.match(agents, /recommended writing flow has four actions: \*\*Plan\*\*, \*\*Draft\*\*, \*\*Review and Verify\*\*, and \*\*Finalize\*\*/);
     assert.match(agents, /workflow order is a recommendation, not a restriction/);
     assert.match(agents, /Never create an omitted artifact automatically/);
@@ -2031,7 +2060,7 @@ test("initialization creates the approved local project shell", async () => {
     assert.match(medicalCommitteeSkill, /agent-only evidence maps, summaries, notes, selections, and manifests under `\.editorlm\/`/);
     const evidenceReviewSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "evidence-review", "SKILL.md"), "utf8");
     assert.match(evidenceReviewSkill, /Review Evidence Gaps/);
-    assert.match(evidenceReviewSkill, /editorlm-evidence-gap-review: v3/);
+    assert.match(evidenceReviewSkill, /editorlm-evidence-gap-review: v4/);
     assert.match(evidenceReviewSkill, /\.editorlm\/state\/source-registry\.json/);
     assert.match(evidenceReviewSkill, /registered but unprocessed source may contain it/);
     assert.match(evidenceReviewSkill, /using only its path, filename, type, and status/);
@@ -2198,6 +2227,45 @@ test("an existing project map receives an explicit user-skills link without repl
   }
 });
 
+test("upgrading an existing project's agent-workflow and managed-tools blocks replaces them once, without duplicating content", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-project-"));
+  try {
+    await writeFile(join(root, "AGENTS.md"), [
+      "# User instructions",
+      "",
+      "Keep this text.",
+      "",
+      "<!-- editorlm-agent-workflow: v18 -->",
+      "## Big-picture workflow",
+      "",
+      "Stale workflow guidance from an older EditorLM version.",
+      "",
+      "<!-- editorlm-managed-tools: v1 -->",
+      "## EditorLM-managed tools",
+      "",
+      "Stale managed-tools guidance from an older EditorLM version.",
+      "",
+    ].join("\n"), "utf8");
+    await mkdir(join(root, ".editorlm", "skills", "defaults", "source-processing"), { recursive: true });
+    await writeFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "# Source Processing\n", "utf8");
+    await mkdir(join(root, ".editorlm", "tools"), { recursive: true });
+    await writeFile(join(root, ".editorlm", "tools", "README.md"), "# Tools\n", "utf8");
+
+    await upgradeProjectSubjectStartGuidance(root);
+
+    const agents = await readFile(join(root, "AGENTS.md"), "utf8");
+    assert.match(agents, /Keep this text/);
+    assert.equal((agents.match(/editorlm-agent-workflow: v\d+/g) ?? []).length, 1);
+    assert.equal((agents.match(/editorlm-managed-tools: v\d+/g) ?? []).length, 1);
+    assert.doesNotMatch(agents, /Stale workflow guidance from an older EditorLM version/);
+    assert.doesNotMatch(agents, /Stale managed-tools guidance from an older EditorLM version/);
+    assert.match(agents, /editorlm-agent-workflow: v21/);
+    assert.match(agents, /editorlm-managed-tools: v2/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("an existing project receives the clarified Project Subject start rule without replacing its instructions", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-project-"));
   try {
@@ -2221,9 +2289,9 @@ test("an existing project receives the clarified Project Subject start rule with
     assert.match(agents, /document-led Project Definition/);
     assert.match(agents, /Project Definition is recommended before broader subject-directed Source Processing/);
     assert.match(agents, /At the end of every response, state one clear next action/);
-    assert.match(agents, /editorlm-agent-workflow: v20/);
-    assert.match(agents, /editorlm-user-choice: v3/);
-    assert.match(agents, /editorlm-writing-workflow: v12/);
+    assert.match(agents, /editorlm-agent-workflow: v21/);
+    assert.match(agents, /editorlm-user-choice: v4/);
+    assert.match(agents, /editorlm-writing-workflow: v13/);
     assert.match(agents, /For DOCX work, read `\.editorlm\/skills\/defaults\/finalize\/SKILL\.md`/);
     assert.match(agents, /hebrew-docx-generation\/SKILL\.md/);
     assert.match(agents, /never create `PLAN\.md` unless the user requests planning/);
@@ -2255,7 +2323,7 @@ test("an existing project receives the clarified Project Subject start rule with
     assert.doesNotMatch(processingSkill, /Stage\s+\d/);
     assert.doesNotMatch(processingSkill, /unsupported formats such as HTML or RTF/);
     const evidenceReviewSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "evidence-review", "SKILL.md"), "utf8");
-    assert.match(evidenceReviewSkill, /editorlm-evidence-gap-review: v3/);
+    assert.match(evidenceReviewSkill, /editorlm-evidence-gap-review: v4/);
     assert.match(evidenceReviewSkill, /registered but unprocessed source may contain it/);
     assert.doesNotMatch(evidenceReviewSkill, /Confirm that Source Processing is complete before continuing/);
     assert.match(await readFile(join(root, ".editorlm", "skills", "defaults", "finalize", "SKILL.md"), "utf8"), /Always complete structural validation/);
