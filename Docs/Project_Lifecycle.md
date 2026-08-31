@@ -41,7 +41,7 @@ Normal folder
 
 The states are not a forced linear workflow. A user can open an already processed project, ask Codex questions immediately, add sources later, or create another context for the same corpus.
 
-For a new project, Stage 1 is complete when project setup is finished. Stage 2 is complete at **Subject ready**: the user has agreed and saved the compact `work/PROJECT_SUBJECT.md`. `.editorlm/PROJECT_MAP.md` is created during Stage 1 as navigation setup; it is not itself the agreed Project Subject.
+For a new project, Stage 1 is complete when project setup is finished. Stage 2 is complete at **Subject ready**: the user has reviewed the saved compact `work/PROJECT_SUBJECT.md`. `.editorlm/PROJECT_MAP.md` is created during Stage 1 as navigation setup; it is not itself the Project Subject.
 
 ## EditorLM account access
 
@@ -90,7 +90,7 @@ AGENTS.md
 .vscode/
 ```
 
-`.editorlm/skills/defaults/` contains EditorLM-managed Codex skill folders. The recommended writing order is Plan, Draft, combined Review and Verify, and Finalize; it is not compulsory. A direct request for a later action is the user's choice to proceed: Codex notes the omitted recommendation once, continues in the same response, and does not create omitted artifacts. The task-specific body of each writing skill remains short and links shared rules instead of repeating them. `project-context` helps Codex distill the compact `work/PROJECT_SUBJECT.md`; `source-processing` normally assesses the corpus and obtains scope approval, while a direct instruction to process one named existing source approves only that local scope. Fully processed sources are embedded automatically under the standing installation consent. The writing skills may start from a preserved file under `sources/starter/` and may use files under `sources/examples/`; neither role becomes corpus evidence. The `finalize` skill creates and visually checks a requested DOCX or PPTX. User skills remain preserved during default refresh.
+`.editorlm/skills/defaults/` contains EditorLM-managed Codex skill folders. The recommended writing order is Plan, Draft, combined Review and Verify, and Finalize; it is not compulsory. A direct request for a later action is the user's choice to proceed: Codex notes the omitted recommendation once, continues in the same response, and does not create omitted artifacts. The task-specific body of each writing skill remains short and links shared rules instead of repeating them. `project-subject` helps Codex distill the compact `work/PROJECT_SUBJECT.md`; `source-processing` normally assesses the corpus and obtains scope approval, while a direct instruction to process one named existing source approves only that local scope. Fully processed sources are embedded automatically under the standing installation consent. The writing skills may start from a preserved file under `sources/starter/` and may use files under `sources/examples/`; neither role becomes corpus evidence. The `finalize` skill creates and visually checks a requested DOCX or PPTX. User skills remain preserved during default refresh.
 
 Skills are ordinary files, not SQLite records. A future user-level “My Skills” library may add a file-copy convenience after Codex's supported user-level skill discovery is validated; it must not require a separate EditorLM skills database.
 
@@ -102,7 +102,7 @@ The agent-led workflow is proactive but never compulsory. The EditorLM panel say
 
 1. **After initialization:** The user asks Codex how to continue. Codex inspects registration and canonical project artifacts rather than relying on application stage detection.
 2. **If sources are missing:** Codex asks the user to add the relevant files through Windows or VS Code Explorer; EditorLM registers them automatically.
-3. **If sources exist and no subject is agreed:** Codex reads `.editorlm/skills/defaults/project-context/SKILL.md` and guides Project Definition. A proposal, assignment, brief, or other registered document may supply the subject through the skill's narrow document-led path.
+3. **If sources exist and no Project Subject file exists:** Codex reads `.editorlm/skills/defaults/project-subject/SKILL.md` and helps the user define it.
 4. **When Project Definition is agreed:** Codex assesses Source Processing, recommends the smallest useful scope, and obtains explicit approval before processing or provider use.
 5. **After Source Processing:** Codex runs the evidence-gap check before proposing a plan. It asks whether to add missing material, explicitly authorize a web search, or proceed without it.
 6. **After each approved milestone:** Codex suggests one next action—Plan, Draft, Review and Verify, or Finalize—without automatically writing artifacts. It never creates `work/PLAN.md` merely because the user requested a document. If the user chooses direct drafting or finalization, Codex proceeds within the stated scope and records unverified limitations. Every created or updated user-facing document is reported with both its file name and containing folder.
@@ -113,9 +113,9 @@ The same evidence-gap rule continues during research, planning, drafting, review
 
 ## Project Subject
 
-Before the first normal Source Processing run, the user and Codex create `work/PROJECT_SUBJECT.md` through their normal chat, skill, and file-writing workflow. After optional agreement frontmatter, its body is one prose paragraph of 3–5 complete sentences and no more than 120 words. It contains only the intended output, central question or thesis, relevant perspective or audience, and how sources should support the work. It contains no headings, lists, sections, source summaries, background narrative, or detailed requirements.
+Before the first normal Source Processing run, the user and Codex create `work/PROJECT_SUBJECT.md` through their normal chat, skill, and file-writing workflow. Its body is one prose paragraph of 3–5 complete sentences and no more than 120 words. It contains only the intended output, central question or thesis, relevant perspective or audience, and how sources should support the work. It contains no headings, lists, sections, source summaries, background narrative, or detailed requirements.
 
-The subject may be supplied partly or entirely by a registered source document. In that case, Codex reads or locally converts only the clearly requested or separately approved document scope and distills the minimum directional context; it does not reproduce the proposal or complete normal Source Processing. Codex adds `editorlm_project_subject: agreed` only after explicit agreement. Later skills use the compact subject without expanding it, while detailed requirements and decisions stay in original sources or move into `work/PLAN.md`.
+Later skills use the compact subject without expanding it, while detailed requirements and decisions stay in original sources or move into `work/PLAN.md`.
 
 ## Source Processing lifecycle
 

@@ -22,7 +22,7 @@
 
 Source Processing is EditorLM's main differentiated workflow. It turns a local collection of source files into reusable, context-directed knowledge that Codex can navigate while helping the user create a document. It has two deliberately separate parts: automatic, local **Basic Source Processing** and user-approved, Codex-led **AI Source Processing**.
 
-When supported source files appear or change under `sources/`, EditorLM automatically performs only the fast local Basic Source Processing needed to make them ready: format detection, readable-text validation or extraction where supported, source-location persistence, and local registry/log updates. It makes no Codex, embedding, provider, or other network request. Before the Project Subject is agreed, Codex may additionally read or locally convert the smallest clearly identified document scope only when the user asks to use those documents to define the subject; that limited Project Definition step does not create normal Source Processing summaries or completion state.
+When supported source files appear or change under `sources/`, EditorLM automatically performs only the fast local Basic Source Processing needed to make them ready: format detection, readable-text validation or extraction where supported, source-location persistence, and local registry/log updates. It makes no Codex, embedding, provider, or other network request.
 
 Codex controls the recommendation, not the decision: after inspecting the ready corpus and the user's task, it advises whether AI Source Processing would help and proposes the smallest useful scope. The user approves, changes, or declines that scope; a user may edit a project skill to waive future approval. The EditorLM panel has no processing button or stage-specific prompt; it reports concise registration counts plus **Ask the agent how to continue**.
 
@@ -54,7 +54,7 @@ Before a full rebuild or an action that replaces generated artifacts, EditorLM i
 
 ## Project Subject
 
-The user and Codex build `work/PROJECT_SUBJECT.md` together using normal Codex chat, skills, and file-writing behavior. It is compact directional context rather than a specification: after optional agreement frontmatter, its body is exactly one prose paragraph of 3–5 complete sentences and no more than 120 words. It contains only the intended output, central question or thesis, relevant perspective or audience, and how sources should support the work. It has no headings, lists, sections, source summaries, background narrative, or detailed requirements.
+The user and Codex build `work/PROJECT_SUBJECT.md` together using normal Codex chat, skills, and file-writing behavior. It is compact directional context rather than a specification: its body is exactly one prose paragraph of 3–5 complete sentences and no more than 120 words. It contains only the intended output, central question or thesis, relevant perspective or audience, and how sources should support the work. It has no headings, lists, sections, source summaries, background narrative, or detailed requirements.
 
 Codex reads this compact artifact when creating context-directed summaries and never expands or rewrites it during Source Processing. Detailed requirements remain in their original source and move into `work/PLAN.md` or another working artifact only when later work needs them.
 

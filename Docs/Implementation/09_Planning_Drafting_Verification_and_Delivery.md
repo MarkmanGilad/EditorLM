@@ -106,21 +106,21 @@ Initialization does not create the four optional folders. Generated and migrated
 
 `src/project/projectInitializer.ts` generates eleven user-project skills with required YAML `name` and `description` metadata. Shared language, brevity, approval, evidence, writing, and next-action rules remain once in project `AGENTS.md`; skills link to that guidance instead of copying it.
 
-Conditional detail uses progressive disclosure:
+Conditional detail uses progressive disclosure where it reduces unrelated context:
 
-- `project-context/references/document-led-definition.md` is read only when the subject is derived from a document.
+- `project-subject` is self-contained: it helps the user set the brief Project Subject that directs later source processing and summaries.
 - `source-processing/references/long-document-decomposition.md` is read only for an exceptionally long source.
 
 The writing skills remain task-specific:
 
-- `plan`: creates or revises proportional `work/PLAN.md`, records the deliverable, audience, structure, evidence needs, starter/example roles, constraints, and unresolved decisions, and treats it as active immediately without a separate agreement marker.
+- `plan`: creates or revises proportional `work/PLAN.md`, records the deliverable, audience, structure, evidence needs, starter/example roles, constraints, and unresolved decisions, and treats it as active immediately without a separate approval step.
 - `draft`: uses an existing plan when available but may draft directly from the user's requested scope without creating `work/PLAN.md`; it preserves originals and marks unsupported or inherited unverified claims.
 - `review`: performs substantive review and source/reference verification in one action, classifies findings, and creates concise `work/VERIFICATION.md` for a full pre-delivery check.
-- `verify`: remains only as a short compatibility route into `review`; it is not another required user step.
+- Verification requests route directly to `review`; there is no separate verification skill or user step.
 - `finalize`: recommends missing review once but honors direct creation, keeps the requested output under `work/`, always performs structural validation, renders when a compatible renderer is already available, and reports the resulting file name and folder.
 - `hebrew-docx-generation`: automatically applies to Hebrew or mixed Hebrew/English DOCX work and requires the managed bidi/list/content-verification tool after Finalize selects and copies the template.
 
-Tests enforce maximum sizes without a minimum that encourages filler. Generated entrypoints range from 62 to 259 words; writing-skill activation bodies remain at or below 150 words and `verify` remains at or below 80 words.
+Tests enforce maximum sizes without a minimum that encourages filler. Writing-skill activation bodies remain concise and verification behavior stays inside `review`.
 
 ### Existing-project migration
 
@@ -150,7 +150,7 @@ This run was performed in a temporary directory, so the repository currently con
 - All managed writing skills contain the required behavior.
 - Every skill has valid required metadata, points to shared project guidance, and does not duplicate language or concise-response blocks.
 - Skill entrypoints and writing activation bodies remain below their approved maximums; no minimum word count is imposed.
-- Conditional Project Definition and long-document references are created and refreshed.
+- Long-document references are created and refreshed; Project Definition remains self-contained.
 - Default restoration preserves real files in every writing-artifact role.
 - Existing projects receive the new managed defaults without losing user content.
 

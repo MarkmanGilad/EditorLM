@@ -1,6 +1,8 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 
+import { readProjectSettings } from "./projectSettings.js";
+
 export type ProjectLayoutVersion = 1 | 2;
 
 export const currentProjectLayoutVersion: ProjectLayoutVersion = 2;
@@ -31,6 +33,8 @@ export function isEvidenceSourcePath(value: string, layoutVersion: ProjectLayout
 }
 
 export async function readProjectLayoutVersion(projectRoot: string): Promise<ProjectLayoutVersion> {
+  const settings = await readProjectSettings(projectRoot);
+  if (settings) return settings.layoutVersion;
   try {
     const parsed = JSON.parse(await fs.readFile(path.join(projectRoot, ".editorlm", "state", "project-settings.json"), "utf8")) as { layoutVersion?: unknown };
     return parsed.layoutVersion === 2 ? 2 : 1;

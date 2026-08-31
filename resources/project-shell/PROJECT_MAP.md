@@ -1,0 +1,34 @@
+# Project Map
+
+## Project direction
+
+- [Project Subject]({{PROJECT_SUBJECT_LINK}}) — compact directional context for source processing and summaries.
+- [Project settings](PROJECT_SETTINGS.md) — conversation language, artifact language, and layout compatibility values.
+
+## Sources and processed knowledge
+
+- [Original sources](../sources/)
+- [Excluded documents](excluded/) — deliberately outside the active corpus
+- [Corpus map](knowledge/corpus/CORPUS_MAP.md) — exact processing status and links to knowledge artifacts
+- [Work log](WORK_LOG.md) — concise handoff and audit record
+- [Local agent tools](tools/README.md) — managed local scripts and approval rules
+- [Local semantic index](index.sqlite) — rebuildable local vectors and retrieval metadata
+
+## Working artifacts
+
+- [Project plan]({{PLAN_LINK}}) — created only when planning is requested
+- [Starter documents]({{STARTER_LINK}}) — protected starting documents; not evidence
+- [Examples]({{EXAMPLES_LINK}}) — result examples; not evidence
+- [User templates]({{USER_TEMPLATES_LINK}}) — user-owned formatting templates; not evidence
+- [Work]({{WORK_LINK}}) — user-facing editable and generated documents
+- [Verification record]({{VERIFICATION_LINK}}) — created for a full combined review
+- [Built-in document templates](templates/defaults/) — EditorLM-managed formatting templates
+
+## Skills
+
+- [Default EditorLM skills](skills/defaults/) — managed workflow skills, replaced on update
+- [User skills](skills/user/) — preserved user-created skills; relevant user procedures take precedence over overlapping defaults
+
+## Evidence rule
+
+Use material under `sources/` as evidence except the configured starter, examples, and templates subtrees. Use `.editorlm/excluded/` only when the user explicitly requests it.

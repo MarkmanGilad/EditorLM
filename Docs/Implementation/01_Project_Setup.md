@@ -4,7 +4,7 @@
 
 ## Goal
 
-Create the visible, three-column EditorLM workspace before any document processing, embeddings, hosted services, or custom AI logic. This establishes the project shell, language policy, folders, editable skills, and the agent instructions that guide later work. Project Subject work is deliberately outside the setup UI.
+Create the visible, three-column EditorLM workspace before any document processing, embeddings, hosted services, or custom AI logic. This establishes the project shell, language policy, folders, managed default skills, user-skill location, and the agent instructions that guide later work. Project Subject work is deliberately outside the setup UI.
 
 ## Layout
 
@@ -33,8 +33,8 @@ Explorer keeps files and the compact EditorLM setup/status panel visible togethe
 - Preserve an existing root `.gitignore` and ensure it contains `.editorlm/`, preventing internal normalized text, local state, and vectors from being added by ordinary broad Git staging. EditorLM does not initialize Git or untrack files that a user had already committed.
 - Safely merge workspace settings to hide `.editorlm/`, `AGENTS.md`, `.gitignore`, and `.vscode/` in Explorer by default. This is presentation only: Codex can still read the files it needs.
 - Ask separately for conversation language and artifact language; English is the default for each.
-- Ask for those languages before creating the default skill folders. Translate the default project skills into the selected conversation language when it is not English. If the user selects one non-English language for both settings, skills and artifacts use that language by default.
-- Write the selected language policy into generated, user-editable project `AGENTS.md`.
+- Ask for those languages before creating the default skill folders. Keep packaged default skills in their product language and record the selected conversation and artifact languages in `.editorlm/PROJECT_SETTINGS.md`.
+- Install root `AGENTS.md` as a managed static router. Project updates replace it as a whole; user workflow customization belongs under `.editorlm/skills/user/`.
 - Display account registration and concise source-file registration counts in the EditorLM panel.
 - Open the minimal EditorLM setup tab automatically only while the current folder is not initialized. It handles account, folder, and language setup without documenting the later writing workflow. Close only the known built-in VS Code Getting Started tab through the supported tab API when it is restored; do not use unsupported commands.
 - Create the EditorLM panel's single setup action, **Set Up EditorLM Project**, which opens the local language choices and creates the project shell.
@@ -51,9 +51,9 @@ The extension has no Node.js runtime dependency, so its VSIX build excludes deve
 
 ## Skill setup
 
-Skills contain substantive guidance and AI work. Stage 1 installs the first skill, `project-context/SKILL.md`, which Stage 2 uses to help the user and Codex create or revise the Project Subject.
+Skills contain substantive guidance and AI work. Stage 1 installs the first skill, `project-subject/SKILL.md`, which Stage 2 uses to help the user and Codex create or revise the Project Subject.
 
-Default skills are EditorLM-managed project files generated in the selected conversation language. The user should keep custom or modified skills under `.editorlm/skills/user/`. The artifact-language rule in `AGENTS.md` separately controls the language used for Project Subjects, plans, drafts, reviews, and other Markdown artifacts.
+Default skills are EditorLM-managed Markdown assets packaged under `resources/project-shell/` and copied to `.editorlm/skills/defaults/`. Updates replace them as a complete tree. User-created or customized skills belong under `.editorlm/skills/user/`, are preserved, and take precedence when relevant. `.editorlm/PROJECT_SETTINGS.md` controls conversation language, artifact language, and layout compatibility values.
 
 Stage 1 does not create a second agent, a separate chat, or an EditorLM question form.
 
@@ -62,11 +62,11 @@ Stage 1 does not create a second agent, a separate chat, or an EditorLM question
 1. Stage 7 asks the user to create or sign in to an active EditorLM account. In the free beta this validates invitation access; later it may offer payment.
 2. Only then does the user initialize a project.
 3. EditorLM asks for conversation language and artifact language, with English as the default for each.
-4. EditorLM creates the project shell and default skill folders in the selected conversation language, then writes the language policy to project `AGENTS.md`.
+4. EditorLM creates the project shell, copies the packaged router and default skills, and writes the selected language policy to `.editorlm/PROJECT_SETTINGS.md`.
 5. EditorLM registers supported files already present under `sources/`.
 6. The initialized panel says **Ask the agent how to continue**. Codex inspects the project and explains the appropriate next step.
 
-After setup, EditorLM continues to register supported additions, changes, moves, and deletions under `sources/` and reports only concise counts. The generated project `AGENTS.md` and managed skills tell Codex how to inspect project status and guide the user; the panel does not surface a stage-specific activation phrase.
+After setup, EditorLM continues to register supported additions, changes, moves, and deletions under `sources/` and reports only concise counts. The managed project `AGENTS.md` router, project settings, and managed skills tell Codex how to inspect project status and guide the user; the panel does not surface a stage-specific activation phrase.
 
 ## Setup UI
 

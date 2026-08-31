@@ -50,7 +50,7 @@ For each approved directly readable source—including Markdown, plain text, sou
 1. Opens the original file in `sources/`.
 2. Creates or refreshes the source's **Level A overview entry**: one to three neutral sentences and concise topic labels for `CORPUS_OVERVIEW.md`.
 3. Creates or refreshes the neutral **Level B general summary**.
-4. Creates or refreshes the high-recall **Level C context summary** for the agreed Project Subject.
+4. Creates or refreshes the high-recall **Level C context summary** for the saved Project Subject.
 5. Updates the corpus map with links to the original and generated artifacts.
 6. Adds `editorlm_source_processed: sources/path/to/file.ext` beside the completed map entry, enabling a later explicit incremental embedding scope without claiming corpus-wide completion.
 7. Tells the user what was processed, what remains unprocessed, and one clear next action.

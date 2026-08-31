@@ -48,7 +48,7 @@ The file should stay brief and link rather than duplicate content. Its required 
 3. **Source corpus** — link to `sources/` and to `.editorlm/knowledge/corpus/CORPUS_MAP.md` when available. State that `.editorlm/excluded/` is intentionally outside the corpus and must not be used as evidence unless the user explicitly requests it.
 4. **Generated source knowledge** — link to `.editorlm/knowledge/`, explaining that general and context-directed summaries live there.
 5. **Working artifacts** — links to `work/` and to optional `sources/starter/`, `sources/examples/`, and `sources/templates/` material. State that those direct reserved source subtrees guide the artifact but are not evidence.
-6. **Workflow skills** — link to `.editorlm/skills/defaults/` and `.editorlm/skills/user/`. `project-context` is first and creates/refines the active Project Subject; `source-processing` follows and helps choose a scope. Each user skill is an ordinary, complete folder that can be copied to another project for reuse.
+6. **Workflow skills** — link to `.editorlm/skills/defaults/` and `.editorlm/skills/user/`. `project-subject` is first and creates/refines the active Project Subject; `source-processing` follows and helps choose a scope. Each user skill is an ordinary, complete folder that can be copied to another project for reuse.
 7. **Evidence rule** — tell Codex to use source pointers, open original passages before relying on them, and label vision-derived material.
 8. **Language policy** — link to the generated language section in `AGENTS.md`: conversation language and artifact language are separate and default to English.
 

@@ -661,9 +661,9 @@ async function discoverSourceInventory(root: vscode.Uri): Promise<SourceInventor
 }
 
 async function notifyReservedSourceFolders(root: string, relativePaths: readonly string[]): Promise<void> {
-  const settingsPath = path.join(root, ".editorlm", "state", "project-settings.json");
+  const settingsPath = path.join(root, ".editorlm", "state", "project-notices.json");
   let settings: Record<string, unknown> = {};
-  try { settings = JSON.parse(await fs.readFile(settingsPath, "utf8")) as Record<string, unknown>; } catch { return; }
+  try { settings = JSON.parse(await fs.readFile(settingsPath, "utf8")) as Record<string, unknown>; } catch { /* No notices have been recorded yet. */ }
   const acknowledged = new Set(Array.isArray(settings.reservedFolderNotices) ? settings.reservedFolderNotices.filter((v): v is string => typeof v === "string") : []);
   const populated = [...new Set(relativePaths.filter((value) => isReservedSourceMaterialPath(value, 2)).map((value) => value.replace(/\\/g, "/").split("/")[1]!.toLowerCase()))];
   for (const folder of populated) {

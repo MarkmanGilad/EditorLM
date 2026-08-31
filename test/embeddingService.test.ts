@@ -7,6 +7,7 @@ import test from "node:test";
 import { EmbeddingBridgeError, EditorLmEmbeddingService, type EmbeddingBridge } from "../src/embedding/embeddingService.js";
 import { EmbeddingIndexStore } from "../src/embedding/indexStore.js";
 import type { AccountAllowanceSnapshot } from "../src/embedding/models.js";
+import { writeProjectSettings } from "../src/core/projectSettings.js";
 
 class FakeBridge implements EmbeddingBridge {
   calls: Array<{ requestId: string; chunks: string[]; recoveryOfRequestId?: string }> = [];
@@ -437,7 +438,7 @@ async function createProject(): Promise<string> {
   await mkdir(path.join(root, ".editorlm", "knowledge", "corpus"), { recursive: true });
   await mkdir(path.join(root, "sources"), { recursive: true });
   await writeFile(path.join(root, "AGENTS.md"), "EditorLM\n");
-  await writeFile(path.join(root, ".editorlm", "state", "project-settings.json"), JSON.stringify({ layoutVersion: 2 }, null, 2));
+  await writeProjectSettings(root, { conversation: "English", artifact: "English", layoutVersion: 2 });
   await writeFile(path.join(root, ".editorlm", "PROJECT_MAP.md"), "# Project Map\n");
   await writeFile(path.join(root, ".editorlm", "knowledge", "corpus", "CORPUS_MAP.md"), "---\neditorlm_source_processing: complete\n---\n- sources/alpha.md\n- sources/beta.md\n");
   const records: Record<string, unknown> = {};

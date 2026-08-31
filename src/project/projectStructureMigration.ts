@@ -1,6 +1,8 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 
+import { readProjectSettings, writeProjectSettings } from "../core/projectSettings.js";
+
 export interface ProjectStructureMove { from: string; to: string }
 export interface ProjectStructureMigrationPlan { moves: ProjectStructureMove[]; conflicts: ProjectStructureMove[] }
 
@@ -52,12 +54,9 @@ export async function executeProjectStructureMigration(root: string, plan: Proje
     }
     await fs.mkdir(path.join(root, "work"), { recursive: true });
     for (const [legacy] of directoryMappings) await removeEmptyDirectories(path.join(root, legacy), root);
-    const settingsPath = path.join(root, ".editorlm", "state", "project-settings.json");
-    let settings: Record<string, unknown> = {};
-    try { settings = JSON.parse(await fs.readFile(settingsPath, "utf8")) as Record<string, unknown>; } catch { /* initialized projects may predate settings */ }
-    settings.layoutVersion = 2;
-    await fs.mkdir(path.dirname(settingsPath), { recursive: true });
-    await fs.writeFile(settingsPath, `${JSON.stringify(settings, null, 2)}\n`, "utf8");
+    const settings = await readProjectSettings(root) ?? { conversation: "English", artifact: "English", layoutVersion: 1 };
+    await writeProjectSettings(root, { ...settings, layoutVersion: 2 });
+    await fs.rm(path.join(root, ".editorlm", "state", "project-settings.json"), { force: true });
     await fs.writeFile(path.join(root, ".editorlm", "state", "project-structure-migration.json"), `${JSON.stringify({ at: new Date().toISOString(), moves: plan.moves }, null, 2)}\n`, "utf8");
     const logPath = path.join(root, ".editorlm", "WORK_LOG.md");
     const logEntry = `\n- ${new Date().toISOString()} — Done: Migrated the project to the simplified sources/work layout. Decisions/approvals: User approved the EditorLM structure migration. Exceptions or open gaps: None. Next: Continue work under work/ and keep evidence under sources/ outside the reserved starter, examples, and templates folders.\n`;

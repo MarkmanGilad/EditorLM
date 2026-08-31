@@ -1,11 +1,19 @@
 export function buildProjectLayoutPythonTool(): string {
   return `"""Shared EditorLM project-layout path validation."""
 import json
+import re
 from pathlib import PurePosixPath
 
 RESERVED = {"starter", "examples", "templates"}
 
 def layout_version(project_root):
+    try:
+        text = (project_root / ".editorlm" / "PROJECT_SETTINGS.md").read_text(encoding="utf-8")
+        match = re.search(r"^layout_version:\\s*([12])\\s*$", text, re.MULTILINE)
+        if match:
+            return int(match.group(1))
+    except OSError:
+        pass
     try:
         value = json.loads((project_root / ".editorlm" / "state" / "project-settings.json").read_text(encoding="utf-8"))
         return 2 if value.get("layoutVersion") == 2 else 1

@@ -102,7 +102,7 @@ The short project navigation page. It links the active Project Subject, source f
 
 ### `work/PROJECT_SUBJECT.md`
 
-Compact directional context for context-sensitive processing. After optional agreement frontmatter, its body is one paragraph of 3–5 sentences and no more than 120 words. It states only the intended output, central question or thesis, relevant perspective or audience, and how sources should support the work. Detailed requirements belong in original sources and `work/PLAN.md`.
+Compact directional context for context-sensitive processing. Its body is one paragraph of 3–5 sentences and no more than 120 words. It states only the intended output, central question or thesis, relevant perspective or audience, and how sources should support the work. Detailed requirements belong in original sources and `work/PLAN.md`.
 
 ### `knowledge/corpus/CORPUS_OVERVIEW.md` — Level A
 

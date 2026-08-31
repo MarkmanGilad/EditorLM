@@ -148,11 +148,12 @@ Exact-word search is not an EditorLM feature. Codex uses its existing Python and
 | --- | --- | --- |
 | `sources/` | Original user source files | User |
 | `excluded/` | User-managed documents deliberately outside the active corpus; no processing or index records | User |
-| `docs/PROJECT_MAP.md` | Main Codex navigation file: links active Project Subject, corpus map, knowledge, working artifacts, and skills | EditorLM-generated, user-readable and editable |
+| `.editorlm/PROJECT_MAP.md` | Main Codex navigation file: links active Project Subject, corpus map, knowledge, working artifacts, and skills | EditorLM-managed and replaced on update |
 | `work/PLAN.md` | Main user/Codex plan containing the document outline and section structure | User and Codex |
 | `work/` | Every editable or generated project artifact and format | User and Codex |
 | `knowledge/` | Corpus map, general summaries, context-directed summaries | EditorLM-generated but user-readable |
-| `skills/`, `AGENTS.md` | Project Codex instructions and reusable skills | User-editable |
+| `AGENTS.md`, `.editorlm/skills/defaults/` | Managed Codex router and default workflow skills | EditorLM-managed and replaced on update |
+| `.editorlm/PROJECT_SETTINGS.md`, `.editorlm/skills/user/` | Project-specific language/layout settings and user workflow customizations | Preserved on update; relevant user skills override overlapping defaults subject to safeguards |
 | `.editorlm/` | Normalized text, source mappings, and `index.sqlite` with vectors, chunks, and only the source-version/location links needed to keep retrieval correct | EditorLM internal state |
 | `.git/` | Optional persistent history | Git |
 

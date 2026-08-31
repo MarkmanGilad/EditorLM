@@ -8,7 +8,7 @@
 - [4. How VS Code loads and runs EditorLM](#4-how-vs-code-loads-and-runs-editorlm)
 - [5. What happens in an EditorLM project](#5-what-happens-in-an-editorlm-project)
 - [6. Source registration and local conversion](#6-source-registration-and-local-conversion)
-- [7. The generated project instructions and skills](#7-the-generated-project-instructions-and-skills)
+- [7. The managed project instructions and skills](#7-the-managed-project-instructions-and-skills)
 - [8. The EditorLM account and embedding gateway](#8-the-editorlm-account-and-embedding-gateway)
 - [9. Files, classes, and modules](#9-files-classes-and-modules)
 - [10. Build, tests, packaging, and release](#10-build-tests-packaging-and-release)
@@ -162,7 +162,7 @@ When the user has an active EditorLM account and selects **Set Up EditorLM Proje
 - `.editorlm/skills/defaults/<name>/SKILL.md`: managed default instructions.
 - `.editorlm/skills/user/`: empty place for user-owned reusable skills.
 - `.editorlm/tools/README.md` and local extraction scripts.
-- `.editorlm/state/project-settings.json`: language choices.
+- `.editorlm/PROJECT_SETTINGS.md`: canonical conversation language, artifact language, and layout compatibility values.
 - `.vscode/settings.json`: Explorer hiding rules and default file viewer associations.
 - Root `.gitignore`: existing rules are preserved and `.editorlm/` is added once so normalized text, vectors, and internal state are not broadly staged by default.
 
@@ -172,7 +172,7 @@ Initialization finishes by scanning `sources/` and registering all supported for
 
 `src/core/projectWorkflow.ts` contains only the pure decision for whether the setup action is available. The extension considers a folder initialized when root `AGENTS.md` exists. It does not compute a later workflow state.
 
-After initialization, Codex reads the generated `AGENTS.md`, `.editorlm/PROJECT_MAP.md`, managed skills, and canonical project artifacts to determine what to recommend. The completion marker in `.editorlm/knowledge/corpus/CORPUS_MAP.md` remains authoritative for Codex; `WORK_LOG.md` is only a handoff record. None of these later artifacts changes the application panel.
+After initialization, Codex reads the managed `AGENTS.md` router, `.editorlm/PROJECT_SETTINGS.md`, `.editorlm/PROJECT_MAP.md`, relevant user/default skills, and canonical project artifacts to determine what to recommend. The completion marker in `.editorlm/knowledge/corpus/CORPUS_MAP.md` remains authoritative for Codex; `WORK_LOG.md` is only a handoff record. None of these later artifacts changes the application panel.
 
 ### 5.3 Opening an existing folder
 
@@ -221,9 +221,9 @@ The location map lets later work connect an extracted passage back to a page, sl
 
 Images use two paths after approval: Codex describes non-text visual content, while supported dense-text images use the managed readable-text tool and queued agent review before canonical text is published. In mixed paginated sources, selectable text is preserved and each remaining page can independently use local OCR or agent vision.
 
-## 7. The generated project instructions and skills
+## 7. The managed project instructions and skills
 
-The code that generates project files is in `src/project/projectInitializer.ts`.
+Static managed Markdown lives under `resources/project-shell/`. `src/project/projectAssets.ts` renders only declared layout/platform placeholders and copies the assets; `src/project/projectInitializer.ts` coordinates setup, restoration, and migration.
 
 There are two ownership areas:
 
@@ -231,20 +231,22 @@ There are two ownership areas:
 | --- | --- | --- |
 | `.editorlm/skills/defaults/` | EditorLM | Refreshed by EditorLM updates; no initialized-panel reset action is exposed. |
 | `.editorlm/skills/user/` | User | Preserved by updates. |
+| `AGENTS.md`, `.editorlm/PROJECT_MAP.md`, `.editorlm/tools/README.md` | EditorLM | Replaced as complete managed assets on update or restoration. |
+| `.editorlm/PROJECT_SETTINGS.md` | Project setup | Preserved during managed refresh; updated only when project settings or layout change. |
 | `.editorlm/tools/` | EditorLM | Managed scripts; Codex should report a product defect rather than silently patch them in a user project. |
 | User-facing files under `work/` and source knowledge | User and Codex | Preserved. |
 
 The managed skills are:
 
-- `project-context`: guides the focused Project Subject conversation.
+- `project-subject`: guides the focused Project Subject conversation.
 - `source-processing`: governs approval, local conversion, summaries, corpus map, and completion marker.
 - `evidence-review`: checks processed evidence and potentially relevant registered-but-unprocessed sources before asking whether to process an existing source, add material, search with permission, or proceed with a stated limitation.
 - `embedding`: automatically indexes completed sources and governs semantic retrieval under installation consent.
 - `evidence-packet`: governs one approved section/source/page selection and the managed creation of a sectioned copied-page PDF, verified one-page covers, and provenance manifest; flat schema-version-1 selections remain supported.
-- `research`, `plan`, `draft`, `review`, `verify`, and `finalize`: concise writing and delivery instructions.
+- `plan`, `draft`, `review`, and `finalize`: concise writing and delivery instructions; `review` also handles verification requests.
 - `hebrew-docx-generation`: routes Hebrew or mixed Hebrew/English DOCX creation through the managed `build_hebrew_docx.py` module. It maps supported Markdown without literal list markers, rejects unsupported inline markup, derives direction from actual Hebrew text, validates technical filename fields, reuses template numbering, verifies generated text, and compares protected DOCX structure with the template.
 
-`projectInitializer.ts` also contains upgrade functions. These are needed because an existing EditorLM project may have been created by an older extension version. The upgrade functions add or replace only marked EditorLM-managed blocks and avoid deleting sources and user-owned work.
+Existing-project upgrades migrate the old settings record into `.editorlm/PROJECT_SETTINGS.md`, archive the pre-migration root guide once under `.editorlm/migrations/`, and then replace managed assets as complete files or trees. They never merge managed guidance and never delete user skills, sources, knowledge, or user-owned work.
 
 ## 8. The EditorLM account and embedding gateway
 
@@ -358,7 +360,8 @@ Production follow-up belongs to Stage 14: configure custom SMTP delivery, monito
 | `integrations/editorLmBridge.ts` | Authenticated named-pipe boundary that validates the active workspace and keeps SecretStorage/account calls inside VS Code. | `startEditorLmBridge`. |
 | `mcp/server.ts` and `mcp/bridgeClient.ts` | Stdio MCP protocol and the narrow local client for project status, internal quoting, embedding, status, and search. | EditorLM MCP executable. |
 | `embedding/` | Local corpus validation, chunking, fingerprints, SQLite index, quote/job state, stable retries, query cache, vector serialization, and exact cosine ranking. | `EditorLmEmbeddingService`, `EmbeddingIndexStore`, `chunkSource`, `rankByCosine`. |
-| `project/projectInitializer.ts` | Creates/restores/upgrades the generated project shell, project `AGENTS.md`, skills, tool docs, settings, map, and work log. | `initializeProject`, `restoreEditorLmWorkflowDefaults`, `upgradeProjectSubjectStartGuidance`. |
+| `project/projectInitializer.ts` | Coordinates project-shell creation, restoration, settings migration, managed tools, templates, and work log. | `initializeProject`, `restoreEditorLmWorkflowDefaults`, `upgradeProjectSubjectStartGuidance`. |
+| `project/projectAssets.ts` | Copies and narrowly renders packaged project-shell Markdown assets; replaces the managed default-skill tree. | `refreshManagedProjectAssets`, `renderManagedAsset`. |
 | `project/projectFileVisibility.ts` | Pure merge and state logic for EditorLM's three workspace-local Explorer exclusions. | `applyProjectFileVisibility`, `getProjectFileVisibilityState`. |
 | `project/sourceExtractor.ts` | Contains the source text of the generated Python extractor script. Keeping it here lets the extension refresh the managed project tool. | `buildSourceExtractorScript`. |
 | `sources/sourceDiscovery.ts` | Classifies workspace paths into supported sources, unsupported files, excluded items, and placement warnings without reading contents. | `collectSourceInventory`, `isSupportedSourcePath`. |

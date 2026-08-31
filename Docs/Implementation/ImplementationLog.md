@@ -2,6 +2,7 @@
 
 ## Contents
 
+- [2026-08-31 — Packaged managed skill assets and static project guidance 0.3.18](#2026-08-31--packaged-managed-skill-assets-and-static-project-guidance-0318)
 - [2026-08-28 — Project-folder profile pinning repair](#2026-08-28--project-folder-profile-pinning-repair)
 - [2026-08-28 — Installer MCP registration sequencing repair](#2026-08-28--installer-mcp-registration-sequencing-repair)
 - [2026-08-28 — Windows OCR language-data installer repair](#2026-08-28--windows-ocr-language-data-installer-repair)
@@ -37,6 +38,14 @@
 - [2026-08-18 — Stage 7 gateway foundation](#2026-08-18--stage-7-gateway-foundation)
 - [2026-08-19 — Stage 7 end-to-end verification](#2026-08-19--stage-7-end-to-end-verification)
 - [2026-08-19 — Development handoff](#2026-08-19--development-handoff)
+
+## 2026-08-31 — Packaged managed skill assets and static project guidance 0.3.18
+
+- Moved the root project router, Project Map, managed tools guide, all 14 default skills, and their four references out of TypeScript string builders into packaged Markdown under `resources/project-shell/`. Asset rendering is limited to explicit layout and platform placeholders.
+- Added canonical `.editorlm/PROJECT_SETTINGS.md` frontmatter for conversation language, artifact language, and layout version. Existing JSON settings migrate once and are removed; UI-only reserved-folder notices now use separate machine state.
+- New projects, existing-project upgrades, and workflow-default restoration replace all managed guidance as complete files or trees while preserving `.editorlm/skills/user/`, project settings, sources, knowledge, work, and workspace settings. A legacy root `AGENTS.md` is archived once before migration; an already-current router is not archived.
+- The static router gives relevant user skills precedence over overlapping defaults while retaining source-protection, truthful-verification, external-action approval, and source-processing completion safeguards.
+- Replaced obsolete merge/generated-string tests with packaged-asset, refresh, migration, settings, and user-skill preservation coverage. All 146 runnable tests pass; one optional external-database test is skipped. The standalone skill validator could not run because its host Python lacks the pre-existing `yaml` module, so repository tests enforce frontmatter, envelope, and word budgets without changing the environment.
 
 ## 2026-08-28 — Project-folder profile pinning repair
 
@@ -154,7 +163,7 @@
 - Corrected the Project Subject workflow so a proposal, assignment, brief, or other document can supply the subject instead of forcing the user to paste or restate it in chat.
 - A request to use one named or clearly identified registered source now authorizes only that narrow local reading/conversion; ambiguous or broader scope still requires an explicit smallest-scope approval.
 - Kept the boundary between this limited Project Definition intake and normal subject-directed Source Processing: it creates no corpus-wide/context summaries, embeddings, or completion marker, and external material still requires separate permission and placement under `sources/`.
-- Updated the managed `project-context` skill, generated project guidance, upgrade/reset path, product documentation, and regression coverage.
+- Updated the managed `project-subject` skill, generated project guidance, upgrade/reset path, product documentation, and regression coverage.
 - Bumped the release version to `0.0.98`.
 
 ## 2026-08-21 — Source watcher reconciliation fix
@@ -257,10 +266,10 @@ Ran `npm test` successfully:
 
 ### Completed
 
-- `project-context` skill guidance now directs Codex and the user to create or revise `planning/project_subject.md` and add the agreement marker only after explicit approval.
+- `project-subject` skill guidance now directs Codex and the user to create or revise `planning/project_subject.md` and add the agreement marker only after explicit approval.
 - EditorLM recognizes `editorlm_project_subject: agreed` in the Project Subject Markdown frontmatter as the active-subject state.
 - The EditorLM panel removes the misleading Project Subject button and instead shows the exact prompt **Start Project Definition** for the user to type in Codex.
-- Generated project `AGENTS.md` maps **Start Project Definition** to `skills/project-context/SKILL.md`, so Codex reads the skill and begins by asking: **What are you writing, and what will be your sources?**
+- Generated project `AGENTS.md` maps **Start Project Definition** to `skills/project-subject/SKILL.md`, so Codex reads the skill and begins by asking: **What are you writing, and what will be your sources?**
 - Project Subject definition is deliberately limited: Codex asks at most one focused follow-up at a time only when the subject remains unclear, and it does not begin planning or give the user a long questionnaire.
 - Startup already verifies the Codex extension, installs it if absent, and opens its sidebar. The EditorLM welcome page now explains that any sign-in is completed securely in Codex's own panel; EditorLM does not inspect or manage the user's ChatGPT account.
 - Before initialization, the Welcome page shows a prominent Codex-setup card and the uninitialized EditorLM panel repeats the short instruction: complete Codex onboarding with **Next** and **Sign In** before creating the project.
@@ -767,7 +776,7 @@ Ran `npm test` successfully with 20 passing tests, including the installer launc
 
 ## 2026-08-30 — Managed default-skill readability pass
 
-- Restructured the generated `AGENTS.md` workflow guidance (`agentWorkflowGuidance`, `userChoiceGuidance`, `writingWorkflowGuidance`) and the source-processing, project-context, evidence-review, medical-evidence-classification, medical-committee-argument, evidence-packet, and finalize/`docx-templates.md` managed skills into numbered steps, bulleted exception lists, and short section headers, without changing the underlying rules. Fixed a real structural defect in the source-processing skill where an unrelated `## Continuous approved work` heading interrupted its numbered workflow list between steps 3 and 4, which plausibly contributed to reports of Codex skipping or stopping mid-sequence.
+- Restructured the generated `AGENTS.md` workflow guidance (`agentWorkflowGuidance`, `userChoiceGuidance`, `writingWorkflowGuidance`) and the source-processing, project-subject, evidence-review, medical-evidence-classification, medical-committee-argument, evidence-packet, and finalize/`docx-templates.md` managed skills into numbered steps, bulleted exception lists, and short section headers, without changing the underlying rules. Fixed a real structural defect in the source-processing skill where an unrelated `## Continuous approved work` heading interrupted its numbered workflow list between steps 3 and 4, which plausibly contributed to reports of Codex skipping or stopping mid-sequence.
 - Preserved every wording fragment relied on by the legacy-layout migration in `adaptGuidanceToLayout` (the `base/`/`examples/`/`templates/`/`draft/`/`deliverables/` and bare `PLAN.md`/`PROJECT_SUBJECT.md`/`VERIFICATION.md` token chain) and by the existing regression suite; only reorganized structure, added section headers, and trimmed a few restated clauses. Bumped the affected managed-guidance version markers (`editorlm-user-choice` v3→v4, `editorlm-writing-workflow` v12→v13, `editorlm-agent-workflow` v20→v21, `editorlm-evidence-gap-review` v3→v4) so existing projects pick up the refresh through the normal upgrade path.
 - Left the shorter default skills (research, plan, draft, review, verify, embedding, hebrew-docx-generation) unchanged; they were already concise and structured.
 - Updated `test/projectWorkflow.test.ts` version-marker assertions to match. All 140 previously-passing tests still pass (2 pre-existing environment-specific failures — a PDF-path-traversal test and an `xlwt`-dependent XLS test — are unrelated to this change and unaffected by it). No code logic changed; only generated-guidance wording and structure.
