@@ -301,7 +301,7 @@ def reusable_page(previous, expected_mode, paths):
 def build_review_queue(project_root, manifest):
     queue = []
     review_pages = [page for page in manifest["pages"] if page["mode"] in {"ocr", "agent-vision"}]
-    for ordinal, page in enumerate(review_pages):
+    for page in review_pages:
         raw_text = project_root / Path(*PurePosixPath(page["rawTextPath"]).parts)
         text = raw_text.read_text(encoding="utf-8", errors="replace")
         if page["mode"] == "agent-vision":
@@ -310,9 +310,6 @@ def build_review_queue(project_root, manifest):
             raw_tsv = project_root / Path(*PurePosixPath(page["rawTsvPath"]).parts)
             words = parse_tsv(raw_tsv)
             reasons, low = text_anomalies(text, words)
-        sample_value = int(hashlib.sha256(f"{manifest['sourceFingerprint']}:{page['page']}".encode()).hexdigest()[:8], 16)
-        if page["mode"] == "ocr" and (ordinal == 0 or sample_value % 10 == 0):
-            reasons.append("deterministic-sample")
         reasons = list(dict.fromkeys(reasons))
         if reasons:
             queue.append({

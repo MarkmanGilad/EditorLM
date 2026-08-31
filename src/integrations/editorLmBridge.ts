@@ -116,7 +116,42 @@ async function handleBridgeLine(line: string, secret: string, accountService: Ed
       throw error;
     }
   }
+  if (request.method === "open_project_file") {
+    return openProjectFile(workspace, request.params?.path);
+  }
   throw codedError("unknown_bridge_method", "Unknown EditorLM bridge method.");
+}
+
+async function openProjectFile(workspace: string, requestedPath: unknown): Promise<{ path: string }> {
+  if (typeof requestedPath !== "string") {
+    throw codedError("invalid_project_file", "A workspace-relative project-file path is required.");
+  }
+  const normalized = requestedPath.replace(/\\/g, "/");
+  const segments = normalized.split("/");
+  if (normalized.includes("\0") || segments.some((segment) => !segment || segment === "." || segment === "..")) {
+    throw codedError("invalid_project_file", "The file must be an existing workspace-relative project file without traversal.");
+  }
+  const workspaceRoot = path.resolve(workspace);
+  const targetPath = path.resolve(workspace, normalized);
+  if (!targetPath.startsWith(`${workspaceRoot}${path.sep}`)) {
+    throw codedError("invalid_project_file", "The file must remain in the project workspace.");
+  }
+  const target = vscode.Uri.file(targetPath);
+  let stat: vscode.FileStat;
+  try {
+    stat = await vscode.workspace.fs.stat(target);
+  } catch {
+    throw codedError("project_file_not_found", "The requested project file does not exist.");
+  }
+  if ((stat.type & vscode.FileType.File) === 0) {
+    throw codedError("invalid_project_file", "The requested project path is not a file.");
+  }
+  if (/\.(md|markdown)$/i.test(targetPath)) {
+    await vscode.commands.executeCommand("vscode.openWith", target, "vscode.markdown.preview.editor", { preview: false });
+  } else {
+    await vscode.commands.executeCommand("vscode.open", target, { preview: false });
+  }
+  return { path: normalized };
 }
 
 const allowanceWarningStateKey = "editorlm.allowanceWarningLevel";

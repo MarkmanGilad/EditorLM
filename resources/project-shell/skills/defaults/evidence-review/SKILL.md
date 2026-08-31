@@ -5,14 +5,10 @@ description: Find material evidence gaps before planning or writing without read
 
 # Evidence Review
 
-Read and follow the shared language, brevity, approval, evidence, writing, and next-action rules in project `AGENTS.md`.
+Before planning or writing, identify the evidence the Project Subject needs and whether the processed corpus supports it.
 
-<!-- editorlm-evidence-gap-review: v4 -->
-On **Review Evidence Gaps**:
+Check `work/PROJECT_SUBJECT.md`, `CORPUS_MAP.md`, and relevant summaries. Use exact per-source processing records, not only the corpus-wide completion marker.
 
-1. Compare `work/PROJECT_SUBJECT.md`, `CORPUS_MAP.md`, relevant summaries, and `.editorlm/state/source-registry.json`. The corpus-wide completion marker may include exclusions; use exact per-source processing records.
-2. Identify material evidence needed for the subject but unavailable. Before calling it missing, check whether a registered but unprocessed source may contain it, using only its path, filename, type, and status. Do not read it automatically.
-3. If such a source may help, briefly offer normal approved Source Processing. Otherwise ask the user to add the material, authorize a focused web search, or proceed with the recorded limitation.
+Before calling material evidence missing, check whether a registered but unprocessed source may contain it, using only its path, name, type, and status. Do not read it automatically. If it may help, offer Source Processing for that source.
 
-Recommend resolving material gaps before writing, but follow the shared user-choice rule if the user chooses to proceed.
-
+Otherwise, state the gap and ask the user to add a source, authorize a focused web search, or proceed with the limitation recorded. Recommend resolving material gaps before writing, but continue when the user chooses to proceed.

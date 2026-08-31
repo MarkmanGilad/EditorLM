@@ -84,6 +84,9 @@ async function callTool(call: ToolCall): Promise<unknown> {
           limit: optionalInteger(args.limit) ?? 8,
         });
         break;
+      case "editorlm_open_project_file":
+        result = await bridge.openProjectFile(projectRoot, requiredString(args.path, "path"));
+        break;
       default:
         throw new Error(`Unknown EditorLM tool: ${call.name ?? ""}`);
     }
@@ -116,6 +119,9 @@ const tools = [
     provision_id: { type: "string", minLength: 1, maxLength: 500, description: "Optional managed provision ID returned by an earlier search." },
     limit: { type: "integer", minimum: 1, maximum: 20, default: 8 },
   }, []),
+  tool("editorlm_open_project_file", "Open an existing workspace-relative project file. Markdown opens in the VS Code Markdown preview.", {
+    path: { type: "string", minLength: 1, description: "Existing workspace-relative path, for example work/PROJECT_BRIEF.md or .editorlm/knowledge/documents/source/GENERAL_SUMMARY.md." },
+  }, ["path"]),
 ];
 
 function tool(name: string, description: string, properties: Record<string, unknown>, required: string[]): unknown {

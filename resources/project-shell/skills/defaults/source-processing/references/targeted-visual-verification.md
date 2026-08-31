@@ -1,27 +1,19 @@
 # Targeted Visual Verification
 
-This is two separate phases: first transcribe every queued page in full, then verify a targeted subset. Do not skip to verification — an untranscribed page cannot be summarized, embedded, or cited.
+Use this reference when OCR queues a page of a scanned or image source for review. It produces the canonical readable text; then return to the main skill to create summaries and records.
 
-## Phase 1 — transcribe every queued page (mandatory, no page skipped)
+## Phase 1 — OCR every page
 
-For a known Hebrew or structurally mixed scan, use agent-vision preparation. For a source with unknown or mixed page types, first run ordinary OCR preparation once to create the non-selectable page images. Do not use OCR confidence alone: inspect each rendered non-selectable page at low detail to identify Hebrew, mixed-language, complex-layout, or uncertain pages, then rerun with `--agent-vision-pages` for exactly those pages; unchanged OCR pages are reused. Use `--agent-vision` only when every non-selectable page needs vision.
+Run `ocr-source.py` on the whole source. It queues a page for review when its text is empty, unexpectedly short, noisy, or low-confidence. OCR text for an unqueued page is final.
 
-**Transcribe queued vision pages from their images with the current vision-capable agent** — every page in the queue, not a sample; use Sol at medium reasoning when the user has that model selected. Preserve page boundaries, reading order, language changes, visible uncertainty, and typed `sourcePath`/`pageNumber` provenance. Complete the initial queue to create provisional readable text, but do not add the processed-source marker or embed yet.
+## Phase 2 — Transcribe queued pages
 
-Summarize that text and record the exact pages and spans supporting every material summary statement.
+Rerun the tool with `--agent-vision-pages` set to the queued pages. Transcribe each page from its image, preserving reading order, language changes, and `sourcePath`/`pageNumber` provenance.
 
-## Phase 2 — targeted verification (a sample, not a full re-check)
+For each queued page, add one line to `ocr/corrections.jsonl`: `corrected` with the complete transcription, or `unresolved` with a short note. Never guess. Run `ocr-source.py --complete-review` to publish canonical text; never edit `parsed-text.txt` directly.
 
-Once Phase 1's provisional text exists, visually verify only:
+## Phase 3 — Record unresolved pages
 
-- Every supporting span.
-- Quotations, names, dates, amounts, measurements, numbered provisions, citations, and bibliography used downstream.
-- Every uncertain or structurally suspicious item.
-- A deterministic 10% sample of remaining pages, with at least two pages per substantial physical section. Select the sample by sorting remaining page numbers by SHA-256 of `sourceFingerprint:pageNumber` and taking the lowest required count.
+For each unresolved page, take one more targeted vision look. If it resolves, update its `ocr/corrections.jsonl` line to `corrected` and rerun `ocr-source.py --complete-review`. If it does not, leave it unresolved and record it in `work/UNREADABLE_PAGES.md` as the main skill requires.
 
-For each item, compare the original image, transcript span, and derived statement.
-
-Create `.editorlm/processed/<source-id>/TARGETED_VERIFICATION.md` with one concise row per item: page/span, reason, derived statement or exact field, and confirmed/corrected/unresolved decision. Put `editorlm_targeted_visual_verification: complete` in its frontmatter only when the queue is complete. For a corrected scanned page, replace that page's complete `reviewedText` entry in `ocr/corrections.jsonl` and rerun `ocr-source.py --complete-review`; never edit `parsed-text.txt` directly. Apply any required correction to the summary too.
-
-A substantive hidden error in the sample expands review to its full physical section. The same pattern in two sections, or systematic page/column-order failure, expands review to every affected page. Punctuation, spacing, and harmless line breaks do not escalate unless an exact quotation is required. Only after material items and sampling are complete may the source receive its completion marker and embedding. Report only material unresolved limitations.
-
+Return to the main skill's step 2, "Create summaries and navigation."

@@ -44,7 +44,7 @@ When Finalize creates a DOCX, the agent uses an explicitly named user template f
 
 The agent copies the selected template to the intended file under `work/` and edits only that copy. It inserts the document content and assigns only styles already present in the template. It must not create or modify styles, fonts, margins, themes, headers, footers, abstract numbering definitions, or page layout. Headings, body paragraphs, quotations, lists, and other semantic elements may be assigned to their corresponding prepared styles; this is not free-form styling. If the needed prepared style or destination is missing, the agent asks the user instead of inventing one.
 
-For Hebrew or mixed Hebrew/English content, the managed `hebrew-docx-generation` skill routes insertion through `.editorlm/tools/build_hebrew_docx.py`. The tool strips invisible bidi controls, detects paragraph direction from actual Hebrew characters, splits mixed text into directional runs, maps supported Markdown to existing styles and native lists, restarts each numbered group at 1, and verifies generated text. It rejects inline emphasis, code, and links instead of silently emitting their Markdown markers; those require a template-aware writer using existing character styles.
+For Hebrew or mixed Hebrew/English content, Finalize's managed `references/hebrew-docx.md` routes insertion through `.editorlm/tools/build_hebrew_docx.py`. The tool strips invisible bidi controls, detects paragraph direction from actual Hebrew characters, splits mixed text into directional runs, maps supported Markdown to existing styles and native lists, restarts each numbered group at 1, and verifies generated text. It rejects inline emphasis, code, and links instead of silently emitting their Markdown markers; those require a template-aware writer using existing character styles.
 
 The managed template's technical `FILENAME \\p` footer is explicitly LTR and left-aligned with no active RTL run override. The tool validates that field before writing so mixed Hebrew/Latin paths cannot be reordered as Hebrew prose.
 
@@ -71,7 +71,7 @@ The workflow supports:
 - A preserved starter document in any locally readable or viewable format.
 - Separate example documents that guide structure, tone, depth, formatting, or presentation style.
 - A combined substantive review and source/reference verification.
-- Final DOCX or PPTX creation through existing Codex document and presentation capabilities.
+- Final DOCX, PPTX, PDF, or HTML creation through existing Codex capabilities.
 
 Starter and example documents are artifact inputs, not evidence. Their factual claims remain unverified until checked against registered project sources.
 
@@ -88,7 +88,7 @@ Initialization does not create the four optional folders. Generated and migrated
 `src/project/projectInitializer.ts` generates `editorlm-agent-workflow: v19`, `editorlm-user-choice: v2`, and `editorlm-writing-workflow: v11` guidance in project `AGENTS.md`. The shared blocks keep the managed skills short and establish these rules once:
 
 - Treat the workflow order as recommended. A direct request for a later action is the user's choice to proceed: mention the omitted recommendation once and continue in the same response without asking another choice question or creating the omitted artifact.
-- Recommend planning before direct document creation, but create `work/PLAN.md` only when the user requests planning. A Plan request authorizes creating or revising it, and the written plan is active immediately without another approval marker.
+- Before a normal direct drafting request without a plan, create a short `work/PLAN.md` and ask the user to review it. After approval, draft the first section; an explicit request to write all at once bypasses that default.
 - After creating or updating a user-facing document, report both its file name and containing folder.
 - A request to use a clearly identified local starter or example authorizes reading only that file for the writing task.
 - Never modify files under `sources/`; copy a selected starter to `work/` before editing.
@@ -109,16 +109,16 @@ Initialization does not create the four optional folders. Generated and migrated
 Conditional detail uses progressive disclosure where it reduces unrelated context:
 
 - `project-subject` is self-contained: it helps the user set the brief Project Subject that directs later source processing and summaries.
-- `source-processing/references/long-document-decomposition.md` is read only for an exceptionally long source.
+- `source-processing` keeps its concise long-document procedure in the skill because it is part of normal source-handling decisions.
 
 The writing skills remain task-specific:
 
-- `plan`: creates or revises proportional `work/PLAN.md`, records the deliverable, audience, structure, evidence needs, starter/example roles, constraints, and unresolved decisions, and treats it as active immediately without a separate approval step.
-- `draft`: uses an existing plan when available but may draft directly from the user's requested scope without creating `work/PLAN.md`; it preserves originals and marks unsupported or inherited unverified claims.
+- `plan`: creates or revises proportional `work/PLAN.md`, records the deliverable, audience, structure, evidence needs, starter/example roles, constraints, and unresolved decisions.
+- `draft`: uses an existing plan or creates a short plan for a normal direct request, then drafts one section at a time after user review unless the user explicitly asks to write all at once; it preserves originals and marks unsupported or inherited unverified claims.
 - `review`: performs substantive review and source/reference verification in one action, classifies findings, and creates concise `work/VERIFICATION.md` for a full pre-delivery check.
 - Verification requests route directly to `review`; there is no separate verification skill or user step.
-- `finalize`: recommends missing review once but honors direct creation, keeps the requested output under `work/`, always performs structural validation, renders when a compatible renderer is already available, and reports the resulting file name and folder.
-- `hebrew-docx-generation`: automatically applies to Hebrew or mixed Hebrew/English DOCX work and requires the managed bidi/list/content-verification tool after Finalize selects and copies the template.
+- `finalize`: offers DOCX, PPTX, PDF, and HTML when the user has not chosen a format; recommends missing review once but honors direct creation, keeps the requested output under `work/`, validates the selected format, renders when a compatible renderer is already available, and reports the resulting file name and folder.
+- Finalize's Hebrew DOCX reference applies to Hebrew or mixed Hebrew/English DOCX work and requires the managed bidi/list/content-verification tool after Finalize selects and copies the template.
 
 Tests enforce maximum sizes without a minimum that encourages filler. Writing-skill activation bodies remain concise and verification behavior stays inside `review`.
 

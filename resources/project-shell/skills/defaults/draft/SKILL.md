@@ -1,19 +1,20 @@
 ---
 name: draft
-description: Draft or revise the requested scope from available direction and evidence.
+description: Draft or revise a source-grounded document.
 ---
 
 # Draft
 
-Read and follow the shared language, brevity, approval, evidence, writing, and next-action rules in project `AGENTS.md`.
+Use `work/PLAN.md` when available. If not, create a short plan from the requested scope in that file and ask the user to review it. After approval, write the first section.
 
-## Activation
+Unless the user asks to work all at once, draft one section or propose one or two broad revisions, then wait for review or approval before continuing or applying them.
 
-On **Start Drafting**, **Draft Section**, **Revise Draft**, or an equivalent request, read any existing plan, current artifact, named starter/examples, and only evidence relevant to the requested scope. If no plan exists and the user chooses direct drafting, use the request as scope and do not create `work/PLAN.md`.
+Check `sources/examples/` for relevant examples. Tell the user which might help; read one only after they choose it.
 
-Create or update the requested Markdown document under `work/`; the shared writing rules govern protected originals, early DOCX/PPTX copies, final deliverables, and incremental approval for broad revisions. Preserve requested base structure and example characteristics; example facts are not evidence.
+Read only relevant evidence, the current document, and named starters or examples. Use a user-provided meaningful file name or propose one; never use `DRAFT.md`. Create or update the Markdown document under `work/`.
 
-Ground material claims in original sources and retain precise pointers. Never cite a generated summary or invent a citation, quotation, page, link, or reference. Mark uncertainty, placeholders, unsupported statements, and inherited unverified claims.
+Preserve the requested base structure and permitted starter or example style. Their facts and references are not evidence.
 
-Stop at the requested scope. Continue drafting or run **Review and Verify**.
+Ground material claims in original sources. Give every material claim a direct, precise link to its source. Never cite a generated summary or invent a citation, quotation, page, link, or reference. Mark uncertainty, placeholders, unsupported statements, and inherited unverified claims.
 
+Report the file and folder, say it is open, then recommend continuing the draft or reviewing and verifying it.

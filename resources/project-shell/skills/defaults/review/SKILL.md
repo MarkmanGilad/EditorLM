@@ -5,13 +5,14 @@ description: Review a draft and verify its material claims, citations, and refer
 
 # Review
 
-Read and follow the shared language, brevity, approval, evidence, writing, and next-action rules in project `AGENTS.md`.
+Review and Verify are one action. Compare the document with its Project Subject, plan, requirements, relevant evidence, and any starter or example constraints.
 
-## Activation
+Check its reasoning, structure, completeness, clarity, consistency, and inherited content. Identify unsupported claims and missing or inaccurate citations.
 
-On **Review Draft**, **Review and Verify**, **Verify Draft**, **Check Sources**, **Check References**, or an equivalent request, compare the artifact with available subject, plan, requirements, evidence, and starter/example constraints.
+Verify every material claim, quotation, link, citation, and reference against the original registered source. Each must have a direct, precise source link; summaries and semantic results only locate candidates.
 
-Check reasoning, structure, completeness, clarity, consistency, unsupported claims, citations, and inherited content. Verify material claims, quotations, links, citations, and references against original registered sources; semantic results only locate candidates.
+Classify findings as **verified**, **verified with qualification**, **unsupported**, or **not verifiable from available sources**. Prioritize required corrections over optional style changes.
 
-Classify findings as **verified**, **verified with qualification**, **unsupported**, or **not verifiable from available sources**. Prioritize required corrections over optional style changes. Use concise `work/VERIFICATION.md` for a full pre-delivery review; targeted checks may remain in chat. Do not rewrite unless requested, and then follow the shared incremental-edit rule. Recheck materially changed claims.
+For a full pre-delivery review, create concise `work/VERIFICATION.md`; targeted checks may remain in chat. Do not rewrite unless requested. After each fix, recheck it and update its result in `work/VERIFICATION.md`.
 
+For requested broad revisions, propose and apply one or two approved changes at a time. Revise all at once only when the user explicitly asks.

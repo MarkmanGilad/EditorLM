@@ -11,6 +11,7 @@ export const workArtifactPaths = {
   subject: "work/PROJECT_SUBJECT.md",
   plan: "work/PLAN.md",
   verification: "work/VERIFICATION.md",
+  unreadablePages: "work/UNREADABLE_PAGES.md",
 } as const;
 
 export function normalizeProjectPath(value: string): string {

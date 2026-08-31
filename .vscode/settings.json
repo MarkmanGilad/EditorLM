@@ -1,6 +1,13 @@
 {
   "workbench.editorAssociations": {
     "*.md": "vscode.markdown.preview.editor",
-    "*.markdown": "vscode.markdown.preview.editor"
-  }
+    "*.markdown": "vscode.markdown.preview.editor",
+    "*.pdf": "editorlm.pdfView",
+    "*.docx": "ooxmlViewer.docxEditor",
+    "*.xlsx": "ooxmlViewer.xlsxEditor",
+    "*.pptx": "ooxmlViewer.pptxEditor"
+  },
+  "files.exclude": {},
+  "ooxmlViewer.useGoogleFonts": false,
+  "ooxmlViewer.mcpServer.enabled": "never"
 }

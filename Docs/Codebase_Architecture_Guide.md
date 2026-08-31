@@ -244,7 +244,7 @@ The managed skills are:
 - `embedding`: automatically indexes completed sources and governs semantic retrieval under installation consent.
 - `evidence-packet`: governs one approved section/source/page selection and the managed creation of a sectioned copied-page PDF, verified one-page covers, and provenance manifest; flat schema-version-1 selections remain supported.
 - `plan`, `draft`, `review`, and `finalize`: concise writing and delivery instructions; `review` also handles verification requests.
-- `hebrew-docx-generation`: routes Hebrew or mixed Hebrew/English DOCX creation through the managed `build_hebrew_docx.py` module. It maps supported Markdown without literal list markers, rejects unsupported inline markup, derives direction from actual Hebrew text, validates technical filename fields, reuses template numbering, verifies generated text, and compares protected DOCX structure with the template.
+- Finalize's `references/hebrew-docx.md` routes Hebrew or mixed Hebrew/English DOCX creation through the managed `build_hebrew_docx.py` module. It maps supported Markdown without literal list markers, rejects unsupported inline markup, derives direction from actual Hebrew text, validates technical filename fields, reuses template numbering, verifies generated text, and compares protected DOCX structure with the template.
 
 Existing-project upgrades migrate the old settings record into `.editorlm/PROJECT_SETTINGS.md`, archive the pre-migration root guide once under `.editorlm/migrations/`, and then replace managed assets as complete files or trees. They never merge managed guidance and never delete user skills, sources, knowledge, or user-owned work.
 

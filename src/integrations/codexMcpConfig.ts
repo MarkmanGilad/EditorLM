@@ -6,6 +6,7 @@ export const editorLmMcpTools = [
   "editorlm_embedding_status",
   "semantic_search_sources",
   "search_impairment_schedule",
+  "editorlm_open_project_file",
 ] as const;
 
 export function addEditorLmMcpSection(content: string, command: string, serverPath: string, registryPath: string): string {

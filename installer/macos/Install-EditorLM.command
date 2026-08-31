@@ -6,6 +6,8 @@ EDITORLM_VERSION="__EDITORLM_VERSION__"
 EDITORLM_PROFILE="EditorLM"
 PYTHON_VERSION="3.12.10"
 PYTHON_PACKAGE_URL="https://www.python.org/ftp/python/3.12.10/python-3.12.10-macos11.pkg"
+LIBREOFFICE_VERSION="26.8.0"
+LIBREOFFICE_APP="/Applications/LibreOffice.app"
 VSCODE_DOWNLOAD_URL="https://update.code.visualstudio.com/latest/darwin-universal/stable"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_SUPPORT_ROOT="$HOME/Library/Application Support/EditorLM"
@@ -187,6 +189,47 @@ install_python_runtime() {
   "$RUNTIME_PYTHON" -c "import bs4, openpyxl, pypdf, pypdfium2, docx, pptx, xlrd; from PIL import Image; print('EditorLM private Python runtime verified.')"
 }
 
+install_libreoffice_renderer() {
+  local architecture download_url expected_hash disk_image mount_root source_app actual_hash
+  if [[ -x "$LIBREOFFICE_APP/Contents/MacOS/soffice" ]]; then
+    echo "EditorLM PDF renderer verified."
+    return 0
+  fi
+  architecture="$(/usr/bin/uname -m)"
+  if [[ "$architecture" == "arm64" ]]; then
+    download_url="https://download.documentfoundation.org/libreoffice/stable/$LIBREOFFICE_VERSION/mac/aarch64/LibreOffice_${LIBREOFFICE_VERSION}_MacOS_aarch64.dmg"
+    expected_hash="8858D8058DA4F862F47559486814E65EFC27294DA67C5E4BB56B006B1EE59F89"
+  else
+    download_url="https://download.documentfoundation.org/libreoffice/stable/$LIBREOFFICE_VERSION/mac/x86_64/LibreOffice_${LIBREOFFICE_VERSION}_MacOS_x86-64.dmg"
+    expected_hash="2DCBCE4894E01BC1ECD594658E2CBDA70FF7BFCD0B310F35D38887797172D09E"
+  fi
+  disk_image="$TEMP_ROOT/libreoffice-$LIBREOFFICE_VERSION.dmg"
+  mount_root="$TEMP_ROOT/libreoffice-mount"
+  echo "Downloading LibreOffice for EditorLM PDF finalization..."
+  /usr/bin/curl --fail --location --retry 3 "$download_url" --output "$disk_image"
+  actual_hash="$(/usr/bin/shasum -a 256 "$disk_image" | /usr/bin/awk '{print toupper($1)}')"
+  if [[ "$actual_hash" != "$expected_hash" ]]; then
+    echo "The LibreOffice download failed its integrity check."
+    exit 1
+  fi
+  mkdir -p "$mount_root"
+  /usr/bin/hdiutil attach "$disk_image" -nobrowse -readonly -mountpoint "$mount_root"
+  source_app="$mount_root/LibreOffice.app"
+  if [[ ! -d "$source_app" ]]; then
+    echo "The LibreOffice disk image did not contain LibreOffice.app."
+    exit 1
+  fi
+  /usr/bin/codesign --verify --deep --strict "$source_app"
+  /usr/bin/osascript -e 'display dialog "EditorLM needs LibreOffice to create PDF deliverables. macOS will now request an administrator password." buttons {"Continue"} default button "Continue" with title "EditorLM"' >/dev/null
+  /usr/bin/sudo /usr/bin/ditto "$source_app" "$LIBREOFFICE_APP"
+  /usr/bin/hdiutil detach "$mount_root"
+  if [[ ! -x "$LIBREOFFICE_APP/Contents/MacOS/soffice" ]]; then
+    echo "LibreOffice installation did not provide the required soffice PDF renderer."
+    exit 1
+  fi
+  echo "EditorLM PDF renderer verified."
+}
+
 find_vscode_app() {
   local candidate
   for candidate in "/Applications/Visual Studio Code.app" "$HOME/Applications/Visual Studio Code.app"; do
@@ -315,6 +358,7 @@ fi
 CURRENT_STEP="Preparing local processing tools"
 set_welcome_content 1
 install_python_runtime
+install_libreoffice_renderer
 
 CURRENT_STEP="Installing Codex and supporting extensions"
 set_welcome_content 2

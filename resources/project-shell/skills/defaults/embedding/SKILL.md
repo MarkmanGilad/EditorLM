@@ -5,18 +5,21 @@ description: Embed completed sources and use local semantic retrieval through Ed
 
 # Embedding and Semantic Retrieval
 
-Read and follow the shared language, brevity, approval, evidence, writing, and next-action rules in project `AGENTS.md`.
+After Source Processing completes a source, embed it automatically. The installation consent covers EditorLM's quote and embedding operations; do not ask again.
 
-Use only the EditorLM MCP tools. Embed only sources with complete Source Processing artifacts. If the tools are unavailable, tell the user to run **EditorLM: Enable Tools in Codex** and open a new Codex task; do not edit Codex configuration.
+Use only EditorLM MCP tools. Embed a source only when its processed-source record and knowledge artifacts are complete. If the tools are unavailable, tell the user to run **EditorLM: Enable Tools in Codex** and open a new Codex task; do not edit Codex configuration.
 
-## Automatic embedding
+## EditorLM tools
 
-1. Confirm the requested sources have their exact processed-source records and knowledge artifacts; corpus-wide completion is not required.
-2. Refresh `editorlm_project_status`. Treat `embeddableSources` as the locally ready count; `processedSources` is only a compatibility alias for `corpusMappedSources`.
-3. For an incomplete corpus, always pass exact source paths and describe retrieval as partial.
-4. Create `editorlm_quote_embedding` internally, then immediately call `editorlm_embed_sources` with its valid `quote_id`. Installation consent covers both operations; ask for no further approval. Refresh an expired or stale quote internally.
-5. Report only blocking failures. If allowance is insufficient, stop; keep Source Processing complete and leave embedding pending. Never claim completion. Report available and required allowance only when the tool returns them; never estimate costs. State that semantic retrieval is incomplete and original sources remain usable. Retry only after allowance is restored. The extension supplies the 75% warning. Do not expose quote IDs or expiry details.
+- `editorlm_project_status` checks which local sources are ready.
+- `editorlm_quote_embedding` creates the current embedding authorization.
+- `editorlm_embed_sources` embeds the exact ready source paths.
+- `semantic_search_sources` finds potentially relevant passages.
+
+Before embedding, call `editorlm_project_status` and use the exact ready source paths. When useful registered sources remain unprocessed, describe semantic retrieval as partial. Call `editorlm_quote_embedding`, immediately pass it to `editorlm_embed_sources`, and refresh a stale quote internally. Do not expose quote IDs or expiry details.
+
+If allowance is insufficient, leave embedding pending and never claim completion. Report available and required allowance only when the tool supplies them; do not estimate cost. The original sources remain usable. Retry after allowance is restored.
 
 ## Retrieval
 
-Use `semantic_search_sources` with the smallest useful scope. Results may span adjacent pages; use typed metadata to open every covered original page needed for verification. Results are navigation only. Use workspace search for exact wording and citations. Never improvise gateway calls in the shell.
+Use `semantic_search_sources` with the smallest useful scope. Results are navigation aids, not evidence: use their typed locations to open the original pages needed for verification. Use workspace search for exact wording and citations. Never make gateway calls in the shell.

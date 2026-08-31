@@ -267,6 +267,34 @@ function Install-EditorLmOcrRuntime {
   Write-Host "EditorLM local OCR runtime verified."
 }
 
+function Find-EditorLmPdfRenderer {
+  $onPath = Get-Command "soffice.exe" -ErrorAction SilentlyContinue
+  if ($onPath) { return $onPath.Source }
+  foreach ($candidate in @(
+    (Join-Path $env:ProgramFiles "LibreOffice\program\soffice.exe"),
+    (Join-Path ${env:ProgramFiles(x86)} "LibreOffice\program\soffice.exe"),
+    (Join-Path $env:LOCALAPPDATA "Programs\LibreOffice\program\soffice.exe")
+  )) {
+    if ($candidate -and (Test-Path -LiteralPath $candidate -PathType Leaf)) { return $candidate }
+  }
+  return $null
+}
+
+function Install-EditorLmPdfRenderer {
+  if (Find-EditorLmPdfRenderer) {
+    Write-Host "EditorLM PDF renderer verified."
+    return
+  }
+  $winget = Get-Command "winget.exe" -ErrorAction SilentlyContinue
+  if (-not $winget) { throw "LibreOffice is required for EditorLM PDF finalization, but Windows Package Manager is unavailable." }
+  Write-Host "Installing LibreOffice for EditorLM PDF finalization..."
+  & $winget.Source install --exact --id TheDocumentFoundation.LibreOffice --silent --accept-package-agreements --accept-source-agreements
+  if ($LASTEXITCODE -ne 0 -or -not (Find-EditorLmPdfRenderer)) {
+    throw "LibreOffice installation did not provide the required soffice PDF renderer."
+  }
+  Write-Host "EditorLM PDF renderer verified."
+}
+
 function Find-CodeCommand {
   $onPath = Get-Command "code.cmd" -ErrorAction SilentlyContinue
   if ($onPath) {
@@ -519,6 +547,7 @@ if ($RuntimeOnly) {
   # state left on disk.
   Install-EditorLmPythonRuntime
   Install-EditorLmOcrRuntime
+  Install-EditorLmPdfRenderer
   Write-Host "EditorLM private runtime installation completed."
   if ($LogPath) {
     Stop-Transcript | Out-Null
@@ -579,6 +608,7 @@ try {
 
   Install-EditorLmPythonRuntime
   Install-EditorLmOcrRuntime
+  Install-EditorLmPdfRenderer
 
   $currentStepName = "Installing Codex"
   Set-WelcomeContent -CompletedSteps @(

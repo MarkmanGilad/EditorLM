@@ -7,6 +7,7 @@ import { readProjectSettings, writeProjectSettings } from "../core/projectSettin
 import { refreshManagedProjectAssets, refreshManagedProjectMap } from "./projectAssets.js";
 import { applyProjectFileVisibility } from "./projectFileVisibility.js";
 import { buildEvidencePdfTool } from "./evidencePdfTool.js";
+import { buildFinalizeDocumentTool } from "./finalizeDocumentTool.js";
 import { buildHebrewDocxTool } from "./hebrewDocxTool.js";
 import { buildOcrSourceScript } from "./ocrSourceTool.js";
 import { buildSourceExtractorScript } from "./sourceExtractor.js";
@@ -43,6 +44,7 @@ export async function initializeProject(
     writeFile(join(rootPath, ".editorlm", "tools", "extract-source.py"), buildSourceExtractorScript(), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "ocr-source.py"), buildOcrSourceScript(), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "build-evidence-pdf.py"), buildEvidencePdfTool(), "utf8"),
+    writeFile(join(rootPath, ".editorlm", "tools", "finalize-document.py"), buildFinalizeDocumentTool(), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "build_hebrew_docx.py"), buildHebrewDocxTool(), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "project_layout.py"), buildProjectLayoutPythonTool(), "utf8"),
     refreshManagedDocxTemplates(rootPath),
@@ -65,6 +67,7 @@ export async function restoreEditorLmWorkflowDefaults(rootPath: string): Promise
     writeFile(join(rootPath, ".editorlm", "tools", "extract-source.py"), buildSourceExtractorScript(), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "ocr-source.py"), buildOcrSourceScript(), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "build-evidence-pdf.py"), buildEvidencePdfTool(), "utf8"),
+    writeFile(join(rootPath, ".editorlm", "tools", "finalize-document.py"), buildFinalizeDocumentTool(), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "build_hebrew_docx.py"), buildHebrewDocxTool(), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "project_layout.py"), buildProjectLayoutPythonTool(), "utf8"),
     refreshManagedDocxTemplates(rootPath),
@@ -154,6 +157,7 @@ export async function upgradeProjectSubjectStartGuidance(rootPath: string): Prom
     writeFile(join(rootPath, ".editorlm", "tools", "extract-source.py"), buildSourceExtractorScript(), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "ocr-source.py"), buildOcrSourceScript(), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "build-evidence-pdf.py"), buildEvidencePdfTool(), "utf8"),
+    writeFile(join(rootPath, ".editorlm", "tools", "finalize-document.py"), buildFinalizeDocumentTool(), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "build_hebrew_docx.py"), buildHebrewDocxTool(), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "project_layout.py"), buildProjectLayoutPythonTool(), "utf8"),
     mkdir(join(rootPath, ".editorlm", "skills", "user"), { recursive: true }),

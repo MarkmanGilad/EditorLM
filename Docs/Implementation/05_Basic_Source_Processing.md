@@ -54,6 +54,7 @@ For each approved directly readable source—including Markdown, plain text, sou
 5. Updates the corpus map with links to the original and generated artifacts.
 6. Adds `editorlm_source_processed: sources/path/to/file.ext` beside the completed map entry, enabling a later explicit incremental embedding scope without claiming corpus-wide completion.
 7. Tells the user what was processed, what remains unprocessed, and one clear next action.
+8. When any source page remains unreadable, creates or refreshes `work/UNREADABLE_PAGES.md` with a link to the original page or image, the recorded limitation, and a place for the user to supply text or provide a clearer replacement source.
 
 Codex uses normal workspace reading and its normal file-edit approval flow. There is no `process-sources` command, custom chat, or custom source reader for directly readable text. The source-processing skill gives Codex the workflow; the generated Markdown files are the connection back to EditorLM.
 

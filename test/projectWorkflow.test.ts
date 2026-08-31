@@ -25,6 +25,7 @@ import {
 } from "../src/project/projectStructureMigration.js";
 import { buildOcrSourceScript } from "../src/project/ocrSourceTool.js";
 import { buildEvidencePdfTool } from "../src/project/evidencePdfTool.js";
+import { buildFinalizeDocumentTool } from "../src/project/finalizeDocumentTool.js";
 import { buildHebrewDocxTool } from "../src/project/hebrewDocxTool.js";
 import { buildSourceExtractorScript } from "../src/project/sourceExtractor.js";
 import { ensureCodexSidebar, type CodexHost } from "../src/integrations/codexSidebar.js";
@@ -52,6 +53,7 @@ function wordCount(value: string): number {
 const managedSkillNames = [
   "project-subject",
   "source-processing",
+  "research",
   "evidence-review",
   "embedding",
   "plan",
@@ -61,28 +63,64 @@ const managedSkillNames = [
   "evidence-packet",
   "medical-evidence-classification",
   "medical-committee-argument",
-  "hebrew-docx-generation",
 ] as const;
 
 const maximumManagedSkillWords: Record<(typeof managedSkillNames)[number], number> = {
   "project-subject": 220,
   "source-processing": 470,
+  "research": 200,
   "evidence-review": 160,
   "embedding": 280,
   "plan": 150,
-  "draft": 170,
+  "draft": 210,
   "review": 170,
   "finalize": 180,
   "evidence-packet": 180,
   "medical-evidence-classification": 380,
   "medical-committee-argument": 420,
-  "hebrew-docx-generation": 210,
 };
 
 function assertManagedSkillEnvelope(skill: string, name: string, maximumWords: number): void {
   assert.match(skill, new RegExp(`^---\\nname: ${name}\\ndescription: [^\\n]+\\n---`));
   if (name === "project-subject") {
     assert.match(skill, /short context that keeps source processing and summaries relevant/);
+  } else if (name === "source-processing") {
+    assert.match(skill, /Turn an approved source into readable text, a neutral source summary, and a Project-Subject summary/);
+  } else if (name === "research") {
+    assert.match(skill, /Research is optional and may happen any time after the relevant sources are processed/);
+    assert.match(skill, /give it a direct, precise source link/);
+  } else if (name === "embedding") {
+    assert.match(skill, /After Source Processing completes a source, embed it automatically/);
+  } else if (name === "evidence-review") {
+    assert.match(skill, /Before planning or writing, identify the evidence/);
+  } else if (name === "plan") {
+    assert.match(skill, /Ask the user for the document structure/);
+    assert.match(skill, /Check `sources\/examples\/` for relevant examples/);
+  } else if (name === "draft") {
+    assert.match(skill, /Use `work\/PLAN\.md` when available/);
+    assert.match(skill, /If not, create a short plan from the requested scope in that file/);
+    assert.match(skill, /draft one section or propose one or two broad revisions/);
+    assert.match(skill, /Check `sources\/examples\/` for relevant examples/);
+    assert.match(skill, /Give every material claim a direct, precise link to its source/);
+    assert.match(skill, /never use `DRAFT\.md`/);
+  } else if (name === "review") {
+    assert.match(skill, /Review and Verify are one action/);
+    assert.match(skill, /Each must have a direct, precise source link/);
+    assert.match(skill, /propose and apply one or two approved changes at a time/);
+    assert.match(skill, /After each fix, recheck it and update its result in `work\/VERIFICATION\.md`/);
+  } else if (name === "finalize") {
+    assert.match(skill, /Always complete structural validation/);
+    assert.match(skill, /DOCX templates/);
+    assert.match(skill, /offer DOCX, PPTX, PDF, or HTML/);
+  } else if (name === "evidence-packet") {
+    assert.match(skill, /complete exact section\/source\/page list/);
+    assert.match(skill, /never assemble a packet ad hoc/);
+  } else if (name === "medical-evidence-classification") {
+    assert.match(skill, /MEDICAL_REFERENCES_BY_IMPAIRMENT\.md/);
+    assert.match(skill, /Do not diagnose, choose a disability percentage/);
+  } else if (name === "medical-committee-argument") {
+    assert.match(skill, /Use Medical Evidence Classification first/);
+    assert.match(skill, /Ground every factual assertion, date, quotation/);
   } else {
     assert.match(skill, /shared language, brevity, approval, evidence, writing, and next-action rules in project `AGENTS\.md`/);
   }
@@ -97,6 +135,26 @@ async function runSourceExtractor(root: string, source: string, environment?: No
     "--source", source,
   ], { env: environment });
 }
+
+test("managed finalizer creates HTML only from a Markdown working file", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-finalize-html-"));
+  try {
+    await initializeProject(root, { conversation: "English", artifact: "English" });
+    await writeFile(join(root, "work", "brief.md"), "# Brief\n\nA [source](https://example.com).\n", "utf8");
+    await execFileAsync("python", [
+      join(root, ".editorlm", "tools", "finalize-document.py"),
+      "--project-root", root,
+      "--source", "work/brief.md",
+      "--output", "work/brief.html",
+      "--format", "html",
+    ]);
+    const output = await readFile(join(root, "work", "brief.html"), "utf8");
+    assert.match(output, /<h1>Brief<\/h1>/);
+    assert.match(output, /href="https:\/\/example\.com"/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 async function runOcrSource(
   root: string,
@@ -437,7 +495,7 @@ test("restoring EditorLM workflow defaults preserves sources, knowledge, user sk
     await writeFile(join(root, ".editorlm", "skills", "user", "my-method", "SKILL.md"), "# My user skill\n", "utf8");
     await mkdir(join(root, "sources"), { recursive: true });
     await writeFile(join(root, "sources", "evidence.txt"), "Original evidence\n", "utf8");
-    await writeFile(join(root, ".editorlm", "knowledge", "corpus", "GENERAL_SUMMARY.md"), "Existing summary\n", "utf8");
+    await writeFile(join(root, ".editorlm", "knowledge", "corpus", "NOTES.md"), "Existing summary\n", "utf8");
     await Promise.all(["base", "examples", "templates", "draft", "deliverables"].map((folder) => mkdir(join(root, folder), { recursive: true })));
     await writeFile(join(root, "base", "original.md"), "Original base\n", "utf8");
     await writeFile(join(root, "examples", "example.md"), "Example only\n", "utf8");
@@ -456,23 +514,24 @@ test("restoring EditorLM workflow defaults preserves sources, knowledge, user sk
 
     const agents = await readFile(join(root, "AGENTS.md"), "utf8");
     assert.equal(agents, await readFile(join("resources", "project-shell", "AGENTS.md"), "utf8"));
+    assert.match(agents, /Research sources is optional and may happen any time after relevant Source Processing/);
     const projectSettings = await readFile(join(root, ".editorlm", "PROJECT_SETTINGS.md"), "utf8");
     assert.match(projectSettings, /^conversation_language: Hebrew\r?$/m);
     assert.match(projectSettings, /^artifact_language: English\r?$/m);
     const restoredSourceSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "utf8");
     assertManagedSkillEnvelope(restoredSourceSkill, "source-processing", 470);
-    await stat(join(root, ".editorlm", "skills", "defaults", "source-processing", "references", "long-document-decomposition.md"));
     await stat(join(root, ".editorlm", "skills", "defaults", "source-processing", "references", "targeted-visual-verification.md"));
     await stat(join(root, ".editorlm", "skills", "defaults", "finalize", "references", "docx-templates.md"));
-    await stat(join(root, ".editorlm", "skills", "defaults", "hebrew-docx-generation", "SKILL.md"));
+    await stat(join(root, ".editorlm", "skills", "defaults", "finalize", "references", "hebrew-docx.md"));
     await stat(join(root, ".editorlm", "skills", "defaults", "evidence-packet", "SKILL.md"));
     assert.match(await readFile(join(root, ".editorlm", "tools", "extract-source.py"), "utf8"), /def extract_pdf/);
     assert.equal(await readFile(join(root, ".editorlm", "tools", "build_hebrew_docx.py"), "utf8"), buildHebrewDocxTool());
     assert.equal(await readFile(join(root, ".editorlm", "tools", "build-evidence-pdf.py"), "utf8"), buildEvidencePdfTool());
+    assert.equal(await readFile(join(root, ".editorlm", "tools", "finalize-document.py"), "utf8"), buildFinalizeDocumentTool());
     await stat(join(root, ".editorlm", "skills", "user"));
     assert.equal(await readFile(join(root, ".editorlm", "skills", "user", "my-method", "SKILL.md"), "utf8"), "# My user skill\n");
     assert.equal(await readFile(join(root, "sources", "evidence.txt"), "utf8"), "Original evidence\n");
-    assert.equal(await readFile(join(root, ".editorlm", "knowledge", "corpus", "GENERAL_SUMMARY.md"), "utf8"), "Existing summary\n");
+    assert.equal(await readFile(join(root, ".editorlm", "knowledge", "corpus", "NOTES.md"), "utf8"), "Existing summary\n");
     assert.equal(await readFile(join(root, "base", "original.md"), "utf8"), "Original base\n");
     assert.equal(await readFile(join(root, "examples", "example.md"), "utf8"), "Example only\n");
     assert.equal(await readFile(join(root, "templates", "custom.docx"), "utf8"), "User template\n");
@@ -967,7 +1026,6 @@ test("Stage 10 OCR creates a review queue and only publishes reviewed canonical 
     };
     assert.equal(queue.items[0].id, "page-0001");
     assert.ok(queue.items[0].reasons.includes("low-confidence"));
-    assert.ok(queue.items[0].reasons.includes("deterministic-sample"));
     await stat(join(root, ...queue.items[0].imagePath.split("/")));
     const artifactRoot = pending.reviewQueuePath.split("/").slice(0, -2);
     await assert.rejects(stat(join(root, ...artifactRoot, "parsed-text.txt")));
@@ -1456,7 +1514,9 @@ test("the canonical Windows installer opens one setup window and installs the ad
   assert.match(installer, /tesseractVersion = "5\.5\.3"/);
   assert.match(installer, /tesseract-ocr-w64-setup-5\.5\.3\.20260724\.exe/);
   assert.match(installer, /tesseractInstallerSha256 = "BEE9E3434BD94FD65387D9BE28CD467A41F61B1275383B55B0F59A1331270AE4"/);
-  assert.match(installer, /function Install-EditorLmOcrRuntime/);
+    assert.match(installer, /function Install-EditorLmOcrRuntime/);
+    assert.match(installer, /function Install-EditorLmPdfRenderer/);
+    assert.match(installer, /TheDocumentFoundation\.LibreOffice/);
   assert.match(installer, /function Install-EditorLmOcrLanguageData/);
   assert.match(installer, /function Test-EditorLmOcrRuntime/);
   assert.match(installer, /"eng" = "7D4322BD2A7749724879683FC3912CB542F19906C83BCC1A52132556427170B2"/);
@@ -1606,7 +1666,9 @@ test("the macOS beta installer uses the verified single-window flow and preserve
   assert.match(installer, /uname -s.*Darwin/);
   assert.match(installer, /latest\/darwin-universal\/stable/);
   assert.match(installer, /TeamIdentifier=UBF8T346G9/);
-  assert.match(installer, /python-3\.12\.10-macos11\.pkg/);
+    assert.match(installer, /python-3\.12\.10-macos11\.pkg/);
+    assert.match(installer, /install_libreoffice_renderer/);
+    assert.match(installer, /LibreOffice_\$\{LIBREOFFICE_VERSION\}_MacOS_aarch64\.dmg/);
   assert.match(installer, /BMM5U3QVKW/);
   assert.match(installer, /Library\/Application Support\/EditorLM/);
   assert.match(installer, /expected_temp_root="\$\{TMPDIR:-\/tmp\}"/);
@@ -1706,7 +1768,7 @@ test("the welcome page handles setup without explaining the later workflow", () 
   assert.doesNotMatch(choosingLanguages, /data-command="open-setup"/);
 
   const initialized = getWelcomeHtml({ workspaceOpen: true, initialized: true, accountState: "active" });
-  assert.match(initialized, /Ask the agent how to continue/);
+    assert.match(initialized, /Ask the agent how to continue/);
   assert.doesNotMatch(initialized, /Complete EditorLM workflow/);
   assert.doesNotMatch(initialized, /Start Project Definition|Assess Source Processing|Review Evidence Gaps/);
 });
@@ -1968,7 +2030,6 @@ test("initialization creates the approved local project shell from packaged Mark
     }
 
     for (const relativePath of [
-      ["source-processing", "references", "long-document-decomposition.md"],
       ["source-processing", "references", "targeted-visual-verification.md"],
       ["finalize", "references", "docx-templates.md"],
     ]) {
@@ -2091,24 +2152,24 @@ test("an existing project receives all current packaged workflow assets", async 
     assert.match(projectSubjectSkill, /When the user says it is ready, continue to the next workflow action/);
     const processingSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "utf8");
     assertManagedSkillEnvelope(processingSkill, "source-processing", 470);
-    assert.match(processingSkill, /direct named-source instruction already supplies it/);
-    assert.match(processingSkill, /editorlm_source_processing: complete/);
-    assert.match(processingSkill, /before creating any derived evidence map, draft, annex list/);
-    const longDocumentReference = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "references", "long-document-decomposition.md"), "utf8");
-    assert.match(longDocumentReference, /physical section files/);
-    assert.match(longDocumentReference, /never become corpus sources/);
+    assert.match(processingSkill, /A direct request to process one registered source approves only that source/);
+    assert.match(processingSkill, /create or refresh both files for every approved source/);
+    assert.match(processingSkill, /knowledge\/documents\/<source-id>\/GENERAL_SUMMARY\.md` describes the source neutrally/);
+    assert.match(processingSkill, /task_summaries\/PROJECT_SUBJECT\.md` explains what supports/);
+    assert.match(processingSkill, /Preserve complete ordered coverage and create `DOCUMENT_MAP\.md`/);
+    assert.match(processingSkill, /create or refresh `work\/UNREADABLE_PAGES\.md`/);
+    assert.match(processingSkill, /place for user-supplied text/);
     const targetedVisualReference = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "references", "targeted-visual-verification.md"), "utf8");
     assert.match(targetedVisualReference, /--agent-vision-pages/);
-    assert.match(targetedVisualReference, /TARGETED_VERIFICATION\.md/);
+    assert.match(targetedVisualReference, /ocr\/corrections\.jsonl/);
     assert.doesNotMatch(processingSkill, /RTF remains unsupported/);
     assert.doesNotMatch(processingSkill, /Stage\s+\d/);
     assert.doesNotMatch(processingSkill, /unsupported formats such as HTML or RTF/);
     const evidenceReviewSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "evidence-review", "SKILL.md"), "utf8");
-    assert.match(evidenceReviewSkill, /editorlm-evidence-gap-review: v4/);
     assert.match(evidenceReviewSkill, /registered but unprocessed source may contain it/);
     assert.doesNotMatch(evidenceReviewSkill, /Confirm that Source Processing is complete before continuing/);
     assert.match(await readFile(join(root, ".editorlm", "skills", "defaults", "finalize", "SKILL.md"), "utf8"), /Always complete structural validation/);
-    await stat(join(root, ".editorlm", "skills", "defaults", "hebrew-docx-generation", "SKILL.md"));
+    await stat(join(root, ".editorlm", "skills", "defaults", "finalize", "references", "hebrew-docx.md"));
     await stat(join(root, ".editorlm", "skills", "defaults", "finalize", "references", "docx-templates.md"));
     await stat(join(root, ".editorlm", "templates", "defaults", "Hebrew-Template.docx"));
     await stat(join(root, ".editorlm", "tools", "extract-html.py"));

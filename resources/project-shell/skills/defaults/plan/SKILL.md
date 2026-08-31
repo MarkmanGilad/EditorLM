@@ -5,12 +5,14 @@ description: Create or revise an evidence-aware writing plan after evidence revi
 
 # Plan
 
-Read and follow the shared language, brevity, approval, evidence, writing, and next-action rules in project `AGENTS.md`.
+Ask the user for the document structure. Offer to draft it from the Project Subject and evidence.
 
-## Activation
+Check `sources/examples/` for relevant examples. Tell the user which might help; read one only after they choose it.
 
-On **Create Plan**, **Revise Plan**, or equivalent, read the saved Project Subject, evidence review, relevant corpus knowledge, and named starter/examples. Ask only when an essential choice cannot be inferred.
+Create or revise `work/PLAN.md` after the user provides a structure or asks the agent to start. Read the Project Subject, evidence review, relevant corpus knowledge, and any named starter or template.
 
-Create proportional `work/PLAN.md` covering audience, purpose or thesis, structure, evidence needs, citation/format expectations, unresolved decisions, and delivery format. Record each starter/example path, role, preservation need, and prohibited copying. Distinguish evidence, planned argument, inherited material, assumptions, and gaps. Never expand `work/PROJECT_SUBJECT.md`.
+Keep `PLAN.md` short. Use headings for audience, purpose or thesis, structure, evidence and citation needs, open decisions, and delivery format. Keep the Project Subject compact; put detailed structure and decisions in the plan instead.
 
-The request authorizes creating or revising the plan. Treat the written plan as active immediately; do not ask for separate approval. Report the file and folder, and apply later requested revisions directly.
+Record each named starter or example: path, role, preservation need, and prohibited copying. Distinguish original evidence, planned argument, inherited material, assumptions, and gaps.
+
+Report the file and folder. Apply requested revisions directly.

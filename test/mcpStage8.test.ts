@@ -86,6 +86,13 @@ test("Stage 8 keeps one bridge descriptor per VS Code window", async () => {
   assert.doesNotMatch(bridge, /"mcp-bridge\.json"/);
 });
 
+test("the project-file opener permits hidden project files but rejects traversal", async () => {
+  const bridge = await readFile("src/integrations/editorLmBridge.ts", "utf8");
+  assert.match(bridge, /segment === "\." \|\| segment === "\.\."/);
+  assert.doesNotMatch(bridge, /segment\.startsWith\("\."\)/);
+  assert.match(bridge, /workspace-relative project file without traversal/);
+});
+
 test("Stage 8 reconciles old MCP registration paths automatically", async () => {
   const registration = await readFile("src/integrations/codexMcpRegistration.ts", "utf8");
   assert.doesNotMatch(registration, /installationRegistrationAppliedKey,[^\n]+\)\) return/);
@@ -116,7 +123,7 @@ test("Stage 8 stdio server completes MCP initialize and exposes only the narrow 
   assert.equal(initialize.result?.serverInfo?.name, "editorlm");
   assert.deepEqual(listed.result?.tools?.map((tool) => tool.name), [
     "editorlm_project_status", "editorlm_quote_embedding", "editorlm_embed_sources",
-    "editorlm_embedding_status", "semantic_search_sources", "search_impairment_schedule",
+    "editorlm_embedding_status", "semantic_search_sources", "search_impairment_schedule", "editorlm_open_project_file",
   ]);
 });
 

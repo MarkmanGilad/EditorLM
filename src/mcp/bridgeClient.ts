@@ -31,6 +31,10 @@ export class LocalExtensionBridgeClient implements EmbeddingBridge {
     return this.request(projectRoot, "embed", request) as Promise<{ embeddings: number[][]; usage: { totalTokens: number } }>;
   }
 
+  async openProjectFile(projectRoot: string, filePath: string): Promise<{ path: string }> {
+    return this.request(projectRoot, "open_project_file", { path: filePath }) as Promise<{ path: string }>;
+  }
+
   private async request(projectRoot: string, method: string, params: unknown): Promise<unknown> {
     const descriptors = await this.readDescriptors(projectRoot);
     if (descriptors.length === 0) {

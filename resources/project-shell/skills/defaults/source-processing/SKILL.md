@@ -5,40 +5,29 @@ description: Process an approved source scope into local summaries, navigation, 
 
 # Source Processing
 
-Read and follow the shared language, brevity, approval, evidence, writing, and next-action rules in project `AGENTS.md`.
+Turn an approved source into readable text, a neutral source summary, and a Project-Subject summary.
 
-## Activation
+For an unscoped request, use the Project Subject, source registry, and corpus map to propose the smallest useful scope and wait for approval. A direct request to process one registered source approves only that source.
 
-If the user explicitly requests one existing source, that file is the complete scope. Apply the shared skipped-step rule without another choice question; the request approves its local reading, conversion, and summarization. Inspect only its registry record and required tool guidance—not the subject, corpus map, or other sources.
+Complete the approved scope without stopping for interim approval. For an exceptionally large scope, ask once before starting whether to complete it in one continuous run.
 
-For unscoped **Assess Source Processing**, inspect `work/PROJECT_SUBJECT.md`, the registry, and corpus map. If complete, continue to **Review Evidence Gaps**.
+## 1. Make the source readable
 
-## Scanned-document rule
+Read a text source directly. For another supported format, use the matching tool in `.editorlm/tools/README.md`. Save parsed text and its location map under `.editorlm/processed/<source-id>/`; preserve original page, sheet, slide, paragraph, or row structure so later summaries and drafts can point back to the source.
 
-For a Hebrew, mixed-language, or no-selectable-text scan, use agent vision to transcribe every page — not merely view it — per [targeted-visual-verification.md](references/targeted-visual-verification.md). A missing or failed local OCR engine is not a blocker and never requires stopping or permission. Mark the source unprocessed only when agent vision cannot inspect the pages, stating that exact limit.
+For a scanned or text-heavy image, run OCR first. If it queues a page for review, follow [targeted-visual-verification.md](references/targeted-visual-verification.md), then return here.
 
-## Workflow
+Record any unreadable page or visual limitation; never guess it, and create or refresh `work/UNREADABLE_PAGES.md`, listing the source, an exact link to its original page or image, the reason text could not be produced, and a place for user-supplied text. Tell the user they can add the missing text there or add a clearer copy under `sources/`; remove an entry once its text is resolved.
 
-This is one continuous sequence — do not stop after step 3 to report progress; steps 4–7 are still part of the same approved scope.
+## 2. Create summaries and navigation
 
-1. For normal assessment, use the subject as compact direction and propose the smallest relevant cross-format scope.
-2. Proposed scopes need approval; a direct named-source instruction already supplies it. Web use, downloads, non-EditorLM providers, packages, and environment changes need separate approval.
-3. Read approved text/code normally and convert binaries through `.editorlm/tools/README.md`. For scans, apply the scanned-document rule; conventional English print may use local OCR first. For exceptionally long text, also follow [long-document-decomposition.md](references/long-document-decomposition.md).
-4. **Continuous approved work:** when the user approves a full source scope or asks to continue or complete it consecutively, process the remaining approved pages and sources in the same turn.
-   - Do not stop merely to report a batch, ask for permission again, or promise background work after responding.
-   - For an exceptionally large scope, ask once before starting whether to complete the whole scope in one continuous run.
-   - If a genuine technical or turn boundary prevents completion, record the exact completed pages or sections and state that limit plainly.
-5. Finish conversion or transcription, required visual verification, summaries, and embedding for the entire approved scope before creating any derived evidence map, draft, annex list, or other downstream artifact.
-   - Then create the corpus overview entry, `GENERAL_SUMMARY.md`, `ACTIVE_CONTEXT_SUMMARY.md`, and `CORPUS_MAP.md` links.
-   - Only when one source is complete, add its exact record: `editorlm_source_processed: sources/path/to/file.ext`.
-6. Immediately run the embedding skill for each completed source; installation consent replaces another embedding approval. An unavailable allowance does not block local knowledge artifacts.
-7. When the scope is complete and failures/postponements are recorded, add this frontmatter atop `CORPUS_MAP.md`:
+From the same readable text, create or refresh both files for every approved source:
 
-```md
----
-editorlm_source_processing: complete
----
-```
+- `.editorlm/knowledge/documents/<source-id>/GENERAL_SUMMARY.md` describes the source neutrally, including important facts, structure, qualifications, and original locations.
+- `.editorlm/knowledge/documents/<source-id>/task_summaries/PROJECT_SUBJECT.md` explains what supports, qualifies, contradicts, or leaves gaps in the current Project Subject, with original locations for every material point. Refresh it in place when the Project Subject changes; it always names the current Project Subject, not a history of past ones.
 
-Never add either completion record after assessment or partial work.
+For an exceptionally long source, first split its canonical text at coherent headings or physical boundaries into 5,000–10,000-token section files under `.editorlm/processed/<source-id>/sections/`. Preserve complete ordered coverage and create `DOCUMENT_MAP.md`. For each section, create both summaries under `.editorlm/knowledge/documents/<source-id>/sections/<section-id>/`; then synthesize the two document summaries with links to sections and original locations.
 
+## 3. Finish the scope
+
+Complete the approved scope before moving to an evidence map, draft, or other downstream artifact. Update `CORPUS_MAP.md`, then embed each completed source. Add `editorlm_source_processed: sources/path/to/file.ext` only after that source's conversion, visual checks, and summaries are complete. When the approved scope is complete and recorded, add `editorlm_source_processing: complete` to `CORPUS_MAP.md`.

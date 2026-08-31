@@ -9,12 +9,12 @@
 
 - [Original sources](../sources/)
 - [Excluded documents](excluded/) — deliberately outside the active corpus
+- [Source registry](state/source-registry.json) — registered-file status and metadata
 - [Corpus map](knowledge/corpus/CORPUS_MAP.md) — exact processing status and links to knowledge artifacts
 - [Work log](WORK_LOG.md) — concise handoff and audit record
 - [Local agent tools](tools/README.md) — managed local scripts and approval rules
-- [Local semantic index](index.sqlite) — rebuildable local vectors and retrieval metadata
 
-## Working artifacts
+## Work
 
 - [Project plan]({{PLAN_LINK}}) — created only when planning is requested
 - [Starter documents]({{STARTER_LINK}}) — protected starting documents; not evidence
@@ -22,11 +22,13 @@
 - [User templates]({{USER_TEMPLATES_LINK}}) — user-owned formatting templates; not evidence
 - [Work]({{WORK_LINK}}) — user-facing editable and generated documents
 - [Verification record]({{VERIFICATION_LINK}}) — created for a full combined review
+- [Unreadable source pages]({{UNREADABLE_PAGES_LINK}}) — created only when source text cannot be recovered
 - [Built-in document templates](templates/defaults/) — EditorLM-managed formatting templates
 
 ## Skills
 
 - [Default EditorLM skills](skills/defaults/) — managed workflow skills, replaced on update
+- [Research sources](skills/defaults/research/SKILL.md) — optional source questions, research notes, and approved web research
 - [User skills](skills/user/) — preserved user-created skills; relevant user procedures take precedence over overlapping defaults
 
 ## Evidence rule

@@ -56,6 +56,8 @@ Before a full rebuild or an action that replaces generated artifacts, EditorLM i
 
 The user and Codex build `work/PROJECT_SUBJECT.md` together using normal Codex chat, skills, and file-writing behavior. It is compact directional context rather than a specification: its body is exactly one prose paragraph of 3–5 complete sentences and no more than 120 words. It contains only the intended output, central question or thesis, relevant perspective or audience, and how sources should support the work. It has no headings, lists, sections, source summaries, background narrative, or detailed requirements.
 
+If a page cannot be converted into reliable text, Source Processing creates or refreshes `work/UNREADABLE_PAGES.md`. Each entry links to the original page or image, states the limitation, and gives the user a place to provide text or replace the source. Resolved entries are removed.
+
 Codex reads this compact artifact when creating context-directed summaries and never expands or rewrites it during Source Processing. Detailed requirements remain in their original source and move into `work/PLAN.md` or another working artifact only when later work needs them.
 
 ## Exceptionally long sources
