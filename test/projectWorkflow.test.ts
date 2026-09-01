@@ -2075,6 +2075,10 @@ test("initialization creates the approved local project shell from packaged Mark
       assert.equal(installed, renderManagedAsset(source, 2));
     }
 
+    const visualSources = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "references", "visual-sources.md"), "utf8");
+    assert.match(visualSources, /continue automatically in batches of no more than ten/);
+    assert.match(visualSources, /Do not ask the user to continue/);
+
     const toolsReadme = await readFile(join(root, ".editorlm", "tools", "README.md"), "utf8");
     assert.doesNotMatch(toolsReadme, /\{\{[A-Z0-9_]+\}\}/);
     assert.match(toolsReadme, /editorlm-local-source-extractor: v2/);

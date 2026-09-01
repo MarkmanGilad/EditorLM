@@ -8,7 +8,7 @@ Run `ocr-source.py` for the approved source. Preserve selectable PDF text and pa
 
 ## 2. Assess the review queue
 
-With ten or fewer queued pages, transcribe them with `--agent-vision-pages`. With more than ten, inspect at most five representative pages first, then continue in batches of no more than ten. Do not mark a page unresolved because it is queued or has low OCR confidence.
+With ten or fewer queued pages, transcribe them with `--agent-vision-pages`. With more than ten, inspect at most five representative pages first, then continue automatically in batches of no more than ten. Do not ask the user to continue. Do not mark a page unresolved because it is queued or has low OCR confidence.
 
 ## 3. Publish canonical text
 
