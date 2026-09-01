@@ -43,7 +43,7 @@ class PdfDocument implements vscode.CustomDocument {
 
 export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorProvider<PdfDocument> {
   private readonly panels = new Map<string, Set<vscode.WebviewPanel>>();
-  private readonly pendingPages = new Map<string, PendingPageRequest>();
+  private readonly pendingPages = new Map<string, PendingPageRequest[]>();
   private readonly output: vscode.OutputChannel;
   private readonly viewerHtml: string;
   private nextRequestId = 1;
@@ -61,31 +61,19 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
     return vscode.window.registerCustomEditorProvider(
       editorLmPdfViewType,
       this,
-      { supportsMultipleEditorsPerDocument: false },
+      { supportsMultipleEditorsPerDocument: true },
     );
-  }
-
-  async navigateOpenPanel(uri: vscode.Uri, page: number): Promise<boolean> {
-    const panels = this.panels.get(this.documentKey(uri));
-    if (!panels?.size) return false;
-
-    let delivered = false;
-    for (const panel of panels) {
-      panel.reveal(panel.viewColumn, false);
-      delivered = await panel.webview.postMessage({ action: "goToPage", page }) || delivered;
-    }
-    this.log(uri, page, delivered ? "sent to open panel" : "open panel did not accept message");
-    return delivered;
   }
 
   prepareOpenAtPage(uri: vscode.Uri, page: number): number {
     const key = this.documentKey(uri);
     const request = { id: this.nextRequestId++, page };
-    this.pendingPages.set(key, request);
+    const requests = this.pendingPages.get(key) ?? [];
+    requests.push(request);
+    this.pendingPages.set(key, requests);
     this.log(uri, page, "queued for new panel");
     setTimeout(() => {
-      if (this.pendingPages.get(key)?.id === request.id) {
-        this.pendingPages.delete(key);
+      if (this.removePendingPage(key, request.id)) {
         this.log(uri, page, "expired before panel creation");
       }
     }, 30_000);
@@ -94,7 +82,7 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
 
   clearPreparedPage(uri: vscode.Uri, requestId: number): void {
     const key = this.documentKey(uri);
-    if (this.pendingPages.get(key)?.id === requestId) this.pendingPages.delete(key);
+    this.removePendingPage(key, requestId);
   }
 
   openCustomDocument(uri: vscode.Uri): PdfDocument {
@@ -103,8 +91,9 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
 
   resolveCustomEditor(document: PdfDocument, panel: vscode.WebviewPanel): void {
     const key = this.documentKey(document.uri);
-    const initialPage = this.pendingPages.get(key)?.page;
-    this.pendingPages.delete(key);
+    const requests = this.pendingPages.get(key);
+    const initialPage = requests?.shift()?.page;
+    if (requests?.length === 0) this.pendingPages.delete(key);
     const documentPanels = this.panels.get(key) ?? new Set<vscode.WebviewPanel>();
     documentPanels.add(panel);
     this.panels.set(key, documentPanels);
@@ -184,6 +173,16 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
   private documentKey(uri: vscode.Uri): string {
     const key = path.resolve(uri.fsPath);
     return process.platform === "win32" ? key.toLocaleLowerCase("en-US") : key;
+  }
+
+  private removePendingPage(key: string, requestId: number): boolean {
+    const requests = this.pendingPages.get(key);
+    if (!requests) return false;
+    const index = requests.findIndex((request) => request.id === requestId);
+    if (index < 0) return false;
+    requests.splice(index, 1);
+    if (requests.length === 0) this.pendingPages.delete(key);
+    return true;
   }
 
   private log(uri: vscode.Uri, page: number, status: string): void {

@@ -38,12 +38,14 @@ test("the packaged EditorLM viewer waits for PDF.js pages before applying the re
   assert.match(viewerScript, /case "goToPage":[\s\S]*applyPage\(event\.data\.page\)/);
   assert.match(viewerScript, /vscode\.postMessage\(\{ pdfPageApplied: page \}\)/);
   assert.match(providerSource, /editorlm\.pdfView/);
-  assert.match(providerSource, /navigateOpenPanel/);
   assert.match(providerSource, /prepareOpenAtPage/);
   assert.match(providerSource, /initialPage/);
+  assert.match(providerSource, /supportsMultipleEditorsPerDocument:\s*true/);
+  assert.match(providerSource, /const requests = this\.pendingPages\.get\(key\) \?\? \[\]/);
   assert.match(providerSource, /EditorLM PDF Navigation/);
-  assert.match(extensionSource, /navigateOpenPanel\(resource, target\.page\)/);
-  assert.match(extensionSource, /prepareOpenAtPage\(resource, target\.page\)[\s\S]*"vscode\.openWith",\s*resource,/);
+  assert.match(extensionSource, /prepareOpenAtPage\(resource, target\.page\)[\s\S]*"vscode\.openWith",\s*resource,[\s\S]*viewColumn:\s*vscode\.ViewColumn\.Beside/);
+  assert.doesNotMatch(extensionSource, /navigateOpenPanel\(resource, target\.page\)/);
+  assert.doesNotMatch(extensionSource, /matchingTabs/);
   assert.doesNotMatch(extensionSource, /resource\.with\(\{ fragment: `page=/);
   assert.match(license, /Apache License/);
 });

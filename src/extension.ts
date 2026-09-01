@@ -253,24 +253,13 @@ async function openPdfAtPage(
   const resource = vscode.Uri.file(target.absolutePath);
   await vscode.workspace.fs.stat(resource);
 
-  if (await pdfViewerProvider.navigateOpenPanel(resource, target.page)) return;
-
-  const matchingTabs = vscode.window.tabGroups.all.flatMap((group) => group.tabs).filter((tab) => {
-    const input = tab.input;
-    return input instanceof vscode.TabInputCustom
-      && input.uri.fsPath.localeCompare(resource.fsPath, undefined, { sensitivity: "accent" }) === 0;
-  });
-  if (matchingTabs.length > 0) {
-    await vscode.window.tabGroups.close(matchingTabs, true);
-  }
-
   const requestId = pdfViewerProvider.prepareOpenAtPage(resource, target.page);
   try {
     await vscode.commands.executeCommand(
       "vscode.openWith",
       resource,
       editorLmPdfViewType,
-      { preview: false },
+      { preview: false, viewColumn: vscode.ViewColumn.Beside },
     );
   } catch (error) {
     pdfViewerProvider.clearPreparedPage(resource, requestId);
