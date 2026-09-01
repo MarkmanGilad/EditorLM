@@ -151,7 +151,7 @@ def verify_runtime():
     return command, tessdata, version, runtime_signature
 
 
-def run_tesseract(command, tessdata, arguments):
+def run_tesseract(command, tessdata, arguments, cwd=None):
     result = subprocess.run(
         command + arguments,
         capture_output=True,
@@ -159,6 +159,7 @@ def run_tesseract(command, tessdata, arguments):
         encoding="utf-8",
         errors="replace",
         env={**os.environ, "TESSDATA_PREFIX": str(tessdata)},
+        cwd=str(cwd) if cwd else None,
     )
     if result.returncode != 0:
         detail = clean(result.stderr or result.stdout)[:500]
@@ -166,9 +167,19 @@ def run_tesseract(command, tessdata, arguments):
     return result
 
 
-def orient_image(image, image_path, command, tessdata):
+def relative_tesseract_path(project_root, path):
     try:
-        result = run_tesseract(command, tessdata, [str(image_path), "stdout", "--tessdata-dir", str(tessdata), "-l", "osd", "--psm", "0"])
+        return str(path.relative_to(project_root))
+    except ValueError:
+        return str(path)
+
+
+def orient_image(project_root, image, image_path, command, tessdata):
+    try:
+        result = run_tesseract(command, tessdata, [
+            relative_tesseract_path(project_root, image_path), "stdout", "--tessdata-dir", str(tessdata),
+            "-l", "osd", "--psm", "0",
+        ], project_root)
         match = re.search(r"Rotate:\s*(0|90|180|270)", result.stdout + "\n" + result.stderr)
         rotation = int(match.group(1)) if match else 0
         if rotation:
@@ -204,12 +215,12 @@ def parse_tsv(path):
     return words
 
 
-def ocr_image(image_path, raw_base, command, tessdata):
+def ocr_image(project_root, image_path, raw_base, command, tessdata):
     raw_base.parent.mkdir(parents=True, exist_ok=True)
     run_tesseract(command, tessdata, [
-        str(image_path), str(raw_base), "--tessdata-dir", str(tessdata),
+        relative_tesseract_path(project_root, image_path), relative_tesseract_path(project_root, raw_base), "--tessdata-dir", str(tessdata),
         "-l", LANGUAGES, "--oem", "1", "--psm", "3", "txt", "tsv",
-    ])
+    ], project_root)
     text_path = raw_base.with_suffix(".txt")
     tsv_path = raw_base.with_suffix(".tsv")
     if not text_path.is_file() or not tsv_path.is_file():
@@ -462,8 +473,8 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
                     "rawTextPath": relative_artifact(project_root, paths["rawText"]),
                 }
             else:
-                image, rotation = orient_image(image, paths["image"], command, tessdata)
-                text, words = ocr_image(paths["image"], paths["rawBase"], command, tessdata)
+                image, rotation = orient_image(project_root, image, paths["image"], command, tessdata)
+                text, words = ocr_image(project_root, paths["image"], paths["rawBase"], command, tessdata)
                 page_record = {
                     "page": page_number, "mode": mode, "rotationApplied": rotation,
                     "imagePath": relative_artifact(project_root, paths["image"]),

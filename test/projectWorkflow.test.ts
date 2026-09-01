@@ -1062,6 +1062,27 @@ test("Stage 10 OCR creates a review queue and only publishes reviewed canonical 
   }
 });
 
+test("Stage 10 OCR passes relative paths to Tesseract in a Hebrew-named project", async () => {
+  const root = await mkdtemp(join(tmpdir(), "עורך-ocr-relative-"));
+  try {
+    await initializeProject(root, { conversation: "Hebrew", artifact: "Hebrew" });
+    const imagePath = join(root, "sources", "סריקה בעברית.png");
+    await execFileAsync("python", ["-c", "from PIL import Image; import sys; Image.new('RGB',(500,300),'white').save(sys.argv[1])", imagePath]);
+    const environment = await fakeOcrEnvironment(root);
+
+    await runOcrSource(root, "sources/סריקה בעברית.png", false, environment);
+
+    const log = await readFile(environment.FAKE_TESSERACT_LOG!, "utf8");
+    const ocrLine = log.split(/\r?\n/).find((line) => line.endsWith("txt tsv"))!;
+    const imageAndOutput = ocrLine.split(" --tessdata-dir")[0];
+    assert.doesNotMatch(imageAndOutput, new RegExp(root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    assert.match(imageAndOutput, /\.editorlm[\\/]processed[\\/].*pages[\\/]page-0001\.png/);
+    assert.match(imageAndOutput, /\.editorlm[\\/]processed[\\/].*raw[\\/]page-0001/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("Stage 10 agent vision renders without Tesseract and requires a complete page transcription", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-agent-vision-"));
   try {
@@ -2038,6 +2059,11 @@ test("initialization creates the approved local project shell from packaged Mark
       assert.equal(installed, renderManagedAsset(source, 2), `${skillName} should come from its packaged Markdown asset`);
       assertManagedSkillEnvelope(installed, skillName, maximumManagedSkillWords[skillName]);
     }
+
+    const sourceProcessingSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "utf8");
+    assert.match(sourceProcessingSkill, /Use only EditorLM PDF\/OCR tools/);
+    assert.match(sourceProcessingSkill, /Process one scanned source at a time/);
+    assert.match(sourceProcessingSkill, /do not use ad-hoc commands or environment changes/);
 
     for (const relativePath of [
       ["source-processing", "references", "convertible-sources.md"],
