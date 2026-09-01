@@ -312,3 +312,29 @@ Page-aware readable text is the normal representation for every paginated source
 Stage 10 ends with universal canonical page text and page provenance. It does not decide whether a page is medically, legally, or academically relevant. Stage 8 consumes the page mappings while preserving coherent semantic units that may span adjacent pages, and Stage 9 may use verified page selections to create a general evidence packet.
 
 Automated tests cover selectable, OCR, agent-vision, and mixed-mode pages; typed and legacy location fields; unresolved text, resume/correction behavior, unchanged source hashes, and runtime compatibility with legacy location maps. The managed tool accepts `--agent-vision-pages 2,5-7`; unselected non-selectable pages remain on local OCR, while `--agent-vision` retains source-wide routing. Routing discovery is now explicit in the managed visual-verification reference, and rerouting reuses unchanged OCR pages when the source and OCR runtime are unchanged. Every completed physical page receives a 1-based typed location entry, including blank or unresolved text. Representative mixed-language and multi-image evaluation remains required before release acceptance.
+
+## Proposed follow-up — parallel visual review for long scanned sources
+
+**Status:** Planned; no implementation is included in the current release.
+
+### Goal
+
+Reduce elapsed time for large scanned sources that need visual transcription while preserving page provenance, resumability, and one canonical publication step.
+
+### Workflow: serial versus parallel
+
+1. **Serial — prepare and OCR one source.** Render each required page once at 300 DPI and retain its page number, source fingerprint, image fingerprint, and review state. Run local OCR for every non-selectable page, then queue pages with empty, implausibly short, noisy, or low-confidence output. Use a small visual sample to detect comparable pages with plausible but materially wrong OCR.
+2. **Parallel — independent page transcription.** The coordinator assigns the queued pages to separate, non-overlapping page ranges; a document map is not needed for this fixed page-range split. Each Codex native subagent writes only immutable per-page JSON review records under the processed-source directory. A record includes page number, corrected transcription or unresolved note, status, and source/image fingerprints.
+3. **Serial — publish canonical text.** The coordinator validates complete page coverage and fingerprints, then merges records in page order into `ocr/corrections.jsonl`, `parsed-text.txt`, and the location map. No worker writes these shared canonical files.
+4. **Serial — map a long document.** One coordinator creates `DOCUMENT_MAP.md` from the complete canonical text: the chronological structure, physical section boundaries, page ranges, and each section's scope. This is the sole document map for the source; workers never create or change it.
+5. **Parallel — section summaries.** After canonical text and the document map are complete, Codex may assign independent mapped sections to native subagents for both a neutral section summary and a Project-Subject section summary. Workers cite only their assigned original page ranges and write separate section-summary files.
+6. **Serial — synthesize and publish.** The coordinator checks that every mapped section has both summaries, resolves duplication or contradiction, writes the two source-level summaries, then updates corpus records. It embeds only when no unresolved material remains or the user explicitly skips it.
+7. **Serial — unresolved reporting.** Treat batches as internal context and scheduling limits. After source-processing approval, Codex continues through all batches without requesting another user confirmation. Unresolved pages are recorded but do not interrupt remaining approved pages; only after all processing are they listed for Resolve Unclear Sources.
+8. Checkpoint each page and section. An interrupted run resumes only unfinished work.
+
+### Evaluation and acceptance
+
+- Test a representative corpus of at least 100 scanned Hebrew pages containing handwriting, tables, blank pages, and printed text.
+- Compare sequential execution with two-, three-, and four-way Codex-native page ranges.
+- Measure elapsed time, complete page coverage, duplicate or missing records, restart behavior, visual-transcription quality, and model/rate-limit failures.
+- Start with at most three concurrent page ranges. Raise the limit only when the representative evaluation shows no quality or reliability regression.

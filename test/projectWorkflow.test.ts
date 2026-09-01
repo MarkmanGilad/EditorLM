@@ -2204,9 +2204,12 @@ test("an existing project receives all current packaged workflow assets", async 
     assert.match(visualReference, /ocr\/corrections\.jsonl/);
     assert.match(visualReference, /more than ten/);
     assert.match(visualReference, /Do not mark a page unresolved because it is queued or has low OCR confidence/);
+    assert.match(visualReference, /Do not stop for an unresolved page/);
+    assert.doesNotMatch(visualReference, /If any page is unresolved, stop/);
     assert.match(visualReference, /Resolve Unclear Sources/);
     const unclearSourcesSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "resolve-unclear-sources", "SKILL.md"), "utf8");
     assert.match(unclearSourcesSkill, /User-supplied text/);
+    assert.match(unclearSourcesSkill, /after all possible Source Processing work/);
     assert.doesNotMatch(processingSkill, /RTF remains unsupported/);
     assert.doesNotMatch(processingSkill, /Stage\s+\d/);
     assert.doesNotMatch(processingSkill, /unsupported formats such as HTML or RTF/);

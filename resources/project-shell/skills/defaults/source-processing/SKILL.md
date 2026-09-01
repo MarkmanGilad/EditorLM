@@ -20,4 +20,4 @@ Choose exactly one complete route; do not combine routes or return here for late
 - Use [Convertible sources](references/convertible-sources.md) for text, Markdown, code, Office files, HTML, spreadsheets, or a PDF with selectable text.
 - Use [Visual sources](references/visual-sources.md) for an image, a scanned PDF, or a PDF with material scanned pages.
 
-The selected route performs source text, both summaries, and corpus records. If any page cannot be converted, leave its precise unresolved record for Resolve Unclear Sources. A partial result does not complete Source Processing or permit a later stage; continue only when the user explicitly asks to skip Source Processing.
+The selected route performs source text, both summaries, and corpus records. If a page cannot be converted, record it precisely as unresolved, but continue the approved source through all remaining pages and summaries. After that work, use Resolve Unclear Sources to list every unresolved page together. The source remains incomplete and cannot be embedded or used for a later source-grounded stage until unresolved material is resolved or the user explicitly skips it.
