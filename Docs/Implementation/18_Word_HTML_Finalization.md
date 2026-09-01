@@ -1,6 +1,6 @@
 # Stage 18 — Word HTML Finalization
 
-**Status:** Planned. This capability creates a local DOCX working copy or deliverable from Markdown or HTML without using AI for conversion.
+**Status:** Partially implemented. The managed tool, Hebrew DOTX/DOCX templates, Word-automation path, and no-Word Hebrew fallback are implemented. Real Microsoft Word automation and visual-output evaluation remain release checks.
 
 ## Purpose
 

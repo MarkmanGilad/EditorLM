@@ -27,6 +27,7 @@ import { buildOcrSourceScript } from "../src/project/ocrSourceTool.js";
 import { buildEvidencePdfTool } from "../src/project/evidencePdfTool.js";
 import { buildFinalizeDocumentTool } from "../src/project/finalizeDocumentTool.js";
 import { buildHebrewDocxTool } from "../src/project/hebrewDocxTool.js";
+import { buildWordFinalizeTool } from "../src/project/wordFinalizeTool.js";
 import { buildSourceExtractorScript } from "../src/project/sourceExtractor.js";
 import { ensureCodexSidebar, type CodexHost } from "../src/integrations/codexSidebar.js";
 import {
@@ -231,6 +232,22 @@ html, body { direction: rtl !important; text-align: right !important; }
     assert.match(output, /blockquote\{border-right:3px solid #999;border-left:0/);
     assert.match(output, /<h1>כותרת<\/h1>/);
     assert.doesNotMatch(output, /editorlm-hebrew-html-start|&lt;style&gt;|&lt;div/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("managed Word finalizer uses the Hebrew DOCX fallback without Word", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-word-fallback-"));
+  try {
+    await initializeProject(root, { conversation: "Hebrew", artifact: "Hebrew" });
+    await writeFile(join(root, "work", "brief.md"), "# כותרת\n\nטקסט בעברית.\n", "utf8");
+    await execFileAsync("python", [
+      join(root, ".editorlm", "tools", "finalize-word.py"), "--project-root", root,
+      "--source", "work/brief.md", "--force-fallback", "--open-in", "none",
+    ]);
+    const output = await readFile(join(root, "work", "brief.docx"));
+    assert.deepEqual(output.subarray(0, 2), Buffer.from("PK"));
   } finally {
     await rm(root, { recursive: true, force: true });
   }

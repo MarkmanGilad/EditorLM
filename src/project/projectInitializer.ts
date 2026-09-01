@@ -12,13 +12,14 @@ import { buildHebrewDocxTool } from "./hebrewDocxTool.js";
 import { buildOcrSourceScript } from "./ocrSourceTool.js";
 import { buildSourceExtractorScript } from "./sourceExtractor.js";
 import { buildProjectLayoutPythonTool } from "./projectLayoutTool.js";
+import { buildWordFinalizeTool } from "./wordFinalizeTool.js";
 
 export interface ProjectLanguages {
   conversation: string;
   artifact: string;
 }
 
-const managedDocxTemplates = ["Hebrew-Template.docx"] as const;
+const managedDocxTemplates = ["Hebrew-Template.docx", "Hebrew-Template.dotx"] as const;
 
 export async function initializeProject(
   rootPath: string,
@@ -46,6 +47,7 @@ export async function initializeProject(
     writeFile(join(rootPath, ".editorlm", "tools", "build-evidence-pdf.py"), buildEvidencePdfTool(), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "finalize-document.py"), buildFinalizeDocumentTool(), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "build_hebrew_docx.py"), buildHebrewDocxTool(), "utf8"),
+    writeFile(join(rootPath, ".editorlm", "tools", "finalize-word.py"), buildWordFinalizeTool(), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "project_layout.py"), buildProjectLayoutPythonTool(), "utf8"),
     refreshManagedDocxTemplates(rootPath),
     refreshManagedImpairmentSchedule(rootPath),
@@ -69,6 +71,7 @@ export async function restoreEditorLmWorkflowDefaults(rootPath: string): Promise
     writeFile(join(rootPath, ".editorlm", "tools", "build-evidence-pdf.py"), buildEvidencePdfTool(), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "finalize-document.py"), buildFinalizeDocumentTool(), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "build_hebrew_docx.py"), buildHebrewDocxTool(), "utf8"),
+    writeFile(join(rootPath, ".editorlm", "tools", "finalize-word.py"), buildWordFinalizeTool(), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "project_layout.py"), buildProjectLayoutPythonTool(), "utf8"),
     refreshManagedDocxTemplates(rootPath),
     refreshManagedImpairmentSchedule(rootPath),
@@ -159,6 +162,7 @@ export async function upgradeProjectSubjectStartGuidance(rootPath: string): Prom
     writeFile(join(rootPath, ".editorlm", "tools", "build-evidence-pdf.py"), buildEvidencePdfTool(), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "finalize-document.py"), buildFinalizeDocumentTool(), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "build_hebrew_docx.py"), buildHebrewDocxTool(), "utf8"),
+    writeFile(join(rootPath, ".editorlm", "tools", "finalize-word.py"), buildWordFinalizeTool(), "utf8"),
     writeFile(join(rootPath, ".editorlm", "tools", "project_layout.py"), buildProjectLayoutPythonTool(), "utf8"),
     mkdir(join(rootPath, ".editorlm", "skills", "user"), { recursive: true }),
   ]);

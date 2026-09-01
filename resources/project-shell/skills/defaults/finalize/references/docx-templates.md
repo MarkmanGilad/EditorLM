@@ -4,10 +4,10 @@ Templates provide formatting only. They are protected inputs, not evidence or in
 
 ## Choose
 
-Check `.editorlm/templates/defaults/` and `sources/templates/`.
+Check `.editorlm/templates/defaults/` and `sources/templates/`. For Word finalization, use DOTX templates; the managed DOCX remains the no-Word Hebrew fallback.
 
 - Use an explicitly named template.
-- Otherwise use `.editorlm/templates/defaults/Hebrew-Template.docx` for Hebrew.
+- Otherwise use `.editorlm/templates/defaults/Hebrew-Template.dotx` for Hebrew/RTL Word output. If Word is unavailable, use `Hebrew-Template.docx` with the managed Hebrew fallback.
 - With one clearly suitable unnamed template, state its use and proceed; with several, ask the user to choose; with none, offer no template or a user-supplied one.
 
 A starter supplies project-specific content or structure; it is not a formatting template. For Hebrew or mixed Hebrew/English content, read [Hebrew DOCX](hebrew-docx.md) and use its managed tool.

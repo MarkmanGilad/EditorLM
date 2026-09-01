@@ -25,6 +25,7 @@ Open each file created or updated under `work/` with `editorlm_open_project_file
 | `ocr-source.py` | Read a scanned or image source with OCR or agent vision. | Source Processing scope |
 | `build-evidence-pdf.py` | Build an evidence PDF from approved original pages. | Approved page list |
 | `build_hebrew_docx.py` | Create a Hebrew or mixed-language DOCX. | User request |
+| `finalize-word.py` | Create a DOCX through local Word, or use the Hebrew DOCX fallback. | Finalize request |
 | `finalize-document.py` | Use managed Pandoc to create HTML or PDF from a Markdown working document. | Finalize request |
 
 <!-- editorlm-managed-tools: v2 -->
@@ -68,6 +69,10 @@ Follow [Evidence Packet](../skills/defaults/evidence-packet/SKILL.md). Save the 
 ## Hebrew DOCX
 
 Follow [Finalize](../skills/defaults/finalize/SKILL.md) and its [Hebrew DOCX reference](../skills/defaults/finalize/references/hebrew-docx.md). Do not replace `build_hebrew_docx.py` with ad hoc `python-docx` code.
+
+## Word DOCX
+
+For Markdown or HTML under `work/`, use `finalize-word.py`. It converts Markdown to local HTML without AI, saves the DOCX beside the source by default, and leaves a tool-owned Word window open unless asked otherwise. Hebrew/RTL output selects the managed DOTX template; when several DOTX templates are eligible, present their filenames for the user to choose. Use `--open-in vscode` for the existing VS Code viewer or `--open-in none` to close Word.
 
 ## HTML and PDF
 
