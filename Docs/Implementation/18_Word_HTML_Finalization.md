@@ -1,0 +1,55 @@
+# Stage 18 — Word HTML Finalization
+
+**Status:** Planned. This capability creates a local DOCX working copy or deliverable from Markdown or HTML without using AI for conversion.
+
+## Purpose
+
+Add one managed local tool, `.editorlm/tools/finalize-word.py`, for an agent-approved request to create a DOCX through a locally installed Microsoft Word application. The tool accepts a Markdown or HTML working document beneath `work/` and writes a new `.docx` in the same folder by default; it never changes the input, a template, or any source file.
+
+Markdown conversion is deterministic: the tool first invokes the managed Pandoc finalizer to create a temporary HTML file under `.editorlm/tmp/`. HTML input bypasses that conversion. The tool then uses Word to open the HTML and save a DOCX; this is an import operation, not an upload to a service and does not involve an AI model.
+
+## Word availability and automatic saving
+
+On Windows, detect the locally installed Word desktop application and automate it through its supported COM interface. Run Word invisibly where possible, disable alerts, open the local HTML, and call `SaveAs2` with Word's DOCX format and the exact absolute output path. When `--output` is omitted, that path is the source document's parent folder with its filename changed to `.docx`; Markdown's temporary HTML never changes this destination. Verify that the output exists and is a valid Office package, close the document, and quit only the Word instance started by the tool. Therefore, **the DOCX can be saved automatically**; the user does not need to manually use Save As.
+
+Do not change Word's global default save folder. Explicitly passing the source-folder output path makes saving reliable without altering the user's Word settings.
+
+On macOS, add the same behavior only after an automated test confirms the installed Microsoft Word version exposes the needed AppleScript operations. If Word is absent, automation access is denied, an interactive dialog appears, or output validation fails, do not claim that a DOCX was created through Word.
+
+## Template contract
+
+The command accepts an optional `--template` DOTX path. DOTX is the standard format for a reusable Word formatting template: Word creates a new DOCX from it, and the template remains unchanged. Template insertion is allowed only at one explicit marker, selected in this order:
+
+1. A Word content control tagged `EditorLMContent`.
+2. A Word bookmark named `EDITORLM_CONTENT`.
+
+The tool clears only that range and inserts the converted HTML there, preserving the surrounding template layout, headers, footers, sections, and existing styles. A template without one of these markers is rejected rather than guessing a location. The existing template-selection rules still apply: an explicitly named DOTX template wins; otherwise Hebrew or mixed Hebrew/English output uses `.editorlm/templates/defaults/Hebrew-Template.dotx`; several unnamed user templates require a user choice.
+
+## Fallback without Word
+
+When Word is not available, use the current managed converter rather than trying to install Word or use a cloud service. The fallback uses the existing `.editorlm/templates/defaults/Hebrew-Template.docx` and `build_hebrew_docx.py` for Hebrew or mixed-direction documents. It supports only the Markdown subset it already accepts; inline markup, links, code, and unsupported template placement must fail clearly. The fallback must state that Word import was unavailable. A later extension may add deterministic Pandoc DOCX fallback for non-Hebrew documents, but it is not silently implied by this stage.
+
+## Command shape and safety
+
+```text
+finalize-word.py --source work/document.md [--output work/document.docx] [--template sources/templates/letter.dotx]
+```
+
+- Accept only `.md` or `.html` sources and `.docx` outputs beneath `work/`; omit `--output` to save alongside the source. The Word route accepts `.dotx` templates from `sources/templates/` or the managed template directory; the no-Word fallback uses the managed DOCX template.
+- Stage generated HTML and Word's temporary files beneath `.editorlm/tmp/`, then publish only a validated DOCX to `work/`.
+- Reject traversal, a missing source/template/marker, output overwrite unless explicitly requested, Word macro-enabled formats, and a template outside the allowed locations.
+- Do not start, close, or interfere with a user-owned Word process; do not transmit document contents outside the computer.
+- Preserve the existing Hebrew bidi/language rules. Word import must not override a template's protected header, footer, section, or default language settings.
+
+## Validation and release tests
+
+1. Markdown with headings, lists, tables, links, Hebrew, English, and mixed-direction text produces semantic HTML without an AI call.
+2. A Windows Word integration test opens the generated HTML, automatically saves a valid DOCX, and confirms the original input and template bytes are unchanged.
+3. Content-control and bookmark templates receive content only at the marker; headers, footers, sections, and surrounding text remain unchanged.
+4. The managed Hebrew DOTX template is selected by default for Word automation; the managed Hebrew DOCX template is selected for the no-Word fallback. Both rendered outputs have correct direction, lists, punctuation, and filename fields.
+5. Missing Word, denied automation, missing marker, invalid output, and unsupported fallback Markdown fail without publishing a partial DOCX.
+6. A real Word-rendered Hebrew and mixed Hebrew/English output is visually inspected on every page before release. macOS support remains unavailable until the corresponding real-Word test passes.
+
+## Skill and user-facing guidance changes
+
+Update Finalize guidance only after the tool and tests exist. It should route a requested DOCX through Word when available, explain that saving is automatic, and identify the fallback accurately. Source Processing remains unchanged: HTML source extraction continues to use `extract-html.py` and is unrelated to this delivery tool.
