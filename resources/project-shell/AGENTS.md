@@ -65,7 +65,7 @@ Specialized actions support the required workflow; they do not replace a require
 
 - Preserve every original under `sources/`. Starters, examples, and templates are protected inputs, not evidence.
 - Ground material claims in original sources. Never invent evidence or claim a required check is complete without performing it.
-- Keep user-facing documents under `work/` and internal files under `.editorlm/`. Cite original PDF pages using the format in `.editorlm/tools/README.md`.
+- Keep `work/` limited to user-facing documents and explicitly requested deliverables. Never put helper scripts, source code, manifests, logs, scratch files, renderings, or other internal temporary artifacts there; use `.editorlm/tmp/` for temporary internal files and `.editorlm/tools/` only for EditorLM-managed tools. Cite original PDF pages using the format in `.editorlm/tools/README.md`.
 - A changed or newly registered source makes its corpus scope incomplete. Do not continue source-grounded work until it is processed, or the user explicitly names that stage to skip.
 - Ask before web searches, downloads, non-EditorLM provider calls, package installation, or environment changes. Installation consent already authorizes embedding and semantic queries.
 

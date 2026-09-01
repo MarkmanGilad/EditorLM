@@ -2016,6 +2016,8 @@ test("initialization creates the approved local project shell from packaged Mark
     assert.match(agentsAsset, /PROJECT_SETTINGS\.md/);
     assert.match(agentsAsset, /relevant user skill overrides/i);
     assert.match(agentsAsset, /Never invent evidence/);
+    assert.match(agentsAsset, /Never put helper scripts, source code, manifests, logs, scratch files, renderings, or other internal temporary artifacts there/);
+    assert.match(agentsAsset, /use `\.editorlm\/tmp\/` for temporary internal files/);
 
     const settings = await readFile(join(root, ".editorlm", "PROJECT_SETTINGS.md"), "utf8");
     assert.match(settings, /^conversation_language: Hebrew\r?$/m);
