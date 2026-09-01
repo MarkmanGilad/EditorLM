@@ -10,9 +10,19 @@ Markdown conversion is deterministic: the tool first invokes the managed Pandoc 
 
 ## Word availability and automatic saving
 
-On Windows, detect the locally installed Word desktop application and automate it through its supported COM interface. Run Word invisibly where possible, disable alerts, open the local HTML, and call `SaveAs2` with Word's DOCX format and the exact absolute output path. When `--output` is omitted, that path is the source document's parent folder with its filename changed to `.docx`; Markdown's temporary HTML never changes this destination. Verify that the output exists and is a valid Office package, close the document, and quit only the Word instance started by the tool. Therefore, **the DOCX can be saved automatically**; the user does not need to manually use Save As.
+On Windows, detect the locally installed Word desktop application and automate it through its supported COM interface. Run Word invisibly where possible, disable alerts, open the local HTML, and call `SaveAs2` with Word's DOCX format and the exact absolute output path. When `--output` is omitted, that path is the source document's parent folder with its filename changed to `.docx`; Markdown's temporary HTML never changes this destination. Verify that the output exists and is a valid Office package. Therefore, **the DOCX can be saved automatically**; the user does not need to manually use Save As.
 
 Do not change Word's global default save folder. Explicitly passing the source-folder output path makes saving reliable without altering the user's Word settings.
+
+## Post-save viewing
+
+The command supports `--open-in none|vscode|word`, defaulting to `none`.
+
+- `vscode`: the agent opens the completed DOCX with the existing `editorlm_open_project_file` tool, which uses the project's configured local Office viewer. The Word automation closes its own document and quits its own Word instance first.
+- `word`: the tool opens the completed DOCX in the Word instance it created, makes the window visible, and leaves both the document and that Word instance open for the user. It must not close or alter any pre-existing user-owned Word process.
+- `none`: the tool closes its document and quits only its own Word instance after validation.
+
+Word is never left open after a failed conversion or failed output validation.
 
 On macOS, add the same behavior only after an automated test confirms the installed Microsoft Word version exposes the needed AppleScript operations. If Word is absent, automation access is denied, an interactive dialog appears, or output validation fails, do not claim that a DOCX was created through Word.
 
@@ -34,7 +44,7 @@ When Word is not available, use the current managed converter rather than trying
 ## Command shape and safety
 
 ```text
-finalize-word.py --source work/document.md [--output work/document.docx] [--template sources/templates/letter.dotx]
+finalize-word.py --source work/document.md [--output work/document.docx] [--template sources/templates/letter.dotx] [--open-in none|vscode|word]
 ```
 
 - Accept only `.md` or `.html` sources and `.docx` outputs beneath `work/`; omit `--output` to save alongside the source. The Word route accepts `.dotx` templates from `sources/templates/` or the managed template directory; the no-Word fallback uses the managed DOCX template.
@@ -51,6 +61,7 @@ finalize-word.py --source work/document.md [--output work/document.docx] [--temp
 4. Hebrew/RTL detection uses both project language and document text; the agent lists multiple eligible templates and asks the user to choose. The managed Hebrew DOTX template is selected by default for Word automation only when no choice is required; the managed Hebrew DOCX template is selected for the no-Word fallback. Both rendered outputs have correct direction, lists, punctuation, and filename fields.
 5. Missing Word, denied automation, missing marker, invalid output, and unsupported fallback Markdown fail without publishing a partial DOCX.
 6. A real Word-rendered Hebrew and mixed Hebrew/English output is visually inspected on every page before release. macOS support remains unavailable until the corresponding real-Word test passes.
+7. `--open-in vscode` opens the completed file through the existing VS Code viewer; `--open-in word` visibly leaves only the tool-owned Word window open; and `none` closes only the tool-owned instance.
 
 ## Skill and user-facing guidance changes
 
