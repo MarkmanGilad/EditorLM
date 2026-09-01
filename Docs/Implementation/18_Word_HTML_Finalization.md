@@ -23,7 +23,9 @@ The command accepts an optional `--template` DOTX path. DOTX is the standard for
 1. A Word content control tagged `EditorLMContent`.
 2. A Word bookmark named `EDITORLM_CONTENT`.
 
-The tool clears only that range and inserts the converted HTML there, preserving the surrounding template layout, headers, footers, sections, and existing styles. A template without one of these markers is rejected rather than guessing a location. The existing template-selection rules still apply: an explicitly named DOTX template wins; otherwise Hebrew or mixed Hebrew/English output uses `.editorlm/templates/defaults/Hebrew-Template.dotx`; several unnamed user templates require a user choice.
+The tool clears only that range and inserts the converted HTML there, preserving the surrounding template layout, headers, footers, sections, and existing styles. A template without one of these markers is rejected rather than guessing a location.
+
+Before selecting a default, determine whether the document is Hebrew/RTL from the project artifact-language setting and the document's first strong-direction characters. Treat either signal as Hebrew/RTL. An explicitly named DOTX template always wins. Otherwise, if several eligible DOTX templates exist, the agent lists their filenames and asks the user to select one; it does not guess. If no choice is needed, Hebrew/RTL output uses `.editorlm/templates/defaults/Hebrew-Template.dotx`; non-RTL output uses the single applicable template only when one exists.
 
 ## Fallback without Word
 
@@ -46,10 +48,10 @@ finalize-word.py --source work/document.md [--output work/document.docx] [--temp
 1. Markdown with headings, lists, tables, links, Hebrew, English, and mixed-direction text produces semantic HTML without an AI call.
 2. A Windows Word integration test opens the generated HTML, automatically saves a valid DOCX, and confirms the original input and template bytes are unchanged.
 3. Content-control and bookmark templates receive content only at the marker; headers, footers, sections, and surrounding text remain unchanged.
-4. The managed Hebrew DOTX template is selected by default for Word automation; the managed Hebrew DOCX template is selected for the no-Word fallback. Both rendered outputs have correct direction, lists, punctuation, and filename fields.
+4. Hebrew/RTL detection uses both project language and document text; the agent lists multiple eligible templates and asks the user to choose. The managed Hebrew DOTX template is selected by default for Word automation only when no choice is required; the managed Hebrew DOCX template is selected for the no-Word fallback. Both rendered outputs have correct direction, lists, punctuation, and filename fields.
 5. Missing Word, denied automation, missing marker, invalid output, and unsupported fallback Markdown fail without publishing a partial DOCX.
 6. A real Word-rendered Hebrew and mixed Hebrew/English output is visually inspected on every page before release. macOS support remains unavailable until the corresponding real-Word test passes.
 
 ## Skill and user-facing guidance changes
 
-Update Finalize guidance only after the tool and tests exist. It should route a requested DOCX through Word when available, explain that saving is automatic, and identify the fallback accurately. Source Processing remains unchanged: HTML source extraction continues to use `extract-html.py` and is unrelated to this delivery tool.
+Update the managed `finalize` skill and its DOCX-template reference only after the tool and tests exist. They must route a requested DOCX through Word when available, explain that saving is automatic, detect Hebrew/RTL before default selection, list multiple eligible templates for the agent to present to the user, and identify the fallback accurately. Source Processing remains unchanged: HTML source extraction continues to use `extract-html.py` and is unrelated to this delivery tool.
