@@ -8,6 +8,9 @@ PYTHON_VERSION="3.12.10"
 PYTHON_PACKAGE_URL="https://www.python.org/ftp/python/3.12.10/python-3.12.10-macos11.pkg"
 LIBREOFFICE_VERSION="26.8.0"
 LIBREOFFICE_APP="/Applications/LibreOffice.app"
+PANDOC_VERSION="3.10.2"
+PANDOC_RUNTIME_ROOT="$HOME/Library/Application Support/EditorLM/runtime/pandoc-$PANDOC_VERSION"
+PANDOC_EXECUTABLE="$PANDOC_RUNTIME_ROOT/bin/pandoc"
 VSCODE_DOWNLOAD_URL="https://update.code.visualstudio.com/latest/darwin-universal/stable"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_SUPPORT_ROOT="$HOME/Library/Application Support/EditorLM"
@@ -230,6 +233,46 @@ install_libreoffice_renderer() {
   echo "EditorLM PDF renderer verified."
 }
 
+install_pandoc_runtime() {
+  local architecture asset_name expected_hash archive extract_root extracted_runtime actual_hash
+  if [[ -x "$PANDOC_EXECUTABLE" ]] && "$PANDOC_EXECUTABLE" --version | /usr/bin/head -n 1 | /usr/bin/grep -qx "pandoc $PANDOC_VERSION"; then
+    echo "EditorLM Pandoc runtime verified."
+    return 0
+  fi
+  architecture="$(/usr/bin/uname -m)"
+  if [[ "$architecture" == "arm64" ]]; then
+    asset_name="pandoc-$PANDOC_VERSION-arm64-macOS.zip"
+    expected_hash="A30BD546062F0B29C25F45A71F951B7A1CF4F998D5B43974EA2C2416133F2E99"
+  else
+    asset_name="pandoc-$PANDOC_VERSION-x86_64-macOS.zip"
+    expected_hash="437D378AF72E9648F6FB42C170031218A3C2F31CF5089234CF2D0413F91481D0"
+  fi
+  archive="$TEMP_ROOT/$asset_name"
+  extract_root="$TEMP_ROOT/pandoc"
+  echo "Downloading EditorLM's pinned Pandoc runtime..."
+  /usr/bin/curl --fail --location --retry 3 "https://github.com/jgm/pandoc/releases/download/$PANDOC_VERSION/$asset_name" --output "$archive"
+  actual_hash="$(/usr/bin/shasum -a 256 "$archive" | /usr/bin/awk '{print toupper($1)}')"
+  if [[ "$actual_hash" != "$expected_hash" ]]; then
+    echo "The Pandoc download failed its integrity check."
+    exit 1
+  fi
+  mkdir -p "$extract_root"
+  /usr/bin/ditto -x -k "$archive" "$extract_root"
+  extracted_runtime="$extract_root/pandoc-$PANDOC_VERSION"
+  if [[ ! -x "$extracted_runtime/bin/pandoc" ]]; then
+    echo "The Pandoc archive did not contain the expected executable."
+    exit 1
+  fi
+  mkdir -p "$(dirname "$PANDOC_RUNTIME_ROOT")"
+  rm -rf "$PANDOC_RUNTIME_ROOT"
+  /bin/mv "$extracted_runtime" "$PANDOC_RUNTIME_ROOT"
+  if [[ ! -x "$PANDOC_EXECUTABLE" ]] || ! "$PANDOC_EXECUTABLE" --version | /usr/bin/head -n 1 | /usr/bin/grep -qx "pandoc $PANDOC_VERSION"; then
+    echo "Pandoc installation did not provide the required version."
+    exit 1
+  fi
+  echo "EditorLM Pandoc runtime verified."
+}
+
 find_vscode_app() {
   local candidate
   for candidate in "/Applications/Visual Studio Code.app" "$HOME/Applications/Visual Studio Code.app"; do
@@ -358,6 +401,7 @@ fi
 CURRENT_STEP="Preparing local processing tools"
 set_welcome_content 1
 install_python_runtime
+install_pandoc_runtime
 install_libreoffice_renderer
 
 CURRENT_STEP="Installing Codex and supporting extensions"

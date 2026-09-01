@@ -26,6 +26,11 @@ $pythonInstallerUrl = "https://www.python.org/ftp/python/$pythonVersion/python-$
 $runtimeRoot = Join-Path $env:LOCALAPPDATA "EditorLM\runtime\python-$pythonVersion"
 $runtimePython = Join-Path $runtimeRoot "Scripts\python.exe"
 $runtimeRequirements = Join-Path $PSScriptRoot "python-requirements-runtime.txt"
+$pandocVersion = "3.10.2"
+$pandocUrl = "https://github.com/jgm/pandoc/releases/download/3.10.2/pandoc-3.10.2-windows-x86_64.zip"
+$pandocSha256 = "52487FAAA63F8CEF5363D5A771097DA001228D61C6F44F32ED41B27A98C0278C"
+$pandocRuntimeRoot = Join-Path $env:LOCALAPPDATA "EditorLM\runtime\pandoc-$pandocVersion"
+$pandocExecutable = Join-Path $pandocRuntimeRoot "pandoc.exe"
 $tesseractVersion = "5.5.3"
 $tesseractInstallerUrl = "https://github.com/tesseract-ocr/tesseract/releases/download/5.5.3/tesseract-ocr-w64-setup-5.5.3.20260724.exe"
 $tesseractInstallerSha256 = "BEE9E3434BD94FD65387D9BE28CD467A41F61B1275383B55B0F59A1331270AE4"
@@ -295,6 +300,50 @@ function Install-EditorLmPdfRenderer {
   Write-Host "EditorLM PDF renderer verified."
 }
 
+function Test-EditorLmPandocRuntime {
+  if (-not (Test-Path -LiteralPath $pandocExecutable -PathType Leaf)) { return $false }
+  $versionOutput = @(& $pandocExecutable --version 2>&1)
+  return $LASTEXITCODE -eq 0 -and $versionOutput.Count -gt 0 -and $versionOutput[0] -match "^pandoc $([regex]::Escape($pandocVersion))(\s|$)"
+}
+
+function Install-EditorLmPandocRuntime {
+  if (Test-EditorLmPandocRuntime) {
+    Write-Host "EditorLM Pandoc runtime verified."
+    return
+  }
+  $archivePath = Join-Path $env:TEMP "EditorLM-Pandoc-$pandocVersion.zip"
+  $extractRoot = Join-Path $env:TEMP "EditorLM-Pandoc-$pandocVersion"
+  try {
+    Write-Host "Downloading EditorLM's pinned Pandoc runtime..."
+    Invoke-WebRequest -UseBasicParsing -Uri $pandocUrl -OutFile $archivePath
+    if (-not (Test-EditorLmFileHash $archivePath $pandocSha256)) {
+      throw "The downloaded Pandoc runtime failed its integrity check."
+    }
+    if (Test-Path -LiteralPath $extractRoot) { Remove-Item -LiteralPath $extractRoot -Recurse -Force }
+    Expand-Archive -LiteralPath $archivePath -DestinationPath $extractRoot -Force
+    $extractedRuntime = Join-Path $extractRoot "pandoc-$pandocVersion"
+    $extractedExecutable = Join-Path $extractedRuntime "pandoc.exe"
+    if (-not (Test-Path -LiteralPath $extractedExecutable -PathType Leaf)) {
+      throw "The downloaded Pandoc archive did not contain pandoc.exe."
+    }
+    New-Item -ItemType Directory -Path (Split-Path -Parent $pandocRuntimeRoot) -Force | Out-Null
+    if (Test-Path -LiteralPath $pandocRuntimeRoot) {
+      $resolvedRuntime = (Resolve-Path -LiteralPath $pandocRuntimeRoot).Path
+      $resolvedParent = (Resolve-Path -LiteralPath (Split-Path -Parent $pandocRuntimeRoot)).Path
+      if ((Split-Path -Parent $resolvedRuntime) -ne $resolvedParent -or (Split-Path -Leaf $resolvedRuntime) -ne "pandoc-$pandocVersion") {
+        throw "Refusing to replace an unexpected Pandoc runtime path."
+      }
+      Remove-Item -LiteralPath $resolvedRuntime -Recurse -Force
+    }
+    Move-Item -LiteralPath $extractedRuntime -Destination $pandocRuntimeRoot
+    if (-not (Test-EditorLmPandocRuntime)) { throw "Pandoc installation did not provide the required version." }
+  } finally {
+    if (Test-Path -LiteralPath $archivePath -PathType Leaf) { Remove-Item -LiteralPath $archivePath -Force }
+    if (Test-Path -LiteralPath $extractRoot) { Remove-Item -LiteralPath $extractRoot -Recurse -Force }
+  }
+  Write-Host "EditorLM Pandoc runtime verified."
+}
+
 function Find-CodeCommand {
   $onPath = Get-Command "code.cmd" -ErrorAction SilentlyContinue
   if ($onPath) {
@@ -547,6 +596,7 @@ if ($RuntimeOnly) {
   # state left on disk.
   Install-EditorLmPythonRuntime
   Install-EditorLmOcrRuntime
+  Install-EditorLmPandocRuntime
   Install-EditorLmPdfRenderer
   Write-Host "EditorLM private runtime installation completed."
   if ($LogPath) {
@@ -608,6 +658,7 @@ try {
 
   Install-EditorLmPythonRuntime
   Install-EditorLmOcrRuntime
+  Install-EditorLmPandocRuntime
   Install-EditorLmPdfRenderer
 
   $currentStepName = "Installing Codex"

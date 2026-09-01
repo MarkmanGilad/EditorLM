@@ -1,15 +1,17 @@
-/** Build the managed local Markdown-to-HTML/PDF finalization tool. */
+/** Build the managed Pandoc Markdown-to-HTML/PDF finalization tool. */
 export function buildFinalizeDocumentTool(): string {
   return String.raw`#!/usr/bin/env python3
 """Create a local HTML or PDF delivery copy from a Markdown file under work/."""
 import argparse
-import html
+import os
 import re
 import shutil
 import subprocess
 import tempfile
-from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
+
+
+PANDOC_VERSION = "3.10.2"
 
 
 def relative_work_path(value, suffix):
@@ -32,98 +34,36 @@ def project_file(root, relative):
     return target
 
 
-def inline(value):
-    escaped = html.escape(value, quote=False)
-    return re.sub(r"\[([^\]]+)\]\((https?://[^\s)]+)\)", r'<a href="\2">\1</a>', escaped)
-
-
 def strip_managed_hebrew_html(markdown):
-    content = re.sub(
-        r"^\s*<!-- editorlm-hebrew-html-start -->.*?<!-- editorlm-hebrew-html-end -->\s*",
-        "",
-        markdown,
-        count=1,
-        flags=re.IGNORECASE | re.DOTALL,
-    )
+    content = re.sub(r"^\s*<!-- editorlm-hebrew-html-start -->.*?<!-- editorlm-hebrew-html-end -->\s*", "", markdown, count=1, flags=re.IGNORECASE | re.DOTALL)
     leading_style = re.match(r"^\s*<style>(.*?)</style>\s*", content, flags=re.IGNORECASE | re.DOTALL)
     if leading_style and re.search(r"direction\s*:\s*rtl", leading_style.group(1), flags=re.IGNORECASE):
         content = content[leading_style.end():]
-    content = re.sub(
-        r"^\s*<div\b[^>]*\bdir=[\"']rtl[\"'][^>]*>\s*",
-        "",
-        content,
-        count=1,
-        flags=re.IGNORECASE,
-    )
+    content = re.sub(r"^\s*<div\b[^>]*\bdir=[\"']rtl[\"'][^>]*>\s*", "", content, count=1, flags=re.IGNORECASE)
     return re.sub(r"\s*</div>\s*$", "", content, count=1, flags=re.IGNORECASE)
-
-
-def markdown_html(markdown):
-    blocks, paragraph, items = [], [], []
-    def flush():
-        nonlocal paragraph, items
-        if paragraph:
-            blocks.append("<p>" + "<br>".join(inline(line) for line in paragraph) + "</p>")
-            paragraph = []
-        if items:
-            blocks.append("<ul>" + "".join("<li>" + inline(item) + "</li>" for item in items) + "</ul>")
-            items = []
-    for raw in markdown.splitlines():
-        heading = re.match(r"^(#{1,6})\s+(.+)$", raw)
-        bullet = re.match(r"^[-*+]\s+(.+)$", raw)
-        quote = re.match(r"^>\s?(.+)$", raw)
-        if heading:
-            flush(); level = len(heading.group(1)); blocks.append(f"<h{level}>{inline(heading.group(2))}</h{level}>")
-        elif bullet:
-            if paragraph: flush()
-            items.append(bullet.group(1))
-        elif quote:
-            flush(); blocks.append("<blockquote>" + inline(quote.group(1)) + "</blockquote>")
-        elif not raw.strip():
-            flush()
-        else:
-            if items: flush()
-            paragraph.append(raw)
-    flush()
-    return "\n".join(blocks)
-
-
-class Validator(HTMLParser):
-    pass
 
 
 def artifact_language(root):
     settings = root / ".editorlm" / "PROJECT_SETTINGS.md"
     if not settings.is_file():
         return "English"
-    match = re.search(
-        r"^artifact_language:\s*(English|Hebrew)\s*$",
-        settings.read_text(encoding="utf-8"),
-        flags=re.MULTILINE,
-    )
+    match = re.search(r"^artifact_language:\s*(English|Hebrew)\s*$", settings.read_text(encoding="utf-8"), flags=re.MULTILINE)
     return match.group(1) if match else "English"
 
 
-def make_html(markdown, title, language="English"):
-    rtl = language == "Hebrew"
-    body = markdown_html(strip_managed_hebrew_html(markdown))
-    root_attributes = 'lang="he" dir="rtl"' if rtl else 'lang="en"'
-    body_attributes = ' dir="rtl"' if rtl else ""
-    blockquote_css = (
-        "blockquote{border-right:3px solid #999;border-left:0;padding-right:1rem;padding-left:0;color:#444}"
-        if rtl else
-        "blockquote{border-left:3px solid #999;padding-left:1rem;color:#444}"
-    )
-    rtl_css = ""
-    if rtl:
-        rtl_css = (
-            "html,body{direction:rtl!important;text-align:right!important}"
-            "ul,ol{padding-right:2em!important;padding-left:0!important}"
-            "@media print{html,body{direction:rtl!important;text-align:right!important}}"
-        )
-    document = f"<!doctype html><html {root_attributes}><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{html.escape(title)}</title><style>body{{font-family:system-ui,sans-serif;line-height:1.55;max-width:52rem;margin:3rem auto;padding:0 1rem}}{blockquote_css}a{{color:#0645ad}}{rtl_css}</style></head><body{body_attributes}>{body}</body></html>"
-    parser = Validator(); parser.feed(document); parser.close()
-    return document + "\n"
+def pandoc():
+    candidates = [os.environ.get("EDITORLM_PANDOC"), shutil.which("pandoc")]
+    candidates += [
+        str(Path.home() / "AppData" / "Local" / "EditorLM" / "runtime" / f"pandoc-{PANDOC_VERSION}" / "pandoc.exe"),
+        str(Path.home() / "Library" / "Application Support" / "EditorLM" / "runtime" / f"pandoc-{PANDOC_VERSION}" / "bin" / "pandoc"),
+    ]
+    executable = next((candidate for candidate in candidates if candidate and Path(candidate).is_file()), None)
+    if not executable:
+        raise RuntimeError("Pandoc is required for HTML and PDF finalization. Repair or update the EditorLM installation.")
+    result = subprocess.run([executable, "--version"], capture_output=True, text=True, timeout=15)
+    if result.returncode != 0 or not re.search(rf"^pandoc {re.escape(PANDOC_VERSION)}(?:\s|$)", result.stdout, flags=re.MULTILINE):
+        raise RuntimeError(f"EditorLM requires Pandoc {PANDOC_VERSION}. Repair or update the EditorLM installation.")
+    return executable
 
 
 def soffice():
@@ -132,8 +72,37 @@ def soffice():
     return next((candidate for candidate in candidates if candidate and Path(candidate).is_file()), None)
 
 
+def html_template(language):
+    rtl = language == "Hebrew"
+    html_attributes = 'lang="he" dir="rtl"' if rtl else 'lang="en"'
+    body_attributes = ' dir="rtl"' if rtl else ""
+    blockquote_css = "blockquote{border-right:3px solid #999;border-left:0;padding-right:1rem;padding-left:0;color:#444}" if rtl else "blockquote{border-left:3px solid #999;padding-left:1rem;color:#444}"
+    rtl_css = "html,body{direction:rtl!important;text-align:right!important}ul,ol{padding-right:2em!important;padding-left:0!important}@media print{html,body{direction:rtl!important;text-align:right!important}}" if rtl else ""
+    return f'''<!doctype html>
+<html {html_attributes}>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>$title$</title><style>body{{font-family:system-ui,sans-serif;line-height:1.55;max-width:52rem;margin:3rem auto;padding:0 1rem}}{blockquote_css}a{{color:#0645ad}}{rtl_css}</style></head>
+<body{body_attributes}>$body$</body>
+</html>
+'''
+
+
+def render_html(root, source, output):
+    with tempfile.TemporaryDirectory(prefix="editorlm-finalize-") as directory:
+        directory = Path(directory)
+        clean_source = directory / source.name
+        clean_source.write_text(strip_managed_hebrew_html(source.read_text(encoding="utf-8")), encoding="utf-8")
+        template = directory / "editorlm.html"
+        template.write_text(html_template(artifact_language(root)), encoding="utf-8")
+        result = subprocess.run([
+            pandoc(), str(clean_source), "--from=gfm-raw_html", "--to=html5", "--standalone",
+            "--template", str(template), "--output", str(output), "--metadata", f"title={source.stem}",
+        ], capture_output=True, text=True, timeout=60)
+        if result.returncode != 0 or not output.is_file():
+            raise RuntimeError("Pandoc could not create a valid HTML finalization output.")
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Create an HTML or PDF working deliverable from Markdown.")
+    parser = argparse.ArgumentParser(description="Create an HTML or PDF working deliverable from Markdown with Pandoc.")
     parser.add_argument("--project-root", default=".")
     parser.add_argument("--source", required=True, help="Markdown path beneath work/.")
     parser.add_argument("--output", required=True, help="HTML or PDF path beneath work/.")
@@ -144,16 +113,14 @@ def main():
     output = project_file(root, relative_work_path(args.output, "." + args.format))
     if not source.is_file(): raise ValueError(f"Markdown source does not exist: {args.source}")
     output.parent.mkdir(parents=True, exist_ok=True)
-    rendered = make_html(source.read_text(encoding="utf-8"), source.stem, artifact_language(root))
     if args.format == "html":
-        output.write_text(rendered, encoding="utf-8")
+        render_html(root, source, output)
         return
     renderer = soffice()
-    if not renderer:
-        raise RuntimeError("PDF finalization requires LibreOffice/soffice. Repair or update the EditorLM installation.")
+    if not renderer: raise RuntimeError("PDF finalization requires LibreOffice/soffice. Repair or update the EditorLM installation.")
     with tempfile.TemporaryDirectory(prefix="editorlm-finalize-") as directory:
         intermediate = Path(directory) / (source.stem + ".html")
-        intermediate.write_text(rendered, encoding="utf-8")
+        render_html(root, source, intermediate)
         result = subprocess.run([renderer, "--headless", "--convert-to", "pdf", "--outdir", directory, str(intermediate)], capture_output=True, text=True, timeout=60)
         produced = Path(directory) / (source.stem + ".pdf")
         if result.returncode != 0 or not produced.is_file() or not produced.read_bytes().startswith(b"%PDF-"):

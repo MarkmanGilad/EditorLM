@@ -25,7 +25,7 @@ Open each file created or updated under `work/` with `editorlm_open_project_file
 | `ocr-source.py` | Read a scanned or image source with OCR or agent vision. | Source Processing scope |
 | `build-evidence-pdf.py` | Build an evidence PDF from approved original pages. | Approved page list |
 | `build_hebrew_docx.py` | Create a Hebrew or mixed-language DOCX. | User request |
-| `finalize-document.py` | Create HTML or PDF from a Markdown working document. | Finalize request |
+| `finalize-document.py` | Use managed Pandoc to create HTML or PDF from a Markdown working document. | Finalize request |
 
 <!-- editorlm-managed-tools: v2 -->
 ## Managed-tool update rule
@@ -78,7 +78,7 @@ Follow [Finalize](../skills/defaults/finalize/SKILL.md). Generate an HTML or PDF
 {{PRIVATE_PYTHON_COMMAND}} .editorlm/tools/finalize-document.py --source work/document.md --output work/document.pdf --format pdf
 ```
 
-PDF uses the LibreOffice renderer installed with EditorLM. The script accepts only Markdown inputs and outputs under `work/`.
+Pandoc converts Markdown to HTML with EditorLM's language and RTL template. PDF uses that HTML with the installed LibreOffice renderer. The script accepts only Markdown inputs and outputs under `work/`.
 
 ## PDF links
 

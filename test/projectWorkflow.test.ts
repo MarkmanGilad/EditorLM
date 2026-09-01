@@ -142,10 +142,39 @@ async function runSourceExtractor(root: string, source: string, environment?: No
   ], { env: environment });
 }
 
+async function createFakePandoc(root: string): Promise<string> {
+  const script = join(root, "fake-pandoc.py");
+  const launcher = join(root, "fake-pandoc.cmd");
+  await writeFile(script, `import html, re, sys
+args = sys.argv[1:]
+if args == ["--version"]:
+    print("pandoc 3.10.2")
+    raise SystemExit(0)
+source = open(args[0], encoding="utf-8").read()
+template = open(args[args.index("--template") + 1], encoding="utf-8").read()
+output = args[args.index("--output") + 1]
+title = args[args.index("--metadata") + 1].split("=", 1)[1]
+blocks = []
+for raw in source.splitlines():
+    if not raw.strip(): continue
+    if raw.startswith("# "): blocks.append("<h1>" + html.escape(raw[2:]) + "</h1>")
+    elif raw.startswith("> "): blocks.append("<blockquote>" + html.escape(raw[2:]) + "</blockquote>")
+    else:
+        value = html.escape(raw)
+        value = re.sub(r"\\[([^]]+)\\]\\((https?://[^ )]+)\\)", r'<a href="\\2">\\1</a>', value)
+        blocks.append("<p>" + value + "</p>")
+rendered = template.replace("$title$", title).replace("$body$", "\\n".join(blocks))
+open(output, "w", encoding="utf-8").write(rendered)
+`, "utf8");
+  await writeFile(launcher, `@echo off\r\npython "%~dp0fake-pandoc.py" %*\r\n`, "utf8");
+  return launcher;
+}
+
 test("managed finalizer creates HTML only from a Markdown working file", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-finalize-html-"));
   try {
     await initializeProject(root, { conversation: "English", artifact: "English" });
+    const fakePandoc = await createFakePandoc(root);
     await writeFile(join(root, "work", "brief.md"), "# Brief\n\nA [source](https://example.com).\n", "utf8");
     await execFileAsync("python", [
       join(root, ".editorlm", "tools", "finalize-document.py"),
@@ -153,7 +182,7 @@ test("managed finalizer creates HTML only from a Markdown working file", async (
       "--source", "work/brief.md",
       "--output", "work/brief.html",
       "--format", "html",
-    ]);
+    ], { env: { ...process.env, EDITORLM_PANDOC: fakePandoc } });
     const output = await readFile(join(root, "work", "brief.html"), "utf8");
     assert.match(output, /<html lang="en">/);
     assert.match(output, /<h1>Brief<\/h1>/);
@@ -168,6 +197,7 @@ test("managed finalizer creates document-level RTL HTML for a Hebrew project", a
   const root = await mkdtemp(join(tmpdir(), "editorlm-finalize-hebrew-html-"));
   try {
     await initializeProject(root, { conversation: "Hebrew", artifact: "Hebrew" });
+    const fakePandoc = await createFakePandoc(root);
     await writeFile(
       join(root, "work", "brief.md"),
       `<!-- editorlm-hebrew-html-start -->
@@ -192,7 +222,7 @@ html, body { direction: rtl !important; text-align: right !important; }
       "--source", "work/brief.md",
       "--output", "work/brief.html",
       "--format", "html",
-    ]);
+    ], { env: { ...process.env, EDITORLM_PANDOC: fakePandoc } });
     const output = await readFile(join(root, "work", "brief.html"), "utf8");
     assert.match(output, /<html lang="he" dir="rtl">/);
     assert.match(output, /<body dir="rtl">/);
@@ -1572,6 +1602,10 @@ test("the canonical Windows installer opens one setup window and installs the ad
   assert.match(installer, /Required extension '\$requiredExtension' was not verified/);
   assert.match(installer, /Start-Process/);
   assert.match(installer, /pythonVersion = "3\.12\.10"/);
+  assert.match(installer, /pandocVersion = "3\.10\.2"/);
+  assert.match(installer, /pandoc-3\.10\.2-windows-x86_64\.zip/);
+  assert.match(installer, /52487FAAA63F8CEF5363D5A771097DA001228D61C6F44F32ED41B27A98C0278C/);
+  assert.match(installer, /function Install-EditorLmPandocRuntime/);
   assert.match(installer, /python-\$pythonVersion-amd64\.exe/);
   assert.match(installer, /LOCALAPPDATA.*EditorLM\\runtime/);
   assert.match(installer, /Get-AuthenticodeSignature/);
@@ -1740,6 +1774,10 @@ test("the macOS beta installer uses the verified single-window flow and preserve
   assert.match(installer, /latest\/darwin-universal\/stable/);
   assert.match(installer, /TeamIdentifier=UBF8T346G9/);
     assert.match(installer, /python-3\.12\.10-macos11\.pkg/);
+    assert.match(installer, /PANDOC_VERSION="3\.10\.2"/);
+    assert.match(installer, /install_pandoc_runtime/);
+    assert.match(installer, /pandoc-\$PANDOC_VERSION-arm64-macOS\.zip/);
+    assert.match(installer, /pandoc-\$PANDOC_VERSION-x86_64-macOS\.zip/);
     assert.match(installer, /install_libreoffice_renderer/);
     assert.match(installer, /LibreOffice_\$\{LIBREOFFICE_VERSION\}_MacOS_aarch64\.dmg/);
   assert.match(installer, /BMM5U3QVKW/);
