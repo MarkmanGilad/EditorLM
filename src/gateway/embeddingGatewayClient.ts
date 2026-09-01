@@ -48,7 +48,12 @@ export class EditorLmEmbeddingGatewayClient {
     const payload = await response.json().catch(() => ({})) as unknown;
     if (!response.ok) {
       const code = errorCode(payload);
-      throw new EditorLmEmbeddingGatewayHttpError(response.status, code, `EditorLM embedding request failed (${response.status}: ${errorMessage(payload)}).`);
+      const diagnostic = errorDiagnostic(payload);
+      throw new EditorLmEmbeddingGatewayHttpError(
+        response.status,
+        code,
+        `EditorLM embedding request failed (${response.status}: ${errorMessage(payload)}${diagnostic ? `; ${diagnostic}` : ""}).`,
+      );
     }
     return parseEmbeddingResponse(payload, request.chunks.length);
   }
@@ -97,6 +102,19 @@ function errorCode(value: unknown): string {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return "gateway_error";
   const error = (value as Record<string, unknown>).error;
   return typeof error === "string" && error ? error : "gateway_error";
+}
+
+function errorDiagnostic(value: unknown): string | undefined {
+  if (!isRecord(value) || !isRecord(value.diagnostic) || typeof value.diagnostic.stage !== "string") return undefined;
+  const diagnostic = value.diagnostic;
+  const details = [
+    `stage=${diagnostic.stage}`,
+    typeof diagnostic.providerStatus === "number" ? `provider_status=${diagnostic.providerStatus}` : undefined,
+    typeof diagnostic.providerCode === "string" ? `provider_code=${diagnostic.providerCode}` : undefined,
+    typeof diagnostic.providerType === "string" ? `provider_type=${diagnostic.providerType}` : undefined,
+    typeof diagnostic.settlementCode === "string" ? `settlement_code=${diagnostic.settlementCode}` : undefined,
+  ].filter((detail): detail is string => Boolean(detail));
+  return details.join(", ");
 }
 
 function isEmbedding(value: unknown): value is readonly number[] {

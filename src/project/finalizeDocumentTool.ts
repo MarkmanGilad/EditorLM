@@ -37,6 +37,27 @@ def inline(value):
     return re.sub(r"\[([^\]]+)\]\((https?://[^\s)]+)\)", r'<a href="\2">\1</a>', escaped)
 
 
+def strip_managed_hebrew_html(markdown):
+    content = re.sub(
+        r"^\s*<!-- editorlm-hebrew-html-start -->.*?<!-- editorlm-hebrew-html-end -->\s*",
+        "",
+        markdown,
+        count=1,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    leading_style = re.match(r"^\s*<style>(.*?)</style>\s*", content, flags=re.IGNORECASE | re.DOTALL)
+    if leading_style and re.search(r"direction\s*:\s*rtl", leading_style.group(1), flags=re.IGNORECASE):
+        content = content[leading_style.end():]
+    content = re.sub(
+        r"^\s*<div\b[^>]*\bdir=[\"']rtl[\"'][^>]*>\s*",
+        "",
+        content,
+        count=1,
+        flags=re.IGNORECASE,
+    )
+    return re.sub(r"\s*</div>\s*$", "", content, count=1, flags=re.IGNORECASE)
+
+
 def markdown_html(markdown):
     blocks, paragraph, items = [], [], []
     def flush():
@@ -71,9 +92,36 @@ class Validator(HTMLParser):
     pass
 
 
-def make_html(markdown, title):
-    body = markdown_html(markdown)
-    document = f"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{html.escape(title)}</title><style>body{{font-family:system-ui,sans-serif;line-height:1.55;max-width:52rem;margin:3rem auto;padding:0 1rem}}blockquote{{border-left:3px solid #999;padding-left:1rem;color:#444}}a{{color:#0645ad}}</style></head><body>{body}</body></html>"
+def artifact_language(root):
+    settings = root / ".editorlm" / "PROJECT_SETTINGS.md"
+    if not settings.is_file():
+        return "English"
+    match = re.search(
+        r"^artifact_language:\s*(English|Hebrew)\s*$",
+        settings.read_text(encoding="utf-8"),
+        flags=re.MULTILINE,
+    )
+    return match.group(1) if match else "English"
+
+
+def make_html(markdown, title, language="English"):
+    rtl = language == "Hebrew"
+    body = markdown_html(strip_managed_hebrew_html(markdown))
+    root_attributes = 'lang="he" dir="rtl"' if rtl else 'lang="en"'
+    body_attributes = ' dir="rtl"' if rtl else ""
+    blockquote_css = (
+        "blockquote{border-right:3px solid #999;border-left:0;padding-right:1rem;padding-left:0;color:#444}"
+        if rtl else
+        "blockquote{border-left:3px solid #999;padding-left:1rem;color:#444}"
+    )
+    rtl_css = ""
+    if rtl:
+        rtl_css = (
+            "html,body{direction:rtl!important;text-align:right!important}"
+            "ul,ol{padding-right:2em!important;padding-left:0!important}"
+            "@media print{html,body{direction:rtl!important;text-align:right!important}}"
+        )
+    document = f"<!doctype html><html {root_attributes}><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{html.escape(title)}</title><style>body{{font-family:system-ui,sans-serif;line-height:1.55;max-width:52rem;margin:3rem auto;padding:0 1rem}}{blockquote_css}a{{color:#0645ad}}{rtl_css}</style></head><body{body_attributes}>{body}</body></html>"
     parser = Validator(); parser.feed(document); parser.close()
     return document + "\n"
 
@@ -96,7 +144,7 @@ def main():
     output = project_file(root, relative_work_path(args.output, "." + args.format))
     if not source.is_file(): raise ValueError(f"Markdown source does not exist: {args.source}")
     output.parent.mkdir(parents=True, exist_ok=True)
-    rendered = make_html(source.read_text(encoding="utf-8"), source.stem)
+    rendered = make_html(source.read_text(encoding="utf-8"), source.stem, artifact_language(root))
     if args.format == "html":
         output.write_text(rendered, encoding="utf-8")
         return

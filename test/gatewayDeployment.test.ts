@@ -58,6 +58,17 @@ test("Stage 8 gateway recovery is bounded and does not deduct the user's allowan
   assert.match(edgeFunction, /X-Client-Request-Id/);
 });
 
+test("Gateway failure logs identify the failing service stage without logging source text or credentials", async () => {
+  const edgeFunction = await readFile("gateway/supabase/functions/embedding-gateway/index.ts", "utf8");
+
+  assert.match(edgeFunction, /event: "embedding_gateway_failure"/);
+  assert.match(edgeFunction, /providerStatus: failure\.providerStatus/);
+  assert.match(edgeFunction, /providerCode: failure\.providerCode/);
+  assert.match(edgeFunction, /settlementCode: failure\.settlementCode/);
+  assert.doesNotMatch(edgeFunction, /console\.error\([^\n]*payload\.chunks/);
+  assert.doesNotMatch(edgeFunction, /console\.error\([^\n]*openAiKey/);
+});
+
 test("Beta users receive a one-million-token allowance", async () => {
   const migration = await readFile("gateway/supabase/migrations/202608220003_editorlm_beta_allowance.sql", "utf8");
 

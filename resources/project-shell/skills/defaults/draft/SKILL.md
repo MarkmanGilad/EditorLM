@@ -17,7 +17,7 @@ Preserve the requested structure and permitted style. Starter and example facts 
 
 Markdown is the default. Use Finalize for an explicitly requested DOCX or PPTX.
 
-For user-facing Hebrew Markdown, wrap the content with `<div dir="rtl" style="text-align: right;">` and `</div>` for RTL preview and direct printing. Do not wrap internal or hidden files.
+For Hebrew user-facing Markdown, read [Hebrew HTML and print direction](../finalize/references/hebrew-html.md). A `dir="rtl"` wrapper alone is insufficient for printing; include managed RTL CSS. Exclude internal and hidden files.
 
 Ground material claims in original sources. Give every material claim a direct, precise link to its source. Never cite a summary or invent a citation, quotation, page, link, or reference. Mark uncertainty and unsupported claims.
 

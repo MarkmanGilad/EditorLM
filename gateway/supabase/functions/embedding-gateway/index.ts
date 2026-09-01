@@ -10,6 +10,20 @@ const reservationPaddingTokensPerChunk = 8;
 type EmbeddingRequest = { requestId: string; recoveryOfRequestId?: string; model: typeof model; chunks: string[]; estimatedTokens: number };
 type OpenAiEmbeddingResponse = { data?: Array<{ embedding?: number[] }>; usage?: { total_tokens?: number } };
 type ReservationResult = { state?: "reserved" | "completed" | "released"; should_execute?: boolean };
+type ProviderError = { error?: { code?: string | null; type?: string | null } };
+type FailureStage = "provider_configuration" | "provider_request" | "provider_response" | "usage_settlement";
+
+class GatewayFailure extends Error {
+  constructor(
+    readonly stage: FailureStage,
+    readonly providerStatus?: number,
+    readonly providerCode?: string,
+    readonly providerType?: string,
+    readonly settlementCode?: string,
+  ) {
+    super(stage);
+  }
+}
 
 Deno.serve(async (request) => {
   if (request.method !== "POST") return response({ error: "method_not_allowed" }, 405);
@@ -52,37 +66,81 @@ Deno.serve(async (request) => {
     return response({ error: "request_unavailable" }, 409);
   }
 
+  let stage: FailureStage = "provider_configuration";
   try {
+    const openAiKey = requiredEnvironment("OPENAI_API_KEY");
+    stage = "provider_request";
     const providerResponse = await fetch("https://api.openai.com/v1/embeddings", {
       method: "POST",
       headers: {
-        "Authorization": `Bearer ${requiredEnvironment("OPENAI_API_KEY")}`,
+        "Authorization": `Bearer ${openAiKey}`,
         "Content-Type": "application/json",
         "X-Client-Request-Id": payload.requestId,
       },
       body: JSON.stringify({ model, input: payload.chunks }),
     });
-    if (!providerResponse.ok) throw new Error("Embedding provider request failed.");
+    if (!providerResponse.ok) {
+      const providerError = await providerErrorDetails(providerResponse);
+      throw new GatewayFailure("provider_request", providerResponse.status, providerError.code, providerError.type);
+    }
 
+    stage = "provider_response";
     const provider = await providerResponse.json() as OpenAiEmbeddingResponse;
     const embeddings = provider.data?.map((item) => item.embedding);
     if (!embeddings || embeddings.length !== payload.chunks.length || embeddings.some((item) => !Array.isArray(item))) {
-      throw new Error("Embedding provider returned an invalid response.");
+      throw new GatewayFailure("provider_response");
     }
 
     const actualTokens = provider.usage?.total_tokens ?? payload.estimatedTokens;
+    stage = "usage_settlement";
     const { error: completionError } = await accountClient.rpc("complete_embedding_request", {
       p_request_id: payload.requestId,
       p_actual_tokens: actualTokens,
     });
-    if (completionError) throw new Error("Could not record embedding usage.");
+    if (completionError) throw new GatewayFailure("usage_settlement", undefined, undefined, undefined, completionError.code);
 
     return response({ model, embeddings, usage: { totalTokens: actualTokens } });
-  } catch {
-    await accountClient.rpc("release_embedding_request", { p_request_id: payload.requestId });
-    return response({ error: "embedding_unavailable" }, 502);
+  } catch (error) {
+    const failure = error instanceof GatewayFailure ? error : new GatewayFailure(stage);
+    // Never log source chunks, authorization headers, provider response bodies, or keys.
+    console.error(JSON.stringify({
+      event: "embedding_gateway_failure",
+      requestId: payload.requestId,
+      stage: failure.stage,
+      providerStatus: failure.providerStatus,
+      providerCode: failure.providerCode,
+      providerType: failure.providerType,
+      settlementCode: failure.settlementCode,
+    }));
+    const { error: releaseError } = await accountClient.rpc("release_embedding_request", { p_request_id: payload.requestId });
+    if (releaseError) console.error(JSON.stringify({
+      event: "embedding_gateway_release_failure",
+      requestId: payload.requestId,
+      releaseCode: releaseError.code,
+    }));
+    return response({
+      error: "embedding_unavailable",
+      diagnostic: {
+        stage: failure.stage,
+        providerStatus: failure.providerStatus,
+        providerCode: failure.providerCode,
+        providerType: failure.providerType,
+        settlementCode: failure.settlementCode,
+      },
+    }, 502);
   }
 });
+
+async function providerErrorDetails(providerResponse: Response): Promise<{ code?: string; type?: string }> {
+  try {
+    const provider = await providerResponse.json() as ProviderError;
+    const code = typeof provider.error?.code === "string" ? provider.error.code : undefined;
+    const type = typeof provider.error?.type === "string" ? provider.error.type : undefined;
+    return { code, type };
+  } catch {
+    return {};
+  }
+}
 
 function parseRequest(value: unknown): EmbeddingRequest {
   if (!isRecord(value) || Object.keys(value).some((key) => !["requestId", "recoveryOfRequestId", "model", "chunks"].includes(key))) {

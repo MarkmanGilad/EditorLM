@@ -47,6 +47,23 @@ test("Stage 7 client refuses malformed gateway output and local unsafe requests"
   await assert.rejects(() => client.embed({ ...validRequest, chunks: ["Only one"] }), /invalid shape/);
 });
 
+test("Gateway surfaces only the safe server diagnostic on an unavailable embedding request", async () => {
+  const client = new EditorLmEmbeddingGatewayClient({
+    gatewayUrl: "https://editorlm.example",
+    publishableKey: "public-key",
+    sessionProvider: { getActiveAccessToken: async () => "session-token" },
+    fetchImplementation: async () => new Response(JSON.stringify({
+      error: "embedding_unavailable",
+      diagnostic: { stage: "provider_request", providerStatus: 401, providerCode: "invalid_api_key", providerType: "invalid_request_error" },
+    }), { status: 502 }),
+  });
+
+  await assert.rejects(
+    () => client.embed(validRequest),
+    /stage=provider_request, provider_status=401, provider_code=invalid_api_key, provider_type=invalid_request_error/,
+  );
+});
+
 test("Stage 7 client refreshes and retries exactly once after an unauthorized gateway response", async () => {
   const refreshRequests: (boolean | undefined)[] = [];
   const authorizationHeaders: string[] = [];

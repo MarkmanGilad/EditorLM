@@ -155,8 +155,52 @@ test("managed finalizer creates HTML only from a Markdown working file", async (
       "--format", "html",
     ]);
     const output = await readFile(join(root, "work", "brief.html"), "utf8");
+    assert.match(output, /<html lang="en">/);
     assert.match(output, /<h1>Brief<\/h1>/);
     assert.match(output, /href="https:\/\/example\.com"/);
+    assert.doesNotMatch(output, /dir="rtl"/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("managed finalizer creates document-level RTL HTML for a Hebrew project", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-finalize-hebrew-html-"));
+  try {
+    await initializeProject(root, { conversation: "Hebrew", artifact: "Hebrew" });
+    await writeFile(
+      join(root, "work", "brief.md"),
+      `<!-- editorlm-hebrew-html-start -->
+<style>
+html, body { direction: rtl !important; text-align: right !important; }
+</style>
+<!-- editorlm-hebrew-html-end -->
+
+<div dir="rtl" lang="he" style="direction: rtl !important; text-align: right !important;">
+
+# כותרת
+
+> ציטוט
+
+</div>
+`,
+      "utf8",
+    );
+    await execFileAsync("python", [
+      join(root, ".editorlm", "tools", "finalize-document.py"),
+      "--project-root", root,
+      "--source", "work/brief.md",
+      "--output", "work/brief.html",
+      "--format", "html",
+    ]);
+    const output = await readFile(join(root, "work", "brief.html"), "utf8");
+    assert.match(output, /<html lang="he" dir="rtl">/);
+    assert.match(output, /<body dir="rtl">/);
+    assert.match(output, /html,body\{direction:rtl!important;text-align:right!important\}/);
+    assert.match(output, /@media print\{html,body\{direction:rtl!important;text-align:right!important\}\}/);
+    assert.match(output, /blockquote\{border-right:3px solid #999;border-left:0/);
+    assert.match(output, /<h1>כותרת<\/h1>/);
+    assert.doesNotMatch(output, /editorlm-hebrew-html-start|&lt;style&gt;|&lt;div/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
