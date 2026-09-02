@@ -22,9 +22,12 @@ def layout_version(project_root):
 
 def require_evidence_source(project_root, value):
     value = str(value).replace("\\\\", "/")
-    path = PurePosixPath(value)
-    if path.is_absolute() or ".." in path.parts or len(path.parts) < 2 or path.parts[0].lower() != "sources":
+    raw_parts = value.split("/")
+    if (not value or value.startswith("/") or re.match(r"^[A-Za-z]:(?:/|$)", value)
+            or len(raw_parts) < 2 or any(part in {"", ".", ".."} for part in raw_parts)
+            or raw_parts[0] != "sources"):
         raise ValueError("Source must be a relative file path beneath sources/.")
+    path = PurePosixPath(*raw_parts)
     if layout_version(project_root) >= 2 and path.parts[1].lower() in RESERVED:
         raise ValueError(f"Reserved source-material path is not evidence: {path.as_posix()}")
     return path.as_posix()

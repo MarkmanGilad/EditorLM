@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+
 import type { SourceInventory } from "../sources/sourceDiscovery.js";
 import type { BasicProcessingSummary } from "../sources/basicProcessing.js";
 import type { EditorLmAccountState } from "../gateway/accountService.js";
@@ -29,6 +31,7 @@ export interface EditorLmPanelState {
 }
 
 export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
+  const nonce = randomBytes(16).toString("base64");
   const usageConsentAccepted = state.usageConsentAccepted ?? true;
   const accountState = state.accountState ?? "active";
   const setupAllowed = accountState === "active";
@@ -44,7 +47,8 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <style>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
+  <style nonce="${nonce}">
     body { color: var(--vscode-foreground); font-family: var(--vscode-font-family); margin: 0; }
     main { padding: 14px; }
     .status { color: var(--vscode-descriptionForeground); font-size: 12px; margin: 0 0 8px; text-transform: uppercase; }
@@ -82,7 +86,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
     ${state.initialized && state.sourceInventory ? getSourceInventoryHtml(state.sourceInventory, state.basicProcessing) : ""}
     ${state.initialized && state.projectFileVisibility ? getProjectFileVisibilityHtml(state.projectFileVisibility, state.projectFileVisibilityError) : ""}
   </main>
-  <script>
+  <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
     document.querySelectorAll('button[data-command]').forEach((button) => {
       button.addEventListener('click', () => vscode.postMessage({ command: button.dataset.command, language: button.dataset.language }));

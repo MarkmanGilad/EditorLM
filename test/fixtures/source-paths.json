@@ -1,0 +1,22 @@
+[
+  { "path": "sources/a.pdf", "canonical": "sources/a.pdf" },
+  { "path": "sources/folder/a.pdf", "canonical": "sources/folder/a.pdf" },
+  { "path": "sources\\folder\\a.pdf", "canonical": "sources/folder/a.pdf" },
+  { "path": "", "canonical": null },
+  { "path": "sources", "canonical": null },
+  { "path": "sources/", "canonical": null },
+  { "path": "Sources/a.pdf", "canonical": null },
+  { "path": "./sources/a.pdf", "canonical": null },
+  { "path": "sources/./a.pdf", "canonical": null },
+  { "path": "sources//a.pdf", "canonical": null },
+  { "path": "sources/../a.pdf", "canonical": null },
+  { "path": "sources/folder/../a.pdf", "canonical": null },
+  { "path": "/sources/a.pdf", "canonical": null },
+  { "path": "C:/sources/a.pdf", "canonical": null },
+  { "path": "C:\\sources\\a.pdf", "canonical": null },
+  { "path": "\\\\server\\share\\a.pdf", "canonical": null },
+  { "path": "other/a.pdf", "canonical": null },
+  { "path": "sources/starter/a.pdf", "canonical": null },
+  { "path": "sources/Examples/a.pdf", "canonical": null },
+  { "path": "sources/TEMPLATES/a.pdf", "canonical": null }
+]

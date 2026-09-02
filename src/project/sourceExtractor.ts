@@ -36,11 +36,8 @@ def console_safe(value):
 
 
 def source_path(project_root, value):
-    value = value.replace("\\\\", "/")
-    path = PurePosixPath(value)
-    if path.is_absolute() or ".." in path.parts or len(path.parts) < 2 or path.parts[0] != "sources":
-        raise ValueError("--source must be a relative file path beneath sources/.")
-    require_evidence_source(project_root, path.as_posix())
+    relative_path = require_evidence_source(project_root, value)
+    path = PurePosixPath(relative_path)
     if path.suffix.lower() not in SUPPORTED:
         raise ValueError("This source format has no local extractor.")
     return path.as_posix()

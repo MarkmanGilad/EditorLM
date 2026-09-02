@@ -3,7 +3,7 @@ import * as path from "node:path";
 import type { Dirent } from "node:fs";
 
 import { getSourceFormat, isDirectTextSourcePath, isSupportedSourcePath, type SourceFormat } from "../shared/sourceFormats.js";
-import { isEvidenceSourcePath, readProjectLayoutVersion, type ProjectLayoutVersion } from "../core/projectLayout.js";
+import { canonicalEvidenceSourcePath, isEvidenceSourcePath, readProjectLayoutVersion, type ProjectLayoutVersion } from "../core/projectLayout.js";
 
 export type BasicProcessingOutcome = "processed" | "failed" | "not-applicable";
 
@@ -54,9 +54,11 @@ export async function processBasicTextSource(
   relativePath: string,
 ): Promise<BasicProcessingResult> {
   const layoutVersion = await readProjectLayoutVersion(projectRoot);
-  if (!isSupportedSourcePath(relativePath) || !isEvidenceSourcePath(relativePath, layoutVersion)) {
+  const canonicalPath = canonicalEvidenceSourcePath(relativePath, layoutVersion);
+  if (!canonicalPath || !isSupportedSourcePath(canonicalPath)) {
     return { outcome: "not-applicable", relativePath };
   }
+  relativePath = canonicalPath;
 
   const stateDirectory = path.join(projectRoot, ".editorlm", "state");
   const registryPath = path.join(stateDirectory, "source-registry.json");
@@ -144,9 +146,11 @@ export async function processBasicSourcePath(
   projectRoot: string,
   relativePath: string,
 ): Promise<BasicProcessingResult[]> {
-  const normalizedPath = normalizeSourcePath(relativePath);
   const layoutVersion = await readProjectLayoutVersion(projectRoot);
-  if (normalizedPath !== "sources" && !isEvidenceSourcePath(normalizedPath, layoutVersion)) {
+  const normalizedPath = relativePath === "sources"
+    ? relativePath
+    : canonicalEvidenceSourcePath(relativePath, layoutVersion);
+  if (!normalizedPath) {
     return [];
   }
 

@@ -1,6 +1,6 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { isEvidenceSourcePath, readProjectLayoutVersion } from "../core/projectLayout.js";
+import { canonicalEvidenceSourcePath, readProjectLayoutVersion, requireCanonicalEvidenceSourcePaths } from "../core/projectLayout.js";
 
 import { getSourceFormat, isDirectTextSourcePath } from "../shared/sourceFormats.js";
 import { fingerprintSource, normalizeRelativePath, sha256 } from "./fingerprints.js";
@@ -57,7 +57,7 @@ export async function readCorpusProcessingStatus(projectRoot: string): Promise<C
     return { registeredSources: 0, corpusMappedSources: 0, mappedSourcePaths: [], sourceProcessingComplete: false, embeddableSources: 0 };
   }
   if (registry.schemaVersion !== 1 || !registry.sources) throw new Error("The EditorLM source registry is invalid.");
-  const registeredPaths = Object.keys(registry.sources).filter((value) => isEvidenceSourcePath(value, layoutVersion)).sort();
+  const registeredPaths = validatedRegistryPaths(registry, layoutVersion);
   const mapState = inspectCorpusMap(corpusMap, registeredPaths);
   const readinessScope = mapState.sourceProcessingComplete
     ? mapState.mappedSourcePaths
@@ -87,7 +87,7 @@ export async function loadEmbeddableSources(projectRoot: string, requestedPaths?
   const registry = await readJson<SourceRegistry>(path.join(root, ".editorlm", "state", "source-registry.json"));
   if (registry.schemaVersion !== 1 || !registry.sources) throw new Error("The EditorLM source registry is invalid.");
 
-  const available = Object.keys(registry.sources).filter((value) => isEvidenceSourcePath(value, layoutVersion)).sort();
+  const available = validatedRegistryPaths(registry, layoutVersion);
   const mapState = inspectCorpusMap(corpusMap, available);
   if (!mapState.sourceProcessingComplete && requestedPaths === undefined) {
     throw new Error("Name an explicit processed-source scope while corpus Source Processing is incomplete.");
@@ -259,11 +259,15 @@ export async function assertInitializedProject(projectRoot: string): Promise<voi
 }
 
 function validateSourcePath(value: string, layoutVersion: 1 | 2): string {
-  const normalized = normalizeRelativePath(value);
-  if (!isEvidenceSourcePath(normalized, layoutVersion)) {
+  const normalized = canonicalEvidenceSourcePath(value, layoutVersion);
+  if (!normalized) {
     throw new Error(`Embedding scope must contain only relative paths beneath sources/: ${value}`);
   }
   return normalized;
+}
+
+function validatedRegistryPaths(registry: SourceRegistry, layoutVersion: 1 | 2): string[] {
+  return requireCanonicalEvidenceSourcePaths(Object.keys(registry.sources), layoutVersion);
 }
 
 function resolveInside(root: string, relativePath: string): string {

@@ -358,11 +358,9 @@ def utc_now():
     return datetime.now(timezone.utc).isoformat().replace(\"+00:00\", \"Z\")
 
 
-def normalized_source_path(value):
-    value = value.replace(\"\\\\\", \"/\")
-    path = PurePosixPath(value)
-    if path.is_absolute() or \"..\" in path.parts or len(path.parts) < 2 or path.parts[0] != \"sources\":
-        raise ValueError(\"--source must be a relative file path beneath sources/.\")
+def normalized_source_path(project_root, value):
+    relative_path = require_evidence_source(project_root, value)
+    path = PurePosixPath(relative_path)
     if path.suffix.lower() not in {\".html\", \".htm\"}:
         raise ValueError(\"--source must name an .html or .htm file.\")
     return path.as_posix()
@@ -479,8 +477,7 @@ def main():
     args = parser.parse_args()
 
     project_root = Path(args.project_root).resolve()
-    relative_path = normalized_source_path(args.source)
-    require_evidence_source(project_root, relative_path)
+    relative_path = normalized_source_path(project_root, args.source)
     source_path = (project_root / Path(*PurePosixPath(relative_path).parts)).resolve()
     try:
         source_path.relative_to((project_root / \"sources\").resolve())

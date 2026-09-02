@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+
 import type { EditorLmAccountState } from "../gateway/accountService.js";
 
 export interface WelcomeState {
@@ -16,6 +18,7 @@ export function shouldShowWelcome(state: WelcomeState): boolean {
 }
 
 export function getWelcomeHtml(state: WelcomeState): string {
+  const nonce = randomBytes(16).toString("base64");
   const usageConsentAccepted = state.usageConsentAccepted ?? true;
   const accountReady = state.accountState === "active";
   const accountAction = state.accountState === "signed-out" || state.accountState === "unavailable"
@@ -57,7 +60,8 @@ export function getWelcomeHtml(state: WelcomeState): string {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <style>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
+  <style nonce="${nonce}">
     body { color: var(--vscode-foreground); font-family: var(--vscode-font-family); margin: 0; }
     main { max-width: 680px; margin: 0 auto; padding: 48px 32px 72px; }
     h1 { font-size: 32px; margin: 0 0 8px; }
@@ -86,7 +90,7 @@ export function getWelcomeHtml(state: WelcomeState): string {
     <p class="status">Codex needs its own sign-in too: if it asks, complete Next and Sign In in Codex's own panel.</p>
     ${currentStep}
   </main>
-  <script>
+  <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
     const chatGptConsent = document.getElementById('chatgpt-consent');
     const tokenConsent = document.getElementById('editorlm-token-consent');
