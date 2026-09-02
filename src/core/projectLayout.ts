@@ -7,12 +7,6 @@ export type ProjectLayoutVersion = 1 | 2;
 
 export const currentProjectLayoutVersion: ProjectLayoutVersion = 2;
 export const reservedSourceMaterialFolders = ["starter", "examples", "templates"] as const;
-export const workArtifactPaths = {
-  subject: "work/PROJECT_SUBJECT.md",
-  plan: "work/PLAN.md",
-  verification: "work/VERIFICATION.md",
-  unreadablePages: "work/UNREADABLE_PAGES.md",
-} as const;
 
 export function normalizeProjectPath(value: string): string {
   return value.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+|\/+$/g, "");
@@ -41,7 +35,7 @@ export function canonicalEvidenceSourcePath(
   return parts.join("/");
 }
 
-export function isReservedSourceMaterialPath(value: string, layoutVersion: ProjectLayoutVersion = 2): boolean {
+export function isReservedSourceMaterialPath(value: string, layoutVersion: ProjectLayoutVersion = currentProjectLayoutVersion): boolean {
   if (layoutVersion < 2) return false;
   const parts = normalizeProjectPath(value).split("/");
   return parts.length >= 2
@@ -49,7 +43,7 @@ export function isReservedSourceMaterialPath(value: string, layoutVersion: Proje
     && reservedSourceMaterialFolders.includes(parts[1].toLowerCase() as typeof reservedSourceMaterialFolders[number]);
 }
 
-export function isEvidenceSourcePath(value: string, layoutVersion: ProjectLayoutVersion = 2): boolean {
+export function isEvidenceSourcePath(value: string, layoutVersion: ProjectLayoutVersion = currentProjectLayoutVersion): boolean {
   return canonicalEvidenceSourcePath(value, layoutVersion) !== undefined;
 }
 
