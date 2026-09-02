@@ -19,6 +19,20 @@ test("PDF page links retain a Unicode project-relative path and exact page", () 
   assert.equal(target.absolutePath, path.resolve("C:\\project", relativePath));
 });
 
+test("managed guidance documents the production PDF-page link contract", async () => {
+  const readme = await readFile("resources/project-shell/tools/README.md", "utf8");
+  assert.match(
+    readme,
+    /vscode:\/\/editorlm\.editorlm\/open-pdf\?path=<URL-encoded project-relative PDF path>&page=<1-based page>/,
+  );
+
+  const link = buildPdfPageLink("sources/evidence.pdf", 3);
+  const parsed = new URL(link);
+  assert.equal(`${parsed.protocol}//${parsed.host}${parsed.pathname}`, "vscode://editorlm.editorlm/open-pdf");
+  assert.equal(parsed.searchParams.get("path"), "sources/evidence.pdf");
+  assert.equal(parsed.searchParams.get("page"), "3");
+});
+
 test("PDF page requests reject traversal, absolute paths, non-PDF files, and invalid pages", () => {
   assert.throws(() => resolvePdfPageTarget("C:\\project", "path=..%2Fsecret.pdf&page=1"), /inside the open project/);
   assert.throws(() => resolvePdfPageTarget("C:\\project", "path=C%3A%5Csecret.pdf&page=1"), /relative/);
