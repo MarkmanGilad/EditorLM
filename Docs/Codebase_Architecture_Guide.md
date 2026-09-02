@@ -361,16 +361,15 @@ Production follow-up belongs to Stage 14: configure custom SMTP delivery, monito
 | `mcp/server.ts` and `mcp/bridgeClient.ts` | Stdio MCP protocol and the narrow local client for project status, internal quoting, embedding, status, and search. | EditorLM MCP executable. |
 | `embedding/` | Local corpus validation, chunking, fingerprints, SQLite index, quote/job state, stable retries, query cache, vector serialization, and exact cosine ranking. | `EditorLmEmbeddingService`, `EmbeddingIndexStore`, `chunkSource`, `rankByCosine`. |
 | `project/projectInitializer.ts` | Coordinates project-shell creation, restoration, settings migration, managed tools, templates, and work log. | `initializeProject`, `restoreEditorLmWorkflowDefaults`, `upgradeProjectSubjectStartGuidance`. |
-| `project/projectAssets.ts` | Copies and narrowly renders packaged project-shell Markdown assets; replaces the managed default-skill tree. | `refreshManagedProjectAssets`, `renderManagedAsset`. |
+| `project/projectAssets.ts` | Copies and narrowly renders packaged project-shell Markdown assets, replaces the managed default-skill tree, and installs the explicit Python-tool manifest as raw bytes. | `refreshManagedProjectAssets`, `refreshManagedTools`, `renderManagedAsset`. |
 | `project/projectFileVisibility.ts` | Pure merge and state logic for EditorLM's three workspace-local Explorer exclusions. | `applyProjectFileVisibility`, `getProjectFileVisibilityState`. |
-| `project/sourceExtractor.ts` | Contains the source text of the generated Python extractor script. Keeping it here lets the extension refresh the managed project tool. | `buildSourceExtractorScript`. |
 | `sources/sourceDiscovery.ts` | Classifies workspace paths into supported sources, unsupported files, excluded items, and placement warnings without reading contents. | `collectSourceInventory`, `isSupportedSourcePath`. |
 | `sources/basicProcessing.ts` | Records source metadata, validates direct text sources, preserves special-format extraction links, and writes registry/history files. | `processBasicTextSource`, `processExistingBasicTextSources`, `getBasicProcessingSummary`. |
 | `shared/sourceFormats.ts` | Defines the shared supported/direct-text extension registry and stable source-format categories used by registration and embedding. | `isSupportedSourcePath`, `isDirectTextSourcePath`, `getSourceFormat`. |
 | `ui/panel.ts` | Produces the EditorLM Explorer webview HTML and its message protocol. | `getEditorLmPanelHtml`; data types `PanelAction`, `EditorLmPanelState`. |
 | `ui/welcome.ts` | Produces the minimal EditorLM setup webview, opened automatically only until the folder is initialized. | `getWelcomeHtml`, `shouldShowWelcome`. |
 | `gateway/accountService.ts` | Passwordless sign-in client and secure session storage for the EditorLM account. | `EditorLmAccountService` class. |
-| `gateway/embeddingContract.ts` | Pure validation and allowance policy shared conceptually with the future hosted gateway. | `parseEmbeddingRequest`, `assessEmbeddingAllowance`, `EditorLmEmbeddingGatewayError` class. |
+| `gateway/embeddingContract.ts` | Validates the intentionally narrow embedding request sent to the hosted gateway. Allowance reservation remains authoritative in the gateway transaction. | `parseEmbeddingRequest`, `estimateEmbeddingReservationTokens`, `EditorLmEmbeddingGatewayError` class. |
 | `gateway/embeddingGatewayClient.ts` | Narrow extension-side client for the hosted embedding function; validates chunk-only requests and validates returned vectors/usage. It does not initiate embeddings itself. | `EditorLmEmbeddingGatewayClient` class. |
 
 ### Tests: `test/`

@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  assessEmbeddingAllowance,
   EditorLmEmbeddingGatewayError,
   estimateEmbeddingReservationTokens,
   parseEmbeddingRequest,
@@ -18,35 +17,6 @@ test("Stage 7 accepts only the fixed embedding model and chunk-only request shap
   assert.equal(request.model, "text-embedding-3-large");
   assert.equal(request.chunks.length, 2);
   assert.ok(request.estimatedTokens > 0);
-});
-
-test("Stage 7 permits an active free-beta allowance and rejects inactive or exhausted accounts", () => {
-  const permitted = assessEmbeddingAllowance({
-    accountStatus: "active",
-    allowanceTokens: 10_000,
-    usedTokens: 1_000,
-    reservedTokens: 100,
-  }, 500);
-  assert.equal(permitted.remainingTokens, 8_400);
-
-  assert.throws(
-    () => assessEmbeddingAllowance({
-      accountStatus: "invited",
-      allowanceTokens: 10_000,
-      usedTokens: 0,
-      reservedTokens: 0,
-    }, 500),
-    (error: unknown) => error instanceof EditorLmEmbeddingGatewayError && error.code === "account_inactive",
-  );
-  assert.throws(
-    () => assessEmbeddingAllowance({
-      accountStatus: "active",
-      allowanceTokens: 1_000,
-      usedTokens: 800,
-      reservedTokens: 100,
-    }, 500),
-    (error: unknown) => error instanceof EditorLmEmbeddingGatewayError && error.code === "allowance_exhausted",
-  );
 });
 
 test("Stage 7 reserves a safe UTF-8 upper bound for multilingual chunks", () => {

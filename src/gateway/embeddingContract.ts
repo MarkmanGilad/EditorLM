@@ -24,35 +24,6 @@ export class EditorLmEmbeddingGatewayError extends Error {
   }
 }
 
-export interface EmbeddingAllowance {
-  accountStatus: "invited" | "active" | "suspended" | "deleted";
-  allowanceTokens: number;
-  usedTokens: number;
-  reservedTokens: number;
-}
-
-export interface EmbeddingAllowanceDecision {
-  remainingTokens: number;
-}
-
-/** Pure policy shared by gateway adapters; it never sees source metadata. */
-export function assessEmbeddingAllowance(
-  allowance: EmbeddingAllowance,
-  estimatedTokens: number,
-): EmbeddingAllowanceDecision {
-  if (allowance.accountStatus !== "active") {
-    throw new EditorLmEmbeddingGatewayError("account_inactive", "This EditorLM account is not active.");
-  }
-  if (!Number.isSafeInteger(estimatedTokens) || estimatedTokens < 1) {
-    throw invalidRequest("estimatedTokens must be a positive integer.");
-  }
-  const available = allowance.allowanceTokens - allowance.usedTokens - allowance.reservedTokens;
-  if (available < estimatedTokens) {
-    throw new EditorLmEmbeddingGatewayError("allowance_exhausted", "The EditorLM embedding allowance is exhausted.");
-  }
-  return { remainingTokens: available - estimatedTokens };
-}
-
 /**
  * Parse the intentionally narrow gateway request. The request has no project,
  * source, summary, path, or agent fields: only user-approved normalized chunks.
