@@ -798,3 +798,11 @@ Ran `npm test` successfully with 20 passing tests, including the installer launc
 - Updated managed source-processing and review guidance: assess the logic of material passages during summarization; visually review an unreviewed complete page when the text is illogical, contradictory, or requires guessing. Source Processing approval covers the work, which continues through all batches and unresolved pages without another approval.
 - Added regression coverage for the exact threshold, punctuation exclusion, literal quote parsing, divider detection, normal-ink short pages, later agent-requested review, visible markers, and no-repeat behavior. All three changed managed skills passed `quick_validate.py`; all 158 runnable tests passed and one optional live-database test was skipped.
 - Advanced the release to 1.1.2 and built matching VSIX, Windows, and macOS packages. Removed the superseded 1.1.1 packages so `release/` contains only the 1.1.2 set; Git history remains the rollback path.
+
+## 2026-09-02 — Removed OCR image-density heuristic
+
+- Removed `low-token-yield`, image-ink measurement, source-median calculation, and the `unexpectedly-short` trigger after corpus revalidation showed no reproducible additional coverage under the implemented content-token definition.
+- Automatic OCR triage now uses only empty output, character noise, and the exact above-20% low-confidence-content rule. Short high-confidence text is not routed solely because it is short; the agent retains the targeted visual-review route for material text that is illogical, contradictory, or requires guessing.
+- Advanced the OCR processor policy to version 6 while allowing versions 4 and 5 to reuse existing page images and TSV, so the queue is recalculated without another OCR pass.
+- Updated the plan, implementation specification, and regression coverage. All 158 runnable tests passed; one optional live-database test was skipped.
+- Advanced the release to 1.1.3 and built matching VSIX, Windows, and macOS packages. Removed the superseded 1.1.2 packages so `release/` contains only the 1.1.3 set; Git history remains the rollback path.

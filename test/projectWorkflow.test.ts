@@ -1261,7 +1261,7 @@ test("Stage 10 OCR uses an exact 20-percent content threshold and parses literal
   }
 });
 
-test("Stage 10 OCR does not route a low-ink one-word divider", async () => {
+test("Stage 10 OCR does not route short high-confidence text", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-ocr-divider-"));
   try {
     await initializeProject(root, { conversation: "Hebrew", artifact: "Hebrew" });
@@ -1278,29 +1278,9 @@ test("Stage 10 OCR does not route a low-ink one-word divider", async () => {
     assert.deepEqual(queue.items, []);
     const manifestPath = join(root, ...pending.reviewQueuePath.split("/").slice(0, -1), "manifest.json");
     const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
-    assert.equal(manifest.pages[0].ocrQuality.blankOrDivider, true);
-
-    const densePath = join(root, "sources", "dense-short.png");
-    await execFileAsync("python", ["-c", "from PIL import Image; import sys; Image.new('RGB',(500,300),'black').save(sys.argv[1])", densePath]);
-    await runOcrSource(root, "sources/dense-short.png", false, environment);
-    const denseRegistry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8"));
-    const densePending = denseRegistry.sources["sources/dense-short.png"].ocrPending;
-    const denseQueue = JSON.parse(await readFile(join(root, ...densePending.reviewQueuePath.split("/")), "utf8"));
-    assert.equal(denseQueue.items.length, 1);
-    assert.equal(denseQueue.items[0].ocrUnusable, true);
-    assert.ok(denseQueue.items[0].reasons.includes("unexpectedly-short"));
-
-    await writeFile(
-      join(root, ...densePending.correctionsPath.split("/")),
-      `${JSON.stringify({ itemId: "page-0001", status: "unresolved", note: "Page is visibly unreadable." })}\n`,
-      "utf8",
-    );
-    await runOcrSource(root, "sources/dense-short.png", true, environment);
-    await runOcrSource(root, "sources/dense-short.png", false, environment);
-    const repeatedRegistry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8"));
-    const repeatedPending = repeatedRegistry.sources["sources/dense-short.png"].ocrPending;
-    const repeatedQueue = JSON.parse(await readFile(join(root, ...repeatedPending.reviewQueuePath.split("/")), "utf8"));
-    assert.deepEqual(repeatedQueue.items, []);
+    assert.equal(manifest.pages[0].ocrQuality.contentTokenCount, 1);
+    assert.equal("inkPercent" in manifest.pages[0].ocrQuality, false);
+    assert.equal("tokensPerInkPercent" in manifest.pages[0].ocrQuality, false);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

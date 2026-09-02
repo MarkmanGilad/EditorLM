@@ -134,7 +134,7 @@ Codex compares each queued page and its flagged word regions with the rendered o
 - Empty OCR output and deliberately corrupted text create review items rather than invented content.
 - More than 20% content tokens below confidence 70 routes a page to review; exactly 20% does not.
 - Literal quote tokens in TSV remain separate rows and do not corrupt confidence counts.
-- Empty OCR and normal-ink low-token-yield pages route to review; low-ink one-word dividers do not.
+- Empty OCR and character-noise pages route to review; short high-confidence text is not routed solely because it is short.
 - Agent-requested visual review records a durable marker and does not repeat after rerun.
 - Original source hashes remain unchanged after OCR, review, retry, update, and failure.
 - Interrupted processing resumes without repeating completed pages.
@@ -263,10 +263,10 @@ The product performs one local OCR pass and visually reviews only pages selected
 Queue a page when:
 
 1. more than 20% of Hebrew, Latin, or digit-bearing tokens have confidence below 70;
-2. OCR is empty or unusable; or
-3. the page has normal ink but abnormally low token yield.
+2. OCR output is empty; or
+3. OCR output is predominantly character noise.
 
-Punctuation-only tokens do not enter the ratio. A one-word page below 0.5% dark-pixel ink may be treated as a divider. An all-or-none queue result is diagnostic and should trigger pipeline inspection.
+Punctuation-only tokens do not enter the ratio. Text length and image-density measurements are not independent triggers. An all-or-none queue result is diagnostic and should trigger pipeline inspection.
 
 ### 3. Review operation
 
@@ -311,7 +311,7 @@ Reduce elapsed time for large scanned sources that need visual transcription whi
 
 ### Workflow: serial versus parallel
 
-1. **Serial — prepare and OCR one source.** Render each required page once at 300 DPI and retain its page number, source fingerprint, image fingerprint, and review state. Run local OCR for every non-selectable page, then queue pages under the implemented threshold, empty/unusable, and low-token-yield rules. Do not add a visual sample.
+1. **Serial — prepare and OCR one source.** Render each required page once at 300 DPI and retain its page number, source fingerprint, image fingerprint, and review state. Run local OCR for every non-selectable page, then queue pages under the implemented confidence, empty-output, and character-noise rules. Do not add a visual sample.
 2. **Parallel — independent page transcription.** The coordinator assigns the queued pages to separate, non-overlapping page ranges; a document map is not needed for this fixed page-range split. Each Codex native subagent writes only immutable per-page JSON review records under the processed-source directory. A record includes page number, corrected transcription or unresolved note, status, and source/image fingerprints.
 3. **Serial — publish canonical text.** The coordinator validates complete page coverage and fingerprints, then merges records in page order into `ocr/corrections.jsonl`, `parsed-text.txt`, and the location map. No worker writes these shared canonical files.
 4. **Serial — map a long document.** One coordinator creates `DOCUMENT_MAP.md` from the complete canonical text: the chronological structure, physical section boundaries, page ranges, and each section's scope. This is the sole document map for the source; workers never create or change it.

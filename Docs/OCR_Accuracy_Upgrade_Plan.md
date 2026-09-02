@@ -1,6 +1,8 @@
 # EditorLM OCR Review-Triage Upgrade Plan
 
-**Implementation status (2026-09-02):** Code, managed guidance, automated tests, and version 1.1.2 release packaging are complete. A packaged-project smoke test remains.
+**Implementation status (2026-09-02):** The simplified triage is complete in version
+1.1.3. The experimental image-ink/token-yield heuristic was removed, all automated
+tests pass, and matching VSIX, Windows, and macOS packages were built.
 
 ## Contents
 
@@ -111,12 +113,12 @@ can notice and visually check those anomalies when the values become relevant. T
 the required second route into visual review.
 
 The existing `unexpectedly-short` rule also routed four genuine one-word divider pages
-(`פנימאי`, `אורולוג`, `נוירולוג`, and `אורתופד`). A reproduced full-resolution pixel
-check, defining ink as grayscale below 200, found 0.34–0.39% ink and 2.5–2.9 content
-tokens per ink-percent on those four pages. Every other page had at least 2.94% ink and
-at least 14.6 content tokens per ink-percent. This clean separation on the test corpus
-supports a cheap ink-to-token safeguard, while its threshold still needs validation on
-other source types.
+(`פנימאי`, `אורולוג`, `נוירולוג`, and `אורתופד`). This shows that text length alone is
+not a reliable failure signal. A later ink-to-token experiment added image reads,
+per-source aggregation, and edge cases without reproducible additional coverage on the
+implemented token definition. Both heuristics are therefore excluded: short
+high-confidence text may pass, while empty output, character noise, and the confidence
+rate remain automatic triggers.
 
 ## Scope and non-goals
 
@@ -183,18 +185,11 @@ of the existing durable outcomes in `ocr/corrections.jsonl`:
 - `unresolved` with the readable text and a concise explanation when visual review
   cannot resolve the page.
 
-A separate `ocrUnusable` state remains appropriate when conversion produced no usable
-text, obvious character noise, or an abnormally low token yield despite normal visible
-ink. It also enters mandatory visual review. Empty or short output must not silently
-pass merely because a percentage cannot be calculated.
-
-Use the existing rendered grayscale image for this narrow check; add no image-processing
-dependency. Record the percentage of pixels below grayscale 200 and content tokens per
-ink-percent. A one-word page below the initial 0.5% ink calibration may be classified
-as `blank-or-divider` instead of unusable. Empty output remains review-required. With at least 0.5% ink, route a
-page when its token yield falls below one quarter of the source median. Treat these as
-initial corpus-calibrated values and validate them on another source type before making
-them permanent defaults.
+A separate `ocrUnusable` state remains appropriate when conversion produced empty
+output or obvious character noise. It also enters mandatory visual review. Do not infer
+failure from output length or image-density measurements. A short high-confidence page
+may be a legitimate divider; material omissions that remain plausible use the targeted
+agent visual-review route described below.
 
 ### 4. Visual inspection remains available at every workflow action
 
@@ -311,8 +306,6 @@ project-shell copy:
   containing a literal `"` token;
 - compare integer counts with `low_content_tokens * 5 > content_tokens`;
 - exclude punctuation-only tokens from the denominator;
-- distinguish low-ink blank/divider pages from normal-ink pages with abnormally low
-  token yield;
 - preserve explicit handling for genuinely empty or unusable OCR output;
 - emit a stable `ocrReviewRequired` reason distinct from `ocrUnusable`; and
 - route every required page through the existing visual-review and correction flow
@@ -322,7 +315,7 @@ Increment the processor or review-policy version when stored review semantics re
 existing projects to rebuild their readiness records. Do not force OCR reruns when the
 existing TSV contains everything needed to recalculate the signal.
 
-Treat 20% and the ink-to-token values as initial calibrations from one corpus. Record
+Treat 20% as an initial calibration from one corpus. Record
 per source the number and percentage of pages routed by each reason. A source routing
 more than 40% or exactly 0% of its OCR pages triggers a diagnostic notice for later
 threshold evaluation; it does not silently change the threshold or block processing.
@@ -399,8 +392,7 @@ After code, managed assets, skills, and tests agree:
 - Punctuation-only tokens do not affect the percentage.
 - Hebrew, Latin, and numeric content tokens share the same page calculation.
 - The threshold uses exact integer comparison rather than floating-point division.
-- The four measured low-ink one-word divider fixtures are not marked unusable, while a
-  normal-ink page with abnormally low token yield is marked unusable.
+- Short high-confidence text is not queued merely because it is short.
 - Empty or unusable OCR receives the stronger unusable state.
 - Every `ocrReviewRequired` page needs a durable correction record before initial
   source processing completes.
@@ -448,7 +440,8 @@ The change is ready when:
 2. The `אוסמו 2` automatic visual-review count falls from an uninformative 296-page
    queue to the measured 25-page set under the 20% rule. More precisely, 291 pages
    currently carry the confidence reason; the remaining current items have other
-   reasons, including four genuine divider pages handled by the ink-to-token rule.
+   reasons, including four genuine divider pages formerly caught by the removed
+   `unexpectedly-short` rule.
 3. Every page in that set is visually reviewed and recorded before initial source
    processing completes.
 4. The agent receives no page-confidence table during ordinary summarization.
@@ -497,10 +490,10 @@ another confidence gate.
 
 ### Corpus-specific calibration
 
-The 20% page threshold and ink-to-token boundary were selected from two documents in
-one case and one scanning environment. They are starting values, not universal accuracy
-constants. Logging 0% or more than 40% routed pages identifies sources on which the
-signal may not discriminate, but does not automatically alter processing behavior.
+The 20% page threshold was selected from two documents in one case and one scanning
+environment. It is a starting value, not a universal accuracy constant. Logging 0% or
+more than 40% routed pages identifies sources on which the signal may not discriminate,
+but does not automatically alter processing behavior.
 
 ### Repeated visual work
 
@@ -535,3 +528,10 @@ The experiment supports the narrower implementation: retain the current OCR outp
 visually review the 25 pages selected by the 20% rule, and let the agent additionally
 request targeted visual inspection when other text becomes relevant and materially
 uncertain.
+
+An attempted image-ink/token-yield safeguard was subsequently removed. Its additional
+queue coverage could not be reproduced when the implemented content-token definition
+was applied to the retained TSV files, while it required opening every page image and
+introduced weak behavior for single-page and broadly degraded sources. The product now
+uses only empty output, character noise, and the 20% low-confidence-content rule for
+automatic OCR triage; short text and image density are not independent triggers.

@@ -11,21 +11,17 @@ import platform
 import re
 import subprocess
 import sys
-import statistics
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from project_layout import require_evidence_source
 
 
 SCHEMA_VERSION = 2
-PROCESSOR_VERSION = 5
+PROCESSOR_VERSION = 6
 OCR_DPI = 300
 LANGUAGES = "eng+heb"
 LOW_CONFIDENCE = 70.0
-INK_DARK_LEVEL = 200
-LOW_INK_PERCENT = 0.5
-LOW_TOKEN_YIELD_FRACTION = 0.25
-REUSABLE_OCR_PROCESSOR_VERSIONS = {4, PROCESSOR_VERSION}
+REUSABLE_OCR_PROCESSOR_VERSIONS = {4, 5, PROCESSOR_VERSION}
 EXPECTED_TESSDATA_HASHES = {
     "eng": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
     "heb": "11f9e43ab227f786352a50f75c94c2e9906f1baba86d93276da19da7ce0904db",
@@ -239,49 +235,27 @@ def is_content_token(value):
     return bool(re.search(r"[A-Za-z\u0590-\u05ff\d]", value))
 
 
-def image_ink_percent(path):
-    from PIL import Image
-    with Image.open(path) as image:
-        histogram = image.convert("L").histogram()
-    total = sum(histogram)
-    return (100.0 * sum(histogram[:INK_DARK_LEVEL]) / total) if total else 0.0
-
-
-def page_quality(project_root, page, words):
+def page_quality(words):
     content = [word for word in words if is_content_token(word["text"])]
     low = [word for word in content if word["confidence"] < LOW_CONFIDENCE]
-    image_path = project_root / Path(*PurePosixPath(page["imagePath"]).parts)
-    ink_percent = image_ink_percent(image_path)
-    token_yield = (len(content) / ink_percent) if ink_percent else None
     return {
         "contentTokenCount": len(content),
         "lowContentTokenCount": len(low),
         "lowContentRate": (len(low) / len(content)) if content else None,
-        "inkPercent": ink_percent,
-        "tokensPerInkPercent": token_yield,
     }, low
 
 
-def text_anomalies(text, quality, low, source_median_yield):
+def text_anomalies(text, quality, low):
     reasons = []
     normalized = clean(text)
     content_count = quality["contentTokenCount"]
-    ink_percent = quality["inkPercent"]
-    blank_or_divider = bool(normalized) and ink_percent < LOW_INK_PERCENT and content_count == 1
-    if not normalized and not blank_or_divider:
+    if not normalized:
         reasons.append("empty-output")
-    elif len(normalized) < 40 and not blank_or_divider:
-        reasons.append("unexpectedly-short")
     printable = sum(character.isalnum() or character.isspace() or character in ".,;:!?()[]{}'\"-/" for character in normalized)
     if normalized and printable / len(normalized) < 0.75:
         reasons.append("character-noise")
     if content_count and len(low) * 5 > content_count:
         reasons.append("low-confidence-rate")
-    token_yield = quality["tokensPerInkPercent"]
-    if (ink_percent >= LOW_INK_PERCENT and token_yield is not None
-            and source_median_yield is not None
-            and token_yield < source_median_yield * LOW_TOKEN_YIELD_FRACTION):
-        reasons.append("low-token-yield")
     return reasons
 
 
@@ -361,17 +335,13 @@ def build_review_queue(project_root, manifest, corrections):
     queue = []
     review_pages = [page for page in manifest["pages"] if page["mode"] in {"ocr", "agent-vision"}]
     qualities = {}
-    yields = []
     for page in review_pages:
         if page["mode"] != "ocr":
             continue
         raw_tsv = project_root / Path(*PurePosixPath(page["rawTsvPath"]).parts)
         words = parse_tsv(raw_tsv)
-        quality, low = page_quality(project_root, page, words)
+        quality, low = page_quality(words)
         qualities[page["page"]] = (quality, low)
-        if quality["inkPercent"] >= LOW_INK_PERCENT and quality["tokensPerInkPercent"] is not None:
-            yields.append(quality["tokensPerInkPercent"])
-    source_median_yield = statistics.median(yields) if yields else None
 
     for page in review_pages:
         item_id = f"page-{page['page']:04d}"
@@ -382,17 +352,14 @@ def build_review_queue(project_root, manifest, corrections):
             quality = None
         else:
             quality, low = qualities[page["page"]]
-            reasons = text_anomalies(text, quality, low, source_median_yield)
-            quality["blankOrDivider"] = bool(
-                clean(text) and quality["inkPercent"] < LOW_INK_PERCENT and quality["contentTokenCount"] == 1
-            )
+            reasons = text_anomalies(text, quality, low)
             page["ocrQuality"] = quality
         reasons = list(dict.fromkeys(reasons))
         page["ocrReviewReasons"] = reasons
         if correction_resolves_page(corrections.get(item_id), page["mode"]):
             continue
         if reasons:
-            unusable = any(reason in {"empty-output", "unexpectedly-short", "character-noise", "low-token-yield"} for reason in reasons)
+            unusable = any(reason in {"empty-output", "character-noise"} for reason in reasons)
             queue.append({
                 "id": item_id,
                 "page": page["page"],
