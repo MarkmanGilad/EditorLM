@@ -7,6 +7,8 @@ out/
 release/
 *.vsix
 debug.log
+__pycache__/
+*.py[cod]
 
 # Per-project local EditorLM processing state
 .editorlm/

@@ -119,12 +119,15 @@ test("Stage 8 stdio server completes MCP initialize and exposes only the narrow 
   await waitFor(() => responses.length === 2);
   child.kill();
   const initialize = responses[0] as { result?: { serverInfo?: { name?: string } } };
-  const listed = responses[1] as { result?: { tools?: Array<{ name?: string }> } };
+  const listed = responses[1] as { result?: { tools?: Array<{ name?: string; inputSchema?: { properties?: Record<string, unknown> } }> } };
   assert.equal(initialize.result?.serverInfo?.name, "editorlm");
   assert.deepEqual(listed.result?.tools?.map((tool) => tool.name), [
     "editorlm_project_status", "editorlm_quote_embedding", "editorlm_embed_sources",
-    "editorlm_embedding_status", "semantic_search_sources", "search_impairment_schedule", "editorlm_open_project_file",
+    "editorlm_embedding_status", "semantic_search_sources", "search_impairment_schedule", "editorlm_open_project_file", "get_skill",
   ]);
+  const skillTool = listed.result?.tools?.find((tool) => tool.name === "get_skill");
+  assert.deepEqual(Object.keys(skillTool?.inputSchema?.properties ?? {}), ["workspace_root", "name"]);
+  assert.doesNotMatch(JSON.stringify(skillTool), /source-processing|evidence-review|finalize/);
 });
 
 test("Stage 8 packaging includes explicit enable/remove commands without adding panel workflow controls", async () => {

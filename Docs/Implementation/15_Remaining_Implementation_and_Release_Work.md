@@ -19,9 +19,9 @@
 | 10 — OCR and Agent-Reviewed Text | **Finished and packaged in version 0.2.8** | Before advertising macOS OCR support, add a verified redistributable native OCR runtime and run a clean-Mac test. Representative mixed-language accuracy, routing, cost, latency, and escalation evaluation remains required. |
 | 11 — Directed Document Retrieval | **Not implemented; outside the current beta** | Run the authenticated-browser capability/authorization spike; if approved, implement constrained staging under `work/retrieved/`, consent, download-to-corpus approvals, and security tests. |
 | 12 — Evaluation, Privacy, and Packaging | **Not finished** | Run the consolidated release evaluations below. Signing/notarization is required before broader trusted distribution, not for the current unsigned closed beta. |
-| 13 — Protected Workflow Policy Service | **Not implemented; optional post-beta work** | Decide whether protection is commercially necessary; then choose the authenticated tool transport, minimum state schema, entitlement/version policy, local fallback, privacy boundary, and security evaluation. |
+| 13 — Server Skills and Protected Hosted Assets | **Implemented in the 1.2.0 codebase; not deployed** | Deploy and configure the Python skill service, then run paired full-local versus server-body Codex evaluation, compaction/reload tests, disclosure-resistance tests, and installed new/migrated-project checks. Claude remains a later separately evaluated adapter. |
 | 14 — Production Deployment and Operations | **Partially implemented** | The embedding gateway is deployed. Production readiness still needs a domain/auth completion page, custom SMTP, signed distribution, monitoring, incident response, rollback, support ownership, and an approved payment model before paid service. |
-| 17 — Managed Skill Assets and Project Guidance | **Implemented locally in 0.3.18** | Verify the packaged VSIX on a new project and a migrated existing project; managed Markdown assets replace defaults while user skills and project settings remain preserved. |
+| 17 — Managed Skill Assets and Project Guidance | **Implemented baseline; delivery superseded by Stage 13 in 1.2.0** | Verify the packaged VSIX on a new project and a migrated existing project; native managed envelopes replace local bodies while user skills and project settings remain preserved. |
 
 ## Consolidated release evaluations
 
@@ -39,7 +39,7 @@ These checks validate finished implementation; they are not additional user-faci
 ## Work intentionally outside the closed beta
 
 - Stage 11 authenticated retrieval from third-party sites.
-- Stage 13 protected remote workflow policy.
+- Stage 13 hosted deployment and behavioral/security evaluation.
 - Encrypted evidence-PDF input and generated evidence-packet index pages.
 - Payment collection, subscriptions, Stripe, taxes, and paid top-ups.
 - Automatic translation of managed default skills into arbitrary selected conversation languages.

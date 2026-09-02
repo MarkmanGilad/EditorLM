@@ -159,7 +159,7 @@ When the user has an active EditorLM account and selects **Set Up EditorLM Proje
 - `work/PROJECT_SUBJECT.md` later, once the user and Codex agree it.
 - `.editorlm/PROJECT_MAP.md`: the hidden map from the project purpose to sources, knowledge artifacts, working files, and skills.
 - `.editorlm/WORK_LOG.md`: short agent-maintained handoff record for meaningful artifact changes.
-- `.editorlm/skills/defaults/<name>/SKILL.md`: managed default instructions.
+- `.agents/skills/editorlm-<name>/SKILL.md`: managed native activation envelope; the complete instructions are loaded from the authenticated skill service.
 - `.editorlm/skills/user/`: empty place for user-owned reusable skills.
 - `.editorlm/tools/README.md` and local extraction scripts.
 - `.editorlm/PROJECT_SETTINGS.md`: canonical conversation language, artifact language, and layout compatibility values.
@@ -172,14 +172,14 @@ Initialization finishes by scanning `sources/` and registering all supported for
 
 `src/core/projectWorkflow.ts` contains only the pure decision for whether the setup action is available. The extension considers a folder initialized when root `AGENTS.md` exists. It does not compute a later workflow state.
 
-After initialization, Codex reads the managed `AGENTS.md` router, `.editorlm/PROJECT_SETTINGS.md`, `.editorlm/PROJECT_MAP.md`, relevant user/default skills, and canonical project artifacts to determine what to recommend. The completion marker in `.editorlm/knowledge/corpus/CORPUS_MAP.md` remains authoritative for Codex; `WORK_LOG.md` is only a handoff record. None of these later artifacts changes the application panel.
+After initialization, Codex reads the managed `AGENTS.md` router, `.editorlm/PROJECT_SETTINGS.md`, `.editorlm/PROJECT_MAP.md`, relevant local user skills, native `editorlm-*` envelopes, and canonical project artifacts to determine what to recommend. Activating an EditorLM envelope calls the generic `get_skill(name)` MCP tool and receives the complete protected server body in one result. The completion marker in `.editorlm/knowledge/corpus/CORPUS_MAP.md` remains authoritative for Codex; `WORK_LOG.md` is only a handoff record. None of these later artifacts changes the application panel.
 
 ### 5.3 Opening an existing folder
 
 When EditorLM activates in a folder that already has root `AGENTS.md`, it treats the folder as an initialized project. It runs safe, idempotent maintenance:
 
 - Migrates old Project Map names when appropriate.
-- Refreshes managed default skills and managed extraction tools.
+- Replaces legacy local managed-skill bodies with ownership-tracked native envelopes and refreshes managed extraction tools.
 - Preserves user skills, sources, knowledge, drafts, and user-facing artifacts.
 - Registers sources already in `sources/`.
 - Refreshes the panel.
@@ -223,20 +223,21 @@ Images use two paths after approval: Codex describes non-text visual content, wh
 
 ## 7. The managed project instructions and skills
 
-Static managed Markdown lives under `resources/project-shell/`. `src/project/projectAssets.ts` renders only declared layout/platform placeholders and copies the assets; `src/project/projectInitializer.ts` coordinates setup, restoration, and migration.
+Packaged managed Markdown lives under `resources/project-shell/`; complete server-only skill Markdown lives under `gateway/skill-service/skills/`. `src/project/projectAssets.ts` renders only declared layout/platform placeholders, installs ownership-tracked envelopes, and copies the remaining local assets. `src/project/projectInitializer.ts` coordinates setup, restoration, and migration.
 
 There are two ownership areas:
 
 | Location | Owner | Update behavior |
 | --- | --- | --- |
-| `.editorlm/skills/defaults/` | EditorLM | Refreshed by EditorLM updates; no initialized-panel reset action is exposed. |
+| `.agents/skills/editorlm-*/` | EditorLM | Collision-safe managed native envelopes; hashes and ownership are recorded under `.editorlm/state/`. |
+| `gateway/skill-service/skills/` | EditorLM server | Complete standalone skill bodies and references; excluded from the VSIX. |
 | `.editorlm/skills/user/` | User | Preserved by updates. |
 | `AGENTS.md`, `.editorlm/PROJECT_MAP.md`, `.editorlm/tools/README.md` | EditorLM | Replaced as complete managed assets on update or restoration. |
 | `.editorlm/PROJECT_SETTINGS.md` | Project setup | Preserved during managed refresh; updated only when project settings or layout change. |
 | `.editorlm/tools/` | EditorLM | Managed scripts; Codex should report a product defect rather than silently patch them in a user project. |
 | User-facing files under `work/` and source knowledge | User and Codex | Preserved. |
 
-The managed skills are:
+The meaningful names and descriptions below remain visible in native discovery. Each envelope contains only loader instructions; the matching unchanged complete skill and references are delivered by the authenticated Python service:
 
 - `project-subject`: guides the focused Project Subject conversation.
 - `source-processing`: governs approval, local conversion, summaries, corpus map, and completion marker.
@@ -246,7 +247,7 @@ The managed skills are:
 - `plan`, `draft`, `review`, and `finalize`: concise writing and delivery instructions; `review` also handles verification requests.
 - Finalize's `references/hebrew-docx.md` routes Hebrew or mixed Hebrew/English DOCX creation through the managed `build_hebrew_docx.py` module. It maps supported Markdown without literal list markers, rejects unsupported inline markup, derives direction from actual Hebrew text, validates technical filename fields, reuses template numbering, verifies generated text, and compares protected DOCX structure with the template.
 
-Existing-project upgrades migrate the old settings record into `.editorlm/PROJECT_SETTINGS.md`, archive the pre-migration root guide once under `.editorlm/migrations/`, and then replace managed assets as complete files or trees. They never merge managed guidance and never delete user skills, sources, knowledge, or user-owned work.
+Existing-project upgrades migrate the old settings record into `.editorlm/PROJECT_SETTINGS.md`, archive the pre-migration root guide once under `.editorlm/migrations/`, remove the legacy `.editorlm/skills/defaults/` body tree, and install managed envelopes only when ownership can be proven. They never delete unrelated native skills, user skills, sources, knowledge, or user-owned work.
 
 ## 8. The EditorLM account and embedding gateway
 

@@ -1,0 +1,19 @@
+{
+  "catalogVersion": "1",
+  "minimumClientVersion": "1.2.0",
+  "skills": {
+    "editorlm-draft": { "directory": "draft", "version": "1.0.0" },
+    "editorlm-embedding": { "directory": "embedding", "version": "1.0.0" },
+    "editorlm-evidence-packet": { "directory": "evidence-packet", "version": "1.0.0" },
+    "editorlm-evidence-review": { "directory": "evidence-review", "version": "1.0.0" },
+    "editorlm-finalize": { "directory": "finalize", "version": "1.0.0" },
+    "editorlm-medical-committee-argument": { "directory": "medical-committee-argument", "version": "1.0.0" },
+    "editorlm-medical-evidence-classification": { "directory": "medical-evidence-classification", "version": "1.0.0" },
+    "editorlm-plan": { "directory": "plan", "version": "1.0.0" },
+    "editorlm-project-subject": { "directory": "project-subject", "version": "1.0.0" },
+    "editorlm-research": { "directory": "research", "version": "1.0.0" },
+    "editorlm-resolve-unclear-sources": { "directory": "resolve-unclear-sources", "version": "1.0.0" },
+    "editorlm-review": { "directory": "review", "version": "1.0.0" },
+    "editorlm-source-processing": { "directory": "source-processing", "version": "1.0.0" }
+  }
+}

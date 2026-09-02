@@ -8,6 +8,7 @@ import { EditorLmAccountService } from "../gateway/accountService.js";
 import { allowanceWarningLevel, type AllowanceWarningLevel } from "../core/allowanceWarnings.js";
 import { hasUsageConsent } from "../core/usageConsent.js";
 import { EditorLmEmbeddingGatewayClient, EditorLmEmbeddingGatewayHttpError } from "../gateway/embeddingGatewayClient.js";
+import { SkillGatewayClient } from "../gateway/skillGatewayClient.js";
 import { secureSecretMatch } from "./bridgeSecurity.js";
 
 interface BridgeRequest {
@@ -116,10 +117,28 @@ async function handleBridgeLine(line: string, secret: string, accountService: Ed
       throw error;
     }
   }
+  if (request.method === "get_skill") {
+    if (!await hasUsageConsent()) {
+      throw codedError("usage_consent_required", "Complete the EditorLM installation acknowledgements before loading managed skills.");
+    }
+    const serviceUrl = vscode.workspace.getConfiguration("editorlm").get<string>("skillServiceUrl", "");
+    const client = new SkillGatewayClient({ serviceUrl, sessionProvider: accountService });
+    const params = request.params ?? {};
+    return client.getSkill({
+      name: requiredBridgeString(params.name, "name"),
+      clientVersion: requiredBridgeString(params.clientVersion, "clientVersion"),
+      requestId: requiredBridgeString(params.requestId, "requestId"),
+    });
+  }
   if (request.method === "open_project_file") {
     return openProjectFile(workspace, request.params?.path);
   }
   throw codedError("unknown_bridge_method", "Unknown EditorLM bridge method.");
+}
+
+function requiredBridgeString(value: unknown, name: string): string {
+  if (typeof value !== "string" || !value.trim()) throw codedError("invalid_skill_request", `${name} is required.`);
+  return value;
 }
 
 async function openProjectFile(workspace: string, requestedPath: unknown): Promise<{ path: string }> {

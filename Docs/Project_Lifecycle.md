@@ -33,7 +33,7 @@ Normal folder
 - **Normal folder:** any folder opened in VS Code; EditorLM has not created project artifacts.
 - **Usage consent accepted:** the user has acknowledged ChatGPT-account usage and EditorLM token costs. This is required once per installation and does not authorize a future token purchase.
 - **EditorLM account active:** the user has completed EditorLM passwordless sign-in and has an active beta invitation/allowance or later paid entitlement. No project data has been uploaded or created by this step.
-- **Initialized project:** project layout, default skills, and `AGENTS.md` exist. Sources may still be absent or unprocessed.
+- **Initialized project:** project layout, native EditorLM skill envelopes, and `AGENTS.md` exist. Sources may still be absent or unprocessed.
 - **Subject ready:** a compact Codex-created Project Subject is saved and explicitly approved to direct Source Processing.
 - **Sources ready:** source files are present in `sources/` or its subfolders; EditorLM has automatically completed Basic Source Processing or shown a local failure/status.
 - **Processed context:** Global Processing and Context Processing have completed for the selected scope.
@@ -76,11 +76,12 @@ Initialization creates:
 
 ```text
 sources/
+.agents/
+  skills/editorlm-*/
 .editorlm/
   excluded/
   knowledge/corpus/
   processed/
-  skills/defaults/
   skills/user/
   state/
   tools/
@@ -90,11 +91,11 @@ AGENTS.md
 .vscode/
 ```
 
-`.editorlm/skills/defaults/` contains EditorLM-managed Codex skill folders. After source processing, Resolve Unclear Sources presents every unresolved page or document for a clearer original or user transcription; only then are completed sources embedded. Evidence Review then creates `work/EVIDENCE_GAPS.md`, offers source-grounded research and missing-document completion, and hands off to Plan, Draft, combined Review and Verify, and Finalize. Stages remain sequential unless the user explicitly names the stage they want to skip; a request for later work alone is not a skip. The task-specific body of each writing skill remains short and links shared rules instead of repeating them. `project-subject` helps Codex distill the compact `work/PROJECT_SUBJECT.md`; after it is agreed or explicitly skipped, `source-processing` assesses the corpus and obtains scope approval, while a direct instruction to process one named existing source approves only that local scope. The writing skills may start from a preserved file under `sources/starter/` and may use files under `sources/examples/`; neither role becomes corpus evidence. The `finalize` skill creates and visually checks a requested DOCX or PPTX. User skills remain preserved during default refresh.
+`.agents/skills/editorlm-*/` contains EditorLM-managed native activation envelopes. Each meaningful envelope calls `get_skill(name)` and receives the complete matching authenticated server instructions in one response; no complete managed body is stored in the project. After source processing, Resolve Unclear Sources presents every unresolved page or document for a clearer original or user transcription; only then are completed sources embedded. Evidence Review then creates `work/EVIDENCE_GAPS.md`, offers source-grounded research and missing-document completion, and hands off to Plan, Draft, combined Review and Verify, and Finalize. User skills remain local and preserved under `.editorlm/skills/user/`.
 
-Skills are ordinary files, not SQLite records. A future user-level “My Skills” library may add a file-copy convenience after Codex's supported user-level skill discovery is validated; it must not require a separate EditorLM skills database.
+Native envelopes and user skills are ordinary files, not SQLite records. Complete EditorLM-managed bodies are versioned server files, not a local skills database. A future user-level “My Skills” library may add a file-copy convenience after Codex's supported user-level skill discovery is validated.
 
-`.editorlm/PROJECT_MAP.md` is the readable entry point for Codex. Root-level `AGENTS.md` directs Codex to read it for source-grounded work. It links `work/PROJECT_SUBJECT.md` and `work/PLAN.md`, `sources/`, `.editorlm/excluded/`, the corpus map, work log, managed tools, and default and user skills. It states that `.editorlm/excluded/` is outside the active corpus and must not be used as evidence unless the user explicitly requests it. It is navigation, not a second chat history or database.
+`.editorlm/PROJECT_MAP.md` is the readable entry point for Codex. Root-level `AGENTS.md` directs Codex to read it for source-grounded work. It links `work/PROJECT_SUBJECT.md` and `work/PLAN.md`, `sources/`, `.editorlm/excluded/`, the corpus map, work log, managed tools, native EditorLM envelopes, and user skills. It states that `.editorlm/excluded/` is outside the active corpus and must not be used as evidence unless the user explicitly requests it. It is navigation, not a second chat history or database.
 
 ## Agent-led workflow
 
@@ -102,7 +103,7 @@ The agent-led workflow is proactive but never compulsory. The EditorLM panel say
 
 1. **After initialization:** The user asks Codex how to continue. Codex inspects registration and canonical project artifacts rather than relying on application stage detection.
 2. **If sources are missing:** Codex asks the user to add the relevant files through Windows or VS Code Explorer; EditorLM registers them automatically.
-3. **If sources exist and no Project Subject file exists:** Codex reads `.editorlm/skills/defaults/project-subject/SKILL.md` and helps the user define it.
+3. **If sources exist and no Project Subject file exists:** Codex activates `editorlm-project-subject`, loads its complete server body, and helps the user define it.
 4. **When Project Definition is agreed:** Codex assesses Source Processing, recommends the smallest useful scope, and obtains explicit approval before processing or provider use.
 5. **After Source Processing:** Codex runs the evidence-gap check before proposing a plan. It asks whether to add missing material, explicitly authorize a web search, or proceed without it.
 6. **After each approved milestone:** Codex suggests one next action—Plan, Draft, Review and Verify, or Finalize—without automatically writing artifacts. It never creates `work/PLAN.md` merely because the user requested a document. If the user chooses direct drafting or finalization, Codex proceeds within the stated scope and records unverified limitations. Every created or updated user-facing document is reported with both its file name and containing folder.

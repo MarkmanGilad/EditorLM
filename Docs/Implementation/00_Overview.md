@@ -4,7 +4,7 @@
 
 This folder contains the numbered implementation stages for EditorLM. Each stage is a separate Markdown document so it can be reviewed, approved, implemented, and verified independently.
 
-Stages 1 through 10 have finished implementation cores. Stage 12 release evaluation is not finished; Stages 11 and 13 are unimplemented post-beta options, and Stage 14 is partially implemented. [Stage 15](15_Remaining_Implementation_and_Release_Work.md) is the single status ledger for all remaining implementation and release work.
+Stages 1 through 10 and the Stage 13 codebase have finished implementation cores. Stage 12 release evaluation is not finished; Stage 11 is an unimplemented post-beta option, Stage 13 still needs deployment and behavioral evaluation, and Stage 14 is partially implemented. [Stage 15](15_Remaining_Implementation_and_Release_Work.md) is the single status ledger for all remaining implementation and release work.
 
 ## Core cross-stage specification
 
@@ -25,11 +25,11 @@ Stages 1 through 10 have finished implementation cores. Stage 12 release evaluat
 10. [OCR and Agent-Reviewed Text](10_OCR_and_Agent_Reviewed_Text.md) — **Finished and packaged in version 0.2.8**
 11. [Directed Document Retrieval for Evidence Gaps](11_Directed_Document_Retrieval_for_Evidence_Gaps.md) — **Not implemented; outside the current beta**
 12. [Evaluation, Privacy, and Packaging](12_Evaluation_Privacy_and_Packaging.md) — **Not finished**
-13. [Protected Workflow Policy Service](13_Protected_Workflow_Policy_Service.md) — **Not implemented; optional post-beta work**
+13. [Server Skills and Protected Hosted Assets](13_Server_Skills_and_Protected_Hosted_Assets.md) — **Implemented in the 1.2.0 codebase; deployment and evaluation remain**
 14. [Production Deployment and Operations](14_Production_Deployment_and_Operations.md) — **Partially implemented**
 15. [Remaining Implementation and Release Work](15_Remaining_Implementation_and_Release_Work.md) — **Active single ledger for everything not finished**
 16. [Impairment Schedule Navigation](16_Impairment_Schedule_Navigation.md) — **Implemented locally; packaging and legal-currency review remain**
-17. [Managed Skill Assets and Project Guidance](17_Managed_Skill_Assets.md) — **Implemented locally in 0.3.18; static packaged defaults, preserved user skills and settings**
+17. [Managed Skill Assets and Project Guidance](17_Managed_Skill_Assets.md) — **Implemented historical baseline; managed-skill delivery superseded by Stage 13 in 1.2.0**
 
 ## Stage rules
 

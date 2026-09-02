@@ -31,7 +31,7 @@ Deploy the approved EditorLM services and distribute supported EditorLM releases
 - Stage 10 OCR is implemented and its selected release evaluations pass.
 - Stage 11 directed document retrieval is either implemented or excluded from the target release in Stage 15.
 - Stage 12 evaluation, privacy, packaging, and recovery criteria are approved.
-- Stage 13 protected workflow policy service is either approved for production use or excluded from the target release in Stage 15.
+- Stage 13 server-skills service is implemented and approved for production use, or explicitly excluded from the target release in Stage 15.
 - The selected cloud host, domain, email provider, deployment pipeline, and support owner are explicitly approved.
 - A production SMTP provider, sender domain, authentication records, and email-delivery monitoring are configured and tested.
 

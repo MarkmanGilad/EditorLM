@@ -1,6 +1,6 @@
 # EditorLM Supabase gateway
 
-This folder contains the deployment material for the hosted EditorLM account and embedding gateway. It stores only account, invitation, allowance, and aggregate request-usage metadata. Source documents, source paths, chunks, summaries, vectors, and Codex data remain local.
+This folder contains the deployment material for the hosted EditorLM account, embedding gateway, and skill-service entitlement checks. It stores only account, invitation, allowance, entitlement, rate-limit, and aggregate request-usage metadata. Source documents, source paths, chunks, summaries, vectors, and Codex data remain local.
 
 ## Deployment order
 
@@ -25,6 +25,8 @@ This folder contains the deployment material for the hosted EditorLM account and
    ```
 
    `--workdir` must point to the folder that contains `supabase/` (`gateway`), not to `gateway/supabase`.
+
+6. Apply `202609030001_editorlm_skill_entitlement.sql`, deploy the separate Python service described in `gateway/skill-service/README.md`, and provision its HTTPS origin as `editorlm.skillServiceUrl` in the extension release. The service uses the caller's Supabase bearer token; it must not receive a service-role key.
 
 The `202608210001_editorlm_gateway_hardening.sql`, `202608220001_editorlm_embedding_recovery.sql`, and `202608220002_editorlm_embedding_policy.sql` migrations change the RPCs consumed by the Edge Function. Apply them in order before deploying the matching function revision, and complete the migration/function update in one maintenance window. Until all are deployed and tested, do not connect real source chunks.
 

@@ -1,10 +1,10 @@
 # Managed Skill Assets and Project Guidance
 
-**Status:** **Implemented and packaged through 1.0.3.** Packaged Markdown assets are the source of truth; release packaging and installed-project verification remain completion checks.
+**Status:** **Implemented historical baseline, superseded for managed skill delivery by Stage 13 in 1.2.0.** The static router and managed Python-tool asset rules remain active; complete skill bodies now live only in the server source tree and projects receive native activation envelopes.
 
 ## Purpose
 
-Replace TypeScript string-built default skills and references with Markdown assets packaged in the extension. A new project receives those managed assets under `.editorlm/`; an EditorLM update replaces every managed asset as a whole. User-created skills and project settings remain untouched.
+This stage originally replaced TypeScript string-built default skills and references with packaged Markdown assets. Stage 13 preserves the same standalone Markdown bodies without changing their logic, moves them to the Python service source tree, and packages only native activation envelopes. User-created skills and project settings remain untouched.
 
 This stage also makes the root `AGENTS.md` a small, stable router instead of a file assembled and repeatedly merged by TypeScript.
 
@@ -13,7 +13,8 @@ This stage also makes the root `AGENTS.md` a small, stable router instead of a f
 | Location | Owner | Update behavior |
 | --- | --- | --- |
 | `resources/project-shell/AGENTS.md` | EditorLM product | Packaged static router; replaced as a whole on every managed refresh or default restoration. |
-| `resources/project-shell/skills/defaults/**` | EditorLM product | Packaged Markdown assets; replace the complete tree on every managed refresh or default restoration. |
+| `gateway/skill-service/skills/**` | EditorLM server product | Standalone complete Markdown bodies and references; never package in the extension. |
+| `resources/project-shell/skills/stubs/**` | EditorLM product | Packaged native activation envelopes; install collision-safely under `.agents/skills/editorlm-*`. |
 | `resources/project-shell/PROJECT_MAP.md` and managed tool guidance | EditorLM product | Packaged assets; replace as a whole when refreshed. |
 | `.editorlm/PROJECT_SETTINGS.md` | Project setup code | Generated from the selected project settings and preserved on managed refresh. |
 | `.editorlm/skills/user/**` | User | Never overwrite, delete, or merge during setup, refresh, migration, or restoration. |
@@ -91,7 +92,7 @@ Managed files use unconditional whole-file or whole-tree replacement. They have 
 - A second skill runtime, skill editor, or workflow UI.
 - Automatically translating the packaged English assets into arbitrary languages.
 - Filesystem ACLs intended to stop a user from manually editing managed project files.
-- Moving default workflow policy to the optional remote protected-policy service.
+- Migrating the packaged defaults to the approved Stage 13 server-skills architecture; Stage 17 remains the implemented local baseline until that migration passes separate Codex and Claude parity evaluations.
 
 ## Completion condition
 

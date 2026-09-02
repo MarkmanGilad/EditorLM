@@ -28,8 +28,7 @@
 
 ## Skills
 
-- [Default EditorLM skills](skills/defaults/) — managed workflow skills, replaced on update
-- [Research sources](skills/defaults/research/SKILL.md) — source questions, research notes, and approved web research
+- [Native EditorLM skill envelopes](../.agents/skills/) — meaningful activation metadata; each managed workflow loads its complete authenticated instructions through `get_skill`
 - [User skills](skills/user/) — preserved user-created skills; relevant user procedures take precedence over overlapping defaults
 
 ## Evidence rule

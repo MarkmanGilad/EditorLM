@@ -231,7 +231,7 @@ The detailed, authoritative build order is the numbered [Implementation Stages](
 10. [OCR and Agent-Reviewed Text](Implementation/10_OCR_and_Agent_Reviewed_Text.md)
 11. [Directed Document Retrieval for Evidence Gaps](Implementation/11_Directed_Document_Retrieval_for_Evidence_Gaps.md)
 12. [Evaluation, Privacy, and Packaging](Implementation/12_Evaluation_Privacy_and_Packaging.md)
-13. [Protected Workflow Policy Service](Implementation/13_Protected_Workflow_Policy_Service.md)
+13. [Server Skills and Protected Hosted Assets](Implementation/13_Server_Skills_and_Protected_Hosted_Assets.md)
 14. [Production Deployment and Operations](Implementation/14_Production_Deployment_and_Operations.md)
 
 Each stage needs a narrow scope, acceptance criteria, tests, documentation updates, and human review before the next stage.

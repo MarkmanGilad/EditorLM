@@ -24,7 +24,7 @@ EditorLM owns only the capabilities needed to make a large source corpus usable 
 - generated knowledge artifacts and source-location mappings;
 - semantic embedding vectors and semantic retrieval;
 - the bridge that exposes this prepared knowledge to Codex.
-- curated, editable project skill artifacts and templates that guide artifact creation without replacing Codex skill execution.
+- curated managed workflow skills loaded whole from the authenticated EditorLM service through native Codex activation envelopes, plus editable local user skills and templates.
 
 ## Plain-language overview
 
@@ -152,7 +152,7 @@ Exact-word search is not an EditorLM feature. Codex uses its existing Python and
 | `work/PLAN.md` | Main user/Codex plan containing the document outline and section structure | User and Codex |
 | `work/` | Every editable or generated project artifact and format | User and Codex |
 | `knowledge/` | Corpus map, general summaries, context-directed summaries | EditorLM-generated but user-readable |
-| `AGENTS.md`, `.editorlm/skills/defaults/` | Managed Codex router and default workflow skills | EditorLM-managed and replaced on update |
+| `AGENTS.md`, `.agents/skills/editorlm-*/` | Managed Codex router and native activation envelopes; complete managed bodies remain server-side | EditorLM-managed and replaced collision-safely on update |
 | `.editorlm/PROJECT_SETTINGS.md`, `.editorlm/skills/user/` | Project-specific language/layout settings and user workflow customizations | Preserved on update; relevant user skills override overlapping defaults subject to safeguards |
 | `.editorlm/` | Normalized text, source mappings, and `index.sqlite` with vectors, chunks, and only the source-version/location links needed to keep retrieval correct | EditorLM internal state |
 | `.git/` | Optional persistent history | Git |

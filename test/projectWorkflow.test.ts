@@ -441,12 +441,12 @@ test("setup creates a compact project layout with all internal folders under .ed
     ".editorlm/knowledge/corpus",
     ".editorlm/law/impairment-schedule",
     ".editorlm/processed",
-    ".editorlm/skills/defaults",
     ".editorlm/skills/user",
     ".editorlm/state",
     ".editorlm/templates/defaults",
     ".editorlm/tmp",
     ".editorlm/tools",
+    ".agents/skills",
     ".vscode",
   ]);
 });
@@ -525,6 +525,7 @@ test("project setup preserves existing workspace settings while enabling clean v
       "**/.vscode": true,
       "**/AGENTS.md": true,
       "**/.gitignore": true,
+      "**/.agents/skills/editorlm-*": true,
     });
     assert.equal(settings["workbench.editorAssociations"]["*.md"], "default");
     assert.equal(settings["workbench.editorAssociations"]["*.docx"], "ooxmlViewer.docxEditor");
@@ -589,7 +590,6 @@ test("managed project guidance comes from packaged assets while project settings
     await writeFile(userSkillPath, "# User-owned skill\n", "utf8");
     await writeFile(join(root, "AGENTS.md"), "# Altered managed router\n", "utf8");
     await writeFile(join(root, ".editorlm", "PROJECT_MAP.md"), "# Altered managed map\n", "utf8");
-    await writeFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "# Altered managed skill\n", "utf8");
     await writeFile(settingsPath, `${settings}\nUser-preserved setting note.\n`, "utf8");
 
     await restoreEditorLmWorkflowDefaults(root);
@@ -599,7 +599,10 @@ test("managed project guidance comes from packaged assets while project settings
       await readFile(join(root, ".editorlm", "PROJECT_MAP.md"), "utf8"),
       renderManagedAsset(await readFile(join("resources", "project-shell", "PROJECT_MAP.md"), "utf8"), 2),
     );
-    assert.doesNotMatch(await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "utf8"), /Altered managed skill/);
+    const envelope = await readFile(join(root, ".agents", "skills", "editorlm-source-processing", "SKILL.md"), "utf8");
+    assert.match(envelope, /^name: editorlm-source-processing$/m);
+    assert.match(envelope, /call get_skill/);
+    await assert.rejects(access(join(root, ".editorlm", "skills", "defaults")));
     assert.match(await readFile(settingsPath, "utf8"), /User-preserved setting note\./);
     assert.equal(await readFile(userSkillPath, "utf8"), "# User-owned skill\n");
   } finally {
@@ -645,7 +648,6 @@ test("restoring EditorLM workflow defaults preserves sources, knowledge, user sk
   try {
     await initializeProject(root, { conversation: "Hebrew", artifact: "English" });
     await writeFile(join(root, "AGENTS.md"), "# Changed workflow\n", "utf8");
-    await writeFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "# Changed default skill\n", "utf8");
     await writeFile(join(root, ".editorlm", "tools", "extract-source.py"), "# Changed managed tool\n", "utf8");
     await mkdir(join(root, ".editorlm", "skills", "user", "my-method"), { recursive: true });
     await writeFile(join(root, ".editorlm", "skills", "user", "my-method", "SKILL.md"), "# My user skill\n", "utf8");
@@ -670,18 +672,15 @@ test("restoring EditorLM workflow defaults preserves sources, knowledge, user sk
 
     const agents = await readFile(join(root, "AGENTS.md"), "utf8");
     assert.equal(agents, await readFile(join("resources", "project-shell", "AGENTS.md"), "utf8"));
-    assert.match(agents, /Evidence Review/);
-    assert.match(agents, /explicitly ask to skip that named stage/);
+    assert.match(agents, /matching available native EditorLM skill/);
+    assert.doesNotMatch(agents, /\| Action \| Default skill \|/);
     const projectSettings = await readFile(join(root, ".editorlm", "PROJECT_SETTINGS.md"), "utf8");
     assert.match(projectSettings, /^conversation_language: Hebrew\r?$/m);
     assert.match(projectSettings, /^artifact_language: English\r?$/m);
-    const restoredSourceSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "utf8");
-    assertManagedSkillEnvelope(restoredSourceSkill, "source-processing", 470);
-    await stat(join(root, ".editorlm", "skills", "defaults", "source-processing", "references", "convertible-sources.md"));
-    await stat(join(root, ".editorlm", "skills", "defaults", "source-processing", "references", "visual-sources.md"));
-    await stat(join(root, ".editorlm", "skills", "defaults", "finalize", "references", "docx-templates.md"));
-    await stat(join(root, ".editorlm", "skills", "defaults", "finalize", "references", "hebrew-docx.md"));
-    await stat(join(root, ".editorlm", "skills", "defaults", "evidence-packet", "SKILL.md"));
+    const restoredSourceSkill = await readFile(join(root, ".agents", "skills", "editorlm-source-processing", "SKILL.md"), "utf8");
+    assert.match(restoredSourceSkill, /^name: editorlm-source-processing$/m);
+    assert.match(restoredSourceSkill, /call get_skill/);
+    await assert.rejects(access(join(root, ".editorlm", "skills", "defaults")));
     assert.match(await readFile(join(root, ".editorlm", "tools", "extract-source.py"), "utf8"), /def extract_pdf/);
     assert.equal(await readFile(join(root, ".editorlm", "tools", "build_hebrew_docx.py"), "utf8"), await readFile(join("resources", "project-shell", "tools", "build_hebrew_docx.py"), "utf8"));
     assert.equal(await readFile(join(root, ".editorlm", "tools", "build-evidence-pdf.py"), "utf8"), await readFile(join("resources", "project-shell", "tools", "build-evidence-pdf.py"), "utf8"));
@@ -701,7 +700,7 @@ test("restoring EditorLM workflow defaults preserves sources, knowledge, user sk
     assert.equal(await readFile(join(root, "deliverables", "final.docx"), "utf8"), "Binary placeholder\n");
     assert.equal(await readFile(join(root, "PLAN.md"), "utf8"), "Plan\n");
     assert.equal(await readFile(join(root, "VERIFICATION.md"), "utf8"), "Verification\n");
-    assert.match(await readFile(join(root, ".editorlm", "skills", "defaults", "finalize", "SKILL.md"), "utf8"), /# Finalize/);
+    assert.match(await readFile(join(root, ".agents", "skills", "editorlm-finalize", "SKILL.md"), "utf8"), /"editorlm-finalize"/);
     const restoredSettings = JSON.parse(await readFile(join(root, ".vscode", "settings.json"), "utf8")) as Record<string, any>;
     assert.deepEqual(restoredSettings["files.exclude"], { "**/*.tmp": true });
     assert.equal(restoredSettings["editor.wordWrap"], "on");
@@ -2317,10 +2316,9 @@ test("initialization creates the approved local project shell from packaged Mark
     const agentsAsset = await readFile(join("resources", "project-shell", "AGENTS.md"), "utf8");
     assert.equal(await readFile(join(root, "AGENTS.md"), "utf8"), agentsAsset);
     assert.match(agentsAsset, /PROJECT_SETTINGS\.md/);
-    assert.match(agentsAsset, /relevant user skill overrides/i);
+    assert.match(agentsAsset, /applicable user procedure takes precedence/i);
     assert.match(agentsAsset, /Never invent evidence/);
-    assert.match(agentsAsset, /Never put helper scripts, source code, manifests, logs, scratch files, renderings, or other internal temporary artifacts there/);
-    assert.match(agentsAsset, /use `\.editorlm\/tmp\/` for temporary internal files/);
+    assert.match(agentsAsset, /Put temporary internal files under `\.editorlm\/tmp\/`/);
 
     const settings = await readFile(join(root, ".editorlm", "PROJECT_SETTINGS.md"), "utf8");
     assert.match(settings, /^conversation_language: Hebrew\r?$/m);
@@ -2336,34 +2334,13 @@ test("initialization creates the approved local project shell from packaged Mark
     await assert.rejects(stat(join(root, "PROJECT_MAP.md")));
 
     for (const skillName of managedSkillNames) {
-      const source = await readFile(join("resources", "project-shell", "skills", "defaults", skillName, "SKILL.md"), "utf8");
-      const installed = await readFile(join(root, ".editorlm", "skills", "defaults", skillName, "SKILL.md"), "utf8");
-      assert.equal(installed, renderManagedAsset(source, 2), `${skillName} should come from its packaged Markdown asset`);
-      assertManagedSkillEnvelope(installed, skillName, maximumManagedSkillWords[skillName]);
+      const source = await readFile(join("resources", "project-shell", "skills", "stubs", skillName, "SKILL.md"), "utf8");
+      const installed = await readFile(join(root, ".agents", "skills", `editorlm-${skillName}`, "SKILL.md"), "utf8");
+      assert.equal(installed, source);
+      assert.match(installed, new RegExp(`^name: editorlm-${skillName}$`, "m"));
+      assert.match(installed, /call get_skill/);
     }
-
-    const sourceProcessingSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "utf8");
-    assert.match(sourceProcessingSkill, /Use only EditorLM PDF\/OCR tools/);
-    assert.match(sourceProcessingSkill, /Process one scanned source at a time/);
-    assert.match(sourceProcessingSkill, /do not use ad-hoc commands or environment changes/);
-
-    for (const relativePath of [
-      ["source-processing", "references", "convertible-sources.md"],
-      ["source-processing", "references", "visual-sources.md"],
-      ["finalize", "references", "docx-templates.md"],
-    ]) {
-      const source = await readFile(join("resources", "project-shell", "skills", "defaults", ...relativePath), "utf8");
-      const installed = await readFile(join(root, ".editorlm", "skills", "defaults", ...relativePath), "utf8");
-      assert.equal(installed, renderManagedAsset(source, 2));
-    }
-
-    const visualSources = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "references", "visual-sources.md"), "utf8");
-    assert.match(visualSources, /Review every queued page/);
-    assert.match(visualSources, /Do not sample/);
-    assert.match(visualSources, /Continue through all batches without another approval/);
-    assert.match(visualSources, /Record unresolved pages and continue processing/);
-    assert.match(visualSources, /illogical, contradictory, or requires guessing/);
-    assert.match(visualSources, /Do not review a completed page again/);
+    await assert.rejects(access(join(root, ".editorlm", "skills", "defaults")));
 
     const toolsReadme = await readFile(join(root, ".editorlm", "tools", "README.md"), "utf8");
     assert.doesNotMatch(toolsReadme, /\{\{[A-Z0-9_]+\}\}/);
@@ -2386,7 +2363,7 @@ test("VSIX packaging includes the managed project-shell asset tree", async () =>
     stat(join("resources", "project-shell", "AGENTS.md")),
     stat(join("resources", "project-shell", "PROJECT_MAP.md")),
     stat(join("resources", "project-shell", "tools", "README.md")),
-    ...managedSkillNames.map((name) => stat(join("resources", "project-shell", "skills", "defaults", name, "SKILL.md"))),
+    ...managedSkillNames.map((name) => stat(join("resources", "project-shell", "skills", "stubs", name, "SKILL.md"))),
   ]);
 });
 
@@ -2452,7 +2429,7 @@ test("upgrading an existing project replaces the legacy router and archives it o
   }
 });
 
-test("an existing project receives all current packaged workflow assets", async () => {
+test("an existing project replaces local workflow bodies with native skill envelopes", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-project-"));
   try {
     await writeFile(join(root, "AGENTS.md"), "# User instructions\n\nKeep this text.\n", "utf8");
@@ -2472,52 +2449,16 @@ test("an existing project receives all current packaged workflow assets", async 
 
     const agents = await readFile(join(root, "AGENTS.md"), "utf8");
     assert.equal(agents, await readFile(join("resources", "project-shell", "AGENTS.md"), "utf8"));
-    const projectSubjectSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "project-subject", "SKILL.md"), "utf8");
-    assertManagedSkillEnvelope(projectSubjectSkill, "project-subject", 220);
-    assert.match(projectSubjectSkill, /keeps source processing and summaries relevant/);
-    assert.match(projectSubjectSkill, /Ask what they want to write and how the sources should support it/);
-    assert.match(projectSubjectSkill, /When the user says it is ready, continue to the next workflow action/);
-    const processingSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "utf8");
-    assertManagedSkillEnvelope(processingSkill, "source-processing", 470);
-    assert.match(processingSkill, /A direct request to process one registered source approves only that source/);
-    assert.match(processingSkill, /Choose exactly one complete route/);
-    const convertibleReference = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "references", "convertible-sources.md"), "utf8");
-    assert.match(convertibleReference, /GENERAL_SUMMARY\.md/);
-    assert.match(convertibleReference, /PROJECT_SUBJECT\.md/);
-    assert.match(convertibleReference, /\[Visual description:/);
-    const visualReference = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "references", "visual-sources.md"), "utf8");
-    assert.match(visualReference, /--agent-vision-pages/);
-    assert.match(visualReference, /ocr\/corrections\.jsonl/);
-    assert.match(visualReference, /Review every queued page/);
-    assert.match(visualReference, /Do not sample/);
-    assert.match(visualReference, /Source Processing approval covers all required visual review/);
-    assert.match(visualReference, /Do not ask for approval before this review/);
-    assert.match(visualReference, /Check the logic of material passages/);
-    assert.match(visualReference, /Do not review a completed page again/);
-    const unclearSourcesSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "resolve-unclear-sources", "SKILL.md"), "utf8");
-    assert.match(unclearSourcesSkill, /User-supplied text/);
-    assert.match(unclearSourcesSkill, /pending review-queue item returns to visual Source Processing/);
-    assert.match(unclearSourcesSkill, /Low OCR confidence alone is not a user item/);
-    assert.doesNotMatch(processingSkill, /RTF remains unsupported/);
-    assert.doesNotMatch(processingSkill, /Stage\s+\d/);
-    assert.doesNotMatch(processingSkill, /unsupported formats such as HTML or RTF/);
-    const evidenceReviewSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "evidence-review", "SKILL.md"), "utf8");
-    assert.match(evidenceReviewSkill, /work\/EVIDENCE_GAPS\.md/);
-    assert.match(evidenceReviewSkill, /processed and embedded/);
-    assert.match(evidenceReviewSkill, /Research Sources/);
-    assert.match(agents, /Evidence Review/);
-    assert.match(agents, /Agent Workflow/);
-    assert.match(agents, /Resolve Unclear Sources/);
-    await stat(join(root, ".editorlm", "skills", "defaults", "evidence-review", "references", "legal-and-disability.md"));
-    const medicalClassificationSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "medical-evidence-classification", "SKILL.md"), "utf8");
-    assert.match(medicalClassificationSkill, /search_impairment_schedule/);
-    await stat(join(root, ".editorlm", "skills", "defaults", "medical-evidence-classification", "references", "impairment-schedule.md"));
-    const medicalCommitteeSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "medical-committee-argument", "SKILL.md"), "utf8");
-    assert.match(medicalCommitteeSkill, /search_impairment_schedule/);
-    assert.match(medicalCommitteeSkill, /candidate percentage as the committee's result/);
-    assert.match(await readFile(join(root, ".editorlm", "skills", "defaults", "finalize", "SKILL.md"), "utf8"), /Always complete structural validation/);
-    await stat(join(root, ".editorlm", "skills", "defaults", "finalize", "references", "hebrew-docx.md"));
-    await stat(join(root, ".editorlm", "skills", "defaults", "finalize", "references", "docx-templates.md"));
+    assert.doesNotMatch(agents, /\| Action \| Default skill \||Agent Workflow|Resolve Unclear Sources/);
+    for (const skillName of managedSkillNames) {
+      const envelope = await readFile(join(root, ".agents", "skills", `editorlm-${skillName}`, "SKILL.md"), "utf8");
+      assert.match(envelope, new RegExp(`^name: editorlm-${skillName}$`, "m"));
+      assert.match(envelope, new RegExp(`get_skill.+editorlm-${skillName}`));
+      assert.doesNotMatch(envelope, /Choose exactly one complete route|Always complete structural validation|candidate percentage/);
+    }
+    await assert.rejects(access(join(root, ".editorlm", "skills", "defaults")));
+    const manifest = JSON.parse(await readFile(join(root, ".editorlm", "state", "managed-skill-stubs.json"), "utf8")) as { skills: unknown[] };
+    assert.equal(manifest.skills.length, managedSkillNames.length);
     await stat(join(root, ".editorlm", "templates", "defaults", "Hebrew-Template.docx"));
     await stat(join(root, ".editorlm", "tools", "extract-html.py"));
     await stat(join(root, ".editorlm", "tools", "extract-source.py"));
@@ -2596,12 +2537,12 @@ test("an existing Hebrew project migrates its response directive to project sett
     await upgradeProjectSubjectStartGuidance(root);
 
     const agents = await readFile(join(root, "AGENTS.md"), "utf8");
-    const skill = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "utf8");
+    const skill = await readFile(join(root, ".agents", "skills", "editorlm-source-processing", "SKILL.md"), "utf8");
     const settings = await readFile(join(root, ".editorlm", "PROJECT_SETTINGS.md"), "utf8");
     assert.equal(agents, await readFile(join("resources", "project-shell", "AGENTS.md"), "utf8"));
     assert.match(settings, /^conversation_language: Hebrew\r?$/m);
     assert.match(settings, /Write every response to the user in Hebrew/);
-    assertManagedSkillEnvelope(skill, "source-processing", 470);
+    assert.match(skill, /^name: editorlm-source-processing$/m);
     assert.doesNotMatch(skill, /חובה לכתוב כל תשובה למשתמש בעברית/);
   } finally {
     await rm(root, { recursive: true, force: true });

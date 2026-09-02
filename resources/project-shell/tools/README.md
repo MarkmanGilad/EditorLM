@@ -54,12 +54,12 @@ For a conventional English scan, run OCR first. For Hebrew, mixed-language, or n
 {{PRIVATE_PYTHON_COMMAND}} .editorlm/tools/ocr-source.py --source sources/path/to/file.ext --agent-vision-pages 2,5-7
 ```
 
-Use `ocr/review-queue.json`, `ocr/corrections.jsonl`, and `--complete-review` as required by [Source Processing](../skills/defaults/source-processing/SKILL.md). Never guess unreadable text.
+Use `ocr/review-queue.json`, `ocr/corrections.jsonl`, and `--complete-review` as required by the active `editorlm-source-processing` skill. Never guess unreadable text.
 
 <!-- editorlm-evidence-pdf-tool: v2 -->
 ## Evidence PDF
 
-Follow [Evidence Packet](../skills/defaults/evidence-packet/SKILL.md). Save the approved selection under `.editorlm/tmp/`, then run:
+Follow the active `editorlm-evidence-packet` skill. Save the approved selection under `.editorlm/tmp/`, then run:
 
 ```{{PRIVATE_PYTHON_CODE_FENCE}}
 {{PRIVATE_PYTHON_COMMAND}} .editorlm/tools/build-evidence-pdf.py --selection .editorlm/tmp/name_EVIDENCE_SELECTION.json
@@ -68,7 +68,7 @@ Follow [Evidence Packet](../skills/defaults/evidence-packet/SKILL.md). Save the 
 <!-- editorlm-hebrew-docx-tool: v1 -->
 ## Hebrew DOCX
 
-Follow [Finalize](../skills/defaults/finalize/SKILL.md) and its [Hebrew DOCX reference](../skills/defaults/finalize/references/hebrew-docx.md). Do not replace `build_hebrew_docx.py` with ad hoc `python-docx` code.
+Follow the active `editorlm-finalize` skill. Do not replace `build_hebrew_docx.py` with ad hoc `python-docx` code.
 
 ## Word DOCX
 
@@ -76,7 +76,7 @@ For Markdown or HTML under `work/`, use `finalize-word.py`. It converts Markdown
 
 ## HTML and PDF
 
-Follow [Finalize](../skills/defaults/finalize/SKILL.md). Generate an HTML or PDF copy from Markdown under `work/`:
+Follow the active `editorlm-finalize` skill. Generate an HTML or PDF copy from Markdown under `work/`:
 
 ```{{PRIVATE_PYTHON_CODE_FENCE}}
 {{PRIVATE_PYTHON_COMMAND}} .editorlm/tools/finalize-document.py --source work/document.md --output work/document.html --format html

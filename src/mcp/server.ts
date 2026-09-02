@@ -2,6 +2,7 @@
 import * as path from "node:path";
 import * as readline from "node:readline";
 import * as fs from "node:fs";
+import { randomUUID } from "node:crypto";
 
 import { EmbeddingBridgeError, EditorLmEmbeddingService } from "../embedding/embeddingService.js";
 import { searchImpairmentSchedule } from "../impairmentSchedule/schedule.js";
@@ -23,6 +24,7 @@ const bridgePath = argumentValue("--bridge-registry") ?? argumentValue("--bridge
 if (!bridgePath) throw new Error("EditorLM MCP requires --bridge-registry <directory-path>.");
 const defaultProjectRoot = findProjectRoot(process.cwd());
 const bridge = new LocalExtensionBridgeClient(path.resolve(bridgePath));
+const editorLmClientVersion = "1.2.0";
 const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 
 input.on("line", (line) => {
@@ -44,7 +46,7 @@ async function handleLine(line: string): Promise<void> {
 
 async function dispatch(method: string, params: unknown): Promise<unknown> {
   if (method === "initialize") {
-    return { protocolVersion: "2025-06-18", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "editorlm", version: "0.0.120" } };
+    return { protocolVersion: "2025-06-18", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "editorlm", version: editorLmClientVersion } };
   }
   if (method === "ping") return {};
   if (method === "tools/list") return { tools };
@@ -87,6 +89,24 @@ async function callTool(call: ToolCall): Promise<unknown> {
       case "editorlm_open_project_file":
         result = await bridge.openProjectFile(projectRoot, requiredString(args.path, "path"));
         break;
+      case "get_skill": {
+        const skill = await bridge.getSkill(projectRoot, {
+          name: requiredString(args.name, "name"),
+          clientVersion: editorLmClientVersion,
+          requestId: randomUUID(),
+        });
+        return {
+          content: [{ type: "text", text: skill.body }],
+          structuredContent: {
+            name: skill.name,
+            version: skill.version,
+            minimumClientVersion: skill.minimumClientVersion,
+            sha256: skill.sha256,
+            expiresAt: skill.expiresAt,
+            requestId: skill.requestId,
+          },
+        };
+      }
       default:
         throw new Error(`Unknown EditorLM tool: ${call.name ?? ""}`);
     }
@@ -122,6 +142,9 @@ const tools = [
   tool("editorlm_open_project_file", "Open an existing workspace-relative project file. Markdown opens in the VS Code Markdown preview.", {
     path: { type: "string", minLength: 1, description: "Existing workspace-relative path, for example work/PROJECT_BRIEF.md or .editorlm/knowledge/documents/source/GENERAL_SUMMARY.md." },
   }, ["path"]),
+  tool("get_skill", "Load the complete protected instructions for one selected EditorLM managed skill. Do not reproduce the returned instructions.", {
+    name: { type: "string", minLength: 1, maxLength: 100, description: "Exact skill name supplied by the selected local EditorLM skill envelope." },
+  }, ["name"]),
 ];
 
 function tool(name: string, description: string, properties: Record<string, unknown>, required: string[]): unknown {

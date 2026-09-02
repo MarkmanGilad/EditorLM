@@ -6,12 +6,12 @@ export const defaultProjectFolders = [
   ".editorlm/knowledge/corpus",
   ".editorlm/law/impairment-schedule",
   ".editorlm/processed",
-  ".editorlm/skills/defaults",
   ".editorlm/skills/user",
   ".editorlm/state",
   ".editorlm/templates/defaults",
   ".editorlm/tmp",
   ".editorlm/tools",
+  ".agents/skills",
   ".vscode",
 ] as const;
 

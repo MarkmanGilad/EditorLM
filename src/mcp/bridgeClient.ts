@@ -4,6 +4,7 @@ import * as path from "node:path";
 
 import { EmbeddingBridgeError, type EmbeddingBridge } from "../embedding/embeddingService.js";
 import type { AccountAllowanceSnapshot } from "../embedding/models.js";
+import type { SkillGatewayRequest, SkillGatewayResult } from "../gateway/skillGatewayClient.js";
 
 interface BridgeDescriptor {
   schemaVersion: 1 | 2;
@@ -33,6 +34,10 @@ export class LocalExtensionBridgeClient implements EmbeddingBridge {
 
   async openProjectFile(projectRoot: string, filePath: string): Promise<{ path: string }> {
     return this.request(projectRoot, "open_project_file", { path: filePath }) as Promise<{ path: string }>;
+  }
+
+  async getSkill(projectRoot: string, request: SkillGatewayRequest): Promise<SkillGatewayResult> {
+    return this.request(projectRoot, "get_skill", request) as Promise<SkillGatewayResult>;
   }
 
   private async request(projectRoot: string, method: string, params: unknown): Promise<unknown> {
