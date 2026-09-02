@@ -37,6 +37,7 @@ import {
 } from "./sources/basicProcessing.js";
 import { getEditorLmPanelHtml, SUPPORTED_SETUP_LANGUAGES, type PanelAction, type SetupLanguages } from "./ui/panel.js";
 import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/welcome.js";
+import { closeMicrosoftWelcomeTabs, isMicrosoftWelcomeTab, suppressMicrosoftWelcome } from "./ui/microsoftWelcome.js";
 import { EditorLmAccountService, type EditorLmAccountState } from "./gateway/accountService.js";
 import { EditorLmEmbeddingGatewayClient } from "./gateway/embeddingGatewayClient.js";
 import { startEditorLmBridge } from "./integrations/editorLmBridge.js";
@@ -310,37 +311,6 @@ async function testEmbeddingGateway(accountService: EditorLmAccountService): Pro
   }
 }
 
-async function suppressMicrosoftWelcome(): Promise<void> {
-  if (!shouldSuppressMicrosoftWelcome()) {
-    return;
-  }
-  const workbench = vscode.workspace.getConfiguration("workbench");
-  if (workbench.get<string>("startupEditor") === "none") {
-    return;
-  }
-  try {
-    await workbench.update("startupEditor", "none", vscode.ConfigurationTarget.Global);
-  } catch {
-    // A locked or policy-managed user setting must not prevent EditorLM from starting.
-  }
-}
-
-function shouldSuppressMicrosoftWelcome(): boolean {
-  return vscode.workspace.getConfiguration("editorlm").get<boolean>("suppressMicrosoftWelcome", true);
-}
-
-async function closeMicrosoftWelcomeTabs(): Promise<void> {
-  if (!shouldSuppressMicrosoftWelcome()) {
-    return;
-  }
-  const welcomeTabs = vscode.window.tabGroups.all
-    .flatMap((group) => group.tabs)
-    .filter(isMicrosoftWelcomeTab);
-  if (welcomeTabs.length > 0) {
-    await vscode.window.tabGroups.close(welcomeTabs, true);
-  }
-}
-
 async function closeInstallerTabs(accountState: EditorLmAccountState): Promise<void> {
   const installerWelcomePath = path.join(editorLmApplicationDataRoot(), "EditorLM", "WELCOME.md");
   const tabs = vscode.window.tabGroups.all
@@ -357,19 +327,6 @@ async function closeInstallerTabs(accountState: EditorLmAccountState): Promise<v
   if (accountState === "active") {
     activeWelcomePanel?.dispose();
   }
-}
-
-function isMicrosoftWelcomeTab(tab: vscode.Tab): boolean {
-  if (!tab.isDirty && tab.label === "Welcome") return true;
-  if (tab.input instanceof vscode.TabInputText) {
-    return tab.input.uri.scheme.toLowerCase() === "walkthrough"
-      && tab.input.uri.authority === "vscode_getting_started";
-  }
-  if (tab.input instanceof vscode.TabInputCustom) {
-    return tab.input.viewType === "workbench.editors.gettingStartedInput";
-  }
-  return tab.input instanceof vscode.TabInputWebview
-    && tab.input.viewType === "workbench.editors.gettingStartedInput";
 }
 
 function scheduleSourceReconciliation(

@@ -1865,6 +1865,7 @@ test("the canonical Windows installer opens one setup window and installs the ad
 test("the canonical Windows installer verifies activation and keeps Workspace Trust enabled", async () => {
   const installer = await readFile("installer/Install-EditorLM.ps1", "utf8");
   const extension = await readFile("src/extension.ts", "utf8");
+  const microsoftWelcome = await readFile("src/ui/microsoftWelcome.ts", "utf8");
   const manifest = JSON.parse(await readFile("package.json", "utf8")) as {
     activationEvents: string[];
     capabilities: { untrustedWorkspaces: { supported: boolean } };
@@ -1886,7 +1887,7 @@ test("the canonical Windows installer verifies activation and keeps Workspace Tr
   assert.match(extension, /accountState !== "active"/);
   assert.match(extension, /activeWelcomePanel\?\.dispose\(\)/);
   assert.match(extension, /"EditorLM", "WELCOME\.md"/);
-  assert.match(extension, /tab\.label === "Welcome"/);
+  assert.match(microsoftWelcome, /tab\.label === "Welcome"/);
   assert.match(extension, /writeInstallerActivationReceipt\(installerActivation\)/);
   assert.deepEqual(manifest.activationEvents, ["onStartupFinished", "onUri"]);
   assert.equal(manifest.capabilities.untrustedWorkspaces.supported, true);
@@ -2218,15 +2219,16 @@ test("startup upgrades ignore folders that are not initialized EditorLM projects
 
 test("EditorLM suppresses VS Code's built-in Welcome page by default", async () => {
   const extensionSource = await readFile("src/extension.ts", "utf8");
+  const microsoftWelcomeSource = await readFile("src/ui/microsoftWelcome.ts", "utf8");
   const manifest = JSON.parse(await readFile("package.json", "utf8")) as {
     contributes: { configuration: { properties: Record<string, { default?: unknown }> } };
   };
 
   assert.match(extensionSource, /suppressMicrosoftWelcome\(\)/);
-  assert.match(extensionSource, /workbench\.update\("startupEditor", "none", vscode\.ConfigurationTarget\.Global\)/);
   assert.match(extensionSource, /closeMicrosoftWelcomeTabs/);
-  assert.match(extensionSource, /vscode_getting_started/);
-  assert.match(extensionSource, /TabInputWebview/);
+  assert.match(microsoftWelcomeSource, /workbench\.update\("startupEditor", "none", vscode\.ConfigurationTarget\.Global\)/);
+  assert.match(microsoftWelcomeSource, /vscode_getting_started/);
+  assert.match(microsoftWelcomeSource, /TabInputWebview/);
   assert.equal(manifest.contributes.configuration.properties["editorlm.suppressMicrosoftWelcome"].default, true);
 });
 
