@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { defaultProjectFolders } from "../core/projectWorkflow.js";
 import { readProjectLayoutVersion, type ProjectLayoutVersion } from "../core/projectLayout.js";
 import { readProjectSettings, writeProjectSettings } from "../core/projectSettings.js";
-import { refreshManagedProjectAssets, refreshManagedProjectMap } from "./projectAssets.js";
+import { refreshManagedProjectAssets, refreshManagedProjectMap, refreshManagedTools } from "./projectAssets.js";
 import { applyProjectFileVisibility } from "./projectFileVisibility.js";
 import { buildEvidencePdfTool } from "./evidencePdfTool.js";
 import { buildFinalizeDocumentTool } from "./finalizeDocumentTool.js";
@@ -41,14 +41,7 @@ export async function initializeProject(
   await Promise.all([
     refreshManagedProjectAssets(rootPath, layoutVersion, { archiveLegacyRouter: projectAlreadyInitialized }),
     writeIfMissing(join(rootPath, ".editorlm", "WORK_LOG.md"), buildWorkLog()),
-    writeIfMissing(join(rootPath, ".editorlm", "tools", "extract-html.py"), buildHtmlExtractorScript()),
-    writeFile(join(rootPath, ".editorlm", "tools", "extract-source.py"), buildSourceExtractorScript(), "utf8"),
-    writeFile(join(rootPath, ".editorlm", "tools", "ocr-source.py"), buildOcrSourceScript(), "utf8"),
-    writeFile(join(rootPath, ".editorlm", "tools", "build-evidence-pdf.py"), buildEvidencePdfTool(), "utf8"),
-    writeFile(join(rootPath, ".editorlm", "tools", "finalize-document.py"), buildFinalizeDocumentTool(), "utf8"),
-    writeFile(join(rootPath, ".editorlm", "tools", "build_hebrew_docx.py"), buildHebrewDocxTool(), "utf8"),
-    writeFile(join(rootPath, ".editorlm", "tools", "finalize-word.py"), buildWordFinalizeTool(), "utf8"),
-    writeFile(join(rootPath, ".editorlm", "tools", "project_layout.py"), buildProjectLayoutPythonTool(), "utf8"),
+    refreshManagedTools(rootPath),
     refreshManagedDocxTemplates(rootPath),
     refreshManagedImpairmentSchedule(rootPath),
     mkdir(join(rootPath, ".editorlm", "skills", "user"), { recursive: true }),
@@ -65,14 +58,7 @@ export async function restoreEditorLmWorkflowDefaults(rootPath: string): Promise
   await ensureEditorLmGitIgnore(rootPath);
   await Promise.all([
     refreshManagedProjectAssets(rootPath, layoutVersion, { archiveLegacyRouter: true }),
-    writeFile(join(rootPath, ".editorlm", "tools", "extract-html.py"), buildHtmlExtractorScript(), "utf8"),
-    writeFile(join(rootPath, ".editorlm", "tools", "extract-source.py"), buildSourceExtractorScript(), "utf8"),
-    writeFile(join(rootPath, ".editorlm", "tools", "ocr-source.py"), buildOcrSourceScript(), "utf8"),
-    writeFile(join(rootPath, ".editorlm", "tools", "build-evidence-pdf.py"), buildEvidencePdfTool(), "utf8"),
-    writeFile(join(rootPath, ".editorlm", "tools", "finalize-document.py"), buildFinalizeDocumentTool(), "utf8"),
-    writeFile(join(rootPath, ".editorlm", "tools", "build_hebrew_docx.py"), buildHebrewDocxTool(), "utf8"),
-    writeFile(join(rootPath, ".editorlm", "tools", "finalize-word.py"), buildWordFinalizeTool(), "utf8"),
-    writeFile(join(rootPath, ".editorlm", "tools", "project_layout.py"), buildProjectLayoutPythonTool(), "utf8"),
+    refreshManagedTools(rootPath),
     refreshManagedDocxTemplates(rootPath),
     refreshManagedImpairmentSchedule(rootPath),
     mkdir(join(rootPath, ".editorlm", "skills", "user"), { recursive: true }),
@@ -156,14 +142,7 @@ export async function upgradeProjectSubjectStartGuidance(rootPath: string): Prom
   await writeIfMissing(join(rootPath, ".editorlm", "WORK_LOG.md"), buildWorkLog());
   await upgradeWorkLogTemplate(rootPath);
   await Promise.all([
-    writeFile(join(rootPath, ".editorlm", "tools", "extract-html.py"), buildHtmlExtractorScript(), "utf8"),
-    writeFile(join(rootPath, ".editorlm", "tools", "extract-source.py"), buildSourceExtractorScript(), "utf8"),
-    writeFile(join(rootPath, ".editorlm", "tools", "ocr-source.py"), buildOcrSourceScript(), "utf8"),
-    writeFile(join(rootPath, ".editorlm", "tools", "build-evidence-pdf.py"), buildEvidencePdfTool(), "utf8"),
-    writeFile(join(rootPath, ".editorlm", "tools", "finalize-document.py"), buildFinalizeDocumentTool(), "utf8"),
-    writeFile(join(rootPath, ".editorlm", "tools", "build_hebrew_docx.py"), buildHebrewDocxTool(), "utf8"),
-    writeFile(join(rootPath, ".editorlm", "tools", "finalize-word.py"), buildWordFinalizeTool(), "utf8"),
-    writeFile(join(rootPath, ".editorlm", "tools", "project_layout.py"), buildProjectLayoutPythonTool(), "utf8"),
+    refreshManagedTools(rootPath),
     mkdir(join(rootPath, ".editorlm", "skills", "user"), { recursive: true }),
   ]);
   await ensureEditorLmGitIgnore(rootPath);
@@ -329,7 +308,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function buildHtmlExtractorScript(): string {
+export function buildHtmlExtractorScript(): string {
   return `#!/usr/bin/env python
 \"\"\"EditorLM local HTML/HTM extractor.\"\"\"
 

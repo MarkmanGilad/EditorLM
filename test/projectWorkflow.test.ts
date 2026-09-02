@@ -13,6 +13,7 @@ import {
 import { getEditorLmOpenFolderCommand } from "../src/core/editorLmProfile.js";
 import {
   initializeProject,
+  buildHtmlExtractorScript,
   migrateProjectMapName,
   restoreEditorLmWorkflowDefaults,
   upgradeProjectEditorAssociations,
@@ -29,6 +30,7 @@ import { buildFinalizeDocumentTool } from "../src/project/finalizeDocumentTool.j
 import { buildHebrewDocxTool } from "../src/project/hebrewDocxTool.js";
 import { buildWordFinalizeTool } from "../src/project/wordFinalizeTool.js";
 import { buildSourceExtractorScript } from "../src/project/sourceExtractor.js";
+import { buildProjectLayoutPythonTool } from "../src/project/projectLayoutTool.js";
 import { ensureCodexSidebar, type CodexHost } from "../src/integrations/codexSidebar.js";
 import {
   readPendingInstallerActivationRequest,
@@ -46,6 +48,17 @@ import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "../src
 import { getEditorLmPanelHtml } from "../src/ui/panel.js";
 
 const execFileAsync = promisify(execFile);
+
+const managedPythonBuilders: Record<string, () => string> = {
+  "extract-html.py": buildHtmlExtractorScript,
+  "extract-source.py": buildSourceExtractorScript,
+  "ocr-source.py": buildOcrSourceScript,
+  "build-evidence-pdf.py": buildEvidencePdfTool,
+  "finalize-document.py": buildFinalizeDocumentTool,
+  "build_hebrew_docx.py": buildHebrewDocxTool,
+  "finalize-word.py": buildWordFinalizeTool,
+  "project_layout.py": buildProjectLayoutPythonTool,
+};
 
 function wordCount(value: string): number {
   return value.trim().split(/\s+/).filter(Boolean).length;
@@ -134,6 +147,25 @@ function assertManagedSkillEnvelope(skill: string, name: string, maximumWords: n
   assert.doesNotMatch(skill, /editorlm-response-language|editorlm-concise-responses|Converse with the user in/);
   assert.ok(wordCount(skill) <= maximumWords, `${name} must remain at or below ${maximumWords} words`);
 }
+
+test("managed Python assets match builder output and install as validated raw bytes", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-managed-python-"));
+  try {
+    await initializeProject(root, { conversation: "English", artifact: "English" });
+    const installed: string[] = [];
+    for (const [fileName, build] of Object.entries(managedPythonBuilders)) {
+      const asset = await readFile(join("resources", "project-shell", "tools", fileName));
+      assert.deepEqual(asset, Buffer.from(build(), "utf8"), `${fileName} must match its transition builder`);
+      assert.equal(asset.includes(Buffer.from("\r\n")), false, `${fileName} must retain LF line endings`);
+      const installedPath = join(root, ".editorlm", "tools", fileName);
+      assert.deepEqual(await readFile(installedPath), asset, `${fileName} must be copied as raw bytes`);
+      installed.push(installedPath);
+    }
+    await execFileAsync("python", ["-m", "py_compile", ...installed]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 async function runSourceExtractor(root: string, source: string, environment?: NodeJS.ProcessEnv): Promise<void> {
   await execFileAsync("python", [

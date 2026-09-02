@@ -4,6 +4,16 @@ import * as path from "node:path";
 import type { ProjectLayoutVersion } from "../core/projectLayout.js";
 
 const assetRoot = path.join(__dirname, "..", "..", "..", "resources", "project-shell");
+const managedToolAssets = [
+  "extract-html.py",
+  "extract-source.py",
+  "ocr-source.py",
+  "build-evidence-pdf.py",
+  "finalize-document.py",
+  "build_hebrew_docx.py",
+  "finalize-word.py",
+  "project_layout.py",
+] as const;
 
 export async function refreshManagedProjectAssets(
   projectRoot: string,
@@ -28,6 +38,14 @@ export async function refreshManagedProjectMap(projectRoot: string, layoutVersio
     path.join(projectRoot, ".editorlm", "PROJECT_MAP.md"),
     layoutVersion,
   );
+}
+
+export async function refreshManagedTools(projectRoot: string): Promise<void> {
+  const targetDirectory = path.join(projectRoot, ".editorlm", "tools");
+  await fs.mkdir(targetDirectory, { recursive: true });
+  await Promise.all(managedToolAssets.map((fileName) =>
+    fs.copyFile(path.join(assetRoot, "tools", fileName), path.join(targetDirectory, fileName)),
+  ));
 }
 
 async function replaceManagedSkills(projectRoot: string, layoutVersion: ProjectLayoutVersion): Promise<void> {
