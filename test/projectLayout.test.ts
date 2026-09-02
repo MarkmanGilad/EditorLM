@@ -9,6 +9,7 @@ import test from "node:test";
 import {
   canonicalEvidenceSourcePath,
   isEvidenceSourcePath,
+  isReservedSourceMaterialPath,
   requireCanonicalEvidenceSourcePaths,
 } from "../src/core/projectLayout.js";
 
@@ -70,4 +71,14 @@ test("noncanonical registry keys fail visibly instead of disappearing", () => {
     () => requireCanonicalEvidenceSourcePaths(["sources/a.pdf", "Sources/legacy.pdf"], 2),
     /noncanonical or unsafe paths: Sources\/legacy\.pdf.*Re-register these sources/,
   );
+});
+
+test("reserved source folders use the canonical source-path syntax", () => {
+  assert.equal(isReservedSourceMaterialPath("sources/templates/a.docx", 2), true);
+  assert.equal(isReservedSourceMaterialPath("sources\\Examples\\a.docx", 2), true);
+  assert.equal(isReservedSourceMaterialPath("sources/templates/a.docx", 1), false);
+  assert.equal(isReservedSourceMaterialPath("Sources/templates/a.docx", 2), false);
+  assert.equal(isReservedSourceMaterialPath("sources/./templates/a.docx", 2), false);
+  assert.equal(isReservedSourceMaterialPath("sources//templates/a.docx", 2), false);
+  assert.equal(isReservedSourceMaterialPath("/sources/templates/a.docx", 2), false);
 });

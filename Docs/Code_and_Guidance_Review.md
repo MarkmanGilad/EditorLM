@@ -1,7 +1,7 @@
 # Code and Guidance Review
 
 **Status: approved corrections implemented and verified.** Prepared 2026-09-02 and
-checked against version 1.1.3.
+checked against version 1.1.4.
 
 ## Contents
 

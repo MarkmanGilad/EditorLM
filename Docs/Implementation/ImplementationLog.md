@@ -806,3 +806,10 @@ Ran `npm test` successfully with 20 passing tests, including the installer launc
 - Advanced the OCR processor policy to version 6 while allowing versions 4 and 5 to reuse existing page images and TSV, so the queue is recalculated without another OCR pass.
 - Updated the plan, implementation specification, and regression coverage. All 158 runnable tests passed; one optional live-database test was skipped.
 - Advanced the release to 1.1.3 and built matching VSIX, Windows, and macOS packages. Removed the superseded 1.1.2 packages so `release/` contains only the 1.1.3 set; Git history remains the rollback path.
+
+## 2026-09-02 — Code-review hardening and structural cleanup 1.1.4
+
+- Unified the TypeScript and managed-Python evidence-path contract, made invalid legacy registry keys fail visibly, and made a full source rescan replace stale or noncanonical registry metadata with current canonical registrations. Reserved-source-folder detection now uses the same canonical parser.
+- Added nonce-bound CSP enforcement to both scripted webviews and verified their rendered styling and interaction. Extracted all eight managed Python tools from TypeScript builders into LF-pinned raw assets with direct syntax and installed-byte coverage.
+- Removed unused layout and embedding-allowance code, shared the byte-identical atomic writer, added PDF-link guidance contract coverage, and extracted Microsoft Welcome handling plus source reconciliation from `extension.ts` without changing their runtime order or timing.
+- Advanced the release to 1.1.4. All 165 runnable tests passed and one optional live-database test was skipped. Built and verified matching VSIX, Windows, and macOS packages; the macOS bundle contains the identical 1.1.4 VSIX. Removed the superseded 1.1.3 packages so `release/` contains only the 1.1.4 set.

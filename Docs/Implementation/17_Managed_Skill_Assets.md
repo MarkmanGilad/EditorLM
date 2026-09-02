@@ -108,3 +108,61 @@ Reviewed the current `resources/project-shell/AGENTS.md` and all 13 default skil
 **Specialized-action boundary — implemented.** `AGENTS.md` now states once that specialized actions support the required workflow and do not replace a required stage.
 
 **Project Subject naming — implemented.** The stage, routing-table action, skill, and `work/PROJECT_SUBJECT.md` now use the same term: Project Subject.
+
+## Managed Python tool assets — implementation review (2026-09-02)
+
+The managed-asset scope now includes executable tools, not only Markdown. This section
+records the implementation verification and its resolved follow-up findings.
+
+**Scope change to record here.** The asset layout above lists only `tools/README.md`.
+`resources/project-shell/tools/` now also contains eight Python files —
+`project_layout.py`, `ocr-source.py`, `extract-source.py`, `extract-html.py`,
+`build-evidence-pdf.py`, `build_hebrew_docx.py`, `finalize-word.py`,
+`finalize-document.py` — and all seven TypeScript builders that previously returned them
+as string literals have been deleted. `src/project/` is down to four files.
+
+### Verified correct
+
+- **Python assets are byte-copied, Markdown is rendered.** `refreshManagedTools()` uses
+  `fs.copyFile` for the eight `.py` files, while `tools/README.md` continues through
+  `copyRenderedAsset()`. This is the right split: `renderManagedAsset()` throws on any
+  unresolved `{{NAME}}`, and a Python f-string emitting a literal `{NAME}` is written
+  `{{NAME}}`. Routing Python through the renderer would have failed at project creation
+  time, not at build time.
+- **Installation is wired into all three initializer flows** (`projectInitializer.ts`
+  lines 37, 54, 138), so there is one installation path rather than a temporary second
+  one.
+- **All eight assets are LF-only**, so byte comparisons are stable across platforms.
+- **`py_compile` coverage exists** (`test/projectWorkflow.test.ts:155`), giving the
+  Python direct syntax validation for the first time.
+- **Extraction fidelity.** Four of the eight assets are byte-identical to the output the
+  old builders produced. The four that differ — `ocr-source.py`, `project_layout.py`,
+  `extract-source.py`, `extract-html.py` — differ only by the intended OCR-triage and
+  path-validation changes. This matters because `project_layout.py` and
+  `extract-source.py` came from plain template literals with doubled backslashes, where a
+  source-text copy rather than a builder-output copy would have corrupted the escaping.
+  It did not.
+- **Path validation is now one rule in two languages.** `require_evidence_source` and
+  `canonicalEvidenceSourcePath` perform the same checks in the same order, both reject
+  `.`, `..` and empty components, both reject a leading `/` and a drive prefix without
+  relying on host-platform behaviour, and both return the same canonical string. The
+  earlier platform-dependent `path.isAbsolute` divergence and the `.`-component bypass of
+  the reserved-folder rule are closed. `extract-html.py` now delegates instead of
+  repeating the checks.
+
+### Follow-up resolution
+
+`isReservedSourceMaterialPath` did retain the older, permissive normalization. It now
+uses the same canonical source-path parser as `canonicalEvidenceSourcePath`, including
+the exact lowercase `sources` component and rejection of `.`, `..`, empty, rooted, and
+drive-prefixed forms. Dedicated tests cover canonical, backslash, layout-version, case,
+dot-component, repeated-separator, and rooted inputs.
+
+The suggestion to canonicalize legacy registry keys automatically was not adopted.
+Stopping embedding on a noncanonical or unsafe key is intentional: continuing would
+silently create a partial corpus, while rewriting a key can collide with an existing
+canonical key and leave corpus-map and processed-artifact references inconsistent. A
+full source rescan now removes every registry entry absent from the canonical filesystem
+walk before registering the current canonical paths. This makes the visible instruction
+to re-register effective without guessing how to rewrite legacy state; a regression test
+covers replacement of a differently cased legacy key.

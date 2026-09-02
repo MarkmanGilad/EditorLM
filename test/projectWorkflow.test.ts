@@ -1589,6 +1589,30 @@ test("Basic Source Processing registers every supported source already present a
   }
 });
 
+test("a full source rescan replaces noncanonical registry keys", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-canonical-rescan-"));
+  try {
+    await mkdir(join(root, "sources"));
+    await writeFile(join(root, "sources", "existing.txt"), "Existing local source", "utf8");
+    await processExistingBasicTextSources(root);
+
+    const registryPath = join(root, ".editorlm", "state", "source-registry.json");
+    const registry = JSON.parse(await readFile(registryPath, "utf8")) as { sources: Record<string, unknown> };
+    registry.sources["Sources/existing.txt"] = registry.sources["sources/existing.txt"]!;
+    delete registry.sources["sources/existing.txt"];
+    await writeFile(registryPath, `${JSON.stringify(registry, null, 2)}\n`, "utf8");
+
+    await processExistingBasicTextSources(root);
+
+    const repaired = JSON.parse(await readFile(registryPath, "utf8")) as { sources: Record<string, unknown> };
+    assert.deepEqual(Object.keys(repaired.sources), ["sources/existing.txt"]);
+    const log = await readFile(join(root, ".editorlm", "state", "processing-log.jsonl"), "utf8");
+    assert.match(log, /"relativePath":"Sources\/existing\.txt","outcome":"removed"/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("source reconciliation registers moved folders, refreshes changes, and removes missing records", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-source-reconciliation-"));
   try {

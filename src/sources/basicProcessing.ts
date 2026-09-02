@@ -214,7 +214,7 @@ async function removeMissingSourceRecords(
   const registryPath = path.join(projectRoot, ".editorlm", "state", "source-registry.json");
   const registry = await readRegistry(registryPath);
   const removedPaths = Object.keys(registry.sources)
-    .filter((relativePath) => relativePath.startsWith("sources/") && !currentSourcePaths.has(relativePath))
+    .filter((relativePath) => !currentSourcePaths.has(relativePath))
     .sort((left, right) => left.localeCompare(right));
   await removeRegistryPaths(projectRoot, registry, removedPaths);
 }

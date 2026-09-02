@@ -16,6 +16,18 @@ export function canonicalEvidenceSourcePath(
   value: string,
   layoutVersion: ProjectLayoutVersion = currentProjectLayoutVersion,
 ): string | undefined {
+  const parts = canonicalSourcePathParts(value);
+  if (!parts) {
+    return undefined;
+  }
+  if (layoutVersion >= 2
+    && reservedSourceMaterialFolders.includes(parts[1]!.toLowerCase() as typeof reservedSourceMaterialFolders[number])) {
+    return undefined;
+  }
+  return parts.join("/");
+}
+
+function canonicalSourcePathParts(value: string): string[] | undefined {
   const normalizedSeparators = value.replace(/\\/g, "/");
   if (!normalizedSeparators
     || normalizedSeparators.startsWith("/")
@@ -28,19 +40,14 @@ export function canonicalEvidenceSourcePath(
     || parts[0] !== "sources") {
     return undefined;
   }
-  if (layoutVersion >= 2
-    && reservedSourceMaterialFolders.includes(parts[1]!.toLowerCase() as typeof reservedSourceMaterialFolders[number])) {
-    return undefined;
-  }
-  return parts.join("/");
+  return parts;
 }
 
 export function isReservedSourceMaterialPath(value: string, layoutVersion: ProjectLayoutVersion = currentProjectLayoutVersion): boolean {
   if (layoutVersion < 2) return false;
-  const parts = normalizeProjectPath(value).split("/");
-  return parts.length >= 2
-    && parts[0].toLowerCase() === "sources"
-    && reservedSourceMaterialFolders.includes(parts[1].toLowerCase() as typeof reservedSourceMaterialFolders[number]);
+  const parts = canonicalSourcePathParts(value);
+  return Boolean(parts
+    && reservedSourceMaterialFolders.includes(parts[1]!.toLowerCase() as typeof reservedSourceMaterialFolders[number]));
 }
 
 export function isEvidenceSourcePath(value: string, layoutVersion: ProjectLayoutVersion = currentProjectLayoutVersion): boolean {
