@@ -4,20 +4,39 @@ Use this route for an image, a scanned PDF, or a PDF with material scanned pages
 
 ## 1. Create page text
 
-Run `ocr-source.py` for the approved source. Preserve selectable PDF text and page provenance; OCR only pages that need it. Read the review queue before using vision.
+Run `ocr-source.py` for the approved source. Read `ocr/review-queue.json`.
 
-## 2. Assess the review queue
+## 2. Review queued pages
 
-With ten or fewer queued pages, transcribe them with `--agent-vision-pages`. With more than ten, inspect at most five representative pages first, then continue automatically in batches of no more than ten. Do not ask the user to continue. Do not mark a page unresolved because it is queued or has low OCR confidence.
+- Review every queued page against its rendered original.
+- Work in batches of at most ten pages.
+- Source Processing approval covers all required visual review.
+- Continue through all batches without another approval.
+- Use `confirmed` when OCR text is complete.
+- Use `corrected` with complete page text when it changes.
+- Use `unresolved` only when vision cannot resolve the page.
+- Record unresolved pages and continue processing.
+- Do not sample or ask the user to continue.
 
 ## 3. Publish canonical text
 
-Immediately after a successful visual review, write `corrected` with the complete transcription to `ocr/corrections.jsonl`. Write `unresolved` only after visual processing cannot produce a complete transcription. Never report visual review complete or edit `parsed-text.txt` directly before every reviewed page has one of these records. After every queued page has a record, run `ocr-source.py --complete-review` to publish canonical text, including clearly marked unresolved limitations. Do not stop for an unresolved page; continue the approved source through its summaries.
+- Write each result to `ocr/corrections.jsonl`.
+- Run `ocr-source.py --complete-review`.
+- Do not edit `parsed-text.txt` directly.
+- Do not review a completed page again.
 
 ## 4. Create the summaries
 
-From canonical text, create `.editorlm/knowledge/documents/<source-id>/GENERAL_SUMMARY.md` and `.editorlm/knowledge/documents/<source-id>/task_summaries/PROJECT_SUBJECT.md`, each with original page links. State any unresolved page limitations in both summaries. For an exceptionally long source, create physical section files, `DOCUMENT_MAP.md`, section summaries, then the two document summaries.
+- Create `GENERAL_SUMMARY.md` and `task_summaries/PROJECT_SUBJECT.md` from canonical text.
+- Check the logic of material passages while summarizing.
+- If a material passage is illogical, contradictory, or requires guessing, visually review its complete page.
+- Do not ask for approval before this review.
+- For an unreviewed page, run `ocr-source.py --agent-vision-pages <page>`, record the complete result, and run `--complete-review`.
+- Rebuild affected summaries after a later correction.
+- State unresolved page limitations in both summaries.
 
 ## 5. Update the corpus
 
-Update `CORPUS_MAP.md` after text, review, and both summaries are complete. If unresolved pages remain, record the limitation without adding a per-source or corpus completion marker. Then use Resolve Unclear Sources to present one consolidated list. Embedding follows resolution or an explicit user skip.
+- Update `CORPUS_MAP.md` after text, review, and summaries are complete.
+- If unresolved pages remain, omit completion markers and use Resolve Unclear Sources.
+- Embed after resolution or an explicit user skip.

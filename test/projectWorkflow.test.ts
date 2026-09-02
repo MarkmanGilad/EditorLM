@@ -324,11 +324,11 @@ elif "--psm" in args and args[args.index("--psm") + 1] == "0":
     print("Orientation in degrees: 0\\nRotate: 0")
 else:
     output = Path(args[1])
-    output.with_suffix(".txt").write_text("Raw OCR evidence with uncertain wording.\\n", encoding="utf-8")
-    output.with_suffix(".tsv").write_text(
+    output.with_suffix(".txt").write_text(os.environ.get("FAKE_OCR_TEXT", "Raw OCR evidence with uncertain wording.\\n"), encoding="utf-8")
+    output.with_suffix(".tsv").write_text(os.environ.get("FAKE_OCR_TSV",
         "level\\tpage_num\\tblock_num\\tpar_num\\tline_num\\tword_num\\tleft\\ttop\\twidth\\theight\\tconf\\ttext\\n"
         "5\\t1\\t1\\t1\\t1\\t1\\t10\\t20\\t90\\t20\\t55\\tuncertain\\n"
-        "5\\t1\\t1\\t1\\t1\\t2\\t105\\t20\\t80\\t20\\t96\\tevidence\\n",
+        "5\\t1\\t1\\t1\\t1\\t2\\t105\\t20\\t80\\t20\\t96\\tevidence\\n"),
         encoding="utf-8",
     )
 `, "utf8");
@@ -389,6 +389,13 @@ function buildSelectablePdf(text: string): Buffer {
   }
   document += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
   return Buffer.from(document, "ascii");
+}
+
+function fakeTsv(tokens: Array<{ text: string; confidence: number }>): string {
+  const header = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext";
+  const rows = tokens.map((token, index) =>
+    `5\t1\t1\t1\t1\t${index + 1}\t${10 + index * 20}\t20\t18\t20\t${token.confidence}\t${token.text}`);
+  return `${header}\n${rows.join("\n")}\n`;
 }
 
 async function readExtractedText(root: string, source: string): Promise<{ text: string; locations: unknown }> {
@@ -1153,7 +1160,7 @@ test("Stage 10 OCR creates a review queue and only publishes reviewed canonical 
       items: Array<{ id: string; reasons: string[]; imagePath: string; lowConfidenceRegions: unknown[] }>;
     };
     assert.equal(queue.items[0].id, "page-0001");
-    assert.ok(queue.items[0].reasons.includes("low-confidence"));
+    assert.ok(queue.items[0].reasons.includes("low-confidence-rate"));
     await stat(join(root, ...queue.items[0].imagePath.split("/")));
     const artifactRoot = pending.reviewQueuePath.split("/").slice(0, -2);
     await assert.rejects(stat(join(root, ...artifactRoot, "parsed-text.txt")));
@@ -1171,12 +1178,129 @@ test("Stage 10 OCR creates a review queue and only publishes reviewed canonical 
     assert.equal(registry.sources["sources/scan.png"].lastAttempt.outcome, "processed");
     assert.equal(processed.ocrReviewStatus, "complete");
     assert.equal(registry.sources["sources/scan.png"].ocrPending, undefined);
-    assert.match(await readFile(join(root, ...processed.parsedTextPath.split("/")), "utf8"), /Reviewed OCR evidence/);
+    const parsedText = await readFile(join(root, ...processed.parsedTextPath.split("/")), "utf8");
+    assert.match(parsedText, /Visual OCR review completed: text corrected against the original page/);
+    assert.match(parsedText, /Reviewed OCR evidence/);
     const locations = JSON.parse(await readFile(join(root, ...processed.locationMapPath.split("/")), "utf8"));
     assert.match(JSON.stringify(locations), /ocr-reviewed-corrected/);
+    assert.equal(locations.schemaVersion, 3);
+    assert.equal(locations.entries[0].visualReviewStatus, "corrected");
     assert.equal(locations.entries[0].sourcePath, "sources/scan.png");
     assert.equal(locations.entries[0].pageNumber, 1);
     assert.deepEqual(await readFile(imagePath), original);
+
+    await runOcrSource(root, "sources/scan.png", false, environment);
+    registry = JSON.parse(await readFile(registryPath, "utf8"));
+    const repeatedPending = registry.sources["sources/scan.png"].ocrPending!;
+    const repeatedQueue = JSON.parse(await readFile(join(root, ...repeatedPending.reviewQueuePath.split("/")), "utf8"));
+    assert.deepEqual(repeatedQueue.items, []);
+    await runOcrSource(root, "sources/scan.png", true, environment);
+    registry = JSON.parse(await readFile(registryPath, "utf8"));
+    const repeatedText = await readFile(join(root, ...registry.sources["sources/scan.png"].lastProcessed!.parsedTextPath.split("/")), "utf8");
+    assert.equal((repeatedText.match(/Visual OCR review completed/g) ?? []).length, 1);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Stage 10 OCR uses an exact 20-percent content threshold and parses literal quotes", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-ocr-threshold-"));
+  try {
+    await initializeProject(root, { conversation: "English", artifact: "English" });
+    const imagePath = join(root, "sources", "threshold.png");
+    await execFileAsync("python", ["-c", "from PIL import Image; import sys; Image.new('RGB',(500,300),'white').save(sys.argv[1])", imagePath]);
+    const environment = await fakeOcrEnvironment(root);
+    environment.FAKE_OCR_TEXT = "Ten OCR content tokens remain readable for exact threshold verification.\n";
+    environment.FAKE_OCR_TSV = fakeTsv([
+      { text: "alpha", confidence: 60 }, { text: "beta", confidence: 60 },
+      { text: "\"", confidence: 10 }, { text: "gamma", confidence: 95 },
+      { text: "delta", confidence: 95 }, { text: "epsilon", confidence: 95 },
+      { text: "zeta", confidence: 95 }, { text: "eta", confidence: 95 },
+      { text: "theta", confidence: 95 }, { text: "iota", confidence: 95 },
+      { text: "kappa", confidence: 95 },
+    ]);
+
+    await runOcrSource(root, "sources/threshold.png", false, environment);
+    let registry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8"));
+    const pending = registry.sources["sources/threshold.png"].ocrPending;
+    const queue = JSON.parse(await readFile(join(root, ...pending.reviewQueuePath.split("/")), "utf8"));
+    assert.deepEqual(queue.items, []);
+    const manifestPath = join(root, ...pending.reviewQueuePath.split("/").slice(0, -1), "manifest.json");
+    const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+    assert.equal(manifest.pages[0].wordCount, 11);
+    assert.equal(manifest.pages[0].ocrQuality.contentTokenCount, 10);
+    assert.equal(manifest.pages[0].ocrQuality.lowContentTokenCount, 2);
+
+    await runOcrSource(root, "sources/threshold.png", true, environment);
+    registry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8"));
+    const parsed = await readFile(join(root, ...registry.sources["sources/threshold.png"].lastProcessed.parsedTextPath.split("/")), "utf8");
+    assert.doesNotMatch(parsed, /Visual OCR review/);
+
+    await runOcrSource(root, "sources/threshold.png", false, undefined, false, "1");
+    registry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8"));
+    const visionPending = registry.sources["sources/threshold.png"].ocrPending;
+    const visionQueue = JSON.parse(await readFile(join(root, ...visionPending.reviewQueuePath.split("/")), "utf8"));
+    assert.deepEqual(visionQueue.items[0].reasons, ["agent-vision-transcription"]);
+    await writeFile(
+      join(root, ...visionPending.correctionsPath.split("/")),
+      `${JSON.stringify({ itemId: "page-0001", status: "corrected", reviewedText: "Visually reviewed complete page." })}\n`,
+      "utf8",
+    );
+    await runOcrSource(root, "sources/threshold.png", true);
+    registry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8"));
+    const visuallyReviewed = await readFile(join(root, ...registry.sources["sources/threshold.png"].lastProcessed.parsedTextPath.split("/")), "utf8");
+    assert.match(visuallyReviewed, /Visual review completed: page transcribed against the original/);
+
+    await runOcrSource(root, "sources/threshold.png", false, undefined, false, "1");
+    registry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8"));
+    const repeatedVisionPending = registry.sources["sources/threshold.png"].ocrPending;
+    const repeatedVisionQueue = JSON.parse(await readFile(join(root, ...repeatedVisionPending.reviewQueuePath.split("/")), "utf8"));
+    assert.deepEqual(repeatedVisionQueue.items, []);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Stage 10 OCR does not route a low-ink one-word divider", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-ocr-divider-"));
+  try {
+    await initializeProject(root, { conversation: "Hebrew", artifact: "Hebrew" });
+    const imagePath = join(root, "sources", "divider.png");
+    await execFileAsync("python", ["-c", "from PIL import Image; import sys; Image.new('RGB',(500,300),'white').save(sys.argv[1])", imagePath]);
+    const environment = await fakeOcrEnvironment(root);
+    environment.FAKE_OCR_TEXT = "אורתופד\n";
+    environment.FAKE_OCR_TSV = fakeTsv([{ text: "אורתופד", confidence: 96 }]);
+
+    await runOcrSource(root, "sources/divider.png", false, environment);
+    const registry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8"));
+    const pending = registry.sources["sources/divider.png"].ocrPending;
+    const queue = JSON.parse(await readFile(join(root, ...pending.reviewQueuePath.split("/")), "utf8"));
+    assert.deepEqual(queue.items, []);
+    const manifestPath = join(root, ...pending.reviewQueuePath.split("/").slice(0, -1), "manifest.json");
+    const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+    assert.equal(manifest.pages[0].ocrQuality.blankOrDivider, true);
+
+    const densePath = join(root, "sources", "dense-short.png");
+    await execFileAsync("python", ["-c", "from PIL import Image; import sys; Image.new('RGB',(500,300),'black').save(sys.argv[1])", densePath]);
+    await runOcrSource(root, "sources/dense-short.png", false, environment);
+    const denseRegistry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8"));
+    const densePending = denseRegistry.sources["sources/dense-short.png"].ocrPending;
+    const denseQueue = JSON.parse(await readFile(join(root, ...densePending.reviewQueuePath.split("/")), "utf8"));
+    assert.equal(denseQueue.items.length, 1);
+    assert.equal(denseQueue.items[0].ocrUnusable, true);
+    assert.ok(denseQueue.items[0].reasons.includes("unexpectedly-short"));
+
+    await writeFile(
+      join(root, ...densePending.correctionsPath.split("/")),
+      `${JSON.stringify({ itemId: "page-0001", status: "unresolved", note: "Page is visibly unreadable." })}\n`,
+      "utf8",
+    );
+    await runOcrSource(root, "sources/dense-short.png", true, environment);
+    await runOcrSource(root, "sources/dense-short.png", false, environment);
+    const repeatedRegistry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8"));
+    const repeatedPending = repeatedRegistry.sources["sources/dense-short.png"].ocrPending;
+    const repeatedQueue = JSON.parse(await readFile(join(root, ...repeatedPending.reviewQueuePath.split("/")), "utf8"));
+    assert.deepEqual(repeatedQueue.items, []);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -2204,8 +2328,12 @@ test("initialization creates the approved local project shell from packaged Mark
     }
 
     const visualSources = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "references", "visual-sources.md"), "utf8");
-    assert.match(visualSources, /continue automatically in batches of no more than ten/);
-    assert.match(visualSources, /Do not ask the user to continue/);
+    assert.match(visualSources, /Review every queued page/);
+    assert.match(visualSources, /Do not sample/);
+    assert.match(visualSources, /Continue through all batches without another approval/);
+    assert.match(visualSources, /Record unresolved pages and continue processing/);
+    assert.match(visualSources, /illogical, contradictory, or requires guessing/);
+    assert.match(visualSources, /Do not review a completed page again/);
 
     const toolsReadme = await readFile(join(root, ".editorlm", "tools", "README.md"), "utf8");
     assert.doesNotMatch(toolsReadme, /\{\{[A-Z0-9_]+\}\}/);
@@ -2330,14 +2458,16 @@ test("an existing project receives all current packaged workflow assets", async 
     const visualReference = await readFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "references", "visual-sources.md"), "utf8");
     assert.match(visualReference, /--agent-vision-pages/);
     assert.match(visualReference, /ocr\/corrections\.jsonl/);
-    assert.match(visualReference, /more than ten/);
-    assert.match(visualReference, /Do not mark a page unresolved because it is queued or has low OCR confidence/);
-    assert.match(visualReference, /Do not stop for an unresolved page/);
-    assert.doesNotMatch(visualReference, /If any page is unresolved, stop/);
-    assert.match(visualReference, /Resolve Unclear Sources/);
+    assert.match(visualReference, /Review every queued page/);
+    assert.match(visualReference, /Do not sample/);
+    assert.match(visualReference, /Source Processing approval covers all required visual review/);
+    assert.match(visualReference, /Do not ask for approval before this review/);
+    assert.match(visualReference, /Check the logic of material passages/);
+    assert.match(visualReference, /Do not review a completed page again/);
     const unclearSourcesSkill = await readFile(join(root, ".editorlm", "skills", "defaults", "resolve-unclear-sources", "SKILL.md"), "utf8");
     assert.match(unclearSourcesSkill, /User-supplied text/);
-    assert.match(unclearSourcesSkill, /after all possible Source Processing work/);
+    assert.match(unclearSourcesSkill, /pending review-queue item returns to visual Source Processing/);
+    assert.match(unclearSourcesSkill, /Low OCR confidence alone is not a user item/);
     assert.doesNotMatch(processingSkill, /RTF remains unsupported/);
     assert.doesNotMatch(processingSkill, /Stage\s+\d/);
     assert.doesNotMatch(processingSkill, /unsupported formats such as HTML or RTF/);

@@ -3,7 +3,6 @@ export function buildOcrSourceScript(): string {
 """EditorLM readable-text pipeline for one approved PDF or image source."""
 
 import argparse
-import csv
 import hashlib
 import io
 import json
@@ -12,16 +11,21 @@ import platform
 import re
 import subprocess
 import sys
+import statistics
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from project_layout import require_evidence_source
 
 
-SCHEMA_VERSION = 1
-PROCESSOR_VERSION = 4
+SCHEMA_VERSION = 2
+PROCESSOR_VERSION = 5
 OCR_DPI = 300
 LANGUAGES = "eng+heb"
 LOW_CONFIDENCE = 70.0
+INK_DARK_LEVEL = 200
+LOW_INK_PERCENT = 0.5
+LOW_TOKEN_YIELD_FRACTION = 0.25
+REUSABLE_OCR_PROCESSOR_VERSIONS = {4, PROCESSOR_VERSION}
 EXPECTED_TESSDATA_HASHES = {
     "eng": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
     "heb": "11f9e43ab227f786352a50f75c94c2e9906f1baba86d93276da19da7ce0904db",
@@ -194,18 +198,21 @@ def parse_tsv(path):
     words = []
     if not path.is_file():
         return words
-    with path.open("r", encoding="utf-8-sig", errors="replace", newline="") as handle:
-        for row in csv.DictReader(handle, delimiter="\t"):
-            text = clean(row.get("text", ""))
-            if row.get("level") != "5" or not text:
+    with path.open("r", encoding="utf-8-sig", errors="replace") as handle:
+        next(handle, None)
+        for line in handle:
+            fields = line.rstrip("\r\n").split("\t", 11)
+            if len(fields) != 12 or fields[0] != "5":
+                continue
+            text = clean(fields[11])
+            if not text:
                 continue
             try:
-                confidence = float(row.get("conf", "-1"))
-                left = int(row.get("left", "0"))
-                top = int(row.get("top", "0"))
-                width = int(row.get("width", "0"))
-                height = int(row.get("height", "0"))
+                confidence = float(fields[10])
+                left, top, width, height = map(int, fields[6:10])
             except ValueError:
+                continue
+            if confidence < 0:
                 continue
             words.append({
                 "text": text,
@@ -228,20 +235,54 @@ def ocr_image(project_root, image_path, raw_base, command, tessdata):
     return text_path.read_text(encoding="utf-8", errors="replace"), parse_tsv(tsv_path)
 
 
-def text_anomalies(text, words):
+def is_content_token(value):
+    return bool(re.search(r"[A-Za-z\u0590-\u05ff\d]", value))
+
+
+def image_ink_percent(path):
+    from PIL import Image
+    with Image.open(path) as image:
+        histogram = image.convert("L").histogram()
+    total = sum(histogram)
+    return (100.0 * sum(histogram[:INK_DARK_LEVEL]) / total) if total else 0.0
+
+
+def page_quality(project_root, page, words):
+    content = [word for word in words if is_content_token(word["text"])]
+    low = [word for word in content if word["confidence"] < LOW_CONFIDENCE]
+    image_path = project_root / Path(*PurePosixPath(page["imagePath"]).parts)
+    ink_percent = image_ink_percent(image_path)
+    token_yield = (len(content) / ink_percent) if ink_percent else None
+    return {
+        "contentTokenCount": len(content),
+        "lowContentTokenCount": len(low),
+        "lowContentRate": (len(low) / len(content)) if content else None,
+        "inkPercent": ink_percent,
+        "tokensPerInkPercent": token_yield,
+    }, low
+
+
+def text_anomalies(text, quality, low, source_median_yield):
     reasons = []
     normalized = clean(text)
-    if not normalized:
+    content_count = quality["contentTokenCount"]
+    ink_percent = quality["inkPercent"]
+    blank_or_divider = bool(normalized) and ink_percent < LOW_INK_PERCENT and content_count == 1
+    if not normalized and not blank_or_divider:
         reasons.append("empty-output")
-    elif len(normalized) < 40:
+    elif len(normalized) < 40 and not blank_or_divider:
         reasons.append("unexpectedly-short")
     printable = sum(character.isalnum() or character.isspace() or character in ".,;:!?()[]{}'\"-/" for character in normalized)
     if normalized and printable / len(normalized) < 0.75:
         reasons.append("character-noise")
-    low = [word for word in words if word["confidence"] < LOW_CONFIDENCE]
-    if low:
-        reasons.append("low-confidence")
-    return reasons, low
+    if content_count and len(low) * 5 > content_count:
+        reasons.append("low-confidence-rate")
+    token_yield = quality["tokensPerInkPercent"]
+    if (ink_percent >= LOW_INK_PERCENT and token_yield is not None
+            and source_median_yield is not None
+            and token_yield < source_median_yield * LOW_TOKEN_YIELD_FRACTION):
+        reasons.append("low-token-yield")
+    return reasons
 
 
 def selectable_text(page):
@@ -309,24 +350,55 @@ def reusable_page(previous, expected_mode, paths):
     return paths["image"].is_file() and paths["rawTsv"].is_file()
 
 
-def build_review_queue(project_root, manifest):
+def correction_resolves_page(correction, mode):
+    if not correction:
+        return False
+    status = correction.get("status")
+    return status in {"corrected", "unresolved"} or (status == "confirmed" and mode == "ocr")
+
+
+def build_review_queue(project_root, manifest, corrections):
     queue = []
     review_pages = [page for page in manifest["pages"] if page["mode"] in {"ocr", "agent-vision"}]
+    qualities = {}
+    yields = []
     for page in review_pages:
+        if page["mode"] != "ocr":
+            continue
+        raw_tsv = project_root / Path(*PurePosixPath(page["rawTsvPath"]).parts)
+        words = parse_tsv(raw_tsv)
+        quality, low = page_quality(project_root, page, words)
+        qualities[page["page"]] = (quality, low)
+        if quality["inkPercent"] >= LOW_INK_PERCENT and quality["tokensPerInkPercent"] is not None:
+            yields.append(quality["tokensPerInkPercent"])
+    source_median_yield = statistics.median(yields) if yields else None
+
+    for page in review_pages:
+        item_id = f"page-{page['page']:04d}"
         raw_text = project_root / Path(*PurePosixPath(page["rawTextPath"]).parts)
         text = raw_text.read_text(encoding="utf-8", errors="replace")
         if page["mode"] == "agent-vision":
             reasons, low = ["agent-vision-transcription"], []
+            quality = None
         else:
-            raw_tsv = project_root / Path(*PurePosixPath(page["rawTsvPath"]).parts)
-            words = parse_tsv(raw_tsv)
-            reasons, low = text_anomalies(text, words)
+            quality, low = qualities[page["page"]]
+            reasons = text_anomalies(text, quality, low, source_median_yield)
+            quality["blankOrDivider"] = bool(
+                clean(text) and quality["inkPercent"] < LOW_INK_PERCENT and quality["contentTokenCount"] == 1
+            )
+            page["ocrQuality"] = quality
         reasons = list(dict.fromkeys(reasons))
+        page["ocrReviewReasons"] = reasons
+        if correction_resolves_page(corrections.get(item_id), page["mode"]):
+            continue
         if reasons:
+            unusable = any(reason in {"empty-output", "unexpectedly-short", "character-noise", "low-token-yield"} for reason in reasons)
             queue.append({
-                "id": f"page-{page['page']:04d}",
+                "id": item_id,
                 "page": page["page"],
                 "reasons": reasons,
+                "ocrReviewRequired": True,
+                "ocrUnusable": unusable,
                 "imagePath": page["imagePath"],
                 "rawTextPath": page["rawTextPath"],
                 "lowConfidenceRegions": low,
@@ -423,7 +495,7 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
         candidate_ocr_signature = candidate.get("ocrRuntimeSignature")
         reusable_ocr_runtime = not ocr_pages or candidate_ocr_signature == ocr_runtime_signature
         if (candidate.get("sourceFingerprint") == fingerprint
-                and candidate.get("processorVersion") == PROCESSOR_VERSION
+                and candidate.get("processorVersion") in REUSABLE_OCR_PROCESSOR_VERSIONS
                 and reusable_ocr_runtime):
             previous = {page["page"]: page for page in candidate.get("pages", [])}
     except (FileNotFoundError, json.JSONDecodeError):
@@ -487,13 +559,29 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
 
     if file_fingerprint(original) != fingerprint:
         raise RuntimeError("The source changed during OCR; retry the source.")
-    queue = build_review_queue(project_root, manifest)
-    queue_path = ocr_root / "review-queue.json"
-    write_json(queue_path, {"schemaVersion": 1, "sourcePath": relative_path, "items": queue})
     corrections_path = ocr_root / "corrections.jsonl"
     if not previous or not corrections_path.exists():
         corrections_path.parent.mkdir(parents=True, exist_ok=True)
         corrections_path.write_text("", encoding="utf-8")
+    corrections = read_corrections(corrections_path) if previous else {}
+    queue = build_review_queue(project_root, manifest, corrections)
+    queue_path = ocr_root / "review-queue.json"
+    write_json(queue_path, {"schemaVersion": 2, "sourcePath": relative_path, "items": queue})
+    ocr_page_count = sum(page["mode"] == "ocr" for page in manifest["pages"])
+    routed_ocr_pages = [page for page in manifest["pages"] if page["mode"] == "ocr" and page.get("ocrReviewReasons")]
+    reason_counts = {}
+    for page in routed_ocr_pages:
+        for reason in page["ocrReviewReasons"]:
+            reason_counts[reason] = reason_counts.get(reason, 0) + 1
+    routed_rate = (len(routed_ocr_pages) / ocr_page_count) if ocr_page_count else 0.0
+    routing_diagnostic = "all-or-none" if ocr_page_count and (routed_rate == 0 or routed_rate > 0.4) else None
+    manifest["ocrTriage"] = {
+        "ocrPageCount": ocr_page_count,
+        "routedPageCount": len(routed_ocr_pages),
+        "routedRate": routed_rate,
+        "reasonCounts": reason_counts,
+        "diagnostic": routing_diagnostic,
+    }
     manifest["reviewStatus"] = "required" if queue else "ready-to-complete"
     manifest["reviewItemCount"] = len(queue)
     write_json(manifest_path, manifest)
@@ -523,6 +611,10 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
         "outcome": registry["sources"][relative_path]["lastAttempt"]["outcome"],
         "ocrPageCount": registry["sources"][relative_path]["ocrPending"]["ocrPageCount"],
         "reviewItemCount": len(queue),
+        "ocrRoutedPageCount": len(routed_ocr_pages),
+        "ocrRoutedRate": routed_rate,
+        "ocrReviewReasonCounts": reason_counts,
+        "ocrRoutingDiagnostic": routing_diagnostic,
     })
     label = "mixed OCR/agent-vision review" if recognition_mode == "mixed" else ("agent-vision transcription" if recognition_mode == "agent-vision" else "OCR review")
     print(f"Created {label} artifacts for {console_safe(relative_path)} ({len(queue)} review item(s)).")
@@ -603,23 +695,38 @@ def complete_review(project_root, relative_path, original, registry):
         elif page["mode"] == "agent-vision":
             kind = "agent-vision-unreviewed"
         else:
-            kind = "ocr-unreviewed-sample-not-required"
+            kind = "ocr-unreviewed"
         metadata = {}
+        review_marker = None
         if correction:
             status = correction["status"]
             if status == "corrected":
                 text = correction["reviewedText"]
                 kind = "agent-vision-transcribed" if page["mode"] == "agent-vision" else "ocr-reviewed-corrected"
+                review_marker = (
+                    "[Visual review completed: page transcribed against the original.]"
+                    if page["mode"] == "agent-vision"
+                    else "[Visual OCR review completed: text corrected against the original page.]"
+                )
             elif status == "confirmed":
                 kind = "ocr-reviewed-confirmed"
+                review_marker = "[Visual OCR review completed: OCR confirmed against the original page.]"
             else:
                 unresolved += 1
                 text = correction.get("reviewedText") or text
                 text = text.rstrip() + f"\n[OCR uncertainty: {clean(correction['note'])}]\n"
                 kind = "agent-vision-unresolved" if page["mode"] == "agent-vision" else "ocr-reviewed-unresolved"
+                review_marker = (
+                    f"[Visual review attempted: unresolved — {clean(correction['note'])}]"
+                    if page["mode"] == "agent-vision"
+                    else f"[Visual OCR review attempted: unresolved — {clean(correction['note'])}]"
+                )
             metadata["ocrReviewItem"] = item_id
+            metadata["visualReviewStatus"] = status
         elif page["mode"] == "ocr":
             kind = "ocr-high-confidence"
+        if review_marker:
+            text = review_marker + "\n" + text.strip()
         if page.get("rawTsvPath"):
             metadata["ocrTsvPath"] = page["rawTsvPath"]
         append_page(lines, entries, relative_path, page["page"], text, kind, metadata)
@@ -629,7 +736,7 @@ def complete_review(project_root, relative_path, original, registry):
     map_path = artifact_root / "location-map.json"
     parsed_path.write_text(canonical_text, encoding="utf-8")
     write_json(map_path, {
-        "schemaVersion": 2,
+        "schemaVersion": 3,
         "format": "pdf" if original.suffix.lower() == ".pdf" else "image",
         "sourcePath": relative_path,
         "parsedTextPath": relative_artifact(project_root, parsed_path),

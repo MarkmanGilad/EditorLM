@@ -1,11 +1,11 @@
 # Stage 10 — OCR and Agent-Reviewed Text
 
-**Status:** **Finished and packaged in version 0.2.8.** Targeted visual verification, universal page-aware readable text, and mixed per-page selectable/OCR/agent-vision routing are implemented and automated-tested. Remaining release evaluation is tracked only in Stage 15.
+**Status:** **Implemented and packaged in version 1.1.2.** Universal page-aware readable text and mixed per-page selectable/OCR/agent-vision routing are automated-tested. The current OCR review policy replaces deterministic sampling with a low-confidence threshold plus agent-requested visual review. Remaining release evaluation is tracked only in Stage 15.
 
 ## Implemented summary
 
 - Added managed `.editorlm/tools/ocr-source.py` for PDF, PNG, JPEG, BMP, TIFF, and WebP. It preserves usable selectable PDF text and renders only scanned or defective pages with pinned `pypdfium2` at 300 DPI.
-- Added local Tesseract 5.5.3 `eng+heb` recognition, OSD orientation attempts, TSV confidence/bounding boxes, source/runtime fingerprints, resumable page manifests, deterministic review sampling, and separate raw/reviewed artifacts.
+- Added local Tesseract 5.5.3 `eng+heb` recognition, OSD orientation attempts, TSV confidence/bounding boxes, source/runtime fingerprints, resumable page manifests, threshold-based visual-review routing, and separate raw/reviewed artifacts.
 - Canonical `parsed-text.txt`, `location-map.json`, and a completed registry record appear only after every queued item is confirmed, corrected, or explicitly unresolved. Originals are never changed.
 - The Windows installers verify and provision a pinned Universität Mannheim runtime below `%LOCALAPPDATA%\EditorLM\runtime\ocr\`; the private Python runtime pins Pillow 12.3.0 and pypdfium2 5.13.0.
 - Automated tests cover review gating, correction, provenance, source preservation, and resume. A real Windows trial verified exact English/Hebrew recognition for an image and scanned PDF, mixed-PDF selective OCR, review completion, and unchanged source hashes.
@@ -17,7 +17,7 @@ The beta retains every rendered scanned page locally for review, reproducibility
 
 ## Goal
 
-Make scanned PDFs and text-heavy images usable as source-grounded evidence without changing the originals. Usable selectable text remains authoritative. Conventional English print may use local OCR; Hebrew, structurally mixed, or uncertain pages use agent vision. Codex verifies material supporting spans, exact-value fields, anomalies, and a deterministic sample against rendered originals before summarization and embedding continue. OCR confidence is a supplemental signal, not a sufficient quality gate.
+Make scanned PDFs and text-heavy images usable as source-grounded evidence without changing the originals. Usable selectable text remains authoritative. Scanned pages use local `eng+heb` OCR first. Pages with unusable text or more than 20% low-confidence content tokens receive immediate visual review. During summarization or later work, Codex may also visually review an unreviewed page when material text is illogical, contradictory, or requires guessing.
 
 ## User flow
 
@@ -27,7 +27,7 @@ Scanned-text conversion is part of an approved Source Processing scope, not a se
 2. It detects pages or images that need conversion and preserves exact physical-page identity.
 3. Each page follows its selected OCR or agent-vision path independently within a mixed source.
 4. EditorLM creates page artifacts, typed/legacy location data, available confidence signals, and a review queue.
-5. Codex verifies material evidence, exact fields, anomalies, and the deterministic sample against original page images. It may correct derived text, but never the source file.
+5. Codex visually reviews every threshold-routed page against the original. During summarization or later work, it also reviews an unreviewed page when a material passage is illogical, contradictory, or requires guessing.
 6. Unreadable text remains explicitly marked as uncertain or missing; Codex must not guess.
 7. After review, the normal Level A–C summaries, corpus map, and automatic embedding use the reviewed readable text.
 
@@ -97,11 +97,13 @@ Use versioned, rebuildable artifacts such as:
   OCR_REVIEW.md
 ```
 
-`raw/` preserves the engine text and word-level TSV confidence/bounding boxes. `review-queue.json` contains one item per affected or sampled page, its reasons and rendered-page path, plus nested low-confidence word regions where available. `corrections.jsonl` records the page item, decision, corrected page text when needed, and unresolved uncertainty; it references rather than duplicates the preserved raw text. `parsed-text.txt` is the canonical reviewed readable text used downstream. `location-map.json` maps retained page text to the original page and references its OCR TSV; word-level bounding boxes remain in that TSV and the applicable review item. Rendered page images are local, derived, gitignored, and rebuildable.
+`raw/` preserves the engine text and word-level TSV confidence/bounding boxes. `review-queue.json` contains one item per routed page, its reasons and rendered-page path, plus nested low-confidence word regions where available. `corrections.jsonl` records the page item, decision, corrected page text when needed, and unresolved uncertainty; it references rather than duplicates the preserved raw text. `parsed-text.txt` is the canonical reviewed readable text used downstream. A visually reviewed page carries a visible completion marker. `location-map.json` maps retained page text to the original page, references its OCR TSV, and records its visual-review status. Rendered page images are local, derived, gitignored, and rebuildable.
 
 ### Agent verification
 
-Codex must inspect every page with no usable result; every span supporting a material summary statement; quotations, names, dates, amounts, measurements, citations, and other exact fields used downstream; structural or language anomalies; and the deterministic sample of remaining pages. Low confidence may add an item, but high confidence never exempts material or sampled text from verification. A substantive hidden error in the sample expands review to its physical section; repeated or systematic errors expand review to every affected page.
+EditorLM counts Hebrew, Latin, and digit-bearing tokens and excludes punctuation-only tokens. It queues a page when more than 20% of its content tokens have confidence below 70, when OCR is empty or unusable, or when normal page ink produces abnormally little text. A one-word page with less than 0.5% dark-pixel ink may be classified as a divider. The queue exposes reasons and affected regions but ordinary agent guidance does not expose page confidence tables.
+
+Codex must inspect every queued page. During summarization or later work, it must also assess the logic of material passages. If an unreviewed material passage is illogical, contradictory, or cannot be used without guessing, Codex visually reviews the complete source page before relying on it. There is no fixed or random visual sample.
 
 Codex compares each queued page and its flagged word regions with the rendered original, corrects only what is visibly supported, and records unresolved spans. It may improve line breaks and reading order for readability while preserving content and page provenance. It must not silently reconstruct words from context, use a summary as a substitute for unreadable text, or mark a source complete while required review items remain unresolved without disclosure.
 
@@ -130,8 +132,10 @@ Codex compares each queued page and its flagged word regions with the rendered o
 - Text-heavy PNG/JPEG and a multi-page image format if supported by the selected engine.
 - Rotated pages, multi-column text, footnotes, tables, poor contrast, noise, and partial cropping.
 - Empty OCR output and deliberately corrupted text create review items rather than invented content.
-- Material spans, exact fields, anomalies, and low-confidence regions route to verification and retain page/bounding-box provenance after correction.
-- A deterministic sample of remaining pages can reveal an overconfident failure and trigger section/document escalation.
+- More than 20% content tokens below confidence 70 routes a page to review; exactly 20% does not.
+- Literal quote tokens in TSV remain separate rows and do not corrupt confidence counts.
+- Empty OCR and normal-ink low-token-yield pages route to review; low-ink one-word dividers do not.
+- Agent-requested visual review records a durable marker and does not repeat after rerun.
 - Original source hashes remain unchanged after OCR, review, retry, update, and failure.
 - Interrupted processing resumes without repeating completed pages.
 - Reviewed text feeds normal summaries and embeddings; unreviewed required items block completion.
@@ -142,7 +146,7 @@ Codex compares each queued page and its flagged word regions with the rendered o
 
 - A user can add a scanned PDF or text-heavy image and process it through the normal source workflow without installing tools manually.
 - Local OCR remains local, agent vision uses the approved Codex source-processing path, originals remain unchanged, and all readable text retains original page provenance.
-- Codex checks material spans, exact fields, anomalies, required samples, and unresolved areas against the original and never guesses unreadable content.
+- Codex reviews every threshold-routed page and any additional material page whose text is illogical, contradictory, or requires guessing. It never guesses unreadable content.
 - Raw OCR, reviewed text, corrections, and unresolved limitations remain distinguishable.
 - Mixed PDFs preserve existing selectable text and route only pages needing conversion through OCR or agent vision.
 - No source is summarized, embedded, or marked complete from unreviewed OCR when required review items remain.
@@ -246,57 +250,41 @@ The projection excludes variable reasoning tokens because the Codex agent runs d
 
 ## Implemented targeted-verification workflow
 
-The product should not perform a separate second visual transcription of every page by default. Summarization already identifies which passages matter to the resulting knowledge artifact. Verification should therefore be evidence-directed, with deterministic sampling to detect plausible but unreported transcription errors.
+The product performs one local OCR pass and visually reviews only pages selected by deterministic quality rules or later agent judgment. It does not perform a fixed or random sample.
 
 ### 1. Initial readable text
 
-- For Hebrew or structurally mixed scanned pages, GPT-5.6 Sol at `medium` effort performs one visual transcription pass.
-- For conventional English printed pages, retain local OCR as the first pass while its measured quality remains acceptable.
-- Preserve page boundaries, reading order, language changes, and explicit uncertainty. Every text span must retain its original page reference.
-- The first-pass result is provisional readable text; it is not yet verified ground truth.
+- Preserve usable selectable text.
+- Render scanned pages at 300 DPI and run `eng+heb` OCR once.
+- Preserve page boundaries, text, TSV confidence, and bounding boxes.
 
-### 2. Evidence-linked summarization
+### 2. Immediate visual-review queue
 
-- Create the normal section or document summary from the provisional readable text.
-- Record the page or page range supporting every material summary statement.
-- Identify the exact supporting transcript spans before treating the summary as complete.
-- Do not perform a second full transcription merely because summarization has started.
+Queue a page when:
 
-### 3. Targeted visual-review queue
+1. more than 20% of Hebrew, Latin, or digit-bearing tokens have confidence below 70;
+2. OCR is empty or unusable; or
+3. the page has normal ink but abnormally low token yield.
 
-Queue only:
+Punctuation-only tokens do not enter the ratio. A one-word page below 0.5% dark-pixel ink may be treated as a divider. An all-or-none queue result is diagnostic and should trigger pipeline inspection.
 
-1. every transcript span supporting a material summary statement;
-2. quotations, names, dates, amounts, measurements, numbered provisions, citations, and bibliographic details used downstream;
-3. every span or page marked uncertain, structurally suspicious, unexpectedly short, mixed-language, or affected by unclear reading order; and
-4. a deterministic quality-control sample of 10% of the remaining pages, with at least two sampled pages from each physical section when the section is large enough.
+### 3. Review operation
 
-The sample supplements evidence verification; it does not replace it. A fluent transcript is not a reason to skip the sample because the observed Sol errors were linguistically plausible.
+Review every queued page against the complete rendered page and record one result:
 
-### 4. Verification operation
+- `confirmed` — OCR is complete;
+- `corrected` — complete corrected page text; or
+- `unresolved` — vision cannot reliably resolve the page.
 
-For each queue item, give Sol only the original page image, the relevant transcript span, and the summary statement or exact field being checked. Sol returns one of:
+Publish corrections only through `ocr-source.py --complete-review`. The resulting canonical page text and location-map entry show that visual review was completed.
 
-- `confirmed` — the visible source supports the transcript and the derived statement;
-- `corrected` — a visibly supported replacement span plus any required summary correction; or
-- `unresolved` — the image does not support a reliable reading.
+### 4. Agent-requested later review
 
-Return corrections rather than a complete rewritten page unless page-level reading order is defective. Apply corrections to canonical readable text before finalizing the summary or embedding the source. Preserve every decision with its page provenance.
+While creating summaries or using the source later, assess the logic of material passages. If an unreviewed passage is illogical, contradictory, or requires guessing, request visual review of its complete page with `--agent-vision-pages`, record the result, republish canonical text, and rebuild affected summaries. Do not repeat a page already marked confirmed or corrected.
 
-### 5. Escalation rules
+### 5. Completion and user experience
 
-- A substantive, previously unreported error in the deterministic sample expands visual review to every page in that physical section.
-- The same error pattern in two sections, or evidence that page order or columns were handled systematically incorrectly, expands review to every affected page in the document.
-- Minor punctuation, spacing, or harmless line-break differences do not trigger escalation unless exact quotation is required.
-- Unresolved material evidence remains disclosed and cannot support a verified statement.
-
-### 6. Completion and user experience
-
-The source may proceed to final summary and embedding only when all material supporting spans, special exact-value fields, anomaly items, and sampled pages have decisions, and all corrections have been applied. This remains part of approved Source Processing: it creates no new user-facing stage and requires no per-page approval. Report only unresolved material limitations.
-
-### 7. Cost and evaluation consequence
-
-The earlier $18.74–$20.31 projection represents two image passes across all 200 pages and is an upper comparison case, not the current default. If targeted verification inspects about 10–25% of pages, image-review input falls by roughly 75–90% relative to a complete second image pass. Exact total cost still depends on supporting passages and reasoning tokens. The gateway-backed usage/latency trial is listed in Stage 15.
+All immediate queue items must have decisions before source completion. Source Processing approval covers every required visual review; Codex continues through batches without another approval, records unresolved pages, and does not stop the remaining work. Unresolved material limitations remain disclosed and cannot support a verified statement. Agent-requested later review also requires no per-page approval.
 
 ## Implemented universal page-aware readable text
 
@@ -306,7 +294,7 @@ Page-aware readable text is the normal representation for every paginated source
 2. Classify each remaining physical page independently rather than applying one recognition mode to the entire source. For unknown or mixed sources, run ordinary OCR preparation once to create rendered page images, inspect every non-selectable page at low detail for script/layout, and rerun with `--agent-vision-pages` for Hebrew, mixed-language, complex-layout, or uncertain pages. Do not use OCR confidence alone; known all-Hebrew or all-complex scans may use source-wide agent vision directly. Conventional English print may remain on local OCR.
 3. Preserve one page artifact and one location-map entry for every physical page, including an explicit unresolved/blank result when no reliable text is available.
 4. Add typed `sourcePath` and `pageNumber` fields while retaining `sourceLocation: page[N]`, parsed-text line ranges, kind, and review references for backward compatibility.
-5. Keep `parsed-text.txt` as clean canonical content; page headers need not be injected into the text because provenance belongs in the location map.
+5. Keep `parsed-text.txt` as canonical content. Prepend a short visible marker only when a page has completed visual review; keep full review status and provenance in the location map.
 6. Rebuild canonical text and locations only through the managed corrections flow. Originals remain immutable.
 
 Stage 10 ends with universal canonical page text and page provenance. It does not decide whether a page is medically, legally, or academically relevant. Stage 8 consumes the page mappings while preserving coherent semantic units that may span adjacent pages, and Stage 9 may use verified page selections to create a general evidence packet.
@@ -323,7 +311,7 @@ Reduce elapsed time for large scanned sources that need visual transcription whi
 
 ### Workflow: serial versus parallel
 
-1. **Serial — prepare and OCR one source.** Render each required page once at 300 DPI and retain its page number, source fingerprint, image fingerprint, and review state. Run local OCR for every non-selectable page, then queue pages with empty, implausibly short, noisy, or low-confidence output. Use a small visual sample to detect comparable pages with plausible but materially wrong OCR.
+1. **Serial — prepare and OCR one source.** Render each required page once at 300 DPI and retain its page number, source fingerprint, image fingerprint, and review state. Run local OCR for every non-selectable page, then queue pages under the implemented threshold, empty/unusable, and low-token-yield rules. Do not add a visual sample.
 2. **Parallel — independent page transcription.** The coordinator assigns the queued pages to separate, non-overlapping page ranges; a document map is not needed for this fixed page-range split. Each Codex native subagent writes only immutable per-page JSON review records under the processed-source directory. A record includes page number, corrected transcription or unresolved note, status, and source/image fingerprints.
 3. **Serial — publish canonical text.** The coordinator validates complete page coverage and fingerprints, then merges records in page order into `ocr/corrections.jsonl`, `parsed-text.txt`, and the location map. No worker writes these shared canonical files.
 4. **Serial — map a long document.** One coordinator creates `DOCUMENT_MAP.md` from the complete canonical text: the chronological structure, physical section boundaries, page ranges, and each section's scope. This is the sole document map for the source; workers never create or change it.

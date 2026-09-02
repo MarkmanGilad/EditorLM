@@ -789,3 +789,12 @@ Ran `npm test` successfully with 20 passing tests, including the installer launc
 - Fixed by tracking `hadWorkflowBlock` / `hadManagedToolsBlock` booleans from the initial regex test, and using those (not a post-replace string comparison) to decide whether to append. This removes the version-string dependency entirely, so a future version bump of either marker can no longer reintroduce this duplication.
 - Added a regression test seeding stale `v18`/`v1` blocks and asserting exactly one occurrence of each marker survives the upgrade, with the stale text gone. All 141 previously-passing tests plus the new test pass (same 2 pre-existing unrelated failures, 1 skipped).
 - Bumped `package.json`/`package-lock.json` to 0.3.16. No installers were built as part of this fix; `release/` still holds a stale 0.3.15 VSIX (built before today's fixes) and unrelated 0.3.11 Windows/macOS installers.
+
+## 2026-09-02 — Simplified OCR review triage
+
+- Replaced the one-low-confidence-token trigger with an exact page rule: visual review is required only when more than 20% of Hebrew, Latin, or digit-bearing OCR tokens have confidence below 70. Fixed TSV parsing so a literal quote token cannot merge rows and distort the ratio.
+- Added empty/unusable and normal-ink low-token-yield safeguards while excluding low-ink one-word divider pages. Processing records routed counts, rates, reasons, and an all-or-none diagnostic without exposing confidence tables to ordinary agent context.
+- Added durable visual-review markers to canonical text and location metadata. Confirmed, corrected, and unresolved visual reviews are not queued again.
+- Updated managed source-processing and review guidance: assess the logic of material passages during summarization; visually review an unreviewed complete page when the text is illogical, contradictory, or requires guessing. Source Processing approval covers the work, which continues through all batches and unresolved pages without another approval.
+- Added regression coverage for the exact threshold, punctuation exclusion, literal quote parsing, divider detection, normal-ink short pages, later agent-requested review, visible markers, and no-repeat behavior. All three changed managed skills passed `quick_validate.py`; all 158 runnable tests passed and one optional live-database test was skipped.
+- Advanced the release to 1.1.2 and built matching VSIX, Windows, and macOS packages. Removed the superseded 1.1.1 packages so `release/` contains only the 1.1.2 set; Git history remains the rollback path.
