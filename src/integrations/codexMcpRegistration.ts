@@ -3,6 +3,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
 
+import { atomicWrite } from "../shared/atomicWrite.js";
+
 import { hasUsageConsent } from "../core/usageConsent.js";
 import { addEditorLmMcpSection, hasEditorLmMcpSection, removeEditorLmMcpSection } from "./codexMcpConfig.js";
 import { findSqliteCapableNodeRuntime } from "./nodeRuntime.js";
@@ -81,13 +83,4 @@ async function installRuntime(context: vscode.ExtensionContext): Promise<string>
 function codexConfigPath(): string {
   const codexHome = process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
   return path.join(codexHome, "config.toml");
-}
-
-async function atomicWrite(target: string, content: string): Promise<void> {
-  const temporary = `${target}.${process.pid}.tmp`;
-  await fs.writeFile(temporary, content, "utf8");
-  await fs.rename(temporary, target).catch(async () => {
-    await fs.copyFile(temporary, target);
-    await fs.unlink(temporary).catch(() => {});
-  });
 }

@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { canonicalEvidenceSourcePath, readProjectLayoutVersion, requireCanonicalEvidenceSourcePaths } from "../core/projectLayout.js";
 
 import { getSourceFormat, isDirectTextSourcePath } from "../shared/sourceFormats.js";
+import { atomicWrite } from "../shared/atomicWrite.js";
 import { fingerprintSource, normalizeRelativePath, sha256 } from "./fingerprints.js";
 import { EmbeddingIndexStore } from "./indexStore.js";
 import type { AccountAllowanceSnapshot, EmbeddableSource, SourceLocation } from "./models.js";
@@ -302,13 +303,4 @@ async function readJson<T>(target: string): Promise<T> {
 
 async function exists(target: string): Promise<boolean> {
   return fs.access(target).then(() => true, () => false);
-}
-
-async function atomicWrite(target: string, content: string): Promise<void> {
-  const temporary = `${target}.${process.pid}.tmp`;
-  await fs.writeFile(temporary, content, "utf8");
-  await fs.rename(temporary, target).catch(async () => {
-    await fs.copyFile(temporary, target);
-    await fs.unlink(temporary).catch(() => {});
-  });
 }
