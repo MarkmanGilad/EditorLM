@@ -16,7 +16,7 @@ Do not change Word's global default save folder. Explicitly passing the source-f
 
 ## Post-save viewing
 
-The command supports `--open-in none|vscode|word`, defaulting to `none`.
+The command supports `--open-in none|vscode|word`, defaulting to `word`.
 
 - `vscode`: the agent opens the completed DOCX with the existing `editorlm_open_project_file` tool, which uses the project's configured local Office viewer. The Word automation closes its own document and quits its own Word instance first.
 - `word`: the tool opens the completed DOCX in the Word instance it created, makes the window visible, and leaves both the document and that Word instance open for the user. It must not close or alter any pre-existing user-owned Word process.
@@ -39,7 +39,7 @@ Before selecting a default, determine whether the document is Hebrew/RTL from th
 
 ## Fallback without Word
 
-When Word is not available, use the current managed converter rather than trying to install Word or use a cloud service. The fallback uses the existing `.editorlm/templates/defaults/Hebrew-Template.docx` and `build_hebrew_docx.py` for Hebrew or mixed-direction documents. It supports only the Markdown subset it already accepts; inline markup, links, code, and unsupported template placement must fail clearly. The fallback must state that Word import was unavailable. A later extension may add deterministic Pandoc DOCX fallback for non-Hebrew documents, but it is not silently implied by this stage.
+When Word is not available, use Pandoc locally rather than trying to install Word or use a cloud service. The fallback first creates the same clean semantic HTML used by the Word route, then Pandoc converts that HTML to DOCX. For Hebrew or mixed-direction documents it uses `.editorlm/templates/defaults/Hebrew-Template.docx` as Pandoc's reference document. This preserves supported headings, lists, links, emphasis, tables, and semantic HTML; it must never pass the raw Markdown browser-preview wrapper to a simple line-based builder. The fallback must state that Word import was unavailable.
 
 ## Command shape and safety
 
@@ -59,7 +59,7 @@ finalize-word.py --source work/document.md [--output work/document.docx] [--temp
 2. A Windows Word integration test opens the generated HTML, automatically saves a valid DOCX, and confirms the original input and template bytes are unchanged.
 3. Content-control and bookmark templates receive content only at the marker; headers, footers, sections, and surrounding text remain unchanged.
 4. Hebrew/RTL detection uses both project language and document text; the agent lists multiple eligible templates and asks the user to choose. The managed Hebrew DOTX template is selected by default for Word automation only when no choice is required; the managed Hebrew DOCX template is selected for the no-Word fallback. Both rendered outputs have correct direction, lists, punctuation, and filename fields.
-5. Missing Word, denied automation, missing marker, invalid output, and unsupported fallback Markdown fail without publishing a partial DOCX.
+5. Missing Word uses the Pandoc HTML-to-DOCX fallback. A denied or failed Word HTML import, missing marker, invalid output, or failed fallback conversion publishes no partial DOCX.
 6. A real Word-rendered Hebrew and mixed Hebrew/English output is visually inspected on every page before release. macOS support remains unavailable until the corresponding real-Word test passes.
 7. `--open-in vscode` opens the completed file through the existing VS Code viewer; `--open-in word` visibly leaves only the tool-owned Word window open; and `none` closes only the tool-owned instance.
 

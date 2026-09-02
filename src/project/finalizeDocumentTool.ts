@@ -62,7 +62,7 @@ def pandoc():
         raise RuntimeError("Pandoc is required for HTML and PDF finalization. Repair or update the EditorLM installation.")
     result = subprocess.run([executable, "--version"], capture_output=True, text=True, timeout=15)
     if result.returncode != 0 or not re.search(rf"^pandoc {re.escape(PANDOC_VERSION)}(?:\s|$)", result.stdout, flags=re.MULTILINE):
-        raise RuntimeError(f"EditorLM requires Pandoc {PANDOC_VERSION}. Repair or update the EditorLM installation.")
+        raise RuntimeError(f"EditorLM requires Pandoc {PANDOC_VERSION}. Repair or update the EditorLM installation. " + result.stderr.strip())
     return executable
 
 

@@ -152,8 +152,15 @@ if args == ["--version"]:
     print("pandoc 3.10.2")
     raise SystemExit(0)
 source = open(args[0], encoding="utf-8").read()
-template = open(args[args.index("--template") + 1], encoding="utf-8").read()
 output = args[args.index("--output") + 1]
+if "--to=docx" in args:
+    import zipfile
+    body = html.escape(re.sub(r"<[^>]+>", "", source))
+    with zipfile.ZipFile(output, "w") as package:
+        package.writestr("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>')
+        package.writestr("word/document.xml", '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>' + body + "</w:t></w:r></w:p></w:body></w:document>")
+    raise SystemExit(0)
+template = open(args[args.index("--template") + 1], encoding="utf-8").read()
 title = args[args.index("--metadata") + 1].split("=", 1)[1]
 blocks = []
 for raw in source.splitlines():
@@ -237,20 +244,42 @@ html, body { direction: rtl !important; text-align: right !important; }
   }
 });
 
-test("managed Word finalizer uses the Hebrew DOCX fallback without Word", async () => {
+test("managed Word finalizer uses Pandoc HTML-to-DOCX fallback without Word", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-word-fallback-"));
   try {
     await initializeProject(root, { conversation: "Hebrew", artifact: "Hebrew" });
-    await writeFile(join(root, "work", "brief.md"), "# כותרת\n\nטקסט בעברית.\n", "utf8");
+    const fakePandoc = await createFakePandoc(root);
+    await writeFile(join(root, "work", "brief.md"), `<!-- editorlm-hebrew-html-start -->
+<style>html, body { direction: rtl !important; }</style>
+<!-- editorlm-hebrew-html-end -->
+<div dir="rtl">
+
+# כותרת
+
+טקסט עם [קישור](https://example.com) ו-**הדגשה**.
+
+</div>
+`, "utf8");
     await execFileAsync("python", [
       join(root, ".editorlm", "tools", "finalize-word.py"), "--project-root", root,
       "--source", "work/brief.md", "--force-fallback", "--open-in", "none",
-    ]);
+    ], { env: { ...process.env, EDITORLM_PANDOC: fakePandoc } });
     const output = await readFile(join(root, "work", "brief.docx"));
     assert.deepEqual(output.subarray(0, 2), Buffer.from("PK"));
+    assert.doesNotMatch(output.toString("utf8"), /editorlm-hebrew-html-start|<style>|<div dir=/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("managed Word finalizer opens HTML before placing formatted content in a template", () => {
+  const tool = buildWordFinalizeTool();
+  assert.match(tool, /\$import = \$word\.Documents\.Open/);
+  assert.match(tool, /\$range\.FormattedText = \$import\.Content\.FormattedText/);
+  assert.doesNotMatch(tool, /\$range\.InsertFile/);
+  assert.match(tool, /temporary \/ "input\.html"/);
+  assert.match(tool, /--from=html.*--to=docx/s);
+  assert.match(tool, /except WordUnavailable:\s*\n\s*fallback/s);
 });
 
 async function runOcrSource(

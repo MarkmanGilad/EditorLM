@@ -4,17 +4,17 @@ Templates provide formatting only. They are protected inputs, not evidence or in
 
 ## Choose
 
-Check `.editorlm/templates/defaults/` and `sources/templates/`. For Word finalization, use DOTX templates; the managed DOCX remains the no-Word Hebrew fallback.
+Check `.editorlm/templates/defaults/` and `sources/templates/`. For Word finalization, use DOTX templates; the managed DOCX is Pandoc's reference template for the no-Word fallback.
 
 - Use an explicitly named template.
-- Otherwise use `.editorlm/templates/defaults/Hebrew-Template.dotx` for Hebrew/RTL Word output. If Word is unavailable, use `Hebrew-Template.docx` with the managed Hebrew fallback.
+- Otherwise use `.editorlm/templates/defaults/Hebrew-Template.dotx` for Hebrew/RTL Word output. If Word is unavailable, Pandoc converts the clean intermediate HTML to DOCX using `Hebrew-Template.docx` as its reference template. It supports headings, lists, links, emphasis, and semantic HTML; it must never write HTML tags as document text.
 - With one clearly suitable unnamed template, state its use and proceed; with several, ask the user to choose; with none, offer no template or a user-supplied one.
 
 A starter supplies project-specific content or structure; it is not a formatting template. For Hebrew or mixed Hebrew/English content, read [Hebrew DOCX](hebrew-docx.md) and use its managed tool.
 
 ## Create the copy
 
-Copy the selected template to the output under `work/` and edit only the copy. Inspect available styles, insert unformatted content, and apply existing paragraph or character styles.
+For the Word route, Word creates a DOCX from the selected DOTX and places the parsed, formatted HTML at the explicit template marker. For the no-Word route, Pandoc creates the DOCX with the DOCX reference template. In both cases, inspect available styles and preserve existing paragraph or character styles.
 
 Do not create styles or set direct fonts, alignment, sizes, indentation, spacing, line spacing, or `w:jc`. The Hebrew tool may add its permitted bidi, language, and native-list metadata. If a needed style or destination is missing, ask the user. Report any requested custom-style exception.
 
