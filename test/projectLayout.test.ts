@@ -11,7 +11,6 @@ import {
   isEvidenceSourcePath,
   requireCanonicalEvidenceSourcePaths,
 } from "../src/core/projectLayout.js";
-import { buildProjectLayoutPythonTool } from "../src/project/projectLayoutTool.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -37,7 +36,10 @@ test("TypeScript and Python apply the same evidence-source path contract", async
     await mkdir(join(root, ".editorlm"), { recursive: true });
     await mkdir(moduleDirectory, { recursive: true });
     await writeFile(join(root, ".editorlm", "PROJECT_SETTINGS.md"), "layout_version: 2\n", "utf8");
-    await writeFile(join(moduleDirectory, "project_layout.py"), buildProjectLayoutPythonTool(), "utf8");
+    await writeFile(
+      join(moduleDirectory, "project_layout.py"),
+      await readFile(join("resources", "project-shell", "tools", "project_layout.py")),
+    );
     const program = [
       "import json, pathlib, sys",
       "sys.path.insert(0, sys.argv[1])",

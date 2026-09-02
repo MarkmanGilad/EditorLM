@@ -6,8 +6,6 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
 
-import { buildHebrewDocxTool } from "../src/project/hebrewDocxTool.js";
-
 const execFileAsync = promisify(execFile);
 
 test("Hebrew DOCX tool preserves styles, emits bidi runs, and restarts native lists", async () => {
@@ -20,7 +18,7 @@ test("Hebrew DOCX tool preserves styles, emits bidi runs, and restarts native li
 
   try {
     await copyFile(template, output);
-    await writeFile(tool, buildHebrewDocxTool(), "utf8");
+    await copyFile(join("resources", "project-shell", "tools", "build_hebrew_docx.py"), tool);
     await writeFile(driver, String.raw`
 import json
 import sys
@@ -221,7 +219,7 @@ print(json.dumps({
 });
 
 test("Hebrew DOCX tool rejects missing numbering definitions", async () => {
-  const script = buildHebrewDocxTool();
+  const script = await readFile(join("resources", "project-shell", "tools", "build_hebrew_docx.py"), "utf8");
   assert.match(script, /Do not invent one; ask the user to select or update the template/);
   assert.match(script, /requested abstract numbering definition is not in the template/);
   assert.doesNotMatch(script, /OxmlElement\("w:abstractNum"\)/);

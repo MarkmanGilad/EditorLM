@@ -13,7 +13,6 @@ import {
 import { getEditorLmOpenFolderCommand } from "../src/core/editorLmProfile.js";
 import {
   initializeProject,
-  buildHtmlExtractorScript,
   migrateProjectMapName,
   restoreEditorLmWorkflowDefaults,
   upgradeProjectEditorAssociations,
@@ -24,13 +23,6 @@ import {
   executeProjectStructureMigration,
   planProjectStructureMigration,
 } from "../src/project/projectStructureMigration.js";
-import { buildOcrSourceScript } from "../src/project/ocrSourceTool.js";
-import { buildEvidencePdfTool } from "../src/project/evidencePdfTool.js";
-import { buildFinalizeDocumentTool } from "../src/project/finalizeDocumentTool.js";
-import { buildHebrewDocxTool } from "../src/project/hebrewDocxTool.js";
-import { buildWordFinalizeTool } from "../src/project/wordFinalizeTool.js";
-import { buildSourceExtractorScript } from "../src/project/sourceExtractor.js";
-import { buildProjectLayoutPythonTool } from "../src/project/projectLayoutTool.js";
 import { ensureCodexSidebar, type CodexHost } from "../src/integrations/codexSidebar.js";
 import {
   readPendingInstallerActivationRequest,
@@ -49,16 +41,16 @@ import { getEditorLmPanelHtml } from "../src/ui/panel.js";
 
 const execFileAsync = promisify(execFile);
 
-const managedPythonBuilders: Record<string, () => string> = {
-  "extract-html.py": buildHtmlExtractorScript,
-  "extract-source.py": buildSourceExtractorScript,
-  "ocr-source.py": buildOcrSourceScript,
-  "build-evidence-pdf.py": buildEvidencePdfTool,
-  "finalize-document.py": buildFinalizeDocumentTool,
-  "build_hebrew_docx.py": buildHebrewDocxTool,
-  "finalize-word.py": buildWordFinalizeTool,
-  "project_layout.py": buildProjectLayoutPythonTool,
-};
+const managedPythonAssets = [
+  "extract-html.py",
+  "extract-source.py",
+  "ocr-source.py",
+  "build-evidence-pdf.py",
+  "finalize-document.py",
+  "build_hebrew_docx.py",
+  "finalize-word.py",
+  "project_layout.py",
+] as const;
 
 function wordCount(value: string): number {
   return value.trim().split(/\s+/).filter(Boolean).length;
@@ -148,14 +140,13 @@ function assertManagedSkillEnvelope(skill: string, name: string, maximumWords: n
   assert.ok(wordCount(skill) <= maximumWords, `${name} must remain at or below ${maximumWords} words`);
 }
 
-test("managed Python assets match builder output and install as validated raw bytes", async () => {
+test("managed Python assets install as validated raw bytes", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-managed-python-"));
   try {
     await initializeProject(root, { conversation: "English", artifact: "English" });
     const installed: string[] = [];
-    for (const [fileName, build] of Object.entries(managedPythonBuilders)) {
+    for (const fileName of managedPythonAssets) {
       const asset = await readFile(join("resources", "project-shell", "tools", fileName));
-      assert.deepEqual(asset, Buffer.from(build(), "utf8"), `${fileName} must match its transition builder`);
       assert.equal(asset.includes(Buffer.from("\r\n")), false, `${fileName} must retain LF line endings`);
       const installedPath = join(root, ".editorlm", "tools", fileName);
       assert.deepEqual(await readFile(installedPath), asset, `${fileName} must be copied as raw bytes`);
@@ -304,8 +295,8 @@ test("managed Word finalizer uses Pandoc HTML-to-DOCX fallback without Word", as
   }
 });
 
-test("managed Word finalizer opens HTML before placing formatted content in a template", () => {
-  const tool = buildWordFinalizeTool();
+test("managed Word finalizer opens HTML before placing formatted content in a template", async () => {
+  const tool = await readFile(join("resources", "project-shell", "tools", "finalize-word.py"), "utf8");
   assert.match(tool, /\$import = \$word\.Documents\.Open/);
   assert.match(tool, /\$range\.FormattedText = \$import\.Content\.FormattedText/);
   assert.doesNotMatch(tool, /\$range\.InsertFile/);
@@ -692,9 +683,9 @@ test("restoring EditorLM workflow defaults preserves sources, knowledge, user sk
     await stat(join(root, ".editorlm", "skills", "defaults", "finalize", "references", "hebrew-docx.md"));
     await stat(join(root, ".editorlm", "skills", "defaults", "evidence-packet", "SKILL.md"));
     assert.match(await readFile(join(root, ".editorlm", "tools", "extract-source.py"), "utf8"), /def extract_pdf/);
-    assert.equal(await readFile(join(root, ".editorlm", "tools", "build_hebrew_docx.py"), "utf8"), buildHebrewDocxTool());
-    assert.equal(await readFile(join(root, ".editorlm", "tools", "build-evidence-pdf.py"), "utf8"), buildEvidencePdfTool());
-    assert.equal(await readFile(join(root, ".editorlm", "tools", "finalize-document.py"), "utf8"), buildFinalizeDocumentTool());
+    assert.equal(await readFile(join(root, ".editorlm", "tools", "build_hebrew_docx.py"), "utf8"), await readFile(join("resources", "project-shell", "tools", "build_hebrew_docx.py"), "utf8"));
+    assert.equal(await readFile(join(root, ".editorlm", "tools", "build-evidence-pdf.py"), "utf8"), await readFile(join("resources", "project-shell", "tools", "build-evidence-pdf.py"), "utf8"));
+    assert.equal(await readFile(join(root, ".editorlm", "tools", "finalize-document.py"), "utf8"), await readFile(join("resources", "project-shell", "tools", "finalize-document.py"), "utf8"));
     await stat(join(root, ".editorlm", "skills", "user"));
     assert.equal(await readFile(join(root, ".editorlm", "skills", "user", "my-method", "SKILL.md"), "utf8"), "# My user skill\n");
     assert.equal(await readFile(join(root, "sources", "evidence.txt"), "utf8"), "Original evidence\n");
@@ -1135,8 +1126,8 @@ test("Stage 6.4 handles Hebrew PDF names in a legacy Windows console", async () 
   }
 });
 
-test("the PDF extractor prefers the richer plain-text result when layout extraction is sparse", () => {
-  const script = buildSourceExtractorScript();
+test("the PDF extractor prefers the richer plain-text result when layout extraction is sparse", async () => {
+  const script = await readFile(join("resources", "project-shell", "tools", "extract-source.py"), "utf8");
 
   assert.match(script, /layout_text = page\.extract_text\(extraction_mode="layout"\) or ""/);
   assert.match(script, /plain_text = page\.extract_text\(\) or ""/);
@@ -1728,7 +1719,7 @@ test("the canonical Windows installer opens one setup window and installs the ad
   const installer = await readFile("installer/Install-EditorLM.ps1", "utf8");
   const runtimeRequirements = await readFile("installer/python-requirements-runtime.txt", "utf8");
   const ocrRuntimeManifest = JSON.parse(await readFile("installer/ocr-runtime-manifest.json", "utf8"));
-  const generatedOcrTool = buildOcrSourceScript();
+  const generatedOcrTool = await readFile(join("resources", "project-shell", "tools", "ocr-source.py"), "utf8");
   const bundleBuilder = await readFile("scripts/build-installer.ps1", "utf8");
   const installerDefinition = await readFile("installer/EditorLM.iss", "utf8");
 
@@ -2506,7 +2497,7 @@ test("an existing project receives all current packaged workflow assets", async 
     const toolsReadme = await readFile(join(root, ".editorlm", "tools", "README.md"), "utf8");
     assert.match(toolsReadme, /editorlm-local-source-extractor: v2/);
     await stat(join(root, ".editorlm", "tools", "ocr-source.py"));
-    assert.equal(await readFile(join(root, ".editorlm", "tools", "build_hebrew_docx.py"), "utf8"), buildHebrewDocxTool());
+    assert.equal(await readFile(join(root, ".editorlm", "tools", "build_hebrew_docx.py"), "utf8"), await readFile(join("resources", "project-shell", "tools", "build_hebrew_docx.py"), "utf8"));
     assert.match(toolsReadme, /Managed-tool update rule/);
     assert.doesNotMatch(toolsReadme, /Stage\s+\d/);
     assert.match(toolsReadme, /editorlm-html-extractor: v1/);

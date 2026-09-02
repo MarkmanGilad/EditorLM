@@ -7,7 +7,6 @@ import * as path from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
 
-import { buildEvidencePdfTool } from "../src/project/evidencePdfTool.js";
 import { initializeProject } from "../src/project/projectInitializer.js";
 
 const execFileAsync = promisify(execFile);
@@ -44,7 +43,10 @@ test("Stage 9 evidence tool builds exactly the approved original pages with an a
     }, null, 2));
 
     const toolPath = path.join(root, ".editorlm", "tools", "build-evidence-pdf.py");
-    assert.equal(await readFile(toolPath, "utf8"), buildEvidencePdfTool());
+    assert.equal(
+      await readFile(toolPath, "utf8"),
+      await readFile(path.join("resources", "project-shell", "tools", "build-evidence-pdf.py"), "utf8"),
+    );
     await execFileAsync("python", [toolPath, "--project-root", root, "--selection", ".editorlm/tmp/selection.json"]);
 
     const outputPath = path.join(root, "work", "Medical_Evidence.pdf");
