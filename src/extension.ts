@@ -31,10 +31,13 @@ import {
 import { collectSourceInventory, type SourceInventory } from "./sources/sourceDiscovery.js";
 import {
   getBasicProcessingSummary,
-  processBasicSourcePath,
   processExistingBasicTextSources,
-  removeBasicSourcePath,
 } from "./sources/basicProcessing.js";
+import {
+  reportSourceReconciliationError,
+  scheduleSourceReconciliation,
+  type SourceReconciliationState,
+} from "./sources/sourceReconciliation.js";
 import { getEditorLmPanelHtml, SUPPORTED_SETUP_LANGUAGES, type PanelAction, type SetupLanguages } from "./ui/panel.js";
 import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/welcome.js";
 import { closeMicrosoftWelcomeTabs, isMicrosoftWelcomeTab, suppressMicrosoftWelcome } from "./ui/microsoftWelcome.js";
@@ -49,14 +52,6 @@ import { executeProjectStructureMigration, planProjectStructureMigration } from 
 let activeWelcomePanel: vscode.WebviewPanel | undefined;
 let welcomeSetupInProgress = false;
 const mcpReloadedExtensionVersionKey = "editorlm.mcpReloadedExtensionVersion";
-
-interface SourceReconciliationState {
-  timer?: ReturnType<typeof setTimeout>;
-  run: Promise<void>;
-  pending: Map<string, SourceWatcherChange>;
-}
-
-type SourceWatcherChange = "upsert" | "remove";
 
 export function activate(context: vscode.ExtensionContext): void {
   const pdfViewerProvider = new EditorLmPdfViewerProvider(context);
@@ -327,57 +322,6 @@ async function closeInstallerTabs(accountState: EditorLmAccountState): Promise<v
   if (accountState === "active") {
     activeWelcomePanel?.dispose();
   }
-}
-
-function scheduleSourceReconciliation(
-  sourceUri: vscode.Uri,
-  change: SourceWatcherChange,
-  provider: EditorLmPanelProvider,
-  state: SourceReconciliationState,
-): void {
-  const root = getWorkspaceRoot();
-  if (!root) {
-    return;
-  }
-  const relativePath = vscode.workspace.asRelativePath(sourceUri, false).replace(/\\/g, "/");
-  if (!(relativePath === "sources" || relativePath.startsWith("sources/"))) {
-    return;
-  }
-  state.pending.set(relativePath, change);
-  if (state.timer) {
-    clearTimeout(state.timer);
-  }
-  state.timer = setTimeout(() => {
-    state.timer = undefined;
-    const pending = [...state.pending.entries()];
-    state.pending.clear();
-    state.run = state.run
-      .then(() => runSourceReconciliation(root, pending, provider))
-      .catch((error) => reportSourceReconciliationError(error));
-  }, 750);
-}
-
-async function runSourceReconciliation(
-  root: vscode.Uri,
-  pending: ReadonlyArray<readonly [string, SourceWatcherChange]>,
-  provider: EditorLmPanelProvider,
-): Promise<void> {
-  if (!await pathExists(path.join(root.fsPath, "AGENTS.md"))) {
-    return;
-  }
-  for (const [relativePath, change] of pending) {
-    if (change === "remove") {
-      await removeBasicSourcePath(root.fsPath, relativePath);
-    } else {
-      await processBasicSourcePath(root.fsPath, relativePath);
-    }
-  }
-  provider.refresh();
-}
-
-function reportSourceReconciliationError(error: unknown): void {
-  const message = error instanceof Error ? error.message : String(error);
-  void vscode.window.showErrorMessage(`EditorLM could not update the local source registry: ${message}`);
 }
 
 async function openWelcomeIfNeeded(accountService: EditorLmAccountService, provider: EditorLmPanelProvider): Promise<void> {

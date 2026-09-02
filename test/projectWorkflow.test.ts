@@ -1637,6 +1637,7 @@ test("source reconciliation registers moved folders, refreshes changes, and remo
 
 test("opening an initialized project queues its existing directly readable sources", async () => {
   const extensionSource = await readFile("src/extension.ts", "utf8");
+  const reconciliationSource = await readFile("src/sources/sourceReconciliation.ts", "utf8");
   assert.match(extensionSource, /processExistingBasicTextSources\(existingRoot\.fsPath\)/);
   assert.match(extensionSource, /pathExists\(path\.join\(existingRoot\.fsPath, "AGENTS\.md"\)\)/);
   assert.match(extensionSource, /sourceWatcher\.onDidCreate\(\(uri\) =>/);
@@ -1644,10 +1645,10 @@ test("opening an initialized project queues its existing directly readable sourc
   assert.match(extensionSource, /sourceWatcher\.onDidDelete\(\(uri\) =>/);
   assert.match(extensionSource, /scheduleSourceReconciliation\(uri, "upsert", provider, sourceReconciliation\)/);
   assert.match(extensionSource, /scheduleSourceReconciliation\(uri, "remove", provider, sourceReconciliation\)/);
-  assert.match(extensionSource, /relativePath === "sources" \|\| relativePath\.startsWith\("sources\/"\)/);
-  assert.match(extensionSource, /state\.run = state\.run/);
-  assert.match(extensionSource, /processBasicSourcePath\(root\.fsPath, relativePath\)/);
-  assert.match(extensionSource, /removeBasicSourcePath\(root\.fsPath, relativePath\)/);
+  assert.match(reconciliationSource, /relativePath === "sources" \|\| relativePath\.startsWith\("sources\/"\)/);
+  assert.match(reconciliationSource, /state\.run = state\.run/);
+  assert.match(reconciliationSource, /processBasicSourcePath\(root\.fsPath, relativePath\)/);
+  assert.match(reconciliationSource, /removeBasicSourcePath\(root\.fsPath, relativePath\)/);
 });
 
 test("EditorLM contributes its setup and registration-status view in its own Activity Bar container", async () => {
