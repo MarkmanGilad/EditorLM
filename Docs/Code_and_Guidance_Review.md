@@ -1,8 +1,7 @@
 # Code and Guidance Review
 
-**Status: findings validated with maintainer corrections and concrete proposals. No code,
-skill, or asset was modified.** Prepared 2026-09-02 and checked again against version
-1.1.3.
+**Status: approved corrections implemented and verified.** Prepared 2026-09-02 and
+checked against version 1.1.3.
 
 ## Contents
 
@@ -59,13 +58,16 @@ Source-path tightening and webview CSP enforcement were separately approved on
 2026-09-02 with the compatibility and rendered-verification gates below. The research
 download location and managed-guidance prose must remain unchanged.
 
-**Implementation progress (working tree):** the two approved logic changes are
-implemented with shared TypeScript/Python path fixtures, a visible legacy-registry
-failure, nonce/CSP assertions, and rendered webview checks. The first Python-asset
-extraction checkpoint is also implemented: all eight packaged assets match current
-builder output byte-for-byte, install through one raw-copy manifest, retain LF, and pass
-`py_compile`. Builders remain temporarily as equality-test oracles until that checkpoint
-is committed separately; no rejected behavior change was implemented.
+**Implementation result:** the two approved logic changes are implemented with shared
+TypeScript/Python path fixtures, visible failure for noncanonical registry keys,
+nonce/CSP assertions, and rendered checks of both webviews. All eight Python tools are
+now packaged as LF-pinned assets, installed through one raw-copy manifest, checked by
+`py_compile`, and no longer duplicated in TypeScript builders. The dead allowance copy
+and `workArtifactPaths` were removed, the layout-version constant is used consistently,
+PDF-link guidance has contract coverage, and the byte-identical atomic writer is shared.
+The Microsoft Welcome integration and source-reconciliation service were extracted from
+`extension.ts` in separate behavior-preserving commits. The full automated suite passes;
+neither rejected behavior change was implemented.
 
 ## A. Unused code
 
