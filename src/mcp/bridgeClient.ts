@@ -96,6 +96,7 @@ export class LocalExtensionBridgeClient implements EmbeddingBridge {
         ? (params as { operation?: unknown }).operation
         : undefined;
       const timeoutMs = method === "managed_tool" && operation === "start_source_ocr" ? 16 * 60_000
+        : method === "managed_tool" && operation === "finalize_word" ? 270_000
         : method === "managed_tool" ? 150_000 : 30_000;
       const timer = setTimeout(() => socket.destroy(new Error("EditorLM extension bridge timed out.")), timeoutMs);
       socket.setEncoding("utf8");

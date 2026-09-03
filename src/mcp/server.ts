@@ -24,7 +24,7 @@ const bridgePath = argumentValue("--bridge-registry") ?? argumentValue("--bridge
 if (!bridgePath) throw new Error("EditorLM MCP requires --bridge-registry <directory-path>.");
 const defaultProjectRoot = findProjectRoot(process.cwd());
 const bridge = new LocalExtensionBridgeClient(path.resolve(bridgePath));
-const editorLmClientVersion = "1.3.20";
+const editorLmClientVersion = "1.3.21";
 const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 
 input.on("line", (line) => {
@@ -180,6 +180,7 @@ async function callTool(call: ToolCall): Promise<unknown> {
         result = await bridge.managedTool(projectRoot, "finalize_word", {
           source: requiredString(args.source, "source"), ...(optionalString(args.output) === undefined ? {} : { output: optionalString(args.output) }), ...(optionalString(args.template) === undefined ? {} : { template: optionalString(args.template) }),
           openIn: args.open_in === undefined ? "word" : args.open_in,
+          renderOnly: args.render_only === undefined ? false : args.render_only,
         });
         break;
       case "get_project_workflow": {
@@ -314,6 +315,7 @@ const tools = [
   tool("editorlm_finalize_word", "Create a DOCX from a Markdown or HTML work file with managed template and Hebrew support.", {
     source: { type: "string", minLength: 1, maxLength: 1000 }, output: { type: "string", minLength: 1, maxLength: 1000 }, template: { type: "string", minLength: 1, maxLength: 1000 },
     open_in: { type: "string", enum: ["word", "none"], default: "word", description: "word: open the completed DOCX in local Word and leave it open. none: save without opening, when the user asks not to open it. Neither closes existing user Word windows." },
+    render_only: { type: "boolean", default: false, description: "Render an existing work/ DOCX for visual review without modifying it; omit output and template. Otherwise creation also renders automatically. Read returned review.pages images using the native image viewer; ready_for_review is not visual verification." },
   }, ["source"]),
   tool("get_project_workflow", "Load the protected EditorLM project workflow at the start of an initialized project session. Follow it without reproducing it.", {}, []),
   tool("get_project_tool_guide", "Load the protected EditorLM tool list, descriptions, and local operating guidance required for project work. Call it at the start of each initialized project session; do not reproduce the returned guidance.", {}, []),

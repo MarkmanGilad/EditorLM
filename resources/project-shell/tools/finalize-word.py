@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Create a local DOCX from a work Markdown or HTML file, using Word when available."""
 import argparse
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -158,6 +160,77 @@ $document.Activate()
         if result.returncode != 0: raise RuntimeError("The DOCX was created, but Word could not open it for viewing.")
 
 
+def export_word_pdf(source, output):
+    if os.name != "nt":
+        return "word_unavailable_on_platform"
+    def quote(value): return "'" + str(value).replace("'", "''") + "'"
+    with tempfile.TemporaryDirectory(prefix="editorlm-word-render-") as directory:
+        script = Path(directory) / "render.ps1"
+        script.write_text(f'''$ErrorActionPreference = 'Stop'
+$word = $null; $document = $null
+try {{ $word = New-Object -ComObject Word.Application }} catch {{ exit 30 }}
+try {{
+  $word.Visible = $false
+  $word.DisplayAlerts = 0
+  $word.AutomationSecurity = 3
+  $document = $word.Documents.Open({quote(source)}, $false, $true, $false)
+  $document.ExportAsFixedFormat({quote(output)}, 17)
+}} finally {{
+  if ($document) {{ $document.Close(0) }}
+  if ($word) {{ $word.Quit() }}
+}}
+''', encoding="utf-8-sig")
+        try:
+            result = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)], capture_output=True, timeout=60)
+        except subprocess.TimeoutExpired:
+            return "word_pdf_export_timeout"
+        if result.returncode == 30: return "word_unavailable"
+        if result.returncode != 0 or not output.is_file(): return "word_pdf_export_failed"
+    return None
+
+
+def render_for_review(root, source):
+    """Produce review artifacts; never claim that their contents were inspected."""
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    base = project_path(root, PurePosixPath(".editorlm/tmp/word-review"))
+    base.mkdir(parents=True, exist_ok=True)
+    directory = Path(tempfile.mkdtemp(prefix=digest[:12] + "-", dir=base))
+    pdf = directory / "document.pdf"
+    result = {"status": "unavailable", "sourceSha256": digest, "visualVerified": False}
+    error = export_word_pdf(source, pdf)
+    if error:
+        result["reason"] = error
+        return result
+    result["renderer"] = "Microsoft Word"
+    result["pdfPath"] = pdf.relative_to(root).as_posix()
+    try:
+        import pypdfium2 as pdfium
+        with pdfium.PdfDocument(str(pdf)) as document:
+            pages = []
+            for number in range(len(document)):
+                page = document[number]
+                try:
+                    bitmap = page.render(scale=1.5)
+                    try:
+                        image = bitmap.to_pil()
+                        try:
+                            target = directory / f"page-{number + 1:04}.png"
+                            image.save(target)
+                        finally: image.close()
+                    finally: bitmap.close()
+                finally: page.close()
+                pages.append({"page": number + 1, "imagePath": target.relative_to(root).as_posix()})
+        if not pages: raise ValueError("empty_pdf")
+    except ImportError:
+        result["reason"] = "pdf_page_renderer_missing"
+        return result
+    except Exception:
+        result["reason"] = "pdf_page_render_failed"
+        return result
+    result.update(status="ready_for_review", pages=pages, pageCount=len(pages))
+    return result
+
+
 def main():
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -170,9 +243,22 @@ def main():
     parser.add_argument("--template")
     parser.add_argument("--open-in", choices=("none", "vscode", "word"), default="word")
     parser.add_argument("--force-fallback", action="store_true")
+    parser.add_argument("--render-only", action="store_true", help="Render an existing work DOCX without modifying it.")
     args = parser.parse_args(); root = Path(args.project_root).resolve()
-    source = project_path(root, work_path(args.source, {".md", ".html"}))
+    source = project_path(root, work_path(args.source, {".docx"} if args.render_only else {".md", ".html"}))
     if not source.is_file(): raise ValueError("Source does not exist.")
+    if args.render_only:
+        if args.output or args.template or args.force_fallback: raise ValueError("render-only accepts source and open-in only.")
+        if not is_valid_docx(source): raise ValueError("Source is not a valid DOCX.")
+        review = render_for_review(root, source)
+        viewing = {"requested": args.open_in, "status": "not_opened"}
+        if args.open_in == "word":
+            try:
+                open_in_word(source)
+                viewing["status"] = "opened" if os.name == "nt" else "unavailable"
+            except RuntimeError: viewing["status"] = "failed"
+        print(json.dumps({"outputPath": args.source, "review": review, "viewing": viewing}, ensure_ascii=False))
+        return
     output_relative = work_path(args.output, {".docx"}) if args.output else PurePosixPath(args.source).with_suffix(".docx")
     output = project_path(root, output_relative)
     if output.exists(): raise ValueError("Output already exists; choose a new DOCX filename.")
@@ -194,8 +280,15 @@ def main():
         if not is_valid_docx(staged):
             raise RuntimeError("DOCX validation failed; no output was published.")
         shutil.move(str(staged), output)
-    if args.open_in == "word": open_in_word(output)
-    print(output_relative.as_posix())
+    review = render_for_review(root, output)
+    viewing = {"requested": args.open_in, "status": "not_opened"}
+    if args.open_in == "word":
+        try:
+            open_in_word(output)
+            viewing["status"] = "opened" if os.name == "nt" else "unavailable"
+        except RuntimeError:
+            viewing["status"] = "failed"
+    print(json.dumps({"outputPath": output_relative.as_posix(), "review": review, "viewing": viewing}, ensure_ascii=False))
 
 
 if __name__ == "__main__": main()

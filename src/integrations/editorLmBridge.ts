@@ -220,6 +220,7 @@ async function dispatchManagedTool(service: ManagedToolService, params: Record<s
       params.output === undefined ? undefined : requiredBridgeString(params.output, "output"),
       params.template === undefined ? undefined : requiredBridgeString(params.template, "template"),
       params.openIn,
+      params.renderOnly,
     );
     default: throw codedError("unknown_managed_operation", "Unknown EditorLM managed operation.");
   }

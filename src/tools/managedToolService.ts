@@ -189,11 +189,14 @@ export class ManagedToolService {
     return this.run("finalize-document.py", ["--source", this.workPath(source, ".md"), "--output", this.workPath(output, `.${format}`), "--format", format]);
   }
 
-  async finalizeWord(source: string, output?: string, template?: string, openIn: unknown = "word"): Promise<unknown> {
+  async finalizeWord(source: string, output?: string, template?: string, openIn: unknown = "word", renderOnly: unknown = false): Promise<unknown> {
     if (openIn !== "word" && openIn !== "none") {
       throw new ManagedToolError("invalid_open_in", "open_in must be word or none.");
     }
-    const args = ["--source", this.workPath(source, [".md", ".html"]), "--open-in", openIn];
+    if (typeof renderOnly !== "boolean") throw new ManagedToolError("invalid_render_only", "render_only must be boolean.");
+    if (renderOnly && (output !== undefined || template !== undefined)) throw new ManagedToolError("invalid_render_only", "render_only accepts an existing DOCX without output or template.");
+    const args = ["--source", this.workPath(source, renderOnly ? ".docx" : [".md", ".html"]), "--open-in", openIn];
+    if (renderOnly) args.push("--render-only");
     if (output) args.push("--output", this.workPath(output, ".docx"));
     if (template) args.push("--template", this.projectRelative(template));
     return this.run("finalize-word.py", args);
@@ -231,7 +234,7 @@ export class ManagedToolService {
       const result = await execFileAsync(python, [scriptPath, "--project-root", this.projectRoot, ...args], {
         cwd: this.projectRoot,
         windowsHide: true,
-        timeout: script === "ocr-source.py" ? sourceOcrTimeoutMs : 120_000,
+        timeout: script === "ocr-source.py" ? sourceOcrTimeoutMs : script === "finalize-word.py" ? 240_000 : 120_000,
         maxBuffer: maxOutputBytes,
         env: { ...process.env, EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: pythonVersion },
       });

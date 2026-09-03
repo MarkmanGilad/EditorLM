@@ -114,7 +114,7 @@ test("managed OCR operations retain a long atomic timeout without duplicate retr
   const managedTools = await readFile("src/tools/managedToolService.ts", "utf8");
   assert.match(bridge, /operation === "start_source_ocr" \? 16 \* 60_000/);
   assert.match(managedTools, /const sourceOcrTimeoutMs = 15 \* 60_000/);
-  assert.match(managedTools, /script === "ocr-source\.py" \? sourceOcrTimeoutMs : 120_000/);
+  assert.match(managedTools, /script === "ocr-source\.py" \? sourceOcrTimeoutMs : script === "finalize-word\.py" \? 240_000 : 120_000/);
   assert.doesNotMatch(bridge, /retry.*managed_tool/i);
 });
 

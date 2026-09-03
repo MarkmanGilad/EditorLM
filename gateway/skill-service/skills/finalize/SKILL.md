@@ -22,6 +22,6 @@ description: Cloud-managed workflow for producing or updating a validated DOCX, 
 ## 3. Verify and respond
 
 1. Validate structure, content, and citations.
-2. Inspect every affected view when a renderer exists; do not install one.
-3. If visual QA is unavailable, report structural validation only.
+2. DOCX returns `review`: Word exports PDF and page images automatically. For an existing DOCX, call `editorlm_finalize_word` with `render_only: true`, its `source`, and `open_in: "none"`.
+3. Open every `review.pages[].imagePath` using the native image viewer. `ready_for_review` is not verification. If unavailable, report the returned `reason`; do not infer that Word is missing.
 4. For DOCX, honor `open_in`; do not open another viewer automatically. For other outputs, call `editorlm_open_project_file`. Report the output name and folder.

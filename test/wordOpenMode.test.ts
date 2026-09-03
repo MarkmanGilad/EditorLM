@@ -19,4 +19,7 @@ test("Word finalization defaults to viewing, honors no-open, and rejects unknown
       (error: unknown) => (error as { code: string }).code === "invalid_open_in");
   }
   assert.equal(calls.length, 3);
+  await service.finalizeWord("work/existing.docx", undefined, undefined, "none", true);
+  assert.ok(calls[3].args.includes("--render-only"));
+  await assert.rejects(service.finalizeWord("work/existing.docx", "work/new.docx", undefined, "none", true));
 });
