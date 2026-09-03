@@ -4,11 +4,11 @@ Use this route for an image, a scanned PDF, or a PDF with material scanned pages
 
 ## 1. Create page text
 
-Run `ocr-source.py` for the approved source. Read `ocr/review-queue.json`.
+Call `editorlm_start_source_ocr` for the approved source, then read its `editorlm_get_source_review_queue` result.
 
 ## 2. Review queued pages
 
-- Review every queued page against its rendered original.
+- Review every queued page against its rendered original; use `editorlm_open_source_page` for PDF pages.
 - Work in batches of at most ten pages.
 - Source Processing approval covers all required visual review.
 - Continue through all batches without another approval.
@@ -20,9 +20,9 @@ Run `ocr-source.py` for the approved source. Read `ocr/review-queue.json`.
 
 ## 3. Publish canonical text
 
-- Write each result to `ocr/corrections.jsonl`.
-- Run `ocr-source.py --complete-review`.
-- Do not edit `parsed-text.txt` directly.
+- Submit each result with `editorlm_submit_source_page_review`.
+- Call `editorlm_complete_source_review` only after every queued item has been submitted.
+- Do not edit OCR artifacts or canonical text directly.
 - Do not review a completed page again.
 
 ## 4. Create the summaries
@@ -31,7 +31,7 @@ Run `ocr-source.py` for the approved source. Read `ocr/review-queue.json`.
 - Check the logic of material passages while summarizing.
 - If a material passage is illogical, contradictory, or requires guessing, visually review its complete page.
 - Do not ask for approval before this review.
-- For an unreviewed page, run `ocr-source.py --agent-vision-pages <page>`, record the complete result, and run `--complete-review`.
+- For an unreviewed page, call `editorlm_start_source_ocr` with the page-selection Agent Vision mode, submit the complete result, and call `editorlm_complete_source_review`.
 - Rebuild affected summaries after a later correction.
 - State unresolved page limitations in both summaries.
 

@@ -13,74 +13,42 @@ Use these product tools; do not edit their scripts or make direct gateway calls.
 | `semantic_search_sources` | Find relevant source passages. Verify results in originals. | Installation consent |
 | `search_impairment_schedule` | Search the managed impairment schedule. | None |
 | `editorlm_open_project_file` | Open an existing project file; Markdown opens in preview. Open every created or updated file under `work/`. | None |
+| `editorlm_get_source_processing_status` | Read actionable per-source processing state without loading source text. | None |
+| `editorlm_extract_source` | Extract one supported source beneath `sources/`. | Source Processing scope |
+| `editorlm_start_source_ocr` | Start OCR or prepare selected pages for Agent Vision. | Source Processing scope |
+| `editorlm_get_source_review_queue` | Read only pages that currently require review. | Source Processing scope |
+| `editorlm_open_source_page` | Open one exact original PDF page for review or verification. | None |
+| `editorlm_submit_source_page_review` | Submit one reviewed page without publishing canonical text. | Source Processing scope |
+| `editorlm_complete_source_review` | Validate review completeness and publish canonical text. | Source Processing scope |
+| `editorlm_build_evidence_pdf` | Build an evidence PDF from a validated selection. | Approved page list |
+| `editorlm_finalize_document` | Produce HTML or PDF from a Markdown work product. | Finalize request |
+| `editorlm_finalize_word` | Produce a DOCX with managed template and Hebrew support. | Finalize request |
 | `get_project_workflow` | Load the protected project workflow. Required at the start of every session. | Installation consent |
 | `get_project_tool_guide` | Load this protected tool guide. Required at the start of every session. | Installation consent |
 | `get_skill` | Load complete instructions for the selected managed skill. | Installation consent |
 
 
-## Local scripts
-
-| Script | Use | Approval |
-| --- | --- | --- |
-| `extract-source.py` | Convert one approved HTML/HTM, RTF, CSV, XLS/XLSX, selectable PDF, DOCX, or PPTX source. | Source Processing scope |
-| `extract-html.py` | Convert one approved static HTML/HTM source. | Source Processing scope |
-| `ocr-source.py` | Read a scanned or image source with OCR or agent vision. | Source Processing scope |
-| `build-evidence-pdf.py` | Build an evidence PDF from approved original pages. | Approved page list |
-| `build_hebrew_docx.py` | Create a Hebrew or mixed-language DOCX. | User request |
-| `finalize-word.py` | Create a DOCX through local Word, or use the Hebrew DOCX fallback. | Finalize request |
-| `finalize-document.py` | Use managed Pandoc to create HTML or PDF from a Markdown working document. | Finalize request |
-
 ## Conversion
 
-Directly readable Markdown, plain text, source code, and supported text configuration need no script. For a supported file, run one approved conversion from the project root:
-
-<!-- editorlm-html-extractor: v1 -->
-```{{PRIVATE_PYTHON_CODE_FENCE}}
-{{PRIVATE_PYTHON_COMMAND}} .editorlm/tools/extract-html.py --source sources/path/to/file.html
-```
-
-<!-- editorlm-local-source-extractor: v2 -->
-```{{PRIVATE_PYTHON_CODE_FENCE}}
-{{PRIVATE_PYTHON_COMMAND}} .editorlm/tools/extract-source.py --source sources/path/to/file.ext
-```
-
-For a conventional English scan, run OCR first. For Hebrew, mixed-language, or named pages that need visual transcription, use agent vision:
-
-```{{PRIVATE_PYTHON_CODE_FENCE}}
-{{PRIVATE_PYTHON_COMMAND}} .editorlm/tools/ocr-source.py --source sources/path/to/file.ext
-{{PRIVATE_PYTHON_COMMAND}} .editorlm/tools/ocr-source.py --source sources/path/to/file.ext --agent-vision-pages 2,5-7
-```
-
-Use `ocr/review-queue.json`, `ocr/corrections.jsonl`, and `--complete-review` as required by the active `editorlm-source-processing` skill. Never guess unreadable text.
+Directly readable Markdown, plain text, source code, and supported text configuration are reconciled automatically. For a supported conversion, use `editorlm_extract_source`. For scanned or image sources, use `editorlm_start_source_ocr`, then work only from `editorlm_get_source_review_queue`; submit each page with `editorlm_submit_source_page_review` and call `editorlm_complete_source_review` only after the queue is resolved. Never guess unreadable text or run managed scripts directly.
 
 <!-- editorlm-evidence-pdf-tool: v2 -->
 ## Evidence PDF
 
-Follow the active `editorlm-evidence-packet` skill. Save the approved selection under `.editorlm/tmp/`, then run:
-
-```{{PRIVATE_PYTHON_CODE_FENCE}}
-{{PRIVATE_PYTHON_COMMAND}} .editorlm/tools/build-evidence-pdf.py --selection .editorlm/tmp/name_EVIDENCE_SELECTION.json
-```
+Follow the active `editorlm-evidence-packet` skill and use `editorlm_build_evidence_pdf` with its approved selection.
 
 <!-- editorlm-hebrew-docx-tool: v1 -->
 ## Hebrew DOCX
 
-Follow the active `editorlm-finalize` skill. Do not replace `build_hebrew_docx.py` with ad hoc `python-docx` code.
+Follow the active `editorlm-finalize` skill. Use `editorlm_finalize_word`; do not create DOCX output with ad hoc `python-docx` code.
 
 ## Word DOCX
 
-For Markdown or HTML under `work/`, use `finalize-word.py`. It converts Markdown to local HTML without AI, saves the DOCX beside the source by default, and leaves a tool-owned Word window open unless asked otherwise. Hebrew/RTL output selects the managed DOTX template; when several DOTX templates are eligible, present their filenames for the user to choose. Use `--open-in vscode` for the existing VS Code viewer or `--open-in none` to close Word.
+For Markdown or HTML under `work/`, use `editorlm_finalize_word`. Hebrew/RTL output selects the managed DOTX template; when several DOTX templates are eligible, present their filenames for the user to choose.
 
 ## HTML and PDF
 
-Follow the active `editorlm-finalize` skill. Generate an HTML or PDF copy from Markdown under `work/`:
-
-```{{PRIVATE_PYTHON_CODE_FENCE}}
-{{PRIVATE_PYTHON_COMMAND}} .editorlm/tools/finalize-document.py --source work/document.md --output work/document.html --format html
-{{PRIVATE_PYTHON_COMMAND}} .editorlm/tools/finalize-document.py --source work/document.md --output work/document.pdf --format pdf
-```
-
-Pandoc converts Markdown to HTML with EditorLM's language and RTL template. PDF uses that HTML with the installed LibreOffice renderer. The script accepts only Markdown inputs and outputs under `work/`.
+Follow the active `editorlm-finalize` skill and use `editorlm_finalize_document`. It accepts only Markdown inputs and HTML/PDF outputs under `work/`.
 
 ## PDF links
 

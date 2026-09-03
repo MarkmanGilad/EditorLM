@@ -8,6 +8,9 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from project_layout import require_evidence_source
+from runtime_guard import verify_managed_runtime
+
+verify_managed_runtime()
 
 
 def sha256_file(path):

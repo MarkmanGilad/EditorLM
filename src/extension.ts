@@ -63,7 +63,10 @@ export function activate(context: vscode.ExtensionContext): void {
     new vscode.Disposable(() => clearTimeout(closeWelcomeTimer)),
   );
   const accountService = new EditorLmAccountService(context.secrets);
-  const bridgePromise = startEditorLmBridge(context, accountService).then((bridge) => {
+  const bridgePromise = startEditorLmBridge(context, accountService, async (projectRoot, sourcePath, page) => {
+    const query = new URLSearchParams({ path: sourcePath, page: String(page) }).toString();
+    await openPdfAtPage(resolvePdfPageTarget(projectRoot, query), pdfViewerProvider);
+  }).then((bridge) => {
     context.subscriptions.push(bridge);
     return bridge;
   });

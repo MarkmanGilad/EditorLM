@@ -1,0 +1,195 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
+
+import { readProjectLayoutVersion } from "../core/projectLayout.js";
+import { collectSourceInventory } from "../sources/sourceDiscovery.js";
+import { getSourceFormat, isDirectTextSourcePath } from "../shared/sourceFormats.js";
+
+const execFileAsync = promisify(execFile);
+const pythonVersion = "3.12.10";
+const maxOutputBytes = 1_000_000;
+
+export class ManagedToolError extends Error {
+  constructor(readonly code: string, message: string) {
+    super(message);
+    this.name = "ManagedToolError";
+  }
+}
+
+export interface SourcePageOpener {
+  (projectRoot: string, sourcePath: string, page: number): Promise<void>;
+}
+
+export class ManagedToolService {
+  constructor(private readonly projectRoot: string, private readonly openSourcePage: SourcePageOpener) {}
+
+  async sourceProcessingStatus(): Promise<{ sources: Array<{ path: string; format?: string; state: string; nextAction?: string }>; excludedCount: number }> {
+    const files = await collectFiles(this.projectRoot);
+    const layoutVersion = await readProjectLayoutVersion(this.projectRoot);
+    const inventory = collectSourceInventory(files, layoutVersion);
+    const registry = await readJson<{ sources?: Record<string, { lastProcessed?: Record<string, unknown>; lastAttempt?: { outcome?: string } }> }>(
+      path.join(this.projectRoot, ".editorlm", "state", "source-registry.json"),
+      { sources: {} },
+    );
+    const records = registry.sources ?? {};
+    const sources: Array<{ path: string; format?: string; state: string; nextAction?: string }> = inventory.unprocessed.map(({ path: sourcePath }) => {
+      const record = records[sourcePath];
+      const processed = record?.lastProcessed;
+      const outcome = record?.lastAttempt?.outcome;
+      const ocrStatus = typeof processed?.ocrReviewStatus === "string" ? processed.ocrReviewStatus : undefined;
+      if (ocrStatus === "complete" || ocrStatus === "complete-with-limitations") return { path: sourcePath, format: getSourceFormat(sourcePath), state: "canonically_complete" };
+      if (outcome === "review-required" || outcome === "review-ready") return { path: sourcePath, format: getSourceFormat(sourcePath), state: "awaiting_review", nextAction: "editorlm_get_source_review_queue" };
+      if (processed) return { path: sourcePath, format: getSourceFormat(sourcePath), state: "registered" };
+      if (outcome === "failed") return { path: sourcePath, format: getSourceFormat(sourcePath), state: "failed" };
+      if (isDirectTextSourcePath(sourcePath)) return { path: sourcePath, format: getSourceFormat(sourcePath), state: "automatic_processing_pending" };
+      if ([".pdf", ".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"].some((suffix) => sourcePath.toLowerCase().endsWith(suffix))) {
+        return { path: sourcePath, format: getSourceFormat(sourcePath), state: "extractable_or_ocr_required", nextAction: "editorlm_extract_source" };
+      }
+      return { path: sourcePath, format: getSourceFormat(sourcePath), state: "extractable", nextAction: "editorlm_extract_source" };
+    });
+    sources.push(...inventory.unsupported.map(({ path: sourcePath }) => ({ path: sourcePath, state: "unsupported" })));
+    sources.push(...inventory.needsPlacementReview.map(({ path: sourcePath }) => ({ path: sourcePath, state: "incorrectly_placed" })));
+    return { sources, excludedCount: inventory.excludedCount };
+  }
+
+  async extractSource(source: string): Promise<unknown> {
+    return this.run("extract-source.py", ["--source", this.evidenceSource(source)]);
+  }
+
+  async startSourceOcr(source: string, mode: "ocr" | "agent_vision" | "agent_vision_pages", pages?: string): Promise<unknown> {
+    const args = ["--source", this.evidenceSource(source)];
+    if (mode === "agent_vision") args.push("--agent-vision");
+    if (mode === "agent_vision_pages") {
+      if (!pages) throw new ManagedToolError("invalid_ocr_request", "agent_vision_pages requires a page selection.");
+      args.push("--agent-vision-pages", pages);
+    }
+    return this.run("ocr-source.py", args);
+  }
+
+  async getSourceReviewQueue(source: string): Promise<unknown> {
+    const root = await this.ocrRoot(this.evidenceSource(source));
+    return readJson(path.join(root, "review-queue.json"), { items: [] });
+  }
+
+  async submitSourcePageReview(source: string, itemId: string, status: "confirmed" | "corrected" | "unresolved", reviewedText?: string, note?: string): Promise<{ itemId: string; status: string }> {
+    const root = await this.ocrRoot(this.evidenceSource(source));
+    const queue = await readJson<{ items?: Array<{ id?: string }> }>(path.join(root, "review-queue.json"), { items: [] });
+    if (!queue.items?.some((item) => item.id === itemId)) throw new ManagedToolError("review_item_not_found", "The review item is not currently queued.");
+    if (status === "corrected" && !reviewedText?.trim()) throw new ManagedToolError("invalid_review", "A corrected review requires complete reviewed text.");
+    if (status === "unresolved" && !note?.trim()) throw new ManagedToolError("invalid_review", "An unresolved review requires a note.");
+    const correctionsPath = path.join(root, "corrections.jsonl");
+    const existing = await fs.readFile(correctionsPath, "utf8").catch(() => "");
+    if (existing.split(/\r?\n/).some((line) => line && JSON.parse(line).itemId === itemId)) throw new ManagedToolError("review_already_submitted", "A review for this page was already submitted.");
+    await fs.appendFile(correctionsPath, `${JSON.stringify({ itemId, status, ...(reviewedText ? { reviewedText } : {}), ...(note ? { note } : {}) })}\n`, "utf8");
+    return { itemId, status };
+  }
+
+  async completeSourceReview(source: string): Promise<unknown> {
+    return this.run("ocr-source.py", ["--source", this.evidenceSource(source), "--complete-review"]);
+  }
+
+  async buildEvidencePdf(selectionPath: string): Promise<unknown> {
+    return this.run("build-evidence-pdf.py", ["--selection", this.projectRelative(selectionPath)]);
+  }
+
+  async finalizeDocument(source: string, output: string, format: "html" | "pdf"): Promise<unknown> {
+    return this.run("finalize-document.py", ["--source", this.workPath(source, ".md"), "--output", this.workPath(output, `.${format}`), "--format", format]);
+  }
+
+  async finalizeWord(source: string, output?: string, template?: string): Promise<unknown> {
+    const args = ["--source", this.workPath(source, [".md", ".html"]), "--open-in", "none"];
+    if (output) args.push("--output", this.workPath(output, ".docx"));
+    if (template) args.push("--template", this.projectRelative(template));
+    return this.run("finalize-word.py", args);
+  }
+
+  async openPage(source: string, page: number): Promise<{ path: string; page: number }> {
+    if (!Number.isInteger(page) || page < 1) throw new ManagedToolError("invalid_page", "page must be a positive integer.");
+    const sourcePath = this.evidenceSource(source);
+    if (!sourcePath.toLowerCase().endsWith(".pdf")) throw new ManagedToolError("invalid_source_page", "Only PDF sources support exact page opening.");
+    await this.openSourcePage(this.projectRoot, sourcePath, page);
+    return { path: sourcePath, page };
+  }
+
+  private async run(script: string, args: string[]): Promise<{ stdout: string }> {
+    const python = privatePythonPath();
+    const scriptPath = path.join(this.projectRoot, ".editorlm", "tools", script);
+    await fs.access(scriptPath).catch(() => { throw new ManagedToolError("managed_tool_missing", `EditorLM managed tool ${script} is unavailable. Refresh the project assets.`); });
+    try {
+      const result = await execFileAsync(python, [scriptPath, "--project-root", this.projectRoot, ...args], {
+        cwd: this.projectRoot,
+        windowsHide: true,
+        timeout: 120_000,
+        maxBuffer: maxOutputBytes,
+        env: { ...process.env, EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: pythonVersion },
+      });
+      return { stdout: result.stdout.trim() };
+    } catch (error: unknown) {
+      const stderr = typeof error === "object" && error !== null && "stderr" in error && typeof error.stderr === "string" ? error.stderr : "";
+      if (/wrong_runtime/i.test(stderr)) throw new ManagedToolError("wrong_runtime", "EditorLM managed tools require the private EditorLM runtime.");
+      throw new ManagedToolError("managed_tool_failed", "The managed EditorLM operation could not be completed.");
+    }
+  }
+
+  private evidenceSource(value: string): string {
+    return this.canonicalPath(value, "sources");
+  }
+
+  private workPath(value: string, suffix: string | string[]): string {
+    const normalized = this.canonicalPath(value, "work");
+    const allowed = Array.isArray(suffix) ? suffix : [suffix];
+    if (!allowed.some((item) => normalized.toLowerCase().endsWith(item))) throw new ManagedToolError("invalid_work_file", "The work-file extension is not supported for this operation.");
+    return normalized;
+  }
+
+  private projectRelative(value: string): string {
+    if (typeof value !== "string" || !value || value.includes("\\") || value.split("/").some((part) => !part || part === "." || part === "..")) throw new ManagedToolError("invalid_project_file", "Use a non-empty workspace-relative path without traversal.");
+    return value;
+  }
+
+  private canonicalPath(value: string, root: "sources" | "work"): string {
+    const relative = this.projectRelative(value);
+    if (!relative.startsWith(`${root}/`)) throw new ManagedToolError("invalid_project_file", `The path must be beneath ${root}/.`);
+    return relative;
+  }
+
+  private async ocrRoot(source: string): Promise<string> {
+    const registry = await readJson<{ sources?: Record<string, { ocrPending?: { reviewQueuePath?: string } }> }>(path.join(this.projectRoot, ".editorlm", "state", "source-registry.json"), {});
+    const queuePath = registry.sources?.[source]?.ocrPending?.reviewQueuePath;
+    if (!queuePath) throw new ManagedToolError("ocr_not_started", "OCR review has not been prepared for this source.");
+    const absolute = path.resolve(this.projectRoot, ...queuePath.split("/"));
+    if (!absolute.startsWith(`${path.resolve(this.projectRoot)}${path.sep}`)) throw new ManagedToolError("invalid_ocr_state", "OCR state path is invalid.");
+    return path.dirname(absolute);
+  }
+}
+
+function privatePythonPath(): string {
+  if (process.platform === "win32") {
+    const localAppData = process.env.LOCALAPPDATA;
+    if (!localAppData) throw new ManagedToolError("private_runtime_missing", "EditorLM private runtime location is unavailable.");
+    return path.join(localAppData, "EditorLM", "runtime", `python-${pythonVersion}`, "Scripts", "python.exe");
+  }
+  if (process.platform === "darwin") return path.join(process.env.HOME ?? "", "Library", "Application Support", "EditorLM", "runtime", `python-${pythonVersion}`, "bin", "python3");
+  throw new ManagedToolError("private_runtime_missing", "EditorLM managed tools are not available on this platform.");
+}
+
+async function collectFiles(root: string): Promise<string[]> {
+  const output: string[] = [];
+  async function visit(directory: string, relative: string): Promise<void> {
+    let entries: import("node:fs").Dirent[];
+    try { entries = await fs.readdir(directory, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      const child = relative ? `${relative}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) await visit(path.join(directory, entry.name), child);
+      else if (entry.isFile()) output.push(child);
+    }
+  }
+  await visit(root, "");
+  return output;
+}
+
+async function readJson<T>(target: string, fallback: T): Promise<T> {
+  try { return JSON.parse(await fs.readFile(target, "utf8")) as T; } catch { return fallback; }
+}

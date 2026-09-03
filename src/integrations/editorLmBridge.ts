@@ -13,6 +13,7 @@ import { ProjectWorkflowGatewayClient } from "../gateway/projectWorkflowGatewayC
 import { ProjectToolGuideGatewayClient } from "../gateway/projectToolGuideGatewayClient.js";
 import { ImpairmentScheduleGatewayClient } from "../gateway/impairmentScheduleGatewayClient.js";
 import { secureSecretMatch } from "./bridgeSecurity.js";
+import { ManagedToolService, type SourcePageOpener } from "../tools/managedToolService.js";
 
 interface BridgeRequest {
   secret?: string;
@@ -28,6 +29,7 @@ export interface EditorLmBridgeHandle extends vscode.Disposable {
 export async function startEditorLmBridge(
   context: vscode.ExtensionContext,
   accountService: EditorLmAccountService,
+  openSourcePage?: SourcePageOpener,
 ): Promise<EditorLmBridgeHandle> {
   await fs.mkdir(context.globalStorageUri.fsPath, { recursive: true });
   const bridgeId = `${process.pid}-${randomBytes(8).toString("hex")}`;
@@ -51,7 +53,7 @@ export async function startEditorLmBridge(
       if (end < 0) return;
       const line = buffer.slice(0, end);
       buffer = "";
-      void handleBridgeLine(line, secret, accountService, context).then(
+      void handleBridgeLine(line, secret, accountService, context, openSourcePage).then(
         (result) => socket.end(`${JSON.stringify({ ok: true, result })}\n`),
         (error) => socket.end(`${JSON.stringify({ ok: false, error: bridgeError(error) })}\n`),
       );
@@ -81,7 +83,7 @@ export async function startEditorLmBridge(
   };
 }
 
-async function handleBridgeLine(line: string, secret: string, accountService: EditorLmAccountService, context: vscode.ExtensionContext): Promise<unknown> {
+async function handleBridgeLine(line: string, secret: string, accountService: EditorLmAccountService, context: vscode.ExtensionContext, openSourcePage?: SourcePageOpener): Promise<unknown> {
   const request = JSON.parse(line) as BridgeRequest;
   if (!secureSecretMatch(request.secret, secret)) throw codedError("bridge_unauthorized", "EditorLM bridge authentication failed.");
   const workspace = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
@@ -177,7 +179,60 @@ async function handleBridgeLine(line: string, secret: string, accountService: Ed
   if (request.method === "open_project_file") {
     return openProjectFile(workspace, request.params?.path);
   }
+  if (request.method === "managed_tool") {
+    if (!openSourcePage) throw codedError("extension_unavailable", "EditorLM local operations are unavailable.");
+    const params = request.params ?? {};
+    return dispatchManagedTool(new ManagedToolService(workspace, openSourcePage), params);
+  }
   throw codedError("unknown_bridge_method", "Unknown EditorLM bridge method.");
+}
+
+async function dispatchManagedTool(service: ManagedToolService, params: Record<string, unknown>): Promise<unknown> {
+  const operation = requiredBridgeString(params.operation, "operation");
+  switch (operation) {
+    case "source_processing_status": return service.sourceProcessingStatus();
+    case "extract_source": return service.extractSource(requiredBridgeString(params.source, "source"));
+    case "start_source_ocr": return service.startSourceOcr(
+      requiredBridgeString(params.source, "source"),
+      params.mode === undefined ? "ocr" : requiredOcrMode(params.mode),
+      params.pages === undefined ? undefined : requiredBridgeString(params.pages, "pages"),
+    );
+    case "get_source_review_queue": return service.getSourceReviewQueue(requiredBridgeString(params.source, "source"));
+    case "open_source_page": return service.openPage(requiredBridgeString(params.source, "source"), requiredBridgeInteger(params.page, "page"));
+    case "submit_source_page_review": return service.submitSourcePageReview(
+      requiredBridgeString(params.source, "source"),
+      requiredBridgeString(params.itemId, "itemId"),
+      requiredReviewStatus(params.status),
+      params.reviewedText === undefined ? undefined : requiredBridgeString(params.reviewedText, "reviewedText"),
+      params.note === undefined ? undefined : requiredBridgeString(params.note, "note"),
+    );
+    case "complete_source_review": return service.completeSourceReview(requiredBridgeString(params.source, "source"));
+    case "build_evidence_pdf": return service.buildEvidencePdf(requiredBridgeString(params.selectionPath, "selectionPath"));
+    case "finalize_document": return service.finalizeDocument(
+      requiredBridgeString(params.source, "source"), requiredBridgeString(params.output, "output"), requiredFinalizeFormat(params.format),
+    );
+    case "finalize_word": return service.finalizeWord(
+      requiredBridgeString(params.source, "source"),
+      params.output === undefined ? undefined : requiredBridgeString(params.output, "output"),
+      params.template === undefined ? undefined : requiredBridgeString(params.template, "template"),
+    );
+    default: throw codedError("unknown_managed_operation", "Unknown EditorLM managed operation.");
+  }
+}
+
+function requiredOcrMode(value: unknown): "ocr" | "agent_vision" | "agent_vision_pages" {
+  if (value === "ocr" || value === "agent_vision" || value === "agent_vision_pages") return value;
+  throw codedError("invalid_ocr_request", "mode must be ocr, agent_vision, or agent_vision_pages.");
+}
+
+function requiredReviewStatus(value: unknown): "confirmed" | "corrected" | "unresolved" {
+  if (value === "confirmed" || value === "corrected" || value === "unresolved") return value;
+  throw codedError("invalid_review", "status must be confirmed, corrected, or unresolved.");
+}
+
+function requiredFinalizeFormat(value: unknown): "html" | "pdf" {
+  if (value === "html" || value === "pdf") return value;
+  throw codedError("invalid_finalization", "format must be html or pdf.");
 }
 
 function requiredBridgeString(value: unknown, name: string): string {

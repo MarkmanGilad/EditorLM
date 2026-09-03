@@ -7,6 +7,9 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path, PurePosixPath
+from runtime_guard import verify_managed_runtime
+
+verify_managed_runtime()
 
 
 PANDOC_VERSION = "3.10.2"

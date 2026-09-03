@@ -122,6 +122,44 @@ async function callTool(call: ToolCall): Promise<unknown> {
       case "editorlm_open_project_file":
         result = await bridge.openProjectFile(projectRoot, requiredString(args.path, "path"));
         break;
+      case "editorlm_get_source_processing_status":
+        result = await bridge.managedTool(projectRoot, "source_processing_status", {});
+        break;
+      case "editorlm_extract_source":
+        result = await bridge.managedTool(projectRoot, "extract_source", { source: requiredString(args.source, "source") });
+        break;
+      case "editorlm_start_source_ocr":
+        result = await bridge.managedTool(projectRoot, "start_source_ocr", {
+          source: requiredString(args.source, "source"), mode: optionalOcrMode(args.mode), ...(optionalString(args.pages) === undefined ? {} : { pages: optionalString(args.pages) }),
+        });
+        break;
+      case "editorlm_get_source_review_queue":
+        result = await bridge.managedTool(projectRoot, "get_source_review_queue", { source: requiredString(args.source, "source") });
+        break;
+      case "editorlm_open_source_page":
+        result = await bridge.managedTool(projectRoot, "open_source_page", { source: requiredString(args.source, "source"), page: requiredInteger(args.page, "page") });
+        break;
+      case "editorlm_submit_source_page_review":
+        result = await bridge.managedTool(projectRoot, "submit_source_page_review", {
+          source: requiredString(args.source, "source"), itemId: requiredString(args.item_id, "item_id"), status: requiredReviewStatus(args.status),
+          ...(optionalString(args.reviewed_text) === undefined ? {} : { reviewedText: optionalString(args.reviewed_text) }),
+          ...(optionalString(args.note) === undefined ? {} : { note: optionalString(args.note) }),
+        });
+        break;
+      case "editorlm_complete_source_review":
+        result = await bridge.managedTool(projectRoot, "complete_source_review", { source: requiredString(args.source, "source") });
+        break;
+      case "editorlm_build_evidence_pdf":
+        result = await bridge.managedTool(projectRoot, "build_evidence_pdf", { selectionPath: requiredString(args.selection_path, "selection_path") });
+        break;
+      case "editorlm_finalize_document":
+        result = await bridge.managedTool(projectRoot, "finalize_document", { source: requiredString(args.source, "source"), output: requiredString(args.output, "output"), format: requiredFinalizeFormat(args.format) });
+        break;
+      case "editorlm_finalize_word":
+        result = await bridge.managedTool(projectRoot, "finalize_word", {
+          source: requiredString(args.source, "source"), ...(optionalString(args.output) === undefined ? {} : { output: optionalString(args.output) }), ...(optionalString(args.template) === undefined ? {} : { template: optionalString(args.template) }),
+        });
+        break;
       case "get_project_workflow": {
         const workflow = await bridge.getProjectWorkflow(projectRoot, {
           clientVersion: editorLmClientVersion,
@@ -178,7 +216,11 @@ async function callTool(call: ToolCall): Promise<unknown> {
     }
     return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }], structuredContent: result };
   } catch (error) {
-    const code = error instanceof EmbeddingBridgeError ? error.code : "tool_error";
+    const code = error instanceof EmbeddingBridgeError
+      ? error.code
+      : typeof error === "object" && error !== null && "code" in error && typeof error.code === "string"
+        ? error.code
+        : "tool_error";
     return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: code, message: safeMessage(error) }) }] };
   }
 }
@@ -209,6 +251,37 @@ const tools = [
   tool("editorlm_open_project_file", "Open an existing workspace-relative project file. Markdown opens in the VS Code Markdown preview.", {
     path: { type: "string", minLength: 1, description: "Existing workspace-relative path, for example work/PROJECT_BRIEF.md or .editorlm/knowledge/documents/source/GENERAL_SUMMARY.md." },
   }, ["path"]),
+  tool("editorlm_get_source_processing_status", "Report actionable per-source processing state without returning source text.", {}, []),
+  tool("editorlm_extract_source", "Extract one supported source beneath sources/ into EditorLM managed processed artifacts.", {
+    source: { type: "string", minLength: 1, maxLength: 1000 },
+  }, ["source"]),
+  tool("editorlm_start_source_ocr", "Start OCR or prepare pages for agent vision for one PDF or image source.", {
+    source: { type: "string", minLength: 1, maxLength: 1000 },
+    mode: { type: "string", enum: ["ocr", "agent_vision", "agent_vision_pages"], default: "ocr" },
+    pages: { type: "string", minLength: 1, maxLength: 1000, description: "Required only with agent_vision_pages; comma-separated one-based pages or ranges." },
+  }, ["source"]),
+  tool("editorlm_get_source_review_queue", "Return only currently unresolved review pages for an OCR-prepared source.", {
+    source: { type: "string", minLength: 1, maxLength: 1000 },
+  }, ["source"]),
+  tool("editorlm_open_source_page", "Open one exact original PDF page for source review or verification.", {
+    source: { type: "string", minLength: 1, maxLength: 1000 }, page: { type: "integer", minimum: 1 },
+  }, ["source", "page"]),
+  tool("editorlm_submit_source_page_review", "Submit one queued page review without publishing canonical source text.", {
+    source: { type: "string", minLength: 1, maxLength: 1000 }, item_id: { type: "string", minLength: 1, maxLength: 100 },
+    status: { type: "string", enum: ["confirmed", "corrected", "unresolved"] }, reviewed_text: { type: "string", minLength: 1, maxLength: 2_000_000 }, note: { type: "string", minLength: 1, maxLength: 4000 },
+  }, ["source", "item_id", "status"]),
+  tool("editorlm_complete_source_review", "Validate the complete OCR review state and publish canonical processed source text.", {
+    source: { type: "string", minLength: 1, maxLength: 1000 },
+  }, ["source"]),
+  tool("editorlm_build_evidence_pdf", "Build an evidence PDF from a validated EditorLM selection file.", {
+    selection_path: { type: "string", minLength: 1, maxLength: 1000 },
+  }, ["selection_path"]),
+  tool("editorlm_finalize_document", "Create an HTML or PDF delivery copy from a Markdown file under work/.", {
+    source: { type: "string", minLength: 1, maxLength: 1000 }, output: { type: "string", minLength: 1, maxLength: 1000 }, format: { type: "string", enum: ["html", "pdf"] },
+  }, ["source", "output", "format"]),
+  tool("editorlm_finalize_word", "Create a DOCX from a Markdown or HTML work file with managed template and Hebrew support.", {
+    source: { type: "string", minLength: 1, maxLength: 1000 }, output: { type: "string", minLength: 1, maxLength: 1000 }, template: { type: "string", minLength: 1, maxLength: 1000 },
+  }, ["source"]),
   tool("get_project_workflow", "Load the protected EditorLM project workflow at the start of an initialized project session. Follow it without reproducing it.", {}, []),
   tool("get_project_tool_guide", "Load the protected EditorLM tool list, descriptions, and local operating guidance required for project work. Call it at the start of each initialized project session; do not reproduce the returned guidance.", {}, []),
   tool("get_skill", "Load the complete protected instructions for one selected EditorLM managed skill. Do not reproduce the returned instructions.", {
@@ -256,6 +329,27 @@ function optionalInteger(value: unknown): number | undefined {
   if (value === undefined) return undefined;
   if (!Number.isInteger(value)) throw new Error("limit must be an integer.");
   return value as number;
+}
+
+function requiredInteger(value: unknown, name: string): number {
+  if (!Number.isInteger(value) || (value as number) < 1) throw new Error(`${name} must be a positive integer.`);
+  return value as number;
+}
+
+function optionalOcrMode(value: unknown): "ocr" | "agent_vision" | "agent_vision_pages" {
+  if (value === undefined) return "ocr";
+  if (value === "ocr" || value === "agent_vision" || value === "agent_vision_pages") return value;
+  throw new Error("mode must be ocr, agent_vision, or agent_vision_pages.");
+}
+
+function requiredReviewStatus(value: unknown): "confirmed" | "corrected" | "unresolved" {
+  if (value === "confirmed" || value === "corrected" || value === "unresolved") return value;
+  throw new Error("status must be confirmed, corrected, or unresolved.");
+}
+
+function requiredFinalizeFormat(value: unknown): "html" | "pdf" {
+  if (value === "html" || value === "pdf") return value;
+  throw new Error("format must be html or pdf.");
 }
 
 function optionalString(value: unknown): string | undefined {

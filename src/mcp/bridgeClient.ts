@@ -8,6 +8,7 @@ import type { SkillGatewayRequest, SkillGatewayResult } from "../gateway/skillGa
 import type { ProjectWorkflowGatewayRequest, ProjectWorkflowGatewayResult } from "../gateway/projectWorkflowGatewayClient.js";
 import type { ProjectToolGuideGatewayRequest, ProjectToolGuideGatewayResult } from "../gateway/projectToolGuideGatewayClient.js";
 import type { ImpairmentScheduleGatewayRequest, ImpairmentScheduleGatewayResult } from "../gateway/impairmentScheduleGatewayClient.js";
+import type { ManagedToolService } from "../tools/managedToolService.js";
 
 interface BridgeDescriptor {
   schemaVersion: 1 | 2;
@@ -52,6 +53,10 @@ export class LocalExtensionBridgeClient implements EmbeddingBridge {
 
   async lookupImpairmentSchedule(projectRoot: string, request: ImpairmentScheduleGatewayRequest): Promise<ImpairmentScheduleGatewayResult> {
     return this.request(projectRoot, "lookup_impairment_schedule", request) as Promise<ImpairmentScheduleGatewayResult>;
+  }
+
+  async managedTool(projectRoot: string, operation: string, request: Record<string, unknown>): Promise<unknown> {
+    return this.request(projectRoot, "managed_tool", { operation, ...request });
   }
 
   private async request(projectRoot: string, method: string, params: unknown): Promise<unknown> {

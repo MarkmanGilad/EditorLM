@@ -11,9 +11,9 @@ Require an agreed Project Subject first. If it is absent, use Project Subject; c
 
 For an unscoped request, use the Project Subject, source registry, and corpus map to propose the smallest useful scope and wait for approval. A direct request to process one registered source approves only that source.
 
-- Use only EditorLM PDF/OCR tools; do not check or use system PDF/OCR commands.
+- Use only EditorLM MCP tools; do not check or use system PDF/OCR commands or managed scripts directly.
 - Process one scanned source at a time.
-- For Hebrew or handwriting-heavy scans, run `ocr-source.py`. If it fails, use agent vision; do not use ad-hoc commands or environment changes.
+- For Hebrew or handwriting-heavy scans, use `editorlm_start_source_ocr` in an Agent Vision mode. Do not use ad-hoc commands or environment changes.
 
 Choose exactly one complete route; do not combine routes or return here for later steps:
 

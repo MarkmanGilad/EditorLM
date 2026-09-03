@@ -101,7 +101,7 @@ test("Stage 8 reconciles old MCP registration paths automatically", async () => 
   assert.match(enabled, /--bridge-registry/);
 });
 
-test("Stage 8 stdio server completes MCP initialize and exposes only the narrow tool surface", async () => {
+test("MCP stdio server exposes the approved task-level tool surface", async () => {
   const child = spawn(process.execPath, ["out/src/mcp/server.js", "--bridge", "unused-bridge.json"], { cwd: process.cwd(), stdio: ["pipe", "pipe", "pipe"] });
   const responses: unknown[] = [];
   let buffer = "";
@@ -123,13 +123,16 @@ test("Stage 8 stdio server completes MCP initialize and exposes only the narrow 
   assert.equal(initialize.result?.serverInfo?.name, "editorlm");
   assert.deepEqual(listed.result?.tools?.map((tool) => tool.name), [
     "editorlm_project_status", "editorlm_quote_embedding", "editorlm_embed_sources",
-    "editorlm_embedding_status", "semantic_search_sources", "search_impairment_schedule", "editorlm_open_project_file", "get_project_workflow", "get_project_tool_guide", "get_skill",
+    "editorlm_embedding_status", "semantic_search_sources", "search_impairment_schedule", "editorlm_open_project_file",
+    "editorlm_get_source_processing_status", "editorlm_extract_source", "editorlm_start_source_ocr", "editorlm_get_source_review_queue", "editorlm_open_source_page", "editorlm_submit_source_page_review", "editorlm_complete_source_review", "editorlm_build_evidence_pdf", "editorlm_finalize_document", "editorlm_finalize_word",
+    "get_project_workflow", "get_project_tool_guide", "get_skill",
   ]);
   const skillTool = listed.result?.tools?.find((tool) => tool.name === "get_skill");
   assert.deepEqual(Object.keys(skillTool?.inputSchema?.properties ?? {}), ["workspace_root", "name"]);
   assert.doesNotMatch(JSON.stringify(skillTool), /source-processing|evidence-review|finalize/);
   const workflowTool = listed.result?.tools?.find((tool) => tool.name === "get_project_workflow");
   assert.deepEqual(Object.keys(workflowTool?.inputSchema?.properties ?? {}), ["workspace_root"]);
+  assert.doesNotMatch(JSON.stringify(listed), /build_hebrew_docx|project_layout|extract-source\.py/);
 });
 
 test("Stage 8 packaging includes explicit enable/remove commands without adding panel workflow controls", async () => {

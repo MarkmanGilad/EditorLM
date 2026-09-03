@@ -15,6 +15,7 @@ const managedToolAssets = [
   "build_hebrew_docx.py",
   "finalize-word.py",
   "project_layout.py",
+  "runtime_guard.py",
 ] as const;
 
 export async function refreshManagedProjectAssets(
