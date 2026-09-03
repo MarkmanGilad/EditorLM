@@ -1,5 +1,5 @@
 {
-  "catalogVersion": "11",
+  "catalogVersion": "12",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
     "version": "1.0.1",
@@ -69,7 +69,7 @@
     },
     "editorlm-source-processing": {
       "directory": "source-processing",
-      "version": "1.0.10"
+      "version": "1.0.11"
     }
   }
 }
