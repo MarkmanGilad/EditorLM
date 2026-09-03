@@ -22,13 +22,27 @@ test("project installation contains native envelopes but no complete managed bod
     const envelope = await readFile(join(root, ".agents", "skills", "editorlm-source-processing", "SKILL.md"), "utf8");
     assert.match(envelope, /^name: editorlm-source-processing$/m);
     assert.match(envelope, /call get_skill/);
+    assert.match(envelope, /If get_skill fails, stop this managed workflow/);
     assert.doesNotMatch(envelope, /Choose exactly one complete route|Review every queued page/);
     await assert.rejects(access(join(root, ".editorlm", "skills", "defaults")));
-    const manifest = JSON.parse(await readFile(join(root, ".editorlm", "state", "managed-skill-stubs.json"), "utf8")) as { skills: unknown[] };
+    const manifest = JSON.parse(await readFile(join(root, ".editorlm", "state", "managed-skill-stubs.json"), "utf8")) as {
+      skills: Array<{ path: string }>;
+    };
     assert.equal(manifest.skills.length, 13);
+    for (const skill of manifest.skills) {
+      const installed = await readFile(join(root, ...skill.path.split("/")), "utf8");
+      assert.match(installed, /If get_skill fails, stop this managed workflow/);
+    }
   } finally {
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
+});
+
+test("project guidance defines safe user-facing behavior when managed loading fails", async () => {
+  const guidance = await readFile(join("resources", "project-shell", "AGENTS.md"), "utf8");
+  assert.match(guidance, /If loading fails, stop that managed workflow/);
+  assert.match(guidance, /preserve all project files/);
+  assert.match(guidance, /ask them to retry after restoring their EditorLM account or service connection/);
 });
 
 test("managed refresh preserves unrelated native skills and rejects an edited managed envelope", async () => {

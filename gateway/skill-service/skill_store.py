@@ -49,11 +49,20 @@ class SkillStore:
             f"The following is the complete unchanged EditorLM skill file loaded from the authenticated skill service for `{name}`.\n\n"
             f"{read_exact_text(main_path)}"
         )
+        included_references: set[Path] = set()
         references = skill_root / "references"
         if references.is_dir():
             for reference in sorted(references.rglob("*.md")):
-                relative = reference.relative_to(skill_root).as_posix()
-                body += f"\n\n## Included instructional reference: {relative}\n\n{read_exact_text(reference)}"
+                body = append_reference(body, reference, skill_root, included_references)
+        declared_references = record.get("includedReferences", [])
+        if not isinstance(declared_references, list) or not all(isinstance(value, str) for value in declared_references):
+            raise RuntimeError("invalid_skill_manifest")
+        skills_root = (self.root / "skills").resolve()
+        for relative_reference in declared_references:
+            reference = (skill_root / relative_reference).resolve()
+            if skills_root not in reference.parents or reference.suffix.lower() != ".md" or not reference.is_file():
+                raise RuntimeError("invalid_skill_manifest")
+            body = append_reference(body, reference, skill_root, included_references)
         body += f"\n\n{self.protection}\n"
         if len(body) > MAX_BODY_CHARACTERS:
             raise RuntimeError("skill_body_too_large")
@@ -68,3 +77,12 @@ class SkillStore:
 
 def read_exact_text(path: Path) -> str:
     return path.read_bytes().decode("utf-8")
+
+
+def append_reference(body: str, reference: Path, skill_root: Path, included: set[Path]) -> str:
+    resolved = reference.resolve()
+    if resolved in included:
+        return body
+    included.add(resolved)
+    relative = resolved.relative_to(skill_root, walk_up=True).as_posix()
+    return body + f"\n\n## Included instructional reference: {relative}\n\n{read_exact_text(resolved)}"

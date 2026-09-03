@@ -1,8 +1,12 @@
 {
-  "catalogVersion": "1",
+  "catalogVersion": "2",
   "minimumClientVersion": "1.3.0",
   "skills": {
-    "editorlm-draft": { "directory": "draft", "version": "1.0.0" },
+    "editorlm-draft": {
+      "directory": "draft",
+      "version": "1.0.1",
+      "includedReferences": ["../finalize/references/hebrew-html.md"]
+    },
     "editorlm-embedding": { "directory": "embedding", "version": "1.0.0" },
     "editorlm-evidence-packet": { "directory": "evidence-packet", "version": "1.0.0" },
     "editorlm-evidence-review": { "directory": "evidence-review", "version": "1.0.0" },

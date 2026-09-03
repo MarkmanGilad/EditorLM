@@ -25,6 +25,22 @@ class SkillStoreTests(unittest.TestCase):
             with self.assertRaises(KeyError):
                 self.store.load(name)
 
+    def test_declared_cross_skill_reference_is_included_in_complete_payload(self) -> None:
+        loaded = self.store.load("editorlm-draft")
+        reference = (self.root / "skills" / "finalize" / "references" / "hebrew-html.md").read_text(encoding="utf-8")
+        self.assertIn("Included instructional reference: ../finalize/references/hebrew-html.md", loaded.body)
+        self.assertIn(reference, loaded.body)
+
+    def test_declared_reference_cannot_escape_the_server_skill_tree(self) -> None:
+        record = self.store.manifest["skills"]["editorlm-draft"]
+        original = record["includedReferences"]
+        record["includedReferences"] = ["../../../README.md"]
+        try:
+            with self.assertRaisesRegex(RuntimeError, "invalid_skill_manifest"):
+                self.store.load("editorlm-draft")
+        finally:
+            record["includedReferences"] = original
+
 
 if __name__ == "__main__":
     unittest.main()

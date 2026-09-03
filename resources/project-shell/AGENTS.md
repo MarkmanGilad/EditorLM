@@ -8,7 +8,7 @@ EditorLM helps users write documents grounded in their sources.
 
 - Read `.editorlm/PROJECT_SETTINGS.md`, `.editorlm/PROJECT_MAP.md`, and, when resuming material project work, `.editorlm/WORK_LOG.md`.
 - For every EditorLM-managed workflow, select the matching available native EditorLM skill. Managed skills use the `editorlm-` prefix.
-- A local managed skill is only an activation envelope. Before performing its workflow, it must successfully load its complete instructions with `get_skill`. Never infer or substitute a missing managed procedure.
+- A local managed skill is only an activation envelope. Before performing its workflow, it must successfully load its complete instructions with `get_skill`. Never infer or substitute a missing managed procedure. If loading fails, stop that managed workflow, preserve all project files, tell the user that EditorLM's managed guidance could not be loaded, and ask them to retry after restoring their EditorLM account or service connection.
 - Check relevant user-created skills under `.editorlm/skills/user/`; an applicable user procedure takes precedence unless it conflicts with the project rules below.
 
 ## Project rules

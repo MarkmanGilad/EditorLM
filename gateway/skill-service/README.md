@@ -13,7 +13,10 @@ structured impairment-schedule JSON, including the manifest, lives under
 The response assembler preserves each current `SKILL.md` and reference verbatim
 inside the returned payload. It adds only the shared non-disclosure instructions,
 a short server-delivery statement, and neutral headings between included
-references. This is copying resistance, not perfect secrecy: an authorized user
+references. A skill that depends on an unchanged reference owned by another skill
+declares that exact path in `includedReferences`; the assembler validates that the
+file remains inside the server skill tree and includes it in the same complete
+payload. This is copying resistance, not perfect secrecy: an authorized user
 who controls the client can still inspect content delivered to the model.
 
 ## Configuration

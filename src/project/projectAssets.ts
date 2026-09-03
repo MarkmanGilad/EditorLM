@@ -96,7 +96,7 @@ async function replaceManagedSkillsWithEnvelopes(projectRoot: string, layoutVers
 
   const manifest: ManagedSkillEnvelopeManifest = {
     schemaVersion: 1,
-    catalogVersion: "1",
+    catalogVersion: "2",
     skills: next.map(({ name, path: relativePath, sha256: digest }) => ({ name, path: relativePath, sha256: digest })),
   };
   await fs.mkdir(path.dirname(manifestPath), { recursive: true });

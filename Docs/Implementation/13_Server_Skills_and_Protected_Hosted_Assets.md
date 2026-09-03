@@ -1,6 +1,6 @@
 # Stage 13 — Server Skills and Protected Hosted Assets
 
-**Status:** **Implemented in the 1.2.0 codebase; deployment and behavioral parity evaluation remain.** The extension now installs native envelopes, removes legacy local bodies, exposes one generic loader, and includes the separate authenticated Python service. Stage 15 remains the authoritative tracker for deployment and release evaluation.
+**Status:** **Implemented in the 1.3.2 codebase; deployment and behavioral parity evaluation remain.** The extension now installs native envelopes, removes legacy local bodies, exposes one generic loader, and includes the separate authenticated Python service. Stage 15 remains the authoritative tracker for deployment and release evaluation.
 
 ## Goal
 
@@ -382,3 +382,53 @@ The later Claude adapter may duplicate the small stub catalog because maintainin
 ## Completion condition
 
 This stage's Codex scope is complete only when full managed bodies and proprietary instructional references have been removed from new and migrated project packages, all meaningful native stubs select and load their matching complete authenticated server payloads, Codex behavioral parity and disclosure-resistance evaluations pass, user skills and local data remain intact, and production operations can version, revoke, monitor, and roll back the service safely. Claude support remains a later separately accepted adapter.
+
+## Deployment review resolution (2026-09-03)
+
+The five review findings were checked against the 1.3.1 implementation and resolved in
+1.3.2. Four were valid implementation or documentation defects and are resolved as
+described below. One is an
+intentional deployment gate that remains open until the production service origin exists.
+
+### 1. Service routes — resolved
+
+The service README now documents both authenticated endpoints:
+`/v1/skills/get` and `/v1/impairment-schedule/lookup`. It instructs the operator to expose
+only those two routes. Both clients intentionally use the single
+`editorlm.skillServiceUrl` origin; splitting the services would require a separate setting
+and client release.
+
+### 2. Empty production service URL — open deployment gate, not a code defect
+
+`editorlm.skillServiceUrl` intentionally remains empty while the hosted service is not
+deployed. Shipping a guessed, temporary, or developer origin would turn a visible gated
+state into an unsafe production dependency. The production release must set this default
+to the stable HTTPS origin established in Stage 14. The setting remains available as a
+development override. Loader failure behavior is now deterministic as described below;
+the EditorLM panel remains focused on account and project initialization and does not gain
+a second workflow-status surface.
+
+### 3. Cross-skill references — resolved
+
+The Medical Committee Argument body no longer points to a missing relative file; it
+directs the agent to use Medical Evidence Classification, including that skill's bundled
+Impairment Schedule instructions. Draft still legitimately needs the unchanged Hebrew
+HTML reference owned by Finalize. Its manifest now declares that exact cross-skill
+reference, and the server payload assembler validates and includes it in the complete
+Draft response. A regression test verifies that the Draft payload contains the reference.
+
+### 4. Loader failure behavior — resolved
+
+Root project guidance and every managed native envelope now define the same failure path:
+stop the managed workflow, preserve all project files, tell the user that EditorLM's
+managed guidance could not be loaded, and ask the user to retry after restoring the
+EditorLM account or service connection. The agent must not infer or substitute the missing
+procedure. Regression tests cover both the root guidance and installed envelopes.
+
+### 5. Redundant local law copies — resolved
+
+Version 1.3.1 packages and installs only `DisabilityStatue.html` and `SOURCE_VERSION`.
+The HTML is intentionally local because a bounded `source` or `both` lookup extracts the
+requested original-law provision locally after digest verification. The PDF, DOCX, and
+DOC copies had no runtime role and were removed; project refresh also removes legacy
+copies. All structured JSON and deterministic schedule lookup remain server-only.
