@@ -8,7 +8,7 @@ Call `editorlm_start_source_ocr` for the approved source, then read its `editorl
 
 ## 2. Review queued pages
 
-- Review every queued page against its rendered original; use `editorlm_open_source_page` for PDF pages.
+- Review every queued page against its rendered original with `editorlm_get_rendered_source_page`. It returns the page image directly to the conversation and does not open a PDF for the user.
 - Work in batches of at most ten pages.
 - Source Processing approval covers all required visual review.
 - Continue through all batches without another approval.

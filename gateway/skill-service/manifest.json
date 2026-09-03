@@ -1,14 +1,14 @@
 {
-  "catalogVersion": "8",
+  "catalogVersion": "9",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
     "version": "1.0.0",
-    "minimumClientVersion": "1.3.7"
+    "minimumClientVersion": "1.3.8"
   },
   "projectToolGuide": {
     "file": "tool-guide/TOOL_GUIDE.md",
-    "version": "1.0.3",
-    "minimumClientVersion": "1.3.7"
+    "version": "1.0.4",
+    "minimumClientVersion": "1.3.8"
   },
   "minimumClientVersion": "1.3.0",
   "skills": {
@@ -21,7 +21,7 @@
     },
     "editorlm-embedding": {
       "directory": "embedding",
-      "version": "1.0.2"
+      "version": "1.0.3"
     },
     "editorlm-evidence-packet": {
       "directory": "evidence-packet",

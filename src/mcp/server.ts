@@ -24,7 +24,7 @@ const bridgePath = argumentValue("--bridge-registry") ?? argumentValue("--bridge
 if (!bridgePath) throw new Error("EditorLM MCP requires --bridge-registry <directory-path>.");
 const defaultProjectRoot = findProjectRoot(process.cwd());
 const bridge = new LocalExtensionBridgeClient(path.resolve(bridgePath));
-const editorLmClientVersion = "1.3.7";
+const editorLmClientVersion = "1.3.8";
 const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 
 input.on("line", (line) => {
@@ -139,6 +139,18 @@ async function callTool(call: ToolCall): Promise<unknown> {
       case "editorlm_open_source_page":
         result = await bridge.managedTool(projectRoot, "open_source_page", { source: requiredString(args.source, "source"), page: requiredInteger(args.page, "page") });
         break;
+      case "editorlm_get_rendered_source_page": {
+        const pageResult = await bridge.managedTool(projectRoot, "get_rendered_source_page", {
+          source: requiredString(args.source, "source"), page: requiredInteger(args.page, "page"),
+        }) as { source: string; page: number; imageBase64: string };
+        return {
+          content: [
+            { type: "text", text: JSON.stringify({ source: pageResult.source, page: pageResult.page }) },
+            { type: "image", data: pageResult.imageBase64, mimeType: "image/png" },
+          ],
+          structuredContent: { source: pageResult.source, page: pageResult.page },
+        };
+      }
       case "editorlm_submit_source_page_review":
         result = await bridge.managedTool(projectRoot, "submit_source_page_review", {
           source: requiredString(args.source, "source"), itemId: requiredString(args.item_id, "item_id"), status: requiredReviewStatus(args.status),
@@ -264,6 +276,9 @@ const tools = [
     source: { type: "string", minLength: 1, maxLength: 1000 },
   }, ["source"]),
   tool("editorlm_open_source_page", "Open one exact original PDF page for source review or verification.", {
+    source: { type: "string", minLength: 1, maxLength: 1000 }, page: { type: "integer", minimum: 1 },
+  }, ["source", "page"]),
+  tool("editorlm_get_rendered_source_page", "Return one exact rendered OCR page as an image for visual verification in the conversation. Use only for a page returned by the review queue.", {
     source: { type: "string", minLength: 1, maxLength: 1000 }, page: { type: "integer", minimum: 1 },
   }, ["source", "page"]),
   tool("editorlm_submit_source_page_review", "Submit one queued page review without publishing canonical source text.", {

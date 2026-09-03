@@ -22,7 +22,8 @@ Add these ten MCP operations. `editorlm_open_project_file` already exists and re
 | `editorlm_get_source_processing_status` | Read the per-source processing state and the actionable source inventory without loading source text. | Extension-host source discovery plus the existing registry/readiness logic. |
 | `editorlm_start_source_ocr` | Start conventional OCR or prepare a specified page set for Agent Vision. | `ocr-source.py` in its start/preparation mode. |
 | `editorlm_get_source_review_queue` | Return only pages whose review is still required. | Read and validate OCR state. |
-| `editorlm_open_source_page` | Open one exact original PDF page for a queued review or verification task. | Existing validated PDF-page navigation and custom viewer. |
+| `editorlm_open_source_page` | Open one exact original PDF page when the user asks to view it. | Existing validated PDF-page navigation and custom viewer. |
+| `editorlm_get_rendered_source_page` | Return one queued OCR page image directly to the agent for visual verification. | Validated local OCR manifest and rendered PNG; no user-visible PDF. |
 | `editorlm_submit_source_page_review` | Submit a corrected or complete transcription for one queued page. | `ocr-source.py` correction/state update path. |
 | `editorlm_complete_source_review` | Validate the review state and publish canonical processed text. | `ocr-source.py --complete-review` equivalent. |
 | `editorlm_build_evidence_pdf` | Build an evidence PDF from an approved, bounded page selection. | `build-evidence-pdf.py`. |
@@ -31,7 +32,7 @@ Add these ten MCP operations. `editorlm_open_project_file` already exists and re
 
 `editorlm_get_source_processing_status` must distinguish registered, automatically processed direct-text, extractable, OCR-required, awaiting review, canonically complete, unsupported, excluded, and incorrectly placed sources. It returns identifiers, paths, state, and next permitted action only; it does not return source text.
 
-`editorlm_open_source_page` accepts a canonical PDF source path and a one-based page number, reuses the existing page-target validation, and opens only that page in the EditorLM PDF viewer. It is not a general file browser and does not expose arbitrary workspace paths. Images and non-paginated files continue to use `editorlm_open_project_file`.
+`editorlm_open_source_page` accepts a canonical PDF source path and a one-based page number, reuses the existing page-target validation, and opens only that page in the EditorLM PDF viewer. It is not a general file browser and does not expose arbitrary workspace paths. `editorlm_get_rendered_source_page` is the agent-review path: it reads one manifest-recorded PNG, bounds its transfer size, and returns it as MCP image content without opening a user interface. Images and non-paginated files continue to use `editorlm_open_project_file`.
 
 `build_hebrew_docx.py` is an internal renderer for `editorlm_finalize_word`, and `project_layout.py` is an internal validation library. Neither receives an MCP schema. Existing project/embedding status, embedding, semantic retrieval, impairment-schedule, managed-guidance, and general file-opening tools are unchanged and must not be duplicated.
 

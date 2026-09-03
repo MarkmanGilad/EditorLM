@@ -73,7 +73,7 @@ export async function refreshRegisteredMcpRuntime(context: vscode.ExtensionConte
 async function installRuntime(context: vscode.ExtensionContext): Promise<string> {
   const runtimeRoot = path.join(context.globalStorageUri.fsPath, "mcp-runtime");
   await fs.mkdir(runtimeRoot, { recursive: true });
-  for (const folder of ["mcp", "embedding", "gateway", "shared", "core", "impairmentSchedule"]) {
+  for (const folder of ["mcp", "embedding", "gateway", "shared", "core", "impairmentSchedule", "tools"]) {
     const destination = path.join(runtimeRoot, folder);
     await fs.rm(destination, { recursive: true, force: true });
     await fs.cp(path.join(context.extensionPath, "out", "src", folder), destination, { recursive: true, force: true });

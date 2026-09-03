@@ -10,6 +10,7 @@ import { getSourceFormat, isDirectTextSourcePath } from "../shared/sourceFormats
 const execFileAsync = promisify(execFile);
 const pythonVersion = "3.12.10";
 const maxOutputBytes = 1_000_000;
+const maxPageImageBytes = 10_000_000;
 
 export class ManagedToolError extends Error {
   constructor(readonly code: string, message: string) {
@@ -20,6 +21,12 @@ export class ManagedToolError extends Error {
 
 export interface SourcePageOpener {
   (projectRoot: string, sourcePath: string, page: number): Promise<void>;
+}
+
+export interface RenderedSourcePage {
+  source: string;
+  page: number;
+  imageBase64: string;
 }
 
 export class ManagedToolService {
@@ -113,6 +120,22 @@ export class ManagedToolService {
     return { path: sourcePath, page };
   }
 
+  async getRenderedPage(source: string, page: number): Promise<RenderedSourcePage> {
+    if (!Number.isInteger(page) || page < 1) throw new ManagedToolError("invalid_page", "page must be a positive integer.");
+    const sourcePath = this.evidenceSource(source);
+    const root = await this.ocrRoot(sourcePath);
+    const manifest = await readJson<{ pages?: Array<{ page?: number; imagePath?: string }> }>(path.join(root, "manifest.json"), {});
+    const imagePath = manifest.pages?.find((entry) => entry.page === page)?.imagePath;
+    if (!imagePath) throw new ManagedToolError("rendered_page_not_found", "No rendered page image is available for this source page.");
+    const image = this.projectArtifactPath(imagePath);
+    let bytes: Buffer;
+    try { bytes = await fs.readFile(image); } catch { throw new ManagedToolError("rendered_page_not_found", "The rendered page image is unavailable."); }
+    if (bytes.byteLength > maxPageImageBytes) {
+      throw new ManagedToolError("rendered_page_too_large", "The rendered page image exceeds the safe transfer limit.");
+    }
+    return { source: sourcePath, page, imageBase64: bytes.toString("base64") };
+  }
+
   private async run(script: string, args: string[]): Promise<{ stdout: string }> {
     const python = privatePythonPath();
     const scriptPath = path.join(this.projectRoot, ".editorlm", "tools", script);
@@ -162,6 +185,16 @@ export class ManagedToolService {
     const absolute = path.resolve(this.projectRoot, ...queuePath.split("/"));
     if (!absolute.startsWith(`${path.resolve(this.projectRoot)}${path.sep}`)) throw new ManagedToolError("invalid_ocr_state", "OCR state path is invalid.");
     return path.dirname(absolute);
+  }
+
+  private projectArtifactPath(relative: string): string {
+    if (typeof relative !== "string" || !relative.startsWith(".editorlm/artifacts/") || relative.includes("\\")) {
+      throw new ManagedToolError("invalid_ocr_state", "Rendered-page state is invalid.");
+    }
+    const target = path.resolve(this.projectRoot, ...relative.split("/"));
+    const artifactRoot = path.resolve(this.projectRoot, ".editorlm", "artifacts");
+    if (!target.startsWith(`${artifactRoot}${path.sep}`)) throw new ManagedToolError("invalid_ocr_state", "Rendered-page state is invalid.");
+    return target;
   }
 }
 

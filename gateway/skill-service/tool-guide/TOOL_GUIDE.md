@@ -18,6 +18,7 @@ Use these product tools; do not edit their scripts or make direct gateway calls.
 | `editorlm_start_source_ocr` | Start OCR or prepare selected pages for Agent Vision. | Source Processing scope |
 | `editorlm_get_source_review_queue` | Read only pages that currently require review. | Source Processing scope |
 | `editorlm_open_source_page` | Open one exact original PDF page for review or verification. | None |
+| `editorlm_get_rendered_source_page` | Return one rendered OCR page directly to the conversation for visual verification. It does not open a user-visible PDF. | None |
 | `editorlm_submit_source_page_review` | Submit one reviewed page without publishing canonical text. | Source Processing scope |
 | `editorlm_complete_source_review` | Validate review completeness and publish canonical text. | Source Processing scope |
 | `editorlm_build_evidence_pdf` | Build an evidence PDF from a validated selection. | Approved page list |

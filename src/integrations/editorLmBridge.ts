@@ -199,6 +199,7 @@ async function dispatchManagedTool(service: ManagedToolService, params: Record<s
     );
     case "get_source_review_queue": return service.getSourceReviewQueue(requiredBridgeString(params.source, "source"));
     case "open_source_page": return service.openPage(requiredBridgeString(params.source, "source"), requiredBridgeInteger(params.page, "page"));
+    case "get_rendered_source_page": return service.getRenderedPage(requiredBridgeString(params.source, "source"), requiredBridgeInteger(params.page, "page"));
     case "submit_source_page_review": return service.submitSourcePageReview(
       requiredBridgeString(params.source, "source"),
       requiredBridgeString(params.itemId, "itemId"),

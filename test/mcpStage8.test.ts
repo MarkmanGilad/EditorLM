@@ -8,6 +8,7 @@ import test from "node:test";
 import { addEditorLmMcpSection, editorLmMcpTools, hasCompleteEditorLmMcpRegistration, removeEditorLmMcpSection } from "../src/integrations/codexMcpConfig.js";
 import { secureSecretMatch } from "../src/integrations/bridgeSecurity.js";
 import { nodeRuntimeSupportsSqlite } from "../src/integrations/nodeRuntime.js";
+import { ManagedToolService } from "../src/tools/managedToolService.js";
 
 test("Stage 8 MCP registration is explicit, scoped, removable, and contains no credential", () => {
   const original = "model = \"gpt-test\"\n\n[mcp_servers.other]\ncommand = \"other\"\n";
@@ -40,7 +41,7 @@ test("Stage 8 MCP runtime verifies built-in SQLite before registration", async (
   assert.equal(await nodeRuntimeSupportsSqlite(process.execPath), true);
   assert.equal(await nodeRuntimeSupportsSqlite("editorlm-node-command-that-does-not-exist"), false);
   const registration = await readFile("src/integrations/codexMcpRegistration.ts", "utf8");
-  assert.match(registration, /\["mcp", "embedding", "gateway", "shared", "core", "impairmentSchedule"\]/);
+  assert.match(registration, /\["mcp", "embedding", "gateway", "shared", "core", "impairmentSchedule", "tools"\]/);
 });
 
 test("Stage 8 copied MCP runtime starts with every transitive product dependency", async () => {
@@ -133,7 +134,7 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
   assert.deepEqual(listed.result?.tools?.map((tool) => tool.name), [
     "editorlm_project_status", "editorlm_quote_embedding", "editorlm_embed_sources",
     "editorlm_embedding_status", "semantic_search_sources", "search_impairment_schedule", "editorlm_open_project_file",
-    "editorlm_get_source_processing_status", "editorlm_extract_source", "editorlm_start_source_ocr", "editorlm_get_source_review_queue", "editorlm_open_source_page", "editorlm_submit_source_page_review", "editorlm_complete_source_review", "editorlm_build_evidence_pdf", "editorlm_finalize_document", "editorlm_finalize_word",
+    "editorlm_get_source_processing_status", "editorlm_extract_source", "editorlm_start_source_ocr", "editorlm_get_source_review_queue", "editorlm_open_source_page", "editorlm_get_rendered_source_page", "editorlm_submit_source_page_review", "editorlm_complete_source_review", "editorlm_build_evidence_pdf", "editorlm_finalize_document", "editorlm_finalize_word",
     "get_project_workflow", "get_project_tool_guide", "get_skill",
   ]);
   const skillTool = listed.result?.tools?.find((tool) => tool.name === "get_skill");
@@ -142,6 +143,25 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
   const workflowTool = listed.result?.tools?.find((tool) => tool.name === "get_project_workflow");
   assert.deepEqual(Object.keys(workflowTool?.inputSchema?.properties ?? {}), ["workspace_root"]);
   assert.doesNotMatch(JSON.stringify(listed), /build_hebrew_docx|project_layout|extract-source\.py/);
+});
+
+test("MCP returns the rendered OCR page to the conversation without opening a PDF", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-rendered-page-"));
+  const imagePath = ".editorlm/artifacts/scan/ocr/pages/page-0001.png";
+  try {
+    await mkdir(join(root, ".editorlm", "state"), { recursive: true });
+    await mkdir(join(root, ".editorlm", "artifacts", "scan", "ocr", "pages"), { recursive: true });
+    await writeFile(join(root, ".editorlm", "state", "source-registry.json"), JSON.stringify({
+      sources: { "sources/scan.pdf": { ocrPending: { reviewQueuePath: ".editorlm/artifacts/scan/ocr/review-queue.json" } } },
+    }), "utf8");
+    await writeFile(join(root, ".editorlm", "artifacts", "scan", "ocr", "manifest.json"), JSON.stringify({ pages: [{ page: 1, imagePath }] }), "utf8");
+    await writeFile(join(root, ...imagePath.split("/")), Buffer.from([137, 80, 78, 71]));
+    const service = new ManagedToolService(root, async () => { throw new Error("The PDF viewer must not open for a rendered-page request."); });
+    const result = await service.getRenderedPage("sources/scan.pdf", 1);
+    assert.deepEqual(result, { source: "sources/scan.pdf", page: 1, imageBase64: "iVBORw==" });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("Stage 8 packaging includes explicit enable/remove commands without adding panel workflow controls", async () => {
