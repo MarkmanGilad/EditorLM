@@ -24,7 +24,7 @@ const bridgePath = argumentValue("--bridge-registry") ?? argumentValue("--bridge
 if (!bridgePath) throw new Error("EditorLM MCP requires --bridge-registry <directory-path>.");
 const defaultProjectRoot = findProjectRoot(process.cwd());
 const bridge = new LocalExtensionBridgeClient(path.resolve(bridgePath));
-const editorLmClientVersion = "1.3.18";
+const editorLmClientVersion = "1.3.19";
 const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 
 input.on("line", (line) => {
@@ -305,7 +305,7 @@ const tools = [
     sources: { type: "array", items: { type: "string" }, description: "Optional completed sources beneath sources/. Omit for the completed corpus." },
   }, []),
   tool("editorlm_build_evidence_pdf", "Build an evidence PDF from a validated EditorLM selection file.", {
-    selection_path: { type: "string", minLength: 1, maxLength: 1000 },
+    selection_path: { type: "string", minLength: 1, maxLength: 1000, description: "JSON under .editorlm/tmp/. Load evidence-packet selection-schema reference first. Required: schemaVersion 1 with outputPath and pages[{sourcePath,pageNumber,reason}], or 2 with outputPath and sections[{id,title,summary,coverPdfPath,pages}]. Covers must be single-page PDFs under .editorlm/tmp/." },
   }, ["selection_path"]),
   tool("editorlm_finalize_document", "Create an HTML or PDF delivery copy from a Markdown file under work/.", {
     source: { type: "string", minLength: 1, maxLength: 1000 }, output: { type: "string", minLength: 1, maxLength: 1000 }, format: { type: "string", enum: ["html", "pdf"] },

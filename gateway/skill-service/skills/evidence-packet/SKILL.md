@@ -13,9 +13,10 @@ description: Cloud-managed workflow for creating a verified PDF packet from a us
 
 ## 2. Build
 
-1. Save approved selection and covers under `.editorlm/tmp/`.
+1. Read [Selection schema](references/selection-schema.md). Save approved selection and covers under `.editorlm/tmp/`.
 2. Call `editorlm_build_evidence_pdf`; never assemble a packet ad hoc.
 3. Save the PDF under `work/` and the manifest under `.editorlm/knowledge/evidence/`.
+4. On validation error, correct the named field and retry without changing approved pages. On an unknown failure, report its code; do not recommend an unchanged retry.
 
 ## 3. Safeguards
 

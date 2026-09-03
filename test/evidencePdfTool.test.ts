@@ -8,8 +8,17 @@ import { promisify } from "node:util";
 import test from "node:test";
 
 import { initializeProject } from "../src/project/projectInitializer.js";
+import { ManagedToolService } from "../src/tools/managedToolService.js";
 
 const execFileAsync = promisify(execFile);
+
+async function buildPacket(root: string, toolPath: string): Promise<void> {
+  if (process.env.EDITORLM_TEST_PRIVATE_RUNTIME === "1") {
+    await new ManagedToolService(root, async () => {}).buildEvidencePdf(".editorlm/tmp/selection.json");
+  } else {
+    await execFileAsync("python", [toolPath, "--project-root", root, "--selection", ".editorlm/tmp/selection.json"]);
+  }
+}
 
 function evidenceManifestPath(root: string, outputPath: string): string {
   const outputId = createHash("sha256").update(outputPath).digest("hex").slice(0, 16);
@@ -47,7 +56,7 @@ test("Stage 9 evidence tool builds exactly the approved original pages with an a
       await readFile(toolPath, "utf8"),
       await readFile(path.join("resources", "project-shell", "tools", "build-evidence-pdf.py"), "utf8"),
     );
-    await execFileAsync("python", [toolPath, "--project-root", root, "--selection", ".editorlm/tmp/selection.json"]);
+    await buildPacket(root, toolPath);
 
     const outputPath = path.join(root, "work", "Medical_Evidence.pdf");
     const manifestPath = evidenceManifestPath(root, "work/Medical_Evidence.pdf");
@@ -107,7 +116,7 @@ test("Stage 9 evidence tool builds ordered section covers and permits a source p
     }, null, 2));
 
     const toolPath = path.join(root, ".editorlm", "tools", "build-evidence-pdf.py");
-    await execFileAsync("python", [toolPath, "--project-root", root, "--selection", ".editorlm/tmp/selection.json"]);
+    await buildPacket(root, toolPath);
 
     const outputPath = path.join(root, "work", "Sectioned_Evidence.pdf");
     const manifest = JSON.parse(await readFile(evidenceManifestPath(root, "work/Sectioned_Evidence.pdf"), "utf8"));

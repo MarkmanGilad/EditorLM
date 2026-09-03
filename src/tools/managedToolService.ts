@@ -9,6 +9,7 @@ import { collectSourceInventory } from "../sources/sourceDiscovery.js";
 import { getSourceFormat, isDirectTextSourcePath } from "../shared/sourceFormats.js";
 import { loadEmbeddableSources } from "../embedding/projectCorpus.js";
 import { chunkSource } from "../embedding/chunker.js";
+import { evidenceSelectionError, evidencePdfDiagnostic } from "./evidenceSelection.js";
 
 const execFileAsync = promisify(execFile);
 const pythonVersion = "3.12.10";
@@ -172,7 +173,16 @@ export class ManagedToolService {
   }
 
   async buildEvidencePdf(selectionPath: string): Promise<unknown> {
-    return this.run("build-evidence-pdf.py", ["--selection", this.projectRelative(selectionPath)]);
+    const relative = this.projectRelative(selectionPath);
+    if (!relative.startsWith(".editorlm/tmp/") || !relative.endsWith(".json")) {
+      throw new ManagedToolError("invalid_evidence_selection", "selection_path must be a JSON file under .editorlm/tmp/.");
+    }
+    let selection: unknown;
+    try { selection = JSON.parse(await fs.readFile(path.join(this.projectRoot, relative), "utf8")); }
+    catch { throw new ManagedToolError("invalid_evidence_selection", "Cannot read selection_path as JSON. Check that the file exists and contains valid JSON."); }
+    const validationError = evidenceSelectionError(selection);
+    if (validationError) throw new ManagedToolError("invalid_evidence_selection", validationError);
+    return this.run("build-evidence-pdf.py", ["--selection", relative]);
   }
 
   async finalizeDocument(source: string, output: string, format: "html" | "pdf"): Promise<unknown> {
@@ -226,6 +236,11 @@ export class ManagedToolService {
     } catch (error: unknown) {
       const stderr = typeof error === "object" && error !== null && "stderr" in error && typeof error.stderr === "string" ? error.stderr : "";
       if (/wrong_runtime/i.test(stderr)) throw new ManagedToolError("wrong_runtime", "EditorLM managed tools require the private EditorLM runtime.");
+      if (script === "build-evidence-pdf.py") {
+        const diagnostic = evidencePdfDiagnostic(stderr);
+        if (diagnostic) throw new ManagedToolError(diagnostic.code, diagnostic.message);
+        throw new ManagedToolError("evidence_pdf_failed", "Evidence PDF assembly failed unexpectedly. Request an EditorLM diagnostic check; do not retry unchanged input.");
+      }
       throw new ManagedToolError("managed_tool_failed", "The managed EditorLM operation could not be completed.");
     }
   }
