@@ -10,7 +10,7 @@ description: Cloud-managed workflow for preparing or revising source-grounded ad
 1. Use Medical Evidence Classification first.
 2. Load `editorlm-corpus`.
 3. Read `CORPUS_MAP.md`, `MEDICAL_REFERENCES_BY_IMPAIRMENT.md`, and `IMPAIRMENT_SUMMARY.md`.
-4. Return to classification for a new impairment or provision.
+4. Before drafting, verify that each impairment has a complete `Relevant documents` list in both medical records and that the summary reflects all listed documents. Return to classification for any omitted document, new impairment, or provision.
 5. Do not duplicate the map or timeline.
 6. Create a partial argument only on explicit request.
 

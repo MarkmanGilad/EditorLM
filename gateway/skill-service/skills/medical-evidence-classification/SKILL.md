@@ -20,10 +20,11 @@ description: Cloud-managed workflow for organizing approved medical evidence by 
 
 ## 3. Record
 
-1. Update `MEDICAL_REFERENCES_BY_IMPAIRMENT.md` with provision IDs, original links, and exact locations.
-2. Keep supporting, contrary, and uncertain facts separate and date-ordered.
-3. Update `IMPAIRMENT_SUMMARY.md` with documented, contrary, and missing material.
-4. Do not diagnose, select a percentage, or infer unmet criteria.
+1. For every impairment, identify **all** processed documents that materially support, contradict, qualify, or clarify it; do not select a representative document only.
+2. Update `MEDICAL_REFERENCES_BY_IMPAIRMENT.md` with a complete `Relevant documents` list for that impairment. Include every document once, with its original link and all material exact locations; one document may appear under multiple impairments.
+3. Add a concise factual digest from each listed document. Keep supporting, contrary, and uncertain facts separate and date-ordered.
+4. Update `IMPAIRMENT_SUMMARY.md` only after the references layer is complete. Under each impairment, repeat the complete `Relevant documents` list and synthesize the documented, contrary, and missing material from all of those digests.
+5. Do not diagnose, select a percentage, or infer unmet criteria.
 
 ## 4. Reuse
 
