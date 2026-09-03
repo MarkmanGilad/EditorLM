@@ -33,3 +33,8 @@ description: Cloud-managed workflow for converting an approved source scope into
 2. If a relevant registered source remains unprocessed, end with `Next: process <exact source path>.`
 3. Otherwise end with `Next: Review Evidence Gaps.`
 4. On tool failure: state the failure, state whether originals changed, and give the exact recovery action.
+
+## 5. Recover a completed source
+
+1. If OCR status is `canonically_complete` but its summaries or `CORPUS_MAP.md` are absent, use the existing canonical text to create the missing summaries and corpus entry, then embed it immediately.
+2. Do not restart OCR, call source extraction, refresh the connection, or ask the user to retry for that condition.

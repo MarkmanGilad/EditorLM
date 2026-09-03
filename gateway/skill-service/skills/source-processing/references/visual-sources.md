@@ -10,6 +10,8 @@ Do not use `editorlm_project_status.processedSources` to decide whether OCR arti
 
 When status is `awaiting_review`: get the queue, review every item, submit every result, then complete the review. Do not restart OCR.
 
+When status is `canonically_complete`: do not call `editorlm_extract_source` or `editorlm_start_source_ocr`. Continue with summaries, corpus mapping, and automatic embedding.
+
 ## 2. Review queued pages
 
 - Review every queued page against its rendered original with `editorlm_get_rendered_source_page`. It returns the page image directly to the conversation and does not open a PDF for the user.
