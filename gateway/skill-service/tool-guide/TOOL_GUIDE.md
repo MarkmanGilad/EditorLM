@@ -1,4 +1,4 @@
-# EditorLM Tools
+# EditorLM Project Tool Guide
 
 Use these product tools; do not edit their scripts or make direct gateway calls. **EditorLM: Enable Tools in Codex** restores MCP tools when needed.
 
@@ -12,9 +12,11 @@ Use these product tools; do not edit their scripts or make direct gateway calls.
 | `editorlm_embedding_status` | Check embedding status and stale sources. | None |
 | `semantic_search_sources` | Find relevant source passages. Verify results in originals. | Installation consent |
 | `search_impairment_schedule` | Search the managed impairment schedule. | None |
-| `editorlm_open_project_file` | Open an explicitly requested project file; Markdown opens in preview. | None |
+| `editorlm_open_project_file` | Open an existing project file; Markdown opens in preview. Open every created or updated file under `work/`. | None |
+| `get_project_workflow` | Load the protected project workflow. Required at the start of every session. | Installation consent |
+| `get_project_tool_guide` | Load this protected tool guide. Required at the start of every session. | Installation consent |
+| `get_skill` | Load complete instructions for the selected managed skill. | Installation consent |
 
-Open each file created or updated under `work/` with `editorlm_open_project_file`; this automatic rule does not apply to other files. The tool may open a summary or other project file when the user asks.
 
 ## Local scripts
 
@@ -27,11 +29,6 @@ Open each file created or updated under `work/` with `editorlm_open_project_file
 | `build_hebrew_docx.py` | Create a Hebrew or mixed-language DOCX. | User request |
 | `finalize-word.py` | Create a DOCX through local Word, or use the Hebrew DOCX fallback. | Finalize request |
 | `finalize-document.py` | Use managed Pandoc to create HTML or PDF from a Markdown working document. | Finalize request |
-
-<!-- editorlm-managed-tools: v2 -->
-## Managed-tool update rule
-
-EditorLM updates may replace these scripts. Do not customize them inside a project; keep project-specific instructions in skills or work files.
 
 ## Conversion
 

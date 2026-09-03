@@ -4,7 +4,7 @@ Use this route for text, Markdown, code, Office files, HTML, spreadsheets, and P
 
 ## 1. Convert to text
 
-Read text directly. Otherwise use the matching approved tool in `.editorlm/tools/README.md`. Save text and its location map under `.editorlm/processed/<source-id>/`, preserving page, sheet, slide, paragraph, row, or line structure. Never change the original.
+Read text directly. Otherwise use the matching approved tool in the protected project tool guide loaded with `get_project_tool_guide`. Save text and its location map under `.editorlm/processed/<source-id>/`, preserving page, sheet, slide, paragraph, row, or line structure. Never change the original.
 
 ## 2. Describe embedded images
 

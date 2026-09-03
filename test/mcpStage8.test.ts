@@ -123,7 +123,7 @@ test("Stage 8 stdio server completes MCP initialize and exposes only the narrow 
   assert.equal(initialize.result?.serverInfo?.name, "editorlm");
   assert.deepEqual(listed.result?.tools?.map((tool) => tool.name), [
     "editorlm_project_status", "editorlm_quote_embedding", "editorlm_embed_sources",
-    "editorlm_embedding_status", "semantic_search_sources", "search_impairment_schedule", "editorlm_open_project_file", "get_project_workflow", "get_skill",
+    "editorlm_embedding_status", "semantic_search_sources", "search_impairment_schedule", "editorlm_open_project_file", "get_project_workflow", "get_project_tool_guide", "get_skill",
   ]);
   const skillTool = listed.result?.tools?.find((tool) => tool.name === "get_skill");
   assert.deepEqual(Object.keys(skillTool?.inputSchema?.properties ?? {}), ["workspace_root", "name"]);

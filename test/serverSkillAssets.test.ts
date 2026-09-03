@@ -41,8 +41,9 @@ test("project installation contains native envelopes but no complete managed bod
 test("project guidance bootstraps the protected workflow without duplicating it", async () => {
   const guidance = await readFile(join("resources", "project-shell", "AGENTS.md"), "utf8");
   const workflow = await readFile(join("gateway", "skill-service", "workflow", "WORKFLOW.md"), "utf8");
-  assert.match(guidance, /First action in every new EditorLM project session/);
+  assert.match(guidance, /First actions in every new EditorLM project session/);
   assert.match(guidance, /get_project_workflow/);
+  assert.match(guidance, /get_project_tool_guide/);
   assert.match(guidance, /stop managed project work/);
   assert.match(guidance, /preserve project files/);
   assert.match(guidance, /restore their account or service connection and retry/);
@@ -50,7 +51,10 @@ test("project guidance bootstraps the protected workflow without duplicating it"
   assert.match(workflow, /## Default stages/);
   assert.match(workflow, /Resolve Unclear Sources/);
   assert.match(workflow, /editorlm_open_project_file/);
-  assert.match(workflow, /\.editorlm\/tools\/README\.md/);
+  assert.match(workflow, /get_project_tool_guide/);
+  const toolGuide = await readFile(join("gateway", "skill-service", "tool-guide", "TOOL_GUIDE.md"), "utf8");
+  assert.match(toolGuide, /editorlm_open_project_file/);
+  assert.match(toolGuide, /PDF links/);
 });
 
 test("managed refresh preserves unrelated native skills and rejects an edited managed envelope", async () => {

@@ -8,6 +8,7 @@ export const editorLmMcpTools = [
   "search_impairment_schedule",
   "editorlm_open_project_file",
   "get_project_workflow",
+  "get_project_tool_guide",
   "get_skill",
 ] as const;
 

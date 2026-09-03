@@ -30,8 +30,8 @@ export async function refreshManagedProjectAssets(
   await Promise.all([
     copyRenderedAsset(path.join(assetRoot, "AGENTS.md"), agentsTarget, layoutVersion),
     copyRenderedAsset(path.join(assetRoot, "PROJECT_MAP.md"), path.join(projectRoot, ".editorlm", "PROJECT_MAP.md"), layoutVersion),
-    copyRenderedAsset(path.join(assetRoot, "tools", "README.md"), path.join(projectRoot, ".editorlm", "tools", "README.md"), layoutVersion),
   ]);
+  await fs.rm(path.join(projectRoot, ".editorlm", "tools", "README.md"), { force: true });
 }
 
 export async function refreshManagedProjectMap(projectRoot: string, layoutVersion: ProjectLayoutVersion): Promise<void> {

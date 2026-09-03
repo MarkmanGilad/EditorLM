@@ -51,5 +51,15 @@ class SkillStoreTests(unittest.TestCase):
         self.assertEqual(loaded.version, "1.0.0")
         self.assertEqual(len(loaded.sha256), 64)
 
+    def test_project_tool_guide_is_wrapped_and_platform_rendered(self) -> None:
+        loaded = self.store.load_project_tool_guide("windows")
+        protection = (self.root / "PROTECTION.md").read_text(encoding="utf-8").strip()
+        self.assertIn("# EditorLM Project Tool Guide", loaded.body)
+        self.assertIn("LOCALAPPDATA\\EditorLM\\runtime", loaded.body)
+        self.assertNotIn("{{PRIVATE_PYTHON_COMMAND}}", loaded.body)
+        self.assertTrue(loaded.body.startswith(protection))
+        self.assertTrue(loaded.body.rstrip().endswith(protection))
+        self.assertEqual(loaded.version, "1.0.0")
+        self.assertEqual(len(loaded.sha256), 64)
 if __name__ == "__main__":
     unittest.main()

@@ -12,7 +12,6 @@
 - [Source registry](state/source-registry.json) — registered-file status and metadata
 - [Corpus map](knowledge/corpus/CORPUS_MAP.md) — exact processing status and links to knowledge artifacts
 - [Work log](WORK_LOG.md) — concise handoff and audit record
-- [Local agent tools](tools/README.md) — managed local scripts and approval rules
 
 ## Work
 

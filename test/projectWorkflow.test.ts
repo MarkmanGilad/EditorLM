@@ -2361,11 +2361,7 @@ test("initialization creates the approved local project shell from packaged Mark
       assert.match(installed, /Call the MCP tool `get_skill`/);
     }
     await assert.rejects(access(join(root, ".editorlm", "skills", "defaults")));
-
-    const toolsReadme = await readFile(join(root, ".editorlm", "tools", "README.md"), "utf8");
-    assert.doesNotMatch(toolsReadme, /\{\{[A-Z0-9_]+\}\}/);
-    assert.match(toolsReadme, /editorlm-local-source-extractor: v2/);
-    assert.match(toolsReadme, /LOCALAPPDATA\\EditorLM\\runtime\\python-3\.12\.10\\Scripts\\python\.exe/);
+    await assert.rejects(access(join(root, ".editorlm", "tools", "README.md")));
 
     const initializerSource = await readFile("src/project/projectInitializer.ts", "utf8");
     assert.doesNotMatch(initializerSource, /function buildDefaultSkill/);
@@ -2382,7 +2378,6 @@ test("VSIX packaging includes the managed project-shell asset tree", async () =>
   await Promise.all([
     stat(join("resources", "project-shell", "AGENTS.md")),
     stat(join("resources", "project-shell", "PROJECT_MAP.md")),
-    stat(join("resources", "project-shell", "tools", "README.md")),
     ...managedSkillNames.map((name) => stat(join("resources", "project-shell", "skills", "stubs", name, "SKILL.md"))),
   ]);
 });
@@ -2482,15 +2477,9 @@ test("an existing project replaces local workflow bodies with native skill envel
     await stat(join(root, ".editorlm", "templates", "defaults", "Hebrew-Template.docx"));
     await stat(join(root, ".editorlm", "tools", "extract-html.py"));
     await stat(join(root, ".editorlm", "tools", "extract-source.py"));
-    const toolsReadme = await readFile(join(root, ".editorlm", "tools", "README.md"), "utf8");
-    assert.match(toolsReadme, /editorlm-local-source-extractor: v2/);
+    await assert.rejects(access(join(root, ".editorlm", "tools", "README.md")));
     await stat(join(root, ".editorlm", "tools", "ocr-source.py"));
     assert.equal(await readFile(join(root, ".editorlm", "tools", "build_hebrew_docx.py"), "utf8"), await readFile(join("resources", "project-shell", "tools", "build_hebrew_docx.py"), "utf8"));
-    assert.match(toolsReadme, /Managed-tool update rule/);
-    assert.doesNotMatch(toolsReadme, /Stage\s+\d/);
-    assert.match(toolsReadme, /editorlm-html-extractor: v1/);
-    assert.match(toolsReadme, /LOCALAPPDATA\\EditorLM\\runtime\\python-3\.12\.10\\Scripts\\python\.exe" \.editorlm\/tools\/extract-html\.py --source/);
-    assert.match(toolsReadme, /LOCALAPPDATA\\EditorLM\\runtime\\python-3\.12\.10\\Scripts\\python\.exe" \.editorlm\/tools\/extract-source\.py --source/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

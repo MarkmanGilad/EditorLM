@@ -20,7 +20,7 @@ test("PDF page links retain a Unicode project-relative path and exact page", () 
 });
 
 test("managed guidance documents the production PDF-page link contract", async () => {
-  const readme = await readFile("resources/project-shell/tools/README.md", "utf8");
+  const readme = await readFile("gateway/skill-service/tool-guide/TOOL_GUIDE.md", "utf8");
   assert.match(
     readme,
     /vscode:\/\/editorlm\.editorlm\/open-pdf\?path=<URL-encoded project-relative PDF path>&page=<1-based page>/,

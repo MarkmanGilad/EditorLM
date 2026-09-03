@@ -45,6 +45,6 @@ Specialized actions support the workflow; they do not replace a required stage. 
 - Keep project content local. Ask before web searches, downloads, non-EditorLM provider calls, package installation, or environment changes. Installation consent authorizes EditorLM managed guidance, embedding, and semantic queries.
 - Keep user-facing documents and deliverables under `work/`; put temporary internal artifacts under `.editorlm/tmp/`.
 - Do not edit EditorLM-managed local envelopes or tools during project work. Product updates replace them.
-- For an exact local-script command, tool parameter, or file-format rule, read `.editorlm/tools/README.md` when the active workflow or skill needs it. That README is a local tool reference, not a substitute for this managed workflow.
+- For exact local-script commands, tool parameters, and file-format rules, use the protected project tool guide loaded at session startup with `get_project_tool_guide`.
 - After creating or updating a user-facing file under `work/`, immediately call `editorlm_open_project_file` with its workspace-relative path. Markdown opens in preview. Tell the user the file is open and report its path.
 - Keep replies concise and end with one clear next action.

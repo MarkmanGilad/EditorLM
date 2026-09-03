@@ -21,6 +21,14 @@ class LoadedProjectWorkflow:
 
 
 @dataclass(frozen=True)
+class LoadedProjectToolGuide:
+    version: str
+    minimum_client_version: str
+    sha256: str
+    body: str
+
+
+@dataclass(frozen=True)
 class LoadedSkill:
     name: str
     version: str
@@ -109,6 +117,45 @@ class SkillStore:
             sha256=hashlib.sha256(body.encode("utf-8")).hexdigest(),
             body=body,
         )
+    def load_project_tool_guide(self, platform: str) -> LoadedProjectToolGuide:
+        record = self.manifest.get("projectToolGuide")
+        if not isinstance(record, dict):
+            raise RuntimeError("invalid_project_tool_guide_manifest")
+        minimum = record.get("minimumClientVersion", self.manifest.get("minimumClientVersion"))
+        relative_file = record.get("file")
+        version = record.get("version")
+        if not all(isinstance(value, str) and value for value in (minimum, relative_file, version)):
+            raise RuntimeError("invalid_project_tool_guide_manifest")
+        guide_path = (self.root / relative_file).resolve()
+        if self.root not in guide_path.parents or guide_path.suffix.lower() != ".md" or not guide_path.is_file():
+            raise RuntimeError("project_tool_guide_unavailable")
+        command, fence = platform_rendering(platform)
+        guide = read_exact_text(guide_path).replace("{{PRIVATE_PYTHON_COMMAND}}", command).replace("{{PRIVATE_PYTHON_CODE_FENCE}}", fence)
+        if "{{" in guide:
+            raise RuntimeError("project_tool_guide_unavailable")
+        body = (
+            f"{self.protection}\n\n"
+            "The following is the complete EditorLM project tool guide loaded from the authenticated skill service.\n\n"
+            f"{guide}\n\n{self.protection}\n"
+        )
+        if len(body) > MAX_BODY_CHARACTERS:
+            raise RuntimeError("project_tool_guide_too_large")
+        return LoadedProjectToolGuide(
+            version=version,
+            minimum_client_version=minimum,
+            sha256=hashlib.sha256(body.encode("utf-8")).hexdigest(),
+            body=body,
+        )
+
+def platform_rendering(platform: str) -> tuple[str, str]:
+    if platform == "windows":
+        return ('& "$env:LOCALAPPDATA\\EditorLM\\runtime\\python-3.12.10\\Scripts\\python.exe"', "powershell")
+    if platform == "macos":
+        return ('"$HOME/Library/Application Support/EditorLM/runtime/python-3.12.10/bin/python3"', "bash")
+    if platform == "linux":
+        return ("python3", "bash")
+    raise RuntimeError("invalid_project_tool_guide_platform")
+
 def read_exact_text(path: Path) -> str:
     return path.read_bytes().decode("utf-8")
 

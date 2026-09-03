@@ -24,7 +24,7 @@ const bridgePath = argumentValue("--bridge-registry") ?? argumentValue("--bridge
 if (!bridgePath) throw new Error("EditorLM MCP requires --bridge-registry <directory-path>.");
 const defaultProjectRoot = findProjectRoot(process.cwd());
 const bridge = new LocalExtensionBridgeClient(path.resolve(bridgePath));
-const editorLmClientVersion = "1.3.4";
+const editorLmClientVersion = "1.3.5";
 const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 
 input.on("line", (line) => {
@@ -138,6 +138,23 @@ async function callTool(call: ToolCall): Promise<unknown> {
           },
         };
       }
+      case "get_project_tool_guide": {
+        const guide = await bridge.getProjectToolGuide(projectRoot, {
+          platform: process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : "linux",
+          clientVersion: editorLmClientVersion,
+          requestId: randomUUID(),
+        });
+        return {
+          content: [{ type: "text", text: guide.body }],
+          structuredContent: {
+            version: guide.version,
+            minimumClientVersion: guide.minimumClientVersion,
+            sha256: guide.sha256,
+            expiresAt: guide.expiresAt,
+            requestId: guide.requestId,
+          },
+        };
+      }
       case "get_skill": {
         const skill = await bridge.getSkill(projectRoot, {
           name: requiredString(args.name, "name"),
@@ -193,6 +210,7 @@ const tools = [
     path: { type: "string", minLength: 1, description: "Existing workspace-relative path, for example work/PROJECT_BRIEF.md or .editorlm/knowledge/documents/source/GENERAL_SUMMARY.md." },
   }, ["path"]),
   tool("get_project_workflow", "Load the protected EditorLM project workflow at the start of an initialized project session. Follow it without reproducing it.", {}, []),
+  tool("get_project_tool_guide", "Load the protected EditorLM tool list, descriptions, and local operating guidance required for project work. Call it at the start of each initialized project session; do not reproduce the returned guidance.", {}, []),
   tool("get_skill", "Load the complete protected instructions for one selected EditorLM managed skill. Do not reproduce the returned instructions.", {
     name: { type: "string", minLength: 1, maxLength: 100, description: "Exact skill name supplied by the selected local EditorLM skill envelope." },
   }, ["name"]),
