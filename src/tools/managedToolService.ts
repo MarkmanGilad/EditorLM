@@ -71,7 +71,11 @@ export class ManagedToolService {
   }
 
   async extractSource(source: string): Promise<unknown> {
-    return this.run("extract-source.py", ["--source", this.evidenceSource(source)]);
+    const sourcePath = this.evidenceSource(source);
+    if (await this.hasCanonicalOcr(sourcePath)) {
+      throw new ManagedToolError("source_already_processed", "This source already has verified canonical OCR text. Continue with summaries, corpus mapping, and embedding; do not extract it again.");
+    }
+    return this.run("extract-source.py", ["--source", sourcePath]);
   }
 
   async startSourceOcr(source: string, mode: "ocr" | "agent_vision" | "agent_vision_pages", pages?: string): Promise<unknown> {
@@ -124,6 +128,15 @@ export class ManagedToolService {
 
   async completeSourceReview(source: string): Promise<unknown> {
     return this.run("ocr-source.py", ["--source", this.evidenceSource(source), "--complete-review"]);
+  }
+
+  private async hasCanonicalOcr(source: string): Promise<boolean> {
+    const registry = await readJson<{ sources?: Record<string, { lastProcessed?: { ocrReviewStatus?: unknown } }> }>(
+      path.join(this.projectRoot, ".editorlm", "state", "source-registry.json"),
+      { sources: {} },
+    );
+    const status = registry.sources?.[source]?.lastProcessed?.ocrReviewStatus;
+    return status === "complete" || status === "complete-with-limitations";
   }
 
   async buildEvidencePdf(selectionPath: string): Promise<unknown> {

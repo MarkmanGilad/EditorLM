@@ -191,6 +191,23 @@ test("MCP filters submitted pages from the review queue and retains completed un
   }
 });
 
+test("MCP refuses extraction that would overwrite verified canonical OCR state", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-complete-ocr-"));
+  try {
+    await mkdir(join(root, ".editorlm", "state"), { recursive: true });
+    await writeFile(join(root, ".editorlm", "state", "source-registry.json"), JSON.stringify({
+      sources: { "sources/scan.pdf": { lastProcessed: { ocrReviewStatus: "complete" }, lastAttempt: { outcome: "processed" } } },
+    }), "utf8");
+    const service = new ManagedToolService(root, async () => undefined);
+    await assert.rejects(
+      () => service.extractSource("sources/scan.pdf"),
+      (error: unknown) => (error as { code?: string }).code === "source_already_processed",
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("managed skills preserve the OCR triage, later visual-review, and finalization contracts", async () => {
   const sourceProcessing = await readFile("gateway/skill-service/skills/source-processing/SKILL.md", "utf8");
   const visualSources = await readFile("gateway/skill-service/skills/source-processing/references/visual-sources.md", "utf8");
@@ -201,6 +218,8 @@ test("managed skills preserve the OCR triage, later visual-review, and finalizat
   assert.doesNotMatch(visualSources, /Hebrew or handwriting-heavy scans, use .*Agent Vision mode/);
   assert.match(visualSources, /illogical, contradictory, or requires guessing/);
   assert.match(visualSources, /page-selection Agent Vision mode/);
+  assert.match(visualSources, /do not call `editorlm_extract_source` or `editorlm_start_source_ocr`/);
+  assert.match(sourceProcessing, /use the existing canonical text to create the missing summaries and corpus entry, then embed it immediately/);
   assert.match(resolveUnclear, /editorlm_get_source_unresolved_pages/);
   assert.doesNotMatch(resolveUnclear, /editorlm_get_source_review_queue/);
   assert.match(finalize, /editorlm_open_project_file/);

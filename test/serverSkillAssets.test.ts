@@ -113,7 +113,7 @@ test("wording-only skill publisher versions, validates, and stages only protecte
   const publisher = await readFile(join("scripts", "publish-server-skills.ps1"), "utf8");
   assert.match(publisher, /release_skill\.py --bump-changed/);
   assert.match(publisher, /validate-skill-service\.ps1/);
-  assert.match(publisher, /git add -- gateway\/skill-service\/skills gateway\/skill-service\/manifest\.json/);
+  assert.match(publisher, /git add -- gateway\/skill-service\/skills gateway\/skill-service\/workflow gateway\/skill-service\/manifest\.json/);
   assert.doesNotMatch(publisher, /git add\s+\.|git add\s+-A/);
 
   const tasks = await readFile(join(".vscode", "tasks.json"), "utf8");
