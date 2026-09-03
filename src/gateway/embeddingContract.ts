@@ -1,4 +1,10 @@
-import { get_encoding } from "@dqbd/tiktoken";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+
+// VSIX excludes node_modules; the standalone MCP runtime installs this same
+// bundled dependency under its own node_modules instead.
+const bundledTokenizer = resolve(__dirname, "../../../resources/runtime-dependencies/tiktoken/tiktoken.cjs");
+const { get_encoding } = require(existsSync(bundledTokenizer) ? bundledTokenizer : "@dqbd/tiktoken") as typeof import("@dqbd/tiktoken");
 
 export const editorLmEmbeddingModel = "text-embedding-3-large" as const;
 

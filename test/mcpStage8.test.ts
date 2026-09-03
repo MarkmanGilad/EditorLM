@@ -58,7 +58,7 @@ test("Stage 8 copied MCP runtime starts with every transitive product dependency
       await cp(join("out", "src", folder), join(runtimeRoot, folder), { recursive: true });
     }
     await mkdir(join(runtimeRoot, "node_modules", "@dqbd"), { recursive: true });
-    await cp(join("node_modules", "@dqbd", "tiktoken"), join(runtimeRoot, "node_modules", "@dqbd", "tiktoken"), { recursive: true });
+    await cp(join("resources", "runtime-dependencies", "tiktoken"), join(runtimeRoot, "node_modules", "@dqbd", "tiktoken"), { recursive: true });
     child = spawn(process.execPath, [join(runtimeRoot, "mcp", "server.js"), "--bridge", "unused-bridge.json"], {
       cwd: process.cwd(), stdio: ["pipe", "pipe", "pipe"],
     });
