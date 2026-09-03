@@ -2,6 +2,8 @@
 
 Use `search_impairment_schedule` with `view: structured` before reading the retained law source. Search first by diagnosis, body system, function, symptom, or measured finding, never by a person's name, identifier, medical narrative, or document text. If useful, narrow by the returned chapter. Retrieve each plausible result again by its `provision_id`; that result contains the complete structured provision, conditions, percentages, and provenance.
 
+Start classification from the short no-percentage schedule navigation, not from a medical-document topic. Each documented impairment must have a distinct candidate schedule path. If its exact wording has no result, retry with equivalent diagnosis, anatomical, functional, symptom, and deficit terms; select the closest applicable existing path. Do not merge separate impairments or leave one unlinked to a candidate provision.
+
 The structured wording is navigation and classification data, not a quotation from the law. Do not automatically load original-law text for every candidate. When the user asks for the complete or exact wording, or when the original wording is materially needed, retrieve one selected `provision_id` with `view: source` for the local source text alone or `view: both` for separately labelled structured and source results. Quote legal wording only from `source_text`.
 
 For each impairment, compare every candidate condition with the complete evidence map:
