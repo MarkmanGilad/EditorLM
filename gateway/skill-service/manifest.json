@@ -1,8 +1,8 @@
 {
-  "catalogVersion": "12",
+  "catalogVersion": "13",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "minimumClientVersion": "1.3.8"
   },
   "projectToolGuide": {
@@ -69,7 +69,7 @@
     },
     "editorlm-source-processing": {
       "directory": "source-processing",
-      "version": "1.0.11"
+      "version": "1.0.12"
     }
   }
 }

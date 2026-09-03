@@ -8,9 +8,9 @@ Follow these stages in order unless the user directly asks for a named later act
 
 1. **Add Sources** — EditorLM registers originals under `sources/`. Preserve originals. Starters, examples, and templates are protected inputs, not evidence.
 2. **Project Subject** — define and agree the compact Project Subject that directs source processing.
-3. **Source Processing** — convert the approved scope and create verified source and Project-Subject summaries.
-4. **Resolve Unclear Sources** — present unreadable or incomplete pages and obtain a clearer source or the user’s transcription before treating them as processed.
-5. **Embedding** — embed only completed, verified source text using EditorLM’s local retrieval workflow.
+3. **Source Processing** — convert the approved scope and create verified source and Project-Subject summaries. When the approved scope is complete and has no unresolved pages, immediately perform Embedding before replying; do not present it as an optional next action.
+4. **Resolve Unclear Sources** — use only when unreadable or incomplete pages prevent completion; then resume Source Processing and its automatic Embedding continuation.
+5. **Embedding** — the required automatic continuation of completed, verified source processing. It is a separately routable skill only when the user directly asks about embedding or retrieval.
 6. **Evidence Review** — identify supported, missing, and uncertain evidence before planning or substantive writing; offer approved processing or research when needed.
 7. **Plan** — create or revise the document plan before a normal staged draft.
 8. **Draft** — write or revise user-facing work with support from original evidence.

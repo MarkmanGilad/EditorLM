@@ -21,4 +21,4 @@ For an exceptionally long source, split canonical text at coherent headings or p
 
 ## 4. Update the corpus
 
-Load `editorlm-corpus`, then update `CORPUS_MAP.md`. Add the per-source marker only after conversion and both summaries are complete. Add the corpus marker only when the approved scope is complete. Embedding follows Resolve Unclear Sources.
+Load `editorlm-corpus`, then update `CORPUS_MAP.md`. Add the per-source marker only after conversion and both summaries are complete. Add the corpus marker only when the approved scope is complete. If no unresolved content remains, immediately activate `editorlm-embedding` and embed the exact completed source paths before replying; do not offer embedding as a choice. Use Resolve Unclear Sources only when unresolved content prevents that continuation.

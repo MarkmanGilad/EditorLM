@@ -43,4 +43,4 @@ When status is `awaiting_review`: get the queue, review every item, submit every
 
 - Update `CORPUS_MAP.md` after text, review, and summaries are complete.
 - If unresolved pages remain, omit completion markers and use Resolve Unclear Sources.
-- Embed after resolution or an explicit user skip.
+- Otherwise immediately activate `editorlm-embedding` and embed the completed exact source paths. Do not report processing as finished or offer embedding as a choice before that call completes.
