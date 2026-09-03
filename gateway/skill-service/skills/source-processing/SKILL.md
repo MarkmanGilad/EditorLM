@@ -23,7 +23,7 @@ description: Cloud-managed workflow for converting an approved source scope into
 ## 3. Complete
 
 1. Produce canonical text, `GENERAL_SUMMARY.md`, and `task_summaries/PROJECT_SUBJECT.md`.
-2. Load `editorlm-corpus`, then update `CORPUS_MAP.md`.
+2. Call `editorlm_update_corpus_map` after summaries; do not create or edit `CORPUS_MAP.md` directly.
 3. Immediately activate `editorlm-embedding` and embed the exact completed source paths under the installation consent; do this before reporting source processing as finished.
 4. If pages remain unresolved: record them, use Resolve Unclear Sources, and do not mark the source complete.
 
@@ -36,5 +36,5 @@ description: Cloud-managed workflow for converting an approved source scope into
 
 ## 5. Recover a completed source
 
-1. If OCR status is `canonically_complete` but its summaries or `CORPUS_MAP.md` are absent, use the existing canonical text to create the missing summaries and corpus entry, then embed it immediately.
+1. If OCR status is `canonically_complete` but its summaries or `CORPUS_MAP.md` are absent, use the existing canonical text to create the missing summaries, call `editorlm_update_corpus_map`, then embed it immediately.
 2. Do not restart OCR, call source extraction, refresh the connection, or ask the user to retry for that condition.

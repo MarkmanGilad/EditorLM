@@ -7,10 +7,10 @@ description: Cloud-managed workflow for maintaining the source-to-artifact corpu
 
 ## 1. Read
 
-1. Open `.editorlm/knowledge/corpus/CORPUS_MAP.md`.
+1. Call `editorlm_update_corpus_map`; it creates or refreshes the generated map from the canonical registry.
 2. Read [Corpus map schema](../source-processing/references/corpus-map.md).
-3. Use exact registered `sources/...` paths.
-4. Preserve entries for unrelated sources.
+3. Use the returned exact registered `sources/...` paths.
+4. Do not edit `CORPUS_MAP.md` directly.
 
 ## 2. Update one source
 
