@@ -9,6 +9,7 @@ import { allowanceWarningLevel, type AllowanceWarningLevel } from "../core/allow
 import { hasUsageConsent } from "../core/usageConsent.js";
 import { EditorLmEmbeddingGatewayClient, EditorLmEmbeddingGatewayHttpError } from "../gateway/embeddingGatewayClient.js";
 import { SkillGatewayClient } from "../gateway/skillGatewayClient.js";
+import { ImpairmentScheduleGatewayClient } from "../gateway/impairmentScheduleGatewayClient.js";
 import { secureSecretMatch } from "./bridgeSecurity.js";
 
 interface BridgeRequest {
@@ -130,6 +131,23 @@ async function handleBridgeLine(line: string, secret: string, accountService: Ed
       requestId: requiredBridgeString(params.requestId, "requestId"),
     });
   }
+  if (request.method === "lookup_impairment_schedule") {
+    if (!await hasUsageConsent()) {
+      throw codedError("usage_consent_required", "Complete the EditorLM installation acknowledgements before searching the managed impairment schedule.");
+    }
+    const serviceUrl = vscode.workspace.getConfiguration("editorlm").get<string>("skillServiceUrl", "");
+    const client = new ImpairmentScheduleGatewayClient({ serviceUrl, sessionProvider: accountService });
+    const params = request.params ?? {};
+    return client.lookup({
+      ...(params.query === undefined ? {} : { query: requiredBridgeString(params.query, "query") }),
+      ...(params.chapter === undefined ? {} : { chapter: requiredBridgeString(params.chapter, "chapter") }),
+      ...(params.provisionId === undefined ? {} : { provisionId: requiredBridgeString(params.provisionId, "provisionId") }),
+      ...(params.limit === undefined ? {} : { limit: requiredBridgeInteger(params.limit, "limit") }),
+      ...(params.view === undefined ? {} : { view: requiredBridgeView(params.view) }),
+      clientVersion: requiredBridgeString(params.clientVersion, "clientVersion"),
+      requestId: requiredBridgeString(params.requestId, "requestId"),
+    });
+  }
   if (request.method === "open_project_file") {
     return openProjectFile(workspace, request.params?.path);
   }
@@ -138,6 +156,18 @@ async function handleBridgeLine(line: string, secret: string, accountService: Ed
 
 function requiredBridgeString(value: unknown, name: string): string {
   if (typeof value !== "string" || !value.trim()) throw codedError("invalid_skill_request", `${name} is required.`);
+  return value;
+}
+
+function requiredBridgeInteger(value: unknown, name: string): number {
+  if (!Number.isInteger(value)) throw codedError("invalid_schedule_request", `${name} must be an integer.`);
+  return value as number;
+}
+
+function requiredBridgeView(value: unknown): "structured" | "source" | "both" {
+  if (value !== "structured" && value !== "source" && value !== "both") {
+    throw codedError("invalid_schedule_request", "view must be structured, source, or both.");
+  }
   return value;
 }
 

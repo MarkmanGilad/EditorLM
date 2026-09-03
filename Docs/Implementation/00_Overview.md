@@ -4,7 +4,7 @@
 
 This folder contains the numbered implementation stages for EditorLM. Each stage is a separate Markdown document so it can be reviewed, approved, implemented, and verified independently.
 
-Stages 1 through 10 and the Stage 13 codebase have finished implementation cores. Stage 12 release evaluation is not finished; Stage 11 is an unimplemented post-beta option, Stage 13 still needs deployment and behavioral evaluation, and Stage 14 is partially implemented. [Stage 15](15_Remaining_Implementation_and_Release_Work.md) is the single status ledger for all remaining implementation and release work.
+Stages 1 through 10 and the Stage 13 and 19 codebases have finished implementation cores. Stage 12 release evaluation is not finished; Stage 11 is an unimplemented post-beta option, Stages 13 and 19 still need deployment and behavioral evaluation, and Stage 14 is partially implemented. [Stage 15](15_Remaining_Implementation_and_Release_Work.md) is the single status ledger for all remaining implementation and release work.
 
 ## Core cross-stage specification
 
@@ -30,6 +30,7 @@ Stages 1 through 10 and the Stage 13 codebase have finished implementation cores
 15. [Remaining Implementation and Release Work](15_Remaining_Implementation_and_Release_Work.md) — **Active single ledger for everything not finished**
 16. [Impairment Schedule Navigation](16_Impairment_Schedule_Navigation.md) — **Implemented locally; packaging and legal-currency review remain**
 17. [Managed Skill Assets and Project Guidance](17_Managed_Skill_Assets.md) — **Implemented historical baseline; managed-skill delivery superseded by Stage 13 in 1.2.0**
+19. [Server Impairment Schedule and On-Demand Local Law Text](19_Server_Impairment_Schedule_and_On_Demand_Law_Text.md) — **Implemented in the 1.3.0 codebase; deployment and installed evaluation remain**
 
 ## Stage rules
 

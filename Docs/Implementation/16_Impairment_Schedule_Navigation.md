@@ -1,5 +1,7 @@
 # Revised plan: impairment-first medical evidence workflow
 
+**Status:** Implemented historical local baseline. Version 1.3.0 replaces local structured JSON and TypeScript lookup with the Stage 19 authenticated server lookup while preserving the impairment-first workflow and retained local law sources.
+
 ## Purpose
 
 Build an entirely local EditorLM capability that organizes approved medical material by impairment before any disease-level summary or disability assessment. The schedule guides classification and the later review of conditions, evidence gaps, and a user-requested assessment; it does not diagnose a condition or independently decide entitlement.

@@ -5,7 +5,7 @@ import * as fs from "node:fs";
 import { randomUUID } from "node:crypto";
 
 import { EmbeddingBridgeError, EditorLmEmbeddingService } from "../embedding/embeddingService.js";
-import { searchImpairmentSchedule } from "../impairmentSchedule/schedule.js";
+import { extractLawProvision } from "../impairmentSchedule/sourceExtractor.js";
 import { LocalExtensionBridgeClient } from "./bridgeClient.js";
 
 interface JsonRpcRequest {
@@ -24,7 +24,7 @@ const bridgePath = argumentValue("--bridge-registry") ?? argumentValue("--bridge
 if (!bridgePath) throw new Error("EditorLM MCP requires --bridge-registry <directory-path>.");
 const defaultProjectRoot = findProjectRoot(process.cwd());
 const bridge = new LocalExtensionBridgeClient(path.resolve(bridgePath));
-const editorLmClientVersion = "1.2.1";
+const editorLmClientVersion = "1.3.0";
 const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 
 input.on("line", (line) => {
@@ -78,14 +78,47 @@ async function callTool(call: ToolCall): Promise<unknown> {
       case "semantic_search_sources":
         result = await service.semanticSearch(requiredString(args.query, "query"), optionalStringArray(args.scope), optionalInteger(args.limit) ?? 8);
         break;
-      case "search_impairment_schedule":
-        result = searchImpairmentSchedule({
+      case "search_impairment_schedule": {
+        const scheduleResult = await bridge.lookupImpairmentSchedule(projectRoot, {
           query: optionalString(args.query),
           chapter: optionalString(args.chapter),
           provisionId: optionalString(args.provision_id),
           limit: optionalInteger(args.limit) ?? 8,
+          view: optionalScheduleView(args.view),
+          clientVersion: editorLmClientVersion,
+          requestId: randomUUID(),
         });
+        if ((scheduleResult.view === "source" || scheduleResult.view === "both") && scheduleResult.sourceLocator) {
+          const extracted = await extractLawProvision(
+            path.join(projectRoot, ".editorlm", "law", "impairment-schedule", "DisabilityStatue.html"),
+            {
+              ...scheduleResult.sourceLocator,
+              sourceVersion: scheduleResult.sourceVersion,
+              sourceSha256: scheduleResult.sourceSha256,
+            },
+          );
+          result = {
+            view: scheduleResult.view,
+            dataset_version: scheduleResult.datasetVersion,
+            source_version: scheduleResult.sourceVersion,
+            source_sha256: scheduleResult.sourceSha256,
+            currency_warning: scheduleResult.currencyWarning,
+            ...(scheduleResult.structuredInterpretation === undefined ? {} : { structured_interpretation: scheduleResult.structuredInterpretation }),
+            source_text: extracted.sourceText,
+            source_locator: extracted.sourceLocator,
+          };
+        } else {
+          result = {
+            view: scheduleResult.view,
+            dataset_version: scheduleResult.datasetVersion,
+            source_version: scheduleResult.sourceVersion,
+            source_sha256: scheduleResult.sourceSha256,
+            currency_warning: scheduleResult.currencyWarning,
+            structured_interpretation: scheduleResult.structuredInterpretation,
+          };
+        }
         break;
+      }
       case "editorlm_open_project_file":
         result = await bridge.openProjectFile(projectRoot, requiredString(args.path, "path"));
         break;
@@ -133,11 +166,12 @@ const tools = [
     scope: { type: "array", items: { type: "string" } },
     limit: { type: "integer", minimum: 1, maximum: 50, default: 8 },
   }, ["query"]),
-  tool("search_impairment_schedule", "Search managed Israeli impairment-schedule data locally, or retrieve one complete provision with its conditions and percentages. This is navigation support, not a disability determination.", {
+  tool("search_impairment_schedule", "Search the protected Israeli impairment schedule, or retrieve one provision as structured data, exact local source text, or both. Send only a diagnosis, function, symptom, or finding—never a patient name, identifier, narrative, or document. This is navigation support, not a disability determination.", {
     query: { type: "string", minLength: 1, maxLength: 500, description: "Hebrew or English impairment, condition, or criterion term." },
     chapter: { type: "string", minLength: 1, maxLength: 200, description: "Optional exact Hebrew schedule chapter." },
     provision_id: { type: "string", minLength: 1, maxLength: 500, description: "Optional managed provision ID returned by an earlier search." },
     limit: { type: "integer", minimum: 1, maximum: 20, default: 8 },
+    view: { type: "string", enum: ["structured", "source", "both"], default: "structured", description: "Use structured for search and classification. Source or both requires provision_id and reads the matching local law text only on request." },
   }, []),
   tool("editorlm_open_project_file", "Open an existing workspace-relative project file. Markdown opens in the VS Code Markdown preview.", {
     path: { type: "string", minLength: 1, description: "Existing workspace-relative path, for example work/PROJECT_BRIEF.md or .editorlm/knowledge/documents/source/GENERAL_SUMMARY.md." },
@@ -192,6 +226,12 @@ function optionalInteger(value: unknown): number | undefined {
 function optionalString(value: unknown): string | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== "string") throw new Error("Expected a string value.");
+  return value;
+}
+
+function optionalScheduleView(value: unknown): "structured" | "source" | "both" {
+  if (value === undefined) return "structured";
+  if (value !== "structured" && value !== "source" && value !== "both") throw new Error("view must be structured, source, or both.");
   return value;
 }
 

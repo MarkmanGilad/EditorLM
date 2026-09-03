@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { access, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,11 +7,11 @@ import test from "node:test";
 
 import { initializeProject, restoreEditorLmWorkflowDefaults } from "../src/project/projectInitializer.js";
 
-test("Python server store preserves current skill files and adds only delivery protection", async () => {
+test("Python managed service validates skill and impairment-schedule stores", async () => {
   await new Promise<void>((resolve, reject) => {
-    const child = spawn("python", ["test_skill_store.py"], { cwd: join(process.cwd(), "gateway", "skill-service"), stdio: "inherit" });
+    const child = spawn("python", ["-m", "unittest", "discover", "-p", "test_*.py"], { cwd: join(process.cwd(), "gateway", "skill-service"), stdio: "inherit" });
     child.once("error", reject);
-    child.once("exit", (code) => code === 0 ? resolve() : reject(new Error(`Python skill-store tests exited with ${code}.`)));
+    child.once("exit", (code) => code === 0 ? resolve() : reject(new Error(`Python managed-service tests exited with ${code}.`)));
   });
 });
 
@@ -52,5 +52,9 @@ test("the extension package excludes server-only skill bodies", async () => {
   const ignore = await readFile(".vscodeignore", "utf8");
   assert.match(ignore, /^gateway\/\*\*$/m);
   await access(join("gateway", "skill-service", "skills", "source-processing", "SKILL.md"));
+  await access(join("gateway", "skill-service", "law", "statute_dict.json"));
+  for (const name of await readdir(join("resources", "Law"))) {
+    assert.equal(name.endsWith(".json"), false, `${name} must not remain in packaged local law resources`);
+  }
   await assert.rejects(access(join("resources", "project-shell", "skills", "defaults")));
 });

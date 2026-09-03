@@ -22,6 +22,7 @@
 | 13 — Server Skills and Protected Hosted Assets | **Implemented in the 1.2.0 codebase; not deployed** | Deploy and configure the Python skill service, then run paired full-local versus server-body Codex evaluation, compaction/reload tests, disclosure-resistance tests, and installed new/migrated-project checks. Claude remains a later separately evaluated adapter. |
 | 14 — Production Deployment and Operations | **Partially implemented** | The embedding gateway is deployed. Production readiness still needs a domain/auth completion page, custom SMTP, signed distribution, monitoring, incident response, rollback, support ownership, and an approved payment model before paid service. |
 | 17 — Managed Skill Assets and Project Guidance | **Implemented baseline; delivery superseded by Stage 13 in 1.2.0** | Verify the packaged VSIX on a new project and a migrated existing project; native managed envelopes replace local bodies while user skills and project settings remain preserved. |
+| 19 — Server Impairment Schedule and On-Demand Local Law Text | **Implemented in the 1.3.0 codebase; not deployed** | Deploy and configure the managed Python service, then run installed authenticated parity, privacy, latency, migration, rollback, disclosure-resistance, and failure-mode evaluations. FastAPI endpoint tests also remain to be executed in an environment with the service dependencies installed. |
 
 ## Consolidated release evaluations
 
@@ -40,6 +41,7 @@ These checks validate finished implementation; they are not additional user-faci
 
 - Stage 11 authenticated retrieval from third-party sites.
 - Stage 13 hosted deployment and behavioral/security evaluation.
+- Stage 19 hosted impairment-schedule lookup and optional local law-text extraction; all schedule JSON is server-only.
 - Encrypted evidence-PDF input and generated evidence-packet index pages.
 - Payment collection, subscriptions, Stripe, taxes, and paid top-ups.
 - Automatic translation of managed default skills into arbitrary selected conversation languages.
@@ -48,4 +50,4 @@ These checks validate finished implementation; they are not additional user-faci
 
 ## When the roadmap is fully finished
 
-The current closed-beta product implementation is packaged as version 0.2.9, including the simplified project structure and explicit legacy migration, subject to passing the Stage 12 evaluations chosen for that beta release. The full roadmap is not complete until Stages 11, 13, and 14 are either implemented or explicitly removed from product scope, and Stage 12's required release evaluations pass.
+The current codebase is packaged as version 1.3.0, including authenticated server-skill delivery and server-only impairment-schedule data with on-demand local law-text extraction, subject to the undeployed-service and Stage 12 release gates recorded above. The full roadmap is not complete until Stages 11, 13, 14, and 19 are either completed or explicitly removed from product scope, and Stage 12's required release evaluations pass.

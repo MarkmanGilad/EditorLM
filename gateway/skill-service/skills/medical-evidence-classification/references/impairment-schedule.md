@@ -1,6 +1,8 @@
 # Impairment Schedule
 
-Use `search_impairment_schedule` before reading the local files directly. Search first by diagnosis, body system, function, symptom, or measured finding. If useful, narrow by the returned chapter. Retrieve each plausible result again with its `provision_id`; that result contains the complete provision, conditions, percentages, and provenance.
+Use `search_impairment_schedule` with `view: structured` before reading the retained law source. Search first by diagnosis, body system, function, symptom, or measured finding, never by a person's name, identifier, medical narrative, or document text. If useful, narrow by the returned chapter. Retrieve each plausible result again by its `provision_id`; that result contains the complete structured provision, conditions, percentages, and provenance.
+
+The structured wording is navigation and classification data, not a quotation from the law. Do not automatically load original-law text for every candidate. When the user asks for the complete or exact wording, or when the original wording is materially needed, retrieve one selected `provision_id` with `view: source` for the local source text alone or `view: both` for separately labelled structured and source results. Quote legal wording only from `source_text`.
 
 For each impairment, compare every candidate condition with the complete evidence map:
 
@@ -8,4 +10,4 @@ For each impairment, compare every candidate condition with the complete evidenc
 - Link each supporting or contrary fact to its original medical source and exact location.
 - State the missing fact or document when a condition is not established.
 
-The managed directory `.editorlm/law/impairment-schedule/` contains: `editorlm_manifest.json` for scope and currency warning; `chapter_description.json` for chapter routing; `statute_no_disability.json` for navigation; `para_ids.json` for stable provision IDs; and `statute_dict.json` for full conditions and percentages. `DisabilityStatue.pdf`, `.docx`, and `.html` are the retained local source copies. Do not describe the schedule as current without a separate legal-currency review, and do not turn a candidate condition or percentage into a conclusion about entitlement.
+All structured schedule JSON and deterministic lookup data are protected server assets. The managed local directory `.editorlm/law/impairment-schedule/` contains the retained `DisabilityStatue.pdf`, `.docx`, `.doc`, and `.html` source copies plus a non-JSON source-version marker; it contains no structured schedule JSON. Do not read the large HTML directly when the bounded `source` view can return the selected provision. Do not describe the retained source or schedule as current without a separate legal-currency review, and do not turn a candidate condition or percentage into a conclusion about entitlement.

@@ -24,7 +24,8 @@ EditorLM owns only the capabilities needed to make a large source corpus usable 
 - generated knowledge artifacts and source-location mappings;
 - semantic embedding vectors and semantic retrieval;
 - the bridge that exposes this prepared knowledge to Codex.
-- curated managed workflow skills loaded whole from the authenticated EditorLM service through native Codex activation envelopes, plus editable local user skills and templates.
+- curated managed workflow skills loaded whole from the authenticated EditorLM service through native Codex activation envelopes, plus editable local user skills and templates;
+- protected impairment-schedule JSON and deterministic lookup hosted by the same authenticated service, with optional exact provision text extracted only on request from the retained local law HTML.
 
 ## Plain-language overview
 
@@ -63,6 +64,7 @@ The TypeScript/Node.js extension host is the orchestration layer. It:
 - writes generated knowledge artifacts and internal state locally;
 - sends authenticated chunk batches to the EditorLM embedding gateway;
 - exposes the local semantic retrieval capability to Codex, with source pointers in its results;
+- bridges bounded impairment-schedule requests to the authenticated managed service and extracts one requested original-law provision locally when Codex selects `source` or `both`;
 - installs default editable project skill folders;
 - provides the EditorLM initialization/status section in the Explorer sidebar.
 
@@ -154,7 +156,7 @@ Exact-word search is not an EditorLM feature. Codex uses its existing Python and
 | `knowledge/` | Corpus map, general summaries, context-directed summaries | EditorLM-generated but user-readable |
 | `AGENTS.md`, `.agents/skills/editorlm-*/` | Managed Codex router and native activation envelopes; complete managed bodies remain server-side | EditorLM-managed and replaced collision-safely on update |
 | `.editorlm/PROJECT_SETTINGS.md`, `.editorlm/skills/user/` | Project-specific language/layout settings and user workflow customizations | Preserved on update; relevant user skills override overlapping defaults subject to safeguards |
-| `.editorlm/` | Normalized text, source mappings, and `index.sqlite` with vectors, chunks, and only the source-version/location links needed to keep retrieval correct | EditorLM internal state |
+| `.editorlm/` | Normalized text, source mappings, `index.sqlite`, and retained managed law source files without structured schedule JSON | EditorLM internal state |
 | `.git/` | Optional persistent history | Git |
 
 EditorLM does not duplicate Codex thread history, credentials, Git history, VS Code editor state, or VS Code's file-discovery index. VS Code supplies live change notifications; SQLite preserves only the retrieval data and minimum version metadata needed across sessions.
@@ -165,9 +167,9 @@ EditorLM does not duplicate Codex thread history, credentials, Git history, VS C
 
 The user authenticates in Codex's own VS Code panel. Codex stores and refreshes its authentication. EditorLM never asks for a password and does not manage ChatGPT tokens.
 
-### EditorLM embedding gateway and provider
+### EditorLM gateways and provider
 
-The EditorLM embedding gateway is the only MVP hosted EditorLM service. The user signs in to an EditorLM account so the extension can authenticate to this gateway. The gateway holds EditorLM's OpenAI key, sends only normalized chunk batches to OpenAI `text-embedding-3-large`, and returns vectors to the extension. The full source files, knowledge artifacts, and resulting vectors remain local. The provider boundary remains replaceable after evaluation.
+The user signs in to one EditorLM account used by the embedding gateway and the managed service. The embedding gateway holds EditorLM's OpenAI key, sends only normalized chunk batches to OpenAI `text-embedding-3-large`, and returns vectors to the extension. The managed service returns complete protected skills and performs deterministic lookup over server-only impairment-schedule JSON. A schedule request contains only the minimum query or provision ID; it never contains a patient identifier, medical narrative, project document, or source file. The original law HTML and all project sources, knowledge artifacts, and resulting vectors remain local.
 
 EditorLM's provider key is server-side only—never packaged in the extension or exposed to the user. The gateway must retain only the minimal account and usage records needed for access control, abuse prevention, and later billing. The MVP uses invite-only access, a server-configured allowance and rate limit, and passwordless email sign-in. Payment collection and a user dashboard are later product work.
 
@@ -178,6 +180,7 @@ EditorLM should expose only the local semantic retrieval capability that Codex d
 | Capability | Purpose |
 | --- | --- |
 | `semantic_search_sources(query, scope?, limit?)` | Return the requested number of semantically relevant normalized chunks and their source pointers: source path, source version, and the precise page, slide, heading, paragraph, or text range when available. |
+| `search_impairment_schedule(query?, chapter?, provision_id?, limit?, view?)` | Search protected structured schedule data, or retrieve one selected provision as structured data, locally extracted original-law text, or both. |
 
 This result tells Codex where to look; it does not open or return the original source passage. Codex decides whether to retrieve, defines the query, scope, and result count, and can make additional refined calls. It then uses its normal file reading, Python, workspace search, and shell tools to read `CORPUS_MAP.md`, `GENERAL_SUMMARY.md`, context-directed summaries, normalized text, and the original source files. The panel shows local file-registration counts and the project-shell visibility selector only; Codex reads processing artifacts directly when it needs processing status.
 
@@ -189,7 +192,7 @@ This result tells Codex where to look; it does not open or return the original s
 - No custom keyword index or duplicate file-search UI.
 - No custom PDF/DOCX/PPTX extraction engine in the MVP.
 - The Stage 10 Tesseract pipeline is implemented with Windows provisioning; Stage 12 owns deferred native macOS packaging and platform validation.
-- No general-purpose hosted corpus backend, hosted vector database, payment collection, or usage dashboard in the MVP. The narrow EditorLM account and embedding gateway are required MVP services.
+- No general-purpose hosted corpus backend, hosted vector database, payment collection, or usage dashboard in the MVP. The narrow EditorLM account, embedding gateway, complete-skill service, and impairment-schedule lookup are the hosted service boundary.
 
 ## Open technical decisions
 

@@ -3,18 +3,22 @@ from __future__ import annotations
 import os
 import re
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 from uuid import UUID
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
+from schedule_store import ScheduleStore
 from skill_store import SkillStore
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 store = SkillStore()
+schedule_store = ScheduleStore(store.root / "law")
 VERSION_PATTERN = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
 
 
@@ -23,10 +27,24 @@ class SkillRequest(BaseModel):
     name: str
 
 
+class ScheduleRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    query: str | None = Field(default=None, min_length=1, max_length=500)
+    chapter: str | None = Field(default=None, min_length=1, max_length=200)
+    provision_id: str | None = Field(default=None, min_length=1, max_length=500)
+    limit: int = Field(default=8, ge=1, le=20)
+    view: Literal["structured", "source", "both"] = "structured"
+
+
 @app.exception_handler(HTTPException)
 async def safe_http_error(_request: Request, error: HTTPException) -> JSONResponse:
     code = error.detail if isinstance(error.detail, str) else "skill_service_error"
     return JSONResponse({"error": code}, status_code=error.status_code, headers={"Cache-Control": "no-store"})
+
+
+@app.exception_handler(RequestValidationError)
+async def safe_validation_error(_request: Request, _error: RequestValidationError) -> JSONResponse:
+    return JSONResponse({"error": "invalid_request"}, status_code=400, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/v1/skills/get")
@@ -68,6 +86,41 @@ async def get_skill(
     }
 
 
+@app.post("/v1/impairment-schedule/lookup")
+async def lookup_impairment_schedule(
+    payload: ScheduleRequest,
+    response: Response,
+    authorization: str | None = Header(default=None),
+    client_version: str | None = Header(default=None, alias="X-EditorLM-Client-Version"),
+    request_id: str | None = Header(default=None, alias="X-Client-Request-Id"),
+) -> dict:
+    validate_managed_request(authorization, client_version, request_id)
+    await authorize_skill_request(authorization or "")
+    minimum = schedule_store.manifest.get("minimumClientVersion", "")
+    if not isinstance(minimum, str) or not VERSION_PATTERN.fullmatch(minimum):
+        raise HTTPException(503, "schedule_unavailable")
+    if version_tuple(client_version or "0.0.0") < version_tuple(minimum):
+        raise HTTPException(409, "client_update_required")
+    try:
+        result = schedule_store.lookup(
+            query=payload.query,
+            chapter=payload.chapter,
+            provision_id=payload.provision_id,
+            limit=payload.limit,
+            view=payload.view,
+        )
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
+    except KeyError as error:
+        raise HTTPException(404, str(error).strip("'")) from None
+    except (OSError, RuntimeError):
+        raise HTTPException(503, "schedule_unavailable") from None
+    response.headers["Cache-Control"] = "no-store, private"
+    response.headers["Pragma"] = "no-cache"
+    result["requestId"] = request_id or ""
+    return result
+
+
 async def authorize_skill_request(authorization: str) -> None:
     base_url = required_environment("SUPABASE_URL").rstrip("/")
     publishable_key = required_environment("SUPABASE_PUBLISHABLE_KEY")
@@ -91,6 +144,17 @@ async def authorize_skill_request(authorization: str) -> None:
     if decision == "rate_limited":
         raise HTTPException(429, "skill_rate_limited")
     raise HTTPException(503, "account_service_unavailable")
+
+
+def validate_managed_request(authorization: str | None, client_version: str | None, request_id: str | None) -> None:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(401, "unauthenticated")
+    if not client_version or not VERSION_PATTERN.fullmatch(client_version):
+        raise HTTPException(400, "invalid_client_version")
+    try:
+        UUID(request_id or "")
+    except ValueError:
+        raise HTTPException(400, "invalid_request_id") from None
 
 
 def version_tuple(value: str) -> tuple[int, int, int]:

@@ -1,4 +1,4 @@
-import { access, copyFile, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { defaultProjectFolders } from "../core/projectWorkflow.js";
@@ -13,6 +13,21 @@ export interface ProjectLanguages {
 }
 
 const managedDocxTemplates = ["Hebrew-Template.docx", "Hebrew-Template.dotx"] as const;
+const managedLawSourceFiles = [
+  "DisabilityStatue.pdf",
+  "DisabilityStatue.html",
+  "DisabilityStatue.docx",
+  "DisabilityStatue.doc",
+  "SOURCE_VERSION",
+] as const;
+const legacyLocalScheduleJson = [
+  "chapter_description.json",
+  "para_ids.json",
+  "statute_no_disability.json",
+  "statute_dict.json",
+  "editorlm_manifest.json",
+  "source_locators.json",
+] as const;
 
 export async function initializeProject(
   rootPath: string,
@@ -190,17 +205,14 @@ async function refreshManagedDocxTemplates(rootPath: string): Promise<void> {
   ));
 }
 
-/**
- * Keep the legal schedule with the project rather than only in the extension
- * runtime.  This gives each initialized project a complete, inspectable local
- * copy of the supplied law and its structured navigation data.  It remains
- * managed EditorLM state and is deliberately hidden with the rest of
- * `.editorlm`.
- */
 async function refreshManagedImpairmentSchedule(rootPath: string): Promise<void> {
   const sourceDirectory = join(__dirname, "..", "..", "..", "resources", "Law");
   const targetDirectory = join(rootPath, ".editorlm", "law", "impairment-schedule");
-  await cp(sourceDirectory, targetDirectory, { recursive: true, force: true });
+  await mkdir(targetDirectory, { recursive: true });
+  await Promise.all(managedLawSourceFiles.map((fileName) =>
+    copyFile(join(sourceDirectory, fileName), join(targetDirectory, fileName)),
+  ));
+  await Promise.all(legacyLocalScheduleJson.map((fileName) => rm(join(targetDirectory, fileName), { force: true })));
 }
 
 async function writeIfMissing(path: string, content: string): Promise<void> {

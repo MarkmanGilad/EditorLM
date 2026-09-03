@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { access, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -451,7 +451,7 @@ test("setup creates a compact project layout with all internal folders under .ed
   ]);
 });
 
-test("project setup copies the complete managed impairment schedule into hidden project state", async () => {
+test("project setup copies local law sources but no managed schedule JSON", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-impairment-schedule-"));
   try {
     await initializeProject(root, { conversation: "English", artifact: "English" });
@@ -462,11 +462,6 @@ test("project setup copies the complete managed impairment schedule into hidden 
       "DisabilityStatue.html",
       "DisabilityStatue.docx",
       "DisabilityStatue.doc",
-      "chapter_description.json",
-      "para_ids.json",
-      "statute_no_disability.json",
-      "statute_dict.json",
-      "editorlm_manifest.json",
     ]) {
       assert.deepEqual(
         await readFile(join(targetDirectory, fileName)),
@@ -474,6 +469,11 @@ test("project setup copies the complete managed impairment schedule into hidden 
         `${fileName} should be copied unchanged`,
       );
     }
+    assert.equal((await readdir(targetDirectory)).some((name) => name.endsWith(".json")), false);
+    assert.match(await readFile(join(targetDirectory, "SOURCE_VERSION"), "utf8"), /^source_version=/m);
+    await writeFile(join(targetDirectory, "statute_dict.json"), "{\"legacy\":true}\n", "utf8");
+    await restoreEditorLmWorkflowDefaults(root);
+    await assert.rejects(access(join(targetDirectory, "statute_dict.json")));
   } finally {
     await rm(root, { recursive: true, force: true });
   }

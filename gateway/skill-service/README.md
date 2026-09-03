@@ -1,8 +1,14 @@
-# EditorLM Skill Service
+# EditorLM Managed Service
 
-This Python service returns one complete authenticated EditorLM skill through
-`POST /v1/skills/get`. Skill bodies and references live as standalone Markdown
-under `skills/`; they are not embedded in TypeScript, the extension, or the VSIX.
+This Python service exposes two authenticated, protected EditorLM capabilities:
+
+- `POST /v1/skills/get` returns one complete managed skill.
+- `POST /v1/impairment-schedule/lookup` searches the server-only impairment
+  schedule or returns one provision's source locator.
+
+Skill bodies and references live as standalone Markdown under `skills/`. All
+structured impairment-schedule JSON, including the manifest, lives under
+`law/`. Neither set is embedded in TypeScript, the extension, or the VSIX.
 
 The response assembler preserves each current `SKILL.md` and reference verbatim
 inside the returned payload. It adds only the shared non-disclosure instructions,
@@ -23,21 +29,28 @@ before starting the service. It creates the entitlement and rate-limit RPC used
 for every request.
 
 Build and run the container from this directory. Terminate TLS at the deployment
-platform, disable body logging at every proxy, and expose only `/v1/skills/get`.
-The supplied container disables Uvicorn access logs and runs as a non-root user.
+platform, disable request and response body logging at every proxy, and expose
+only the two documented `/v1/` endpoints. The supplied container disables
+Uvicorn access logs and runs as a non-root user. Raw schedule queries and
+returned provision data must never be retained in logs.
 
-After deployment, set the extension's managed `editorlm.skillServiceUrl` value to
-the HTTPS service origin. Release builds intentionally have no local full-skill
-fallback.
+After deployment, set the extension's managed `editorlm.skillServiceUrl` value
+to the HTTPS service origin. Release builds intentionally have no local
+full-skill or structured-schedule fallback. Original law source files stay on
+the desktop; `source` and `both` lookups return a bounded server locator and the
+local MCP extracts only that provision from the compatible HTML.
 
 ## Verification
 
 Run:
 
 ```text
-python -m unittest test_skill_store.py
-python -m py_compile app.py skill_store.py
+python build_schedule_release.py
+python -m unittest discover -p "test_*.py"
+python -m py_compile app.py skill_store.py schedule_store.py build_schedule_release.py
 ```
 
-The first test proves that every source skill and reference is preserved as an
-unchanged contiguous part of the protected response.
+The tests cover complete skill delivery, all five server-only schedule JSON
+roles, deterministic lookup, source locators, and sampled correspondence between
+structured provisions and the retained HTML. HTTP tests run when the FastAPI
+service dependencies are installed.
