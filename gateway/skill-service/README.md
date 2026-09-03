@@ -2,6 +2,7 @@
 
 This Python service exposes two authenticated, protected EditorLM capabilities:
 
+- `POST /v1/project-workflow/get` returns the complete managed project workflow.
 - `POST /v1/skills/get` returns one complete managed skill.
 - `POST /v1/impairment-schedule/lookup` searches the server-only impairment
   schedule or returns one provision's source locator.
@@ -10,7 +11,7 @@ It also exposes unauthenticated `GET /healthz` for deployment readiness. That
 endpoint loads both protected local stores and returns only status and release
 version identifiers; it does not call Supabase or disclose the skill catalog.
 
-Skill bodies and references live as standalone Markdown under `skills/`. All
+The project workflow lives under `workflow/`; skill bodies and references live as standalone Markdown under `skills/`. All
 structured impairment-schedule JSON, including the manifest, lives under
 `law/`. Neither set is embedded in TypeScript, the extension, or the VSIX.
 
@@ -37,7 +38,7 @@ for every request.
 
 Build and run the container from this directory. Terminate TLS at the deployment
 platform, disable request and response body logging at every proxy, and expose
-only the two documented `/v1/` endpoints plus `/healthz`. The supplied container disables
+only the three documented `/v1/` endpoints plus `/healthz`. The supplied container disables
 Uvicorn access logs and runs as a non-root user. Raw schedule queries and
 returned provision data must never be retained in logs.
 

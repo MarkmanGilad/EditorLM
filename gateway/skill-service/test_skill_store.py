@@ -41,6 +41,15 @@ class SkillStoreTests(unittest.TestCase):
         finally:
             record["includedReferences"] = original
 
+    def test_project_workflow_is_wrapped_and_versioned(self) -> None:
+        loaded = self.store.load_project_workflow()
+        original = (self.root / "workflow" / "WORKFLOW.md").read_text(encoding="utf-8")
+        protection = (self.root / "PROTECTION.md").read_text(encoding="utf-8").strip()
+        self.assertIn(original, loaded.body)
+        self.assertTrue(loaded.body.startswith(protection))
+        self.assertTrue(loaded.body.rstrip().endswith(protection))
+        self.assertEqual(loaded.version, "1.0.0")
+        self.assertEqual(len(loaded.sha256), 64)
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,6 @@
 ---
 name: plan
-description: Create the writing plan required before Draft; the user may decline to help write it.
+description: Cloud-managed workflow for creating or revising a source-grounded writing plan. Use when the user asks to plan, outline, structure, or define the work before drafting.
 ---
 
 # Plan

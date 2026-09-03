@@ -41,9 +41,10 @@ class ScheduleRequest(BaseModel):
 async def health(response: Response) -> dict[str, str]:
     try:
         loaded = store.load("editorlm-project-subject")
+        workflow = store.load_project_workflow()
         dataset_version = schedule_store.manifest.get("datasetVersion")
         catalog_version = store.manifest.get("catalogVersion")
-        if not loaded.body or not isinstance(dataset_version, str) or not isinstance(catalog_version, str):
+        if not loaded.body or not workflow.body or not isinstance(dataset_version, str) or not isinstance(catalog_version, str):
             raise RuntimeError("invalid_store")
     except (KeyError, OSError, RuntimeError):
         raise HTTPException(503, "service_unavailable") from None
@@ -100,7 +101,32 @@ async def get_skill(
         "requestId": request_id or "",
     }
 
-
+@app.post("/v1/project-workflow/get")
+async def get_project_workflow(
+    response: Response,
+    authorization: str | None = Header(default=None),
+    client_version: str | None = Header(default=None, alias="X-EditorLM-Client-Version"),
+    request_id: str | None = Header(default=None, alias="X-Client-Request-Id"),
+) -> dict[str, str]:
+    validate_managed_request(authorization, client_version, request_id)
+    await authorize_skill_request(authorization or "")
+    try:
+        workflow = store.load_project_workflow()
+    except RuntimeError:
+        raise HTTPException(503, "project_workflow_unavailable") from None
+    if version_tuple(client_version or "0.0.0") < version_tuple(workflow.minimum_client_version):
+        raise HTTPException(409, "client_update_required")
+    response.headers["Cache-Control"] = "no-store, private"
+    response.headers["Pragma"] = "no-cache"
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=15)
+    return {
+        "version": workflow.version,
+        "minimumClientVersion": workflow.minimum_client_version,
+        "sha256": workflow.sha256,
+        "body": workflow.body,
+        "expiresAt": expires_at.isoformat().replace("+00:00", "Z"),
+        "requestId": request_id or "",
+    }
 @app.post("/v1/impairment-schedule/lookup")
 async def lookup_impairment_schedule(
     payload: ScheduleRequest,

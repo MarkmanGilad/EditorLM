@@ -1,6 +1,6 @@
 ---
 name: project-subject
-description: Help the user define the compact Project Subject that guides source processing.
+description: Cloud-managed workflow for defining or refining the compact Project Subject that directs source processing. Use when the user asks what the project should cover, wants to set its purpose, or begins a new source-based project.
 ---
 
 # Project Subject

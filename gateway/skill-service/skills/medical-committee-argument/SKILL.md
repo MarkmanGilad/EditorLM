@@ -1,6 +1,6 @@
 ---
 name: medical-committee-argument
-description: Prepare and update source-grounded advocacy for Israeli medical committees and insurance medical assessments.
+description: Cloud-managed workflow for preparing or revising source-grounded advocacy for Israeli medical committees or insurance assessments. Use when the user asks for a committee argument, medical claim, or assessment submission.
 ---
 
 # Medical Committee Argument

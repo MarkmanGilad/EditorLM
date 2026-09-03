@@ -1,6 +1,6 @@
 ---
 name: evidence-packet
-description: Build a verified PDF of approved original pages with provenance.
+description: Cloud-managed workflow for creating a verified PDF packet from a user-approved list of original evidence pages. Use when the user asks to assemble, organize, or export an evidence packet.
 ---
 
 # Evidence Packet

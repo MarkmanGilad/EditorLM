@@ -123,11 +123,13 @@ test("Stage 8 stdio server completes MCP initialize and exposes only the narrow 
   assert.equal(initialize.result?.serverInfo?.name, "editorlm");
   assert.deepEqual(listed.result?.tools?.map((tool) => tool.name), [
     "editorlm_project_status", "editorlm_quote_embedding", "editorlm_embed_sources",
-    "editorlm_embedding_status", "semantic_search_sources", "search_impairment_schedule", "editorlm_open_project_file", "get_skill",
+    "editorlm_embedding_status", "semantic_search_sources", "search_impairment_schedule", "editorlm_open_project_file", "get_project_workflow", "get_skill",
   ]);
   const skillTool = listed.result?.tools?.find((tool) => tool.name === "get_skill");
   assert.deepEqual(Object.keys(skillTool?.inputSchema?.properties ?? {}), ["workspace_root", "name"]);
   assert.doesNotMatch(JSON.stringify(skillTool), /source-processing|evidence-review|finalize/);
+  const workflowTool = listed.result?.tools?.find((tool) => tool.name === "get_project_workflow");
+  assert.deepEqual(Object.keys(workflowTool?.inputSchema?.properties ?? {}), ["workspace_root"]);
 });
 
 test("Stage 8 packaging includes explicit enable/remove commands without adding panel workflow controls", async () => {

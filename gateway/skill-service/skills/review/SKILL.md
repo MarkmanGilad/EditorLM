@@ -1,6 +1,6 @@
 ---
 name: review
-description: Review and verify a draft.
+description: Cloud-managed workflow for reviewing a draft against registered original evidence and recording verification results. Use when the user asks to review, fact-check, verify, or assess support for a draft.
 ---
 
 # Review

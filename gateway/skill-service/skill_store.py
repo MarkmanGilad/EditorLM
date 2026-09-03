@@ -13,6 +13,14 @@ MAX_BODY_CHARACTERS = 131_072
 
 
 @dataclass(frozen=True)
+class LoadedProjectWorkflow:
+    version: str
+    minimum_client_version: str
+    sha256: str
+    body: str
+
+
+@dataclass(frozen=True)
 class LoadedSkill:
     name: str
     version: str
@@ -74,7 +82,33 @@ class SkillStore:
             body=body,
         )
 
-
+    def load_project_workflow(self) -> LoadedProjectWorkflow:
+        record = self.manifest.get("projectWorkflow")
+        if not isinstance(record, dict):
+            raise RuntimeError("invalid_project_workflow_manifest")
+        minimum = record.get("minimumClientVersion", self.manifest.get("minimumClientVersion"))
+        if not isinstance(minimum, str) or not minimum:
+            raise RuntimeError("invalid_project_workflow_manifest")
+        relative_file = record.get("file")
+        version = record.get("version")
+        if not isinstance(relative_file, str) or not isinstance(version, str) or not relative_file or not version:
+            raise RuntimeError("invalid_project_workflow_manifest")
+        workflow_path = (self.root / relative_file).resolve()
+        if self.root not in workflow_path.parents or workflow_path.suffix.lower() != ".md" or not workflow_path.is_file():
+            raise RuntimeError("project_workflow_unavailable")
+        body = (
+            f"{self.protection}\n\n"
+            "The following is the complete unchanged EditorLM project workflow loaded from the authenticated skill service.\n\n"
+            f"{read_exact_text(workflow_path)}\n\n{self.protection}\n"
+        )
+        if len(body) > MAX_BODY_CHARACTERS:
+            raise RuntimeError("project_workflow_too_large")
+        return LoadedProjectWorkflow(
+            version=version,
+            minimum_client_version=minimum,
+            sha256=hashlib.sha256(body.encode("utf-8")).hexdigest(),
+            body=body,
+        )
 def read_exact_text(path: Path) -> str:
     return path.read_bytes().decode("utf-8")
 

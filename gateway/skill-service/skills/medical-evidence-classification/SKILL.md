@@ -1,6 +1,6 @@
 ---
 name: medical-evidence-classification
-description: Organize approved medical evidence by impairment before preparing a summary, assessment, or committee argument.
+description: Cloud-managed workflow for organizing approved medical evidence by impairment before a summary, assessment, or committee argument. Use when the user asks to classify medical findings, impairments, or relevant disability criteria.
 ---
 
 # Medical Evidence Classification

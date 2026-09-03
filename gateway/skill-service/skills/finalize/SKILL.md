@@ -1,6 +1,6 @@
 ---
 name: finalize
-description: Create or update a validated DOCX, PPTX, PDF, or HTML working copy or deliverable.
+description: Cloud-managed workflow for producing or updating a validated DOCX, PPTX, PDF, or HTML deliverable from project work. Use when the user asks to export, convert, finalize, deliver, or visually verify a document.
 ---
 
 # Finalize

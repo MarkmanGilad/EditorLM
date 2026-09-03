@@ -1,6 +1,6 @@
 ---
 name: resolve-unclear-sources
-description: Present unresolved source pages for user completion before embedding.
+description: Cloud-managed workflow for presenting unresolved source pages and recording the user decisions needed before embedding. Use when processing found unreadable, unclear, or incomplete pages.
 ---
 
 # Resolve Unclear Sources

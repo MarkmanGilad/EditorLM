@@ -9,6 +9,7 @@ import { allowanceWarningLevel, type AllowanceWarningLevel } from "../core/allow
 import { hasUsageConsent } from "../core/usageConsent.js";
 import { EditorLmEmbeddingGatewayClient, EditorLmEmbeddingGatewayHttpError } from "../gateway/embeddingGatewayClient.js";
 import { SkillGatewayClient } from "../gateway/skillGatewayClient.js";
+import { ProjectWorkflowGatewayClient } from "../gateway/projectWorkflowGatewayClient.js";
 import { ImpairmentScheduleGatewayClient } from "../gateway/impairmentScheduleGatewayClient.js";
 import { secureSecretMatch } from "./bridgeSecurity.js";
 
@@ -131,7 +132,18 @@ async function handleBridgeLine(line: string, secret: string, accountService: Ed
       requestId: requiredBridgeString(params.requestId, "requestId"),
     });
   }
-  if (request.method === "lookup_impairment_schedule") {
+  if (request.method === "get_project_workflow") {
+    if (!await hasUsageConsent()) {
+      throw codedError("usage_consent_required", "Complete the EditorLM installation acknowledgements before loading the managed project workflow.");
+    }
+    const serviceUrl = vscode.workspace.getConfiguration("editorlm").get<string>("skillServiceUrl", "");
+    const client = new ProjectWorkflowGatewayClient({ serviceUrl, sessionProvider: accountService });
+    const params = request.params ?? {};
+    return client.getProjectWorkflow({
+      clientVersion: requiredBridgeString(params.clientVersion, "clientVersion"),
+      requestId: requiredBridgeString(params.requestId, "requestId"),
+    });
+  }  if (request.method === "lookup_impairment_schedule") {
     if (!await hasUsageConsent()) {
       throw codedError("usage_consent_required", "Complete the EditorLM installation acknowledgements before searching the managed impairment schedule.");
     }

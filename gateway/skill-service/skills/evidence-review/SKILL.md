@@ -1,6 +1,6 @@
 ---
 name: evidence-review
-description: Create a user-facing evidence-gap record after embedding and before planning or writing.
+description: Cloud-managed workflow for identifying supported, missing, or uncertain evidence before planning or writing. Use when the user asks what evidence is available, missing, or needs verification.
 ---
 
 # Evidence Review

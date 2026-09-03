@@ -617,7 +617,7 @@ test("managed project guidance comes from packaged assets while project settings
     );
     const envelope = await readFile(join(root, ".agents", "skills", "editorlm-source-processing", "SKILL.md"), "utf8");
     assert.match(envelope, /^name: editorlm-source-processing$/m);
-    assert.match(envelope, /call get_skill/);
+    assert.match(envelope, /Call the MCP tool `get_skill`/);
     await assert.rejects(access(join(root, ".editorlm", "skills", "defaults")));
     assert.match(await readFile(settingsPath, "utf8"), /User-preserved setting note\./);
     assert.equal(await readFile(userSkillPath, "utf8"), "# User-owned skill\n");
@@ -688,14 +688,14 @@ test("restoring EditorLM workflow defaults preserves sources, knowledge, user sk
 
     const agents = await readFile(join(root, "AGENTS.md"), "utf8");
     assert.equal(agents, await readFile(join("resources", "project-shell", "AGENTS.md"), "utf8"));
-    assert.match(agents, /matching available native EditorLM skill/);
+    assert.match(agents, /get_project_workflow/);
     assert.doesNotMatch(agents, /\| Action \| Default skill \|/);
     const projectSettings = await readFile(join(root, ".editorlm", "PROJECT_SETTINGS.md"), "utf8");
     assert.match(projectSettings, /^conversation_language: Hebrew\r?$/m);
     assert.match(projectSettings, /^artifact_language: English\r?$/m);
     const restoredSourceSkill = await readFile(join(root, ".agents", "skills", "editorlm-source-processing", "SKILL.md"), "utf8");
     assert.match(restoredSourceSkill, /^name: editorlm-source-processing$/m);
-    assert.match(restoredSourceSkill, /call get_skill/);
+    assert.match(restoredSourceSkill, /Call the MCP tool `get_skill`/);
     await assert.rejects(access(join(root, ".editorlm", "skills", "defaults")));
     assert.match(await readFile(join(root, ".editorlm", "tools", "extract-source.py"), "utf8"), /def extract_pdf/);
     assert.equal(await readFile(join(root, ".editorlm", "tools", "build_hebrew_docx.py"), "utf8"), await readFile(join("resources", "project-shell", "tools", "build_hebrew_docx.py"), "utf8"));
@@ -2333,10 +2333,12 @@ test("initialization creates the approved local project shell from packaged Mark
 
     const agentsAsset = await readFile(join("resources", "project-shell", "AGENTS.md"), "utf8");
     assert.equal(await readFile(join(root, "AGENTS.md"), "utf8"), agentsAsset);
-    assert.match(agentsAsset, /PROJECT_SETTINGS\.md/);
-    assert.match(agentsAsset, /applicable user procedure takes precedence/i);
-    assert.match(agentsAsset, /Never invent evidence/);
-    assert.match(agentsAsset, /Put temporary internal files under `\.editorlm\/tmp\/`/);
+    assert.match(agentsAsset, /get_project_workflow/);
+    const workflowAsset = await readFile(join("gateway", "skill-service", "workflow", "WORKFLOW.md"), "utf8");
+    assert.match(workflowAsset, /PROJECT_SETTINGS\.md/);
+    assert.match(workflowAsset, /takes precedence/);
+    assert.match(workflowAsset, /Never invent evidence/);
+    assert.match(workflowAsset, /temporary internal artifacts under `\.editorlm\/tmp\//);
 
     const settings = await readFile(join(root, ".editorlm", "PROJECT_SETTINGS.md"), "utf8");
     assert.match(settings, /^conversation_language: Hebrew\r?$/m);
@@ -2356,7 +2358,7 @@ test("initialization creates the approved local project shell from packaged Mark
       const installed = await readFile(join(root, ".agents", "skills", `editorlm-${skillName}`, "SKILL.md"), "utf8");
       assert.equal(installed, source);
       assert.match(installed, new RegExp(`^name: editorlm-${skillName}$`, "m"));
-      assert.match(installed, /call get_skill/);
+      assert.match(installed, /Call the MCP tool `get_skill`/);
     }
     await assert.rejects(access(join(root, ".editorlm", "skills", "defaults")));
 
@@ -2515,7 +2517,7 @@ test("an existing project upgrades its work-log rule without losing log entries"
     const agents = await readFile(join(root, "AGENTS.md"), "utf8");
     const log = await readFile(join(root, ".editorlm", "WORK_LOG.md"), "utf8");
     assert.equal(agents, await readFile(join("resources", "project-shell", "AGENTS.md"), "utf8"));
-    assert.match(agents, /Use `.editorlm\/WORK_LOG\.md` for material project changes and handoff/i);
+    assert.match(agents, /get_project_workflow/);
     assert.match(log, /Short handoff record maintained by Codex/);
     assert.match(log, /automatic source-registration events/);
     assert.match(log, /Done: Kept\./);

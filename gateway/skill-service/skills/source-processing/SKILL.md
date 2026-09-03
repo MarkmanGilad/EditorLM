@@ -1,6 +1,6 @@
 ---
 name: source-processing
-description: Process an approved source scope into local summaries, navigation, and embedding-ready records.
+description: Cloud-managed workflow for converting an approved source scope into verified text, summaries, corpus navigation, and embedding-ready records. Use when the user asks to process, extract, OCR, summarize, or prepare source documents.
 ---
 
 # Source Processing

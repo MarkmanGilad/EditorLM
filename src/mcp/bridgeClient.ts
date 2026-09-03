@@ -5,6 +5,7 @@ import * as path from "node:path";
 import { EmbeddingBridgeError, type EmbeddingBridge } from "../embedding/embeddingService.js";
 import type { AccountAllowanceSnapshot } from "../embedding/models.js";
 import type { SkillGatewayRequest, SkillGatewayResult } from "../gateway/skillGatewayClient.js";
+import type { ProjectWorkflowGatewayRequest, ProjectWorkflowGatewayResult } from "../gateway/projectWorkflowGatewayClient.js";
 import type { ImpairmentScheduleGatewayRequest, ImpairmentScheduleGatewayResult } from "../gateway/impairmentScheduleGatewayClient.js";
 
 interface BridgeDescriptor {
@@ -39,6 +40,9 @@ export class LocalExtensionBridgeClient implements EmbeddingBridge {
 
   async getSkill(projectRoot: string, request: SkillGatewayRequest): Promise<SkillGatewayResult> {
     return this.request(projectRoot, "get_skill", request) as Promise<SkillGatewayResult>;
+  }
+  async getProjectWorkflow(projectRoot: string, request: ProjectWorkflowGatewayRequest): Promise<ProjectWorkflowGatewayResult> {
+    return this.request(projectRoot, "get_project_workflow", request) as Promise<ProjectWorkflowGatewayResult>;
   }
 
   async lookupImpairmentSchedule(projectRoot: string, request: ImpairmentScheduleGatewayRequest): Promise<ImpairmentScheduleGatewayResult> {

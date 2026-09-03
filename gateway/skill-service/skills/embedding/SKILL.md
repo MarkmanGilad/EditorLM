@@ -1,6 +1,6 @@
 ---
 name: embedding
-description: Embed completed sources and use local semantic retrieval through EditorLM tools.
+description: Cloud-managed workflow for embedding completed sources, checking index readiness, and using local semantic retrieval. Use when the user asks to embed sources, check retrieval readiness, or search processed sources.
 ---
 
 # Embedding and Semantic Retrieval

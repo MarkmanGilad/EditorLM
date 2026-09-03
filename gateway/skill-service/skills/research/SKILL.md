@@ -1,6 +1,6 @@
 ---
 name: research
-description: Answer questions from processed sources and, with approval, research web sources.
+description: Cloud-managed workflow for answering questions from processed sources and, with approval, researching external sources. Use when the user asks a question about the corpus or requests researched information.
 ---
 
 # Research Sources
