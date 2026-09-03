@@ -104,6 +104,12 @@ test("Stage 8 reconciles old MCP registration paths automatically", async () => 
   assert.match(enabled, /--bridge-registry/);
 });
 
+test("managed OCR operations outlive the short bridge timeout without duplicate retries", async () => {
+  const bridge = await readFile("src/mcp/bridgeClient.ts", "utf8");
+  assert.match(bridge, /method === "managed_tool" \? 150_000 : 30_000/);
+  assert.doesNotMatch(bridge, /retry.*managed_tool/i);
+});
+
 test("MCP stdio server exposes the approved task-level tool surface", async () => {
   const child = spawn(process.execPath, ["out/src/mcp/server.js", "--bridge", "unused-bridge.json"], { cwd: process.cwd(), stdio: ["pipe", "pipe", "pipe"] });
   const responses: unknown[] = [];

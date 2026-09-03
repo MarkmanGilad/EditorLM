@@ -1,14 +1,14 @@
 {
-  "catalogVersion": "7",
+  "catalogVersion": "8",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
     "version": "1.0.0",
-    "minimumClientVersion": "1.3.6"
+    "minimumClientVersion": "1.3.7"
   },
   "projectToolGuide": {
     "file": "tool-guide/TOOL_GUIDE.md",
-    "version": "1.0.2",
-    "minimumClientVersion": "1.3.6"
+    "version": "1.0.3",
+    "minimumClientVersion": "1.3.7"
   },
   "minimumClientVersion": "1.3.0",
   "skills": {

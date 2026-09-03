@@ -88,7 +88,10 @@ export class LocalExtensionBridgeClient implements EmbeddingBridge {
     const response = await new Promise<BridgeResponse>((resolve, reject) => {
       const socket = net.createConnection(descriptor.pipeName);
       let buffer = "";
-      const timer = setTimeout(() => socket.destroy(new Error("EditorLM extension bridge timed out.")), 30_000);
+      // Managed OCR/conversion may use the full 120-second private-runtime
+      // allowance. Keep this bridge alive longer; other calls remain short.
+      const timeoutMs = method === "managed_tool" ? 150_000 : 30_000;
+      const timer = setTimeout(() => socket.destroy(new Error("EditorLM extension bridge timed out.")), timeoutMs);
       socket.setEncoding("utf8");
       socket.on("connect", () => socket.write(`${payload}\n`));
       socket.on("data", (data: string) => {

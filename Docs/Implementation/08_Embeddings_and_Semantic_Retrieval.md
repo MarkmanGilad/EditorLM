@@ -311,6 +311,8 @@ ensures that Codex does not open until local runtime installation and automatic 
 
 If Codex is already active while EditorLM changes or repairs the registration, EditorLM verifies the complete generated section and reloads the window automatically. The next activation sees an unchanged canonical configuration, so this cannot create a reload loop. The recovery command remains available for support diagnostics only; managed guidance never asks an end user to run it.
 
+Managed source operations retain the 120-second private-runtime limit. Their bridge request timeout is 150 seconds, so an OCR or conversion cannot be reported as a disconnected extension merely because it is still within that approved processing allowance. EditorLM never retries an interrupted managed operation automatically, because a second OCR invocation could overlap the first operation's project-state updates.
+
 ## Implemented universal page-aware indexing upgrade
 
 Page metadata is required for ordinary citation checking, source navigation, legal exhibits, academic references, and medical records alike. It is therefore part of Stage 8's general retrieval contract, not a medical feature.
