@@ -5,10 +5,20 @@ description: Cloud-managed workflow for creating a verified PDF packet from a us
 
 # Evidence Packet
 
-Find candidate pages with source search, then inspect canonical text, original pages, and needed adjacent context.
+## 1. Select pages
 
-If the user gives a complete exact section/source/page list, validate and build it without another approval. Otherwise present one exact, reasoned list and wait for approval.
+1. Find candidates, then inspect canonical text, originals, and adjacent context.
+2. Build immediately from a complete exact user list.
+3. Otherwise present one exact reasoned list and wait for approval.
 
-Save the approved selection and any covers under `.editorlm/tmp/`, then call `editorlm_build_evidence_pdf`; never assemble a packet ad hoc. Save the PDF under `work/` and its provenance manifest under `.editorlm/knowledge/evidence/`.
+## 2. Build
 
-Preserve originals. Retrieval cannot prove completeness: disclose omissions or uncertainty. For medical material, distinguish documented facts from context and never infer a diagnosis from one item.
+1. Save approved selection and covers under `.editorlm/tmp/`.
+2. Call `editorlm_build_evidence_pdf`; never assemble a packet ad hoc.
+3. Save the PDF under `work/` and the manifest under `.editorlm/knowledge/evidence/`.
+
+## 3. Safeguards
+
+1. Preserve originals.
+2. Disclose omissions or uncertainty.
+3. For medical material, distinguish facts from context; never infer a diagnosis.

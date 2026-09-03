@@ -241,7 +241,7 @@ async function callTool(call: ToolCall): Promise<unknown> {
 }
 
 const tools = [
-  tool("editorlm_project_status", "Refresh EditorLM account allowance status and report corpus-wide completion, individually embeddable source counts, and local index readiness.", {}, []),
+  tool("editorlm_project_status", "Refresh account allowance and report corpus mapping, embedding readiness, and completion. Its processedSources count excludes OCR sources awaiting review; use editorlm_get_source_processing_status for OCR state.", {}, []),
   tool("editorlm_quote_embedding", "Create a local no-provider embedding quote for selected processed sources.", {
     sources: { type: "array", items: { type: "string" }, description: "Registered source-relative paths beneath sources/. Omit for all processed sources." },
   }, []),

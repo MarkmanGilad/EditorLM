@@ -48,7 +48,7 @@ class SkillStoreTests(unittest.TestCase):
         self.assertIn(original, loaded.body)
         self.assertTrue(loaded.body.startswith(protection))
         self.assertTrue(loaded.body.rstrip().endswith(protection))
-        self.assertEqual(loaded.version, "1.0.0")
+        self.assertEqual(loaded.version, "1.0.1")
         self.assertEqual(len(loaded.sha256), 64)
 
     def test_project_tool_guide_is_wrapped_and_platform_rendered(self) -> None:

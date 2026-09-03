@@ -5,10 +5,22 @@ description: Cloud-managed workflow for producing or updating a validated DOCX, 
 
 # Finalize
 
-If the user has not specified a format, offer DOCX, PPTX, PDF, or HTML. Create the selected output under `work/`; distinguish an intermediate copy from a final deliverable. If review is missing, note the recommendation once and honor a direct request.
+## 1. Choose output
 
-Preserve originals. For HTML or PDF from Markdown, use `editorlm_finalize_document`; Pandoc makes HTML and LibreOffice renders PDF. For Hebrew HTML or PDF, read [Hebrew HTML](references/hebrew-html.md). For DOCX, read [DOCX templates](references/docx-templates.md), then use `editorlm_finalize_word`. For Hebrew or mixed-language DOCX, also read [Hebrew DOCX](references/hebrew-docx.md). Do not invoke managed scripts directly.
+1. Offer DOCX, PPTX, PDF, or HTML if unspecified.
+2. Create output under `work/`; distinguish intermediate from final.
+3. Note a missing review recommendation once; honor a direct request.
 
-Always complete structural validation appropriate to the selected format. When a compatible renderer is already available, inspect every page, slide, or HTML view and correct material defects. Do not install a renderer. If visual QA is unavailable, report structural validation only and ask the user to inspect the file before claiming full visual verification.
+## 2. Build
 
-Confirm content and citations. After a successful finalization, call `editorlm_open_project_file` for the created output, then report the file name and folder and say it is open.
+1. Preserve originals and use MCP tools only.
+2. HTML/PDF: `editorlm_finalize_document`; read [Hebrew HTML](references/hebrew-html.md) when needed.
+3. DOCX: read [DOCX templates](references/docx-templates.md), then `editorlm_finalize_word`.
+4. Hebrew/mixed DOCX: also read [Hebrew DOCX](references/hebrew-docx.md).
+
+## 3. Verify and respond
+
+1. Validate structure, content, and citations.
+2. Inspect every affected view when a renderer exists; do not install one.
+3. If visual QA is unavailable, report structural validation only.
+4. Call `editorlm_open_project_file`, then report the output name and folder.

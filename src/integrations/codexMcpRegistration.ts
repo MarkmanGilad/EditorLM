@@ -40,7 +40,8 @@ export async function enableEditorLmMcp(context: vscode.ExtensionContext, regist
 }
 
 async function registerEditorLmMcp(context: vscode.ExtensionContext, registryPath: string): Promise<boolean> {
-  const runtimeServer = await installRuntime(context);
+  const runtime = await installRuntime(context);
+  const runtimeServer = runtime.serverPath;
   const nodeCommand = await findSqliteCapableNodeRuntime();
   const configPath = codexConfigPath();
   await fs.mkdir(path.dirname(configPath), { recursive: true });
@@ -52,7 +53,7 @@ async function registerEditorLmMcp(context: vscode.ExtensionContext, registryPat
   if (!hasCompleteEditorLmMcpRegistration(verified, nodeCommand, runtimeServer, registryPath)) {
     throw new Error("EditorLM could not verify its Codex tool registration.");
   }
-  return changed;
+  return changed || runtime.changed;
 }
 
 export async function disableEditorLmMcp(): Promise<void> {
@@ -66,19 +67,31 @@ export async function disableEditorLmMcp(): Promise<void> {
   void vscode.window.showInformationMessage("EditorLM tools were removed from Codex. Restart Codex to unload them.");
 }
 
-export async function refreshRegisteredMcpRuntime(context: vscode.ExtensionContext): Promise<void> {
-  if (await isEditorLmMcpRegistered()) await installRuntime(context);
+export async function refreshRegisteredMcpRuntime(context: vscode.ExtensionContext): Promise<boolean> {
+  if (!await isEditorLmMcpRegistered()) return false;
+  return (await installRuntime(context)).changed;
 }
 
-async function installRuntime(context: vscode.ExtensionContext): Promise<string> {
+async function installRuntime(context: vscode.ExtensionContext): Promise<{ serverPath: string; changed: boolean }> {
   const runtimeRoot = path.join(context.globalStorageUri.fsPath, "mcp-runtime");
+  const serverPath = path.join(runtimeRoot, "mcp", "server.js");
+  const versionMarker = path.join(runtimeRoot, "editorlm-runtime-version.txt");
+  const extensionVersion = String(context.extension.packageJSON.version ?? "");
+  const installedVersion = await fs.readFile(versionMarker, "utf8").catch(() => "");
+  try {
+    await fs.access(serverPath);
+    if (installedVersion.trim() === extensionVersion) return { serverPath, changed: false };
+  } catch {
+    // A version marker alone is never sufficient: restore a missing runtime.
+  }
   await fs.mkdir(runtimeRoot, { recursive: true });
   for (const folder of ["mcp", "embedding", "gateway", "shared", "core", "impairmentSchedule", "tools"]) {
     const destination = path.join(runtimeRoot, folder);
     await fs.rm(destination, { recursive: true, force: true });
     await fs.cp(path.join(context.extensionPath, "out", "src", folder), destination, { recursive: true, force: true });
   }
-  return path.join(runtimeRoot, "mcp", "server.js");
+  await atomicWrite(versionMarker, `${extensionVersion}\n`);
+  return { serverPath, changed: true };
 }
 
 function codexConfigPath(): string {

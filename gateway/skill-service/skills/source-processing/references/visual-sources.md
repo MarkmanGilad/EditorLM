@@ -4,7 +4,11 @@ Use this route for an image, a scanned PDF, or a PDF with material scanned pages
 
 ## 1. Create page text
 
-Call `editorlm_start_source_ocr` for the approved source, then read its `editorlm_get_source_review_queue` result.
+Call `editorlm_start_source_ocr` in default OCR mode. It routes only empty/noisy pages or pages with more than 20% low-confidence content tokens to review. It starts a local managed OCR job and returns immediately. Poll `editorlm_get_source_processing_status` until that source is `awaiting_review`; do not start it again while it is `processing`. Then read its `editorlm_get_source_review_queue` result.
+
+Do not use `editorlm_project_status.processedSources` to decide whether OCR artifacts exist: that field counts only sources that have already completed canonical text, summaries, and corpus mapping. A source in `awaiting_review` has valid OCR artifacts and must continue to its review queue.
+
+When status is `awaiting_review`: get the queue, review every item, submit every result, then complete the review. Do not restart OCR.
 
 ## 2. Review queued pages
 

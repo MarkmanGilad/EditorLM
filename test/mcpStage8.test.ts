@@ -32,7 +32,9 @@ test("Stage 8 installation consent registers all local tools without a second co
   assert.match(extension, /await mcpRegistrationPromise;/);
   assert.match(extension, /enableEditorLmMcp\(context, bridge\.registryPath\)/);
   assert.match(extension, /reloadCodexForChangedMcpRegistration\(\)/);
+  assert.match(extension, /runtimeChanged \|\| registration\.changed/);
   assert.match(registration, /hasCompleteEditorLmMcpRegistration/);
+  assert.match(registration, /editorlm-runtime-version\.txt/);
   assert.match(extension, /executeCommand\("editorlm\.enableCodexTools"\)/);
   assert.doesNotMatch(registration, /showWarningMessage\(\s*"Finish EditorLM installation/);
 });
@@ -105,9 +107,12 @@ test("Stage 8 reconciles old MCP registration paths automatically", async () => 
   assert.match(enabled, /--bridge-registry/);
 });
 
-test("managed OCR operations outlive the short bridge timeout without duplicate retries", async () => {
+test("managed OCR operations retain a long atomic timeout without duplicate retries", async () => {
   const bridge = await readFile("src/mcp/bridgeClient.ts", "utf8");
-  assert.match(bridge, /method === "managed_tool" \? 150_000 : 30_000/);
+  const managedTools = await readFile("src/tools/managedToolService.ts", "utf8");
+  assert.match(bridge, /operation === "start_source_ocr" \? 16 \* 60_000/);
+  assert.match(managedTools, /const sourceOcrTimeoutMs = 15 \* 60_000/);
+  assert.match(managedTools, /script === "ocr-source\.py" \? sourceOcrTimeoutMs : 120_000/);
   assert.doesNotMatch(bridge, /retry.*managed_tool/i);
 });
 
@@ -191,9 +196,9 @@ test("managed skills preserve the OCR triage, later visual-review, and finalizat
   const visualSources = await readFile("gateway/skill-service/skills/source-processing/references/visual-sources.md", "utf8");
   const resolveUnclear = await readFile("gateway/skill-service/skills/resolve-unclear-sources/SKILL.md", "utf8");
   const finalize = await readFile("gateway/skill-service/skills/finalize/SKILL.md", "utf8");
-  assert.match(sourceProcessing, /default OCR mode/);
-  assert.match(sourceProcessing, /more than 20% low-confidence content tokens/);
-  assert.doesNotMatch(sourceProcessing, /Hebrew or handwriting-heavy scans, use .*Agent Vision mode/);
+  assert.match(sourceProcessing, /Image or scanned PDF/);
+  assert.match(visualSources, /more than 20% low-confidence content tokens/);
+  assert.doesNotMatch(visualSources, /Hebrew or handwriting-heavy scans, use .*Agent Vision mode/);
   assert.match(visualSources, /illogical, contradictory, or requires guessing/);
   assert.match(visualSources, /page-selection Agent Vision mode/);
   assert.match(resolveUnclear, /editorlm_get_source_unresolved_pages/);

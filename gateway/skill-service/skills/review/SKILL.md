@@ -5,21 +5,22 @@ description: Cloud-managed workflow for reviewing a draft against registered ori
 
 # Review
 
-Review and Verify are one action.
+## 1. Review
 
-Compare the document with its Project Subject, plan, requirements, and evidence.
+1. Compare the document with subject, plan, requirements, and evidence.
+2. Check reasoning, structure, completeness, clarity, consistency, claims, and citations.
+3. Verify every material item against originals with direct precise links.
 
-Check reasoning, structure, completeness, clarity, and consistency. Flag unsupported claims and citation errors.
+## 2. Record
 
-Verify every material claim, quotation, citation, and reference against the original source. Each must have a direct, precise source link. Summaries only locate candidates.
+1. Classify: **verified**, **verified with qualification**, **unsupported**, or **not verifiable from available sources**.
+2. Prioritize required corrections.
+3. For full review, create `work/VERIFICATION.md`.
 
-Classify findings as **verified**, **verified with qualification**, **unsupported**, or **not verifiable from available sources**. Prioritize required corrections over optional style changes.
+## 3. Correct
 
-For full review, create `work/VERIFICATION.md`. Do not rewrite unless requested. After each fix, recheck it and update its result in `work/VERIFICATION.md`.
-
-- Do not repeat a completed visual OCR review.
-- If material OCR text is illogical, contradictory, or requires guessing, return that page to visual Source Processing before relying on it.
-
-For broad revisions, propose and apply one or two approved changes at a time. Apply all only when requested.
-
-When required corrections are resolved, continue to Finalize.
+1. Do not rewrite unless requested; recheck every fix.
+2. Do not repeat completed visual OCR review.
+3. Return illogical or uncertain material OCR to visual Source Processing.
+4. For broad revisions, apply one or two approved changes unless asked to complete all.
+5. Continue to Finalize when required corrections resolve.

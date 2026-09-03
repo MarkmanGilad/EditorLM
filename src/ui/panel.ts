@@ -125,12 +125,12 @@ function getActionButton(action: PanelAction): string {
   if (action === "open-folder") return '<button class="primary" data-command="open-folder">Open or Create Project Folder</button>';
   if (action === "open-welcome") return '<button class="primary" data-command="open-welcome">Review Usage Terms</button>';
   return action === "open-setup"
-    ? '<button class="primary" data-command="open-setup">Set Up EditorLM Project</button>'
+    ? '<button class="primary" data-command="open-setup">Continue Setup in EditorLM Panel</button>'
     : "";
 }
 
 function getSetupHtml(languages: SetupLanguages): string {
-  return `<section class="notice"><p><strong>Project setup</strong></p>
+  return `<section class="notice"><p><strong>Continue project setup here</strong></p><p>Choose the languages EditorLM will use, then create the project.</p>
     ${getLanguageChoices("Conversation language", "set-conversation", languages.conversation)}
     ${getLanguageChoices("Artifact language", "set-artifact", languages.artifact)}
     <button class="primary" data-command="create-project">Create EditorLM Project</button>

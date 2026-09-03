@@ -57,6 +57,7 @@ function wordCount(value: string): number {
 }
 
 const managedSkillNames = [
+  "corpus",
   "project-subject",
   "source-processing",
   "resolve-unclear-sources",
@@ -73,6 +74,7 @@ const managedSkillNames = [
 ] as const;
 
 const maximumManagedSkillWords: Record<(typeof managedSkillNames)[number], number> = {
+  "corpus": 140,
   "project-subject": 220,
   "source-processing": 470,
   "resolve-unclear-sources": 180,
@@ -93,7 +95,9 @@ function assertManagedSkillEnvelope(skill: string, name: string, maximumWords: n
   if (name === "project-subject") {
     assert.match(skill, /short context that keeps source processing and summaries relevant/);
   } else if (name === "source-processing") {
-    assert.match(skill, /Turn an approved source into readable text, a neutral source summary, and a Project-Subject summary/);
+    assert.match(skill, /## 1\. Scope/);
+  } else if (name === "corpus") {
+    assert.match(skill, /source-to-artifact corpus map/);
   } else if (name === "resolve-unclear-sources") {
     assert.match(skill, /work\/UNREADABLE_PAGES\.md/);
     assert.match(skill, /Do not embed until all required text is resolved/);
@@ -2085,13 +2089,12 @@ test("the welcome page handles setup without explaining the later workflow", () 
 
   const needsSetup = getWelcomeHtml({ workspaceOpen: true, initialized: false, accountState: "active" });
   assert.match(needsSetup, /Set up this folder/);
-  assert.match(needsSetup, /data-command="open-setup">Set Up EditorLM Project/);
+  assert.match(needsSetup, /data-command="open-setup">Continue Setup in EditorLM Panel/);
   assert.doesNotMatch(needsSetup, /Open or Create Project Folder/);
 
   const choosingLanguages = getWelcomeHtml({ workspaceOpen: true, initialized: false, accountState: "active", setupInProgress: true });
-  assert.match(choosingLanguages, /Choose project languages/);
-  assert.match(choosingLanguages, /EditorLM panel opens automatically on the left/);
-  assert.match(choosingLanguages, /click the EditorLM icon in the Activity Bar/);
+  assert.match(choosingLanguages, /Continue in the EditorLM panel/);
+  assert.match(choosingLanguages, /panel has been opened for you in the Activity Bar/);
   assert.doesNotMatch(choosingLanguages, /data-command="open-setup"/);
 
   const initialized = getWelcomeHtml({ workspaceOpen: true, initialized: true, accountState: "active" });
@@ -2105,8 +2108,15 @@ test("the EditorLM panel renders the one permitted setup button", () => {
     initialized: false,
     primaryAction: "open-setup",
   });
-  assert.match(html, /<button class="primary" data-command="open-setup">Set Up EditorLM Project<\/button>/);
+  assert.match(html, /<button class="primary" data-command="open-setup">Continue Setup in EditorLM Panel<\/button>/);
   assert.doesNotMatch(html, /Ask the agent how to continue/);
+
+  const setupHtml = getEditorLmPanelHtml({
+    initialized: false,
+    setupLanguages: { conversation: "English", artifact: "English" },
+  });
+  assert.match(setupHtml, /Continue project setup here/);
+  assert.match(setupHtml, /Choose the languages EditorLM will use/);
 });
 
 test("the EditorLM panel sends missing installer consent back to the setup page", () => {
@@ -2123,6 +2133,16 @@ test("the EditorLM panel asks for a folder before offering project setup", () =>
   });
   assert.match(html, /data-command="open-folder">Open or Create Project Folder/);
   assert.doesNotMatch(html, /Set Up EditorLM Project/);
+});
+
+test("starting setup opens the EditorLM activity-bar container before its panel", async () => {
+  const extensionSource = await readFile("src/extension.ts", "utf8");
+  const startSetup = extensionSource.slice(
+    extensionSource.indexOf("async startSetup()"),
+    extensionSource.indexOf("async startSignIn()"),
+  );
+  assert.match(startSetup, /workbench\.view\.extension\.editorlm-activitybar/);
+  assert.match(startSetup, /workbench\.action\.openView", "editorlm\.home/);
 });
 
 test("an unconfigured hosted account does not leak a boolean into the panel", () => {

@@ -1,4 +1,5 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
@@ -11,6 +12,10 @@ const execFileAsync = promisify(execFile);
 const pythonVersion = "3.12.10";
 const maxOutputBytes = 1_000_000;
 const maxPageImageBytes = 10_000_000;
+// Scanned medical and legal records can legitimately take several minutes.
+// The bridge stays open longer than this limit, so a normal long OCR run is
+// completed atomically rather than being reported as a failed operation midway.
+const sourceOcrTimeoutMs = 15 * 60_000;
 
 export class ManagedToolError extends Error {
   constructor(readonly code: string, message: string) {
@@ -41,7 +46,11 @@ export class ManagedToolService {
       { sources: {} },
     );
     const records = registry.sources ?? {};
-    const sources: Array<{ path: string; format?: string; state: string; nextAction?: string }> = inventory.unprocessed.map(({ path: sourcePath }) => {
+    const sources: Array<{ path: string; format?: string; state: string; nextAction?: string }> = await Promise.all(inventory.unprocessed.map(async ({ path: sourcePath }) => {
+      const job = await this.ocrJob(sourcePath);
+      if (job?.status === "running" && job.pid && processExists(job.pid)) {
+        return { path: sourcePath, format: getSourceFormat(sourcePath), state: "processing", nextAction: "editorlm_get_source_processing_status" };
+      }
       const record = records[sourcePath];
       const processed = record?.lastProcessed;
       const outcome = record?.lastAttempt?.outcome;
@@ -55,7 +64,7 @@ export class ManagedToolService {
         return { path: sourcePath, format: getSourceFormat(sourcePath), state: "extractable_or_ocr_required", nextAction: "editorlm_extract_source" };
       }
       return { path: sourcePath, format: getSourceFormat(sourcePath), state: "extractable", nextAction: "editorlm_extract_source" };
-    });
+    }));
     sources.push(...inventory.unsupported.map(({ path: sourcePath }) => ({ path: sourcePath, state: "unsupported" })));
     sources.push(...inventory.needsPlacementReview.map(({ path: sourcePath }) => ({ path: sourcePath, state: "incorrectly_placed" })));
     return { sources, excludedCount: inventory.excludedCount };
@@ -72,7 +81,7 @@ export class ManagedToolService {
       if (!pages) throw new ManagedToolError("invalid_ocr_request", "agent_vision_pages requires a page selection.");
       args.push("--agent-vision-pages", pages);
     }
-    return this.run("ocr-source.py", args);
+    return this.startOcrJob(args);
   }
 
   async getSourceReviewQueue(source: string): Promise<unknown> {
@@ -164,7 +173,7 @@ export class ManagedToolService {
       const result = await execFileAsync(python, [scriptPath, "--project-root", this.projectRoot, ...args], {
         cwd: this.projectRoot,
         windowsHide: true,
-        timeout: 120_000,
+        timeout: script === "ocr-source.py" ? sourceOcrTimeoutMs : 120_000,
         maxBuffer: maxOutputBytes,
         env: { ...process.env, EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: pythonVersion },
       });
@@ -174,6 +183,35 @@ export class ManagedToolService {
       if (/wrong_runtime/i.test(stderr)) throw new ManagedToolError("wrong_runtime", "EditorLM managed tools require the private EditorLM runtime.");
       throw new ManagedToolError("managed_tool_failed", "The managed EditorLM operation could not be completed.");
     }
+  }
+
+  private async startOcrJob(args: string[]): Promise<{ status: "started"; source: string }> {
+    const source = this.evidenceSource(String(args[1] ?? ""));
+    const existing = await this.ocrJob(source);
+    if (existing?.status === "running" && existing.pid && processExists(existing.pid)) {
+      throw new ManagedToolError("ocr_in_progress", "OCR is already running for this source.");
+    }
+    const python = privatePythonPath();
+    const scriptPath = path.join(this.projectRoot, ".editorlm", "tools", "ocr-source.py");
+    await fs.access(scriptPath).catch(() => { throw new ManagedToolError("managed_tool_missing", "EditorLM managed tool ocr-source.py is unavailable. Refresh the project assets."); });
+    const jobPath = this.ocrJobPath(source);
+    await fs.mkdir(path.dirname(jobPath), { recursive: true });
+    const child = spawn(python, [scriptPath, "--project-root", this.projectRoot, ...args], {
+      cwd: this.projectRoot, windowsHide: true, stdio: "ignore",
+      env: { ...process.env, EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: pythonVersion },
+    });
+    await fs.writeFile(jobPath, JSON.stringify({ source, status: "running", pid: child.pid, startedAt: new Date().toISOString() }) + "\n", "utf8");
+    child.once("error", () => void fs.writeFile(jobPath, JSON.stringify({ source, status: "failed" }) + "\n", "utf8"));
+    child.once("exit", (code) => void fs.writeFile(jobPath, JSON.stringify({ source, status: code === 0 ? "completed" : "failed" }) + "\n", "utf8"));
+    return { status: "started", source };
+  }
+
+  private ocrJobPath(source: string): string {
+    return path.join(this.projectRoot, ".editorlm", "state", "ocr-jobs", `${createHash("sha256").update(source).digest("hex")}.json`);
+  }
+
+  private async ocrJob(source: string): Promise<{ status?: string; pid?: number } | undefined> {
+    return readJson<{ status?: string; pid?: number } | undefined>(this.ocrJobPath(source), undefined);
   }
 
   private evidenceSource(value: string): string {
@@ -233,6 +271,10 @@ export class ManagedToolService {
     }
     return corrections;
   }
+}
+
+function processExists(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch { return false; }
 }
 
 function correctionResolvesPage(correction: { status?: string } | undefined): boolean {

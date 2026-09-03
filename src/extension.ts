@@ -70,9 +70,9 @@ export function activate(context: vscode.ExtensionContext): void {
     return bridge;
   });
   const mcpRegistrationPromise = bridgePromise.then(async (bridge) => {
-    await refreshRegisteredMcpRuntime(context);
+    const runtimeChanged = await refreshRegisteredMcpRuntime(context);
     const registration = await applyInstallationMcpRegistration(context, bridge.registryPath);
-    if (registration.changed && vscode.extensions.getExtension(codexExtensionId)?.isActive) {
+    if ((runtimeChanged || registration.changed) && vscode.extensions.getExtension(codexExtensionId)?.isActive) {
       await reloadCodexForChangedMcpRegistration();
     }
   });
@@ -414,6 +414,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     welcomeSetupInProgress = true;
     this.setupLanguages = { conversation: "English", artifact: "English" };
     await vscode.commands.executeCommand("workbench.view.explorer");
+    await vscode.commands.executeCommand("workbench.view.extension.editorlm-activitybar");
     await vscode.commands.executeCommand("workbench.action.openView", "editorlm.home");
     this.view?.show(true);
     this.refresh();

@@ -50,10 +50,10 @@ export function getWelcomeHtml(state: WelcomeState): string {
       ? `<h2>Choose your project folder</h2><p>Open an existing folder or create a new one.</p>
         <div class="buttons"><button class="primary" data-command="open-folder">Open or Create Project Folder</button></div>`
       : !state.initialized && state.setupInProgress
-        ? `<h2>Choose project languages</h2><p>The EditorLM panel opens automatically on the left. Choose the conversation and artifact languages there, then click <strong>Create EditorLM Project</strong>. If the panel is hidden, click the EditorLM icon in the Activity Bar.</p>`
+        ? `<h2>Continue in the EditorLM panel</h2><p>Choose the conversation and artifact languages in the EditorLM panel, then click <strong>Create EditorLM Project</strong>. The panel has been opened for you in the Activity Bar.</p>`
       : !state.initialized
         ? `<h2>Set up this folder</h2><p>Create the local EditorLM environment and register files already present under <code>sources/</code>.</p>
-          <div class="buttons"><button class="primary" data-command="open-setup">Set Up EditorLM Project</button></div>`
+          <div class="buttons"><button class="primary" data-command="open-setup">Continue Setup in EditorLM Panel</button></div>`
         : '<div class="agent-direction">Ask the agent how to continue</div>';
   return `<!DOCTYPE html>
 <html lang="en">

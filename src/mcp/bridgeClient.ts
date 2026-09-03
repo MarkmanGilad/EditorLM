@@ -88,9 +88,15 @@ export class LocalExtensionBridgeClient implements EmbeddingBridge {
     const response = await new Promise<BridgeResponse>((resolve, reject) => {
       const socket = net.createConnection(descriptor.pipeName);
       let buffer = "";
-      // Managed OCR/conversion may use the full 120-second private-runtime
-      // allowance. Keep this bridge alive longer; other calls remain short.
-      const timeoutMs = method === "managed_tool" ? 150_000 : 30_000;
+      // OCR of a long scanned record is intentionally one atomic local
+      // operation. Its private-runtime limit is fifteen minutes; leave a
+      // small margin so its final state and review queue reach the caller.
+      // Other managed operations remain bounded at the normal short limit.
+      const operation = typeof params === "object" && params !== null && "operation" in params
+        ? (params as { operation?: unknown }).operation
+        : undefined;
+      const timeoutMs = method === "managed_tool" && operation === "start_source_ocr" ? 16 * 60_000
+        : method === "managed_tool" ? 150_000 : 30_000;
       const timer = setTimeout(() => socket.destroy(new Error("EditorLM extension bridge timed out.")), timeoutMs);
       socket.setEncoding("utf8");
       socket.on("connect", () => socket.write(`${payload}\n`));

@@ -28,7 +28,7 @@ test("project installation contains native envelopes but no complete managed bod
     const manifest = JSON.parse(await readFile(join(root, ".editorlm", "state", "managed-skill-stubs.json"), "utf8")) as {
       skills: Array<{ path: string }>;
     };
-    assert.equal(manifest.skills.length, 13);
+    assert.equal(manifest.skills.length, 14);
     for (const skill of manifest.skills) {
       const installed = await readFile(join(root, ...skill.path.split("/")), "utf8");
       assert.match(installed, /Call the MCP tool `get_skill`/);

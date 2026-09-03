@@ -5,20 +5,23 @@ description: Cloud-managed workflow for writing, revising, expanding, or restruc
 
 # Draft
 
-Read `work/EVIDENCE_GAPS.md` before drafting. If absent, use Evidence Review unless explicitly skipped and record the choice. A plan is recommended, not mandatory: when it is absent, note that recommendation and continue without creating one if the user directly chose to skip it. For an ordinary direct drafting request without a plan, create a short `work/PLAN.md` and ask the user to review it; the user may decline to help write it.
+## 1. Prepare
 
-Write the first section. Unless the user requests all-at-once work, draft one section or propose one or two broad revisions, then wait for approval.
+1. Read `work/EVIDENCE_GAPS.md`; use Evidence Review if absent unless explicitly skipped.
+2. If no plan exists: note the recommendation; create `work/PLAN.md` only for an ordinary direct draft request.
+3. Read one chosen example from `sources/examples/` only after user selection.
 
-Check `sources/examples/` for relevant examples; read one only after the user chooses it.
+## 2. Draft
 
-Read relevant evidence, the document, and approved starters or examples. Create or update a meaningfully named Markdown file under `work/`; never use `DRAFT.md`.
+1. Read relevant originals, the document, and approved starters or examples.
+2. Create or update a named Markdown file under `work/`; never use `DRAFT.md`.
+3. Draft one section or propose one or two broad revisions unless the user requests all-at-once work.
+4. Preserve requested structure and style; examples and starters are not evidence.
+5. Use Finalize for an explicitly requested DOCX or PPTX.
+6. For Hebrew Markdown, read [Hebrew HTML and print direction](../finalize/references/hebrew-html.md).
 
-Preserve the requested structure and permitted style. Starter and example facts are not evidence.
+## 3. Verify and respond
 
-Markdown is the default. Use Finalize for an explicitly requested DOCX or PPTX.
-
-For Hebrew user-facing Markdown, read [Hebrew HTML and print direction](../finalize/references/hebrew-html.md). A `dir="rtl"` wrapper alone is insufficient for printing; include managed RTL CSS. Exclude internal and hidden files.
-
-Ground material claims in original sources. Give every material claim a direct, precise link to its source. Never cite a summary or invent a citation, quotation, page, link, or reference. Mark uncertainty and unsupported claims.
-
-Report the file and folder, say it is open, then recommend drafting or review.
+1. Ground every material claim in an original with a direct precise link.
+2. Mark uncertainty; never invent citations, quotations, pages, links, or references.
+3. Report and open the file, then recommend Draft or Review.

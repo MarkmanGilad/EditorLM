@@ -5,10 +5,20 @@ description: Cloud-managed workflow for answering questions from processed sourc
 
 # Research Sources
 
-Evidence Review normally offers this after it records gaps. The user may also request it after relevant sources are processed; it does not replace Evidence Review.
+## 1. Local sources
 
-For a question about local sources, use the corpus map, summaries, and semantic search to find relevant material. Verify every material finding against the original source and give it a direct, precise source link. If an unprocessed registered source may help, offer Source Processing; do not read it automatically.
+1. Use after relevant processing; it does not replace Evidence Review.
+2. Load `editorlm-corpus`, then use map, summaries, and semantic search.
+3. Verify material findings against originals with direct precise links.
+4. Offer Source Processing for a useful unprocessed source; do not read it automatically.
 
-Create a research note only when the user wants one. Ask for a name or propose a clear name, then create `work/<NAME>.md`. Keep it short, with headings for the question, findings, source links, and open points. One project may have many research notes.
+## 2. Research note
 
-Offer a focused web search or download only with explicit approval for that scope. Save downloaded candidates under `work/retrieved/<site>/`; they are not evidence. Move or copy an original the user approves to `sources/retrieved/<site>/`, then wait for registration and Source Processing before using it as evidence.
+1. Create one only when requested.
+2. Use `work/<NAME>.md` with question, findings, source links, and open points.
+
+## 3. External material
+
+1. Ask approval for focused web search or download.
+2. Save candidates under `work/retrieved/<site>/`; they are not evidence.
+3. Move an approved original to `sources/retrieved/<site>/`, then wait for registration and processing.

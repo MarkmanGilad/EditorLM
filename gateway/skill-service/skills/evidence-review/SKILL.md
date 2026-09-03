@@ -5,14 +5,21 @@ description: Cloud-managed workflow for identifying supported, missing, or uncer
 
 # Evidence Review
 
-Use this after the relevant scope is processed and embedded. Create or refresh and open `work/EVIDENCE_GAPS.md`.
+## 1. Prepare
 
-Check `work/PROJECT_SUBJECT.md`, `CORPUS_MAP.md`, summaries, and originals. Use exact per-source processing and embedding records.
+1. Use after the relevant scope is processed and embedded.
+2. Load `editorlm-corpus`, then read the Project Subject, map, summaries, and originals.
+3. Create or refresh and open `work/EVIDENCE_GAPS.md`.
 
-For each required point, record linked support and missing or uncertain evidence. For legal or disability points, read [Legal and Disability Questions](references/legal-and-disability.md). Before calling evidence missing, check registered unprocessed-source metadata and offer Source Processing.
+## 2. Review
 
-Keep `EVIDENCE_GAPS.md` concise: each material gap has needed evidence, linked support, and next action. State when none remain.
+1. Record linked support and missing or uncertain evidence for every required point.
+2. For legal or disability points, read [Legal and Disability Questions](references/legal-and-disability.md).
+3. Before calling evidence missing, check unprocessed-source metadata and offer Source Processing.
 
-Offer: add a source, process one, supply unreadable-page text, or authorize focused web research. Then offer Research Sources. Do not plan or draft until gaps resolve or the user explicitly skips Evidence Review; record it in the next artifact.
+## 3. Complete
 
-When gaps are resolved or Evidence Review is explicitly skipped, continue to Plan.
+1. Keep every gap concise: needed evidence, linked support, and next action.
+2. Offer: add a source, process one, supply transcription, or authorize focused web research.
+3. Do not plan or draft until resolved or explicitly skipped; record the skip.
+4. Continue to Plan when resolved or skipped.

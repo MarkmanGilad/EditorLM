@@ -311,7 +311,7 @@ ensures that Codex does not open until local runtime installation and automatic 
 
 If Codex is already active while EditorLM changes or repairs the registration, EditorLM verifies the complete generated section and reloads the window automatically. The next activation sees an unchanged canonical configuration, so this cannot create a reload loop. The recovery command remains available for support diagnostics only; managed guidance never asks an end user to run it.
 
-Managed source operations retain the 120-second private-runtime limit. Their bridge request timeout is 150 seconds, so an OCR or conversion cannot be reported as a disconnected extension merely because it is still within that approved processing allowance. EditorLM never retries an interrupted managed operation automatically, because a second OCR invocation could overlap the first operation's project-state updates.
+Managed conversions retain the 120-second private-runtime limit. Conventional OCR of a scanned source has a fifteen-minute private-runtime limit and a sixteen-minute bridge allowance, because a long medical or legal record must finish atomically and publish its review queue before it is reported. EditorLM never retries an interrupted managed operation automatically, because a second OCR invocation could overlap the first operation's project-state updates.
 
 ## Implemented universal page-aware indexing upgrade
 

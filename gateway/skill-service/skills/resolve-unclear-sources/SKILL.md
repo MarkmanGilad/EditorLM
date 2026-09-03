@@ -5,10 +5,23 @@ description: Cloud-managed workflow for presenting unresolved source pages and r
 
 # Resolve Unclear Sources
 
-Use this after Source Processing and before embedding. Read only completed unresolved results through `editorlm_get_source_unresolved_pages`. A pending review item returns to visual Source Processing. Low OCR confidence alone is not a user item. If no unresolved records exist, continue to Embedding.
+## 1. Find unresolved pages
 
-Create or refresh and open `work/UNREADABLE_PAGES.md`. Keep it concise: one bullet per item with an exact original page or file link, the reason text is unavailable, and the needed response.
+1. Use after Source Processing and before embedding.
+2. Call `editorlm_get_source_unresolved_pages` only for completed unresolved results.
+3. Return pending review items to visual Source Processing.
+4. Continue to Embedding if no unresolved records exist.
 
-Offer the user a clearer original under `sources/` or a complete transcription under the item's **User-supplied text** heading. Never change the original. Do not guess, repair, or silently omit text.
+## 2. Ask for resolution
 
-When the user supplies text, submit its complete transcription as `corrected` with `editorlm_submit_source_page_review`, then publish canonical text with `editorlm_complete_source_review` and refresh the affected summaries and corpus records. Do not embed until all required text is resolved. If the user explicitly skips Resolve Unclear Sources, keep the source unembedded and label later work partial.
+1. Create and open `work/UNREADABLE_PAGES.md`.
+2. Use one bullet per item: original link, reason, and needed response.
+3. Offer a clearer original or a complete transcription.
+4. Never change originals or guess missing text.
+
+## 3. Publish
+
+1. Submit supplied text as `corrected`, then call `editorlm_complete_source_review`.
+2. Load `editorlm-corpus` before refreshing records.
+3. Do not embed until required text resolves.
+4. If skipped: keep unembedded and label later work partial.

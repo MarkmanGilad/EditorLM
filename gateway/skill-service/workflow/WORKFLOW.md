@@ -25,6 +25,7 @@ Select the matching available `editorlm-*` skill for every managed action. Its l
 | --- | --- |
 | Project Subject | `editorlm-project-subject` |
 | Source Processing | `editorlm-source-processing` |
+| Inspect or update the corpus map | `editorlm-corpus` |
 | Resolve Unclear Sources | `editorlm-resolve-unclear-sources` |
 | Embedding | `editorlm-embedding` |
 | Evidence Review | `editorlm-evidence-review` |
