@@ -210,6 +210,7 @@ async function dispatchManagedTool(service: ManagedToolService, params: Record<s
     );
     case "complete_source_review": return service.completeSourceReview(requiredBridgeString(params.source, "source"));
     case "update_corpus_map": return service.updateCorpusMap();
+    case "estimate_embedding_tokens": return service.estimateEmbeddingTokens(params.sources === undefined ? undefined : requiredBridgeStringArray(params.sources, "sources"));
     case "build_evidence_pdf": return service.buildEvidencePdf(requiredBridgeString(params.selectionPath, "selectionPath"));
     case "finalize_document": return service.finalizeDocument(
       requiredBridgeString(params.source, "source"), requiredBridgeString(params.output, "output"), requiredFinalizeFormat(params.format),
@@ -240,6 +241,13 @@ function requiredFinalizeFormat(value: unknown): "html" | "pdf" {
 
 function requiredBridgeString(value: unknown, name: string): string {
   if (typeof value !== "string" || !value.trim()) throw codedError("invalid_skill_request", `${name} is required.`);
+  return value;
+}
+
+function requiredBridgeStringArray(value: unknown, name: string): string[] {
+  if (!Array.isArray(value) || value.some((item) => typeof item !== "string" || !item.trim())) {
+    throw codedError("invalid_project_file", `${name} must be an array of non-empty source paths.`);
+  }
   return value;
 }
 

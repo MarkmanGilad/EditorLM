@@ -54,7 +54,7 @@ Packaging context: the project-setup and packaging documents now cover the Windo
 | [EditorLM Account and Embedding Gateway](EditorLM_Account_and_Gateway.md) | The minimal hosted account and embedding-service boundary that protects EditorLM-owned API keys. |
 | [Accounts, Self-Signup, and Billing Plan](Accounts_Signup_and_Billing_Plan.md) | The plan for replacing invite-only access with free self-signup and later paid access: the Render/Supabase/Stripe split under one `app.editorlm.com` surface, and the credit ledger that becomes the source of truth for grants, usage, top-ups, and expiry. |
 | [Supabase Gateway Deployment](../gateway/supabase/README.md) | Deployment order for invite-only account records, embedding calls, and skill-service entitlement/rate-limit authorization. |
-| [Source Processing Design](Source_Processing_Design.md) | The user-controlled flow for turning sources into context-directed knowledge artifacts and local semantic retrieval data. |
+| [Source Processing Design](Source_Processing_Design.md) | User-approved source processing and local retrieval, including optional disability-regulations processing proposed from the Project Subject or a later need. |
 | [Corpus Navigation and Knowledge Architecture](Corpus_Navigation_and_Knowledge_Architecture.md) | Draft complete artifact hierarchy and Codex reading strategy for navigating a large source corpus. |
 | [Project Map File Design](Project_Context_File_Design.md) | The hidden `.editorlm/PROJECT_MAP.md` navigation entry point for `sources/`, `work/`, local knowledge, and managed/user skills. |
 | [Repository Context](Repository_Context.md) | This index of repository documentation. |

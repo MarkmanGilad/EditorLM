@@ -1,5 +1,13 @@
 # Impairment Schedule
 
+## Semantic fallback
+
+- If structured lookup is empty or ambiguous, check whether the regulations are already embedded in this project. If not, recommend processing and embedding them through `editorlm-source-processing`; wait for approval before adding them.
+- Search embedded regulations with `semantic_search_sources`, scoped to their exact registered path under `sources/`.
+- Send minimal diagnosis, anatomy, function, symptom, or deficit terms; never patient identifiers or narratives.
+- Use the existing project index and billing. Reuse unchanged embeddings. If the user declines, continue structured lookup without regulations RAG.
+- Results are navigation candidates, not structured provision records. Verify candidate section IDs with `search_impairment_schedule`; check conditions and source wording before claiming applicability. Explain adapted matches.
+
 Use `search_impairment_schedule` with `view: structured` before reading the retained law source. Search first by diagnosis, body system, function, symptom, or measured finding, never by a person's name, identifier, medical narrative, or document text. If useful, narrow by the returned chapter. Retrieve each plausible result again by its `provision_id`; that result contains the complete structured provision, conditions, percentages, and provenance.
 
 Start classification from the short no-percentage schedule navigation, not from a medical-document topic. Each documented impairment must have a distinct candidate schedule path. If its exact wording has no result, retry with equivalent diagnosis, anatomical, functional, symptom, and deficit terms; select the closest applicable existing path. Do not merge separate impairments or leave one unlinked to a candidate provision.

@@ -1,5 +1,14 @@
 # EditorLM Source Processing Design
 
+## Optional disability regulations
+
+- After the Project Subject is agreed, Source Processing assesses whether the disability regulations are useful and includes them in its proposed processing scope. It may also offer them when a need emerges later.
+- Explain the benefit and normal EditorLM embedding charges. Add the regulations only after explicit scope approval; installation consent alone does not approve adding this source. Declining does not block other sources or structured schedule lookup.
+- Copy the retained `.editorlm/law/impairment-schedule/DisabilityStatue.html` unchanged into `sources/regulations/DisabilityStatue.html`, without overwriting existing material. Use normal registration, HTML extraction, summaries, corpus mapping, and automatic embedding of the approved source. Identify it as legal reference, not patient evidence.
+- Reuse an unchanged indexed copy. A different source version requires review and approval before replacement. Retained version does not establish legal currency.
+- Search by the actual source path through existing semantic search; verify candidate provisions using the structured schedule tool and retained original wording.
+- This supersedes the unshipped shared-vector artifact design: no separate SQLite download, server artifact endpoints, special MCP search scope, installer option, or separate billing mechanism.
+
 ## Contents
 
 - [Purpose](#purpose)

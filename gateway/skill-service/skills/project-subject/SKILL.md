@@ -22,4 +22,4 @@ description: Cloud-managed workflow for defining or refining the compact Project
 
 1. Report file and folder.
 2. Ask for review; apply requested changes directly.
-3. Continue when the user approves.
+3. When approved, activate Source Processing to propose the scope, including optional disability regulations when relevant to the agreed subject.

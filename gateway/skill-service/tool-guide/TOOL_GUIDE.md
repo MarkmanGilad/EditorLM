@@ -10,7 +10,7 @@ Use these product tools; do not edit their scripts or make direct gateway calls.
 | `editorlm_quote_embedding` | Prepare embedding for ready sources. | Installation consent |
 | `editorlm_embed_sources` | Embed the quoted sources. | Installation consent |
 | `editorlm_embedding_status` | Check embedding status and stale sources. | None |
-| `semantic_search_sources` | Find relevant source passages. Verify results in originals. | Installation consent |
+| `semantic_search_sources` | Search embedded project sources by exact source paths, including regulations only after approved Source Processing. Verify candidate law section IDs with `search_impairment_schedule`. | Installation consent; adding regulations requires scope approval |
 | `search_impairment_schedule` | Search the managed impairment schedule. | None |
 | `editorlm_open_project_file` | Open an existing project file; Markdown opens in preview. Open every created or updated file under `work/`. | None |
 | `editorlm_get_source_processing_status` | Read actionable per-source processing state without loading source text. | None |

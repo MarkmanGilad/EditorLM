@@ -11,6 +11,15 @@ description: Cloud-managed workflow for converting an approved source scope into
 2. For an unscoped request: propose the smallest useful scope and wait for approval.
 3. A direct request for one registered source approves that source only.
 4. If the user explicitly skips Project Subject: mark summaries partial.
+5. After Project Subject is agreed, assess whether disability regulations are relevant. If so, include their processing and embedding in the proposed scope, explain the benefit and token charge, and wait for approval. Apply the same rule if the need emerges later; never silently expand an approved scope.
+
+### Optional disability regulations
+
+1. Proceed only when the user approves including the regulations. If declined, continue the other approved sources; do not block them or repeat the offer without a new reason.
+2. Check the registry and embedding status for an existing regulations source. Reuse an unchanged completed copy and its index.
+3. Otherwise copy `.editorlm/law/impairment-schedule/DisabilityStatue.html` unchanged to `sources/regulations/DisabilityStatue.html` using normal file tools. Never overwrite a different existing copy; resolve its version first. If the retained source is missing, report it; do not download a replacement without approval.
+4. Process the registered copy through the normal HTML route, summaries, corpus mapping, and embedding below. The approval covers this complete flow; do not ask again before embedding.
+5. Identify it in summaries as legal reference material, not patient evidence. Record the retained version; do not claim it is current law without a separate currency review.
 
 ## 2. Process
 

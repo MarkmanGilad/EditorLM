@@ -16,6 +16,8 @@ export const editorLmMcpTools = [
   "editorlm_get_rendered_source_page",
   "editorlm_submit_source_page_review",
   "editorlm_complete_source_review",
+  "editorlm_update_corpus_map",
+  "editorlm_estimate_embedding_tokens",
   "editorlm_build_evidence_pdf",
   "editorlm_finalize_document",
   "editorlm_finalize_word",

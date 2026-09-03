@@ -22,6 +22,7 @@ description: Cloud-managed workflow for preparing or revising source-grounded ad
 ## 3. Compare law and evidence
 
 1. Search each impairment with `view: structured` and minimum clinical terms only.
+   Use Medical Evidence Classification's regulation RAG fallback when the result is empty or ambiguous; verify every candidate with the structured tool.
 2. Never send patient identifiers or narrative.
 3. Compare every structured condition with linked evidence.
 4. Request source wording only when needed; quote only `source_text`.

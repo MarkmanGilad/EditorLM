@@ -24,7 +24,7 @@ const bridgePath = argumentValue("--bridge-registry") ?? argumentValue("--bridge
 if (!bridgePath) throw new Error("EditorLM MCP requires --bridge-registry <directory-path>.");
 const defaultProjectRoot = findProjectRoot(process.cwd());
 const bridge = new LocalExtensionBridgeClient(path.resolve(bridgePath));
-const editorLmClientVersion = "1.3.9";
+const editorLmClientVersion = "1.3.17";
 const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 
 input.on("line", (line) => {
@@ -167,6 +167,9 @@ async function callTool(call: ToolCall): Promise<unknown> {
       case "editorlm_update_corpus_map":
         result = await bridge.managedTool(projectRoot, "update_corpus_map", {});
         break;
+      case "editorlm_estimate_embedding_tokens":
+        result = await bridge.managedTool(projectRoot, "estimate_embedding_tokens", { sources: optionalStringArray(args.sources) });
+        break;
       case "editorlm_build_evidence_pdf":
         result = await bridge.managedTool(projectRoot, "build_evidence_pdf", { selectionPath: requiredString(args.selection_path, "selection_path") });
         break;
@@ -298,6 +301,9 @@ const tools = [
     source: { type: "string", minLength: 1, maxLength: 1000 },
   }, ["source"]),
   tool("editorlm_update_corpus_map", "Create or refresh the generated corpus map from canonical processed sources. Call before embedding; it never reads or changes originals.", {}, []),
+  tool("editorlm_estimate_embedding_tokens", "Count local tokenizer tokens for completed mapped sources before embedding. It returns only counts and source paths.", {
+    sources: { type: "array", items: { type: "string" }, description: "Optional completed sources beneath sources/. Omit for the completed corpus." },
+  }, []),
   tool("editorlm_build_evidence_pdf", "Build an evidence PDF from a validated EditorLM selection file.", {
     selection_path: { type: "string", minLength: 1, maxLength: 1000 },
   }, ["selection_path"]),

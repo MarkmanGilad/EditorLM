@@ -16,7 +16,7 @@ description: Cloud-managed workflow for organizing approved medical evidence by 
 2. Create separate impairment headings from that navigation, never from a medical-topic or body-system grouping.
 3. For each documented issue, search `search_impairment_schedule` with diagnosis, anatomy, function, symptom, or deficit terms and `view: structured`. Never send identifiers, narratives, or document text.
 4. If direct wording has no result, retry with equivalent clinical, functional, and anatomical terms and select the closest applicable existing schedule path. Do not merge separate impairments or leave one without a candidate provision path.
-5. Retrieve each candidate `provision_id` before comparison. Request source wording only when needed.
+5. If structured search remains empty or ambiguous, follow the reference's semantic fallback: search the approved embedded regulations using their exact source path, then verify candidate provision IDs with `search_impairment_schedule`. Explain adapted matches; request source wording when needed.
 
 ## 3. Record
 

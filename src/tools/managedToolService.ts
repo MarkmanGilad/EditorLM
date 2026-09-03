@@ -7,6 +7,8 @@ import * as path from "node:path";
 import { readProjectLayoutVersion } from "../core/projectLayout.js";
 import { collectSourceInventory } from "../sources/sourceDiscovery.js";
 import { getSourceFormat, isDirectTextSourcePath } from "../shared/sourceFormats.js";
+import { loadEmbeddableSources } from "../embedding/projectCorpus.js";
+import { chunkSource } from "../embedding/chunker.js";
 
 const execFileAsync = promisify(execFile);
 const pythonVersion = "3.12.10";
@@ -148,6 +150,16 @@ export class ManagedToolService {
     await fs.mkdir(path.join(this.projectRoot, ".editorlm", "knowledge", "corpus"), { recursive: true });
     await fs.writeFile(path.join(this.projectRoot, ...relative.split("/")), lines.join("\n"), "utf8");
     return { path: relative, mappedSources: mapped.map(([source]) => source), complete };
+  }
+
+  async estimateEmbeddingTokens(sourcePaths?: string[]): Promise<{ sourcePaths: string[]; chunkCount: number; estimatedTokens: number }> {
+    const sources = await loadEmbeddableSources(this.projectRoot, sourcePaths);
+    const chunks = sources.flatMap((source) => chunkSource(source));
+    return {
+      sourcePaths: sources.map((source) => source.relativePath),
+      chunkCount: chunks.length,
+      estimatedTokens: chunks.reduce((total, chunk) => total + chunk.estimatedTokens, 0),
+    };
   }
 
   private async hasCanonicalOcr(source: string): Promise<boolean> {
