@@ -1,3 +1,5 @@
+import { get_encoding } from "@dqbd/tiktoken";
+
 export const editorLmEmbeddingModel = "text-embedding-3-large" as const;
 
 const requestIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -74,9 +76,13 @@ export function parseEmbeddingRequest(value: unknown): EmbeddingRequest {
 }
 
 export function estimateEmbeddingReservationTokens(chunks: readonly string[]): number {
-  const encoder = new TextEncoder();
-  const byteCount = chunks.reduce((total, chunk) => total + encoder.encode(chunk).byteLength, 0);
-  return Math.max(1, byteCount + (chunks.length * reservationPaddingTokensPerChunk));
+  const encoder = get_encoding("cl100k_base");
+  try {
+    const tokenCount = chunks.reduce((total, chunk) => total + encoder.encode(chunk).length, 0);
+    return Math.max(1, tokenCount + (chunks.length * reservationPaddingTokensPerChunk));
+  } finally {
+    encoder.free();
+  }
 }
 
 function invalidRequest(message: string): EditorLmEmbeddingGatewayError {

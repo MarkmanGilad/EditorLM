@@ -7,6 +7,7 @@ render.yaml
 Docs/**
 gateway/**
 node_modules/**
+!node_modules/@dqbd/tiktoken/**
 package-lock.json
 .pnpm-store/**
 .vscode/**

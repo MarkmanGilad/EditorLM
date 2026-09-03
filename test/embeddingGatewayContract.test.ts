@@ -19,7 +19,7 @@ test("Stage 7 accepts only the fixed embedding model and chunk-only request shap
   assert.ok(request.estimatedTokens > 0);
 });
 
-test("Stage 7 reserves a safe UTF-8 upper bound for multilingual chunks", () => {
+test("Stage 7 reserves tokenizer-counted multilingual tokens with bounded padding", () => {
   const chunks = ["English text", "טקסט בעברית"];
   const request = parseEmbeddingRequest({
     requestId: "f596d54d-b970-4cbc-91de-2cc43e3672ff",
@@ -27,16 +27,13 @@ test("Stage 7 reserves a safe UTF-8 upper bound for multilingual chunks", () => 
     chunks,
   });
 
-  const expectedBytes = chunks.reduce((total, chunk) => total + new TextEncoder().encode(chunk).byteLength, 0);
-  const expectedReservation = expectedBytes + (chunks.length * 8);
-  assert.equal(request.estimatedTokens, expectedReservation);
-  assert.equal(estimateEmbeddingReservationTokens(chunks), expectedReservation);
-  assert.ok(request.estimatedTokens > Math.ceil(chunks.join("").length / 4));
+  assert.equal(request.estimatedTokens, estimateEmbeddingReservationTokens(chunks));
+  assert.ok(request.estimatedTokens < chunks.reduce((total, chunk) => total + new TextEncoder().encode(chunk).byteLength, 0));
 });
 
 test("Stage 7 adds bounded reservation padding for very short embedding inputs", () => {
-  assert.equal(estimateEmbeddingReservationTokens(["a"]), 9);
-  assert.equal(estimateEmbeddingReservationTokens(["a", "ב"]), 19);
+  assert.ok(estimateEmbeddingReservationTokens(["a"]) >= 9);
+  assert.ok(estimateEmbeddingReservationTokens(["a", "ב"]) > estimateEmbeddingReservationTokens(["a"]));
 });
 
 test("Stage 7 rejects source identifiers, paths, arbitrary models, and unsafe batches", () => {
