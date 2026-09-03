@@ -53,6 +53,14 @@ class ScheduleAppTests(unittest.TestCase):
         self.assertEqual(result.status_code, 401)
         self.assertEqual(result.json(), {"error": "unauthenticated"})
 
+    def test_health_check_validates_both_local_stores_without_authentication(self) -> None:
+        result = self.client.get("/healthz")
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json()["status"], "ok")
+        self.assertIn("catalogVersion", result.json())
+        self.assertIn("datasetVersion", result.json())
+        self.assertEqual(result.headers["cache-control"], "no-store")
+
 
 if __name__ == "__main__":
     unittest.main()

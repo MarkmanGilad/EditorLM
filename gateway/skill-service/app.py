@@ -7,6 +7,7 @@ from typing import Literal
 from uuid import UUID
 
 import httpx
+import uvicorn
 from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -34,6 +35,20 @@ class ScheduleRequest(BaseModel):
     provision_id: str | None = Field(default=None, min_length=1, max_length=500)
     limit: int = Field(default=8, ge=1, le=20)
     view: Literal["structured", "source", "both"] = "structured"
+
+
+@app.get("/healthz")
+async def health(response: Response) -> dict[str, str]:
+    try:
+        loaded = store.load("editorlm-project-subject")
+        dataset_version = schedule_store.manifest.get("datasetVersion")
+        catalog_version = store.manifest.get("catalogVersion")
+        if not loaded.body or not isinstance(dataset_version, str) or not isinstance(catalog_version, str):
+            raise RuntimeError("invalid_store")
+    except (KeyError, OSError, RuntimeError):
+        raise HTTPException(503, "service_unavailable") from None
+    response.headers["Cache-Control"] = "no-store"
+    return {"status": "ok", "catalogVersion": catalog_version, "datasetVersion": dataset_version}
 
 
 @app.exception_handler(HTTPException)
@@ -167,3 +182,7 @@ def required_environment(name: str) -> str:
     if not value:
         raise HTTPException(503, "service_not_configured")
     return value
+
+
+if __name__ == "__main__":
+    uvicorn.run("app:app", host="0.0.0.0", port=int(os.environ.get("PORT", "8080")), access_log=False)

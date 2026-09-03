@@ -6,6 +6,10 @@ This Python service exposes two authenticated, protected EditorLM capabilities:
 - `POST /v1/impairment-schedule/lookup` searches the server-only impairment
   schedule or returns one provision's source locator.
 
+It also exposes unauthenticated `GET /healthz` for deployment readiness. That
+endpoint loads both protected local stores and returns only status and release
+version identifiers; it does not call Supabase or disclose the skill catalog.
+
 Skill bodies and references live as standalone Markdown under `skills/`. All
 structured impairment-schedule JSON, including the manifest, lives under
 `law/`. Neither set is embedded in TypeScript, the extension, or the VSIX.
@@ -33,7 +37,7 @@ for every request.
 
 Build and run the container from this directory. Terminate TLS at the deployment
 platform, disable request and response body logging at every proxy, and expose
-only the two documented `/v1/` endpoints. The supplied container disables
+only the two documented `/v1/` endpoints plus `/healthz`. The supplied container disables
 Uvicorn access logs and runs as a non-root user. Raw schedule queries and
 returned provision data must never be retained in logs.
 
@@ -57,3 +61,12 @@ The tests cover complete skill delivery, all five server-only schedule JSON
 roles, deterministic lookup, source locators, and sampled correspondence between
 structured provisions and the retained HTML. HTTP tests run when the FastAPI
 service dependencies are installed.
+
+## Automated deployment and skill updates
+
+The repository root `render.yaml` defines the Render service, and the GitHub
+workflow `.github/workflows/skill-service.yml` gates automatic deployment on
+tests and a production-container build. For the one-time setup, custom-domain
+step, smoke test, rollback, and the VS Code task that versions, validates,
+commits, and pushes wording-only skill updates, follow
+`Docs/Managed_Service_Deployment.md`.

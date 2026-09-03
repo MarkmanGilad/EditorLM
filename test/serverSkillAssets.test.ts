@@ -72,3 +72,35 @@ test("the extension package excludes server-only skill bodies", async () => {
   }
   await assert.rejects(access(join("resources", "project-shell", "skills", "defaults")));
 });
+
+test("managed service deployment is health-gated and limited to its monorepo subtree", async () => {
+  const blueprint = await readFile("render.yaml", "utf8");
+  assert.match(blueprint, /^\s*rootDir: gateway\/skill-service$/m);
+  assert.match(blueprint, /^\s*healthCheckPath: \/healthz$/m);
+  assert.match(blueprint, /^\s*autoDeployTrigger: checksPass$/m);
+  assert.match(blueprint, /^\s*plan: free$/m);
+  assert.match(blueprint, /SUPABASE_URL[\s\S]*sync: false/);
+  assert.match(blueprint, /SUPABASE_PUBLISHABLE_KEY[\s\S]*sync: false/);
+
+  const workflow = await readFile(join(".github", "workflows", "skill-service.yml"), "utf8");
+  assert.match(workflow, /gateway\/skill-service\/\*\*/);
+  assert.match(workflow, /python -m unittest discover/);
+  assert.match(workflow, /docker build --file Dockerfile \./);
+  assert.match(workflow, /workflow_dispatch/);
+
+  const app = await readFile(join("gateway", "skill-service", "app.py"), "utf8");
+  assert.match(app, /@app\.get\("\/healthz"\)/);
+  assert.match(app, /os\.environ\.get\("PORT", "8080"\)/);
+});
+
+test("wording-only skill publisher versions, validates, and stages only protected server skills", async () => {
+  const publisher = await readFile(join("scripts", "publish-server-skills.ps1"), "utf8");
+  assert.match(publisher, /release_skill\.py --bump-changed/);
+  assert.match(publisher, /validate-skill-service\.ps1/);
+  assert.match(publisher, /git add -- gateway\/skill-service\/skills gateway\/skill-service\/manifest\.json/);
+  assert.doesNotMatch(publisher, /git add\s+\.|git add\s+-A/);
+
+  const tasks = await readFile(join(".vscode", "tasks.json"), "utf8");
+  assert.match(tasks, /EditorLM: publish server skill changes/);
+  assert.match(tasks, /EditorLM: smoke deployed managed service/);
+});

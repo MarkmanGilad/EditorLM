@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: editorlm-managed-service
+    runtime: docker
+    plan: free
+    region: frankfurt
+    rootDir: gateway/skill-service
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    autoDeployTrigger: checksPass
+    maxShutdownDelaySeconds: 30
+    envVars:
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false

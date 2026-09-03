@@ -8,6 +8,57 @@
       "group": "build",
       "problemMatcher": ["$tsc"],
       "label": "EditorLM: compile"
+    },
+    {
+      "type": "shell",
+      "command": "powershell.exe",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\scripts\\validate-skill-service.ps1"],
+      "problemMatcher": [],
+      "label": "EditorLM: validate managed service"
+    },
+    {
+      "type": "shell",
+      "command": "powershell.exe",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "${workspaceFolder}\\scripts\\publish-server-skills.ps1",
+        "-Message",
+        "${input:serverSkillCommitMessage}"
+      ],
+      "problemMatcher": [],
+      "label": "EditorLM: publish server skill changes"
+    },
+    {
+      "type": "shell",
+      "command": "powershell.exe",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "${workspaceFolder}\\scripts\\smoke-managed-service.ps1",
+        "-ServiceUrl",
+        "${input:managedServiceUrl}"
+      ],
+      "problemMatcher": [],
+      "label": "EditorLM: smoke deployed managed service"
+    }
+  ],
+  "inputs": [
+    {
+      "id": "serverSkillCommitMessage",
+      "type": "promptString",
+      "description": "Git commit message for the server-skill wording update",
+      "default": "Update managed server skills"
+    },
+    {
+      "id": "managedServiceUrl",
+      "type": "promptString",
+      "description": "HTTPS origin of the deployed EditorLM managed service",
+      "default": "https://editorlm-managed-service.onrender.com"
     }
   ]
 }
