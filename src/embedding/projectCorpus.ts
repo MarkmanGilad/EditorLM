@@ -27,7 +27,7 @@ interface SourceRecord {
 }
 
 interface LocationMap {
-  schemaVersion?: number;
+  schemaVersion?: 1 | 2 | 3;
   sourcePath?: string;
   entries?: SourceLocation[];
 }
@@ -282,7 +282,7 @@ function resolveInside(root: string, relativePath: string): string {
 
 async function readLocations(target: string): Promise<SourceLocation[]> {
   const value = await readJson<LocationMap>(target);
-  if (![1, 2].includes(value.schemaVersion ?? -1) || !Array.isArray(value.entries)) throw new Error("Source location map is invalid.");
+  if (![1, 2, 3].includes(value.schemaVersion ?? -1) || !Array.isArray(value.entries)) throw new Error("Source location map is invalid.");
   return value.entries
     .filter((entry) => typeof entry.sourceLocation === "string"
       && Number.isInteger(entry.parsedTextLineStart) && Number.isInteger(entry.parsedTextLineEnd))

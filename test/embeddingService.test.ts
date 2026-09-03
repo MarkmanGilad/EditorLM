@@ -168,7 +168,7 @@ test("Stage 8 semantic retrieval returns exact ordered page provenance", async (
     await mkdir(processedDirectory, { recursive: true });
     await writeFile(path.join(processedDirectory, "parsed-text.txt"), "Alpha begins on page one.\n\nAlpha continues on page two.\n", "utf8");
     await writeFile(path.join(processedDirectory, "location-map.json"), JSON.stringify({
-      schemaVersion: 2,
+      schemaVersion: 3,
       sourcePath: "sources/alpha.md",
       entries: [
         { sourcePath: "sources/alpha.md", pageNumber: 1, sourceLocation: "page[1]", parsedTextLineStart: 1, parsedTextLineEnd: 1 },
