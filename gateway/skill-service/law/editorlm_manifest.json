@@ -7,8 +7,6 @@
     "navigationTree": "statute_no_disability.json",
     "fullProvisions": "statute_dict.json",
     "provisionIds": "para_ids.json",
-    "sourcePdf": "DisabilityStatue.pdf",
-    "sourceDocx": "DisabilityStatue.docx",
     "sourceHtml": "DisabilityStatue.html"
   },
   "currency": "Not independently verified. Do not describe this schedule as current without a separate legal-currency review.",

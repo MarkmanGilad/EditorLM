@@ -1,6 +1,6 @@
 # Revised plan: impairment-first medical evidence workflow
 
-**Status:** Implemented historical local baseline. Version 1.3.0 replaces local structured JSON and TypeScript lookup with the Stage 19 authenticated server lookup while preserving the impairment-first workflow and retained local law sources.
+**Status:** Implemented historical local baseline. Version 1.3.0 replaces local structured JSON and TypeScript lookup with the Stage 19 authenticated server lookup while preserving the impairment-first workflow and retained local law HTML.
 
 ## Purpose
 

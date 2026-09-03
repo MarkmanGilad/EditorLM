@@ -451,29 +451,31 @@ test("setup creates a compact project layout with all internal folders under .ed
   ]);
 });
 
-test("project setup copies local law sources but no managed schedule JSON", async () => {
+test("project setup copies only local law HTML and version marker", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-impairment-schedule-"));
   try {
     await initializeProject(root, { conversation: "English", artifact: "English" });
     const sourceDirectory = join("resources", "Law");
     const targetDirectory = join(root, ".editorlm", "law", "impairment-schedule");
-    for (const fileName of [
-      "DisabilityStatue.pdf",
-      "DisabilityStatue.html",
-      "DisabilityStatue.docx",
-      "DisabilityStatue.doc",
-    ]) {
+    for (const fileName of ["DisabilityStatue.html"]) {
       assert.deepEqual(
         await readFile(join(targetDirectory, fileName)),
         await readFile(join(sourceDirectory, fileName)),
         `${fileName} should be copied unchanged`,
       );
     }
+    for (const fileName of ["DisabilityStatue.pdf", "DisabilityStatue.docx", "DisabilityStatue.doc"]) {
+      await assert.rejects(access(join(targetDirectory, fileName)));
+      await writeFile(join(targetDirectory, fileName), "legacy copy", "utf8");
+    }
     assert.equal((await readdir(targetDirectory)).some((name) => name.endsWith(".json")), false);
     assert.match(await readFile(join(targetDirectory, "SOURCE_VERSION"), "utf8"), /^source_version=/m);
     await writeFile(join(targetDirectory, "statute_dict.json"), "{\"legacy\":true}\n", "utf8");
     await restoreEditorLmWorkflowDefaults(root);
     await assert.rejects(access(join(targetDirectory, "statute_dict.json")));
+    for (const fileName of ["DisabilityStatue.pdf", "DisabilityStatue.docx", "DisabilityStatue.doc"]) {
+      await assert.rejects(access(join(targetDirectory, fileName)));
+    }
   } finally {
     await rm(root, { recursive: true, force: true });
   }

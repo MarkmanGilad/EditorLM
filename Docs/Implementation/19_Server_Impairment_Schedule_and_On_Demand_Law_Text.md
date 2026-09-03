@@ -1,10 +1,10 @@
 # Stage 19 — Server Impairment Schedule and On-Demand Local Law Text
 
-**Status:** Implemented in the 1.3.0 codebase; hosted deployment and installed end-to-end evaluation remain. Stage 16 is the historical local baseline.
+**Status:** Implemented in the 1.3.1 codebase; hosted deployment and installed end-to-end evaluation remain. Stage 16 is the historical local baseline.
 
 ## Implementation outcome
 
-Version 1.3.0 moves the five original schedule JSON files and the generated locator JSON under the server-only Python service tree, removes the local TypeScript search implementation and runtime/project JSON copies, and keeps only the retained law sources plus `SOURCE_VERSION` on the desktop. The existing MCP tool now bridges authenticated schedule requests to the managed service and supports `structured`, `source`, and `both`; source text is extracted locally only for a single requested `provision_id`. All 353 provision IDs have digest-checked HTML ranges, and sampled cross-chapter tests compare structured titles and percentages with the extracted HTML. The code is not operational for users until the managed service is deployed and `editorlm.skillServiceUrl` is configured.
+Version 1.3.1 moves the five original schedule JSON files and the generated locator JSON under the server-only Python service tree, removes the local TypeScript search implementation and runtime/project JSON copies, and keeps only `DisabilityStatue.html` plus `SOURCE_VERSION` on the desktop. Redundant PDF, DOCX, and DOC copies are removed during project upgrades. The existing MCP tool now bridges authenticated schedule requests to the managed service and supports `structured`, `source`, and `both`; source text is extracted locally only for a single requested `provision_id`. All 353 provision IDs have digest-checked HTML ranges, and sampled cross-chapter tests compare structured titles and percentages with the extracted HTML. The code is not operational for users until the managed service is deployed and `editorlm.skillServiceUrl` is configured.
 
 ## Purpose
 
@@ -24,7 +24,7 @@ The local `search_impairment_schedule` tool currently loads all five managed JSO
 | `para_ids.json` | Stable provision IDs used to resolve a navigation match to a complete provision. |
 | `statute_dict.json` | Structured provision conditions, percentages, titles, and paths returned to Codex. |
 
-The retained HTML, PDF, and Word files are copied locally but are not read by the lookup tool. A second lookup by `provision_id` still returns the processed wording from `statute_dict.json`; it does not currently return the corresponding original-law text.
+The historical HTML, PDF, and Word copies were not read by the local lookup tool. Stage 19 retains only the HTML because it is the source used for bounded original-law extraction; the PDF and Word copies provided no runtime function.
 
 ## Approved storage boundary
 
@@ -41,7 +41,6 @@ These assets remain standalone Python-service files or data files. Do not embed 
 ### Local desktop
 
 - `DisabilityStatue.html` as the machine-readable retained source used for an optional provision-text request.
-- The retained PDF and Word source copies unless a later, separately approved packaging decision removes them.
 - A minimal non-JSON version marker and integrity digest sufficient to select and validate the matching server release.
 
 No structured schedule JSON remains in the extension runtime or initialized project after migration. The source files remain managed, hidden by the normal clean Explorer view, and protected against accidental editing or deletion by the existing VS Code read-only rules.

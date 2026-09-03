@@ -14,11 +14,13 @@ export interface ProjectLanguages {
 
 const managedDocxTemplates = ["Hebrew-Template.docx", "Hebrew-Template.dotx"] as const;
 const managedLawSourceFiles = [
-  "DisabilityStatue.pdf",
   "DisabilityStatue.html",
+  "SOURCE_VERSION",
+] as const;
+const legacyLocalLawSourceCopies = [
+  "DisabilityStatue.pdf",
   "DisabilityStatue.docx",
   "DisabilityStatue.doc",
-  "SOURCE_VERSION",
 ] as const;
 const legacyLocalScheduleJson = [
   "chapter_description.json",
@@ -212,6 +214,7 @@ async function refreshManagedImpairmentSchedule(rootPath: string): Promise<void>
   await Promise.all(managedLawSourceFiles.map((fileName) =>
     copyFile(join(sourceDirectory, fileName), join(targetDirectory, fileName)),
   ));
+  await Promise.all(legacyLocalLawSourceCopies.map((fileName) => rm(join(targetDirectory, fileName), { force: true })));
   await Promise.all(legacyLocalScheduleJson.map((fileName) => rm(join(targetDirectory, fileName), { force: true })));
 }
 
