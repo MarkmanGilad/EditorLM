@@ -133,9 +133,12 @@ function assertManagedSkillEnvelope(skill: string, name: string, maximumWords: n
     assert.match(skill, /never assemble a packet ad hoc/);
   } else if (name === "medical-evidence-classification") {
     assert.match(skill, /MEDICAL_REFERENCES_BY_IMPAIRMENT\.md/);
+    assert.match(skill, /complete `Relevant documents` list/);
+    assert.match(skill, /do not select a representative document only/);
     assert.match(skill, /Do not diagnose, choose a disability percentage/);
   } else if (name === "medical-committee-argument") {
     assert.match(skill, /Use Medical Evidence Classification first/);
+    assert.match(skill, /complete `Relevant documents` list/);
     assert.match(skill, /Ground every factual assertion, date, quotation/);
   } else {
     assert.match(skill, /shared language, brevity, approval, evidence, writing, and next-action rules in project `AGENTS\.md`/);
