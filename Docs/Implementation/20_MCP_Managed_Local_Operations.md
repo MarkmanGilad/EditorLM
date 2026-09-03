@@ -14,7 +14,7 @@ The new boundary gives the agent stable, meaningful operations; centralizes path
 
 ## Scope
 
-Add these ten MCP operations. `editorlm_open_project_file` already exists and remains the general project-file opening operation.
+Add these MCP operations. `editorlm_open_project_file` already exists and remains the general project-file opening operation.
 
 | MCP tool | Responsibility | Internal implementation |
 | --- | --- | --- |
@@ -22,6 +22,7 @@ Add these ten MCP operations. `editorlm_open_project_file` already exists and re
 | `editorlm_get_source_processing_status` | Read the per-source processing state and the actionable source inventory without loading source text. | Extension-host source discovery plus the existing registry/readiness logic. |
 | `editorlm_start_source_ocr` | Start conventional OCR or prepare a specified page set for Agent Vision. | `ocr-source.py` in its start/preparation mode. |
 | `editorlm_get_source_review_queue` | Return only pages whose review is still required. | Read and validate OCR state. |
+| `editorlm_get_source_unresolved_pages` | Return only completed pages marked unresolved, for the user-decision workflow. | Read validated completed OCR state; never return a stale review queue. |
 | `editorlm_open_source_page` | Open one exact original PDF page when the user asks to view it. | Existing validated PDF-page navigation and custom viewer. |
 | `editorlm_get_rendered_source_page` | Return one queued OCR page image directly to the agent for visual verification. | Validated local OCR manifest and rendered PNG; no user-visible PDF. |
 | `editorlm_submit_source_page_review` | Submit a corrected or complete transcription for one queued page. | `ocr-source.py` correction/state update path. |
@@ -60,7 +61,7 @@ registered source
   -> canonical processed source
 ```
 
-`editorlm_get_source_review_queue` never returns pages that do not need review. `editorlm_submit_source_page_review` accepts only a page currently present in that queue. `editorlm_complete_source_review` must fail closed if the source is not in an eligible state, a required manifest is missing or invalid, or any queued page remains unresolved. It must not publish partial or inferred canonical text.
+`editorlm_get_source_review_queue` never returns pages that do not need review, including after a page submission. `editorlm_get_source_unresolved_pages` is deliberately separate: after publication it returns only durable `unresolved` outcomes, not the stale pre-publication queue. `editorlm_submit_source_page_review` accepts only a page currently present in that queue. `editorlm_complete_source_review` must fail closed if the source is not in an eligible state, a required manifest is missing or invalid, or any queued page remains unresolved. It must not publish partial or inferred canonical text.
 
 ## Private-runtime requirement
 

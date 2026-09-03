@@ -5,7 +5,7 @@ description: Cloud-managed workflow for presenting unresolved source pages and r
 
 # Resolve Unclear Sources
 
-Use this after Source Processing and before embedding. Read only unresolved results through `editorlm_get_source_review_queue`. A pending review item returns to visual Source Processing. Low OCR confidence alone is not a user item. If no unresolved records exist, continue to Embedding.
+Use this after Source Processing and before embedding. Read only completed unresolved results through `editorlm_get_source_unresolved_pages`. A pending review item returns to visual Source Processing. Low OCR confidence alone is not a user item. If no unresolved records exist, continue to Embedding.
 
 Create or refresh and open `work/UNREADABLE_PAGES.md`. Keep it concise: one bullet per item with an exact original page or file link, the reason text is unavailable, and the needed response.
 

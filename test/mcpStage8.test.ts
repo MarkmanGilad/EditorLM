@@ -134,7 +134,7 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
   assert.deepEqual(listed.result?.tools?.map((tool) => tool.name), [
     "editorlm_project_status", "editorlm_quote_embedding", "editorlm_embed_sources",
     "editorlm_embedding_status", "semantic_search_sources", "search_impairment_schedule", "editorlm_open_project_file",
-    "editorlm_get_source_processing_status", "editorlm_extract_source", "editorlm_start_source_ocr", "editorlm_get_source_review_queue", "editorlm_open_source_page", "editorlm_get_rendered_source_page", "editorlm_submit_source_page_review", "editorlm_complete_source_review", "editorlm_build_evidence_pdf", "editorlm_finalize_document", "editorlm_finalize_word",
+    "editorlm_get_source_processing_status", "editorlm_extract_source", "editorlm_start_source_ocr", "editorlm_get_source_review_queue", "editorlm_get_source_unresolved_pages", "editorlm_open_source_page", "editorlm_get_rendered_source_page", "editorlm_submit_source_page_review", "editorlm_complete_source_review", "editorlm_build_evidence_pdf", "editorlm_finalize_document", "editorlm_finalize_word",
     "get_project_workflow", "get_project_tool_guide", "get_skill",
   ]);
   const skillTool = listed.result?.tools?.find((tool) => tool.name === "get_skill");
@@ -147,14 +147,14 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
 
 test("MCP returns the rendered OCR page to the conversation without opening a PDF", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-rendered-page-"));
-  const imagePath = ".editorlm/artifacts/scan/ocr/pages/page-0001.png";
+  const imagePath = ".editorlm/processed/scan/ocr/pages/page-0001.png";
   try {
     await mkdir(join(root, ".editorlm", "state"), { recursive: true });
-    await mkdir(join(root, ".editorlm", "artifacts", "scan", "ocr", "pages"), { recursive: true });
+    await mkdir(join(root, ".editorlm", "processed", "scan", "ocr", "pages"), { recursive: true });
     await writeFile(join(root, ".editorlm", "state", "source-registry.json"), JSON.stringify({
-      sources: { "sources/scan.pdf": { ocrPending: { reviewQueuePath: ".editorlm/artifacts/scan/ocr/review-queue.json" } } },
+      sources: { "sources/scan.pdf": { ocrPending: { reviewQueuePath: ".editorlm/processed/scan/ocr/review-queue.json" } } },
     }), "utf8");
-    await writeFile(join(root, ".editorlm", "artifacts", "scan", "ocr", "manifest.json"), JSON.stringify({ pages: [{ page: 1, imagePath }] }), "utf8");
+    await writeFile(join(root, ".editorlm", "processed", "scan", "ocr", "manifest.json"), JSON.stringify({ pages: [{ page: 1, imagePath }] }), "utf8");
     await writeFile(join(root, ...imagePath.split("/")), Buffer.from([137, 80, 78, 71]));
     const service = new ManagedToolService(root, async () => { throw new Error("The PDF viewer must not open for a rendered-page request."); });
     const result = await service.getRenderedPage("sources/scan.pdf", 1);
@@ -162,6 +162,43 @@ test("MCP returns the rendered OCR page to the conversation without opening a PD
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("MCP filters submitted pages from the review queue and retains completed unresolved pages", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-ocr-state-"));
+  const ocrRoot = join(root, ".editorlm", "processed", "scan", "ocr");
+  try {
+    await mkdir(join(root, ".editorlm", "state"), { recursive: true });
+    await mkdir(ocrRoot, { recursive: true });
+    await writeFile(join(root, ".editorlm", "state", "source-registry.json"), JSON.stringify({
+      sources: { "sources/scan.pdf": { lastProcessed: { ocrManifestPath: ".editorlm/processed/scan/ocr/manifest.json" } } },
+    }), "utf8");
+    await writeFile(join(ocrRoot, "manifest.json"), JSON.stringify({ pages: [{ page: 1 }, { page: 2 }] }), "utf8");
+    await writeFile(join(ocrRoot, "review-queue.json"), JSON.stringify({ items: [{ id: "page-0001" }, { id: "page-0002" }] }), "utf8");
+    await writeFile(join(ocrRoot, "corrections.jsonl"), `${JSON.stringify({ itemId: "page-0001", status: "confirmed" })}\n${JSON.stringify({ itemId: "page-0002", status: "unresolved", note: "handwriting is illegible" })}\n`, "utf8");
+    const service = new ManagedToolService(root, async () => undefined);
+    assert.deepEqual(await service.getSourceReviewQueue("sources/scan.pdf"), { items: [] });
+    assert.deepEqual(await service.getSourceUnresolvedPages("sources/scan.pdf"), {
+      source: "sources/scan.pdf", items: [{ itemId: "page-0002", page: 2, note: "handwriting is illegible", hasReviewedText: false }],
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("managed skills preserve the OCR triage, later visual-review, and finalization contracts", async () => {
+  const sourceProcessing = await readFile("gateway/skill-service/skills/source-processing/SKILL.md", "utf8");
+  const visualSources = await readFile("gateway/skill-service/skills/source-processing/references/visual-sources.md", "utf8");
+  const resolveUnclear = await readFile("gateway/skill-service/skills/resolve-unclear-sources/SKILL.md", "utf8");
+  const finalize = await readFile("gateway/skill-service/skills/finalize/SKILL.md", "utf8");
+  assert.match(sourceProcessing, /default OCR mode/);
+  assert.match(sourceProcessing, /more than 20% low-confidence content tokens/);
+  assert.doesNotMatch(sourceProcessing, /Hebrew or handwriting-heavy scans, use .*Agent Vision mode/);
+  assert.match(visualSources, /illogical, contradictory, or requires guessing/);
+  assert.match(visualSources, /page-selection Agent Vision mode/);
+  assert.match(resolveUnclear, /editorlm_get_source_unresolved_pages/);
+  assert.doesNotMatch(resolveUnclear, /editorlm_get_source_review_queue/);
+  assert.match(finalize, /editorlm_open_project_file/);
 });
 
 test("Stage 8 packaging includes explicit enable/remove commands without adding panel workflow controls", async () => {

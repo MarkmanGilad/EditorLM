@@ -11,6 +11,7 @@ export const editorLmMcpTools = [
   "editorlm_extract_source",
   "editorlm_start_source_ocr",
   "editorlm_get_source_review_queue",
+  "editorlm_get_source_unresolved_pages",
   "editorlm_open_source_page",
   "editorlm_get_rendered_source_page",
   "editorlm_submit_source_page_review",

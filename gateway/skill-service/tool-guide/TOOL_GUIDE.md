@@ -17,6 +17,7 @@ Use these product tools; do not edit their scripts or make direct gateway calls.
 | `editorlm_extract_source` | Extract one supported source beneath `sources/`. | Source Processing scope |
 | `editorlm_start_source_ocr` | Start OCR or prepare selected pages for Agent Vision. | Source Processing scope |
 | `editorlm_get_source_review_queue` | Read only pages that currently require review. | Source Processing scope |
+| `editorlm_get_source_unresolved_pages` | Read only completed pages recorded as unresolved, with their page number and note. | Resolve Unclear Sources scope |
 | `editorlm_open_source_page` | Open one exact original PDF page for review or verification. | None |
 | `editorlm_get_rendered_source_page` | Return one rendered OCR page directly to the conversation for visual verification. It does not open a user-visible PDF. | None |
 | `editorlm_submit_source_page_review` | Submit one reviewed page without publishing canonical text. | Source Processing scope |
@@ -31,7 +32,7 @@ Use these product tools; do not edit their scripts or make direct gateway calls.
 
 ## Conversion
 
-Directly readable Markdown, plain text, source code, and supported text configuration are reconciled automatically. For a supported conversion, use `editorlm_extract_source`. For scanned or image sources, use `editorlm_start_source_ocr`, then work only from `editorlm_get_source_review_queue`; submit each page with `editorlm_submit_source_page_review` and call `editorlm_complete_source_review` only after the queue is resolved. Never guess unreadable text or run managed scripts directly.
+Directly readable Markdown, plain text, source code, and supported text configuration are reconciled automatically. For a supported conversion, use `editorlm_extract_source`. For scanned or image sources, start `editorlm_start_source_ocr` in its default OCR mode; it queues only empty/noisy pages or pages with more than 20% low-confidence content tokens. Work only from `editorlm_get_source_review_queue`; submit each page with `editorlm_submit_source_page_review` and call `editorlm_complete_source_review` only after the queue is resolved. During later summarization or verification, use Agent Vision for a named unreviewed page only when relevant OCR cannot be used without material guessing. Never guess unreadable text or run managed scripts directly.
 
 <!-- editorlm-evidence-pdf-tool: v2 -->
 ## Evidence PDF

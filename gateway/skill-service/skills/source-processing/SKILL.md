@@ -13,7 +13,7 @@ For an unscoped request, use the Project Subject, source registry, and corpus ma
 
 - Use only EditorLM MCP tools; do not check or use system PDF/OCR commands or managed scripts directly.
 - Process one scanned source at a time.
-- For Hebrew or handwriting-heavy scans, use `editorlm_start_source_ocr` in an Agent Vision mode. Do not use ad-hoc commands or environment changes.
+- For every scanned source, start with `editorlm_start_source_ocr` in its default OCR mode. It routes only pages with empty/noisy output or more than 20% low-confidence content tokens to visual review. Use Agent Vision only for a named page or range when relevant OCR text cannot be used without material guessing. Do not use ad-hoc commands or environment changes.
 
 Choose exactly one complete route; do not combine routes or return here for later steps:
 

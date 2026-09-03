@@ -198,6 +198,7 @@ async function dispatchManagedTool(service: ManagedToolService, params: Record<s
       params.pages === undefined ? undefined : requiredBridgeString(params.pages, "pages"),
     );
     case "get_source_review_queue": return service.getSourceReviewQueue(requiredBridgeString(params.source, "source"));
+    case "get_source_unresolved_pages": return service.getSourceUnresolvedPages(requiredBridgeString(params.source, "source"));
     case "open_source_page": return service.openPage(requiredBridgeString(params.source, "source"), requiredBridgeInteger(params.page, "page"));
     case "get_rendered_source_page": return service.getRenderedPage(requiredBridgeString(params.source, "source"), requiredBridgeInteger(params.page, "page"));
     case "submit_source_page_review": return service.submitSourcePageReview(

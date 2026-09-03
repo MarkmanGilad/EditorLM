@@ -24,7 +24,7 @@ const bridgePath = argumentValue("--bridge-registry") ?? argumentValue("--bridge
 if (!bridgePath) throw new Error("EditorLM MCP requires --bridge-registry <directory-path>.");
 const defaultProjectRoot = findProjectRoot(process.cwd());
 const bridge = new LocalExtensionBridgeClient(path.resolve(bridgePath));
-const editorLmClientVersion = "1.3.8";
+const editorLmClientVersion = "1.3.9";
 const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 
 input.on("line", (line) => {
@@ -135,6 +135,9 @@ async function callTool(call: ToolCall): Promise<unknown> {
         break;
       case "editorlm_get_source_review_queue":
         result = await bridge.managedTool(projectRoot, "get_source_review_queue", { source: requiredString(args.source, "source") });
+        break;
+      case "editorlm_get_source_unresolved_pages":
+        result = await bridge.managedTool(projectRoot, "get_source_unresolved_pages", { source: requiredString(args.source, "source") });
         break;
       case "editorlm_open_source_page":
         result = await bridge.managedTool(projectRoot, "open_source_page", { source: requiredString(args.source, "source"), page: requiredInteger(args.page, "page") });
@@ -273,6 +276,9 @@ const tools = [
     pages: { type: "string", minLength: 1, maxLength: 1000, description: "Required only with agent_vision_pages; comma-separated one-based pages or ranges." },
   }, ["source"]),
   tool("editorlm_get_source_review_queue", "Return only currently unresolved review pages for an OCR-prepared source.", {
+    source: { type: "string", minLength: 1, maxLength: 1000 },
+  }, ["source"]),
+  tool("editorlm_get_source_unresolved_pages", "Return only pages recorded as unresolved after OCR review, including their page number and uncertainty note.", {
     source: { type: "string", minLength: 1, maxLength: 1000 },
   }, ["source"]),
   tool("editorlm_open_source_page", "Open one exact original PDF page for source review or verification.", {

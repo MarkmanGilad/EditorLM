@@ -5,7 +5,7 @@ description: Cloud-managed workflow for writing, revising, expanding, or restruc
 
 # Draft
 
-Read `work/EVIDENCE_GAPS.md` before drafting. If absent, use Evidence Review unless explicitly skipped and record the choice. `work/PLAN.md` cannot be skipped; if absent, use Plan. The user may decline to help write it.
+Read `work/EVIDENCE_GAPS.md` before drafting. If absent, use Evidence Review unless explicitly skipped and record the choice. A plan is recommended, not mandatory: when it is absent, note that recommendation and continue without creating one if the user directly chose to skip it. For an ordinary direct drafting request without a plan, create a short `work/PLAN.md` and ask the user to review it; the user may decline to help write it.
 
 Write the first section. Unless the user requests all-at-once work, draft one section or propose one or two broad revisions, then wait for approval.
 

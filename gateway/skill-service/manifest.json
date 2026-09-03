@@ -1,5 +1,5 @@
 {
-  "catalogVersion": "9",
+  "catalogVersion": "10",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
     "version": "1.0.0",
@@ -7,8 +7,8 @@
   },
   "projectToolGuide": {
     "file": "tool-guide/TOOL_GUIDE.md",
-    "version": "1.0.4",
-    "minimumClientVersion": "1.3.8"
+    "version": "1.0.5",
+    "minimumClientVersion": "1.3.9"
   },
   "minimumClientVersion": "1.3.0",
   "skills": {
@@ -33,7 +33,7 @@
     },
     "editorlm-finalize": {
       "directory": "finalize",
-      "version": "1.0.2"
+      "version": "1.0.3"
     },
     "editorlm-medical-committee-argument": {
       "directory": "medical-committee-argument",
@@ -45,7 +45,7 @@
     },
     "editorlm-plan": {
       "directory": "plan",
-      "version": "1.0.1"
+      "version": "1.0.2"
     },
     "editorlm-project-subject": {
       "directory": "project-subject",
@@ -57,7 +57,7 @@
     },
     "editorlm-resolve-unclear-sources": {
       "directory": "resolve-unclear-sources",
-      "version": "1.0.2"
+      "version": "1.0.3"
     },
     "editorlm-review": {
       "directory": "review",
@@ -65,7 +65,7 @@
     },
     "editorlm-source-processing": {
       "directory": "source-processing",
-      "version": "1.0.2"
+      "version": "1.0.3"
     }
   }
 }

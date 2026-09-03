@@ -59,7 +59,7 @@ class SkillStoreTests(unittest.TestCase):
         self.assertNotIn("{{PRIVATE_PYTHON_COMMAND}}", loaded.body)
         self.assertTrue(loaded.body.startswith(protection))
         self.assertTrue(loaded.body.rstrip().endswith(protection))
-        self.assertEqual(loaded.version, "1.0.4")
+        self.assertEqual(loaded.version, "1.0.5")
         self.assertEqual(len(loaded.sha256), 64)
 if __name__ == "__main__":
     unittest.main()

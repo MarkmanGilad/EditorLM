@@ -77,18 +77,38 @@ export class ManagedToolService {
 
   async getSourceReviewQueue(source: string): Promise<unknown> {
     const root = await this.ocrRoot(this.evidenceSource(source));
-    return readJson(path.join(root, "review-queue.json"), { items: [] });
+    const queue = await readJson<{ sourcePath?: string; items?: Array<{ id?: string }> }>(path.join(root, "review-queue.json"), { items: [] });
+    const corrections = await this.readCorrections(root);
+    return {
+      ...queue,
+      items: (queue.items ?? []).filter((item) => !item.id || !correctionResolvesPage(corrections.get(item.id))),
+    };
+  }
+
+  async getSourceUnresolvedPages(source: string): Promise<{ source: string; items: Array<{ itemId: string; page: number; note: string; hasReviewedText: boolean }> }> {
+    const sourcePath = this.evidenceSource(source);
+    const root = await this.ocrRoot(sourcePath);
+    const manifest = await readJson<{ pages?: Array<{ page?: number }> }>(path.join(root, "manifest.json"), {});
+    const pageByItemId = new Map<string, number>((manifest.pages ?? []).flatMap((page) => Number.isInteger(page.page) ? [[`page-${String(page.page).padStart(4, "0")}`, page.page] as [string, number]] : []));
+    const corrections = await this.readCorrections(root);
+    const items = [...corrections.entries()]
+      .filter(([, correction]) => correction.status === "unresolved")
+      .flatMap(([itemId, correction]) => {
+        const page = pageByItemId.get(itemId);
+        return page === undefined ? [] : [{ itemId, page, note: correction.note ?? "", hasReviewedText: Boolean(correction.reviewedText?.trim()) }];
+      });
+    return { source: sourcePath, items };
   }
 
   async submitSourcePageReview(source: string, itemId: string, status: "confirmed" | "corrected" | "unresolved", reviewedText?: string, note?: string): Promise<{ itemId: string; status: string }> {
     const root = await this.ocrRoot(this.evidenceSource(source));
-    const queue = await readJson<{ items?: Array<{ id?: string }> }>(path.join(root, "review-queue.json"), { items: [] });
+    const queue = await this.getSourceReviewQueue(source) as { items?: Array<{ id?: string }> };
     if (!queue.items?.some((item) => item.id === itemId)) throw new ManagedToolError("review_item_not_found", "The review item is not currently queued.");
     if (status === "corrected" && !reviewedText?.trim()) throw new ManagedToolError("invalid_review", "A corrected review requires complete reviewed text.");
     if (status === "unresolved" && !note?.trim()) throw new ManagedToolError("invalid_review", "An unresolved review requires a note.");
     const correctionsPath = path.join(root, "corrections.jsonl");
-    const existing = await fs.readFile(correctionsPath, "utf8").catch(() => "");
-    if (existing.split(/\r?\n/).some((line) => line && JSON.parse(line).itemId === itemId)) throw new ManagedToolError("review_already_submitted", "A review for this page was already submitted.");
+    const corrections = await this.readCorrections(root);
+    if (corrections.has(itemId)) throw new ManagedToolError("review_already_submitted", "A review for this page was already submitted.");
     await fs.appendFile(correctionsPath, `${JSON.stringify({ itemId, status, ...(reviewedText ? { reviewedText } : {}), ...(note ? { note } : {}) })}\n`, "utf8");
     return { itemId, status };
   }
@@ -127,7 +147,7 @@ export class ManagedToolService {
     const manifest = await readJson<{ pages?: Array<{ page?: number; imagePath?: string }> }>(path.join(root, "manifest.json"), {});
     const imagePath = manifest.pages?.find((entry) => entry.page === page)?.imagePath;
     if (!imagePath) throw new ManagedToolError("rendered_page_not_found", "No rendered page image is available for this source page.");
-    const image = this.projectArtifactPath(imagePath);
+    const image = this.projectManagedPath(imagePath);
     let bytes: Buffer;
     try { bytes = await fs.readFile(image); } catch { throw new ManagedToolError("rendered_page_not_found", "The rendered page image is unavailable."); }
     if (bytes.byteLength > maxPageImageBytes) {
@@ -179,23 +199,44 @@ export class ManagedToolService {
   }
 
   private async ocrRoot(source: string): Promise<string> {
-    const registry = await readJson<{ sources?: Record<string, { ocrPending?: { reviewQueuePath?: string } }> }>(path.join(this.projectRoot, ".editorlm", "state", "source-registry.json"), {});
-    const queuePath = registry.sources?.[source]?.ocrPending?.reviewQueuePath;
-    if (!queuePath) throw new ManagedToolError("ocr_not_started", "OCR review has not been prepared for this source.");
-    const absolute = path.resolve(this.projectRoot, ...queuePath.split("/"));
-    if (!absolute.startsWith(`${path.resolve(this.projectRoot)}${path.sep}`)) throw new ManagedToolError("invalid_ocr_state", "OCR state path is invalid.");
+    const registry = await readJson<{ sources?: Record<string, { ocrPending?: { reviewQueuePath?: string }; lastProcessed?: { ocrManifestPath?: string } }> }>(path.join(this.projectRoot, ".editorlm", "state", "source-registry.json"), {});
+    const record = registry.sources?.[source];
+    const statePath = record?.ocrPending?.reviewQueuePath ?? record?.lastProcessed?.ocrManifestPath;
+    if (!statePath) throw new ManagedToolError("ocr_not_started", "OCR review has not been prepared for this source.");
+    const absolute = this.projectManagedPath(statePath);
     return path.dirname(absolute);
   }
 
-  private projectArtifactPath(relative: string): string {
-    if (typeof relative !== "string" || !relative.startsWith(".editorlm/artifacts/") || relative.includes("\\")) {
+  private projectManagedPath(relative: string): string {
+    if (typeof relative !== "string" || !relative.startsWith(".editorlm/processed/") || relative.includes("\\")) {
       throw new ManagedToolError("invalid_ocr_state", "Rendered-page state is invalid.");
     }
     const target = path.resolve(this.projectRoot, ...relative.split("/"));
-    const artifactRoot = path.resolve(this.projectRoot, ".editorlm", "artifacts");
-    if (!target.startsWith(`${artifactRoot}${path.sep}`)) throw new ManagedToolError("invalid_ocr_state", "Rendered-page state is invalid.");
+    const processedRoot = path.resolve(this.projectRoot, ".editorlm", "processed");
+    if (!target.startsWith(`${processedRoot}${path.sep}`)) throw new ManagedToolError("invalid_ocr_state", "Rendered-page state is invalid.");
     return target;
   }
+
+  private async readCorrections(root: string): Promise<Map<string, { status?: string; note?: string; reviewedText?: string }>> {
+    const content = await fs.readFile(path.join(root, "corrections.jsonl"), "utf8").catch(() => "");
+    const corrections = new Map<string, { status?: string; note?: string; reviewedText?: string }>();
+    for (const line of content.split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      let value: { itemId?: unknown; status?: unknown; note?: unknown; reviewedText?: unknown };
+      try { value = JSON.parse(line) as typeof value; } catch { throw new ManagedToolError("invalid_ocr_state", "OCR review state is invalid."); }
+      if (typeof value.itemId !== "string" || corrections.has(value.itemId)) throw new ManagedToolError("invalid_ocr_state", "OCR review state is invalid.");
+      corrections.set(value.itemId, {
+        ...(typeof value.status === "string" ? { status: value.status } : {}),
+        ...(typeof value.note === "string" ? { note: value.note } : {}),
+        ...(typeof value.reviewedText === "string" ? { reviewedText: value.reviewedText } : {}),
+      });
+    }
+    return corrections;
+  }
+}
+
+function correctionResolvesPage(correction: { status?: string } | undefined): boolean {
+  return correction?.status === "confirmed" || correction?.status === "corrected" || correction?.status === "unresolved";
 }
 
 function privatePythonPath(): string {

@@ -11,4 +11,4 @@ Preserve originals. For HTML or PDF from Markdown, use `editorlm_finalize_docume
 
 Always complete structural validation appropriate to the selected format. When a compatible renderer is already available, inspect every page, slide, or HTML view and correct material defects. Do not install a renderer. If visual QA is unavailable, report structural validation only and ask the user to inspect the file before claiming full visual verification.
 
-Confirm content and citations. Report the file name and folder, and say it is open.
+Confirm content and citations. After a successful finalization, call `editorlm_open_project_file` for the created output, then report the file name and folder and say it is open.

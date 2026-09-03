@@ -5,7 +5,7 @@ description: Cloud-managed workflow for creating or revising a source-grounded w
 
 # Plan
 
-Plan cannot be skipped. Ask the user for the document structure, or offer to draft one from the Project Subject and evidence; if they decline, create `work/PLAN.md` yourself and continue.
+Plan is recommended, not mandatory. When the user directly asks for a later action, briefly note the skipped recommendation and continue without creating `work/PLAN.md` automatically. When planning is requested, ask for the document structure, or offer to draft one from the Project Subject and evidence; if they decline, create `work/PLAN.md` yourself and continue.
 
 Check `sources/examples/` for relevant examples. Read one only after the user chooses it.
 
