@@ -14,6 +14,9 @@ A starter supplies project-specific content or structure; it is not a formatting
 
 ## Create the copy
 
+- `editorlm_finalize_word` defaults to `open_in: "word"`: open the validated result in Word and leave it open.
+- If the user requests no opening, pass `open_in: "none"` and do not call a separate file-opening tool. Existing user Word windows are untouched.
+
 For the Word route, Word creates a DOCX from the selected DOTX and places the parsed, formatted HTML at the explicit template marker. For the no-Word route, Pandoc creates the DOCX with the DOCX reference template. In both cases, inspect available styles and preserve existing paragraph or character styles.
 
 Do not create styles or set direct fonts, alignment, sizes, indentation, spacing, line spacing, or `w:jc`. The Hebrew tool may add its permitted bidi, language, and native-list metadata. If a needed style or destination is missing, ask the user. Report any requested custom-style exception.

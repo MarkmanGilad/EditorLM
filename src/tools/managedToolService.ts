@@ -189,8 +189,11 @@ export class ManagedToolService {
     return this.run("finalize-document.py", ["--source", this.workPath(source, ".md"), "--output", this.workPath(output, `.${format}`), "--format", format]);
   }
 
-  async finalizeWord(source: string, output?: string, template?: string): Promise<unknown> {
-    const args = ["--source", this.workPath(source, [".md", ".html"]), "--open-in", "none"];
+  async finalizeWord(source: string, output?: string, template?: string, openIn: unknown = "word"): Promise<unknown> {
+    if (openIn !== "word" && openIn !== "none") {
+      throw new ManagedToolError("invalid_open_in", "open_in must be word or none.");
+    }
+    const args = ["--source", this.workPath(source, [".md", ".html"]), "--open-in", openIn];
     if (output) args.push("--output", this.workPath(output, ".docx"));
     if (template) args.push("--template", this.projectRelative(template));
     return this.run("finalize-word.py", args);

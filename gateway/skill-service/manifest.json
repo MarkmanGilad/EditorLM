@@ -1,5 +1,5 @@
 {
-  "catalogVersion": "19",
+  "catalogVersion": "20",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
     "version": "1.0.2",
@@ -37,7 +37,7 @@
     },
     "editorlm-finalize": {
       "directory": "finalize",
-      "version": "1.0.3"
+      "version": "1.0.4"
     },
     "editorlm-medical-committee-argument": {
       "directory": "medical-committee-argument",
