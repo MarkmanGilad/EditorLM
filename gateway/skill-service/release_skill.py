@@ -15,6 +15,7 @@ REPOSITORY_ROOT = SERVICE_ROOT.parent.parent
 MANIFEST_PATH = SERVICE_ROOT / "manifest.json"
 MANIFEST_REPOSITORY_PATH = "gateway/skill-service/manifest.json"
 SKILLS_REPOSITORY_PREFIX = "gateway/skill-service/skills/"
+WORKFLOW_REPOSITORY_PATH = "gateway/skill-service/workflow/WORKFLOW.md"
 SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 
 
@@ -26,21 +27,22 @@ def main() -> None:
         parser.error("--bump-changed is required")
 
     changed_paths = repository_changes()
-    unsupported = sorted(path for path in changed_paths
-                         if path != MANIFEST_REPOSITORY_PATH and not path.startswith(SKILLS_REPOSITORY_PREFIX))
+    unsupported = sorted(path for path in changed_paths if path not in (MANIFEST_REPOSITORY_PATH, WORKFLOW_REPOSITORY_PATH)
+                         and not path.startswith(SKILLS_REPOSITORY_PREFIX))
     if unsupported:
         raise RuntimeError(
             "The simple skill publisher accepts only skill Markdown and manifest changes. "
             f"Commit service-code changes through the normal development flow first: {unsupported}"
         )
     changed_directories = changed_skill_directories(changed_paths)
-    if not changed_directories:
-        raise RuntimeError("No changed server skill files were found.")
+    workflow_changed = WORKFLOW_REPOSITORY_PATH in changed_paths
+    if not changed_directories and not workflow_changed:
+        raise RuntimeError("No changed managed guidance files were found.")
 
     base = json.loads(git_output("show", f"HEAD:{MANIFEST_REPOSITORY_PATH}"))
     current_text = MANIFEST_PATH.read_text(encoding="utf-8")
     current = json.loads(current_text)
-    expected = build_release_manifest(base, changed_directories)
+    expected = build_release_manifest(base, changed_directories, workflow_changed)
     if current not in (base, expected):
         raise RuntimeError("manifest.json contains unrelated edits; publish them through the normal development flow first.")
 
@@ -57,6 +59,8 @@ def main() -> None:
     print("Prepared server skill release:")
     for name in published:
         print(f"- {name} {expected['skills'][name]['version']}")
+    if workflow_changed:
+        print(f"- project workflow {expected['projectWorkflow']['version']}")
     print(f"- catalog {expected['catalogVersion']}")
 
 
@@ -81,7 +85,7 @@ def changed_skill_directories(paths: set[str]) -> set[str]:
     return directories
 
 
-def build_release_manifest(base: dict, changed_directories: set[str]) -> dict:
+def build_release_manifest(base: dict, changed_directories: set[str], workflow_changed: bool = False) -> dict:
     result = deepcopy(base)
     skills = result.get("skills")
     if not isinstance(skills, dict):
@@ -91,6 +95,11 @@ def build_release_manifest(base: dict, changed_directories: set[str]) -> dict:
     if unknown:
         raise RuntimeError(f"Changed skill directories are absent from manifest.json: {unknown}")
     result["catalogVersion"] = str(int(str(base.get("catalogVersion"))) + 1)
+    if workflow_changed:
+        workflow = result.get("projectWorkflow")
+        if not isinstance(workflow, dict):
+            raise RuntimeError("invalid_project_workflow")
+        workflow["version"] = bump_patch(str(workflow.get("version")))
     for record in skills.values():
         if record.get("directory") in changed_directories:
             record["version"] = bump_patch(str(record.get("version")))

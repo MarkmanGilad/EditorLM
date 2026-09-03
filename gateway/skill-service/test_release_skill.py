@@ -23,6 +23,17 @@ class ReleaseSkillTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "absent from manifest"):
             build_release_manifest(base, {"unknown"})
 
+    def test_changed_workflow_receives_a_release_version(self) -> None:
+        base = {
+            "catalogVersion": "7",
+            "projectWorkflow": {"version": "1.2.3"},
+            "skills": {"editorlm-draft": {"directory": "draft", "version": "1.2.3"}},
+        }
+        result = build_release_manifest(base, set(), workflow_changed=True)
+        self.assertEqual(result["catalogVersion"], "8")
+        self.assertEqual(result["projectWorkflow"]["version"], "1.2.4")
+        self.assertEqual(base["projectWorkflow"]["version"], "1.2.3")
+
     def test_invalid_semver_is_rejected(self) -> None:
         with self.assertRaisesRegex(RuntimeError, "Invalid skill version"):
             bump_patch("v1")
