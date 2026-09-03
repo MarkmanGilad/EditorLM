@@ -100,6 +100,10 @@ test("managed service deployment is health-gated and limited to its monorepo sub
   assert.match(workflow, /docker build --file Dockerfile \./);
   assert.match(workflow, /workflow_dispatch/);
 
+  const dockerfile = await readFile(join("gateway", "skill-service", "Dockerfile"), "utf8");
+  assert.match(dockerfile, /^COPY workflow \.\/workflow$/m);
+  assert.match(dockerfile, /^COPY tool-guide \.\/tool-guide$/m);
+
   const app = await readFile(join("gateway", "skill-service", "app.py"), "utf8");
   assert.match(app, /@app\.get\("\/healthz"\)/);
   assert.match(app, /os\.environ\.get\("PORT", "8080"\)/);
