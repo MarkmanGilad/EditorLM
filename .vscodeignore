@@ -2,6 +2,8 @@
 AGENTS.md
 CLAUDE.md
 .gitignore
+.github/**
+render.yaml
 Docs/**
 gateway/**
 node_modules/**

@@ -2,7 +2,7 @@
   "name": "editorlm",
   "displayName": "EditorLM",
   "description": "A source-grounded document-development environment for VS Code.",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "publisher": "editorlm",
   "author": "Gilad Markman",
   "private": true,
@@ -101,7 +101,7 @@
         },
         "editorlm.skillServiceUrl": {
           "type": "string",
-          "default": "",
+          "default": "https://skills.editorlm.com",
           "description": "EditorLM managed-service URL for protected skills and impairment-schedule lookup. This is provisioned by EditorLM; end users should not change it."
         },
         "editorlm.suppressMicrosoftWelcome": {
