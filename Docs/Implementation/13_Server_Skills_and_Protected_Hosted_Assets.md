@@ -432,3 +432,60 @@ The HTML is intentionally local because a bounded `source` or `both` lookup extr
 requested original-law provision locally after digest verification. The PDF, DOCX, and
 DOC copies had no runtime role and were removed; project refresh also removes legacy
 copies. All structured JSON and deterministic schedule lookup remain server-only.
+
+## Payload assembly belongs in the build, not in the request (2026-09-03)
+
+The implementation assembles each payload at request time: `skill_store.load()` reads
+`SKILL.md`, wraps it in the shared protection text, resolves and appends the skill's own
+references plus any declared `includedReferences`, and computes the digest over the
+result. The repository implementation map in this document specifies the opposite —
+*"references assembled into a complete payload during deployment. Validate each file,
+calculate its digest, publish an immutable version, and move an atomic release pointer."*
+This is an undocumented divergence from the approved design, not a decision recorded
+anywhere.
+
+### Why runtime assembly is understandable
+
+Assembly exists to prevent duplication, and that concern is real:
+
+- `hebrew-html.md` is used by both `finalize` and `draft`. Pre-flattened by hand it would
+  exist twice on disk, and an edit applied to one copy but not the other drifts silently.
+- The protection text is shared by all thirteen skills. Hand-flattening would copy it
+  thirteen times and turn any wording change into thirteen edits.
+
+Storing hand-flattened final files is therefore not the alternative.
+
+### What moving assembly to the build gains
+
+The source layout does not change — the same thirteen skills, seven references, and
+manifest. Only the deployed artifact changes: the container receives pre-assembled
+payloads and a digest file instead of the source tree.
+
+- **The file is the payload.** Today the content served cannot be read without executing
+  the assembler, which is a standing obstacle whenever the question is why the agent
+  behaved as it did.
+- **The assembler leaves the exposed service.** Path resolution, deduplication, and the
+  containment check disappear from the request path; the service reduces to authenticate,
+  read, return. The `walk_up=True` incompatibility below is one instance of the class of
+  defect this removes.
+- **The digest becomes meaningful for release integrity.** Computed per request from
+  whatever files are present, it proves only that the response was not corrupted in
+  transit — the client recomputes and compares. It cannot detect that the service is
+  serving the wrong or a modified body, because the hash is derived from that body. A
+  digest calculated at build time and pinned to a release lets a deployment be verified
+  against the content that was reviewed and approved.
+- **Immutable versions and an atomic release pointer become possible**, as this document
+  already requires. Skill content can then be rolled back without a code change.
+
+The existing assembly function is correct and already handles the cases; the change is
+where it runs. Moving it into the build pipeline, with the existing unit test validating
+the generated artifacts there, satisfies the approved design without rewriting the logic.
+
+### Related: the service requires Python 3.12
+
+`skill_store.py` resolves reference paths with `Path.relative_to(..., walk_up=True)`,
+added in Python 3.12. The container pins `python:3.12-slim`, so production is unaffected.
+A developer on 3.11 or earlier gets a `TypeError` that does not name the cause, including
+when running the verification command in the service README. State the minimum version in
+the README or assert it at import. Build-time assembly would confine this requirement to
+the build environment.

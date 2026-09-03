@@ -1,1061 +1,173 @@
-# Code and Guidance Review
+# Code and Guidance Review — outstanding items
 
-**Status: approved corrections implemented and verified.** Prepared 2026-09-02 and
-checked against version 1.1.4.
+**Status: current state as of 2026-09-03, after release 1.2.1.** The findings that were
+accepted and implemented in 1.1.4 have been removed from this document along with the
+review discussion, verdicts, and open questions that produced them;
+`Docs/Implementation/ImplementationLog.md` holds the dated record. What remains below is
+the current state of the codebase and the items that are still open.
 
 ## Contents
 
-- [Scope and method](#scope-and-method)
-- [Maintainer verdict](#maintainer-verdict)
-- [A. Unused code](#a-unused-code)
-- [B. Duplicated logic in code](#b-duplicated-logic-in-code)
-- [C. Skills and managed guidance](#c-skills-and-managed-guidance)
-- [D. Move Python out of TypeScript strings](#d-move-python-out-of-typescript-strings)
-- [E. File and function length](#e-file-and-function-length)
-- [F. Other code stored as text](#f-other-code-stored-as-text)
-- [G. Resolution of the new review comments](#g-resolution-of-the-new-review-comments)
-- [H. Final implementation clarifications](#h-final-implementation-clarifications)
-- [Validated implementation sequence](#validated-implementation-sequence)
-- [Priority summary](#priority-summary)
+- [Resolved and closed](#resolved-and-closed)
+- [Open — managed guidance](#open--managed-guidance)
+- [Open — code structure](#open--code-structure)
+- [Decided against](#decided-against)
+- [Current measurements](#current-measurements)
 
-## Scope and method
+## Resolved and closed
 
-Reviewed: `src/` (46 TypeScript files), `test/` (16), `gateway/`, `resources/`,
-`scripts/`, `installer/`, `skills/`, and the managed project shell under
-`resources/project-shell/`. Excluded: `out/` (build output), `node_modules/`, and
-`resources/pdf-viewer/assets/` (vendored pdf.js).
+Recorded only so the same findings are not re-raised. Each was verified against the
+working tree, not against the log.
 
-Method: symbol-level reference counting across source and tests, cross-file text
-comparison for the managed Markdown assets, and per-function line measurement with
-embedded non-TypeScript template literals separated out.
+- **Source-path validation** is now one rule in two languages.
+  `require_evidence_source` and `canonicalEvidenceSourcePath` perform the same checks in
+  the same order, reject `.`, `..` and empty components, reject a leading `/` and a drive
+  prefix without depending on host platform behaviour, and return the same canonical
+  string. `isReservedSourceMaterialPath` now uses `canonicalSourcePathParts`, so the two
+  functions no longer disagree about what `sources` means. Invalid legacy registry keys
+  fail visibly rather than being skipped silently.
+- **Managed Python assets** — all eight tools are LF-pinned raw assets under
+  `resources/project-shell/tools/`, installed by byte copy through `refreshManagedTools`
+  in all three initializer flows, never through `renderManagedAsset()`. All seven
+  TypeScript builders are deleted; `src/project/` is four files. `py_compile` and
+  installed-byte coverage exist.
+- **Webview hardening** — nonce-bound CSP on both scripted webviews, with rendered
+  styling and interaction verified.
+- **Dead code** — `workArtifactPaths` and `assessEmbeddingAllowance` removed;
+  `currentProjectLayoutVersion` is now used in the default parameters rather than
+  duplicated as a literal.
+- **`atomicWrite`** consolidated; `normalizeRelativePath` reduced to one definition.
+- **PDF-link contract** — the literal agent instruction is retained with contract
+  coverage against the builder and parser semantics.
 
-Headline: classic dead code is nearly absent — the codebase is disciplined. The
-findings concentrate in three areas: **the same policy implemented in more than one
-place**, **product guidance restated across managed Markdown files**, and **Python
-source stored inside TypeScript string literals**.
+## Open — managed guidance
 
-## Maintainer verdict
+### G1. The `work/retrieved/` conflict is unresolved
 
-| Finding | Verdict |
+`AGENTS.md` states: *"Keep `work/` for user-facing documents and requested deliverables.
+Put temporary internal files under `.editorlm/tmp/`."*
+
+`gateway/skill-service/skills/research/SKILL.md:14` still states: *"Save downloaded
+candidates under `work/retrieved/<site>/`; they are not evidence."*
+
+Unapproved web downloads that are explicitly not evidence and not deliverables match the
+router's description of internal files. Either move the skill to
+`.editorlm/tmp/retrieved/<site>/`, or name retrieved candidates as a permitted exception
+in `AGENTS.md`. The skill now lives on the skill service, so the change ships through the
+service rather than through the VSIX.
+
+### G2. Two cross-skill reference links resolve nowhere
+
+`skill_store.load()` bundles only `<skill>/references/**`. Two skills link outside their
+own directory:
+
+- `draft/SKILL.md:20` → `../finalize/references/hebrew-html.md`
+- `medical-committee-argument/SKILL.md:10` → `../medical-evidence-classification/references/impairment-schedule.md`
+
+Neither skill has a `references/` directory, and the local default bodies were removed in
+1.2.0, so the agent is told to read a file that is neither in the payload nor on disk.
+Draft loses the Hebrew RTL print-CSS instruction; Medical Committee Argument loses the
+impairment-schedule reference. Either bundle cross-referenced files into the payload, or
+rewrite the two links to direct the agent to `get_skill` for the owning skill.
+
+### G3. `get_skill` failure has a prohibition but no instruction
+
+`AGENTS.md` says *"Never infer or substitute a missing managed procedure"* and does not
+say what the agent should do or report instead. With no local full-body fallback, failure
+is a normal operational state — offline, expired token, service unreachable, unconfigured
+URL — so the user-facing behaviour is currently model-dependent.
+
+### G4. The citation rule is restated in six places, with drift
+
+The rule *ground material claims in original sources, give each a direct precise link,
+never cite a summary or invent one* appears in `AGENTS.md` and in five skills. The
+repetition is deliberate — an agent reading one skill should not depend on the router
+having been attended to — but the six statements are not identical: only Draft and Review
+mention summaries, only the medical skills require exact page and location, and only
+Draft names quotations, pages, links and references individually.
+
+The action is alignment, not deletion. Divergent redundancy means each skill teaches a
+slightly different rule and the strictest version applies only where it happens to be
+written.
+
+### G5. Draft carries a finalization concern
+
+`draft/SKILL.md` establishes Markdown as the default and Finalize as the owner of
+DOCX/PPTX, then instructs Draft to include managed RTL print CSS in user-facing Hebrew
+Markdown. This is why working Markdown begins with a `<style>` block containing
+`@media print` rules.
+
+Retained deliberately, because direct Markdown preview and print are supported outputs.
+Listed here so the coupling is a recorded decision rather than an accident.
+
+### G6. `tools/README.md` still duplicates the skills
+
+At 4,950 bytes it remains the largest managed asset. Its Evidence PDF, Hebrew DOCX, and
+HTML/PDF sections restate what the corresponding skill says and then link back to that
+skill, producing a skill → README → skill loop. Reducing it to invocation syntax plus
+approval level, with behaviour left to the skills, would remove roughly a third.
+
+`AGENTS.md` has already been trimmed: the duplicated workflow list and routing table are
+gone.
+
+## Open — code structure
+
+### C1. `extension.ts` is 703 lines
+
+Down from 803 — Microsoft Welcome handling and source reconciliation were extracted
+without changing runtime order or timing. The remaining concerns still share one file:
+activation and command registration, the gateway connectivity test, welcome-panel
+rendering and refresh (the largest block), project folder and file visibility, Codex
+sidebar, and workspace and initialization helpers. Most destination modules already
+exist. The target is an `activate` that only wires: construct services, register
+commands, register providers, delegate.
+
+### C2. Small helper duplication remains
+
+| Helper | Copies |
+|---|---:|
+| `isRecord` | **5** — `embeddingContract`, `embeddingGatewayClient`, `skillGatewayClient`, `schedule`, `projectInitializer` |
+| `exists` / `pathExists` | **4** — `projectCorpus`, `projectStructureMigration`, `extension`, `projectInitializer` |
+
+Low risk, and deliberately deferred: the standing decision is to share only non-trivial
+or byte-identical copies rather than create a generic utility bucket. Recorded so the
+count is known. Note that `skillGatewayClient` added a fifth `isRecord` in 1.2.0, so the
+count grows with each new module.
+
+### C3. Webview markup remains in TypeScript
+
+`ui/welcome.ts` and `ui/panel.ts` hold roughly 121 lines of HTML, CSS and inline
+JavaScript in template literals. CSP and nonces are now enforced, which was the security
+half. Extracting the static assets to `media/*.html|css|js` loaded through
+`webview.asWebviewUri` was deliberately left until afterwards and has not been done.
+
+### C4. SQL convention is split
+
+`indexStore.ts::migrate` holds a 45-line `CREATE TABLE` block with further statements at
+lines 119 and 191, while the gateway keeps its schema in real `.sql` files under
+`gateway/supabase/migrations/`. Inline SQL in a data-access layer is normal and no change
+is recommended; recorded only because the two conventions surprise a new reader.
+
+## Decided against
+
+Not open items. Listed so they are not re-proposed.
+
+- **Moving managed assets to `%LOCALAPPDATA%`** — see `Managed_Asset_Relocation_Plan.md`.
+- **Extracting `PROJECT_SETTINGS.md` to a packaged asset** — it is a dynamic typed
+  serializer, not a static asset.
+- **Generating the PDF-link instruction through `renderManagedAsset()`** — an unnecessary
+  architectural dependency.
+- **Verbatim unification of skill instructions** — the differences are mostly
+  task-specific and justified. G4 asks for alignment of one rule, not uniform text.
+
+## Current measurements
+
+For orientation when judging the items above.
+
+| Measure | Value |
 |---|---|
-| Unused layout exports | Accept with correction: delete `workArtifactPaths`, keep and use the version constant |
-| Source-path validation | Approved as an explicit behavior change with compatibility and visible-error checks |
-| Embedding allowance copy | Accept with correction: delete the unused function; do not call it from valid zero-change quotes |
-| PDF link builder | Reject deletion/use-in-production proposal; keep it and test agreement with agent guidance |
-| Small shared helpers | Narrow: share only non-trivial exact copies |
-| Repeated skill rules | Mostly intentional layered safeguards; do not mechanically remove them |
-| `work/retrieved/` | Valid conflict; proposed move changes agent behavior and requires separate approval |
-| Hebrew Markdown RTL block | Keep; direct Markdown preview and print are supported outputs |
-| Python inside TypeScript | Accept as a separate structural refactor, with generated byte-equality and direct Python checks |
-| Dynamic `PROJECT_SETTINGS.md` builder | Keep in TypeScript; it is typed runtime configuration, not a static managed asset |
-| Scripted webviews | Approved as an explicit security change with automated and rendered verification |
-| `extension.ts` split | Accept as a mechanical, behavior-preserving sequence |
-
-**Implementation boundary:** Python extraction, dead-code removal, constant
-substitution, test-only PDF contract coverage, exact `atomicWrite` sharing, and a
-mechanical `extension.ts` split are approved only when behavior remains unchanged.
-Source-path tightening and webview CSP enforcement were separately approved on
-2026-09-02 with the compatibility and rendered-verification gates below. The research
-download location and managed-guidance prose must remain unchanged.
-
-**Implementation result:** the two approved logic changes are implemented with shared
-TypeScript/Python path fixtures, visible failure for noncanonical registry keys,
-nonce/CSP assertions, and rendered checks of both webviews. All eight Python tools are
-now packaged as LF-pinned assets, installed through one raw-copy manifest, checked by
-`py_compile`, and no longer duplicated in TypeScript builders. The dead allowance copy
-and `workArtifactPaths` were removed, the layout-version constant is used consistently,
-PDF-link guidance has contract coverage, and the byte-identical atomic writer is shared.
-The Microsoft Welcome integration and source-reconciliation service were extracted from
-`extension.ts` in separate behavior-preserving commits. The full automated suite passes;
-neither rejected behavior change was implemented.
-
-## A. Unused code
-
-Four items across 46 files. Zero unused private functions.
-
-| Symbol | File | Status |
-|---|---|---|
-| `workArtifactPaths` | `core/projectLayout.ts` | Exported; **zero references** anywhere, tests included |
-| `currentProjectLayoutVersion` | `core/projectLayout.ts` | Exported; **zero references**. The value `2` is hardcoded as a default in two functions there and one in `sourceDiscovery.ts` |
-| `assessEmbeddingAllowance` | `gateway/embeddingContract.ts` | Referenced **only by tests** — see [B2](#b2-embedding-allowance-policy-exists-three-times) |
-| `buildPdfPageLink` | `integrations/pdfPageNavigation.ts` | Referenced **only by tests** — see [B3](#b3-the-pdf-link-format-is-specified-in-three-places) |
-
-`currentProjectLayoutVersion` deserves a second look. It is the named constant for the
-current layout version, yet the two validators in `projectLayout.ts` and
-`collectSourceInventory` in `sourceDiscovery.ts` write `= 2` directly. A future layout
-change would therefore require finding those literals rather than editing the constant.
-
-**Maintainer decision:** delete `workArtifactPaths`; it has no caller and duplicates
-paths already supplied by project settings and managed placeholders. Keep
-`currentProjectLayoutVersion`, use it as the default in both `projectLayout.ts`
-validators, import it into `sourceDiscovery.ts`, and use it as the default of
-`collectSourceInventory`. No production call site changes are otherwise required.
-
-The rest of `embeddingContract.ts` (`parseEmbeddingRequest` and its helpers) is in
-active use. Only the allowance function is orphaned.
-
-## B. Duplicated logic in code
-
-### B1. Source-path validation exists four times, and the copies disagree
-
-One rule — *a path is evidence only if it is relative, under `sources/`, contains no
-`..`, and is not in a reserved folder* — is implemented in:
-
-1. `src/core/projectLayout.ts` — `isEvidenceSourcePath` / `isReservedSourceMaterialPath` (TypeScript)
-2. `project_layout.py::require_evidence_source` (Python, generated by `src/project/projectLayoutTool.ts`)
-3. `ocr-source.py::source_path` (Python, generated by `src/project/ocrSourceTool.ts`)
-4. `extract-source.py::source_path` (Python, generated by `src/project/sourceExtractor.ts`)
-
-Copies 3 and 4 are **verbatim identical** apart from the error message and the
-`SUPPORTED` set. Each performs the three checks itself and *then* calls
-`require_evidence_source`, which performs the same three checks again in the same call.
-
-**The copies are not equivalent.** TypeScript tests `..` as a substring:
-
-```ts
-!normalized.includes("../")
-```
-
-Python tests it as a path component:
-
-```python
-if path.is_absolute() or ".." in path.parts or len(path.parts) < 2 or path.parts[0] != "sources":
-```
-
-For the input `sources/..` these disagree: `isEvidenceSourcePath("sources/..")` returns
-**true** in TypeScript because there is no `../` substring, while the Python path
-raises. Whether any caller can supply that input has not been traced, so this is
-recorded as a latent inconsistency rather than a demonstrated vulnerability. It is
-precisely the failure mode duplicated validation produces.
-
-**A second divergence on the same boundary: case.** The three implementations also
-disagree on whether the first component must be lower-case, and this one is in the code
-path the tools actually run:
-
-| Implementation | Check | `Sources/a.pdf` |
-|---|---|---|
-| TS `isEvidenceSourcePath` | `normalized.toLowerCase().startsWith("sources/")` | **accepts** |
-| `project_layout.py::require_evidence_source` | `path.parts[0].lower() != "sources"` | **accepts** |
-| `source_path` in both tools | `path.parts[0] != "sources"` — no `.lower()` | **rejects** |
-
-Windows and default macOS filesystems are case-insensitive, so a user can genuinely hold
-`Sources/` and `sources/` as the same folder. The intended behaviour must be decided
-before this correction is written — see [H1](#h1-decide-the-case-rule-for-the-sources-component).
-
-**Two further divergences the specified correction does not close.** Both were
-reproduced by running the current normalizer in Node and `PurePosixPath` in Python on the
-same inputs. Rejecting `..` and requiring the first component to be `sources` does not
-address either, because both occur *after* normalization.
-
-**(a) The TypeScript validator is platform-dependent.** `isEvidenceSourcePath` calls
-`path.isAbsolute(value)` on the **raw** value while every other check uses the normalized
-one. For the Windows-rooted-looking value `\sources\a.pdf`:
-
-| | Result |
-|---|---|
-| TypeScript on Linux/macOS | `path.isAbsolute` is `false` → normalized to `sources/a.pdf` → **accepted** |
-| TypeScript on Windows | `path.isAbsolute` is `true` → **rejected** |
-| Python, all platforms | becomes `/sources/a.pdf`, `is_absolute()` → **rejected** |
-
-A single shared fixture therefore cannot pass on both operating systems. On POSIX,
-`\sources\a.pdf` is not natively absolute, but the product itself treats backslashes as
-separators and turns it into `/sources/a.pdf`; stripping that leading slash and accepting
-the result is still inconsistent and unsafe.
-
-**(b) `.` and empty components bypass the reserved-folder rule in TypeScript.**
-`PurePosixPath` collapses them; `normalizeProjectPath` plus `split("/")` does not:
-
-| Input | TS components | TS reserved check | Python components | Python |
-|---|---|---|---|---|
-| `sources/./templates/x.pdf` | `["sources",".","templates","x.pdf"]` | `parts[1]` is `"."` → **not reserved → accepted as evidence** | `("sources","templates","x.pdf")` | **rejected as reserved** |
-| `sources//templates/x.pdf` | `["sources","","templates","x.pdf"]` | `parts[1]` is `""` → **accepted** | `("sources","templates","x.pdf")` | **rejected** |
-
-This is a live bypass of the reserved-source-material rule, not a theoretical one.
-
-**(c) The two languages do not share a canonicalization contract.**
-`require_evidence_source` returns `path.as_posix()`, which is collapsed
-(`sources/./a.pdf` → `sources/a.pdf`); the TypeScript validator returns only a boolean,
-and `normalizeProjectPath` keeps the uncollapsed string. A fixture that asserts only
-accept/reject will not catch accepted spellings that later become registry or comparison
-keys.
-
-**Consequence for the correction:** define one platform-neutral relative-path
-canonicalizer per language before evidence validation. Convert backslashes, reject a
-resulting leading `/` regardless of host platform, drop empty and `.` components, retain
-and reject every `..` component, and preserve component case. Make the TypeScript
-validator consume its canonical result rather than calling host-dependent
-`path.isAbsolute`. Use shared fixture records containing `input`, `isEvidence`, and an
-expected canonical accepted path where applicable. Include `\sources\a.pdf`,
-`sources/./a.pdf`, `sources//a.pdf`, `sources/./templates/x.pdf`, and
-`sources//templates/x.pdf`.
-
-**Approved correction:** keep one path-boundary validator per language. Keep the
-`source_path` wrapper in both Python tools because it owns the tool-specific extension
-check, but replace its duplicated boundary checks with:
-
-```python
-relative_path = require_evidence_source(project_root, value)
-path = PurePosixPath(relative_path)
-```
-
-The existing callers continue to call `source_path`; no call-site rewrite is needed.
-In `project_layout.py`, make the canonical first component exactly `sources` and keep
-reserved-folder matching case-insensitive. In TypeScript, use the platform-neutral
-canonicalizer above, reject any retained component equal to `..`, and require the first
-component to be exactly `sources`. Test `sources/..`, `sources/a/../b.pdf`, POSIX and
-Windows-style absolute inputs, repeated separators, `.` components, backslashes,
-`Sources/a.pdf`, and each reserved subtree. This is an approved behavior change, not a
-behavior-preserving refactor. Keep its compatibility and visible-error tests separate
-from the byte-identical extraction checks.
-
-### B2. Embedding allowance policy exists three times
-
-The expression `allowance - used - reserved` and the account-active check appear in:
-
-| Location | Role |
-|---|---|
-| `gateway/supabase/migrations/…gateway.sql:82` | **Authoritative** — atomic, with reservation and release |
-| `embedding/embeddingService.ts:69–70` | Client-side pre-check — legitimate; fails fast before a network round trip |
-| `gateway/embeddingContract.ts::assessEmbeddingAllowance` | **Called by nothing** |
-
-`Codebase_Architecture_Guide.md` describes the contract module as *"the local TypeScript
-equivalent of those request and allowance rules. It has unit tests so policy mistakes
-can be caught before deployment."* Nothing calls it, so its dedicated unit assertions
-validate a copy of the policy that never runs. Those assertions do not prove agreement
-with either the SQL transaction or `embeddingService.ts`.
-
-A difference already exists: the contract requires `estimatedTokens` to be positive,
-while `quoteEmbedding` permits zero new tokens when every vector is reusable. That zero
-case is intentional and is covered by `embeddingService.test.ts`; it must remain valid.
-
-**Maintainer decision:** do **not** call `assessEmbeddingAllowance` from
-`quoteEmbedding`. Delete `EmbeddingAllowance`, `EmbeddingAllowanceDecision`, and
-`assessEmbeddingAllowance` from `embeddingContract.ts`, and delete only the allowance
-unit-test block from `embeddingGatewayContract.test.ts`. Keep the active/inactive and
-allowance checks where they execute: client preflight in `quoteEmbedding` and atomic
-reservation in SQL. Ensure `embeddingService.test.ts` retains tests for inactive,
-exhausted, and zero-changed-chunk quotes; retain the gateway lifecycle tests for the
-authoritative reservation. Update `Codebase_Architecture_Guide.md` so it no longer
-describes the deleted function as shared policy.
-
-### B3. The PDF link format is specified in three places
-
-| Location | Role |
-|---|---|
-| `integrations/pdfPageNavigation.ts:51` | **Builds** the URI — called only by tests |
-| `extension.ts:88` | **Parses** the URI |
-| `resources/project-shell/tools/README.md:90` | **Instructs the agent to assemble the string by hand** |
-
-In production the agent constructs these links from prose in a managed Markdown file
-while a tested builder sits unused. Changing the URI scheme in code leaves the README —
-and every link already written into project artifacts — silently divergent. The
-`אוסמו 2` project alone contains hundreds of them.
-
-**Maintainer correction:** the three locations have different consumers. The agent
-writes Markdown and cannot call a TypeScript function, so the README must state the
-link contract. `resolvePdfPageTarget` is the production security boundary.
-`buildPdfPageLink` is a useful canonical encoder and round-trip test helper; keep it.
-Do not add an MCP tool merely to format a URI. Instead, extend
-`pdfPageNavigation.test.ts` to read the managed README and assert that it contains the
-same scheme, authority, command, parameter names, and one-based page rule exercised by
-the builder/parser test. This turns the intentional three-part contract into tested
-agreement without expanding the product surface.
-
-### B4. Small utilities
-
-| Helper | Copies | Locations |
-|---|---:|---|
-| `normalizeRelativePath` / `normalizeProjectPath` | **3** | Currently byte-identical, but B1 gives the boundary normalizer stricter semantics than the discovery/fingerprint helpers |
-| `exists` / `pathExists` | **4** | `embedding/projectCorpus.ts`, `project/projectStructureMigration.ts`, `extension.ts`, `project/projectInitializer.ts` — two names, two idioms, identical behaviour |
-| `isRecord` | **4** | `gateway/embeddingContract.ts`, `gateway/embeddingGatewayClient.ts`, `impairmentSchedule/schedule.ts`, `project/projectInitializer.ts` |
-| `isNotFound` | 3 | `projectAssets.ts`, `projectInitializer.ts`, `basicProcessing.ts` |
-| `atomicWrite` | 2 | `projectCorpus.ts`, `codexMcpRegistration.ts` |
-| `escapeHtml` | 2 | `ui/panel.ts`, `ui/welcome.ts` |
-| `isAlreadyExists` | 2 | `projectAssets.ts`, `projectInitializer.ts` |
-| `isLanguage` | 2 | `core/projectSettings.ts`, `project/projectInitializer.ts` |
-
-Low risk. Do not create broad shared modules for every two-line local guard; that would
-increase coupling without improving behavior. Consolidate only exact, non-trivial
-copies:
-
-- do not share the current path one-liner before B1. First define the platform-neutral
-  boundary canonicalization contract. Afterwards, share a focused canonicalizer only
-  with callers that need the same rejection and canonical-return semantics; keep
-  discovery-only separator conversion local if its input contract remains narrower;
-- move the byte-identical `atomicWrite` into a focused `src/shared/atomicWrite.ts` and
-  update `projectCorpus.ts` and `codexMcpRegistration.ts`;
-- optionally share `escapeHtml` between the two UI modules.
-
-Leave `exists`, `isRecord`, `isNotFound`, `isAlreadyExists`, and `isLanguage` local
-unless a real behavior change requires a shared contract. Their domain-specific return
-types and very small bodies make centralization lower value than the indirection.
-
-## C. Skills and managed guidance
-
-Reviewed: `resources/project-shell/AGENTS.md` (4,720 bytes), `PROJECT_MAP.md` (2,096),
-`tools/README.md` (5,101), and 18 skill files plus 6 references (≈24 KB). Total managed
-Markdown: **40 KB**.
-
-**Overall the skills are in good shape.** Every skill is between 854 and 1,839 bytes,
-written in imperative voice with explicit conditions. There are **zero exact duplicate
-sentences** across files. The findings below are restated rules, not copy-paste.
-
-### C1. One rule restated in six places
-
-*Ground material claims in original sources; give each a direct, precise link; never
-invent or cite a summary.* Appears, differently worded, in:
-
-| File | Wording |
-|---|---|
-| `AGENTS.md` (Project Rules) | "Ground material claims in original sources. Never invent evidence…" |
-| `draft/SKILL.md` | "Give every material claim a direct, precise link to its source. Never cite a summary or invent a citation…" |
-| `review/SKILL.md` | "Each must have a direct, precise source link. Summaries only locate candidates." |
-| `research/SKILL.md` | "Verify every material finding against the original source and give it a direct, precise source link." |
-| `medical-evidence-classification/SKILL.md` | "…with a direct original-source link and exact page/location." |
-| `medical-committee-argument/SKILL.md` | "Ground every factual assertion, date, quotation, and criterion mapping in an original source with exact page/location." |
-
-`AGENTS.md` states it is a Project Rule and that "Project Rules always apply". The five
-restatements are therefore redundant by the router's own contract. They also drift:
-only `draft` and `review` mention summaries; only the medical skills require "exact
-page/location".
-
-**Maintainer correction:** do not remove all local restatements. `AGENTS.md` holds the
-global invariant, while a short task-local reminder is justified where failure would
-create an unsupported deliverable. Keep the direct-source rule in `draft`, `review`,
-`research`, and both medical skills; keep the medical page/location precision. Align
-their core wording when next edited, but do not replace the actionable line with a link
-back to `AGENTS.md`.
-
-### C2. Other restated rules
-
-| Rule | Places | Note |
-|---|---:|---|
-| Report the file and folder / say it is open | **5** | `AGENTS.md` already makes this universal for anything under `work/`; `tools/README.md` states it a second time; `project-subject`, `plan`, `draft`, `finalize` restate it individually |
-| Ask before web research or downloads | **4** | `AGENTS.md`, `research`, `medical-evidence-classification`, `medical-committee-argument` |
-| Preserve originals / never change the original | **4** | `AGENTS.md`, `evidence-packet`, `finalize`, `resolve-unclear-sources` |
-| OCR visual-review policy | **4** | `AGENTS.md` (3 bullets), `review` (2 bullets), `resolve-unclear-sources`, `source-processing` |
-| Summaries are not evidence | **3** | `draft`, `review`, `embedding` — three different phrasings |
-| Check `sources/examples/`; read one only after the user chooses it | **2** | `plan` and `draft`, near-verbatim |
-| MCP tool list | **2** | `tools/README.md` (7 tools, with approval column) and `embedding/SKILL.md` (4 tools, prose) |
-| Approval for an agent-chosen page/annex list | **2** | `evidence-packet` and `medical-committee-argument` §5 |
-
-**Maintainer note:** most rows are layered safeguards, not candidates for mechanical
-deletion. In particular, the OCR lines serve four different states: global trigger,
-source-processing procedure, later review fallback, and unresolved-page resolution.
-The MCP list also serves two audiences: complete tool discovery in the README and the
-minimal embedding sequence in the skill. Trim only wording that does not change what
-the reader must do at that location.
-
-### C3. A genuine conflict between two managed files
-
-`AGENTS.md` Project Rules:
-
-> Keep `work/` limited to user-facing documents and explicitly requested deliverables.
-> Never put helper scripts, source code, manifests, logs, scratch files, renderings, or
-> other internal temporary artifacts there; use `.editorlm/tmp/` for temporary internal
-> files.
-
-`research/SKILL.md`:
-
-> Save downloaded candidates under `work/retrieved/<site>/`; they are not evidence.
-
-Downloaded candidates remain "not evidence" even after the user approves the external
-search or download. They are not user-facing deliverables and match the router's
-description of internal temporary artifacts, yet the skill directs them into `work/`.
-One of the two should move: either `research` writes to
-`.editorlm/tmp/retrieved/<site>/`, or `AGENTS.md` names retrieved candidates as a
-permitted exception.
-
-**Proposed behavior change:** change `research/SKILL.md` to save candidates under
-`.editorlm/tmp/retrieved/<site>/`. When the user approves a candidate as a source, copy
-it to `sources/retrieved/<site>/`, wait for registration, then process it. Update the
-research-skill tests that assert the old path. Do not add an exception to `work/`.
-
-### C4. A responsibility leak between Draft and Finalize
-
-`draft/SKILL.md` says Markdown is the default and Finalize owns DOCX/PPTX, then:
-
-> For Hebrew user-facing Markdown, read [Hebrew HTML and print direction]…
-> A `dir="rtl"` wrapper alone is insufficient for printing; include managed RTL CSS.
-
-This puts print-rendering concerns into the drafting stage, and it is why working
-Markdown in a live project begins with a `<style>` block containing `@media print`
-rules. It is defensible if the user prints Markdown previews directly, but it means the
-canonical drafting artifact carries presentation markup — the same category of concern
-that the OCR plan resolved by keeping `parsed-text.txt` plain.
-
-Worth an explicit decision rather than leaving it implicit in one skill.
-
-**Maintainer decision:** keep the current behavior. Hebrew Markdown under `work/` is a
-user-facing artifact and direct Markdown preview/printing is an explicitly supported
-output path. The managed block is therefore delivery behavior, not internal metadata.
-Finalize already removes and regenerates it for HTML/PDF, so it does not contaminate
-canonical source text. Revisit only if EditorLM stops supporting direct Markdown print.
-
-### C5. Length
-
-Nothing here is bloated. Two files are worth trimming rather than shortening:
-
-- **`tools/README.md` (5,101 bytes)** is the largest managed asset and the most
-  duplicative. Its Evidence PDF, Hebrew DOCX, and HTML/PDF sections each restate what
-  the corresponding skill already says *and* link back to that skill, producing a
-  skill → README → skill loop. The MCP tool table also duplicates `embedding/SKILL.md`.
-  Reducing it to invocation syntax plus approval level — with behaviour left to the
-  skills — would remove roughly a third of it.
-- **`AGENTS.md` (4,720 bytes)** presents the workflow twice: as a numbered 10-stage
-  list and as an action → skill table that repeats the same ten rows. One representation
-  would do; the table carries the extra information (the specialized actions), so the
-  numbered list could shrink to the ordering rule alone.
-
-**Proposed trim if separately approved:** retain README command syntax, arguments, approval level, and PDF-link
-contract; move behavioral explanations back to their owning skills. In `AGENTS.md`,
-replace the numbered list plus duplicate default-skill table with one table containing
-order, action, and default skill. Keep specialized actions separate. Preserve the
-entry/exit rules inside each skill.
-
-### C6. What is working well
-
-Worth preserving deliberately, because these are easy to lose in a refactor:
-
-- Each skill states its **entry condition** and its **exit transition** ("continue to
-  Plan", "continue to Finalize"). The workflow is legible from any single skill.
-- Skip semantics are consistent everywhere: only an **explicit** user request skips a
-  stage, and the choice is recorded in the next artifact.
-- `medical-evidence-classification` correctly forbids the agent from diagnosing or
-  choosing a disability percentage, and labels the local schedule as navigation support
-  rather than a legal determination. That constraint is stated once, in the right place.
-
-## D. Move Python out of TypeScript strings
-
-The recommendation is to store the managed Python tools as real `.py` files in the
-repository and package them as assets, instead of returning them from TypeScript
-functions as string literals.
-
-### D1. Current state, measured
-
-| File | Total lines | Embedded non-TS | Real TypeScript |
-|---|---:|---:|---:|
-| `project/ocrSourceTool.ts` | 802 | ≈798 | **4** |
-| `project/sourceExtractor.ts` | 468 | ≈464 | **4** |
-| `project/hebrewDocxTool.ts` | 396 | ≈392 | **4** |
-| `project/evidencePdfTool.ts` | 319 | ≈314 | **5** |
-| `project/wordFinalizeTool.ts` | 202 | ≈197 | **5** |
-| `project/finalizeDocumentTool.ts` | 134 | ≈129 | **5** |
-| `project/projectLayoutTool.ts` | 32 | 29 | 3 |
-| `project/projectInitializer.ts` | 557 | ≈223 | ≈334 |
-| **All of `src/`** | **8,055** | **≈2,546 (32%)** | **≈5,509** |
-
-About one third of the TypeScript line count is embedded Python. Seven files are almost
-entirely Python wrappers; `projectInitializer.ts` contains the eighth builder.
-
-### D2. Why this matters
-
-1. **Tooling reaches it only indirectly.** The generated Python is exercised by many
-   end-to-end tests, so syntax errors on covered paths can fail the build. It has no
-   direct `py_compile`, linter, formatter, or import-level test, and editor tooling
-   treats the source as a TypeScript string.
-2. **Two incompatible escaping conventions.** The builders are not written the same
-   way, and the difference is invisible from the Python side:
-
-   | Convention | Builders |
-   |---|---|
-   | `` String.raw` `` — backslashes pass through unchanged | `ocrSourceTool`, `hebrewDocxTool`, `evidencePdfTool`, `wordFinalizeTool`, `finalizeDocumentTool` |
-   | plain `` ` `` template literal — every backslash must be doubled | **`sourceExtractor`, `projectLayoutTool`** |
-
-   In the plain-literal files the regex `\s*([12])\s*` is written `\\s*([12])\\s*`
-   and the separator replacement is written `"\\\\"`; in the `String.raw` files the same
-   Python is written once. Nothing marks which convention a given builder uses.
-
-   **This is an active hazard for the extraction work.** Both plain-literal files —
-   `project_layout.py` and `extract-source.py` — are in the all-assets extraction.
-   Generating the assets from *builder output* is therefore not a stylistic preference:
-   copying the TypeScript source text instead would emit doubled backslashes as literal
-   Python and silently corrupt exactly the path-handling code identified in
-   [B1](#b1-source-path-validation-exists-four-times-and-the-copies-disagree). The
-   byte-equality check specified for its first commit catches this, provided the comparison is
-   against builder output and never against the source literal.
-3. **Diffs are unreadable.** A one-line Python change appears as a change to a
-   TypeScript string, so review, blame, and bisect all degrade.
-4. **Code cannot be shared between tools.** `source_path` is duplicated between
-   `ocr-source.py` and `extract-source.py` largely because factoring it out across two
-   TypeScript builders is awkward.
-5. **Future OCR maintenance benefits from it.** The simplified OCR triage work is
-   already implemented and explicitly rejected multi-pass merging. Further changes to
-   the large OCR tool will still be substantially easier to review as Python.
-6. **The project already rejected this pattern once.**
-   `Implementation/17_Managed_Skill_Assets.md` moved skills out of TypeScript string
-   builders, stating: *"Do not interpret Markdown, concatenate guidance blocks, or use
-   TypeScript template strings as a second source of skill content."* The reasoning
-   transfers to executable code with more force, not less.
-
-### D3. The move is mechanical — measured
-
-Checked every builder for template interpolation:
-
-No builder contains a `${…}` interpolation, so all eight outputs are static. However,
-the source literals contain many JavaScript escape sequences (`\\`, `\n`, `\r`, and
-regex escapes). The move is therefore **not** a raw copy of the text between backticks.
-Generate each initial `.py` asset from the current builder output, then compare the
-asset bytes with that runtime output. This preserves the installed script exactly and
-avoids manual unescaping errors.
-
-### D4. Target layout
-
-```text
-resources/project-shell/
-  AGENTS.md
-  PROJECT_MAP.md
-  skills/defaults/**              existing
-  tools/
-    README.md                     existing
-    project_layout.py             NEW — extracted
-    ocr-source.py                 NEW
-    extract-source.py             NEW
-    extract-html.py               NEW
-    build-evidence-pdf.py         NEW
-    build_hebrew_docx.py          NEW
-    finalize-word.py              NEW
-    finalize-document.py          NEW
-```
-
-`projectAssets.ts` does not currently copy the complete `tools/` tree: it renders only
-`tools/README.md` and writes the Python separately from `projectInitializer.ts`. Add a
-dedicated managed-tools copier. Render the README, but copy `.py` files byte-for-byte;
-do not pass executable code through the Markdown placeholder renderer.
-
-**Do not render executable assets.** `renderManagedAsset()` implements
-`{{PLACEHOLDER}}` substitution for managed Markdown and throws on unresolved values.
-Do not pass Python through it: valid Python may contain the same double-brace syntax.
-If a tool later needs a platform value, supply it through a typed CLI argument,
-environment contract, or adjacent configuration rather than rewriting source code at
-installation time. None of the current builders interpolates a value.
-
-### D5. What changes
-
-| Component | Change |
-|---|---|
-| `resources/project-shell/tools/*.py` | New — the extracted files, byte-identical to what the builders return today |
-| `src/project/*Tool.ts`, `sourceExtractor.ts` | Delete the builder functions. The files disappear or shrink to a few lines |
-| `src/project/projectInitializer.ts` | Remove `buildHtmlExtractorScript` (226 lines); write the Python from assets |
-| `src/project/projectAssets.ts` | Add `refreshManagedTools`: render `README.md`, copy the known `.py` asset manifest byte-for-byte, and preserve unknown files to match current update behavior |
-| `.gitattributes` | Add `resources/project-shell/tools/*.py text eol=lf` before byte-equality coverage |
-| `package.json` / VSIX packaging | No packaging-rule change is currently needed because `resources/` is already included; extend the packaging test to assert every `.py` asset |
-| `test/` | Generate initial assets from builder output, assert transition equality, then retain installed-file equality and direct `py_compile` coverage after deleting builders |
-| `.vscode/settings.json`, lint config | Python files become lintable; decide whether to add `ruff`/`pyflakes` to the dev workflow |
-
-**Exact call-site change:** remove the README copy from
-`refreshManagedProjectAssets`. In `initializeProject`,
-`restoreEditorLmWorkflowDefaults`, and `upgradeProjectSubjectStartGuidance`, replace
-the eight individual Python writes with one
-`refreshManagedTools(rootPath, layoutVersion)` call, which installs the README and
-scripts. Remove the seven builder imports and delete `buildHtmlExtractorScript` from
-`projectInitializer.ts`. Keep `refreshManagedProjectAssets` responsible for
-`AGENTS.md`, `PROJECT_MAP.md`, and default skills; call the tool refresh explicitly
-beside it so ownership remains clear.
-
-### D6. Sequencing
-
-1. **Add all eight assets without changing installation output.** Generate every `.py`
-   file from current builder output. Retain all builders and assert byte equality. Add
-   the scoped LF rule, introduce `refreshManagedTools` with one explicit eight-file
-   manifest in all three initializer flows, copy scripts as raw bytes, and retain
-   installed-byte plus `py_compile` coverage.
-2. **Delete all builders in a second behavior-free commit.** Remove the eight builders
-   and transition-only equality tests only after the first commit passes. Permanent
-   coverage compares installed scripts with packaged assets and compiles every asset.
-3. Evaluate a Python linter separately rather than adding a dependency during the
-   mechanical move.
-
-Both commits must preserve the installed bytes exactly. Do not combine either with the
-separately proposed source-path correction or any OCR/extractor behavior change.
-
-### D7. Relationship to the asset relocation plan
-
-`Managed_Asset_Relocation_Plan.md` was declined (moving managed assets to
-`%LOCALAPPDATA%`). **This proposal is independent of that decision.** It concerns where
-the Python lives *in the repository*, not where it is delivered on a user's machine.
-The tools continue to be copied into each project exactly as today. If the relocation
-question is ever reopened, having real `.py` files makes it simpler, not harder.
-
-## E. File and function length
-
-Measured with embedded non-TypeScript separated out, since Part D would remove it.
-
-### E1. Longest files by real TypeScript
-
-| File | Real TS lines | Assessment |
-|---|---:|---|
-| `extension.ts` | **802** | **The one genuine outlier.** No embedded content — all of it is TypeScript |
-| `embedding/indexStore.ts` | 365 | Acceptable; a persistence layer with cohesive responsibility |
-| `project/projectInitializer.ts` | 335 | Acceptable after Part D removes 223 embedded lines |
-| `sources/basicProcessing.ts` | 325 | Acceptable |
-| `embedding/projectCorpus.ts` | 311 | Acceptable |
-| `embedding/embeddingService.ts` | 269 | Acceptable |
-| `gateway/accountService.ts` | 249 | Acceptable |
-
-After Part D, `src/` is approximately 5,509 real TypeScript lines and only **one** file
-exceeds 400.
-
-### E2. Longest functions, excluding the Python builders
-
-| Lines | File | Function |
-|---:|---|---|
-| **146** | `extension.ts` | `activate` |
-| 92 | `ui/welcome.ts` | `getWelcomeHtml` — an HTML template literal |
-| 79 | `embedding/embeddingService.ts` | `embedSources` |
-| 66 | `ui/panel.ts` | `getEditorLmPanelHtml` — an HTML template literal |
-| 65 | `embedding/indexStore.ts` | `migrate` — a schema migration; length is inherent |
-| 60 | `embedding/chunker.ts` | `chunkSource` |
-| 58 | `sources/sourceDiscovery.ts` | `collectSourceInventory` |
-| 54 | `extension.ts` | `resolveWebviewView` |
-
-Once the seven Python builders are excluded, **only five functions exceed 60 real
-lines**, and two of those are HTML templates. This is a healthy distribution.
-
-### E3. Splitting `extension.ts`
-
-`extension.ts` currently holds roughly 32 top-level functions spanning unrelated concerns. Natural
-seams, by current line range:
-
-| Lines | Concern | Suggested destination |
-|---|---|---|
-| 60–205 | Activation and the seven `registerCommand` calls | keep in `extension.ts` |
-| 207–238 | Installer activation handoff, MCP reload | `integrations/installerActivation.ts` (exists) |
-| 240–268 | PDF page URI handling and opening | `integrations/pdfPageNavigation.ts` (exists) |
-| 279–311 | Gateway connectivity test | `gateway/` or a dev-command module |
-| 313–373 | Suppressing and closing Microsoft/installer welcome tabs | new `integrations/welcomeTabs.ts` |
-| 375–424 | Source reconciliation scheduling | `sources/` |
-| 426–627 | Welcome panel rendering and refresh (~200 lines) | `ui/welcome.ts` (exists) |
-| 629–697 | Project folder opening and file visibility | `project/projectFileVisibility.ts` (exists) |
-| 699–723 | Codex sidebar | `integrations/codexSidebar.ts` (exists) |
-| 725–800 | Workspace root, init snapshot, language selection | `core/` |
-
-Most destinations already exist. `activate` would then shrink to wiring: construct
-services, register commands, register providers, delegate. That is the single highest-
-value structural change in the TypeScript, and it is independent of everything else in
-this document.
-
-**Maintainer note:** split behavior without changing command registration order or
-startup timing. Move one concern per commit and keep `activate` as the only composition
-root. Do not turn existing domain modules into command-registration grab bags; add a
-small command/controller module when the destination would otherwise mix UI orchestration
-with pure path or state logic.
-
-## F. Other code stored as text
-
-Part D covers Python. This section reviews the remaining significant multi-language
-template literals and the new comments added about them.
-
-### F1. `finalizeDocumentTool.ts` — nested syntax, but not untested
-
-This builder contains several nested syntaxes:
-
-```text
-HTML document → inline CSS → Pandoc template variables ($title$)
-  inside a Python f-string        → requires {{ }} doubling
-    inside a TS template literal  → requires \\ escaping
-```
-
-`body{{font-family:system-ui,sans-serif;...}}` is doubled for Python f-strings, while
-backslashes are doubled for the TypeScript literal. The original comment that "nothing
-validates" these layers is incorrect: `projectWorkflow.test.ts` installs and executes
-the generated Python in both English and Hebrew HTML flows and inspects the result.
-That is useful integration coverage, but direct `py_compile` and native-language editor
-tooling are still missing. Extract this file with all seven other Python tools in D6.
-Do not combine that byte-identical move with the separately proposed source-path
-correction.
-
-### F2. Webview HTML, CSS and JavaScript — 121 lines
-
-| File | Literal | Contents |
-|---|---:|---|
-| `ui/welcome.ts:55` | 53 lines | HTML + CSS + inline `<script>` using `acquireVsCodeApi()` |
-| `ui/panel.ts:42, 79, 174` | 37 + 16 + 7 | HTML + CSS + inline `<script>` |
-| `integrations/pdfViewer.ts:161` | 8 | HTML |
-
-This is a conventional small VS Code webview pattern, but the welcome and side-panel
-webviews enable scripts without a CSP or nonce. The PDF viewer is not part of this
-finding: it already injects a CSP and loads its scripts from packaged assets.
-
-**Approved security change:** add a restrictive CSP to the welcome and side-panel webviews
-and authorize scripts with a per-render nonce. Keep state-dependent HTML generation in
-TypeScript. Optionally move the two small static scripts and shared CSS to `media/` after
-the CSP change, but do not turn dynamic HTML into placeholder-heavy static files merely
-to reduce template-literal line count.
-
-### F3. `PROJECT_SETTINGS.md` — keep the typed builder
-
-`core/projectSettings.ts::buildProjectSettingsMarkdown` (48 lines) plus a 12-line
-Markdown literal at `projectInitializer.ts:264`.
-
-The new comment grouped this function with static managed Markdown assets. That
-classification is not correct. `PROJECT_SETTINGS.md` is generated configuration whose
-conversation language, artifact language, response rule, layout version, and paths are
-all runtime values. `renderManagedAsset()` currently receives only a layout version and
-platform values; using it here would require expanding a static guidance renderer into
-a settings serializer and would weaken the existing typed relationship between build,
-parse, and write.
-
-**Maintainer decision:** keep `buildProjectSettingsMarkdown` in
-`core/projectSettings.ts`. Stage 17 moved stable managed guidance to assets; it did not
-establish that dynamic configuration serialization must also be asset-based. The small
-literal in `projectInitializer.ts` should be judged separately and is not a reason to
-move this builder.
-
-### F4. SQL — leave as is, but note the split convention
-
-`indexStore.ts::migrate` holds a 45-line `CREATE TABLE` block, with 9-line statements at
-lines 119 and 191. Inline SQL in a data-access layer is normal and extraction is **not**
-recommended.
-
-Worth recording only as a convention note: the gateway keeps its schema in real `.sql`
-files under `gateway/supabase/migrations/`, so the project has server-side schema in
-files and client-side schema in strings. Defensible, but it surprises a new reader.
-
-### F5. Verified clean
-
-No action needed:
-
-- `installer/` — `.ps1`, `.command` (bash), `.iss`, `.js` (JXA), `.json`, `.txt`, all in
-  their native languages.
-- `scripts/` — `.ps1`, `.py`, `.cjs`.
-- `gateway/` — real `.ts` and `.sql`.
-- `resources/Law/` — real data files; `resources/pdf-viewer/` — vendored pdf.js.
-- Managed skills — already real `.md` files since stage 17.
-
-### F6. Revised action order
-
-| Order | Target | Lines | Rationale |
-|---|---|---:|---|
-| 1 | All eight Python tools | ≈2,546 | One byte-equal, behavior-preserving asset migration without a mixed installer state |
-| Separate approval | Source-path correctness fix | — | Deliberately changes the live evidence gate |
-| Separate approval | Welcome and panel CSP/nonces | — | Security-policy change requiring rendered webview verification |
-| Optional after approval | Static webview JS/CSS extraction | ≈121 | Useful only if it improves maintainability after CSP |
-| — | `buildProjectSettingsMarkdown` | 48 | Keep the typed dynamic serializer |
-| — | SQL in `indexStore.ts` | 63 | Leave in place |
-
-## G. Resolution of the new review comments
-
-The new comments were checked against the implementation and tests. The accepted parts
-are incorporated into the sequence; incorrect or over-broad proposals are resolved
-below rather than left as open recommendations.
-
-### G1. Corrections that were right, and why the original was wrong
-
-**PDF link builder — the rejection is correct.** Verified: no TypeScript emits page
-references. Only `pdfPageNavigation.ts:51` builds the string and `extension.ts:88`
-parses it; the links are written by the agent into Markdown. There is therefore no
-production caller to add, and the original B3 proposal rested on a false assumption.
-Keeping the builder as an executable specification with contract coverage is the right
-answer.
-
-**Allowance function — deletion is correct, and calling it would have been a bug.**
-`assessEmbeddingAllowance` requires `estimatedTokens >= 1`. A re-embed with nothing
-changed legitimately produces `estimatedTokens = 0`, which the service accepts because
-`0 > available` is false. Wiring the contract into `quoteEmbedding`, as originally
-suggested, would have rejected a valid zero-change quote.
-
-**Layout version constant — keeping it is better.** Using
-`currentProjectLayoutVersion` in all three default parameters removes the dead export
-*and* makes the constant effective, which deletion would not.
-
-**OCR prerequisite — the framing was out of date.** Part D is a maintainability
-improvement, not a prerequisite for the shipped OCR triage. Any future complex OCR
-redesign would require a separate approved plan.
-
-### G2. Skill restatements: keep a common core, not forced verbatim text
-
-The verdict that repeated skill rules are intentional layered safeguards is accepted;
-an agent reading one skill should not have to rely on the router having been attended
-to. Mechanical deletion would weaken that.
-
-The six statements are intentionally not identical:
-
-- only `draft` and `review` mention that summaries may not be cited;
-- only the two medical skills require exact page/location;
-- only `draft` forbids inventing a quotation, page, link, or reference by name.
-
-Those additions belong to the task that needs them: medical work requires exact
-locations, while Draft specifically guards against invented citations and Review states
-how summaries may be used. Repeating one long sentence verbatim would spread
-stage-specific detail and work against the concise-skill requirement. Keep the same
-short direct-original-source invariant, preserve local additions, and test required
-semantics where tests already inspect managed skills. Do not require textual identity.
-
-### G3. Do not generate the PDF-link prose through `renderManagedAsset()`
-
-The proposed `{{PDF_PAGE_LINK_FORMAT}}` placeholder is rejected. The README is consumed
-by the agent and must contain the literal instructional contract; the TypeScript builder
-produces concrete encoded URIs. Making the generic asset renderer import integration
-code would couple managed guidance installation to PDF navigation without eliminating
-the separate parser contract. A focused test that compares scheme, command, parameter,
-encoding, and one-based page semantics across README, builder, and parser is the clearer
-boundary and fails during development before release.
-
-### G4. Zero-change quotes already have an integration test
-
-The new claim that every test uses `changedChunkCount: 1` is false.
-`embeddingService.test.ts` performs an initial embedding, requests a second quote,
-asserts `changedChunkCount === 0`, embeds that quote, asserts that both chunks were
-reused, and verifies that no second provider call occurred. Retain this test when
-deleting the unused allowance function; no duplicate test is needed.
-
-### G5. Cross-language fixtures should be one shared file
-
-Two separately maintained lists — one in the TypeScript test, one in the Python-facing
-test — can drift in the same way the implementations did. Keep a single
-`test/fixtures/source-paths.json` of
-`{path, isEvidence}` cases read by both suites, so agreement is structural rather than
-maintained by hand. Include `sources/..`, the case that exposed the disagreement. The
-fixture is test data only; production Python must not read it.
-
-### G6. Sequencing: do not make the first fix inside an escaped string
-
-The earlier sequence fixed source-path validation before extracting the Python. That
-would make the first correctness change — at a path-validation boundary across two
-languages — an edit to an escaped string literal inside a TypeScript file, with no
-direct syntax check, no linter, and an unreadable diff.
-
-**Maintainer decision:** keep the all-eight Python extraction byte-for-byte and keep the
-approved path correction as a distinct logic change using the shared fixture from G5.
-Do not use extraction as an opportunity to alter any other Python behavior.
-
-## H. Final implementation clarifications
-
-Five ambiguities were resolved before implementation so that neither behavior nor the
-temporary mixed installation state is left to the implementer.
-
-### H1. Decide the case rule for the `sources` component
-
-`source_path` is case-sensitive today; `require_evidence_source` and the TypeScript are
-case-insensitive (table in [B1](#b1-source-path-validation-exists-four-times-and-the-copies-disagree)).
-
-The proposed correction in B1 initially points both ways: delegating `source_path` to
-`require_evidence_source` makes it **accept** `Sources/a.pdf`, while "make the canonical
-first component exactly `sources`" makes the other two **reject** it. B1 also lists
-`Sources/a.pdf` as a test case without stating the expected result.
-
-Either resolution is a behavior change: call sites are unaffected, but accepted inputs
-are not.
-
-**Proposed rule if the path correction is approved:** reject `Sources/a.pdf` and require the canonical first component
-to be exactly `sources`. EditorLM creates and discovers the lowercase directory, and
-registry keys must remain stable across case-sensitive and case-insensitive filesystems.
-Accepting a differently cased user-supplied path could create a second registry spelling
-for the same file on Windows while failing on a case-sensitive macOS volume. Make all
-three implementations exact and record `Sources/a.pdf` as false in the shared fixture.
-
-### H2. Preserve the byte-equality proof for one commit
-
-The extraction needs a reviewable proof that each new asset matches the former builder
-output, but a later path correction must not require updating an escaped builder after
-changing the Python.
-Deleting the equality test in the same commit that adds it would leave no CI-visible
-proof.
-
-**Resolution:** use two behavior-free commits for all eight tools. The first adds every
-asset, retains every builder, and passes byte-equality tests. The second deletes all
-builders together with those transition-only tests. Permanent coverage is `py_compile`
-plus installed-byte tests against the packaged assets. Keep the approved source-path
-change covered by its separate compatibility tests.
-
-### H3. Avoid a mixed-mode tool installer
-
-A partial extraction would install some tools from assets and others from builders,
-creating a temporary path that has no lasting value.
-
-**Resolution:** move all eight outputs in the first extraction commit. Introduce
-`refreshManagedTools` once with the complete explicit manifest and replace all eight
-individual writes in all three initializer flows at the same time. Retain the builders
-only as transition-test oracles until the second behavior-free commit; never call them
-from installation after the asset switch.
-
-### H4. Install `.py` assets as raw bytes, never through `renderManagedAsset()`
-
-`renderManagedAsset()` substitutes `{{NAME}}` and **throws** on any unresolved
-placeholder matching `/\{\{([A-Z0-9_]+)\}\}/`. No current Python contains such a
-sequence, so routing the assets through it would work today.
-
-It is a trap for the next change. A Python f-string that emits a literal `{NAME}` is
-written `{{NAME}}` — ordinary, correct Python — and would make project initialization
-fail with *"Unresolved EditorLM project-shell placeholder"* at the point a user creates a
-project, not at build time.
-
-**Maintainer decision:** install Python assets with `fs.copyFile`, never
-`copyRenderedAsset` or `renderManagedAsset`. This also removes the encoding question:
-the extracted files contain non-ASCII characters (em dashes in `ocr-source.py` and
-`extract-source.py`), and a byte copy cannot mis-transcode them. Keep the known filename
-manifest explicit so arbitrary files are not copied into user projects.
-
-### H5. Pin `.py` line endings before writing the byte-equality test
-
-The builders emit `\n`. Once the assets are files in Git, a Windows checkout with
-`core.autocrlf=true` converts them to CRLF, and the extraction byte-equality test then fails
-for a reason unrelated to correctness — or, if the test is relaxed to compensate, ships
-Python whose bytes differ from what was verified.
-
-The repository currently has no `.gitattributes`, and `core.autocrlf=true` is active in
-the checked environment. Add
-`resources/project-shell/tools/*.py text eol=lf` to a new `.gitattributes` in the same
-commit that creates the first asset, before the equality test is written. Scope the rule
-to managed tool assets; do not renormalize unrelated Python scripts merely to implement
-this refactor. Assert in packaging coverage that each packaged `.py` asset retains LF.
-
-## Validated implementation sequence
-
-### Approved behavior-preserving work
-
-1. **Extract all eight Python assets in two commits.** First add assets generated from
-   builder output, retain byte-equality tests, install raw bytes through the complete
-   explicit `refreshManagedTools` manifest in all three initializer flows, pin managed
-   `.py` assets to LF, and add installed-byte, packaged-LF, and `py_compile` coverage.
-   After that commit passes, delete all builders and transition-only equality tests in a
-   second commit. Installed output must remain byte-identical throughout.
-2. **Remove the unused allowance copy.** Delete `assessEmbeddingAllowance` and its two
-   interfaces, remove only its isolated tests, retain `EmbeddingService` and SQL
-   lifecycle coverage, update the architecture guide, and preserve zero-change quotes.
-3. **Remove the two unused layout exports correctly.** Delete `workArtifactPaths`; keep
-   and use `currentProjectLayoutVersion` in all three defaults. Assert that version-2
-   behavior is unchanged.
-4. **Add PDF-link contract coverage.** Keep production code and literal agent guidance
-   unchanged; add only agreement tests for builder, parser, and README semantics.
-5. **Share only byte-identical `atomicWrite`.** Move it without editing its body or call
-   ordering. Reassess path-helper sharing only within the approved, fixture-backed
-   boundary redesign.
-6. **Split `extension.ts` incrementally.** Move one concern per commit without editing
-   behavior, command registration order, startup timing, or the `activate` composition
-   root. Run the full suite after every move.
-
-### Approved behavior changes
-
-- **Source-path validation:** implement the security correction with compatibility
-  classification and visible handling for legacy noncanonical registry keys.
-- **Webview CSP/nonces:** implement with DOM assertions and rendered checks of both
-  scripted views.
-
-### Explicitly rejected behavior changes
-
-- Keep research candidates under `work/retrieved/`; do not move them.
-- Keep managed guidance prose unchanged; do not trim or consolidate it.
-
-Keep `buildPdfPageLink`; add README-contract coverage instead. Defer broad helper
-centralization unless a concrete bug or non-trivial exact copy justifies it.
-
-## Priority summary
-
-### Approved behavior-preserving work
-
-| # | Item | Section | Effort | Why |
-|---|---|---|---|---|
-| 1 | Extract all eight Python tools | D6/G6/H2–H5 | Medium | Enables native-language validation while preserving installed bytes exactly |
-| 2 | Remove the unused allowance copy | B2 | Small | Removes dead policy code without changing the production path |
-| 3 | Use or delete the layout exports as specified | A | Trivial | Removes dead data while keeping layout version 2 unchanged |
-| 4 | Add README/PDF-link contract coverage | B3/G3 | Trivial | Adds tests only; runtime behavior is unchanged |
-| 5 | Share the byte-identical `atomicWrite` implementation | B4 | Small | Consolidates an exact copy without changing path semantics |
-| 6 | Split `extension.ts` mechanically | E3 | Medium | Moves existing code along current seams without editing behavior |
-
-### Behavior-change decisions
-
-| Item | Section | Why separate |
-|---|---|---|
-| Unify and tighten source-path validation | B1/G5/H1/N1 | **Approved**, with compatibility classification and visible legacy handling |
-| Move research candidates out of `work/retrieved/` | C3 | **Rejected**; retain current behavior |
-| Add CSP and nonces to scripted webviews | F2/N2 | **Approved**, with automated and rendered verification |
-| Trim managed guidance prose | C5/G2 | **Rejected**; retain current wording |
-
-The OCR triage work is already complete; none of these items is a prerequisite for the
-current OCR release. Do not combine any approved structural work with a behavior-change
-candidate.
-
-## Closing note: behaviour-change classification
-
-Added after a final pass whose only question was whether the planned work changes
-application logic or merely tidies the code. Source-path validation and CSP were later
-approved as explicit logic changes with dedicated verification. Research-file placement
-and managed-guidance trimming were explicitly rejected.
-
-| Work item | Pure refactor? |
-|---|---|
-| Extract Python assets | **Yes**, only with byte equality against builder output |
-| Delete `assessEmbeddingAllowance` | **Yes** — dead code with no production caller |
-| Layout exports | **Yes** — `currentProjectLayoutVersion` is `2`, identical to the literals it replaces |
-| PDF-link contract coverage | **Yes** — tests only |
-| Split `extension.ts` | **Yes**, only if commits move code without editing it |
-| Share `atomicWrite` | **Yes** — the implementations are byte-identical |
-| **Source-path validation** | **No** — changes a live gate whose rejections are silent |
-| **CSP and nonces** | **No** — changes browser enforcement and can break webview presentation |
-| **Research location and prose changes** | **No** — deliberately change agent behavior |
-
-### N1. Source-path validation changes which sources the product processes
-
-`isEvidenceSourcePath` is not a helper; it is the gate on the corpus:
-
-- `sources/basicProcessing.ts:288` — `if (!isEvidenceSourcePath(relativePath, layoutVersion)) continue;`
-  runs on **every entry of the source walk, including directories**, so it decides
-  whether to recurse into a subtree.
-- `sources/basicProcessing.ts:149` — returns `[]`.
-- `embedding/projectCorpus.ts:60, 90` — filters which registered sources are embeddable.
-
-Every rejection path is a `continue` or an empty return. **No error is raised.**
-Tightening the validator can therefore drop sources from an existing project's corpus
-with no visible symptom — the same silent-omission failure mode the OCR triage work
-treats as the most dangerous one.
-
-The proposed exact-lowercase rule does not by itself create a new regression for a
-physical project folder named `Sources`: on normal case-insensitive Windows and macOS
-volumes the walk still starts from the literal `sources`, while a case-sensitive volume
-already cannot find that differently cased folder today. The compatibility risk instead
-concerns noncanonical registry keys and other values already admitted by the live gate.
-
-**Required checks for the approved change:**
-
-- Prove with shared synthetic fixtures that every canonical valid key accepted today is
-  still accepted.
-- Require every old/new difference to match an enumerated unsafe or noncanonical case;
-  traversal, absolute, reserved-subtree, and ambiguous-separator inputs are deliberate
-  rejections, not regressions.
-- Audit representative available registries read-only before release. If a safe legacy
-  noncanonical key exists, migrate it or surface a visible diagnostic; never silently
-  drop it.
-
-The old and new accepted sets should therefore **not** be asserted identical: the
-security correction is valuable precisely because it rejects specified unsafe inputs.
-Keep its intended differences and legacy handling explicit and outside the
-behavior-preserving refactor claims.
-
-### N2. CSP can unstyle both webviews with no visible error
-
-`ui/panel.ts` and `ui/welcome.ts` each contain an inline `<style>` block **and** an inline
-`<script>`. A CSP that nonces only `script-src` leaves the `<style>` blocked and the
-panels lose all styling. CSP violations appear only in the webview developer console, so
-this regression ships looking correct and arrives broken.
-
-The inventory makes the correct policy narrow. Both webviews were checked and contain
-**no `<img>`, no external `src`/`href`, and no inline `onclick`/`onchange` handlers** —
-all wiring uses `addEventListener`. Therefore:
-
-```
-default-src 'none'; script-src 'nonce-X'; style-src 'nonce-X'
-```
-
-with the same nonce applied to **both** the `<script>` and the `<style>` tag. No
-`img-src` or `font-src` is required, and no handler rewriting is needed.
-
-This remains a distinct security-policy change. Before merging it, add DOM assertions
-for the exact policy and for the shared nonce on both tags, then render and exercise both
-the welcome and panel webviews. Unit checks alone cannot establish that their appearance
-and scripted actions remain intact.
-
-### N3. The Python extraction refactor rests entirely on byte equality
-
-Covered by [D2](#d2-why-this-matters) and [H5](#h5-pin-py-line-endings-before-writing-the-byte-equality-test),
-repeated here because it is the load-bearing assumption for the largest approved step: if the
-equality check compares against the TypeScript source literal rather than builder output,
-or if line endings drift on a Windows checkout, the "pure refactor" claim silently
-becomes false — and it becomes false first for `project_layout.py` and
-`extract-source.py`, the two plain-template files.
-
-The first commit must generate all eight assets from builder output, install those raw
-bytes, pin LF, and keep builder-output equality tests in CI. Only a second commit may
-delete the builders and transition-only equality tests, leaving installed-byte,
-packaged-LF, and `py_compile` coverage.
+| `src/` TypeScript | 46 files; `src/project/` reduced to 4 |
+| Longest file | `extension.ts`, 703 lines |
+| Managed Python | 8 raw assets, LF-pinned, byte-copied |
+| Managed Markdown in the VSIX | `AGENTS.md`, `PROJECT_MAP.md`, `tools/README.md`, 13 skill envelopes |
+| Skill bodies and references | 20 files, server-only under `gateway/skill-service/skills/` |

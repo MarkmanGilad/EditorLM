@@ -9,5 +9,17 @@
   },
   "files.exclude": {},
   "ooxmlViewer.useGoogleFonts": false,
-  "ooxmlViewer.mcpServer.enabled": "never"
+  "ooxmlViewer.mcpServer.enabled": "never",
+  "files.readonlyInclude": {
+    "AGENTS.md": true,
+    ".editorlm/PROJECT_MAP.md": true,
+    ".agents/skills/editorlm-*": true,
+    ".agents/skills/editorlm-*/**": true,
+    ".editorlm/tools": true,
+    ".editorlm/tools/**": true,
+    ".editorlm/templates/defaults": true,
+    ".editorlm/templates/defaults/**": true,
+    ".editorlm/law": true,
+    ".editorlm/law/**": true
+  }
 }
