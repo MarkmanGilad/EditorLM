@@ -309,7 +309,7 @@ void mcpRegistrationPromise.then(() => openCodexSidebar());
 
 ensures that Codex does not open until local runtime installation and automatic MCP registration complete. Installer activation also awaits the same promise before acknowledging success.
 
-If Codex was already active while EditorLM changes the registration, EditorLM reloads the window once per extension version. The next activation sees an unchanged configuration, so this cannot create a reload loop. **EditorLM: Enable Tools in Codex** remains recovery-only.
+If Codex is already active while EditorLM changes or repairs the registration, EditorLM verifies the complete generated section and reloads the window automatically. The next activation sees an unchanged canonical configuration, so this cannot create a reload loop. The recovery command remains available for support diagnostics only; managed guidance never asks an end user to run it.
 
 ## Implemented universal page-aware indexing upgrade
 

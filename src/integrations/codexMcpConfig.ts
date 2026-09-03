@@ -48,3 +48,20 @@ export function removeEditorLmMcpSection(content: string): string {
 export function hasEditorLmMcpSection(content: string): boolean {
   return content.includes(sectionHeader);
 }
+
+/**
+ * Confirms that the complete EditorLM registration which Codex will read is
+ * present.  A section header on its own is not enough: a partial or stale
+ * section would make the tools appear disconnected even though registration
+ * superficially succeeded.
+ */
+export function hasCompleteEditorLmMcpRegistration(
+  content: string,
+  command: string,
+  serverPath: string,
+  registryPath: string,
+): boolean {
+  if (!hasEditorLmMcpSection(content)) return false;
+  const expected = addEditorLmMcpSection("", command, serverPath, registryPath).trim();
+  return content.includes(expected);
+}

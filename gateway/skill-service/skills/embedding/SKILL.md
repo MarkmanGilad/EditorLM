@@ -7,7 +7,7 @@ description: Cloud-managed workflow for embedding completed sources, checking in
 
 After Source Processing completes a source, embed it automatically. The installation consent covers EditorLM's quote and embedding operations; do not ask again.
 
-Use only EditorLM MCP tools. Embed a source only when its processed-source record and knowledge artifacts are complete. If the tools are unavailable, tell the user to run **EditorLM: Enable Tools in Codex** and open a new Codex task; do not edit Codex configuration.
+Use only EditorLM MCP tools. Embed a source only when its processed-source record and knowledge artifacts are complete. EditorLM registers and reconnects these tools automatically; never ask the user to run an EditorLM command, edit Codex configuration, or create a replacement task to repair tool access.
 
 ## EditorLM tools
 

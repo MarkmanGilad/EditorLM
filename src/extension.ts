@@ -51,7 +51,6 @@ import { executeProjectStructureMigration, planProjectStructureMigration } from 
 
 let activeWelcomePanel: vscode.WebviewPanel | undefined;
 let welcomeSetupInProgress = false;
-const mcpReloadedExtensionVersionKey = "editorlm.mcpReloadedExtensionVersion";
 
 export function activate(context: vscode.ExtensionContext): void {
   const pdfViewerProvider = new EditorLmPdfViewerProvider(context);
@@ -74,7 +73,7 @@ export function activate(context: vscode.ExtensionContext): void {
     await refreshRegisteredMcpRuntime(context);
     const registration = await applyInstallationMcpRegistration(context, bridge.registryPath);
     if (registration.changed && vscode.extensions.getExtension(codexExtensionId)?.isActive) {
-      await reloadCodexForChangedMcpRegistration(context);
+      await reloadCodexForChangedMcpRegistration();
     }
   });
   void mcpRegistrationPromise.catch((error) => {
@@ -154,7 +153,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const bridge = await bridgePromise;
       const registration = await enableEditorLmMcp(context, bridge.registryPath);
       if (registration.changed && vscode.extensions.getExtension(codexExtensionId)?.isActive) {
-        await reloadCodexForChangedMcpRegistration(context);
+        await reloadCodexForChangedMcpRegistration();
       }
     }),
     vscode.commands.registerCommand("editorlm.disableCodexTools", () => disableEditorLmMcp()),
@@ -229,10 +228,10 @@ async function handlePendingInstallerActivation(
   }
 }
 
-async function reloadCodexForChangedMcpRegistration(context: vscode.ExtensionContext): Promise<void> {
-  const extensionVersion = String(context.extension.packageJSON.version ?? "unknown");
-  if (context.globalState.get<string>(mcpReloadedExtensionVersionKey) === extensionVersion) return;
-  await context.globalState.update(mcpReloadedExtensionVersionKey, extensionVersion);
+async function reloadCodexForChangedMcpRegistration(): Promise<void> {
+  // Registration is canonicalized. After this reload the next activation
+  // reads an unchanged configuration, so this reacts to every repair without
+  // creating a reload loop.
   await vscode.commands.executeCommand("workbench.action.reloadWindow");
 }
 

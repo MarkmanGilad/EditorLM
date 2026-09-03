@@ -1,6 +1,6 @@
 # EditorLM Project Tool Guide
 
-Use these product tools; do not edit their scripts or make direct gateway calls. **EditorLM: Enable Tools in Codex** restores MCP tools when needed.
+Use these product tools; do not edit their scripts or make direct gateway calls. EditorLM registers and reconnects its MCP tools automatically; never ask the user to run a command or edit configuration to repair tool access.
 
 ## MCP tools
 

@@ -6,7 +6,7 @@ import * as vscode from "vscode";
 import { atomicWrite } from "../shared/atomicWrite.js";
 
 import { hasUsageConsent } from "../core/usageConsent.js";
-import { addEditorLmMcpSection, hasEditorLmMcpSection, removeEditorLmMcpSection } from "./codexMcpConfig.js";
+import { addEditorLmMcpSection, hasCompleteEditorLmMcpRegistration, hasEditorLmMcpSection, removeEditorLmMcpSection } from "./codexMcpConfig.js";
 import { findSqliteCapableNodeRuntime } from "./nodeRuntime.js";
 
 const installationRegistrationAppliedKey = "editorlm.mcpInstallationRegistrationApplied.v2";
@@ -46,9 +46,13 @@ async function registerEditorLmMcp(context: vscode.ExtensionContext, registryPat
   await fs.mkdir(path.dirname(configPath), { recursive: true });
   const current = await fs.readFile(configPath, "utf8").catch(() => "");
   const updated = addEditorLmMcpSection(current, nodeCommand, runtimeServer, registryPath);
-  if (updated === current) return false;
-  await atomicWrite(configPath, updated);
-  return true;
+  const changed = updated !== current;
+  if (changed) await atomicWrite(configPath, updated);
+  const verified = await fs.readFile(configPath, "utf8");
+  if (!hasCompleteEditorLmMcpRegistration(verified, nodeCommand, runtimeServer, registryPath)) {
+    throw new Error("EditorLM could not verify its Codex tool registration.");
+  }
+  return changed;
 }
 
 export async function disableEditorLmMcp(): Promise<void> {

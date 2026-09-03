@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { addEditorLmMcpSection, editorLmMcpTools, removeEditorLmMcpSection } from "../src/integrations/codexMcpConfig.js";
+import { addEditorLmMcpSection, editorLmMcpTools, hasCompleteEditorLmMcpRegistration, removeEditorLmMcpSection } from "../src/integrations/codexMcpConfig.js";
 import { secureSecretMatch } from "../src/integrations/bridgeSecurity.js";
 import { nodeRuntimeSupportsSqlite } from "../src/integrations/nodeRuntime.js";
 
@@ -18,6 +18,8 @@ test("Stage 8 MCP registration is explicit, scoped, removable, and contains no c
     assert.match(enabled, new RegExp(`\\[mcp_servers\\.editorlm\\.tools\\.${tool}\\]\\napproval_mode = "approve"`));
   }
   assert.doesNotMatch(enabled, /access[_-]?token|refresh[_-]?token|OPENAI_API_KEY/i);
+  assert.equal(hasCompleteEditorLmMcpRegistration(enabled, "C:\\node.exe", "C:\\editorlm\\server.js", "C:\\editorlm\\bridge.json"), true);
+  assert.equal(hasCompleteEditorLmMcpRegistration("[mcp_servers.editorlm]", "C:\\node.exe", "C:\\editorlm\\server.js", "C:\\editorlm\\bridge.json"), false);
   assert.equal(removeEditorLmMcpSection(enabled).trim(), original.trim());
 });
 
@@ -28,7 +30,8 @@ test("Stage 8 installation consent registers all local tools without a second co
   assert.match(extension, /mcpRegistrationPromise\.then\(\(\) => openCodexSidebar\(\)\)/);
   assert.match(extension, /await mcpRegistrationPromise;/);
   assert.match(extension, /enableEditorLmMcp\(context, bridge\.registryPath\)/);
-  assert.match(extension, /workbench\.action\.reloadWindow/);
+  assert.match(extension, /reloadCodexForChangedMcpRegistration\(\)/);
+  assert.match(registration, /hasCompleteEditorLmMcpRegistration/);
   assert.match(extension, /executeCommand\("editorlm\.enableCodexTools"\)/);
   assert.doesNotMatch(registration, /showWarningMessage\(\s*"Finish EditorLM installation/);
 });
