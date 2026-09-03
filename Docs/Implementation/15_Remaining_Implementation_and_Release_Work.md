@@ -19,7 +19,7 @@
 | 10 — OCR and Agent-Reviewed Text | **Finished and packaged in version 0.2.8** | Before advertising macOS OCR support, add a verified redistributable native OCR runtime and run a clean-Mac test. Representative mixed-language accuracy, routing, cost, latency, and escalation evaluation remains required. |
 | 11 — Directed Document Retrieval | **Not implemented; outside the current beta** | Run the authenticated-browser capability/authorization spike; if approved, implement constrained staging under `work/retrieved/`, consent, download-to-corpus approvals, and security tests. |
 | 12 — Evaluation, Privacy, and Packaging | **Not finished** | Run the consolidated release evaluations below. Signing/notarization is required before broader trusted distribution, not for the current unsigned closed beta. |
-| 13 — Server Skills and Protected Hosted Assets | **Implemented in the 1.2.0 codebase; not deployed** | Deploy and configure the Python skill service, then run paired full-local versus server-body Codex evaluation, compaction/reload tests, disclosure-resistance tests, and installed new/migrated-project checks. Claude remains a later separately evaluated adapter. |
+| 13 — Server Skills and Protected Hosted Assets | **Implemented in the 1.2.0 codebase; not deployed** | Fix first: `on_auth_user_created` never inserts a `skill_entitlements` row, and migration `202609030001` backfilled only accounts existing at that time, so every account created after 2026-09-03 gets `entitlement_required` from `authorize_skill_request`. Extend the trigger and backfill. Then deploy and configure the Python skill service, and run paired full-local versus server-body Codex evaluation, compaction/reload tests, disclosure-resistance tests, and installed new/migrated-project checks. Claude remains a later separately evaluated adapter. |
 | 14 — Production Deployment and Operations | **Partially implemented** | The embedding gateway is deployed. Production readiness still needs a domain/auth completion page, custom SMTP, signed distribution, monitoring, incident response, rollback, support ownership, and an approved payment model before paid service. |
 | 17 — Managed Skill Assets and Project Guidance | **Implemented baseline; delivery superseded by Stage 13 in 1.2.0** | Verify the packaged VSIX on a new project and a migrated existing project; native managed envelopes replace local bodies while user skills and project settings remain preserved. |
 | 19 — Server Impairment Schedule and On-Demand Local Law Text | **Implemented in the 1.3.0 codebase; not deployed** | Deploy and configure the managed Python service, then run installed authenticated parity, privacy, latency, migration, rollback, disclosure-resistance, and failure-mode evaluations. FastAPI endpoint tests also remain to be executed in an environment with the service dependencies installed. |
@@ -43,7 +43,12 @@ These checks validate finished implementation; they are not additional user-faci
 - Stage 13 hosted deployment and behavioral/security evaluation.
 - Stage 19 hosted impairment-schedule lookup and optional local law-text extraction; all schedule JSON is server-only.
 - Encrypted evidence-PDF input and generated evidence-packet index pages.
-- Payment collection, subscriptions, Stripe, taxes, and paid top-ups.
+- Payment collection, subscriptions, Stripe, taxes, and paid top-ups. Access, credit
+  accounting, and payment are now planned in
+  [Accounts, Self-Signup, and Billing Plan](../Accounts_Signup_and_Billing_Plan.md);
+  its Phase A (free self-signup with a credit ledger and manual grants) is intended to
+  replace invite-only access before the beta widens, and its Phase B remains outside the
+  closed beta.
 - Automatic translation of managed default skills into arbitrary selected conversation languages.
 - Standalone Code - OSS application.
 - Production signing, notarization, custom SMTP, observability, formal support, and public distribution operations.

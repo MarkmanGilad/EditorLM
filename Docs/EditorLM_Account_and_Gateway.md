@@ -112,6 +112,10 @@ The MVP EditorLM account uses **passwordless email sign-in** through a one-time 
 
 ### Billing-ready, free beta
 
+The sequenced plan for opening self-signup, introducing a credit ledger, and adding
+Stripe payment is [Accounts, Self-Signup, and Billing Plan](Accounts_Signup_and_Billing_Plan.md).
+This section states the boundary; that document states the delivery order.
+
 The first invite-only beta does **not** collect payment. EditorLM assigns free server-side allowances manually or through invitations. The gateway records aggregate embedding usage against those allowances from day one.
 
 When pricing is approved, Stripe is the intended payment processor. A verified Stripe webhook will update the existing account entitlement/allowance record; the embedding endpoint will continue to enforce that record rather than communicating with Stripe on every request. Stripe's hosted checkout and customer portal should handle payment methods, invoices, subscription changes, and cancellation. EditorLM does not build or store card data.
