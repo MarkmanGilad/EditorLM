@@ -209,6 +209,7 @@ async function dispatchManagedTool(service: ManagedToolService, params: Record<s
       params.note === undefined ? undefined : requiredBridgeString(params.note, "note"),
     );
     case "complete_source_review": return service.completeSourceReview(requiredBridgeString(params.source, "source"));
+    case "update_corpus_map": return service.updateCorpusMap();
     case "build_evidence_pdf": return service.buildEvidencePdf(requiredBridgeString(params.selectionPath, "selectionPath"));
     case "finalize_document": return service.finalizeDocument(
       requiredBridgeString(params.source, "source"), requiredBridgeString(params.output, "output"), requiredFinalizeFormat(params.format),

@@ -164,6 +164,9 @@ async function callTool(call: ToolCall): Promise<unknown> {
       case "editorlm_complete_source_review":
         result = await bridge.managedTool(projectRoot, "complete_source_review", { source: requiredString(args.source, "source") });
         break;
+      case "editorlm_update_corpus_map":
+        result = await bridge.managedTool(projectRoot, "update_corpus_map", {});
+        break;
       case "editorlm_build_evidence_pdf":
         result = await bridge.managedTool(projectRoot, "build_evidence_pdf", { selectionPath: requiredString(args.selection_path, "selection_path") });
         break;
@@ -294,6 +297,7 @@ const tools = [
   tool("editorlm_complete_source_review", "Validate the complete OCR review state and publish canonical processed source text.", {
     source: { type: "string", minLength: 1, maxLength: 1000 },
   }, ["source"]),
+  tool("editorlm_update_corpus_map", "Create or refresh the generated corpus map from canonical processed sources. Call before embedding; it never reads or changes originals.", {}, []),
   tool("editorlm_build_evidence_pdf", "Build an evidence PDF from a validated EditorLM selection file.", {
     selection_path: { type: "string", minLength: 1, maxLength: 1000 },
   }, ["selection_path"]),

@@ -130,6 +130,26 @@ export class ManagedToolService {
     return this.run("ocr-source.py", ["--source", this.evidenceSource(source), "--complete-review"]);
   }
 
+  async updateCorpusMap(): Promise<{ path: string; mappedSources: string[]; complete: boolean }> {
+    const registry = await readJson<{ sources?: Record<string, { lastProcessed?: { parsedTextPath?: string; locationMapPath?: string; ocrReviewStatus?: string }; lastAttempt?: { outcome?: string } }> }>(
+      path.join(this.projectRoot, ".editorlm", "state", "source-registry.json"), { sources: {} },
+    );
+    const records = Object.entries(registry.sources ?? {}).sort(([left], [right]) => left.localeCompare(right));
+    const mapped = records.filter(([, record]) => Boolean(record.lastProcessed?.parsedTextPath && record.lastProcessed?.locationMapPath)
+      && (record.lastAttempt?.outcome === "processed" || record.lastProcessed?.ocrReviewStatus === "complete" || record.lastProcessed?.ocrReviewStatus === "complete-with-limitations"));
+    if (mapped.length === 0) throw new ManagedToolError("no_canonical_sources", "No canonical processed source is available for the corpus map.");
+    const complete = mapped.length === records.length;
+    const lines = ["# Corpus Map", "", "## Processed Sources", ""];
+    for (const [source, record] of mapped) {
+      lines.push(`### ${source}`, `- Source: ${source}`, `- Canonical text: ${record.lastProcessed!.parsedTextPath}`, `- Location map: ${record.lastProcessed!.locationMapPath}`, `editorlm_source_processed: ${source}`, "");
+    }
+    if (complete) lines.push("editorlm_source_processing: complete", "");
+    const relative = ".editorlm/knowledge/corpus/CORPUS_MAP.md";
+    await fs.mkdir(path.join(this.projectRoot, ".editorlm", "knowledge", "corpus"), { recursive: true });
+    await fs.writeFile(path.join(this.projectRoot, ...relative.split("/")), lines.join("\n"), "utf8");
+    return { path: relative, mappedSources: mapped.map(([source]) => source), complete };
+  }
+
   private async hasCanonicalOcr(source: string): Promise<boolean> {
     const registry = await readJson<{ sources?: Record<string, { lastProcessed?: { ocrReviewStatus?: unknown } }> }>(
       path.join(this.projectRoot, ".editorlm", "state", "source-registry.json"),

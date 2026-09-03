@@ -139,7 +139,7 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
   assert.deepEqual(listed.result?.tools?.map((tool) => tool.name), [
     "editorlm_project_status", "editorlm_quote_embedding", "editorlm_embed_sources",
     "editorlm_embedding_status", "semantic_search_sources", "search_impairment_schedule", "editorlm_open_project_file",
-    "editorlm_get_source_processing_status", "editorlm_extract_source", "editorlm_start_source_ocr", "editorlm_get_source_review_queue", "editorlm_get_source_unresolved_pages", "editorlm_open_source_page", "editorlm_get_rendered_source_page", "editorlm_submit_source_page_review", "editorlm_complete_source_review", "editorlm_build_evidence_pdf", "editorlm_finalize_document", "editorlm_finalize_word",
+    "editorlm_get_source_processing_status", "editorlm_extract_source", "editorlm_start_source_ocr", "editorlm_get_source_review_queue", "editorlm_get_source_unresolved_pages", "editorlm_open_source_page", "editorlm_get_rendered_source_page", "editorlm_submit_source_page_review", "editorlm_complete_source_review", "editorlm_update_corpus_map", "editorlm_build_evidence_pdf", "editorlm_finalize_document", "editorlm_finalize_word",
     "get_project_workflow", "get_project_tool_guide", "get_skill",
   ]);
   const skillTool = listed.result?.tools?.find((tool) => tool.name === "get_skill");
@@ -219,7 +219,7 @@ test("managed skills preserve the OCR triage, later visual-review, and finalizat
   assert.match(visualSources, /illogical, contradictory, or requires guessing/);
   assert.match(visualSources, /page-selection Agent Vision mode/);
   assert.match(visualSources, /do not call `editorlm_extract_source` or `editorlm_start_source_ocr`/);
-  assert.match(sourceProcessing, /use the existing canonical text to create the missing summaries and corpus entry, then embed it immediately/);
+  assert.match(sourceProcessing, /call `editorlm_update_corpus_map`, then embed it immediately/);
   assert.match(resolveUnclear, /editorlm_get_source_unresolved_pages/);
   assert.doesNotMatch(resolveUnclear, /editorlm_get_source_review_queue/);
   assert.match(finalize, /editorlm_open_project_file/);
