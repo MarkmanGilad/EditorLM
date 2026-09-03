@@ -50,6 +50,7 @@ test("project guidance bootstraps the protected workflow without duplicating it"
   assert.match(workflow, /## Default stages/);
   assert.match(workflow, /Resolve Unclear Sources/);
   assert.match(workflow, /editorlm_open_project_file/);
+  assert.match(workflow, /\.editorlm\/tools\/README\.md/);
 });
 
 test("managed refresh preserves unrelated native skills and rejects an edited managed envelope", async () => {
