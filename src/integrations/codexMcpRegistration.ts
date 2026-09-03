@@ -92,7 +92,7 @@ async function installRuntime(context: vscode.ExtensionContext): Promise<{ serve
   }
   await fs.rm(path.join(runtimeRoot, "node_modules", "@dqbd", "tiktoken"), { recursive: true, force: true });
   await fs.mkdir(path.join(runtimeRoot, "node_modules", "@dqbd"), { recursive: true });
-  await fs.cp(path.join(context.extensionPath, "node_modules", "@dqbd", "tiktoken"), path.join(runtimeRoot, "node_modules", "@dqbd", "tiktoken"), { recursive: true });
+  await fs.cp(path.join(context.extensionPath, "resources", "runtime-dependencies", "tiktoken"), path.join(runtimeRoot, "node_modules", "@dqbd", "tiktoken"), { recursive: true });
   await atomicWrite(versionMarker, `${extensionVersion}\n`);
   return { serverPath, changed: true };
 }
