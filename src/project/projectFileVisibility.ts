@@ -6,6 +6,19 @@ export const editorLmFileExclusionKeys = [
   "**/.agents/skills/editorlm-*",
 ] as const;
 
+export const editorLmReadOnlyKeys = [
+  "AGENTS.md",
+  ".editorlm/PROJECT_MAP.md",
+  ".agents/skills/editorlm-*",
+  ".agents/skills/editorlm-*/**",
+  ".editorlm/tools",
+  ".editorlm/tools/**",
+  ".editorlm/templates/defaults",
+  ".editorlm/templates/defaults/**",
+  ".editorlm/law",
+  ".editorlm/law/**",
+] as const;
+
 export type ProjectFileVisibilityMode = "clean" | "show-editorlm";
 export type FilesExcludeSetting = Readonly<Record<string, unknown>>;
 
@@ -26,6 +39,14 @@ export function applyProjectFileVisibility(
       delete updated[key];
     }
   }
+  return updated;
+}
+
+export function applyEditorLmReadOnlyProtection(
+  current: Readonly<Record<string, unknown>> | undefined,
+): Record<string, unknown> {
+  const updated = { ...current };
+  for (const key of editorLmReadOnlyKeys) updated[key] = true;
   return updated;
 }
 

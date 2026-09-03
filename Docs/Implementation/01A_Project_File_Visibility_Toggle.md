@@ -100,7 +100,9 @@ In a multi-root window, the control applies only to the initialized EditorLM wor
 
 ## Implementation summary
 
-`src/project/projectFileVisibility.ts` owns the three exclusion keys and pure merge/state behavior. The initialized panel sends one of two visibility actions to `EditorLmPanelProvider`, which updates the correct local VS Code configuration layer and refreshes the native Explorer. Initialization starts new projects in Clean view, while project refresh/default restoration preserves existing visibility and unrelated workspace settings. Automated coverage verifies merge safety, inherited exclusions, panel rendering, initialization, restoration, and workflow-boundary behavior.
+`src/project/projectFileVisibility.ts` owns the EditorLM-specific exclusion keys and pure merge/state behavior. The initialized panel sends one of two visibility actions to `EditorLmPanelProvider`, which updates the correct local VS Code configuration layer and refreshes the native Explorer. Initialization starts new projects in Clean view, while project refresh/default restoration preserves existing visibility and unrelated workspace settings. Automated coverage verifies merge safety, inherited exclusions, panel rendering, initialization, restoration, and workflow-boundary behavior.
+
+As of version 1.2.1, the same module separately owns an always-on `files.readonlyInclude` merge for EditorLM-managed activation envelopes, tools, templates, law data, `AGENTS.md`, and `PROJECT_MAP.md`. It prevents accidental editor changes and Explorer deletion even when the user chooses **Show EditorLM files**. It preserves existing read-only patterns and excludes user skills, sources, project settings, generated knowledge, and work products. The user can deliberately override it, and direct filesystem tools can bypass it, so it is usability protection rather than an access-control claim.
 
 ## Review comment: caller was overriding the preserve-vs-clean decision — fixed
 

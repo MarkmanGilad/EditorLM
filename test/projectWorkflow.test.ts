@@ -509,6 +509,7 @@ test("project setup preserves existing workspace settings while enabling clean v
     await mkdir(join(root, ".vscode"), { recursive: true });
     await writeFile(join(root, ".vscode", "settings.json"), JSON.stringify({
       "files.exclude": { "**/*.tmp": true },
+      "files.readonlyInclude": { "**/vendor/**": true },
       "workbench.editorAssociations": {
         "*.md": "default",
         "*.docx": "office-viewer.docx",
@@ -526,6 +527,19 @@ test("project setup preserves existing workspace settings while enabling clean v
       "**/AGENTS.md": true,
       "**/.gitignore": true,
       "**/.agents/skills/editorlm-*": true,
+    });
+    assert.deepEqual(settings["files.readonlyInclude"], {
+      "**/vendor/**": true,
+      "AGENTS.md": true,
+      ".editorlm/PROJECT_MAP.md": true,
+      ".agents/skills/editorlm-*": true,
+      ".agents/skills/editorlm-*/**": true,
+      ".editorlm/tools": true,
+      ".editorlm/tools/**": true,
+      ".editorlm/templates/defaults": true,
+      ".editorlm/templates/defaults/**": true,
+      ".editorlm/law": true,
+      ".editorlm/law/**": true,
     });
     assert.equal(settings["workbench.editorAssociations"]["*.md"], "default");
     assert.equal(settings["workbench.editorAssociations"]["*.docx"], "ooxmlViewer.docxEditor");
@@ -703,6 +717,8 @@ test("restoring EditorLM workflow defaults preserves sources, knowledge, user sk
     assert.match(await readFile(join(root, ".agents", "skills", "editorlm-finalize", "SKILL.md"), "utf8"), /"editorlm-finalize"/);
     const restoredSettings = JSON.parse(await readFile(join(root, ".vscode", "settings.json"), "utf8")) as Record<string, any>;
     assert.deepEqual(restoredSettings["files.exclude"], { "**/*.tmp": true });
+    assert.equal(restoredSettings["files.readonlyInclude"][".agents/skills/editorlm-*/**"], true);
+    assert.equal(restoredSettings["files.readonlyInclude"][".editorlm/tools/**"], true);
     assert.equal(restoredSettings["editor.wordWrap"], "on");
   } finally {
     await rm(root, { recursive: true, force: true });

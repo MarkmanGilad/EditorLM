@@ -5,7 +5,7 @@ import { defaultProjectFolders } from "../core/projectWorkflow.js";
 import { readProjectLayoutVersion, type ProjectLayoutVersion } from "../core/projectLayout.js";
 import { readProjectSettings, writeProjectSettings } from "../core/projectSettings.js";
 import { refreshManagedProjectAssets, refreshManagedProjectMap, refreshManagedTools } from "./projectAssets.js";
-import { applyProjectFileVisibility } from "./projectFileVisibility.js";
+import { applyEditorLmReadOnlyProtection, applyProjectFileVisibility } from "./projectFileVisibility.js";
 
 export interface ProjectLanguages {
   conversation: string;
@@ -267,6 +267,10 @@ async function writeWorkspaceSettings(rootPath: string, visibility: "clean" | "p
   const filesExclude = visibility === "clean" || !existed
     ? applyProjectFileVisibility(currentExclusions, "clean")
     : { ...currentExclusions };
+  const currentReadOnly = isRecord(settings["files.readonlyInclude"])
+    ? settings["files.readonlyInclude"]
+    : {};
+  const filesReadOnlyInclude = applyEditorLmReadOnlyProtection(currentReadOnly);
   const currentAssociations = isRecord(settings["workbench.editorAssociations"])
     ? settings["workbench.editorAssociations"]
     : {};
@@ -291,6 +295,7 @@ async function writeWorkspaceSettings(rootPath: string, visibility: "clean" | "p
   await writeFile(settingsPath, `${JSON.stringify({
     ...settings,
     "files.exclude": filesExclude,
+    "files.readonlyInclude": filesReadOnlyInclude,
     "workbench.editorAssociations": editorAssociations,
     "ooxmlViewer.useGoogleFonts": settings["ooxmlViewer.useGoogleFonts"] ?? false,
     "ooxmlViewer.mcpServer.enabled": settings["ooxmlViewer.mcpServer.enabled"] ?? "never",

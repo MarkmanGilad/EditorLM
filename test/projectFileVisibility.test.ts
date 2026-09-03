@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  applyEditorLmReadOnlyProtection,
   applyProjectFileVisibility,
   editorLmFileExclusionKeys,
+  editorLmReadOnlyKeys,
   getProjectFileVisibilityState,
 } from "../src/project/projectFileVisibility.js";
 import { getEditorLmPanelHtml } from "../src/ui/panel.js";
@@ -35,6 +37,20 @@ test("show EditorLM files removes only EditorLM-owned exclusions", () => {
 
   assert.deepEqual(updated, { "**/*.tmp": true });
   assert.equal(editorLmFileExclusionKeys.length, 5);
+});
+
+test("read-only protection adds only EditorLM-managed paths", () => {
+  const original = { "**/vendor/**": true };
+  const updated = applyEditorLmReadOnlyProtection(original);
+
+  assert.deepEqual(updated, {
+    ...original,
+    ...Object.fromEntries(editorLmReadOnlyKeys.map((key) => [key, true])),
+  });
+  assert.deepEqual(original, { "**/vendor/**": true });
+  assert.ok(editorLmReadOnlyKeys.includes(".agents/skills/editorlm-*/**"));
+  assert.ok(editorLmReadOnlyKeys.includes(".editorlm/tools/**"));
+  assert.ok(!editorLmReadOnlyKeys.some((key) => key.includes("skills/user") || key.includes("work")));
 });
 
 test("visibility state distinguishes local clean view from inherited hiding", () => {
