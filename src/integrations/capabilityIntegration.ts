@@ -15,13 +15,14 @@ import { capabilitySetupHtml } from "../ui/capabilitySetup.js";
 import { projectLanguage, setupOcrLanguages } from "../core/languages.js";
 import { readProjectSettings } from "../core/projectSettings.js";
 import { readProjectCapabilities, writeProjectCapabilities, type AgentHost } from "../capabilities/projectState.js";
-import { randomUUID, createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { CapabilityContractError, type CapabilityRelease } from "../capabilities/contracts.js";
 import { capabilityMessage, capabilityEffectMessage, hostConsentText } from "../ui/capabilityMessages.js";
 import { verifyOcrLanguage } from "./ocrReadiness.js";
 import { trackRegistration, removeTrackedRegistration } from "./registrationInventory.js";
 import { readAgentReadiness } from "../core/agentReadiness.js";
 import { accessTokenSubject } from "../gateway/accountIdentity.js";
+import { loadCapabilitySetupModel } from "../capabilities/setupDefaults.js";
 
 const services = new Map<string, CapabilityService>();
 export async function capabilityService(context: vscode.ExtensionContext, account: EditorLmAccountService, project: string, registry: string): Promise<CapabilityService> {
@@ -149,16 +150,16 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
     let defaults: Parameters<typeof capabilitySetupHtml>[3] = {};
     try {
       const service = await capabilityService(context, account, project, registry);
-      const state = await readProjectCapabilities(project);
-      const settings = await readProjectSettings(project);
-      const subject = JSON.parse(Buffer.from((await account.getActiveAccessToken()).split(".")[1], "base64url").toString("utf8")).sub;
-      const revision = createHash("sha256").update(JSON.stringify([subject, project, state, settings])).digest("hex");
-      defaults = { ids: [...Object.keys(state.enabled), ...state.hosts.map(host => `provider.${host}`)], conversation: settings?.conversation, artifact: settings?.artifact, maintenance: Object.keys(state.enabled).length > 0 && !state.pendingReload, revision };
-      if (reloadCatalog) catalog = await service.dispatch({ action: "catalog" }) as CapabilityRelease[];
+      const subject = accessTokenSubject(await account.getActiveAccessToken());
+      const model = await loadCapabilitySetupModel(project, subject, async () => reloadCatalog
+        ? await service.dispatch({ action: "catalog" }) as CapabilityRelease[]
+        : catalog);
+      defaults = model.defaults;
+      catalog = model.catalog;
       panel.webview.html = capabilitySetupHtml(catalog, "", locale, defaults);
       if (operationId) observe(service, operationId);
     } catch (error) {
-      panel.webview.html = capabilitySetupHtml(catalog, capabilityMessage("capability_catalog_unavailable", locale), locale, defaults);
+      panel.webview.html = capabilitySetupHtml(catalog, capabilityMessage(error, locale), locale, defaults);
     }
   }
   panel.onDidDispose(() => { disposed = true; if (timer) clearInterval(timer); confirmation?.resolve(false); setupService?.setSetupConfirmation(undefined); });

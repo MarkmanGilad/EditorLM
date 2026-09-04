@@ -1,0 +1,68 @@
+import { createHash } from "node:crypto";
+import * as fs from "node:fs/promises";
+import { join } from "node:path";
+import { readProjectSettings, type EditorLmProjectSettings } from "../core/projectSettings.js";
+import { readProjectCapabilitiesOptional, type ProjectCapabilities } from "./projectState.js";
+import { CapabilityContractError, type CapabilityRelease } from "./contracts.js";
+
+export interface CapabilitySetupDefaults {
+  ids: string[];
+  conversation?: string;
+  artifact?: string;
+  maintenance: boolean;
+  revision: string;
+}
+
+async function hasInitializedProjectShell(project: string): Promise<boolean> {
+  for (const marker of [join(".editorlm", "PROJECT_MAP.md"), join(".editorlm", "PROJECT_SETTINGS.md")]) {
+    try {
+      await fs.lstat(join(project, marker));
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  }
+  return false;
+}
+
+/** Missing capability state is the expected starting point for a new project. */
+export async function readCapabilitySetupDefaults(project: string, accountSubject: string): Promise<CapabilitySetupDefaults> {
+  let state: ProjectCapabilities | undefined;
+  let settings: EditorLmProjectSettings | undefined;
+  try {
+    const [loadedState, loadedSettings, initialized] = await Promise.all([
+      readProjectCapabilitiesOptional(project),
+      readProjectSettings(project),
+      hasInitializedProjectShell(project),
+    ]);
+    if (!loadedState && initialized) throw new CapabilityContractError("capability_state_repair_required");
+    state = loadedState;
+    settings = loadedSettings;
+  } catch {
+    throw new CapabilityContractError("capability_state_repair_required");
+  }
+  const revision = createHash("sha256")
+    .update(JSON.stringify([accountSubject, project, state ?? null, settings ?? null]))
+    .digest("hex");
+  return {
+    ids: state ? [...new Set([...Object.keys(state.enabled), ...state.hosts.map(host => `provider.${host}`)])] : [],
+    conversation: settings?.conversation,
+    artifact: settings?.artifact,
+    maintenance: Boolean(state && Object.keys(state.enabled).length > 0 && !state.pendingReload),
+    revision,
+  };
+}
+
+/** Load local defaults before requesting the catalog so a missing first-run state cannot block setup. */
+export async function loadCapabilitySetupModel(
+  project: string,
+  accountSubject: string,
+  loadCatalog: () => Promise<CapabilityRelease[]>,
+): Promise<{ defaults: CapabilitySetupDefaults; catalog: CapabilityRelease[] }> {
+  const defaults = await readCapabilitySetupDefaults(project, accountSubject);
+  const catalog = await loadCatalog();
+  if (!catalog.some(release => release.category === "provider")) {
+    throw new CapabilityContractError("capability_catalog_unavailable");
+  }
+  return { defaults, catalog };
+}

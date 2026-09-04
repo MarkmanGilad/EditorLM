@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
+import { loadCapabilitySetupModel, readCapabilitySetupDefaults } from "../src/capabilities/setupDefaults.js";
+import type { CapabilityRelease } from "../src/capabilities/contracts.js";
 import { capabilitySetupHtml } from "../src/ui/capabilitySetup.js";
 import { capabilityMessage, hostConsentText } from "../src/ui/capabilityMessages.js";
 
@@ -79,4 +84,40 @@ test("errors are localized safe messages and host consent never includes an unse
   assert.match(hostConsentText(["codex"], "en"), /ChatGPT/);
   assert.doesNotMatch(hostConsentText(["codex"], "en"), /Claude/);
   assert.equal(hostConsentText([], "he"), "");
+});
+
+test("fresh setup loads its catalog while missing initialized or malformed state fails closed", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-fresh-capability-setup-"));
+  try {
+    let catalogLoads = 0;
+    const provider = { category: "provider" } as CapabilityRelease;
+    const first = await loadCapabilitySetupModel(root, "account-1", async () => {
+      catalogLoads++;
+      return [provider];
+    });
+    assert.equal(catalogLoads, 1);
+    assert.deepEqual(first.catalog, [provider]);
+    assert.deepEqual(first.defaults.ids, []);
+    assert.equal(first.defaults.maintenance, false);
+    assert.match(first.defaults.revision, /^[a-f0-9]{64}$/);
+    await assert.rejects(loadCapabilitySetupModel(root, "account-1", async () => []),
+      (error: any) => error.code === "capability_catalog_unavailable");
+
+    await mkdir(join(root, ".editorlm"), { recursive: true });
+    await writeFile(join(root, ".editorlm", "PROJECT_MAP.md"), "# Existing EditorLM project\n", "utf8");
+    let existingCatalogLoads = 0;
+    await assert.rejects(loadCapabilitySetupModel(root, "account-1", async () => {
+      existingCatalogLoads++;
+      return [provider];
+    }), (error: any) => error.code === "capability_state_repair_required");
+    assert.equal(existingCatalogLoads, 0);
+    await rm(join(root, ".editorlm", "PROJECT_MAP.md"));
+
+    await mkdir(join(root, ".editorlm", "state"), { recursive: true });
+    await writeFile(join(root, ".editorlm", "state", "capabilities.json"), "{broken", "utf8");
+    await assert.rejects(readCapabilitySetupDefaults(root, "account-1"),
+      (error: any) => error.code === "capability_state_repair_required");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

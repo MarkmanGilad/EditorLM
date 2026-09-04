@@ -2,6 +2,18 @@
 
 ## 2026-09-04 — Review rounds four through thirteen corrected, source only
 
+Post-review correction: the setup page had begun requiring the project capability
+record before requesting its catalog, so a genuinely new folder displayed a catalog
+failure and no agent choices. Setup defaults now read the capability record
+optionally: absence means an empty first-run selection, while malformed state still
+fails closed. The final review narrowed this exception to folders without canonical
+EditorLM shell markers; an initialized shell with missing state requires repair, and
+a catalog with no provider is rejected. Added an empty-folder/missing-state/
+malformed-state regression that verifies whether the catalog was called. Updated verification:
+**279 Node tests passed, 2 optional tests skipped (281 total), and 46/46 Python tests
+passed**; the Windows DPAPI test passed with local Windows permission. No release
+artifact was built or installed.
+
 Worked through the plan comments one topic at a time and recorded a disposition
 after each audit group. Implemented account-session compare-and-set protection;
 strict response parsing and cache/readiness integrity; explicit managed-content
@@ -17,8 +29,9 @@ support. Source migrations and service/client changes were not deployed. Existin
 1.4.2 binaries still predate all source-only corrections. Independent managed-body
 signatures remain the previously recorded design decision, not an implied fix.
 
-Verification: `npm test` passed on Windows with approved DPAPI access: **278 passed,
-2 optional tests skipped, 0 failed (280 Node tests total)**. The managed service suite
+Verification before the post-review correction above: `npm test` passed on Windows
+with approved DPAPI access: **278 passed, 2 optional tests skipped, 0 failed
+(280 Node tests total)**. The managed service suite
 passed **46/46 Python tests**. Focused OCR, MCP/bridge, registration and capability
 tests also passed. No VSIX/EXE, signing, installation, live database action,
 publication, deployment, commit or push was performed.

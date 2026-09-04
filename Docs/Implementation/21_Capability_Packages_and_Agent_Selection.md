@@ -9,8 +9,8 @@ onboarding and native Windows evaluation remain open. No version bump, VSIX/EXE
 build, installation, publication, deployment, commit or push occurred in this pass.
 Existing 1.4.2 binaries predate these corrections and are unchanged.
 
-**Current verification:** compile passed; 278 Node tests passed, 2 skipped
-(280 total), and 46 Python service tests passed on Windows. The optional live
+**Current verification:** compile passed; 279 Node tests passed, 2 skipped
+(281 total), and 46 Python service tests passed on Windows. The optional live
 database and installed-Word tests were not enabled. The Windows DPAPI test passed
 with approved local permission after its sandbox-restricted attempt failed.
 
@@ -23,6 +23,13 @@ added to the plan only; no folder was moved or exposed in this correction.
 
 ### User trial corrections — 2026-09-04
 
+- Fixed the post-review clean-folder blocker: capability setup now treats a missing
+  project capability record as the expected initial state, loads the dynamic catalog,
+  and starts with no implicitly selected host. A malformed record, or a missing record
+  in an already initialized EditorLM shell, still fails closed with a repair message.
+  A catalog without any provider is rejected rather than rendered as an empty valid
+  choice. The regression verifies that the catalog is requested only for a genuinely
+  new folder. No release artifact was built.
 - Fix the reproduced duplicate core-skill registration failure before another trial.
 - Retain the spacious setup page for this correction; the originally approved
   project-independent onboarding flow is still unfinished and must not be described
