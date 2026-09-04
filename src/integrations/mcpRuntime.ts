@@ -1,6 +1,7 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
+import { listTrackedRegistrations } from "./registrationInventory.js";
 
 interface RuntimeContext {
   globalStorageUri: { fsPath: string };
@@ -49,4 +50,34 @@ export async function installMcpRuntime(context: RuntimeContext): Promise<{ serv
     // Only this invocation's freshly created staging directory is disposable.
     await fs.rm(staging, { recursive: true, force: true });
   }
+}
+
+/** Remove only complete old runtimes that no tracked host configuration still references. */
+export async function pruneUnreferencedMcpRuntimes(context: RuntimeContext, registrationRoot?: string): Promise<number> {
+  const parent = path.join(context.globalStorageUri.fsPath, "mcp-runtimes");
+  const current = String(context.extension.packageJSON.version ?? "");
+  const entries = await listTrackedRegistrations(registrationRoot);
+  const configurations: string[] = [];
+  for (const entry of entries) {
+    const configPath = entry.host === "codex" ? entry.configPath! : path.join(entry.project, ".mcp.json");
+    try { configurations.push(await fs.readFile(configPath, "utf8")); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+  }
+  let removed = 0;
+  for (const item of await fs.readdir(parent, { withFileTypes: true }).catch(error => {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  })) {
+    if (!item.isDirectory() || item.name === current || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(item.name)) continue;
+    const target = path.join(parent, item.name);
+    const stat = await fs.lstat(target);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) continue;
+    const marker = await fs.readFile(path.join(target, "complete"), "utf8").catch(() => "");
+    if (marker !== item.name) continue;
+    const referenced = configurations.some(content => content.includes(target) || content.includes(JSON.stringify(target).slice(1, -1)));
+    if (referenced) continue;
+    await fs.rm(target, { recursive: true, force: true });
+    removed++;
+  }
+  return removed;
 }

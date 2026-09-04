@@ -61,7 +61,7 @@ def main() -> None:
         print(f"- {name} {expected['skills'][name]['version']}")
     if workflow_changed:
         print(f"- project workflow {expected['projectWorkflow']['version']}")
-    print(f"- catalog {expected['catalogVersion']}")
+    print(f"- skill catalog {expected['skillCatalogRevision']}")
 
 
 def repository_changes() -> set[str]:
@@ -94,7 +94,7 @@ def build_release_manifest(base: dict, changed_directories: set[str], workflow_c
     unknown = sorted(changed_directories - known_directories)
     if unknown:
         raise RuntimeError(f"Changed skill directories are absent from manifest.json: {unknown}")
-    result["catalogVersion"] = str(int(str(base.get("catalogVersion"))) + 1)
+    result["skillCatalogRevision"] = str(int(str(base.get("skillCatalogRevision"))) + 1)
     if workflow_changed:
         workflow = result.get("projectWorkflow")
         if not isinstance(workflow, dict):

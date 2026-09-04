@@ -12,12 +12,12 @@ import { EditorLmEmbeddingGatewayClient, EditorLmEmbeddingGatewayHttpError } fro
 import { SkillGatewayClient } from "../gateway/skillGatewayClient.js";
 import { ProjectWorkflowGatewayClient } from "../gateway/projectWorkflowGatewayClient.js";
 import { ProjectToolGuideGatewayClient } from "../gateway/projectToolGuideGatewayClient.js";
-import { ImpairmentScheduleGatewayClient } from "../gateway/impairmentScheduleGatewayClient.js";
 import { secureSecretMatch } from "./bridgeSecurity.js";
 import { ManagedToolService, type SourcePageOpener } from "../tools/managedToolService.js";
 import { sameWorkspace } from "../shared/workspaceIdentity.js";
 import { readProjectCapabilities, requireProjectCapability, medicalCapabilityId } from "../capabilities/projectState.js";
 import { capabilityService } from "./capabilityIntegration.js";
+import { publicError } from "../shared/publicError.js";
 
 interface BridgeRequest {
   host?: "codex" | "claude-code";
@@ -45,6 +45,7 @@ export async function startEditorLmBridge(
   const registryPath = path.join(editorLmApplicationDataRoot(), "EditorLM", "mcp-bridges");
   const descriptorPath = path.join(registryPath, `bridge-${bridgeId}.json`);
   await fs.mkdir(registryPath, { recursive: true });
+  await pruneDeadBridgeDescriptors(registryPath);
   const server = net.createServer((socket) => {
     socket.setEncoding("utf8");
     let buffer = "";
@@ -70,6 +71,7 @@ export async function startEditorLmBridge(
   });
   await fs.writeFile(descriptorPath, `${JSON.stringify({
     schemaVersion: 2,
+    pid: process.pid,
     bridgeId,
     workspaceRoot: vscode.workspace.workspaceFolders?.length === 1 ? vscode.workspace.workspaceFolders[0].uri.fsPath : null,
     pipeName,
@@ -86,6 +88,23 @@ export async function startEditorLmBridge(
       if (process.platform !== "win32") void fs.unlink(pipeName).catch(() => {});
     },
   };
+}
+
+export async function pruneDeadBridgeDescriptors(registryPath: string): Promise<void> {
+  for (const name of await fs.readdir(registryPath).catch(() => [])) {
+    if (!/^bridge-[0-9]+-[a-f0-9]{16}\.json$/.test(name)) continue;
+    const target = path.join(registryPath, name);
+    try {
+      const stat = await fs.lstat(target);
+      if (!stat.isFile() || stat.isSymbolicLink()) continue;
+      const value = JSON.parse(await fs.readFile(target, "utf8")) as { pid?: unknown };
+      const pid = Number(value.pid ?? name.match(/^bridge-([0-9]+)-/)?.[1]);
+      if (!Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid) continue;
+      let alive = true;
+      try { process.kill(pid, 0); } catch (error) { alive = (error as NodeJS.ErrnoException).code !== "ESRCH"; }
+      if (!alive) await fs.unlink(target);
+    } catch { /* malformed or concurrently removed descriptors expire normally */ }
+  }
 }
 
 async function handleBridgeLine(line: string, secret: string, accountService: EditorLmAccountService, context: vscode.ExtensionContext, openSourcePage?: SourcePageOpener): Promise<unknown> {
@@ -146,15 +165,17 @@ async function handleBridgeLine(line: string, secret: string, accountService: Ed
     const serviceUrl = vscode.workspace.getConfiguration("editorlm").get<string>("skillServiceUrl", "");
     const client = new SkillGatewayClient({ serviceUrl, sessionProvider: accountService });
     const params = request.params ?? {};
-    const capability = typeof params.name === "string" && params.name.startsWith("editorlm-medical-") ? await requireProjectCapability(workspace, medicalCapabilityId) : undefined;
+    const skillService = await capabilityService(context, accountService, workspace, path.join(editorLmApplicationDataRoot(), "EditorLM", "mcp-bridges"));
+    const membership = await skillService.authorizeSkill(requiredBridgeString(params.name, "name"));
     const result = await client.getSkill({
-      ...(capability ? { capabilityVersion: capability.version } : {}),
+      capabilityVersion: membership.version,
       name: requiredBridgeString(params.name, "name"),
       clientVersion: requiredBridgeString(params.clientVersion, "clientVersion"),
       requestId: requiredBridgeString(params.requestId, "requestId"),
     });
     if (request.host === "codex" || request.host === "claude-code") {
-      await recordAgentReadiness(workspace, request.host, String(params.name));
+      const operationId = (await readProjectCapabilities(workspace)).enabled[`provider.${request.host}`]?.operationId;
+      if (operationId) await recordAgentReadiness(path.join(editorLmApplicationDataRoot(), "EditorLM", "agent-readiness"), workspace, request.host, String(params.name), operationId);
     }
     return result;
   }
@@ -166,6 +187,8 @@ async function handleBridgeLine(line: string, secret: string, accountService: Ed
     const client = new ProjectWorkflowGatewayClient({ serviceUrl, sessionProvider: accountService });
     const params = request.params ?? {};
     return client.getProjectWorkflow({
+      host: request.host === "claude-code" ? "claude-code" : "codex",
+      capabilities: Object.entries((await readProjectCapabilities(workspace)).enabled).map(([id, entry]) => ({ id, version: entry.version })),
       clientVersion: requiredBridgeString(params.clientVersion, "clientVersion"),
       requestId: requiredBridgeString(params.requestId, "requestId"),
     });
@@ -178,6 +201,8 @@ async function handleBridgeLine(line: string, secret: string, accountService: Ed
     const client = new ProjectToolGuideGatewayClient({ serviceUrl, sessionProvider: accountService });
     const params = request.params ?? {};
     return client.getProjectToolGuide({
+      host: request.host === "claude-code" ? "claude-code" : "codex",
+      capabilities: Object.entries((await readProjectCapabilities(workspace)).enabled).map(([id, entry]) => ({ id, version: entry.version })),
       platform: process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : "linux",
       clientVersion: requiredBridgeString(params.clientVersion, "clientVersion"),
       requestId: requiredBridgeString(params.requestId, "requestId"),
@@ -188,6 +213,7 @@ async function handleBridgeLine(line: string, secret: string, accountService: Ed
       throw codedError("usage_consent_required", "Complete the EditorLM installation acknowledgements before searching the managed impairment schedule.");
     }
     const serviceUrl = vscode.workspace.getConfiguration("editorlm").get<string>("skillServiceUrl", "");
+    const { ImpairmentScheduleGatewayClient } = await import("../gateway/impairmentScheduleGatewayClient.js");
     const client = new ImpairmentScheduleGatewayClient({ serviceUrl, sessionProvider: accountService });
     const params = request.params ?? {};
     return client.lookup({
@@ -345,6 +371,5 @@ function codedError(code: string, message: string): Error & { code: string } {
 }
 
 function bridgeError(error: unknown): { code: string; message: string } {
-  const code = typeof error === "object" && error !== null && "code" in error && typeof error.code === "string" ? error.code : "bridge_error";
-  return { code, message: error instanceof Error ? error.message : "EditorLM bridge request failed." };
+  return publicError(error, "bridge_error");
 }

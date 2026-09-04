@@ -16,5 +16,5 @@ export function validateOcrLanguages(value: unknown): string[] {
 
 /** Later package installs add recognition data, not a new project-wide OCR default. */
 export function setupOcrLanguages(existing: string[] | undefined, selected: string[]): string[] {
-  return validateOcrLanguages(existing ?? (selected.length ? [...new Set(selected)] : ["eng", "heb"]));
+  return validateOcrLanguages(existing ?? [...new Set(["eng", "heb", ...selected])]);
 }

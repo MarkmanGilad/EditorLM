@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
-import { initializeProject } from "../src/project/projectInitializer.js";
+import { initializeTestProject as initializeProject } from "./projectFixture.js";
 
 test("approved retained regulations use ordinary HTML source processing without altering the retained law", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-regulations-source-"));

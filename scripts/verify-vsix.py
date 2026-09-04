@@ -8,7 +8,7 @@ import zipfile
 
 with tempfile.TemporaryDirectory(prefix="editorlm-vsix-check-") as directory:
     with zipfile.ZipFile(sys.argv[1]) as package:
-        forbidden = [name for name in package.namelist() if name.startswith("extension/resources/Law/") or name.startswith("extension/resources/project-shell/skills/stubs/medical-") or name.startswith("extension/out/src/impairmentSchedule/")]
+        forbidden = [name for name in package.namelist() if name.startswith(("extension/.agents/", "extension/.claude/", "extension/resources/Law/", "extension/out/src/impairmentSchedule/", "extension/resources/project-shell/skills/stubs/medical-")) or "editorlm-medical-" in name]
         if forbidden:
             raise SystemExit("Core VSIX contains optional medical assets: " + forbidden[0])
         package.extractall(directory)

@@ -3,18 +3,62 @@ import test from "node:test";
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { createHash } from "node:crypto";
 import { cleanupInstallation, trackRegistration, type RegistrationEntry } from "../src/integrations/registrationInventory.js";
 import { updateOwnedCodexRegistration } from "../src/integrations/codexMcpOwnership.js";
 import { persistClaudeMcpRegistration } from "../src/integrations/claudeMcpRegistration.js";
 import { claudeMcpRegistration } from "../src/integrations/claudeMcpConfig.js";
 import { recordAgentReadiness, readAgentReadiness } from "../src/core/agentReadiness.js";
+import { acquireOwnedFileLock } from "../src/shared/ownedFileLock.js";
 
 test("concurrent host readiness observations retain both hosts independently", async () => {
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm-readiness-"));
   try {
-    await Promise.all([recordAgentReadiness(root, "codex", "core"), recordAgentReadiness(root, "claude-code", "core")]);
-    assert.equal((await readAgentReadiness(root, "codex"))?.name, "core");
-    assert.equal((await readAgentReadiness(root, "claude-code"))?.name, "core");
+    const project = join(root, "project"), observations = join(root, "observations");
+    await Promise.all([recordAgentReadiness(observations, project, "codex", "core", "operation-1"), recordAgentReadiness(observations, project, "claude-code", "core", "operation-1")]);
+    assert.equal((await readAgentReadiness(observations, project, "codex"))?.name, "core");
+    assert.equal((await readAgentReadiness(observations, project, "claude-code"))?.operationId, "operation-1");
+    await fs.writeFile(join(observations, createHash("sha256").update(project).digest("hex"), "codex.json"), "truncated");
+    assert.equal(await readAgentReadiness(observations, project, "codex"), undefined);
+    await assert.rejects(fs.access(join(project, ".editorlm", "state", "agent-readiness-codex.json")));
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("registration locks recover dead owners but never steal a live lock", async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), "editorlm-owned-lock-"));
+  const target = join(root, "registration.lock");
+  try {
+    await fs.writeFile(target, JSON.stringify({ pid: 2147483647, operation: "dead" }));
+    const recovered = await acquireOwnedFileLock(target, "test");
+    const owner = JSON.parse(await fs.readFile(target, "utf8"));
+    assert.equal(owner.pid, process.pid);
+    await recovered.release();
+    await fs.writeFile(target, JSON.stringify({ pid: process.pid, operation: "live" }));
+    await assert.rejects(acquireOwnedFileLock(target, "test"), /editorlm_registration_busy/);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("uninstall identity survives an extension version path change", async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), "editorlm-versioned-cleanup-"));
+  try {
+    const inventory = join(root, "inventory"), project = join(root, "project"), configPath = join(root, "config.toml");
+    await fs.writeFile(configPath, "");
+    await trackRegistration({ host: "codex", owner: "profile", extensionPath: join(root, "editorlm.editorlm-1.4.1"), project, configPath },
+      () => updateOwnedCodexRegistration(configPath, "profile", { command: "node", serverPath: "/server", registryPath: "/registry", medical: false }), inventory);
+    assert.equal((await cleanupInstallation(join(root, "editorlm.editorlm-1.4.2"), inventory)).removed, 1);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("Claude registration adopts only an identical entry and reports missing ownership on removal", async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), "editorlm-claude-adopt-"));
+  try {
+    const registration = claudeMcpRegistration("C:\\node.exe", "C:\\server.js", "C:\\registry", "C:\\project");
+    await persistClaudeMcpRegistration(root, registration);
+    await fs.unlink(join(root, ".editorlm", "state", "claude-mcp.json"));
+    assert.equal((await persistClaudeMcpRegistration(root, registration)).status, "awaiting-native-connection");
+    await fs.unlink(join(root, ".editorlm", "state", "claude-mcp.json"));
+    assert.equal((await persistClaudeMcpRegistration(root)).status, "not-owned");
+    assert.match(await fs.readFile(join(root, ".mcp.json"), "utf8"), /editorlm/);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 

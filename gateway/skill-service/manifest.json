@@ -1,22 +1,24 @@
 {
-  "catalogVersion": "21",
+  "skillCatalogRevision": "24",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
-    "version": "1.0.2",
-    "minimumClientVersion": "1.3.8"
+    "version": "1.0.3",
+    "minimumClientVersion": "1.4.0"
   },
   "projectToolGuide": {
     "file": "tool-guide/TOOL_GUIDE.md",
-    "version": "1.0.6",
-    "minimumClientVersion": "1.3.9"
+    "version": "1.0.7",
+    "minimumClientVersion": "1.4.0"
   },
-  "minimumClientVersion": "1.3.0",
+  "minimumClientVersion": "1.4.0",
   "skills": {
     "editorlm-corpus": {
+      "capability": "editorlm.core",
       "directory": "corpus",
       "version": "1.0.1"
     },
     "editorlm-draft": {
+      "capability": "editorlm.core",
       "directory": "draft",
       "version": "1.0.1",
       "includedReferences": [
@@ -24,52 +26,64 @@
       ]
     },
     "editorlm-embedding": {
+      "capability": "editorlm.core",
       "directory": "embedding",
       "version": "1.0.4"
     },
     "editorlm-evidence-packet": {
+      "capability": "editorlm.core",
       "directory": "evidence-packet",
       "version": "1.0.3"
     },
     "editorlm-evidence-review": {
+      "capability": "editorlm.core",
       "directory": "evidence-review",
       "version": "1.0.2"
     },
     "editorlm-finalize": {
+      "capability": "editorlm.core",
       "directory": "finalize",
       "version": "1.0.5"
     },
     "editorlm-medical-committee-argument": {
+      "capability": "medical.il-disability",
       "directory": "medical-committee-argument",
       "version": "1.1.5",
-      "minimumClientVersion": "1.3.0"
+      "minimumClientVersion": "1.4.0"
     },
     "editorlm-medical-evidence-classification": {
+      "capability": "medical.il-disability",
       "directory": "medical-evidence-classification",
       "version": "1.1.5",
-      "minimumClientVersion": "1.3.0"
+      "minimumClientVersion": "1.4.0"
     },
     "editorlm-plan": {
+      "capability": "editorlm.core",
       "directory": "plan",
       "version": "1.0.2"
     },
     "editorlm-project-subject": {
+      "capability": "editorlm.core",
       "directory": "project-subject",
       "version": "1.0.2"
     },
     "editorlm-research": {
+      "capability": "editorlm.core",
       "directory": "research",
       "version": "1.0.2"
     },
     "editorlm-resolve-unclear-sources": {
+      "capability": "editorlm.core",
       "directory": "resolve-unclear-sources",
       "version": "1.0.4"
     },
     "editorlm-review": {
+      "capability": "editorlm.core",
       "directory": "review",
       "version": "1.0.1"
     },
     "editorlm-source-processing": {
+      "capability": "editorlm.core",
       "directory": "source-processing",
       "version": "1.0.15"
     }

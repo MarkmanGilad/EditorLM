@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from schedule_store import ScheduleStore
 from skill_store import SkillStore
-from capability_routes import router as capability_router
+from capability_routes import router as capability_router, ReleaseReference
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -33,8 +33,13 @@ class SkillRequest(BaseModel):
     name: str
 
 
-class ProjectToolGuideRequest(BaseModel):
+class ProjectContextRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    host: Literal["codex", "claude-code"] = "codex"
+    capabilities: list[ReleaseReference] = Field(default_factory=list, max_length=100)
+
+
+class ProjectToolGuideRequest(ProjectContextRequest):
     platform: Literal["windows", "macos", "linux"]
 
 
@@ -50,17 +55,23 @@ class ScheduleRequest(BaseModel):
 @app.get("/healthz")
 async def health(response: Response) -> dict[str, str]:
     try:
-        loaded = store.load("editorlm-project-subject")
+        loaded = [store.load(name) for name in store.manifest.get("skills", {})]
         workflow = store.load_project_workflow()
         tool_guide = store.load_project_tool_guide("windows")
-        dataset_version = schedule_store.manifest.get("datasetVersion") if schedule_store else "unavailable"
-        catalog_version = store.manifest.get("catalogVersion")
-        if not loaded.body or not workflow.body or not tool_guide.body or not isinstance(dataset_version, str) or not isinstance(catalog_version, str):
+        catalog_version = store.manifest.get("skillCatalogRevision")
+        if not loaded or any(not skill.body for skill in loaded) or not workflow.body or not tool_guide.body or not isinstance(catalog_version, str):
             raise RuntimeError("invalid_store")
     except (KeyError, OSError, RuntimeError):
         raise HTTPException(503, "service_unavailable") from None
+    dataset_version = "unavailable"
+    try:
+        candidate = schedule_store.manifest.get("datasetVersion") if schedule_store else None
+        if isinstance(candidate, str) and candidate:
+            dataset_version = candidate
+    except (AttributeError, OSError, RuntimeError, ValueError):
+        pass
     response.headers["Cache-Control"] = "no-store"
-    return {"status": "ok", "catalogVersion": catalog_version, "datasetVersion": dataset_version}
+    return {"status": "ok", "skillCatalogRevision": catalog_version, "datasetVersion": dataset_version}
 
 
 @app.exception_handler(HTTPException)
@@ -83,23 +94,17 @@ async def get_skill(
     request_id: str | None = Header(default=None, alias="X-Client-Request-Id"),
     capability_version: str | None = Header(default=None, alias="X-EditorLM-Capability-Version"),
 ) -> dict[str, str]:
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(401, "unauthenticated")
-    if not client_version or not VERSION_PATTERN.fullmatch(client_version):
-        raise HTTPException(400, "invalid_client_version")
-    try:
-        UUID(request_id or "")
-    except ValueError:
-        raise HTTPException(400, "invalid_request_id") from None
+    validate_managed_request(authorization, client_version, request_id)
     await authorize_skill_request(authorization)
-    if payload.name in {"editorlm-medical-committee-argument", "editorlm-medical-evidence-classification"}:
-        await authorize_medical_capability(authorization, capability_version)
     try:
+        owner = store.capability_for(payload.name)
+        if owner != "editorlm.core":
+            await authorize_capability(authorization, owner, capability_version)
         skill = store.load(payload.name)
     except KeyError:
         raise HTTPException(404, "skill_not_found") from None
-    except RuntimeError:
-        raise HTTPException(503, "skill_unavailable") from None
+    except RuntimeError as error:
+        raise managed_content_error(error, "skill_unavailable") from None
     if version_tuple(client_version) < version_tuple(skill.minimum_client_version):
         raise HTTPException(409, "client_update_required")
     response.headers["Cache-Control"] = "no-store, private"
@@ -117,18 +122,19 @@ async def get_skill(
 
 @app.post("/v1/project-workflow/get")
 async def get_project_workflow(
+    payload: ProjectContextRequest,
     response: Response,
     authorization: str | None = Header(default=None),
     client_version: str | None = Header(default=None, alias="X-EditorLM-Client-Version"),
     request_id: str | None = Header(default=None, alias="X-Client-Request-Id"),
-) -> dict[str, str]:
+) -> dict:
     validate_managed_request(authorization, client_version, request_id)
     await authorize_skill_request(authorization or "")
+    capabilities, accepted, dropped = await authorize_project_context(authorization or "", payload)
     try:
-        workflow = store.load_project_workflow()
-        tool_guide = store.load_project_tool_guide("windows")
-    except RuntimeError:
-        raise HTTPException(503, "project_workflow_unavailable") from None
+        workflow = store.load_project_workflow(capabilities, payload.host)
+    except RuntimeError as error:
+        raise managed_content_error(error, "project_workflow_unavailable") from None
     if version_tuple(client_version or "0.0.0") < version_tuple(workflow.minimum_client_version):
         raise HTTPException(409, "client_update_required")
     response.headers["Cache-Control"] = "no-store, private"
@@ -136,6 +142,8 @@ async def get_project_workflow(
     expires_at = datetime.now(timezone.utc) + timedelta(minutes=15)
     return {
         "version": workflow.version,
+        "context": {"host": payload.host, "capabilities": accepted},
+        "droppedCapabilities": dropped,
         "minimumClientVersion": workflow.minimum_client_version,
         "sha256": workflow.sha256,
         "body": workflow.body,
@@ -149,13 +157,14 @@ async def get_project_tool_guide(
     authorization: str | None = Header(default=None),
     client_version: str | None = Header(default=None, alias="X-EditorLM-Client-Version"),
     request_id: str | None = Header(default=None, alias="X-Client-Request-Id"),
-) -> dict[str, str]:
+) -> dict:
     validate_managed_request(authorization, client_version, request_id)
     await authorize_skill_request(authorization or "")
+    capabilities, accepted, dropped = await authorize_project_context(authorization or "", payload)
     try:
-        guide = store.load_project_tool_guide(payload.platform)
-    except RuntimeError:
-        raise HTTPException(503, "project_tool_guide_unavailable") from None
+        guide = store.load_project_tool_guide(payload.platform, capabilities, payload.host)
+    except RuntimeError as error:
+        raise managed_content_error(error, "project_tool_guide_unavailable") from None
     if version_tuple(client_version or "0.0.0") < version_tuple(guide.minimum_client_version):
         raise HTTPException(409, "client_update_required")
     response.headers["Cache-Control"] = "no-store, private"
@@ -163,6 +172,8 @@ async def get_project_tool_guide(
     expires_at = datetime.now(timezone.utc) + timedelta(minutes=15)
     return {
         "version": guide.version,
+        "context": {"host": payload.host, "capabilities": accepted},
+        "droppedCapabilities": dropped,
         "minimumClientVersion": guide.minimum_client_version,
         "sha256": guide.sha256,
         "body": guide.body,
@@ -210,6 +221,41 @@ async def lookup_impairment_schedule(
 
 
 async def authorize_medical_capability(authorization: str, capability_version: str | None) -> None:
+    await authorize_capability(authorization, "medical.il-disability", capability_version)
+
+
+def managed_content_error(error: RuntimeError, unavailable: str) -> HTTPException:
+    content_faults = {
+        "invalid_skill_manifest", "skill_body_too_large", "invalid_capability_section",
+        "invalid_project_workflow_manifest", "project_workflow_too_large",
+        "invalid_project_tool_guide_manifest", "project_tool_guide_too_large",
+    }
+    return HTTPException(500 if str(error) in content_faults else 503,
+                         "managed_content_invalid" if str(error) in content_faults else unavailable)
+
+
+async def authorize_project_context(authorization: str, payload: ProjectContextRequest) -> tuple[set[str], list[dict], list[dict]]:
+    ids: set[str] = set()
+    accepted: list[dict] = []
+    dropped: list[dict] = []
+    for capability in payload.capabilities:
+        if capability.id in ids:
+            raise HTTPException(400, "invalid_request")
+        ids.add(capability.id)
+        try:
+            await authorize_capability(authorization, capability.id, capability.version)
+            accepted.append(capability.model_dump())
+        except HTTPException as error:
+            if capability.id == "editorlm.core" or error.detail not in {
+                "capability_entitlement_required", "capability_release_not_found",
+                "capability_release_revoked", "capability_release_unavailable",
+            }:
+                raise
+            dropped.append({**capability.model_dump(), "reason": error.detail})
+    return {item["id"] for item in accepted}, accepted, dropped
+
+
+async def authorize_capability(authorization: str, capability_id: str, capability_version: str | None) -> None:
     # The application has not shipped: every client uses explicit package access.
     if capability_version is None:
         raise HTTPException(409, "capability_selection_required")
@@ -217,7 +263,7 @@ async def authorize_medical_capability(authorization: str, capability_version: s
         raise HTTPException(400, "invalid_capability_version")
     from capability_routes import rpc
     decision = await rpc(authorization, "authorize_capability_request", {
-        "requested_capability_id": "medical.il-disability", "requested_version": capability_version,
+        "requested_capability_id": capability_id, "requested_version": capability_version,
     })
     if decision == "allowed":
         return
@@ -252,6 +298,18 @@ async def authorize_skill_request(authorization: str) -> None:
     raise HTTPException(503, "account_service_unavailable")
 
 
+async def authorize_capability_transport_request(authorization: str) -> None:
+    from capability_routes import rpc
+    decision = await rpc(authorization, "authorize_capability_transport_request", {})
+    if decision == "allowed":
+        return
+    if decision == "unauthenticated":
+        raise HTTPException(401, "unauthenticated")
+    if decision == "entitlement_required":
+        raise HTTPException(403, "skill_entitlement_required")
+    raise HTTPException(503, "account_service_unavailable")
+
+
 def validate_managed_request(authorization: str | None, client_version: str | None, request_id: str | None) -> None:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "unauthenticated")
@@ -261,6 +319,11 @@ def validate_managed_request(authorization: str | None, client_version: str | No
         UUID(request_id or "")
     except ValueError:
         raise HTTPException(400, "invalid_request_id") from None
+    minimum = store.manifest.get("minimumClientVersion")
+    if not isinstance(minimum, str) or not VERSION_PATTERN.fullmatch(minimum):
+        raise HTTPException(500, "managed_content_invalid")
+    if version_tuple(client_version) < version_tuple(minimum):
+        raise HTTPException(409, "client_update_required")
 
 
 def version_tuple(value: str) -> tuple[int, int, int]:

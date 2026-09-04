@@ -26,7 +26,7 @@ test("skill client sends only the selected name and validates the complete respo
         minimumClientVersion: "1.2.0",
         sha256: createHash("sha256").update(skillBody).digest("hex"),
         body: skillBody,
-        expiresAt: "2026-09-03T12:00:00Z",
+        expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
         requestId: request.requestId,
       }), { headers: { "Content-Type": "application/json" } });
     },
@@ -54,7 +54,7 @@ test("skill client refreshes once on 401 and rejects malformed or oversized bodi
         minimumClientVersion: "1.2.0",
         sha256: "a".repeat(64),
         body: "x".repeat(131_073),
-        expiresAt: "2026-09-03T12:00:00Z",
+        expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
         requestId: request.requestId,
       }), { headers: { "Content-Type": "application/json" } });
     },

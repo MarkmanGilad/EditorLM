@@ -35,8 +35,10 @@ Select the matching available `editorlm-*` skill for every managed action. Its l
 | Finalize | `editorlm-finalize` |
 | Research sources | `editorlm-research` |
 | Build an evidence PDF | `editorlm-evidence-packet` |
+<!-- capability:medical.il-disability:start -->
 | Classify medical evidence | `editorlm-medical-evidence-classification` |
 | Prepare a medical-committee argument | `editorlm-medical-committee-argument` |
+<!-- capability:medical.il-disability:end -->
 
 Specialized actions support the workflow; they do not replace a required stage. A relevant procedure under `.editorlm/skills/user/` takes precedence when it does not conflict with this workflow’s source protection, truthful verification, or external-action rules.
 

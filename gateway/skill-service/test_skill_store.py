@@ -41,11 +41,35 @@ class SkillStoreTests(unittest.TestCase):
         finally:
             record["includedReferences"] = original
 
+    def test_every_skill_has_explicit_owner_and_per_skill_minimum_wins(self) -> None:
+        self.assertTrue(all(isinstance(record.get("capability"), str) for record in self.store.manifest["skills"].values()))
+        record = self.store.manifest["skills"]["editorlm-draft"]
+        original = record.get("minimumClientVersion")
+        record["minimumClientVersion"] = "9.8.7"
+        try:
+            self.assertEqual(self.store.load("editorlm-draft").minimum_client_version, "9.8.7")
+        finally:
+            if original is None:
+                record.pop("minimumClientVersion")
+            else:
+                record["minimumClientVersion"] = original
+        owner = record.pop("capability")
+        try:
+            with self.assertRaisesRegex(RuntimeError, "invalid_skill_manifest"):
+                self.store.capability_for("editorlm-draft")
+        finally:
+            record["capability"] = owner
+
     def test_project_workflow_is_wrapped_and_versioned(self) -> None:
         loaded = self.store.load_project_workflow()
         original = (self.root / "workflow" / "WORKFLOW.md").read_text(encoding="utf-8")
         protection = (self.root / "PROTECTION.md").read_text(encoding="utf-8").strip()
-        self.assertIn(original, loaded.body)
+        self.assertIn("# EditorLM Project Workflow", loaded.body)
+        self.assertNotIn("editorlm-medical-", loaded.body)
+        enabled = self.store.load_project_workflow({"medical.il-disability"}, "claude-code")
+        self.assertIn("editorlm-medical-evidence-classification", enabled.body)
+        self.assertIn("claude-code", enabled.body)
+        self.assertNotEqual(enabled.sha256, loaded.sha256)
         self.assertTrue(loaded.body.startswith(protection))
         self.assertTrue(loaded.body.rstrip().endswith(protection))
         self.assertEqual(loaded.version, self.store.manifest["projectWorkflow"]["version"])
@@ -59,7 +83,10 @@ class SkillStoreTests(unittest.TestCase):
         self.assertNotIn("{{PRIVATE_PYTHON_COMMAND}}", loaded.body)
         self.assertTrue(loaded.body.startswith(protection))
         self.assertTrue(loaded.body.rstrip().endswith(protection))
-        self.assertEqual(loaded.version, "1.0.6")
+        self.assertEqual(loaded.version, "1.0.7")
+        self.assertNotIn("search_impairment_schedule", loaded.body)
+        enabled = self.store.load_project_tool_guide("windows", {"medical.il-disability"})
+        self.assertIn("search_impairment_schedule", enabled.body)
         self.assertEqual(len(loaded.sha256), 64)
 if __name__ == "__main__":
     unittest.main()

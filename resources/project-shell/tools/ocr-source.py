@@ -100,11 +100,15 @@ def save_state(project_root, registry, entry):
 def runtime_command():
     override = os.environ.get("EDITORLM_TESSERACT_COMMAND_JSON")
     if override:
-        if os.environ.get("EDITORLM_OCR_TEST_MODE") != "1":
+        marker = Path(os.environ.get("EDITORLM_OCR_TEST_FIXTURE", ""))
+        if marker.name != ".editorlm-ocr-test-fixture" or not marker.is_file():
             raise ValueError("The Tesseract command override is available only to EditorLM's automated OCR tests.")
         command = json.loads(override)
         if not isinstance(command, list) or not command or not all(isinstance(item, str) and item for item in command):
             raise ValueError("EDITORLM_TESSERACT_COMMAND_JSON must be a non-empty JSON string array.")
+        script = Path(command[-1]).resolve()
+        if script.parent != marker.parent.resolve():
+            raise ValueError("The automated OCR command must belong to its marked test fixture.")
         executable = Path(command[0]) if len(command) == 1 else None
         tessdata = Path(os.environ.get("EDITORLM_TESSDATA_DIR", ""))
         return command, tessdata, executable
@@ -125,7 +129,7 @@ def runtime_command():
 
 def verify_runtime(languages=DEFAULT_LANGUAGES):
     command, tessdata, executable = runtime_command()
-    test_override = os.environ.get("EDITORLM_OCR_TEST_MODE") == "1" and bool(os.environ.get("EDITORLM_TESSERACT_COMMAND_JSON"))
+    test_override = bool(os.environ.get("EDITORLM_TESSERACT_COMMAND_JSON"))
     if executable is not None and not executable.is_file():
         raise RuntimeError("EditorLM OCR runtime is unavailable. Repair or update the EditorLM installation.")
     language_hashes = []
@@ -136,9 +140,10 @@ def verify_runtime(languages=DEFAULT_LANGUAGES):
         if installed.get("schemaVersion") != 1:
             raise RuntimeError("ocr_language_invalid: unsupported installed language manifest")
         for code, record in installed.get("languages", {}).items():
-            if not re.fullmatch(r"[a-z]{3}(?:_[a-z]{3,8})?", code) or not re.fullmatch(r"[a-f0-9]{64}", record.get("sha256", "")):
+            if not re.fullmatch(r"[a-z]{3}(?:_[a-z]{3,8})?", code) or not isinstance(record, dict) or not re.fullmatch(r"[a-f0-9]{64}", record.get("sha256", "")):
                 raise RuntimeError("ocr_language_invalid: invalid installed language receipt")
-            expected_hashes[code] = record["sha256"]
+            if code not in EXPECTED_TESSDATA_HASHES:
+                expected_hashes[code] = record["sha256"]
     for language in [*languages.split("+"), "osd"]:
         language_path = tessdata / f"{language}.traineddata"
         if not language_path.is_file():

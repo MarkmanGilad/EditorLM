@@ -1,3 +1,4 @@
+import { trustedServiceUrl, transportOptions, boundedJson } from "./transportPolicy.js";
 import { editorLmEmbeddingModel, parseEmbeddingRequest } from "./embeddingContract.js";
 
 export interface EditorLmGatewaySessionProvider {
@@ -33,7 +34,7 @@ export class EditorLmEmbeddingGatewayClient {
   private readonly fetchImplementation: typeof fetch;
 
   constructor(private readonly options: EditorLmEmbeddingGatewayClientOptions) {
-    this.endpoint = `${options.gatewayUrl.replace(/\/$/, "")}/functions/v1/embedding-gateway`;
+    this.endpoint = `${trustedServiceUrl(options.gatewayUrl, "account", Boolean(options.fetchImplementation)).origin}/functions/v1/embedding-gateway`;
     this.fetchImplementation = options.fetchImplementation ?? fetch;
   }
 
@@ -42,10 +43,12 @@ export class EditorLmEmbeddingGatewayClient {
     let accessToken = await this.options.sessionProvider.getActiveAccessToken();
     let response = await this.send(request, accessToken);
     if (response.status === 401) {
+      await response.body?.cancel();
       accessToken = await this.options.sessionProvider.getActiveAccessToken(true);
       response = await this.send(request, accessToken);
     }
-    const payload = await response.json().catch(() => ({})) as unknown;
+    const contentType = response.headers.get("content-type") ?? "";
+    const payload = await boundedJson(response, 16 * 1024 * 1024).catch(error => { if (response.ok) throw error; return {}; }) as unknown;
     if (!response.ok) {
       const code = errorCode(payload);
       const diagnostic = errorDiagnostic(payload);
@@ -55,12 +58,13 @@ export class EditorLmEmbeddingGatewayClient {
         `EditorLM embedding request failed (${response.status}: ${errorMessage(payload)}${diagnostic ? `; ${diagnostic}` : ""}).`,
       );
     }
+    if (!contentType.toLowerCase().startsWith("application/json")) throw new Error("EditorLM received an invalid embedding response type.");
     return parseEmbeddingResponse(payload, request.chunks.length);
   }
 
   private send(request: ReturnType<typeof parseEmbeddingRequest>, accessToken: string): Promise<Response> {
     return this.fetchImplementation(this.endpoint, {
-      method: "POST",
+      method: "POST", ...transportOptions(),
       headers: {
         apikey: this.options.publishableKey,
         Authorization: `Bearer ${accessToken}`,

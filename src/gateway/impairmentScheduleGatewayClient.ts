@@ -1,3 +1,4 @@
+import { trustedServiceUrl, transportOptions, boundedJson } from "./transportPolicy.js";
 export interface ImpairmentScheduleSessionProvider {
   getActiveAccessToken(forceRefresh?: boolean): Promise<string>;
 }
@@ -50,10 +51,7 @@ export class ImpairmentScheduleGatewayClient {
     fetchImplementation?: typeof fetch;
   }) {
     if (!options.serviceUrl.trim()) throw new Error("The EditorLM managed service is not configured yet.");
-    const serviceUrl = new URL(options.serviceUrl);
-    if (serviceUrl.protocol !== "https:" && !["localhost", "127.0.0.1", "::1"].includes(serviceUrl.hostname)) {
-      throw new Error("The EditorLM managed service must use HTTPS.");
-    }
+    const serviceUrl = trustedServiceUrl(options.serviceUrl, "skills", Boolean(options.fetchImplementation));
     this.endpoint = `${serviceUrl.toString().replace(/\/$/, "")}/v1/impairment-schedule/lookup`;
     this.fetchImplementation = options.fetchImplementation ?? fetch;
   }
@@ -63,14 +61,14 @@ export class ImpairmentScheduleGatewayClient {
     let token = await this.options.sessionProvider.getActiveAccessToken();
     let response = await this.send(request, token);
     if (response.status === 401) {
+      await response.body?.cancel();
       token = await this.options.sessionProvider.getActiveAccessToken(true);
       response = await this.send(request, token);
     }
     const contentType = response.headers.get("content-type") ?? "";
-    const payload = await response.json().catch(() => ({})) as unknown;
+    const payload = await boundedJson(response, 2_000_000).catch(error => { if (response.ok) throw error; return {}; }) as unknown;
     if (!response.ok) throw new ImpairmentScheduleGatewayHttpError(response.status, errorCode(payload));
     if (!contentType.toLowerCase().startsWith("application/json")) throw new Error("EditorLM received an invalid schedule response type.");
-    if (JSON.stringify(payload).length > 2_000_000) throw new Error("EditorLM received an oversized schedule response.");
     return validateScheduleResponse(payload, request);
   }
 
@@ -81,7 +79,7 @@ export class ImpairmentScheduleGatewayClient {
     if (request.provisionId !== undefined) body.provision_id = request.provisionId;
     if (request.limit !== undefined) body.limit = request.limit;
     return this.fetchImplementation(this.endpoint, {
-      method: "POST",
+      method: "POST", ...transportOptions(),
       headers: {
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",

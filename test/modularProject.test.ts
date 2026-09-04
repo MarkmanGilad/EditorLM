@@ -4,7 +4,7 @@ import * as fs from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { initializeProject, restoreEditorLmWorkflowDefaults } from "../src/project/projectInitializer.js";
-import { readProjectCapabilities, writeProjectCapabilities, type AgentHost } from "../src/capabilities/projectState.js";
+import { writeProjectCapabilities, type AgentHost, type ProjectCapabilities } from "../src/capabilities/projectState.js";
 import { parseProjectSettingsMarkdown, buildProjectSettingsMarkdown, readProjectSettings } from "../src/core/projectSettings.js";
 import { capabilitySetupHtml } from "../src/ui/capabilitySetup.js";
 import { validateOcrLanguages } from "../src/core/languages.js";
@@ -13,8 +13,7 @@ test("each host selection generates independent core stubs without medical asset
   for (const hosts of [["codex"], ["claude-code"], ["codex", "claude-code"]] as AgentHost[][]) {
     const root = await fs.mkdtemp(join(tmpdir(), "editorlm-modular-"));
     try {
-      const state = await readProjectCapabilities(root);
-      state.hosts = hosts;
+      const state: ProjectCapabilities = { schemaVersion: 1, hosts, enabled: { "editorlm.core": { version: "1.4.2", enabledAt: new Date().toISOString(), skills: coreSkills() } }, pendingReload: false };
       await writeProjectCapabilities(root, state);
       await initializeProject(root, { conversation: "Hebrew", artifact: "French" });
       for (const host of hosts) {
@@ -38,8 +37,7 @@ test("each host selection generates independent core stubs without medical asset
 test("optional stubs retire only owned files and preserve user additions", async () => {
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm-medical-selection-"));
   try {
-    const state = await readProjectCapabilities(root);
-    state.hosts = ["codex", "claude-code"];
+    const state: ProjectCapabilities = { schemaVersion: 1, hosts: ["codex", "claude-code"], enabled: { "editorlm.core": { version: "1.4.2", enabledAt: new Date().toISOString(), skills: coreSkills() } }, pendingReload: false };
     state.enabled["medical.il-disability"] = { version: "1.0.0", enabledAt: new Date().toISOString(), skills: [{ name: "editorlm-medical-committee-argument", description: "Prepare a medical committee argument." }] };
     await writeProjectCapabilities(root, state);
     await initializeProject(root, { conversation: "Hebrew", artifact: "Hebrew" });
@@ -52,6 +50,11 @@ test("optional stubs retire only owned files and preserve user additions", async
     assert.equal(await fs.readFile(join(folder, "user-note.txt"), "utf8"), "preserve");
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
+
+function coreSkills() {
+  return ["corpus", "project-subject", "source-processing", "resolve-unclear-sources", "research", "evidence-review", "embedding", "plan", "draft", "review", "finalize", "evidence-packet"]
+    .map(name => ({ name: `editorlm-${name}`, description: `Test declaration for ${name}.` }));
+}
 
 test("settings preserve language roles and reject newer schemas or invalid OCR codes", () => {
   const markdown = buildProjectSettingsMarkdown({ conversation: "Hebrew", artifact: "French", layoutVersion: 2 });
@@ -69,4 +72,16 @@ test("setup is RTL-capable, escapes catalog errors and retains selections", () =
   assert.ok(html.includes("input[name=provider]:checked"));
   assert.ok(html.includes("getState()"));
   assert.ok(!html.includes("<script>bad"));
+});
+
+test("fresh setup distinguishes bundled OCR and hides maintenance actions", () => {
+  const html = capabilitySetupHtml([]);
+  assert.ok(html.includes("English OCR") && html.includes("Hebrew OCR"));
+  assert.ok(html.includes("Included in the Windows installer"));
+  assert.ok(!html.includes('data-action="repair"'));
+  assert.ok(html.includes('id="verify" hidden'));
+  assert.ok(html.includes('id="resume" data-action="resume" hidden'));
+  assert.ok(html.includes("action:'locale'"));
+  assert.ok(html.includes("action:'confirmSetup'"));
+  assert.ok(capabilitySetupHtml([], "", "en", { maintenance: true }).includes('data-action="repair"'));
 });

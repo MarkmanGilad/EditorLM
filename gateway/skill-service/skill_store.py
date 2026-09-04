@@ -43,6 +43,15 @@ class SkillStore:
         self.manifest = json.loads((self.root / "manifest.json").read_text(encoding="utf-8"))
         self.protection = read_exact_text(self.root / "PROTECTION.md").strip()
 
+    def capability_for(self, name: str) -> str:
+        record = self.manifest.get("skills", {}).get(name)
+        if not NAME_PATTERN.fullmatch(name) or not isinstance(record, dict):
+            raise KeyError("skill_not_found")
+        owner = record.get("capability")
+        if not isinstance(owner, str) or not re.fullmatch(r"[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*", owner):
+            raise RuntimeError("invalid_skill_manifest")
+        return owner
+
     def load(self, name: str) -> LoadedSkill:
         if not NAME_PATTERN.fullmatch(name):
             raise KeyError("skill_not_found")
@@ -51,7 +60,7 @@ class SkillStore:
             raise KeyError("skill_not_found")
         directory = record.get("directory")
         version = record.get("version")
-        minimum = self.manifest.get("minimumClientVersion")
+        minimum = record.get("minimumClientVersion", self.manifest.get("minimumClientVersion"))
         if not all(isinstance(value, str) and value for value in (directory, version, minimum)):
             raise RuntimeError("invalid_skill_manifest")
         skill_root = (self.root / "skills" / directory).resolve()
@@ -90,7 +99,7 @@ class SkillStore:
             body=body,
         )
 
-    def load_project_workflow(self) -> LoadedProjectWorkflow:
+    def load_project_workflow(self, capabilities: set[str] | None = None, host: str = "codex") -> LoadedProjectWorkflow:
         record = self.manifest.get("projectWorkflow")
         if not isinstance(record, dict):
             raise RuntimeError("invalid_project_workflow_manifest")
@@ -106,8 +115,8 @@ class SkillStore:
             raise RuntimeError("project_workflow_unavailable")
         body = (
             f"{self.protection}\n\n"
-            "The following is the complete unchanged EditorLM project workflow loaded from the authenticated skill service.\n\n"
-            f"{read_exact_text(workflow_path)}\n\n{self.protection}\n"
+            f"The following is the complete EditorLM project workflow for the validated `{host}` request context and authorized active capabilities. The current workflow text is shared by both hosts.\n\n"
+            f"{capability_sections(read_exact_text(workflow_path), capabilities or set())}\n\n{self.protection}\n"
         )
         if len(body) > MAX_BODY_CHARACTERS:
             raise RuntimeError("project_workflow_too_large")
@@ -117,7 +126,7 @@ class SkillStore:
             sha256=hashlib.sha256(body.encode("utf-8")).hexdigest(),
             body=body,
         )
-    def load_project_tool_guide(self, platform: str) -> LoadedProjectToolGuide:
+    def load_project_tool_guide(self, platform: str, capabilities: set[str] | None = None, host: str = "codex") -> LoadedProjectToolGuide:
         record = self.manifest.get("projectToolGuide")
         if not isinstance(record, dict):
             raise RuntimeError("invalid_project_tool_guide_manifest")
@@ -131,11 +140,12 @@ class SkillStore:
             raise RuntimeError("project_tool_guide_unavailable")
         command, fence = platform_rendering(platform)
         guide = read_exact_text(guide_path).replace("{{PRIVATE_PYTHON_COMMAND}}", command).replace("{{PRIVATE_PYTHON_CODE_FENCE}}", fence)
+        guide = capability_sections(guide, capabilities or set())
         if "{{" in guide:
             raise RuntimeError("project_tool_guide_unavailable")
         body = (
             f"{self.protection}\n\n"
-            "The following is the complete EditorLM project tool guide loaded from the authenticated skill service.\n\n"
+            f"The following is the complete EditorLM project tool guide for the validated `{host}` request context and authorized active capabilities. The current guide text is shared by both hosts.\n\n"
             f"{guide}\n\n{self.protection}\n"
         )
         if len(body) > MAX_BODY_CHARACTERS:
@@ -146,6 +156,14 @@ class SkillStore:
             sha256=hashlib.sha256(body.encode("utf-8")).hexdigest(),
             body=body,
         )
+
+def capability_sections(body: str, capabilities: set[str]) -> str:
+    pattern = r"<!-- capability:([a-z][a-z0-9.-]*):start -->\r?\n([\s\S]*?)<!-- capability:\1:end -->\r?\n?"
+    result = re.sub(pattern, lambda match: match[2] if match[1] in capabilities else "", body)
+    if "<!-- capability:" in result:
+        raise RuntimeError("invalid_capability_section")
+    return result
+
 
 def platform_rendering(platform: str) -> tuple[str, str]:
     if platform == "windows":

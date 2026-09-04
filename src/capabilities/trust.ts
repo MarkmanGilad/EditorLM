@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { verifyCapabilityRelease } from "./signatures.js";
-import { requireContract, type CapabilityRelease } from "./contracts.js";
+import { requireContract, CapabilityContractError, type CapabilityRelease } from "./contracts.js";
 import { cacheRelease } from "./state.js";
 
 /** Production keys must be supplied by the signed client build, never project settings or the server response. */
@@ -18,7 +18,12 @@ export async function readBuildTrust(extensionRoot: string): Promise<ReadonlyMap
 }
 export async function verifyCachedRelease(root: string, id: string, version: string, keys: ReadonlyMap<string, string>): Promise<CapabilityRelease> {
   requireContract(/^[a-z][a-z0-9.-]*$/.test(id) && /^\d+\.\d+\.\d+$/.test(version));
-  const release = verifyCapabilityRelease(JSON.parse(await readFile(join(root, "envelopes", `${id}@${version}.json`), "utf8")), keys);
+  let release: CapabilityRelease;
+  try {
+    release = verifyCapabilityRelease(JSON.parse(await readFile(join(root, "envelopes", `${id}@${version}.json`), "utf8")), keys);
+  } catch {
+    throw new CapabilityContractError("capability_cache_integrity_invalid");
+  }
   requireContract(release.id === id && release.version === version, "capability_cache_integrity_invalid");
   await cacheRelease(root, release, join(root, id, version));
   return release;

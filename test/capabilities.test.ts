@@ -55,12 +55,25 @@ test("publication handoff verifies signatures and asset bytes before generating 
     const inputs = [{ envelope: signed.envelope, assetDirectory: root }];
     const sql = await preparePublication(inputs, trustedKeys);
     assert.match(sql, /^begin;/);
-    assert.match(sql, /do update set signed_envelope = excluded.signed_envelope/);
+    assert.match(sql, /on conflict \(capability_id, version\) do nothing/);
     assert.doesNotMatch(sql, /do update set status/);
     await assert.rejects(preparePublication(inputs, new Map()), /signing_key_unknown/);
     await fs.writeFile(join(root, "data.txt"), "tampered data");
     await assert.rejects(preparePublication(inputs, trustedKeys), /cache_integrity_invalid/);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("capability status handoff verifies identity and emits one-way guarded SQL", () => {
+  const requireScript = createRequire(resolve("package.json"));
+  const { prepareStatusSql } = requireScript("./scripts/prepare-capability-status.cjs");
+  const { signRelease } = requireScript("./scripts/sign-capability-release.cjs");
+  const signed = signRelease(Buffer.from(JSON.stringify(release())), keys.privateKey.export({ type: "pkcs8", format: "pem" }));
+  const revoke = prepareStatusSql("revoke", signed.envelope, trustedKeys);
+  assert.match(revoke, /status = 'revoked', revoked_at = now\(\)/);
+  assert.match(revoke, /if not found then raise exception/);
+  assert.match(prepareStatusSql("supersede", signed.envelope, trustedKeys), /status = 'superseded', revoked_at = null/);
+  assert.throws(() => prepareStatusSql("restore", signed.envelope, trustedKeys), /action_invalid/);
+  assert.throws(() => prepareStatusSql("revoke", signed.envelope, new Map()), /signing_key_unknown/);
 });
 
 test("OCR publisher verifies inputs, retains license and emits a language-only package", async () => {

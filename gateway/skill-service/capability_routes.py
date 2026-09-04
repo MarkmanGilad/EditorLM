@@ -76,9 +76,9 @@ async def rpc(authorization: str, function: str, body: dict) -> object:
 
 
 async def validate(authorization: str | None, client_version: str | None, request_id: str | None) -> str:
-    from app import authorize_skill_request, validate_managed_request
+    from app import authorize_capability_transport_request, validate_managed_request
     validate_managed_request(authorization, client_version, request_id)
-    await authorize_skill_request(authorization or "")
+    await authorize_capability_transport_request(authorization or "")
     return authorization or ""
 
 

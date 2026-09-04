@@ -1,5 +1,129 @@
 # EditorLM Implementation Log
 
+## 2026-09-04 — Review rounds four through thirteen corrected, source only
+
+Worked through the plan comments one topic at a time and recorded a disposition
+after each audit group. Implemented account-session compare-and-set protection;
+strict response parsing and cache/readiness integrity; explicit managed-content
+ownership and per-skill minimums; protected capability transport authorization;
+database publication/status guards; stable cross-version registration ownership;
+transaction cleanup; explicit project/host state; equal `AGENTS.md`/`CLAUDE.md`
+ownership; signed skill-declaration reconciliation; safe OCR language handling;
+public error filtering and bounded search; Claude activation reconciliation; and
+conservative pruning of unreferenced private MCP runtimes.
+
+The service minimum is now 1.4.0 because there are no delivered legacy clients to
+support. Source migrations and service/client changes were not deployed. Existing
+1.4.2 binaries still predate all source-only corrections. Independent managed-body
+signatures remain the previously recorded design decision, not an implied fix.
+
+Verification: `npm test` passed on Windows with approved DPAPI access: **278 passed,
+2 optional tests skipped, 0 failed (280 Node tests total)**. The managed service suite
+passed **46/46 Python tests**. Focused OCR, MCP/bridge, registration and capability
+tests also passed. No VSIX/EXE, signing, installation, live database action,
+publication, deployment, commit or push was performed.
+
+## 2026-09-04 — Round-three service and account corrections, source only
+
+Pinned account/service origins and machine-scoped their settings; added shared
+redirect refusal, timeouts and bounded response reads. Sign-in now requires a
+SecretStorage-backed expiring, single-use callback state. Managed body expiry is
+enforced when accepting a response. Capability errors preserve only known codes
+and display localized messages.
+
+Optional skill authorization derives from manifest ownership. Workflow/tool-guide
+requests carry host and enabled release metadata only; the service authorizes it,
+filters optional medical guidance, and echoes context for client validation.
+An older unfiltered service fails closed. Shared guidance changes followed
+skill-creator. Included OCR entries now use informational rows.
+
+The round-three plan disposition retains track 13's approved request-time/TLS
+trust model: independent body signatures need a separate design decision. It also
+corrects the migration comment: the earlier approved capability migration already
+includes the A0H skill-entitlement trigger/backfill. No live check was repeated.
+
+Verification: compile and full Windows suite passed: **267 Node passed, 2 skipped,
+0 failed (269 total); 44 Python service tests passed**. DPAPI fixtures ran with
+approved local access; live-database and installed-Word opt-ins stayed disabled.
+Native sign-in (including query-bearing callback allowlist and multiple windows),
+paired service/client deployment, native agents and fresh OCR visual QA remain
+evaluation gates. Visible custom skills and folder-independent onboarding remain
+unfinished. No release, version bump, installation, deployment, commit or push.
+
+## 2026-09-04 — Round-two setup corrections, source only
+
+Implemented host-neutral schema-3 consent in Windows bootstrap/welcome and explicit
+per-host consent at installation confirmation. Removed obsolete panel language and
+initializer paths; both live commands retain the account/consent gate. Codex's
+automatic registration checks its own consent and enabled-package state.
+
+Recoverable extension-install/reload failures retain successfully applied packages
+and expose per-host pending state. Retry runs as a distinct transaction, preserving
+the partial commit across rollback and dead-owner recovery. Explicit deselection
+requires another ready agent; configured-host removal uses transactional disable.
+Unknown/integrity/ownership failures remain fail-closed, not partial success.
+
+Added bilingual safe status/error and native-confirmation messages, per-host
+readiness polling, informational included OCR cards, canonical-state verification,
+and revision-scoped webview drafts. Removed static step chips and redundant Codex
+registration success notification. No user-skill folder was moved or exposed.
+
+Verification: `npm test` (including compile) on Windows with
+`EDITORLM_TEST_SERVICE_PYTHON=.test-runtime/Scripts/python.exe`: **262 Node passed,
+2 skipped, 0 failed (264 total); 41 Python service tests passed**. Live-database and
+installed-Word opt-ins remained disabled. The initial restricted run exposed three
+obsolete test assertions plus DPAPI access denial; assertions were updated to the
+live paths, dead CSS removed, and the full suite passed with approved DPAPI access.
+New coverage exercises either failed host, retry/deselection, fatal retry rollback,
+zero-ready-host refusal, partial-commit crash recovery, host consent and the actual
+webview script in a minimal DOM. Native VS Code and visual QA are not claimed.
+
+Version remains 1.4.2. No VSIX/EXE build, installation, signing, deployment, database
+change, commit or push. Existing binaries predate this correction. Next: code
+review; visible user skills and project-independent onboarding remain planned.
+
+## 2026-09-04 — User-trial corrections, 1.4.2 candidate
+
+Release SHA256: VSIX `dade0f42f5a2fafedb6f1c0892ca7e316979fd675fe5f685c9ab9ffc54118659`;
+Windows EXE `e3d29e2abcbb599572854e955d7b640066caaa5ddbeae4a379afa7823acdb034`.
+Prior 1.3.21 EXE/Mac ZIP and 1.4.0/1.4.1 binaries were preserved in
+`C:/Users/Gilad/AppData/Local/Temp/editorlm-superseded-1e726c7eec2643038a7f8b42d2e85d46/`.
+
+Reproduced the 1.4.0 setup failure with its actual signed core metadata:
+`capability_skill_collision` occurred when the manifest repeated bundled core skills.
+Preserved one bundled envelope per core skill per selected host; foreign-package
+collisions still fail. Regression setup now uses the published core/provider releases
+for Codex-only, Claude-only and dual-host selections. Native provider callbacks in
+these tests are simulated, not signed-in discovery evidence.
+
+Implemented visible included English/Hebrew OCR cards, immediate persisted Hebrew
+interface switching/RTL with retained selections, language-role explanations,
+contextual Retry/Resume/Verify buttons and collapsed maintenance actions only for
+configured projects. Setup confirmation is now an exact resolved-package summary
+on the same page, with an unguessable confirmation ID and account recheck; disposing
+the page cancels pending approval. Agent-requested changes keep native confirmation.
+
+Addressed the independent review: exclude repository `.agents`/`.claude` trees from
+VSIX and reject medical envelopes anywhere in the archive; defer the medical client
+import until after capability/consent checks; authorize skills by verified signed
+membership rather than naming prefix, including forged/disabled/non-prefixed tests.
+The visible custom-skill folder was added to track 21 as a planned requirement only.
+Project-independent onboarding remains unfinished and explicitly documented.
+
+Verification: **256 Node passed, 2 skipped (258 total); 41 Python service tests passed**.
+1.4.1 was an intermediate local VSIX build; the final candidate is 1.4.2 to comply
+with per-build version increments. VSIX archive/module/tokenizer checks passed and
+the Windows EXE compiled. No server change, user-project patch, commit or push was
+performed during this correction.
+
+The attempted Playwright CLI download was denied by auto-review; used the already
+available in-app browser with a localhost-only preview instead, without installing
+browser software. Confirmed immediate Hebrew switching, preserved Codex selection,
+included OCR cards, one initial button, inline summary and cancellation restoring
+choices; inspected the RTL screenshot. The preview simulates installation and is
+not an installed VS Code end-to-end test. `scripts/preview-capability-setup.cjs` is
+a developer-only harness with no real installation or service calls.
+
 ## 2026-09-04 — Approved production capability catalog
 
 After explicit approval, applied capability migration `202609040001` to EditorLM

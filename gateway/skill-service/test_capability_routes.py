@@ -23,20 +23,20 @@ class CapabilityRouteTests(unittest.TestCase):
         self.assertEqual(self.client.get("/v1/capabilities/catalog").status_code, 401)
 
     def test_catalog_returns_unchanged_signed_data(self):
-        with patch("app.authorize_skill_request", new=AsyncMock()), patch("capability_routes.rpc", new=AsyncMock(return_value=[fixture()])):
+        with patch("app.authorize_capability_transport_request", new=AsyncMock()), patch("capability_routes.rpc", new=AsyncMock(return_value=[fixture()])):
             result = self.client.get("/v1/capabilities/catalog?locale=he&category=expertise", headers=self.headers)
         self.assertEqual(result.status_code, 200)
         self.assertIn("no-store", result.headers["cache-control"])
         self.assertEqual(result.json()["entries"][0]["envelope"], fixture()["signed_envelope"])
 
     def test_catalog_failure_is_not_an_empty_catalog(self):
-        with patch("app.authorize_skill_request", new=AsyncMock()), patch("capability_routes.rpc", new=AsyncMock(return_value={"error": "private detail"})):
+        with patch("app.authorize_capability_transport_request", new=AsyncMock()), patch("capability_routes.rpc", new=AsyncMock(return_value={"error": "private detail"})):
             result = self.client.get("/v1/capabilities/catalog", headers=self.headers)
         self.assertEqual(result.status_code, 503)
         self.assertEqual(result.json(), {"error": "capability_catalog_unavailable"})
 
     def test_authorize_rejects_project_content_and_revoked_release(self):
-        with patch("app.authorize_skill_request", new=AsyncMock()), patch("capability_routes.rpc", new=AsyncMock(return_value="capability_release_revoked")):
+        with patch("app.authorize_capability_transport_request", new=AsyncMock()), patch("capability_routes.rpc", new=AsyncMock(return_value="capability_release_revoked")):
             payload = {"releases": [{"id": "medical.il-disability", "version": "1.0.0"}]}
             result = self.client.post("/v1/capabilities/authorize", headers=self.headers, json=payload)
             self.assertEqual(result.status_code, 403)
@@ -45,7 +45,7 @@ class CapabilityRouteTests(unittest.TestCase):
             self.assertEqual(result.status_code, 400)
 
     def test_resolve_returns_eligible_exact_release_and_rejects_extra_input(self):
-        with patch("app.authorize_skill_request", new=AsyncMock()), patch("capability_routes.rpc", new=AsyncMock(return_value=[fixture()])):
+        with patch("app.authorize_capability_transport_request", new=AsyncMock()), patch("capability_routes.rpc", new=AsyncMock(return_value=[fixture()])):
             payload = {"releases": [{"id": "medical.il-disability"}], "os": "win32", "arch": "x64"}
             result = self.client.post("/v1/capabilities/resolve", headers=self.headers, json=payload)
             self.assertEqual(result.status_code, 200)
@@ -53,7 +53,7 @@ class CapabilityRouteTests(unittest.TestCase):
             self.assertEqual(self.client.post("/v1/capabilities/resolve", headers=self.headers, json={**payload, "url": "https://untrusted.invalid"}).status_code, 400)
 
     def test_asset_requires_fresh_authorization(self):
-        with patch("app.authorize_skill_request", new=AsyncMock()), patch("capability_routes.rpc", new=AsyncMock(return_value="capability_release_revoked")):
+        with patch("app.authorize_capability_transport_request", new=AsyncMock()), patch("capability_routes.rpc", new=AsyncMock(return_value="capability_release_revoked")):
             result = self.client.get("/v1/capabilities/assets/medical.il-disability/1.0.0/law.json", headers=self.headers)
         self.assertEqual(result.status_code, 403)
 
@@ -80,21 +80,28 @@ class CapabilityRouteTests(unittest.TestCase):
                 self.assertEqual(result.status_code, 409)
                 rpc.assert_not_awaited()
 
-    def test_explicit_medical_version_is_always_authorized(self):
-        for client in ["1.3.21", "1.4.0"]:
-            for decision, expected in [("allowed", 200), ("capability_release_revoked", 403),
-                                       ("capability_entitlement_required", 403), ("unauthenticated", 401),
-                                       ("capability_release_not_found", 404), ({"unexpected": True}, 503)]:
-                for path, payload in self.medical_requests():
-                    with self.subTest(client=client, decision=decision, path=path), patch("app.authorize_skill_request", new=AsyncMock()), patch("app.schedule_store.lookup", return_value={}), patch("capability_routes.rpc", new=AsyncMock(return_value=decision)) as rpc:
-                        result = self.client.post(path, headers={**self.headers, "X-EditorLM-Client-Version": client, "X-EditorLM-Capability-Version": "1.0.0"}, json=payload)
-                        self.assertEqual(result.status_code, expected)
-                        rpc.assert_awaited_once_with("Bearer test", "authorize_capability_request", {"requested_capability_id": "medical.il-disability", "requested_version": "1.0.0"})
+    def test_supported_client_with_explicit_medical_version_is_authorized(self):
+        for decision, expected in [("allowed", 200), ("capability_release_revoked", 403),
+                                   ("capability_entitlement_required", 403), ("unauthenticated", 401),
+                                   ("capability_release_not_found", 404), ({"unexpected": True}, 503)]:
+            for path, payload in self.medical_requests():
+                with self.subTest(decision=decision, path=path), patch("app.authorize_skill_request", new=AsyncMock()), patch("app.schedule_store.lookup", return_value={}), patch("capability_routes.rpc", new=AsyncMock(return_value=decision)) as rpc:
+                    result = self.client.post(path, headers={**self.headers, "X-EditorLM-Client-Version": "1.4.0", "X-EditorLM-Capability-Version": "1.0.0"}, json=payload)
+                    self.assertEqual(result.status_code, expected)
+                    rpc.assert_awaited_once_with("Bearer test", "authorize_capability_request", {"requested_capability_id": "medical.il-disability", "requested_version": "1.0.0"})
+
+    def test_pre_capability_client_is_rejected_before_medical_authorization(self):
+        for path, payload in self.medical_requests():
+            with self.subTest(path=path), patch("app.authorize_skill_request", new=AsyncMock()), patch("capability_routes.rpc", new=AsyncMock()) as rpc:
+                result = self.client.post(path, headers={**self.headers, "X-EditorLM-Client-Version": "1.3.21", "X-EditorLM-Capability-Version": "1.0.0"}, json=payload)
+                self.assertEqual(result.status_code, 409)
+                self.assertEqual(result.json()["error"], "client_update_required")
+                rpc.assert_not_awaited()
 
     def test_malformed_header_and_base_denial_fail_closed(self):
         for value in ["", "01.0.0", "latest", "1.0.0-beta", "1.0.0\n"]:
             with self.subTest(value=value), patch("app.authorize_skill_request", new=AsyncMock()), patch("capability_routes.rpc", new=AsyncMock()) as rpc:
-                result = self.client.post("/v1/skills/get", headers={**self.headers, "X-EditorLM-Client-Version": "1.3.21", "X-EditorLM-Capability-Version": value}, json={"name": "editorlm-medical-committee-argument"})
+                result = self.client.post("/v1/skills/get", headers={**self.headers, "X-EditorLM-Capability-Version": value}, json={"name": "editorlm-medical-committee-argument"})
                 self.assertEqual(result.status_code, 400)
                 rpc.assert_not_awaited()
         with patch("app.authorize_skill_request", new=AsyncMock(side_effect=HTTPException(403, "skill_entitlement_required"))), patch("capability_routes.rpc", new=AsyncMock()) as rpc:

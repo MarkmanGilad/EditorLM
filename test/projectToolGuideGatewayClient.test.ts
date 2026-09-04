@@ -15,16 +15,18 @@ test("project-tool-guide client sends only its platform and validates the protec
     fetchImplementation: async (_url, init) => {
       body = String(init?.body);
       return new Response(JSON.stringify({
+        context: { host: "codex", capabilities: [] },
+        droppedCapabilities: [],
         version: "1.0.0",
         minimumClientVersion: "1.3.5",
         sha256: createHash("sha256").update(guideBody).digest("hex"),
         body: guideBody,
-        expiresAt: "2026-09-03T12:00:00Z",
+        expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
         requestId: request.requestId,
       }), { headers: { "Content-Type": "application/json" } });
     },
   });
 
   assert.equal((await client.getProjectToolGuide(request)).body, guideBody);
-  assert.equal(body, '{"platform":"windows"}');
+  assert.equal(body, '{"platform":"windows","host":"codex","capabilities":[]}');
 });

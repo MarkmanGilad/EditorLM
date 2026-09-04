@@ -7,7 +7,7 @@ import * as path from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
 
-import { initializeProject } from "../src/project/projectInitializer.js";
+import { initializeTestProject as initializeProject } from "./projectFixture.js";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
 
 const execFileAsync = promisify(execFile);

@@ -2,7 +2,7 @@
   "name": "editorlm",
   "displayName": "EditorLM",
   "description": "A source-grounded document-development environment for VS Code.",
-  "version": "1.4.0",
+  "version": "1.4.2",
   "publisher": "editorlm",
   "author": "Gilad Markman",
   "private": true,
@@ -54,6 +54,10 @@
         "title": "EditorLM: Open Setup"
       },
       {
+        "command": "editorlm.signOut",
+        "title": "EditorLM: Sign Out"
+      },
+      {
         "command": "editorlm.testEmbeddingGateway",
         "title": "EditorLM: Test Embedding Gateway (Developer)"
       },
@@ -101,16 +105,19 @@
       "title": "EditorLM",
       "properties": {
         "editorlm.supabaseUrl": {
+          "scope": "machine",
           "type": "string",
           "default": "https://kggaqypblwbpttlovtns.supabase.co",
           "description": "EditorLM hosted account URL. This is provisioned by EditorLM; end users should not change it."
         },
         "editorlm.supabasePublishableKey": {
+          "scope": "machine",
           "type": "string",
           "default": "sb_publishable_Cyqd-_h8l7EinwrpbpiTLw_-nSh8OTW",
           "description": "EditorLM hosted publishable key. This is provisioned by EditorLM; it is not an OpenAI API key."
         },
         "editorlm.skillServiceUrl": {
+          "scope": "machine",
           "type": "string",
           "default": "https://skills.editorlm.com",
           "description": "EditorLM managed-service URL for protected skills and impairment-schedule lookup. This is provisioned by EditorLM; end users should not change it."

@@ -1,5 +1,28 @@
 # Release Readiness
 
+## Source-only corrections after the 1.4.2 build
+
+Review rounds two through thirteen are corrected and tracked by topic, ready
+for code review. Windows checks: 278 Node passed, 2 skipped (280 total), 46 Python service tests
+passed. No release was built or installed; the existing 1.4.2 binaries do not
+contain these changes. Native-host/visual evaluations and the remaining planned
+features are still open. Do not distribute another candidate before code review.
+The context-aware service, database migration and client must be deployed together;
+clients below 1.4.0 are intentionally unsupported. Verify state-query preservation in the account
+redirect allowlist and real email sign-in before distribution. Independent managed
+body signatures remain a separate decision, not an implemented security claim.
+
+## Current correction candidate — 1.4.2
+
+The user-trial duplicate core-skill failure and the plan's three code-level review
+findings are corrected. Final automated result: 256 Node passed, 2 skipped (258 total),
+41 Python service tests passed. VSIX inspection/loading and Windows EXE packaging
+passed. Local browser preview verified Hebrew switching, included OCR cards and
+inline confirmation/cancellation. Native signed-in setup, French OCR and full
+uninstall/reinstall remain release-evaluation gates. Visible custom skills and
+project-independent onboarding remain planned work. Older status entries below are
+historical; the production capability catalog is already published at 1.4.0.
+
 ## 1.4.0 preparation — 2026-09-04
 
 The Windows VSIX and EXE are built, not distributed. Signed core/provider/medical/French

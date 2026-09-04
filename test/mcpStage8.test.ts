@@ -8,7 +8,7 @@ import test from "node:test";
 import { addEditorLmMcpSection, editorLmMcpTools, hasCompleteEditorLmMcpRegistration, removeEditorLmMcpSection } from "../src/integrations/codexMcpConfig.js";
 import { secureSecretMatch } from "../src/integrations/bridgeSecurity.js";
 import { nodeRuntimeSupportsSqlite } from "../src/integrations/nodeRuntime.js";
-import { installMcpRuntime } from "../src/integrations/mcpRuntime.js";
+import { installMcpRuntime, pruneUnreferencedMcpRuntimes } from "../src/integrations/mcpRuntime.js";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
 
 test("Stage 8 MCP registration is explicit, scoped, removable, and contains no credential", () => {
@@ -29,16 +29,41 @@ test("provider recovery aliases use the capability manager and registration reta
   const extension = await readFile("src/extension.ts", "utf8");
   const registration = await readFile("src/integrations/codexMcpRegistration.ts", "utf8");
   assert.match(extension, /applyInstallationMcpRegistration\(context, bridge\.registryPath\)/);
+  assert.match(extension, /applyClaudeMcpRegistration\(context, bridge\.registryPath, root\.fsPath\)/);
   assert.doesNotMatch(extension, /mcpRegistrationPromise\.then\(\(\) => openCodexSidebar\(\)\)/);
   assert.match(extension, /await mcpRegistrationPromise;/);
   assert.match(extension, /service\.dispatch\(\{ action, ids:/);
   assert.doesNotMatch(extension, /await disableEditorLmMcp\(\)/);
   assert.match(extension, /reloadCodexForChangedMcpRegistration\(\)/);
-  assert.match(extension, /runtimeChanged \|\| registration\.changed/);
+  assert.match(extension, /if \(codexChanged && vscode\.extensions\.getExtension\(codexExtensionId\)\?\.isActive\)/);
   assert.match(registration, /hasCompleteEditorLmMcpRegistration/);
   assert.match(registration, /installMcpRuntime as installRuntime/);
   assert.match(extension, /openCapabilitySetup/);
   assert.doesNotMatch(registration, /showWarningMessage\(\s*"Finish EditorLM installation/);
+});
+
+test("runtime pruning retains every tracked reference and removes only complete unreferenced versions", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-runtime-prune-"));
+  const storage = join(root, "storage"), inventory = join(root, "inventory"), project = join(root, "project");
+  try {
+    for (const version of ["1.3.0", "1.3.1", "1.4.2"]) {
+      const runtime = join(storage, "mcp-runtimes", version);
+      await mkdir(runtime, { recursive: true });
+      await writeFile(join(runtime, "complete"), version, "utf8");
+    }
+    await mkdir(project, { recursive: true });
+    const referencedServer = join(storage, "mcp-runtimes", "1.3.0", "mcp", "server.js");
+    await writeFile(join(project, ".mcp.json"), JSON.stringify({ mcpServers: { editorlm: { args: [referencedServer] } } }), "utf8");
+    const { trackRegistration } = await import("../src/integrations/registrationInventory.js");
+    await trackRegistration({ host: "claude-code", owner: "prune-test", extensionPath: process.cwd(), project }, async () => undefined, inventory);
+    const removed = await pruneUnreferencedMcpRuntimes({ globalStorageUri: { fsPath: storage }, extensionPath: process.cwd(), extension: { packageJSON: { version: "1.4.2" } } }, inventory);
+    assert.equal(removed, 1);
+    await readFile(join(storage, "mcp-runtimes", "1.3.0", "complete"));
+    await assert.rejects(readFile(join(storage, "mcp-runtimes", "1.3.1", "complete")));
+    await readFile(join(storage, "mcp-runtimes", "1.4.2", "complete"));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("Stage 8 MCP runtime verifies built-in SQLite before registration", async () => {
@@ -146,6 +171,27 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
   const workflowTool = listed.result?.tools?.find((tool) => tool.name === "get_project_workflow");
   assert.deepEqual(Object.keys(workflowTool?.inputSchema?.properties ?? {}), ["workspace_root"]);
   assert.doesNotMatch(JSON.stringify(listed), /build_hebrew_docx|project_layout|extract-source\.py/);
+});
+
+test("MCP fails closed on missing or damaged capability state and bounds semantic results", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-mcp-capability-state-"));
+  try {
+    const missing = await callMcpTool(root, { name: "editorlm_project_status", arguments: {} }) as any;
+    assert.equal(missing.error?.data?.editorlmCode, "capability_project_not_configured");
+    assert.doesNotMatch(JSON.stringify(missing), new RegExp(root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+
+    await mkdir(join(root, ".editorlm", "state"), { recursive: true });
+    await writeFile(join(root, ".editorlm", "state", "capabilities.json"), "{truncated", "utf8");
+    const damaged = await callMcpTool(root, { name: "editorlm_project_status", arguments: {} }) as any;
+    assert.equal(damaged.error?.data?.editorlmCode, "capability_state_repair_required");
+
+    await writeFile(join(root, ".editorlm", "state", "capabilities.json"), JSON.stringify({ schemaVersion: 1, hosts: ["codex"], enabled: {}, pendingReload: false }), "utf8");
+    const bounded = await callMcpTool(root, { name: "semantic_search_sources", arguments: { query: "evidence", limit: 21 } }) as any;
+    const payload = JSON.parse(bounded.result.content[0].text);
+    assert.deepEqual(payload, { error: "invalid_tool_request", message: "The EditorLM tool arguments are invalid." });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("MCP returns the rendered OCR page to the conversation without opening a PDF", async () => {
@@ -268,5 +314,24 @@ async function waitFor(predicate: () => boolean): Promise<void> {
   while (!predicate()) {
     if (Date.now() - started > 5_000) throw new Error("Timed out waiting for MCP server response.");
     await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+async function callMcpTool(root: string, call: Record<string, unknown>): Promise<unknown> {
+  const child = spawn(process.execPath, ["out/src/mcp/server.js", "--bridge", "unused-bridge.json", "--project-root", root, "--agent-host", "codex"], { cwd: process.cwd(), stdio: ["pipe", "pipe", "pipe"] });
+  let response: unknown;
+  let buffer = "";
+  child.stdout.setEncoding("utf8");
+  child.stdout.on("data", (data: string) => {
+    buffer += data;
+    const end = buffer.indexOf("\n");
+    if (end >= 0) response = JSON.parse(buffer.slice(0, end));
+  });
+  try {
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: call })}\n`);
+    await waitFor(() => response !== undefined || child.exitCode !== null);
+    return response;
+  } finally {
+    child.kill();
   }
 }

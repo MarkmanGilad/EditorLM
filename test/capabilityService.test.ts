@@ -6,23 +6,155 @@ import { tmpdir } from "node:os";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { setTimeout as pause } from "node:timers/promises";
 import { CapabilityService } from "../src/capabilities/service.js";
-import { commitInstalledState } from "../src/capabilities/state.js";
+import { commitInstalledState, cacheRelease } from "../src/capabilities/state.js";
 import { readProjectCapabilities, writeProjectCapabilities } from "../src/capabilities/projectState.js";
 import { initializeProject } from "../src/project/projectInitializer.js";
 import { readProjectSettings, updateProjectLanguageSettings, buildProjectSettingsMarkdown } from "../src/core/projectSettings.js";
-import type { CapabilityRelease } from "../src/capabilities/contracts.js";
+import { CapabilityContractError, type CapabilityRelease } from "../src/capabilities/contracts.js";
+import type { AgentHost } from "../src/capabilities/projectState.js";
+import { readInstalledState } from "../src/capabilities/state.js";
 import { setupOcrLanguages } from "../src/core/languages.js";
 
 test("adding French OCR or changing output language preserves existing source defaults", () => {
   assert.deepEqual(setupOcrLanguages(["heb"], ["fra"]), ["heb"]);
   assert.deepEqual(setupOcrLanguages(["fra"], []), ["fra"]);
-  assert.deepEqual(setupOcrLanguages(undefined, ["fra"]), ["fra"]);
+  assert.deepEqual(setupOcrLanguages(undefined, ["fra"]), ["eng", "fra", "heb"]);
   assert.deepEqual(setupOcrLanguages(undefined, []), ["eng", "heb"]);
 });
 
 const base: CapabilityRelease = { schemaVersion: 1, keyId: "test", id: "provider.claude-code", version: "1.0.0", category: "provider",
   minimumClientVersion: "1.4.0", defaultLocale: "en", locales: { en: { title: "Claude", description: "Test" } },
   targets: [{ os: "win32", arch: "x64" }], dependencies: [], components: [{ type: "provider", handlerVersion: 1, config: { host: "claude-code" } }], assets: [] };
+
+test("a failed provider preserves the other host in either order and can be retried or explicitly deselected", async () => {
+  for (const failed of ["codex", "claude-code"] as AgentHost[]) for (const resolution of ["retry", "deselect", "fatal-retry"] as const) {
+    const root = await fs.mkdtemp(join(tmpdir(), "editorlm-partial-provider-"));
+    const project = join(root, "project"), cache = join(root, "cache");
+    const working: AgentHost = failed === "codex" ? "claude-code" : "codex";
+    let failure: "pending" | "fatal" | undefined = "pending";
+    const calls: AgentHost[] = [], disabled: AgentHost[] = [];
+    let ready = false;
+    const releases: CapabilityRelease[] = (["codex", "claude-code"] as AgentHost[]).map(host => ({ ...base, id: `provider.${host}`, components: [{ type: "provider", handlerVersion: 1, config: { host } }] }));
+    const options = { root: cache, project, scope: "partial", keys: new Map<string, string>(), tessdata: join(root, "tessdata"), confirm: async () => true, confirmChange: async () => true,
+      installHost: async (host: AgentHost) => { calls.push(host); if (host === failed && failure) throw failure === "pending" ? new CapabilityContractError("provider_installation_pending") : Error("codex_mcp_ownership_conflict"); },
+      disableHost: async (host: AgentHost) => { disabled.push(host); }, isHostReady: async () => ready,
+      gateway: { catalog: async () => releases, resolve: async (ids: { id: string }[]) => ({ releases: releases.filter(release => ids.some(item => item.id === release.id)), totalBytes: 0 }), authorize: async () => {}, asset: async () => new Response() },
+    };
+    try {
+      let service = new CapabilityService(options);
+      const operation = await service.installSetup(releases.map(item => item.id), { hosts: ["codex", "claude-code"], settings: { conversation: "Hebrew", artifact: "Hebrew" } }, "partial-key");
+      const partial = await settle(service, operation.operationId);
+      assert.equal(partial.state, "failed", partial.error);
+      assert.equal(partial.error, "provider_installation_pending");
+      assert.deepEqual(partial.pendingProviders, [failed]);
+      assert.deepEqual((await readProjectCapabilities(project)).hosts, [working]);
+      assert.equal(disabled.length, 0);
+      assert.deepEqual(Object.values((await readInstalledState(cache)).profiles)[0].releases.map(item => item.id), [`provider.${working}`]);
+      await assert.rejects(service.completeSetup(operation.operationId), /capability_not_ready/);
+      await assert.rejects(service.deselectPendingHost(operation.operationId, failed), /capability_ready_provider_required/);
+      ready = true;
+      service = new CapabilityService(options); // Simulate a window/process restart.
+      if (resolution === "deselect") {
+        await service.deselectPendingHost(operation.operationId, failed);
+        await service.completeSetup(operation.operationId);
+        assert.deepEqual(disabled, [failed]);
+        assert.equal((await service.dispatch({ action: "resume", operation_id: operation.operationId }) as any).state, "completed");
+      } else {
+        failure = resolution === "fatal-retry" ? "fatal" : undefined;
+        const retry = await service.dispatch({ action: "resume", operation_id: operation.operationId }) as any;
+        assert.notEqual(retry.operationId, operation.operationId);
+        const result = await settle(service, retry.operationId);
+        assert.equal(result.state, resolution === "fatal-retry" ? "failed" : "awaiting_host_reload", result.error);
+        assert.equal(calls.filter(host => host === working).length, 1, "Retry must not reinstall the successful host");
+        assert.ok((await readProjectCapabilities(project)).enabled[`provider.${working}`]);
+        assert.ok(!disabled.includes(working), "Retry rollback must retain the committed first host");
+        if (resolution === "retry") {
+          await service.completeSetup(retry.operationId); // Previous host's observation remains valid.
+          assert.equal((await readProjectCapabilities(project)).pendingReload, false);
+        } else {
+          assert.ok((await service.hostStatus(retry.operationId)).some(item => item.host === failed && item.pending));
+          const restoredId = await service.deselectPendingHost(retry.operationId, failed);
+          await service.completeSetup(restoredId);
+          assert.equal((await readProjectCapabilities(project)).pendingReload, false);
+        }
+      }
+    } finally { await fs.rm(root, { recursive: true, force: true }); }
+  }
+});
+
+test("when neither provider installs, pending state is truthful and cannot finish or deselect the last choice", async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), "editorlm-no-provider-"));
+  const project = join(root, "project");
+  const service = new CapabilityService({ root: join(root, "cache"), project, scope: "none", keys: new Map(), tessdata: join(root, "data"), confirm: async () => true, confirmChange: async () => true,
+    installHost: async () => { throw new CapabilityContractError("provider_installation_pending"); }, isHostReady: async () => false,
+    gateway: { catalog: async () => [base], resolve: async () => ({ releases: [base], totalBytes: 0 }), authorize: async () => {}, asset: async () => new Response() } });
+  try {
+    const operation = await service.installSetup([base.id], { hosts: ["claude-code"], settings: { conversation: "English", artifact: "English" } }, "none-key");
+    assert.equal((await settle(service, operation.operationId)).error, "provider_installation_pending");
+    const state = await readProjectCapabilities(project);
+    assert.deepEqual(state.hosts, []);
+    assert.equal(state.pendingReload, true);
+    assert.deepEqual(await service.hostStatus(operation.operationId), [{ host: "claude-code", ready: false, pending: true }]);
+    await assert.rejects(service.completeSetup(operation.operationId), /capability_not_ready/);
+    await assert.rejects(service.deselectPendingHost(operation.operationId, "claude-code"), /capability_ready_provider_required/);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("published core metadata installs once for each selected host without duplicate stubs", async () => {
+  for (const hosts of [["codex"], ["claude-code"], ["codex", "claude-code"]] as const) {
+    const root = await fs.mkdtemp(join(tmpdir(), "editorlm-real-core-"));
+    try {
+      const ids = ["editorlm.core", ...hosts.map(host => `provider.${host}`)];
+      const envelopes = await Promise.all(ids.map(id => fs.readFile(join("gateway/skill-service/capability-releases", id, "1.4.0/envelope.json"), "utf8").then(JSON.parse)));
+      const releases: CapabilityRelease[] = envelopes.map(envelope => JSON.parse(Buffer.from(envelope.payloadBase64, "base64").toString("utf8")));
+      const trust = JSON.parse(await fs.readFile("resources/capability-trust.json", "utf8"));
+      const project = join(root, "project");
+      const installed: string[] = [];
+      const service = new CapabilityService({ root: join(root, "cache"), project, scope: "real-core", keys: new Map(trust.keys.map((key: { id: string; publicKey: string }) => [key.id, key.publicKey])), tessdata: join(root, "tessdata"),
+        confirm: async () => { throw Error("Setup must use inline confirmation"); }, confirmChange: async () => false, installHost: async host => { installed.push(host); },
+        gateway: { catalog: async () => releases, resolve: async () => ({ releases, envelopes, totalBytes: 0 }), authorize: async () => {}, asset: async () => { throw Error("No core/provider assets expected"); } },
+      });
+      service.setSetupConfirmation(async () => true);
+      const operation = await service.installSetup(ids, { hosts: [...hosts], settings: { conversation: "Hebrew", artifact: "Hebrew" } }, "actual-core");
+      const result = await settle(service, operation.operationId);
+      assert.equal(result.state, "awaiting_host_reload", result.error);
+      assert.deepEqual(installed, hosts);
+      for (const host of hosts) {
+        const skills = await fs.readdir(join(project, host === "codex" ? ".agents" : ".claude", "skills"));
+        assert.equal(skills.length, 12);
+        assert.equal(new Set(skills).size, 12);
+      }
+      assert.deepEqual(await service.authorizeSkill("editorlm-draft"), { id: "editorlm.core", version: "1.4.0" });
+      await assert.rejects(service.authorizeSkill("editorlm-guessed-optional"), /capability_skill_not_enabled/);
+    } finally { await fs.rm(root, { recursive: true, force: true }); }
+  }
+});
+
+test("optional skill membership uses signed declarations, not medical prefixes or edited local metadata", async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), "editorlm-membership-"));
+  try {
+    const project = join(root, "project"), cache = join(root, "cache");
+    const keys = generateKeyPairSync("ed25519");
+    const release: CapabilityRelease = { ...base, id: "expertise.test", category: "expertise", components: [{ type: "managed-skills", handlerVersion: 1, config: { skills: [{ name: "editorlm-special-report", description: "Test" }] } }] };
+    const bytes = Buffer.from(JSON.stringify(release));
+    const envelope = { schemaVersion: 1, keyId: "test", payloadBase64: bytes.toString("base64"), sha256: createHash("sha256").update(bytes).digest("hex"), signatureBase64: sign(null, bytes, keys.privateKey).toString("base64") };
+    await fs.mkdir(join(cache, "envelopes"), { recursive: true });
+    await fs.writeFile(join(cache, "envelopes", `${release.id}@${release.version}.json`), JSON.stringify(envelope));
+    const staged = join(root, "staged");
+    await fs.mkdir(staged);
+    await cacheRelease(cache, release, staged);
+    const state = { schemaVersion: 1 as const, hosts: ["codex"] as AgentHost[], enabled: { [release.id]: { version: release.version, enabledAt: new Date().toISOString(), skills: [{ name: "editorlm-special-report", description: "Test" }, { name: "editorlm-forged", description: "Forged" }] } }, pendingReload: false };
+    await writeProjectCapabilities(project, state);
+    let authorized = 0;
+    const service = new CapabilityService({ root: cache, project, scope: "membership", keys: new Map([["test", keys.publicKey.export({ type: "spki", format: "pem" }).toString()]]), tessdata: join(root, "tessdata"), confirm: async () => false, confirmChange: async () => false, installHost: async () => {}, gateway: { catalog: async () => [], resolve: async () => assert.fail("Must not resolve"), authorize: async () => { authorized++; }, asset: async () => assert.fail("Must not download") } });
+    assert.deepEqual(await service.authorizeSkill("editorlm-special-report"), { id: release.id, version: release.version });
+    await assert.rejects(service.authorizeSkill("editorlm-forged"), /capability_skill_not_enabled/);
+    state.enabled = {};
+    await writeProjectCapabilities(project, state);
+    await assert.rejects(service.authorizeSkill("editorlm-special-report"), /capability_skill_not_enabled/);
+    assert.equal(authorized, 1);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
 
 async function settle(service: CapabilityService, operationId: string): Promise<any> {
   const deadline = Date.now() + 30_000;
@@ -67,6 +199,7 @@ test("existing-project setup changes language defaults transactionally and prese
     const root = await fs.mkdtemp(join(tmpdir(), "editorlm-language-update-"));
     const project = join(root, "project");
     try {
+      await writeProjectCapabilities(project, { schemaVersion: 1, hosts: ["codex"], enabled: { "editorlm.core": { version: base.version, enabledAt: new Date().toISOString(), skills: base.components.flatMap(component => component.config?.skills ?? []) } }, pendingReload: false });
       await initializeProject(project, { conversation: "Hebrew", artifact: "Hebrew" });
       const target = join(project, ".editorlm", "PROJECT_SETTINGS.md");
       await fs.appendFile(target, "\nUser note: preserve this exactly.\n");
@@ -131,9 +264,7 @@ test("provider deactivation requires another ready host and never removes instal
     isHostReady: async () => ready, disableHost: async () => { disabled++; },
     gateway: { catalog: async () => [], resolve: async () => assert.fail("Disable must not resolve or download"), authorize: async () => {}, asset: async () => assert.fail("Must not download") } });
   try {
-    const state = await readProjectCapabilities(project);
-    state.hosts = ["codex", "claude-code"];
-    state.enabled = { "provider.codex": { version: "1.0.0", enabledAt: new Date().toISOString() }, "provider.claude-code": { version: "1.0.0", enabledAt: new Date().toISOString() } };
+    const state = { schemaVersion: 1 as const, hosts: ["codex", "claude-code"] as AgentHost[], enabled: { "editorlm.core": { version: base.version, enabledAt: new Date().toISOString(), skills: base.components.flatMap(component => component.config?.skills ?? []) }, "provider.codex": { version: "1.0.0", enabledAt: new Date().toISOString() }, "provider.claude-code": { version: "1.0.0", enabledAt: new Date().toISOString() } }, pendingReload: false };
     await writeProjectCapabilities(project, state);
     await initializeProject(project, { conversation: "Hebrew", artifact: "Hebrew" });
     const blocked = await service.dispatch({ action: "disable", ids: ["provider.claude-code"], idempotency_key: "blocked-key" }) as any;

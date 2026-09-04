@@ -4,7 +4,7 @@ import * as fs from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
-import { installOwnedAsset, rollbackOwnedAssets } from "../src/capabilities/ownedAssets.js";
+import { installOwnedAsset, rollbackOwnedAssets, commitOwnedAssets } from "../src/capabilities/ownedAssets.js";
 import { CapabilityManager } from "../src/capabilities/manager.js";
 import type { CapabilityRelease } from "../src/capabilities/contracts.js";
 
@@ -43,6 +43,20 @@ test("asset updates preserve ownership and repair archives changed bytes", async
     await installOwnedAsset(root, "law/source", Buffer.from("updated"), { ...owner, version: "2.0.0", sha256: sha("updated") });
     assert.equal(await fs.readFile(join(root, "law/source"), "utf8"), "updated");
     await assert.rejects(installOwnedAsset(root, "law/source", Buffer.from("updated"), { ...owner, packageId: "other.package", sha256: sha("updated") }, true), /asset_collision/);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("committed managed assets prune rollback records and backups", async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), "editorlm-asset-commit-"));
+  const operation = "b".repeat(64);
+  try {
+    await installOwnedAsset(root, "asset", Buffer.from("old"), { packageId: "test", version: "1.0.0", sha256: sha("old") });
+    await installOwnedAsset(root, "asset", Buffer.from("new"), { packageId: "test", version: "2.0.0", sha256: sha("new") }, false, operation);
+    assert.equal((await fs.readdir(join(root, ".editorlm-asset-backups"))).length, 1);
+    await commitOwnedAssets(root, operation);
+    const receipt = JSON.parse(await fs.readFile(join(root, ".editorlm-asset-receipts.json"), "utf8"));
+    assert.equal(receipt.transactions, undefined);
+    await assert.rejects(fs.access(join(root, ".editorlm-asset-backups")));
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 

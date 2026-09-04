@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { createHash } from "node:crypto";
 import { addEditorLmMcpSection, removeEditorLmMcpSection } from "./codexMcpConfig.js";
 import { atomicReplace } from "../shared/atomicReplace.js";
+import { acquireOwnedFileLock } from "../shared/ownedFileLock.js";
 
 interface State { schemaVersion: 1; owners: Record<string, { medical: boolean }>; ownedHash?: string }
 interface Receipt extends State { pending?: { before: string; after: string; next: State } }
@@ -41,7 +42,7 @@ export async function updateOwnedCodexRegistration(configPath: string, owner: st
   await fs.mkdir(dirname(configPath), { recursive: true });
   if ((await fs.lstat(dirname(configPath))).isSymbolicLink()) throw new Error("codex_mcp_unsafe_path");
   const lockPath = `${configPath}.editorlm.lock`;
-  const lock = await fs.open(lockPath, "wx", 0o600);
+  const lock = await acquireOwnedFileLock(lockPath, "codex-mcp-registration");
   try {
     const receiptPath = `${configPath}.editorlm-receipt.json`;
     const current = await read(configPath);
@@ -70,7 +71,8 @@ export async function updateOwnedCodexRegistration(configPath: string, owner: st
     await atomicReplace(receiptPath, JSON.stringify({ ...receipt, pending: { before: hash(current), after: hash(next), next: state } }));
     if (await read(configPath) !== current) throw new Error("codex_mcp_concurrent_edit");
     if (next !== current) await atomicReplace(configPath, next);
-    await atomicReplace(receiptPath, JSON.stringify(state));
+    if (Object.keys(owners).length) await atomicReplace(receiptPath, JSON.stringify(state));
+    else await fs.unlink(receiptPath).catch(error => { if (error.code !== "ENOENT") throw error; });
     return next !== current;
-  } finally { await lock.close(); await fs.unlink(lockPath); }
+  } finally { await lock.release(); }
 }

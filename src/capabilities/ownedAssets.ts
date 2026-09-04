@@ -113,6 +113,28 @@ export async function rollbackOwnedAssets(root: string, operationId: string): Pr
     else delete receipt.assets[change.path];
     if (receipt.pending) delete receipt.pending[change.path];
     receipt.transactions![operationId].pop();
+    if (change.backup) await fs.rm(change.backup, { force: true });
     await atomicReplace(receiptPath, JSON.stringify(receipt));
   }
+  if (receipt.transactions) {
+    delete receipt.transactions[operationId];
+    if (!Object.keys(receipt.transactions).length) delete receipt.transactions;
+    await atomicReplace(receiptPath, JSON.stringify(receipt));
+  }
+}
+
+/** Commit has already been recorded by the manager; rollback bytes are no longer needed. */
+export async function commitOwnedAssets(root: string, operationId: string): Promise<void> {
+  const receiptPath = join(root, ".editorlm-asset-receipts.json");
+  const text = await fs.readFile(receiptPath, "utf8").catch(error => { if (error.code === "ENOENT") return undefined; throw error; });
+  if (!text) return;
+  const receipt: Receipt = JSON.parse(text);
+  requireContract(receipt.schemaVersion === 1 && receipt.assets, "capability_asset_receipt_invalid");
+  for (const change of receipt.transactions?.[operationId] ?? []) if (change.backup) await fs.rm(change.backup, { force: true });
+  if (receipt.transactions) {
+    delete receipt.transactions[operationId];
+    if (!Object.keys(receipt.transactions).length) delete receipt.transactions;
+  }
+  await atomicReplace(receiptPath, JSON.stringify(receipt));
+  await fs.rmdir(join(root, ".editorlm-asset-backups")).catch(error => { if (!["ENOENT", "ENOTEMPTY"].includes(error.code)) throw error; });
 }

@@ -1,3 +1,4 @@
+import { trustedServiceUrl, transportOptions, boundedJson, requireFreshManagedBody } from "./transportPolicy.js";
 import { createHash } from "node:crypto";
 
 export interface SkillGatewaySessionProvider {
@@ -38,10 +39,7 @@ export class SkillGatewayClient {
     fetchImplementation?: typeof fetch;
   }) {
     if (!options.serviceUrl.trim()) throw new Error("The EditorLM skill service is not configured yet.");
-    const serviceUrl = new URL(options.serviceUrl);
-    if (serviceUrl.protocol !== "https:" && !["localhost", "127.0.0.1", "::1"].includes(serviceUrl.hostname)) {
-      throw new Error("The EditorLM skill service must use HTTPS.");
-    }
+    const serviceUrl = trustedServiceUrl(options.serviceUrl, "skills", Boolean(options.fetchImplementation));
     this.endpoint = `${serviceUrl.toString().replace(/\/$/, "")}/v1/skills/get`;
     this.fetchImplementation = options.fetchImplementation ?? fetch;
   }
@@ -51,11 +49,12 @@ export class SkillGatewayClient {
     let token = await this.options.sessionProvider.getActiveAccessToken();
     let response = await this.send(request, token);
     if (response.status === 401) {
+      await response.body?.cancel();
       token = await this.options.sessionProvider.getActiveAccessToken(true);
       response = await this.send(request, token);
     }
     const contentType = response.headers.get("content-type") ?? "";
-    const payload = await response.json().catch(() => ({})) as unknown;
+    const payload = await boundedJson(response).catch(error => { if (response.ok) throw error; return {}; }) as unknown;
     if (!response.ok) throw new SkillGatewayHttpError(response.status, errorCode(payload));
     if (!contentType.toLowerCase().startsWith("application/json")) throw new Error("EditorLM received an invalid skill response type.");
     return validateResponse(payload, request);
@@ -63,7 +62,7 @@ export class SkillGatewayClient {
 
   private send(request: SkillGatewayRequest, token: string): Promise<Response> {
     return this.fetchImplementation(this.endpoint, {
-      method: "POST",
+      method: "POST", ...transportOptions(),
       headers: {
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
@@ -109,6 +108,7 @@ function validateResponse(value: unknown, request: SkillGatewayRequest): SkillGa
   }
   const actualDigest = createHash("sha256").update(result.body, "utf8").digest("hex");
   if (actualDigest !== result.sha256) throw new Error("EditorLM received a skill response with an invalid digest.");
+  requireFreshManagedBody(result.expiresAt);
   return result;
 }
 

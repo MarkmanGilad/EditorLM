@@ -48,8 +48,9 @@ test("Claude registration recovers a config-written receipt and fails closed on 
     await writeFile(receiptPath, JSON.stringify({ schemaVersion: 2 }));
     await assert.rejects(persistClaudeMcpRegistration(root, registration), /receipt_invalid/);
     assert.equal(await readFile(join(root, ".mcp.json"), "utf8"), content);
-    await writeFile(join(root, ".editorlm", "state", "claude-mcp.lock"), "busy");
-    await assert.rejects(persistClaudeMcpRegistration(root, registration), { code: "EEXIST" });
+    await writeFile(receiptPath, JSON.stringify(receipt));
+    await writeFile(join(root, ".editorlm", "state", "claude-mcp.lock"), JSON.stringify({ pid: process.pid, operation: "test", createdAt: new Date().toISOString() }));
+    await assert.rejects(persistClaudeMcpRegistration(root, registration), /editorlm_registration_busy/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -73,10 +74,10 @@ test("Claude configuration merges unrelated servers and removes only receipt-own
   assert.deepEqual(JSON.parse(removeClaudeMcpConfig(updated.content, updated.ownedHash)), original);
 });
 
-test("Claude registration never adopts a user-owned entry or overwrites an edited owned entry", () => {
+test("Claude registration adopts only an identical entry and never overwrites an edited owned entry", () => {
   const registration = claudeMcpRegistration("/node", "/server", "/bridges", "/project");
   const updated = updateClaudeMcpConfig(undefined, registration);
-  assert.throws(() => updateClaudeMcpConfig(updated.content, registration), /collision/);
+  assert.equal(updateClaudeMcpConfig(updated.content, registration).content, updated.content);
   const edited = JSON.parse(updated.content);
   edited.mcpServers.editorlm.args.push("--user-change");
   assert.throws(() => updateClaudeMcpConfig(JSON.stringify(edited), registration, updated.ownedHash), /collision/);

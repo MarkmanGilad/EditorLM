@@ -1,23 +1,25 @@
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 import { atomicReplace } from "../shared/atomicReplace.js";
 
 type Host = "codex" | "claude-code";
-interface Observation { skillLoadedAt: string; name: string }
-function filename(project: string, host: Host): string {
+interface Observation { skillLoadedAt: string; name: string; operationId: string }
+function filename(root: string, project: string, host: Host): string {
   if (host !== "codex" && host !== "claude-code") throw Error("capability_host_invalid");
-  return join(project, ".editorlm", "state", `agent-readiness-${host}.json`);
+  return join(root, createHash("sha256").update(project).digest("hex"), `${host}.json`);
 }
-export async function readAgentReadiness(project: string, host: Host): Promise<Observation | undefined> {
+export async function readAgentReadiness(root: string, project: string, host: Host): Promise<Observation | undefined> {
   try {
-    const value = JSON.parse(await fs.readFile(filename(project, host), "utf8"));
-    if (!value || typeof value.name !== "string" || !Number.isFinite(Date.parse(value.skillLoadedAt))) throw Error("agent_readiness_invalid");
+    const value = JSON.parse(await fs.readFile(filename(root, project, host), "utf8"));
+    if (!value || typeof value.name !== "string" || typeof value.operationId !== "string" || !value.operationId || !Number.isFinite(Date.parse(value.skillLoadedAt))) return undefined;
     return value;
-  } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined; throw error; }
+  } catch { return undefined; }
 }
-export async function recordAgentReadiness(project: string, host: Host, name: string): Promise<void> {
-  const directory = join(project, ".editorlm", "state");
+export async function recordAgentReadiness(root: string, project: string, host: Host, name: string, operationId: string): Promise<void> {
+  if (!operationId) throw Error("capability_operation_invalid");
+  const directory = join(root, createHash("sha256").update(project).digest("hex"));
   await fs.mkdir(directory, { recursive: true });
   // Independent files prevent simultaneous hosts from overwriting one another.
-  await atomicReplace(filename(project, host), JSON.stringify({ skillLoadedAt: new Date().toISOString(), name }));
+  await atomicReplace(filename(root, project, host), JSON.stringify({ skillLoadedAt: new Date().toISOString(), name, operationId }));
 }

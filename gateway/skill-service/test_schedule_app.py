@@ -58,7 +58,7 @@ class ScheduleAppTests(unittest.TestCase):
         result = self.client.get("/healthz")
         self.assertEqual(result.status_code, 200)
         self.assertEqual(result.json()["status"], "ok")
-        self.assertIn("catalogVersion", result.json())
+        self.assertIn("skillCatalogRevision", result.json())
         self.assertIn("datasetVersion", result.json())
         self.assertEqual(result.headers["cache-control"], "no-store")
 

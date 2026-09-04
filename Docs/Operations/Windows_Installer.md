@@ -1,5 +1,19 @@
 # Windows Installer
 
+**Source-only update after 1.4.2:** Windows bootstrap now records host-neutral
+schema-3 consent; chosen-host account/tool consent is requested in setup. The
+round-two recovery/UI fixes are not included in the existing EXE/VSIX. No new
+installer was compiled or run; code review is the next gate.
+
+## Current test candidate — 1.4.2
+
+`release/EditorLM-Setup-1.4.2.exe` contains the corrected core-skill setup, included
+English/Hebrew OCR display, immediate Hebrew setup translation, contextual buttons
+and inline installation confirmation. It continues using the signed 1.4.0 capability
+releases; no package re-signing is necessary for this client correction. The VSIX
+passed stronger exclusion checks and isolated loading. Native setup is still under
+user evaluation; do not claim full readiness from packaging alone.
+
 ## Unreleased modular installer update — 2026-09-04
 
 **1.4.0 build evidence:** `release/EditorLM-Setup-1.4.0.exe` and
@@ -25,7 +39,7 @@ The capability installer selects Codex, Claude Code's VS Code extension, or both
 
 Registration cleanup is provided by `out/src/integrations/uninstall.js` and retained in each versioned private MCP runtime. It reads `%LOCALAPPDATA%/EditorLM/state/registrations/inventory.json`, uses owned receipts for both hosts, preserves other installations and edited/unowned files, and records per-entry failures in `cleanup-result.json`. To retry after resolving a conflict, run the retained helper with the private Node executable and `--extension-root` followed by the exact removed extension path recorded in that result. No provider application, account credential, project source or package cache is deleted. Native VS Code uninstall/reinstall evaluation is still required; an isolated child-process hook test is not that evaluation.
 
-Publication tooling is offline: `build-capability-packages.cjs`, `build-ocr-language-package.cjs`, `sign-capability-release.cjs`, then `prepare-capability-publication.cjs`. The last command accepts a JSON list of `{envelopePath, assetDirectory}`, the approved trust JSON and a new SQL output path; it verifies signatures and declared asset hashes before preparing SQL. Upload assets under the service's configured immutable package storage before applying the SQL. No production key is generated, no files are uploaded and no database changes are applied by these preparation commands. Empty production trust blocks distribution.
+Publication tooling is offline: `build-capability-packages.cjs`, `build-ocr-language-package.cjs`, `sign-capability-release.cjs`, then `prepare-capability-publication.cjs`. The last command accepts a JSON list of `{envelopePath, assetDirectory}`, the approved trust JSON and a new SQL output path; it verifies signatures and declared asset hashes before preparing SQL. A retry uses `do nothing` and cannot rewrite an immutable identity. `prepare-capability-status.cjs revoke|supersede ENVELOPE_JSON TRUST_JSON NEW_SQL` verifies the signed local identity and prepares a guarded, one-way status transaction; it also never connects to production. Upload assets under the service's configured immutable package storage before applying publication SQL. Review and apply status SQL separately, then run publication verification and the core-client compatibility gate before revoking core. No production key is generated, no files are uploaded and no database changes are applied by these preparation commands. Empty production trust blocks distribution.
 
 **Status:** The single-window design is the canonical Windows installer as of version 0.2.17. The legacy hidden-bootstrap implementation and the temporary side-by-side packaging path were removed after commit `72caf9e`; Git history is the recovery path.
 

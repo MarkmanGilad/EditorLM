@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import * as fs from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { ClaudeMcpRegistration, removeClaudeMcpConfig, updateClaudeMcpConfig } from "./claudeMcpConfig.js";
+import { acquireOwnedFileLock } from "../shared/ownedFileLock.js";
 
 interface Receipt {
   schemaVersion: 1;
@@ -47,7 +48,7 @@ function parseReceipt(content: string | undefined): Receipt {
 }
 
 /** Call only after explicit project/provider approval. This does not certify host connectivity. */
-export async function persistClaudeMcpRegistration(projectRoot: string, registration?: ClaudeMcpRegistration): Promise<{ status: "awaiting-native-connection" | "removed" }> {
+export async function persistClaudeMcpRegistration(projectRoot: string, registration?: ClaudeMcpRegistration): Promise<{ status: "awaiting-native-connection" | "removed" | "not-owned" }> {
   if (!isAbsolute(projectRoot)) throw new Error("claude_mcp_path_invalid");
   const state = join(projectRoot, ".editorlm", "state");
   // Refuse linked managed directories rather than writing through them.
@@ -57,7 +58,7 @@ export async function persistClaudeMcpRegistration(projectRoot: string, registra
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error("claude_mcp_unsafe_directory");
   }
   const lockPath = join(state, "claude-mcp.lock");
-  const lock = await fs.open(lockPath, "wx", 0o600);
+  const lock = await acquireOwnedFileLock(lockPath, "claude-mcp-registration");
   try {
     const configPath = join(projectRoot, ".mcp.json");
     const receiptPath = join(state, "claude-mcp.json");
@@ -77,7 +78,7 @@ export async function persistClaudeMcpRegistration(projectRoot: string, registra
       next = updated.content;
       ownedHash = updated.ownedHash;
     } else {
-      if (!receipt.ownedHash) return { status: "removed" };
+      if (!receipt.ownedHash) return { status: "not-owned" };
       next = original === undefined ? undefined : removeClaudeMcpConfig(original, receipt.ownedHash);
     }
     await write(receiptPath, JSON.stringify({ ...receipt, pending: { before: hash(original), after: hash(next), ownedHash } }));
@@ -87,7 +88,6 @@ export async function persistClaudeMcpRegistration(projectRoot: string, registra
     await write(receiptPath, JSON.stringify({ schemaVersion: 1, ownedHash }));
     return { status: registration ? "awaiting-native-connection" : "removed" };
   } finally {
-    await lock.close();
-    await fs.unlink(lockPath);
+    await lock.release();
   }
 }

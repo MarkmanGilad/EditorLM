@@ -34,6 +34,13 @@
 
 ## A1 — Baseline schema, ledger and reconciliation
 
+**Future paid-capability dependency:** the current closed beta intentionally grants
+eligibility for every active catalog capability, including the medical package, to
+every active account. Project activation remains opt-in. Before any capability is
+sold separately, replace that automatic eligibility policy with an explicit product/
+grant model and migrate already-created beta eligibility deliberately; do not infer
+purchase from the existing `eligible=true` rows.
+
 **Depends on:** A0 accounting contract.
 
 **Work**

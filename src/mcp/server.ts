@@ -8,6 +8,7 @@ import { EmbeddingBridgeError, EditorLmEmbeddingService } from "../embedding/emb
 import { sameWorkspace } from "../shared/workspaceIdentity.js";
 import { LocalExtensionBridgeClient } from "./bridgeClient.js";
 import { clientVersion } from "../core/clientVersion.js";
+import { publicError } from "../shared/publicError.js";
 
 interface JsonRpcRequest {
   jsonrpc?: string;
@@ -44,7 +45,8 @@ async function handleLine(line: string): Promise<void> {
     const result = await dispatch(request.method ?? "", request.params);
     send({ jsonrpc: "2.0", id: request.id, result });
   } catch (error) {
-    send({ jsonrpc: "2.0", id: request.id, error: { code: -32603, message: safeMessage(error), data: { editorlmCode: error instanceof EmbeddingBridgeError ? error.code : "internal_error" } } });
+    const failure = publicError(error, "internal_error");
+    send({ jsonrpc: "2.0", id: request.id, error: { code: -32603, message: failure.message, data: { editorlmCode: failure.code } } });
   }
 }
 
@@ -73,12 +75,9 @@ async function callTool(call: ToolCall): Promise<unknown> {
   if (!sameWorkspace(defaultProjectRoot, projectRoot)) {
     throw new EmbeddingBridgeError("workspace_mismatch", "This MCP registration belongs to another project.");
   }
-  const capabilityState = path.join(projectRoot, ".editorlm", "state", "capabilities.json");
-  if (fs.existsSync(capabilityState)) {
-    const state = JSON.parse(fs.readFileSync(capabilityState, "utf8"));
-    if (state.schemaVersion !== 1 || !Array.isArray(state.hosts) || !state.hosts.includes(agentHost)) {
-      throw new EmbeddingBridgeError("capability_provider_not_enabled", "This agent is not enabled for this project.");
-    }
+  const state = readLocalCapabilityState(projectRoot);
+  if (!state.hosts.includes(agentHost)) {
+    throw new EmbeddingBridgeError("capability_provider_not_enabled", "This agent is not enabled for this project.");
   }
   const service = new EditorLmEmbeddingService(projectRoot, bridge);
   try {
@@ -103,14 +102,14 @@ async function callTool(call: ToolCall): Promise<unknown> {
         result = await service.embeddingStatus(optionalStringArray(args.sources));
         break;
       case "semantic_search_sources":
-        result = await service.semanticSearch(requiredString(args.query, "query"), optionalStringArray(args.scope), optionalInteger(args.limit) ?? 8);
+        result = await service.semanticSearch(requiredString(args.query, "query"), optionalStringArray(args.scope), optionalBoundedInteger(args.limit, 1, 20) ?? 8);
         break;
       case "search_impairment_schedule": {
         const scheduleResult = await bridge.lookupImpairmentSchedule(projectRoot, {
           query: optionalString(args.query),
           chapter: optionalString(args.chapter),
           provisionId: optionalString(args.provision_id),
-          limit: optionalInteger(args.limit) ?? 8,
+          limit: optionalBoundedInteger(args.limit, 1, 20) ?? 8,
           view: optionalScheduleView(args.view),
           clientVersion: editorLmClientVersion,
           requestId: randomUUID(),
@@ -267,12 +266,8 @@ async function callTool(call: ToolCall): Promise<unknown> {
     }
     return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }], structuredContent: result };
   } catch (error) {
-    const code = error instanceof EmbeddingBridgeError
-      ? error.code
-      : typeof error === "object" && error !== null && "code" in error && typeof error.code === "string"
-        ? error.code
-        : "tool_error";
-    return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: code, message: safeMessage(error) }) }] };
+    const failure = publicError(error, "tool_error");
+    return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: failure.code, message: failure.message }) }] };
   }
 }
 
@@ -300,7 +295,7 @@ const tools = [
   tool("semantic_search_sources", "Embed a query under the installed EditorLM usage consent and return compact local semantic source pointers for verification.", {
     query: { type: "string", minLength: 1, maxLength: 4000 },
     scope: { type: "array", items: { type: "string" } },
-    limit: { type: "integer", minimum: 1, maximum: 50, default: 8 },
+    limit: { type: "integer", minimum: 1, maximum: 20, default: 8 },
   }, ["query"]),
   tool("search_impairment_schedule", "Search the protected Israeli impairment schedule, or retrieve one provision as structured data, exact local source text, or both. Send only a diagnosis, function, symptom, or finding—never a patient name, identifier, narrative, or document. This is navigation support, not a disability determination.", {
     query: { type: "string", minLength: 1, maxLength: 500, description: "Hebrew or English impairment, condition, or criterion term." },
@@ -399,9 +394,11 @@ function optionalStringArray(value: unknown): string[] | undefined {
   return value as string[];
 }
 
-function optionalInteger(value: unknown): number | undefined {
+function optionalBoundedInteger(value: unknown, minimum: number, maximum: number): number | undefined {
   if (value === undefined) return undefined;
-  if (!Number.isInteger(value)) throw new Error("limit must be an integer.");
+  if (!Number.isInteger(value) || (value as number) < minimum || (value as number) > maximum) {
+    throw Object.assign(new Error("Invalid bounded integer."), { code: "invalid_tool_request" });
+  }
   return value as number;
 }
 
@@ -438,8 +435,21 @@ function optionalScheduleView(value: unknown): "structured" | "source" | "both" 
   return value;
 }
 
-function safeMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "EditorLM tool failed.";
+function readLocalCapabilityState(projectRoot: string): { hosts: string[] } {
+  const target = path.join(projectRoot, ".editorlm", "state", "capabilities.json");
+  let raw: string;
+  try { raw = fs.readFileSync(target, "utf8"); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new EmbeddingBridgeError("capability_project_not_configured", "Capability state is missing.");
+    throw error;
+  }
+  try {
+    const state = JSON.parse(raw) as { schemaVersion?: unknown; hosts?: unknown };
+    if (state.schemaVersion !== 1 || !Array.isArray(state.hosts) || state.hosts.length < 1 || state.hosts.some(host => host !== "codex" && host !== "claude-code")) throw new Error("invalid state");
+    return state as { hosts: string[] };
+  } catch {
+    throw new EmbeddingBridgeError("capability_state_repair_required", "Capability state is invalid.");
+  }
 }
 
 function findProjectRoot(start: string): string {

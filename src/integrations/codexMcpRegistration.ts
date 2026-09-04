@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
 
-import { hasUsageConsent } from "../core/usageConsent.js";
+import { hasUsageConsent, missingHostConsent } from "../core/usageConsent.js";
 import { hasCompleteEditorLmMcpRegistration, hasEditorLmMcpSection } from "./codexMcpConfig.js";
 import { updateOwnedCodexRegistration } from "./codexMcpOwnership.js";
 import { trackRegistration, removeTrackedRegistration } from "./registrationInventory.js";
@@ -24,6 +24,8 @@ export async function isEditorLmMcpRegistered(): Promise<boolean> {
 
 export async function applyInstallationMcpRegistration(context: vscode.ExtensionContext, registryPath: string): Promise<EditorLmMcpRegistrationResult> {
   if (!await hasUsageConsent()) return { applied: false, changed: false };
+  if ((await missingHostConsent(["codex"])).length) return { applied: false, changed: false };
+  if (!(await readProjectCapabilities(selectedProject())).enabled["provider.codex"]) return { applied: false, changed: false };
   // Reconcile on every activation so upgrades can replace an older bridge path.
   const changed = await registerEditorLmMcp(context, registryPath);
   await context.globalState.update(installationRegistrationAppliedKey, true);
@@ -31,13 +33,12 @@ export async function applyInstallationMcpRegistration(context: vscode.Extension
 }
 
 export async function enableEditorLmMcp(context: vscode.ExtensionContext, registryPath: string): Promise<EditorLmMcpRegistrationResult> {
-  if (!await hasUsageConsent()) {
+  if (!await hasUsageConsent() || (await missingHostConsent(["codex"])).length) {
     void vscode.window.showWarningMessage("Accept the EditorLM installation conditions before enabling its Codex tools.");
     return { applied: false, changed: false };
   }
   const changed = await registerEditorLmMcp(context, registryPath);
   await context.globalState.update(installationRegistrationAppliedKey, true);
-  void vscode.window.showInformationMessage("EditorLM tools were registered.");
   return { applied: true, changed };
 }
 

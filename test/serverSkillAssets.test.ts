@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { initializeProject, restoreEditorLmWorkflowDefaults } from "../src/project/projectInitializer.js";
+import { restoreEditorLmWorkflowDefaults } from "../src/project/projectInitializer.js";
+import { initializeTestProject as initializeProject } from "./projectFixture.js";
 
 test("Python managed service validates skill and impairment-schedule stores", async () => {
   await new Promise<void>((resolve, reject) => {

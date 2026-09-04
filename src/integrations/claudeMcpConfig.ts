@@ -30,7 +30,7 @@ function parse(content: string): Record<string, unknown> {
 export function updateClaudeMcpConfig(content: string | undefined, registration: ClaudeMcpRegistration, previousOwnedHash?: string): { content: string; ownedHash: string } {
   const config = content === undefined ? {} : parse(content);
   const servers = { ...(config.mcpServers as Record<string, unknown> | undefined) };
-  if (Object.hasOwn(servers, "editorlm") && (!previousOwnedHash || registrationHash(servers.editorlm) !== previousOwnedHash)) {
+  if (Object.hasOwn(servers, "editorlm") && registrationHash(servers.editorlm) !== (previousOwnedHash ?? registrationHash(registration))) {
     throw new Error("claude_mcp_registration_collision");
   }
   servers.editorlm = registration;

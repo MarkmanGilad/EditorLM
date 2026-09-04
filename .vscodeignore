@@ -1,4 +1,6 @@
 .editorlm/**
+.agents/**
+.claude/**
 resources/Law/**
 out/src/impairmentSchedule/**
 resources/project-shell/skills/stubs/medical-*/**

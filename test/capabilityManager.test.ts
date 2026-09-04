@@ -68,6 +68,38 @@ test("resume after installed-state commit does not repeat or roll back handler e
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("partial provider commit survives a lost journal write and a dead owner's lock", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-partial-recovery-"));
+  const hosts = ["codex", "claude-code"] as const;
+  const providers: CapabilityRelease[] = hosts.map(host => ({ ...release, id: `provider.${host}`, category: "provider", components: [{ type: "provider", handlerVersion: 1, config: { host } }] }));
+  const calls: string[] = [];
+  let fail = true;
+  const options = { root, scope: "recovery", confirm: async () => true,
+    gateway: { resolve: async (ids: { id: string }[]) => ({ releases: providers.filter(item => ids.some(request => request.id === item.id)), totalBytes: 0 }), authorize: async () => {}, asset: async () => new Response() },
+    handlers: new Map([["provider@1", { validate: async () => {}, apply: async (item: CapabilityRelease) => { calls.push(item.id); return item.id === "provider.claude-code" && fail ? { pendingProvider: "claude-code" as const, restartRequired: true } : { restartRequired: true }; }, rollback: async () => assert.fail("Must not roll back a committed host") }]]) };
+  try {
+    const manager = new CapabilityManager(options);
+    const operation = await manager.install(providers.map(item => ({ id: item.id })), "partial-recovery");
+    const done = await manager.settled(operation.operationId);
+    assert.equal(done.state, "failed");
+    await writeFile(join(root, "transactions", `${done.operationId}.json`), JSON.stringify({ ...done, state: "applying", pendingProviders: undefined }));
+    const deadPid = await new Promise<number>((resolve, reject) => {
+      const child = spawn(process.execPath, ["-e", "process.exit(0)"], { windowsHide: true });
+      child.once("error", reject);
+      child.once("exit", () => resolve(child.pid!));
+    });
+    await mkdir(join(root, "installation.lock"));
+    await writeFile(join(root, "installation.lock", "owner.json"), JSON.stringify({ pid: deadPid, operationId: done.operationId }));
+    fail = false;
+    const restarted = new CapabilityManager(options);
+    const retry = await restarted.resume(done.operationId);
+    assert.notEqual(retry.operationId, done.operationId);
+    assert.equal((await restarted.settled(retry.operationId)).state, "awaiting_host_reload");
+    assert.deepEqual(calls, ["provider.codex", "provider.claude-code", "provider.claude-code"]);
+    assert.deepEqual(Object.values((await readInstalledState(root)).profiles)[0].pendingProviders, []);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("capability manager returns before confirmation and cancellation makes no installation", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-manager-"));
   let confirm!: (value: boolean) => void;

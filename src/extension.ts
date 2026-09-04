@@ -17,7 +17,6 @@ import {
   migrateProjectMapName,
   refreshProjectMap,
   restoreEditorLmWorkflowDefaults,
-  type ProjectLanguages,
   upgradeProjectEditorAssociations,
   upgradeProjectSubjectStartGuidance,
 } from "./project/projectInitializer.js";
@@ -35,21 +34,21 @@ import {
   scheduleSourceReconciliation,
   type SourceReconciliationState,
 } from "./sources/sourceReconciliation.js";
-import { getEditorLmPanelHtml, SUPPORTED_SETUP_LANGUAGES, type PanelAction, type SetupLanguages } from "./ui/panel.js";
+import { getEditorLmPanelHtml, type PanelAction } from "./ui/panel.js";
 import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/welcome.js";
 import { closeMicrosoftWelcomeTabs, isMicrosoftWelcomeTab, suppressMicrosoftWelcome } from "./ui/microsoftWelcome.js";
 import { EditorLmAccountService, type EditorLmAccountState } from "./gateway/accountService.js";
 import { EditorLmEmbeddingGatewayClient } from "./gateway/embeddingGatewayClient.js";
 import { startEditorLmBridge } from "./integrations/editorLmBridge.js";
-import { applyInstallationMcpRegistration, refreshRegisteredMcpRuntime } from "./integrations/codexMcpRegistration.js";
-import { openCapabilitySetup, capabilityService } from "./integrations/capabilityIntegration.js";
-import { readProjectCapabilities } from "./capabilities/projectState.js";
+import { applyInstallationMcpRegistration } from "./integrations/codexMcpRegistration.js";
+import { openCapabilitySetup, capabilityService, applyClaudeMcpRegistration } from "./integrations/capabilityIntegration.js";
+import { readProjectCapabilitiesOptional } from "./capabilities/projectState.js";
+import { pruneUnreferencedMcpRuntimes } from "./integrations/mcpRuntime.js";
 import { resolvePdfPageTarget } from "./integrations/pdfPageNavigation.js";
 import { EditorLmPdfViewerProvider, editorLmPdfViewType } from "./integrations/pdfViewer.js";
 import { executeProjectStructureMigration, planProjectStructureMigration } from "./project/projectStructureMigration.js";
 
 let activeWelcomePanel: vscode.WebviewPanel | undefined;
-let welcomeSetupInProgress = false;
 
 export function activate(context: vscode.ExtensionContext): void {
   const pdfViewerProvider = new EditorLmPdfViewerProvider(context);
@@ -70,11 +69,18 @@ export function activate(context: vscode.ExtensionContext): void {
   });
   const mcpRegistrationPromise = bridgePromise.then(async (bridge) => {
     const root = getWorkspaceRoot();
-    if (!root || !(await readProjectCapabilities(root.fsPath)).hosts.includes("codex") || !vscode.extensions.getExtension(codexExtensionId)) return;
-    if (!await pathExists(path.join(root.fsPath, ".editorlm", "PROJECT_MAP.md"))) return;
-    const runtimeChanged = await refreshRegisteredMcpRuntime(context);
-    const registration = await applyInstallationMcpRegistration(context, bridge.registryPath);
-    if ((runtimeChanged || registration.changed) && vscode.extensions.getExtension(codexExtensionId)?.isActive) {
+    if (!root || !await pathExists(path.join(root.fsPath, ".editorlm", "PROJECT_MAP.md"))) return;
+    const projectCapabilities = await readProjectCapabilitiesOptional(root.fsPath);
+    if (!projectCapabilities) return;
+    let codexChanged = false;
+    if (projectCapabilities.hosts.includes("codex") && vscode.extensions.getExtension(codexExtensionId)) {
+      codexChanged = (await applyInstallationMcpRegistration(context, bridge.registryPath)).changed;
+    }
+    if (projectCapabilities.hosts.includes("claude-code") && vscode.extensions.getExtension("anthropic.claude-code")) {
+      await applyClaudeMcpRegistration(context, bridge.registryPath, root.fsPath);
+    }
+    await pruneUnreferencedMcpRuntimes(context);
+    if (codexChanged && vscode.extensions.getExtension(codexExtensionId)?.isActive) {
       await reloadCodexForChangedMcpRegistration();
     }
   });
@@ -148,6 +154,12 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand("editorlm.manageCapabilities", async () => openCapabilitySetup(context, accountService, (await bridgePromise).registryPath)),
     vscode.commands.registerCommand("editorlm.openWelcome", () => openWelcome(accountService, provider)),
+    vscode.commands.registerCommand("editorlm.signOut", async () => {
+      await accountService.signOut();
+      provider.accountSignedOut();
+      await refreshWelcomePanel(accountService);
+      void vscode.window.showInformationMessage("Signed out of EditorLM. Local projects and installed capabilities were kept.");
+    }),
     vscode.commands.registerCommand("editorlm.testEmbeddingGateway", () => testEmbeddingGateway(accountService)),
     ...(["codex", "claude-code"] as const).flatMap(host => (["enable", "disable"] as const).map(action =>
       vscode.commands.registerCommand(`editorlm.${action}${host === "codex" ? "Codex" : "Claude"}Tools`, async () => {
@@ -357,10 +369,10 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
   });
   await refreshWelcomePanel(accountService);
 
-  panel.webview.onDidReceiveMessage(async (message: { command?: string; chatGptAccountAccepted?: boolean; editorLmTokenCostsAccepted?: boolean }) => {
+  panel.webview.onDidReceiveMessage(async (message: { command?: string; localToolsAccepted?: boolean; editorLmTokenCostsAccepted?: boolean }) => {
     switch (message.command) {
       case "accept-usage-consent":
-        if (message.chatGptAccountAccepted && message.editorLmTokenCostsAccepted) {
+        if (message.localToolsAccepted && message.editorLmTokenCostsAccepted) {
           await acceptUsageConsent();
           provider.refresh();
           await refreshWelcomePanel(accountService);
@@ -395,14 +407,12 @@ async function refreshWelcomePanel(accountService: EditorLmAccountService, signI
     initialized,
     accountState,
     usageConsentAccepted,
-    setupInProgress: welcomeSetupInProgress,
     signInEmail,
   });
 }
 
 class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   private view: vscode.WebviewView | undefined;
-  private setupLanguages: SetupLanguages | undefined;
   private signInEmail: string | undefined;
   constructor(
     private readonly accountService: EditorLmAccountService,
@@ -426,6 +436,11 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     }
   }
 
+  accountSignedOut(): void {
+    this.signInEmail = undefined;
+    this.refresh();
+  }
+
   resolveWebviewView(view: vscode.WebviewView): void {
     this.view = view;
     view.show(true);
@@ -433,6 +448,10 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     view.webview.onDidReceiveMessage(async (message: { command?: PanelAction; language?: string }) => {
       if (message.command === "start-sign-in") {
         await this.startSignIn();
+        return;
+      }
+      if (message.command === "sign-out") {
+        await vscode.commands.executeCommand("editorlm.signOut");
         return;
       }
       if (message.command === "open-folder") {
@@ -445,23 +464,6 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       }
       if (message.command === "open-welcome") {
         await openWelcome(this.accountService, this);
-        return;
-      }
-      if (message.command === "set-conversation" && isSetupLanguage(message.language) && this.setupLanguages) {
-        this.setupLanguages = { ...this.setupLanguages, conversation: message.language };
-        this.refresh();
-        return;
-      }
-      if (message.command === "set-artifact" && isSetupLanguage(message.language) && this.setupLanguages) {
-        this.setupLanguages = { ...this.setupLanguages, artifact: message.language };
-        this.refresh();
-        return;
-      }
-      if (message.command === "create-project" && this.setupLanguages) {
-        await initializeActiveProject(this.setupLanguages, this, this.accountService);
-        this.setupLanguages = undefined;
-        welcomeSetupInProgress = false;
-        this.refresh();
         return;
       }
     });
@@ -498,7 +500,6 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       accountStatusError: this.accountService.statusError,
       signInEmail: this.signInEmail,
       primaryAction: root ? (primaryAction ? "open-setup" : undefined) : "open-folder",
-      setupLanguages: !snapshot.initialized ? this.setupLanguages : undefined,
       sourceInventory,
       basicProcessing,
     });
@@ -603,64 +604,6 @@ async function getInitializationSnapshot(root = getWorkspaceRoot()): Promise<{ i
     return { initialized: false };
   }
   return { initialized: await pathExists(path.join(root.fsPath, ".editorlm", "PROJECT_MAP.md")) };
-}
-
-async function selectLanguages(): Promise<ProjectLanguages | undefined> {
-  const conversation = await vscode.window.showQuickPick([
-    { label: "English", description: "Speak with Codex in English" },
-    { label: "Hebrew", description: "Speak with Codex in Hebrew" },
-  ], {
-    title: "EditorLM: Conversation language",
-    placeHolder: "Choose the language Codex uses to speak with the user",
-    ignoreFocusOut: true,
-  });
-  if (!conversation) {
-    return undefined;
-  }
-
-  const artifact = await vscode.window.showQuickPick([
-    { label: "English", description: "Create Markdown artifacts in English" },
-    { label: "Hebrew", description: "Create Markdown artifacts in Hebrew" },
-  ], {
-    title: "EditorLM: Artifact language",
-    placeHolder: "Choose the language for new or substantially rewritten Markdown artifacts",
-    ignoreFocusOut: true,
-  });
-  if (!artifact) {
-    return undefined;
-  }
-
-  return { conversation: conversation.label, artifact: artifact.label };
-}
-
-async function initializeActiveProject(
-  languages: ProjectLanguages,
-  provider: EditorLmPanelProvider,
-  accountService: EditorLmAccountService,
-): Promise<void> {
-  if (!await hasUsageConsent()) {
-    void vscode.window.showWarningMessage("Accept both EditorLM usage conditions before project setup.");
-    await openWelcome(accountService, provider);
-    return;
-  }
-  const accountState = await accountService.state();
-  if (accountState !== "active") {
-    void vscode.window.showWarningMessage("An active EditorLM account is required before project setup.");
-    provider.refresh();
-    return;
-  }
-  const workspace = getWorkspaceRoot();
-  if (!workspace) {
-    void vscode.window.showWarningMessage("Open a folder before initializing an EditorLM project.");
-    return;
-  }
-  // Every UI entry goes through provider selection and the approved transaction.
-  // Never create a shell or claim readiness from the older panel message alone.
-  await vscode.commands.executeCommand("editorlm.initializeProject");
-}
-
-function isSetupLanguage(value: string | undefined): value is SetupLanguages["conversation"] {
-  return value !== undefined && (SUPPORTED_SETUP_LANGUAGES as readonly string[]).includes(value);
 }
 
 async function pathExists(target: string): Promise<boolean> {

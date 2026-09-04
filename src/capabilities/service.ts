@@ -3,8 +3,8 @@ import * as fs from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { CapabilityManager, type CapabilityInstallHandler, type CapabilitySetupSelection, type CapabilityOperation } from "./manager.js";
 import { readInstalledState } from "./state.js";
-import { readProjectCapabilities, writeProjectCapabilities, type AgentHost } from "./projectState.js";
-import { requireContract, isCapabilityId, type CapabilityRelease } from "./contracts.js";
+import { readProjectCapabilities, readProjectCapabilitiesOptional, writeProjectCapabilities, type AgentHost } from "./projectState.js";
+import { requireContract, isCapabilityId, CapabilityContractError, type CapabilityRelease } from "./contracts.js";
 import { verifyCachedRelease } from "./trust.js";
 import { CapabilityGatewayClient, type ResolvedCapabilities } from "../gateway/capabilityGatewayClient.js";
 import { refreshManagedProjectAssets } from "../project/projectAssets.js";
@@ -13,8 +13,7 @@ import { readProjectSettings, updateProjectLanguageSettings } from "../core/proj
 import { initializeProject } from "../project/projectInitializer.js";
 import { projectLanguage, validateOcrLanguages } from "../core/languages.js";
 import { atomicReplace } from "../shared/atomicReplace.js";
-import { readAgentReadiness } from "../core/agentReadiness.js";
-import { installOwnedAsset, rollbackOwnedAssets, safeAssetTarget } from "./ownedAssets.js";
+import { installOwnedAsset, rollbackOwnedAssets, commitOwnedAssets, safeAssetTarget } from "./ownedAssets.js";
 import { pathToFileURL } from "node:url";
 import type { LawSourceRequest, ExtractedLawProvision } from "../impairmentSchedule/sourceExtractor.js";
 
@@ -28,7 +27,7 @@ export interface CapabilityServiceOptions {
   confirm(plan: ResolvedCapabilities): Promise<boolean>;
   confirmChange(action: string, ids: string[]): Promise<boolean>;
   installHost(host: AgentHost): Promise<void>;
-  isHostReady?(host: AgentHost): Promise<boolean>;
+  isHostReady?(host: AgentHost, operationId?: string): Promise<boolean>;
   disableHost?(host: AgentHost): Promise<void>;
   syncHosts?(): Promise<void>;
   verifyOcrLanguage?(language: string): Promise<void>;
@@ -37,6 +36,10 @@ export interface CapabilityServiceOptions {
 /** No URLs, commands, paths, code or approval booleans are accepted at this boundary. */
 export class CapabilityService {
   private readonly manager: CapabilityManager;
+  private setupConfirmation?: (plan: ResolvedCapabilities) => Promise<boolean>;
+  setSetupConfirmation(confirm?: (plan: ResolvedCapabilities) => Promise<boolean>): void {
+    this.setupConfirmation = confirm;
+  }
   constructor(private readonly options: CapabilityServiceOptions) {
     const handler: CapabilityInstallHandler = {
       validate: async release => this.validate(release),
@@ -67,8 +70,13 @@ export class CapabilityService {
         for (const host of current.hosts) if (receipt.beforeInitialized === false || !receipt.before.hosts.includes(host)) await this.options.disableHost?.(host);
         if (receipt.beforeInitialized !== false) await this.options.syncHosts?.();
       },
+      commit: async operationId => {
+        await commitOwnedAssets(this.options.project, operationId);
+        await commitOwnedAssets(this.options.tessdata, operationId);
+      },
     };
     this.manager = new CapabilityManager({ ...options,
+      confirm: (plan, setup) => setup && this.setupConfirmation ? this.setupConfirmation(plan) : options.confirm(plan),
       beforeApply: async (plan, operation) => this.prepareProject(plan, operation),
       disable: async (operation, applying) => this.disable(operation, applying),
       handlers: new Map(["managed-skills", "managed-data", "project-assets", "provider", "node-handler", "ocr-language"].map(type => [`${type}@1`, handler])),
@@ -94,6 +102,22 @@ export class CapabilityService {
     return module.extractLawProvision(join(this.options.project, ".editorlm", "law", "impairment-schedule", "DisabilityStatue.html"), request);
   }
 
+  /** Unknown or disabled skill names cannot fall through to server entitlement. */
+  async authorizeSkill(name: string): Promise<{ id: string; version: string }> {
+    const state = await readProjectCapabilities(this.options.project);
+    const owners: CapabilityRelease[] = [];
+    for (const [id, entry] of Object.entries(state.enabled)) {
+      // Local metadata is only a candidate index; the signed manifest below is
+      // authoritative. Unrelated damaged optional caches must not block core skills.
+      if (!entry.skills?.some(skill => skill.name === name)) continue;
+      const release = await verifyCachedRelease(this.options.root, id, entry.version, this.options.keys);
+      if (release.components.some(component => component.type === "managed-skills" && component.config?.skills?.some(skill => skill.name === name))) owners.push(release);
+    }
+    requireContract(owners.length === 1, owners.length ? "capability_skill_collision" : "capability_skill_not_enabled");
+    await this.options.gateway.authorize(owners);
+    return { id: owners[0].id, version: owners[0].version };
+  }
+
   /** Trusted onboarding entry point. Agent requests cannot supply setup or consent. */
   async installSetup(ids: string[], selection: CapabilitySetupSelection, key: string): Promise<CapabilityOperation> {
     requireContract(selection.hosts.length > 0 && selection.hosts.length <= 2 && selection.hosts.every(host => host === "codex" || host === "claude-code"), "capability_provider_required");
@@ -109,9 +133,10 @@ export class CapabilityService {
     await this.manager.completeReload(operationId, async operation => {
       const state = await readProjectCapabilities(this.options.project);
       requireContract(state.lastOperationId === operationId, "capability_project_changed");
+      requireContract(state.hosts.length > 0 && !operation.pendingProviders?.length, "capability_provider_required");
       for (const host of state.hosts) {
-        const observed = Date.parse((await readAgentReadiness(this.options.project, host))?.skillLoadedAt ?? "invalid");
-        requireContract(Number.isFinite(observed) && observed >= Date.parse(operation.applyingAt ?? "invalid") && await this.options.isHostReady?.(host), "capability_agent_connection_required");
+        const providerOperation = state.enabled[`provider.${host}`]?.operationId;
+        requireContract(providerOperation && await this.options.isHostReady?.(host, providerOperation), "capability_agent_connection_required");
       }
       state.pendingReload = false;
       await writeProjectCapabilities(this.options.project, state);
@@ -119,10 +144,44 @@ export class CapabilityService {
     });
   }
 
+  async hostStatus(operationId?: string): Promise<{ host: AgentHost; ready: boolean; pending: boolean }[]> {
+    const state = await readProjectCapabilities(this.options.project);
+    if (operationId) await this.manager.status(operationId); // Scope check.
+    const profile = (await readInstalledState(this.options.root)).profiles[createHash("sha256").update(this.options.scope).digest("hex")];
+    requireContract(Object.entries(state.enabled).every(([id, enabled]) =>
+      profile?.releases.some(release => release.id === id && release.version === enabled.version)), "capability_state_repair_required");
+    const hosts = [...new Set([...state.hosts, ...(profile?.pendingProviders ?? [])])];
+    return Promise.all(hosts.map(async host => { const provider = state.enabled[`provider.${host}`]; return { host, ready: Boolean(provider?.operationId && await this.options.isHostReady?.(host, provider.operationId)), pending: profile?.pendingProviders?.includes(host) ?? false }; }));
+  }
+
+  async deselectPendingHost(operationId: string, host: AgentHost): Promise<string> {
+    requireContract(host === "codex" || host === "claude-code", "capability_provider_invalid");
+    await this.manager.status(operationId);
+    const profile = (await readInstalledState(this.options.root)).profiles[createHash("sha256").update(this.options.scope).digest("hex")];
+    requireContract(profile?.lastOperationId && profile.pendingProviders?.includes(host), "capability_project_changed");
+    if ((await readProjectCapabilities(this.options.project)).enabled[`provider.${host}`]) {
+      // A repair/update can fail for a previously enabled host. Use the normal
+      // transactional disable path with its dependency/ownership/readiness gates.
+      const operation = await this.manager.install([{ id: `provider.${host}` }], createHash("sha256").update(`${operationId}:deselect:${host}`).digest("hex"), undefined, "disable");
+      return operation.operationId;
+    }
+    const committedId = profile.lastOperationId;
+    await this.manager.deselectPending(committedId, host, async () => {
+      const state = await readProjectCapabilities(this.options.project);
+      requireContract(state.lastOperationId === committedId, "capability_project_changed");
+      requireContract(!state.enabled[`provider.${host}`], "capability_project_changed");
+      const remaining = state.hosts.filter(item => item !== host);
+      requireContract((await Promise.all(remaining.map(item => this.options.isHostReady?.(item) ?? false))).some(Boolean), "capability_ready_provider_required");
+      // Remove any partially written owned registration; keep the extension itself.
+      await this.options.disableHost?.(host);
+    });
+    return committedId;
+  }
+
   private async prepareProject(plan: ResolvedCapabilities, operation: CapabilityOperation): Promise<void> {
     if (!operation.setup) return;
     requireContract(operation.setup.hosts.every(host => plan.releases.some(release => release.id === `provider.${host}`)), "capability_provider_required");
-    const before = await readProjectCapabilities(this.options.project);
+    const before = await readProjectCapabilitiesOptional(this.options.project) ?? { schemaVersion: 1 as const, hosts: operation.setup.hosts, enabled: {}, pendingReload: false };
     const existing = await readProjectSettings(this.options.project);
     const settingsPath = existing ? await safeAssetTarget(this.options.project, ".editorlm/PROJECT_SETTINGS.md") : undefined;
     const settingsBefore = settingsPath ? await fs.readFile(settingsPath, "utf8") : undefined;
@@ -239,7 +298,7 @@ export class CapabilityService {
       if (component.type === "node-handler") requireContract(release.id === "medical.il-disability" && config?.handler === "medical-source-extractor" && config.asset?.endsWith(".js") && release.assets.some(asset => asset.path === config.asset), "capability_handler_unsupported");
     }
   }
-  private async apply(release: CapabilityRelease, cache: string, operationId: string, recordEffect?: (effect: string) => Promise<void>): Promise<{ restartRequired: boolean; externalEffects: string[] }> {
+  private async apply(release: CapabilityRelease, cache: string, operationId: string, recordEffect?: (effect: string) => Promise<void>): Promise<{ restartRequired: boolean; externalEffects: string[]; pendingProvider?: AgentHost }> {
     // Manager invokes a handler once per component; make each release application idempotent.
     const state = await readProjectCapabilities(this.options.project);
     const receiptPath = join(this.options.project, ".editorlm", "state", "capability-transactions", `${operationId}.json`);
@@ -252,8 +311,31 @@ export class CapabilityService {
     for (const component of release.components) {
       const config = component.config!;
       if (component.type === "provider") {
+        // Retry transactions have no setup preamble. Publish the selected host
+        // and its stubs before its project-bound registration is attempted.
+        if (!state.hosts.includes(config.host!)) {
+          state.hosts.push(config.host!);
+          receipt.after = structuredClone(state);
+          await atomicReplace(receiptPath, JSON.stringify(receipt));
+          await writeProjectCapabilities(this.options.project, state);
+          await refreshManagedProjectAssets(this.options.project, await readProjectLayoutVersion(this.options.project));
+        }
         await recordEffect?.(`provider:${config.host}:installation-or-configuration-started;external-extension-may-be-retained`);
-        await this.options.installHost(config.host!);
+        try { await this.options.installHost(config.host!); }
+        catch (error) {
+          // Only an explicitly classified extension-install/reload failure is
+          // recoverable. Integrity, registration ownership and unknown failures
+          // still trigger normal transaction rollback.
+          if (!(error instanceof CapabilityContractError) || error.code !== "provider_installation_pending") throw error;
+          if (!receipt.before.enabled[`provider.${config.host}`]) state.hosts = state.hosts.filter(host => host !== config.host);
+          state.lastOperationId = operationId;
+          state.pendingReload = true;
+          receipt.after = structuredClone(state);
+          await atomicReplace(receiptPath, JSON.stringify(receipt));
+          await writeProjectCapabilities(this.options.project, state);
+          await refreshManagedProjectAssets(this.options.project, await readProjectLayoutVersion(this.options.project));
+          return { restartRequired: true, externalEffects: effects, pendingProvider: config.host };
+        }
         effects.push(`provider:${config.host}:configured-native-approval-pending`);
         if (!state.hosts.includes(config.host!)) state.hosts.push(config.host!);
       }
@@ -279,7 +361,7 @@ export class CapabilityService {
       }
     }
     if (release.category !== "ocr-language") {
-      state.enabled[release.id] = { version: release.version, enabledAt: new Date().toISOString(), skills: release.components.flatMap(component => component.config?.skills ?? []) };
+      state.enabled[release.id] = { version: release.version, enabledAt: new Date().toISOString(), operationId, skills: release.components.flatMap(component => component.config?.skills ?? []) };
       state.pendingReload = true;
       state.lastOperationId = operationId;
       receipt.after = structuredClone(state);

@@ -7,7 +7,7 @@ import { atomicReplace } from "../shared/atomicReplace.js";
 
 export interface InstalledCapabilityState {
   schemaVersion: 1;
-  profiles: Record<string, { releases: CapabilityRelease[]; pendingReload: boolean; lastOperationId?: string }>;
+  profiles: Record<string, { releases: CapabilityRelease[]; pendingReload: boolean; lastOperationId?: string; pendingProviders?: ("codex" | "claude-code")[] }>;
 }
 
 export async function readInstalledState(root: string): Promise<InstalledCapabilityState> {
@@ -25,19 +25,20 @@ export async function readInstalledState(root: string): Promise<InstalledCapabil
     record(profile);
     requireContract(Array.isArray(profile.releases) && typeof profile.pendingReload === "boolean");
     requireContract(profile.lastOperationId === undefined || typeof profile.lastOperationId === "string" && /^[a-f0-9]{64}$/.test(profile.lastOperationId));
+    requireContract(profile.pendingProviders === undefined || Array.isArray(profile.pendingProviders) && profile.pendingProviders.every(host => host === "codex" || host === "claude-code"));
     for (const release of profile.releases) validateRelease(release);
   }
   return value as unknown as InstalledCapabilityState;
 }
 
 /** Caller holds the profile installation lock. Preserve other owners and versions. */
-export async function commitInstalledState(root: string, scope: string, releases: CapabilityRelease[], pendingReload: boolean, operationId?: string): Promise<void> {
+export async function commitInstalledState(root: string, scope: string, releases: CapabilityRelease[], pendingReload: boolean, operationId?: string, pendingProviders: ("codex" | "claude-code")[] = []): Promise<void> {
   const state = await readInstalledState(root);
   const key = createHash("sha256").update(scope).digest("hex");
   const previous = state.profiles[key]?.releases ?? [];
   const merged = new Map(previous.map(release => [release.id, release]));
   for (const release of releases) merged.set(release.id, validateRelease(release));
-  state.profiles[key] = { releases: [...merged.values()], pendingReload: pendingReload || state.profiles[key]?.pendingReload === true, ...(operationId ? { lastOperationId: operationId } : {}) };
+  state.profiles[key] = { releases: [...merged.values()], pendingReload: pendingReload || state.profiles[key]?.pendingReload === true, pendingProviders, ...(operationId ? { lastOperationId: operationId } : {}) };
   await atomicReplace(join(root, "installed.json"), JSON.stringify(state));
 }
 

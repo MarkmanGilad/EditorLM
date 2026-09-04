@@ -3,18 +3,7 @@ import { randomBytes } from "node:crypto";
 import type { SourceInventory } from "../sources/sourceDiscovery.js";
 import type { BasicProcessingSummary } from "../sources/basicProcessing.js";
 import type { EditorLmAccountState } from "../gateway/accountService.js";
-import { languageChoices } from "../core/languages.js";
-
-export type PanelAction = "open-folder" | "open-setup" | "open-welcome" | "set-conversation" | "set-artifact" | "create-project" | "start-sign-in";
-
-// Add a language here to offer it in the conversation/artifact setup dropdowns.
-export const SUPPORTED_SETUP_LANGUAGES = languageChoices;
-export type SetupLanguage = (typeof SUPPORTED_SETUP_LANGUAGES)[number];
-
-export interface SetupLanguages {
-  conversation: SetupLanguage;
-  artifact: SetupLanguage;
-}
+export type PanelAction = "open-folder" | "open-setup" | "open-welcome" | "start-sign-in" | "sign-out";
 
 export interface EditorLmPanelState {
   initialized: boolean;
@@ -23,7 +12,6 @@ export interface EditorLmPanelState {
   accountStatusError?: string;
   signInEmail?: string;
   primaryAction?: PanelAction;
-  setupLanguages?: SetupLanguages;
   sourceInventory?: SourceInventory;
   basicProcessing?: BasicProcessingSummary;
 }
@@ -35,8 +23,6 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
   const setupAllowed = accountState === "active";
   const action = !usageConsentAccepted
     ? '<button class="primary" data-command="open-welcome">Review Usage Terms</button>'
-    : state.setupLanguages && setupAllowed
-    ? getSetupHtml(state.setupLanguages)
     : state.primaryAction && setupAllowed
       ? getActionButton(state.primaryAction)
       : getAccountAction(accountState, state.signInEmail);
@@ -59,13 +45,6 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
     .metric { align-items: baseline; display: flex; font-size: 13px; gap: 8px; justify-content: space-between; margin: 7px 0; }
     .metric span { color: var(--vscode-descriptionForeground); }
     .metric strong { font-size: 15px; }
-    .setup-group { margin: 0 0 16px; }
-    .setup-group p { font-size: 13px; font-weight: 600; margin: 0 0 7px; }
-    .choices { display: flex; gap: 7px; }
-    .choice { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); width: auto; }
-    .choice.selected { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
-    .language-select { background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border); border-radius: 3px; color: var(--vscode-dropdown-foreground); font: inherit; padding: 6px 8px; width: 100%; }
-    .hint { color: var(--vscode-descriptionForeground); font-size: 12px; line-height: 1.35; margin: 7px 0 0; }
     code { color: var(--vscode-textPreformat-foreground); font-family: var(--vscode-editor-font-family); }
     button { background: var(--vscode-button-background); border: 0; border-radius: 3px; color: var(--vscode-button-foreground); cursor: pointer; font: inherit; padding: 8px 10px; text-align: left; width: 100%; }
     button:hover { background: var(--vscode-button-hoverBackground); }
@@ -75,6 +54,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
   <main>
     <p class="status">Project: ${state.initialized ? "initialized" : "not initialized"}</p>
     ${getAccountStatusHtml(accountState, state.accountStatusError)}
+    ${accountState === "active" ? '<button data-command="sign-out">Sign Out or Change Account</button>' : ""}
     ${state.signInEmail ? `<div class="notice"><p><strong>Check your email to finish registration.</strong></p><p>EditorLM sent a confirmation link to <code>${escapeHtml(state.signInEmail)}</code>.</p><p>Open the email, click the link, and allow the browser to return to VS Code. Keep VS Code open. If it does not arrive, check Spam or Junk.</p></div>` : ""}
     ${action}
     ${state.initialized && usageConsentAccepted ? '<div class="agent-direction">Ask the agent how to continue</div>' : ""}
@@ -84,9 +64,6 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
     const vscode = acquireVsCodeApi();
     document.querySelectorAll('button[data-command]').forEach((button) => {
       button.addEventListener('click', () => vscode.postMessage({ command: button.dataset.command, language: button.dataset.language }));
-    });
-    document.querySelectorAll('select[data-command]').forEach((select) => {
-      select.addEventListener('change', () => vscode.postMessage({ command: select.dataset.command, language: select.value }));
     });
   </script>
 </body>
@@ -119,27 +96,8 @@ function getActionButton(action: PanelAction): string {
   if (action === "open-folder") return '<button class="primary" data-command="open-folder">Open or Create Project Folder</button>';
   if (action === "open-welcome") return '<button class="primary" data-command="open-welcome">Review Usage Terms</button>';
   return action === "open-setup"
-    ? '<button class="primary" data-command="open-setup">Continue Setup in EditorLM Panel</button>'
+    ? '<button class="primary" data-command="open-setup">Choose Languages and Agents</button>'
     : "";
-}
-
-function getSetupHtml(languages: SetupLanguages): string {
-  return `<section class="notice"><p><strong>Continue project setup here</strong></p><p>Choose the languages EditorLM will use, then create the project.</p>
-    ${getLanguageChoices("Conversation language", "set-conversation", languages.conversation)}
-    ${getLanguageChoices("Artifact language", "set-artifact", languages.artifact)}
-    <button class="primary" data-command="create-project">Create EditorLM Project</button>
-  </section>`;
-}
-
-function getLanguageChoices(
-  label: string,
-  command: "set-conversation" | "set-artifact",
-  selected: SetupLanguages["conversation"],
-): string {
-  const options = SUPPORTED_SETUP_LANGUAGES
-    .map((language) => `<option value="${language}"${language === selected ? " selected" : ""}>${language}</option>`)
-    .join("");
-  return `<div class="setup-group"><p>${label}</p><select class="language-select" data-command="${command}">${options}</select></div>`;
 }
 
 function getSourceInventoryHtml(

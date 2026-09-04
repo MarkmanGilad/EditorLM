@@ -25,6 +25,9 @@ export interface CapabilityOperation {
   approvalDigest?: string;
   releases?: { id: string; version: string }[];
   error?: string;
+  pendingProviders?: AgentHost[];
+  replacementOperationId?: string;
+  retryOf?: string;
   externalEffects?: string[];
   setup?: CapabilitySetupSelection;
   applyingAt?: string;
@@ -34,8 +37,9 @@ export interface CapabilityOperation {
 export interface CapabilityInstallHandler {
   /** Validate compatibility/configuration without changing the machine. */
   validate(release: CapabilityRelease): Promise<void>;
-  apply(release: CapabilityRelease, stagedPath: string, operationId?: string, recordEffect?: (effect: string) => Promise<void>): Promise<{ restartRequired?: boolean; externalEffects?: string[] }>;
+  apply(release: CapabilityRelease, stagedPath: string, operationId?: string, recordEffect?: (effect: string) => Promise<void>): Promise<{ restartRequired?: boolean; externalEffects?: string[]; pendingProvider?: AgentHost }>;
   rollback?(operationId: string): Promise<void>;
+  commit?(operationId: string): Promise<void>;
 }
 
 /** Profile-local orchestration. Not exposed to agents directly: confirmation must
@@ -51,20 +55,20 @@ export class CapabilityManager {
       asset(release: CapabilityRelease, asset: CapabilityRelease["assets"][number]): Promise<Response>;
     };
     handlers: ReadonlyMap<string, CapabilityInstallHandler>;
-    confirm(plan: ResolvedCapabilities): Promise<boolean>;
+    confirm(plan: ResolvedCapabilities, setup?: CapabilitySetupSelection): Promise<boolean>;
     beforeApply?(plan: ResolvedCapabilities, operation: CapabilityOperation): Promise<void>;
     disable?(operation: CapabilityOperation, applying: () => Promise<void>): Promise<{ cancelled?: boolean; externalEffects?: string[] }>;
   }) {}
 
-  async install(requested: { id: string; version?: string }[], idempotencyKey: string, setup?: CapabilitySetupSelection, mode?: "repair" | "disable"): Promise<CapabilityOperation> {
+  async install(requested: { id: string; version?: string }[], idempotencyKey: string, setup?: CapabilitySetupSelection, mode?: "repair" | "disable", retryOf?: string): Promise<CapabilityOperation> {
     requireContract(/^[a-zA-Z0-9_-]{8,128}$/.test(idempotencyKey), "capability_request_invalid");
     requireContract(requested.length > 0 && requested.length <= 100 && requested.every(item => isCapabilityId(item.id)), "capability_request_invalid");
     const safe = requested.map(({ id, version }) => ({ id, ...(version ? { version } : {}) }));
-    const requestDigest = digest({ requested: safe, setup, mode });
+    const requestDigest = digest({ requested: safe, setup, mode, retryOf });
     const operationId = digest({ scope: this.options.scope, idempotencyKey });
     const directory = join(this.options.root, "transactions");
     await mkdir(directory, { recursive: true });
-    const operation: CapabilityOperation = { schemaVersion: 1, operationId, scope: this.options.scope, requestDigest, state: "awaiting_confirmation", requested: safe, ...(setup ? { setup: structuredClone(setup) } : {}), ...(mode ? { mode } : {}) };
+    const operation: CapabilityOperation = { schemaVersion: 1, operationId, scope: this.options.scope, requestDigest, state: "awaiting_confirmation", requested: safe, ...(setup ? { setup: structuredClone(setup) } : {}), ...(mode ? { mode } : {}), ...(retryOf ? { retryOf } : {}) };
     try {
       await writeFile(join(directory, `${operationId}.json`), JSON.stringify(operation), { flag: "wx", mode: 0o600 });
     } catch (error) {
@@ -88,7 +92,9 @@ export class CapabilityManager {
     requireContract(operation.schemaVersion === 1 && operation.operationId === operationId && operation.scope === this.options.scope, "capability_operation_scope_mismatch");
     requireContract(Array.isArray(operation.requested) && operation.requested.length > 0 && operation.requested.length <= 100 && operation.requested.every(item => isCapabilityId(item.id)), "capability_operation_invalid");
     requireContract(operation.mode === undefined || operation.mode === "repair" || operation.mode === "disable", "capability_operation_invalid");
-    requireContract(operation.requestDigest === digest({ requested: operation.requested, setup: operation.setup, mode: operation.mode }), "capability_operation_invalid");
+    requireContract(operation.retryOf === undefined || /^[a-f0-9]{64}$/.test(operation.retryOf), "capability_operation_invalid");
+    requireContract(operation.replacementOperationId === undefined || /^[a-f0-9]{64}$/.test(operation.replacementOperationId) && operation.replacementOperationId !== operationId, "capability_operation_invalid");
+    requireContract(operation.requestDigest === digest({ requested: operation.requested, setup: operation.setup, mode: operation.mode, retryOf: operation.retryOf }), "capability_operation_invalid");
     return operation;
   }
 
@@ -105,6 +111,8 @@ export class CapabilityManager {
     await mkdir(lock);
     try {
       await writeFile(join(lock, "owner.json"), JSON.stringify({ pid: process.pid, operationId }), { flag: "wx", mode: 0o600 });
+      const currentProfile = (await readInstalledState(this.options.root)).profiles[digestString(this.options.scope)];
+      requireContract(!currentProfile?.pendingProviders?.length, "provider_installation_pending");
       await verify(operation);
       const state = await readInstalledState(this.options.root);
       const profile = state.profiles[digestString(this.options.scope)];
@@ -117,7 +125,13 @@ export class CapabilityManager {
 
   async resume(operationId: string): Promise<CapabilityOperation> {
     const operation = await this.status(operationId);
+    if (operation.replacementOperationId) return this.resume(operation.replacementOperationId);
     if (this.running.has(operationId) || ["completed", "cancelled", "awaiting_host_reload"].includes(operation.state)) return operation;
+    // A partial commit is durable. Retry in a NEW transaction so rollback can
+    // never restore the pre-install baseline over the successful first host.
+    const profile = (await readInstalledState(this.options.root)).profiles[digestString(this.options.scope)];
+    const pending = profile?.lastOperationId === operationId ? profile.pendingProviders : undefined;
+    requireContract(!operation.pendingProviders?.length || pending?.length, "capability_project_changed");
     const lock = join(this.options.root, "installation.lock");
     const recoveryLock = join(this.options.root, "installation-recovery.lock");
     // Serialize inspection/removal across recovery callers. Without this guard,
@@ -139,8 +153,19 @@ export class CapabilityManager {
         await rm(lock, { recursive: true });
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        // mkdir may have succeeded immediately before a crash that prevented
+        // owner.json publication. The recovery guard makes reclaiming this
+        // ownerless directory safe against another recovery caller.
+        await rm(lock, { recursive: true, force: true });
       }
     } finally { await rm(recoveryLock, { recursive: true }); }
+    if (pending?.length) {
+      const retryKey = digest({ operationId, pending: [...pending].sort() });
+      const retry = await this.install(pending.map(host => ({ id: `provider.${host}` })), retryKey, undefined, undefined, operationId);
+      operation.replacementOperationId = retry.operationId;
+      await this.save(operation);
+      return retry;
+    }
     const running = this.execute(operation).finally(() => this.running.delete(operationId));
     this.running.set(operationId, running);
     void running.catch(() => {});
@@ -150,6 +175,28 @@ export class CapabilityManager {
   private async save(operation: CapabilityOperation): Promise<void> {
     const target = join(this.options.root, "transactions", `${operation.operationId}.json`);
     await atomicReplace(target, JSON.stringify(operation));
+  }
+
+  /** Trusted UI only: dismiss a failed, not-enabled provider under the install lock. */
+  async deselectPending(operationId: string, host: AgentHost, verifyAndRemove: () => Promise<void>): Promise<void> {
+    const lock = join(this.options.root, "installation.lock");
+    try { await mkdir(lock); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new CapabilityContractError("capability_installation_busy"); throw error; }
+    try {
+      await writeFile(join(lock, "owner.json"), JSON.stringify({ pid: process.pid, operationId }), { flag: "wx" });
+      const operation = await this.status(operationId);
+      const state = await readInstalledState(this.options.root);
+      const profile = state.profiles[digestString(this.options.scope)];
+      requireContract(profile?.lastOperationId === operationId && profile.pendingProviders?.includes(host), "capability_project_changed");
+      await verifyAndRemove();
+      profile.pendingProviders = profile.pendingProviders!.filter(item => item !== host);
+      await atomicReplace(join(this.options.root, "installed.json"), JSON.stringify(state));
+      operation.pendingProviders = profile.pendingProviders;
+      delete operation.replacementOperationId;
+      operation.state = profile.pendingProviders.length ? "failed" : "awaiting_host_reload";
+      if (!profile.pendingProviders.length) delete operation.error;
+      await this.save(operation);
+    } finally { await rm(lock, { recursive: true, force: true }); }
   }
 
   private async execute(original: CapabilityOperation): Promise<void> {
@@ -167,10 +214,20 @@ export class CapabilityManager {
       // must not roll back an already committed operation or repeat host effects.
       const committed = (await readInstalledState(this.options.root)).profiles[digestString(this.options.scope)];
       if (committed?.lastOperationId === operation.operationId) {
-        operation.state = committed.pendingReload ? "awaiting_host_reload" : "completed";
-        delete operation.error;
+        operation.pendingProviders = committed.pendingProviders;
+        operation.state = committed.pendingProviders?.length ? "failed" : committed.pendingReload ? "awaiting_host_reload" : "completed";
+        if (committed.pendingProviders?.length) operation.error = "provider_installation_pending";
+        else delete operation.error;
         await this.save(operation);
         return;
+      }
+      if (operation.retryOf) requireContract(committed?.lastOperationId === operation.retryOf && Boolean(committed.pendingProviders?.length), "capability_project_changed");
+      if (committed?.pendingProviders?.length) {
+        // Do not let an unrelated package change silently discard an unresolved
+        // selected provider. Resolve it through retry or explicit deselection.
+        requireContract(operation.mode === "disable"
+          ? operation.requested.every(item => committed.pendingProviders!.some(host => item.id === `provider.${host}`))
+          : operation.requested.length === committed.pendingProviders.length && committed.pendingProviders.every(host => operation.requested.some(item => item.id === `provider.${host}`)), "provider_installation_pending");
       }
       // Recovery itself changes state, so it must hold the same installation lock.
       if (operation.state === "applying" || operation.externalEffects?.includes("managed-rollback-requires-repair")) {
@@ -187,7 +244,11 @@ export class CapabilityManager {
           await this.save(operation);
         });
         operation.externalEffects = result.externalEffects;
-        operation.state = result.cancelled ? "cancelled" : "awaiting_host_reload";
+        operation.pendingProviders = committed?.pendingProviders?.filter(host => !operation.requested.some(item => item.id === `provider.${host}`));
+        if (!result.cancelled) await commitInstalledState(this.options.root, this.options.scope, [], true, operation.operationId, operation.pendingProviders);
+        operation.state = result.cancelled ? "cancelled" : operation.pendingProviders?.length ? "failed" : "awaiting_host_reload";
+        if (!result.cancelled && operation.pendingProviders?.length) operation.error = "provider_installation_pending";
+        else delete operation.error;
         await this.save(operation);
         return;
       }
@@ -200,7 +261,7 @@ export class CapabilityManager {
         }
       }
       const approvalDigest = digest({ plan, setup: operation.setup, mode: operation.mode });
-      if (operation.approvalDigest !== approvalDigest && !await this.options.confirm(plan)) {
+      if (operation.approvalDigest !== approvalDigest && !await this.options.confirm(plan, operation.setup)) {
         operation.state = "cancelled";
         await this.save(operation);
         return;
@@ -244,12 +305,15 @@ export class CapabilityManager {
       await this.save(operation);
       await this.options.beforeApply?.(plan, operation);
       let reload = false;
+      const successful: CapabilityRelease[] = [];
+      operation.pendingProviders = [];
       for (let index = 0; index < plan.releases.length; index++) {
         const release = plan.releases[index];
         // Verified, already installed dependencies need no new host-side effects.
         // In particular, adding only OCR data must not reapply core and require reload.
         if (!operation.requested.some(item => item.id === release.id) && committed?.releases.some(item => item.id === release.id && item.version === release.version)) continue;
         const applied = new Set<CapabilityInstallHandler>();
+        let pending = false;
         for (const component of release.components) {
           const handler = this.options.handlers.get(`${component.type}@${component.handlerVersion}`)!;
           if (applied.has(handler)) continue;
@@ -259,18 +323,28 @@ export class CapabilityManager {
             await this.save(operation);
           });
           reload ||= result.restartRequired === true;
+          if (result.pendingProvider) { pending = true; operation.pendingProviders.push(result.pendingProvider); }
           operation.externalEffects = [...(operation.externalEffects ?? []), ...(result.externalEffects ?? [])];
           await this.save(operation);
         }
+        if (!pending) successful.push(release);
       }
-      await commitInstalledState(this.options.root, this.options.scope, plan.releases, reload, operation.operationId);
-      operation.state = reload ? "awaiting_host_reload" : "completed";
+      await commitInstalledState(this.options.root, this.options.scope, successful, reload, operation.operationId, operation.pendingProviders);
+      for (const handler of new Set(this.options.handlers.values())) {
+        try { await handler.commit?.(operation.operationId); }
+        catch { operation.externalEffects = [...(operation.externalEffects ?? []), "managed-asset-cleanup-pending"]; }
+      }
+      operation.state = operation.pendingProviders.length ? "failed" : reload ? "awaiting_host_reload" : "completed";
+      if (operation.pendingProviders.length) operation.error = "provider_installation_pending";
+      else delete operation.error;
       await this.save(operation);
     } catch (error) {
       if (locked) {
         const committed = (await readInstalledState(this.options.root).catch(() => undefined))?.profiles[digestString(this.options.scope)];
         if (committed?.lastOperationId === operation.operationId) {
-          operation.state = committed.pendingReload ? "awaiting_host_reload" : "completed";
+          operation.pendingProviders = committed.pendingProviders;
+          operation.state = committed.pendingProviders?.length ? "failed" : committed.pendingReload ? "awaiting_host_reload" : "completed";
+          if (committed.pendingProviders?.length) operation.error = "provider_installation_pending";
           await this.save(operation);
           return;
         }
@@ -287,7 +361,9 @@ export class CapabilityManager {
         }
       }
       operation.state = "failed";
-      operation.error = error instanceof CapabilityContractError ? error.code
+      const safeErrors = new Set(["provider_installation_pending", "capability_skill_collision", "capability_skill_declaration_mismatch", "managed_skill_manifest_missing", "claude_router_collision", "codex_router_collision", "codex_mcp_ownership_conflict", "node_runtime_integrity_invalid", "mcp_runtime_incomplete",
+        "claude_mcp_registration_collision", "claude_mcp_recovery_conflict", "claude_mcp_concurrent_edit", "claude_mcp_unsafe_file", "claude_mcp_receipt_invalid", "codex_mcp_recovery_conflict", "codex_mcp_concurrent_edit", "codex_mcp_receipt_invalid", "editorlm_registration_busy"]);
+      operation.error = error instanceof Error && safeErrors.has(error.message) ? error.message : error instanceof CapabilityContractError ? error.code
         : (error as NodeJS.ErrnoException).code === "EEXIST" && !locked ? "capability_installation_busy" : "capability_installation_failed";
       // Handler effects are retained in the journal; never claim external rollback.
       await this.save(operation);

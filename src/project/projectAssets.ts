@@ -31,20 +31,10 @@ export async function refreshManagedProjectAssets(
 
   await fs.mkdir(path.join(projectRoot, ".editorlm"), { recursive: true });
   await replaceManagedSkillsWithEnvelopes(projectRoot, layoutVersion);
-  await Promise.all([
-    ...(capabilities.hosts.includes("codex") ? [copyRenderedAsset(path.join(assetRoot, "AGENTS.md"), agentsTarget, layoutVersion)] : []),
-    copyRenderedAsset(path.join(assetRoot, "PROJECT_MAP.md"), path.join(projectRoot, ".editorlm", "PROJECT_MAP.md"), layoutVersion),
-  ]);
-  if (capabilities.hosts.includes("claude-code")) {
-    const target = path.join(projectRoot, "CLAUDE.md");
-    const content = renderManagedAsset(await fs.readFile(path.join(assetRoot, "AGENTS.md"), "utf8"), layoutVersion).replaceAll("AGENTS.md", "CLAUDE.md").replaceAll(".agents/skills", ".claude/skills");
-    const receipt = path.join(projectRoot, ".editorlm", "state", "claude-router.sha256");
-    const current = await readTextIfPresent(target);
-    const owned = await readTextIfPresent(receipt);
-    if (current !== undefined && sha256(current) !== owned && current !== content) throw new Error("claude_router_collision");
-    await atomicWrite(target, content);
-    await atomicWrite(receipt, sha256(content));
-  }
+  const baseRouter = renderManagedAsset(await fs.readFile(path.join(assetRoot, "AGENTS.md"), "utf8"), layoutVersion);
+  await syncRouter(projectRoot, "codex", capabilities.hosts.includes("codex") ? baseRouter : undefined);
+  await syncRouter(projectRoot, "claude", capabilities.hosts.includes("claude-code") ? baseRouter.replaceAll("AGENTS.md", "CLAUDE.md").replaceAll(".agents/skills", ".claude/skills") : undefined);
+  await copyRenderedAsset(path.join(assetRoot, "PROJECT_MAP.md"), path.join(projectRoot, ".editorlm", "PROJECT_MAP.md"), layoutVersion);
   await refreshManagedProjectMap(projectRoot, layoutVersion);
   await fs.rm(path.join(projectRoot, ".editorlm", "tools", "README.md"), { force: true });
 }
@@ -68,7 +58,7 @@ export async function refreshManagedTools(projectRoot: string): Promise<void> {
 }
 
 interface ManagedSkillEnvelopeRecord { name: string; path: string; sha256: string; host?: AgentHost; packageId?: string; releaseVersion?: string }
-interface ManagedSkillEnvelopeManifest { schemaVersion: 1 | 2; catalogVersion: string; skills: ManagedSkillEnvelopeRecord[] }
+interface ManagedSkillEnvelopeManifest { schemaVersion: 1 | 2; envelopeFormatVersion: string; skills: ManagedSkillEnvelopeRecord[] }
 
 async function replaceManagedSkillsWithEnvelopes(projectRoot: string, layoutVersion: ProjectLayoutVersion): Promise<void> {
   const sourceRoot = path.join(assetRoot, "skills", "stubs");
@@ -76,9 +66,13 @@ async function replaceManagedSkillsWithEnvelopes(projectRoot: string, layoutVers
   const manifestPath = path.join(projectRoot, ".editorlm", "state", "managed-skill-stubs.json");
   const previous = await readManagedSkillManifest(manifestPath);
   const capabilities = await readProjectCapabilities(projectRoot);
-  const sourceEntries = (await fs.readdir(sourceRoot, { withFileTypes: true }))
+  const allSourceEntries = (await fs.readdir(sourceRoot, { withFileTypes: true }))
     .filter((entry) => entry.isDirectory() && !entry.name.startsWith("medical-"))
     .sort((left, right) => left.name.localeCompare(right.name));
+  const declaredCore = new Set((capabilities.enabled["editorlm.core"]?.skills ?? []).map(skill => skill.name));
+  const bundledCore = new Set(allSourceEntries.map(entry => `editorlm-${entry.name}`));
+  if (declaredCore.size && (declaredCore.size !== bundledCore.size || [...declaredCore].some(name => !bundledCore.has(name)))) throw new Error("capability_skill_declaration_mismatch");
+  const sourceEntries = declaredCore.size ? allSourceEntries : [];
   const next: Array<ManagedSkillEnvelopeRecord & { content: string; absolutePath: string }> = [];
 
   for (const host of capabilities.hosts) for (const entry of sourceEntries) {
@@ -93,7 +87,11 @@ async function replaceManagedSkillsWithEnvelopes(projectRoot: string, layoutVers
   for (const host of capabilities.hosts) for (const [packageId, release] of Object.entries(capabilities.enabled)) {
     for (const skill of release.skills ?? []) {
       const relativePath = `${host === "codex" ? ".agents" : ".claude"}/skills/${skill.name}/SKILL.md`;
-      if (next.some(item => item.path === relativePath)) throw new Error("capability_skill_collision");
+      const bundled = next.find(item => item.path === relativePath);
+      // Core metadata also lists the shipped native envelopes. Keep their full
+      // activation body rather than registering the same skill a second time.
+      if (bundled && packageId === "editorlm.core" && bundled.packageId === packageId) continue;
+      if (bundled) throw new Error("capability_skill_collision");
       const content = `---\nname: ${skill.name}\ndescription: ${JSON.stringify(skill.description)}\n---\n\n# EditorLM managed skill\n\nFirst call the EditorLM MCP tool \`get_skill\` with \`name: "${skill.name}"\` and load the complete authenticated instructions before working.\n`;
       next.push({ name: skill.name, host, packageId, releaseVersion: release.version, path: relativePath, sha256: sha256(content), content, absolutePath: path.join(projectRoot, ...relativePath.split("/")) });
     }
@@ -122,14 +120,41 @@ async function replaceManagedSkillsWithEnvelopes(projectRoot: string, layoutVers
     await fs.rm(absolutePath, { force: true }); // Never remove user additions beside a managed SKILL.md.
   }
 
+  for (const hostRoot of [targetRoot, path.join(projectRoot, ".claude", "skills")]) {
+    for (const entry of await fs.readdir(hostRoot, { withFileTypes: true }).catch(() => [])) {
+      if (!entry.isDirectory() || !/^editorlm-[a-z0-9-]+$/.test(entry.name)) continue;
+      const relativePath = path.relative(projectRoot, path.join(hostRoot, entry.name, "SKILL.md")).replaceAll("\\", "/");
+      if (nextPaths.has(relativePath)) continue;
+      const owned = previous?.skills.find(skill => skill.path === relativePath);
+      const current = await readTextIfPresent(path.join(projectRoot, ...relativePath.split("/")));
+      if (current !== undefined && !owned) throw new Error("managed_skill_manifest_missing");
+    }
+  }
+
   const manifest: ManagedSkillEnvelopeManifest = {
     schemaVersion: 2,
-    catalogVersion: "2",
+    envelopeFormatVersion: "2",
     skills: next.map(({ name, path: relativePath, sha256: digest, host, packageId, releaseVersion }) => ({ name, path: relativePath, sha256: digest, host, packageId, releaseVersion })),
   };
   await fs.mkdir(path.dirname(manifestPath), { recursive: true });
   await atomicWrite(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
   await fs.rm(path.join(projectRoot, ".editorlm", "skills", "defaults"), { recursive: true, force: true });
+}
+
+async function syncRouter(projectRoot: string, kind: "codex" | "claude", content?: string): Promise<void> {
+  const target = path.join(projectRoot, kind === "codex" ? "AGENTS.md" : "CLAUDE.md");
+  const receipt = path.join(projectRoot, ".editorlm", "state", `${kind}-router.sha256`);
+  const current = await readTextIfPresent(target), owned = await readTextIfPresent(receipt);
+  if (content !== undefined) {
+    if (current !== undefined && sha256(current) !== owned && current !== content) throw new Error(`${kind}_router_collision`);
+    await atomicWrite(target, content);
+    await atomicWrite(receipt, sha256(content));
+    return;
+  }
+  if (owned === undefined) return;
+  if (current !== undefined && sha256(current) !== owned) throw new Error(`${kind}_router_collision`);
+  if (current !== undefined) await fs.rm(target, { force: true });
+  await fs.rm(receipt, { force: true });
 }
 
 async function readManagedSkillManifest(manifestPath: string): Promise<ManagedSkillEnvelopeManifest | undefined> {

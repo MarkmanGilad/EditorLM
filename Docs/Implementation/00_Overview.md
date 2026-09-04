@@ -1,5 +1,16 @@
 # EditorLM Implementation Stages
 
+**Latest source-only correction (2026-09-04):** plan review rounds two through thirteen
+are implemented and tracked by topic, including account/transport security, installation
+transactions, explicit project/host state, OCR integrity, safe MCP errors and dual-host
+runtime reconciliation. Compile/full Windows suite passed: 278 Node passed, 2 skipped
+(280 total); 46 Python service tests passed. No new
+release; existing 1.4.2 artifacts predate these changes. Visible user skills,
+project-independent onboarding and native Windows evaluation remain open; Mac is
+deferred. Coordinated context-aware service/client deployment and native sign-in
+evaluation are still required; independent body signatures require a separate
+decision under track 13's accepted trust model. This supersedes older status below.
+
 **1.4.0 preparation (2026-09-04):** five packages signed and verified; Windows VSIX/EXE
 built; VSIX installed in an isolated profile; local read-only service image checks passed.
 253 Node tests passed (2 skipped), 41 Python service tests passed. Production capability
@@ -54,7 +65,7 @@ Verified against the 1.3.21 working tree and the live managed service on 2026-09
 | [18 — Word HTML Finalization](18_Word_HTML_Finalization.md) | — | Delivered on Windows and in regular use | The macOS real-Word path is committed work in [Stage 23](23_macOS_Feature_Parity.md). Until it lands, macOS DOCX finalization uses the Pandoc fallback. |
 | [19 — Server Impairment Schedule and On-Demand Law Text](19_Server_Impairment_Schedule_and_On_Demand_Law_Text.md) | 1.3.1 | Delivered **and deployed** | Installed authenticated parity, latency, migration, rollback, and failure-mode evaluation. |
 | [20 — Managed Local Operations through MCP](20_MCP_Managed_Local_Operations.md) | — | Delivered | Its own completion criterion is met: the protected tool guide contains no direct `.editorlm/tools/` invocation. Installed-VSIX acceptance evidence is not recorded anywhere. |
-| [21 — Capability Packages and Agent Selection](21_Capability_Packages_and_Agent_Selection.md) | Unreleased | **Windows scope; not release-verified** | Dual-host setup, OCR, owned-registration uninstall, serialized recovery and transactional language updates. Production key/public trust and portable backup ready. 252 Node and 41 Python service tests pass; prior bootstrap: 5, SQL: 41. Final signing/publication and native Windows evaluation remain. Mac is deferred. |
+| [21 — Capability Packages and Agent Selection](21_Capability_Packages_and_Agent_Selection.md) | 1.4.2 source | **Review corrections complete in source; not release-verified** | Review rounds two through thirteen are tracked and corrected where justified. 278 Node passed, 2 skipped; 46 Python service tests passed. Existing binaries and deployed service predate the latest changes; coordinated deployment and native host/OCR/lifecycle evaluation remain. Visible user skills and project-independent onboarding are still planned. Mac deferred. |
 | [22 — Accounts and Billing](22_Accounts_and_Billing.md) | — | **Planned; follows Stage 21** | A pointer only. Its specifications and execution order live in [`Docs/Accounts_and_Billing/`](../Accounts_and_Billing/01_Overview.md). Task A0H is the one part that does not wait for Stage 21. |
 | [23 — macOS Feature Parity](23_macOS_Feature_Parity.md) | — | **Deferred by user; not release-blocking** | No Mac test machine is available. Native OCR and Word automation remain future work; current release scope is Windows. |
 
@@ -64,7 +75,7 @@ The managed skill and impairment-schedule service is live: `editorlm.skillServic
 
 ### Known open defect
 
-`create_editorlm_account_for_user()` inserts rows into `editorlm_accounts` and `embedding_entitlements` but not into `skill_entitlements`; migration `202609030001` performs a one-time backfill only. Every account created after 2026-09-03 therefore receives `entitlement_required` from `authorize_skill_request` and gets no managed skills from a live service. This is owned by Accounts and Billing track [A0H](../Accounts_and_Billing/01_Overview.md), and it blocks self-signup.
+The source migration now provisions skill entitlements for new active accounts, but that correction has not been deployed. Until the paired database/service deployment is approved and completed, the current live environment may still exhibit the earlier post-migration signup defect. This remains a release gate owned with Accounts and Billing track [A0H](../Accounts_and_Billing/01_Overview.md).
 
 ## Decisions still needed
 

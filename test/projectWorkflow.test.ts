@@ -1,5 +1,6 @@
-import { capabilityMapSection, readProjectCapabilities } from "../src/capabilities/projectState.js";
+import { capabilityMapSection, readProjectCapabilities, writeProjectCapabilities } from "../src/capabilities/projectState.js";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { access, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -13,7 +14,7 @@ import {
 } from "../src/core/projectWorkflow.js";
 import { getEditorLmOpenFolderCommand } from "../src/core/editorLmProfile.js";
 import {
-  initializeProject,
+  initializeProject as initializeProjectShell,
   migrateProjectMapName,
   restoreEditorLmWorkflowDefaults,
   upgradeProjectEditorAssociations,
@@ -69,6 +70,34 @@ const managedSkillNames = [
   "medical-evidence-classification",
   "medical-committee-argument",
 ] as const;
+
+async function initializeProject(root: string, languages: Parameters<typeof initializeProjectShell>[1]): Promise<void> {
+  await writeProjectCapabilities(root, {
+    schemaVersion: 1,
+    hosts: ["codex"],
+    enabled: {
+      "editorlm.core": {
+        version: "1.4.2",
+        enabledAt: new Date().toISOString(),
+        skills: managedSkillNames.slice(0, 12).map(name => ({ name: `editorlm-${name}`, description: `Test declaration for ${name}.` })),
+      },
+    },
+    pendingReload: false,
+  });
+  await initializeProjectShell(root, languages);
+}
+
+async function adoptManagedTestRouter(root: string): Promise<void> {
+  const router = await readFile(join(root, "AGENTS.md"), "utf8");
+  await writeProjectCapabilities(root, {
+    schemaVersion: 1,
+    hosts: ["codex"],
+    enabled: { "editorlm.core": { version: "1.4.2", enabledAt: new Date().toISOString(), skills: managedSkillNames.slice(0, 12).map(name => ({ name: `editorlm-${name}`, description: `Test declaration for ${name}.` })) } },
+    pendingReload: false,
+  });
+  await mkdir(join(root, ".editorlm", "state"), { recursive: true });
+  await writeFile(join(root, ".editorlm", "state", "codex-router.sha256"), createHash("sha256").update(router, "utf8").digest("hex"), "utf8");
+}
 
 test("managed Python assets install as validated raw bytes", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-managed-python-"));
@@ -287,6 +316,8 @@ else:
         encoding="utf-8",
     )
 `, "utf8");
+  const testFixtureMarker = join(runtime, ".editorlm-ocr-test-fixture");
+  await writeFile(testFixtureMarker, "EditorLM automated OCR fixture\n", "utf8");
 
   let pythonPath = process.env.PYTHONPATH;
   if (includePdfRenderer) {
@@ -316,7 +347,7 @@ class PdfDocument:
   return {
     ...process.env,
     PYTHONPATH: pythonPath,
-    EDITORLM_OCR_TEST_MODE: "1",
+    EDITORLM_OCR_TEST_FIXTURE: testFixtureMarker,
     EDITORLM_TESSERACT_COMMAND_JSON: JSON.stringify(["python", fake]),
     EDITORLM_TESSDATA_DIR: tessdata,
     FAKE_TESSERACT_LOG: join(runtime, "calls.log"),
@@ -528,6 +559,9 @@ test("managed project guidance comes from packaged assets while project settings
     await writeFile(join(root, ".editorlm", "PROJECT_MAP.md"), "# Altered managed map\n", "utf8");
     await writeFile(settingsPath, `${settings}\nUser-preserved setting note.\n`, "utf8");
 
+    await assert.rejects(restoreEditorLmWorkflowDefaults(root), /codex_router_collision/);
+    assert.equal(await readFile(join(root, "AGENTS.md"), "utf8"), "# Altered managed router\n");
+    await writeFile(join(root, "AGENTS.md"), await readFile(join("resources", "project-shell", "AGENTS.md"), "utf8"), "utf8");
     await restoreEditorLmWorkflowDefaults(root);
 
     assert.equal(await readFile(join(root, "AGENTS.md"), "utf8"), await readFile(join("resources", "project-shell", "AGENTS.md"), "utf8"));
@@ -557,6 +591,7 @@ test("existing projects migrate once to the packaged router without mixing legac
       artifact: "English",
       layoutVersion: 2,
     }), "utf8");
+    await adoptManagedTestRouter(root);
 
     await upgradeProjectSubjectStartGuidance(root);
     await upgradeProjectSubjectStartGuidance(root);
@@ -573,11 +608,10 @@ test("existing projects migrate once to the packaged router without mixing legac
 
 test("every project-initialization entry point enforces the active account gate", async () => {
   const extension = await readFile("src/extension.ts", "utf8");
-  const initializer = extension.slice(extension.indexOf("async function initializeActiveProject("), extension.indexOf("function isSetupLanguage"));
-  assert.match(initializer, /await accountService\.state\(\)/);
-  assert.match(initializer, /accountState !== "active"/);
-  assert.match(initializer, /return;/);
-  assert.match(initializer, /executeCommand\("editorlm.initializeProject"\)/);
+  const initializer = await readFile("src/integrations/capabilityIntegration.ts", "utf8");
+  assert.match(initializer, /await account\.state\(\) !== "active"/);
+  assert.match(extension, /registerCommand\("editorlm.initializeProject", async \(\) => \{\s*await openCapabilitySetup/);
+  assert.match(extension, /registerCommand\("editorlm.manageCapabilities", async \(\) => openCapabilitySetup/);
   assert.doesNotMatch(extension, /await initializeProject\(/);
 });
 
@@ -606,6 +640,9 @@ test("restoring EditorLM workflow defaults preserves sources, knowledge, user sk
       "editor.wordWrap": "on",
     }), "utf8");
 
+    await assert.rejects(restoreEditorLmWorkflowDefaults(root), /codex_router_collision/);
+    assert.equal(await readFile(join(root, "AGENTS.md"), "utf8"), "# Changed workflow\n");
+    await writeFile(join(root, "AGENTS.md"), await readFile(join("resources", "project-shell", "AGENTS.md"), "utf8"), "utf8");
     await restoreEditorLmWorkflowDefaults(root);
 
     const agents = await readFile(join(root, "AGENTS.md"), "utf8");
@@ -1102,7 +1139,7 @@ test("Stage 10 OCR creates a review queue and only publishes reviewed canonical 
     const original = await readFile(imagePath);
     const environment = await fakeOcrEnvironment(root);
     const unsupportedOverride = { ...environment };
-    delete unsupportedOverride.EDITORLM_OCR_TEST_MODE;
+    delete unsupportedOverride.EDITORLM_OCR_TEST_FIXTURE;
     await assert.rejects(runOcrSource(root, "sources/scan.png", false, unsupportedOverride), /available only to EditorLM's automated OCR tests/);
 
     await runOcrSource(root, "sources/scan.png", false, environment);
@@ -1807,10 +1844,10 @@ test("the canonical Windows installer opens one setup window and installs the ad
   assert.match(installerDefinition, /CreateInputOptionPage/);
   assert.match(installerDefinition, /UsageConsentPage\.Values\[0\]/);
   assert.match(installerDefinition, /UsageConsentPage\.Values\[1\]/);
-  assert.match(installerDefinition, /chatGptAccountAccepted/);
+  assert.match(installerDefinition, /localToolsAccepted/);
   assert.match(installerDefinition, /editorLmTokenCostsAccepted/);
-  assert.match(installerDefinition, /codexToolsAccepted/);
-  assert.match(installerDefinition, /allows its five local Codex tools/);
+  assert.match(installerDefinition, /"hosts": \{\}/);
+  assert.match(installerDefinition, /Allow EditorLM local tools/);
   assert.match(installerDefinition, /VS Code will open one EditorLM window and show live setup progress/);
   assert.match(installerDefinition, /If that window shows Restricted Mode, click Restricted Mode, choose Trust/);
   assert.match(installer, /ACTION REQUIRED: APPROVE RESTRICTED MODE/);
@@ -1979,7 +2016,8 @@ test("EditorLM opens its welcome page only until the project is initialized", ()
 
 test("the welcome page handles setup without explaining the later workflow", () => {
   const needsConsent = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "signed-out", usageConsentAccepted: false });
-  assert.match(needsConsent, /Codex uses my ChatGPT account/);
+  assert.match(needsConsent, /Allow EditorLM's local tools/);
+  assert.doesNotMatch(needsConsent, /ChatGPT|Codex uses/);
   assert.match(needsConsent, /Embeddings and semantic search consume EditorLM tokens/);
   assert.match(needsConsent, /data-command="accept-usage-consent" disabled/);
   assert.doesNotMatch(needsConsent, /Register or Sign In to EditorLM/);
@@ -1990,7 +2028,7 @@ test("the welcome page handles setup without explaining the later workflow", () 
   assert.match(signedOut, /Wait for the EditorLM email to arrive/);
   assert.match(signedOut, /click its confirmation link/);
   assert.match(signedOut, /check Spam or Junk/);
-  assert.match(signedOut, /Codex needs its own sign-in too/);
+  assert.match(signedOut, /Your selected agent may request sign-in/);
   assert.doesNotMatch(signedOut, /Open or Create Project Folder/);
 
   const emailSent = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "signed-out", signInEmail: "writer@example.com" });
@@ -2007,13 +2045,9 @@ test("the welcome page handles setup without explaining the later workflow", () 
 
   const needsSetup = getWelcomeHtml({ workspaceOpen: true, initialized: false, accountState: "active" });
   assert.match(needsSetup, /Set up this folder/);
-  assert.match(needsSetup, /data-command="open-setup">Continue Setup in EditorLM Panel/);
+  assert.match(needsSetup, /data-command="open-setup">Choose Languages and Agents/);
   assert.doesNotMatch(needsSetup, /Open or Create Project Folder/);
 
-  const choosingLanguages = getWelcomeHtml({ workspaceOpen: true, initialized: false, accountState: "active", setupInProgress: true });
-  assert.match(choosingLanguages, /Continue in the EditorLM panel/);
-  assert.match(choosingLanguages, /panel has been opened for you in the Activity Bar/);
-  assert.doesNotMatch(choosingLanguages, /data-command="open-setup"/);
 
   const initialized = getWelcomeHtml({ workspaceOpen: true, initialized: true, accountState: "active" });
     assert.match(initialized, /Ask the agent how to continue/);
@@ -2026,15 +2060,10 @@ test("the EditorLM panel renders the one permitted setup button", () => {
     initialized: false,
     primaryAction: "open-setup",
   });
-  assert.match(html, /<button class="primary" data-command="open-setup">Continue Setup in EditorLM Panel<\/button>/);
+  assert.match(html, /<button class="primary" data-command="open-setup">Choose Languages and Agents<\/button>/);
   assert.doesNotMatch(html, /Ask the agent how to continue/);
 
-  const setupHtml = getEditorLmPanelHtml({
-    initialized: false,
-    setupLanguages: { conversation: "English", artifact: "English" },
-  });
-  assert.match(setupHtml, /Continue project setup here/);
-  assert.match(setupHtml, /Choose the languages EditorLM will use/);
+  assert.doesNotMatch(html, /set-conversation|set-artifact|create-project/);
 });
 
 test("the EditorLM panel sends missing installer consent back to the setup page", () => {
@@ -2064,7 +2093,6 @@ test("an unconfigured hosted account does not leak a boolean into the panel", ()
     initialized: false,
     accountState: "unconfigured",
     primaryAction: "open-setup",
-    setupLanguages: { conversation: "English", artifact: "English" },
   });
 
   assert.match(html, /EditorLM account service is not configured/);
@@ -2121,17 +2149,10 @@ test("the EditorLM panel explains how to complete email registration", () => {
   assert.match(html, /Send Another Registration Email/);
 });
 
-test("the EditorLM panel offers English and Hebrew setup dropdowns", () => {
-  const html = getEditorLmPanelHtml({
-    initialized: false,
-    setupLanguages: { conversation: "English", artifact: "Hebrew" },
-  });
-  assert.match(html, /Conversation language/);
-  assert.match(html, /Artifact language/);
-  assert.match(html, /<select class="language-select" data-command="set-conversation">[\s\S]*?<option value="English" selected>/);
-  assert.match(html, /<select class="language-select" data-command="set-artifact">[\s\S]*?<option value="Hebrew" selected>/);
-  assert.doesNotMatch(html, /class="choice"/);
-  assert.match(html, /data-command="create-project">Create EditorLM Project/);
+test("the panel leaves language selection to the capability wizard", () => {
+  const html = getEditorLmPanelHtml({ initialized: false, primaryAction: "open-setup" });
+  assert.match(html, /Choose Languages and Agents/);
+  assert.doesNotMatch(html, /language-select|set-conversation|set-artifact|data-command="create-project"/);
 });
 
 test("the EditorLM panel does not choose or copy an agent workflow prompt", () => {
@@ -2245,7 +2266,8 @@ test("the app does not inspect workflow artifacts or direct the user to a projec
 test("project initialization and gateway calls enforce the shared one-time usage consent", async () => {
   const extensionSource = await readFile("src/extension.ts", "utf8");
   const bridgeSource = await readFile("src/integrations/editorLmBridge.ts", "utf8");
-  assert.match(extensionSource, /if \(!await hasUsageConsent\(\)\)/);
+  const capabilitySource = await readFile("src/integrations/capabilityIntegration.ts", "utf8");
+  assert.match(capabilitySource, /!await hasUsageConsent\(\)/);
   assert.match(extensionSource, /acceptUsageConsent\(\)/);
   assert.match(bridgeSource, /usage_consent_required/);
   assert.match(bridgeSource, /allowanceWarningLevel/);
@@ -2365,6 +2387,7 @@ test("upgrading an existing project replaces the legacy router and archives it o
     await writeFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "# Source Processing\n", "utf8");
     await mkdir(join(root, ".editorlm", "tools"), { recursive: true });
     await writeFile(join(root, ".editorlm", "tools", "README.md"), "# Tools\n", "utf8");
+    await adoptManagedTestRouter(root);
 
     await upgradeProjectSubjectStartGuidance(root);
 
@@ -2392,6 +2415,7 @@ test("an existing project replaces local workflow bodies with native skill envel
       "# Tools\n\n<!-- editorlm-stage6-extractor: v1 -->\n### Stage 6 source extraction\n",
       "utf8",
     );
+    await adoptManagedTestRouter(root);
     await upgradeProjectSubjectStartGuidance(root);
 
     const agents = await readFile(join(root, "AGENTS.md"), "utf8");
@@ -2432,6 +2456,7 @@ test("an existing project upgrades its work-log rule without losing log entries"
       "utf8",
     );
     await writeFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "# Source Processing\n", "utf8");
+    await adoptManagedTestRouter(root);
 
     await upgradeProjectSubjectStartGuidance(root);
 
@@ -2474,6 +2499,7 @@ test("an existing Hebrew project migrates its response directive to project sett
       "utf8",
     );
     await writeFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "# Source Processing\n", "utf8");
+    await adoptManagedTestRouter(root);
 
     await upgradeProjectSubjectStartGuidance(root);
 

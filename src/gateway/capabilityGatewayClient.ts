@@ -3,6 +3,7 @@ import { isCapabilityId, record, requireContract, versionParts, type CapabilityR
 import { resolveCapabilityReleases, type CapabilityTarget } from "../capabilities/resolver.js";
 import { verifyCapabilityRelease } from "../capabilities/signatures.js";
 import type { SkillGatewaySessionProvider } from "./skillGatewayClient.js";
+import { trustedServiceUrl } from "./transportPolicy.js";
 
 export interface ResolvedCapabilities {
   releases: CapabilityRelease[];
@@ -39,7 +40,7 @@ export class CapabilityGatewayClient {
     trustedKeys: ReadonlyMap<string, string | KeyObject>;
     fetchImplementation?: typeof fetch;
   }) {
-    this.base = new URL(options.serviceUrl);
+    this.base = trustedServiceUrl(options.serviceUrl, "skills", Boolean(options.fetchImplementation));
     requireContract(this.base.protocol === "https:" && !this.base.username && !this.base.password
       && !this.base.search && !this.base.hash && this.base.pathname === "/", "capability_service_invalid");
     versionParts(options.target.clientVersion);
@@ -123,8 +124,13 @@ export class CapabilityGatewayClient {
       });
       if (response.status === 401 && attempt === 0) { await response.body?.cancel(); continue; }
       if (!response.ok) {
-        await response.body?.cancel();
-        requireContract(false, response.status === 403 ? "capability_not_authorized" : "capability_service_unavailable");
+        const known = new Set(["client_update_required", "capability_release_revoked", "skill_entitlement_required", "entitlement_required", "skill_rate_limited", "rate_limited", "capability_entitlement_required", "capability_release_not_found", "capability_release_unavailable", "capability_target_incompatible", "unauthenticated"]);
+        let code: unknown;
+        try {
+          const payload = JSON.parse(Buffer.from(await boundedResponse(response, 16_384)).toString("utf8"));
+          code = payload?.error;
+        } catch { /* Unknown or oversized errors never expose server diagnostics. */ }
+        requireContract(false, typeof code === "string" && known.has(code) ? code : response.status === 403 ? "capability_not_authorized" : "capability_service_unavailable");
       }
       return response;
     }

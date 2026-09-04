@@ -1,10 +1,11 @@
 import * as fs from "node:fs/promises";
 import { createHash } from "node:crypto";
-import { isAbsolute, join, resolve } from "node:path";
+import { basename, isAbsolute, join, resolve } from "node:path";
 import { editorLmApplicationDataRoot } from "../core/usageConsent.js";
 import { atomicReplace } from "../shared/atomicReplace.js";
 import { updateOwnedCodexRegistration } from "./codexMcpOwnership.js";
 import { persistClaudeMcpRegistration } from "./claudeMcpRegistration.js";
+import { acquireOwnedFileLock } from "../shared/ownedFileLock.js";
 
 export interface RegistrationEntry {
   host: "codex" | "claude-code";
@@ -12,15 +13,19 @@ export interface RegistrationEntry {
   extensionPath: string;
   project: string;
   configPath?: string;
+  installationId?: string;
 }
-interface Inventory { schemaVersion: 1; entries: Record<string, RegistrationEntry> }
+interface Inventory { schemaVersion: 2; entries: Record<string, RegistrationEntry> }
 export function registrationInventoryRoot(): string {
   return join(editorLmApplicationDataRoot(), "EditorLM", "state", "registrations");
 }
 const identity = (entry: Pick<RegistrationEntry, "host" | "owner">) => createHash("sha256").update(JSON.stringify([entry.host, entry.owner])).digest("hex");
-function validate(entry: RegistrationEntry): void {
+const installationId = (root: string, extensionPath: string) => createHash("sha256")
+  .update(JSON.stringify([resolve(root), basename(resolve(extensionPath)).replace(/-\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u, "").toLowerCase()])).digest("hex");
+function validate(entry: RegistrationEntry, stored = true): void {
   if (!entry || !["codex", "claude-code"].includes(entry.host) || typeof entry.owner !== "string" || !entry.owner || entry.owner.length > 16384 ||
       typeof entry.extensionPath !== "string" || !isAbsolute(entry.extensionPath) || typeof entry.project !== "string" || !isAbsolute(entry.project) ||
+      stored && (typeof entry.installationId !== "string" || !/^[a-f0-9]{64}$/.test(entry.installationId)) ||
       entry.host === "codex" && (typeof entry.configPath !== "string" || !isAbsolute(entry.configPath))) throw Error("registration_inventory_invalid");
 }
 async function load(root: string): Promise<Inventory> {
@@ -29,26 +34,31 @@ async function load(root: string): Promise<Inventory> {
     const stat = await fs.lstat(file);
     if (!stat.isFile() || stat.isSymbolicLink()) throw Error("registration_inventory_unsafe");
     const value = JSON.parse(await fs.readFile(file, "utf8")) as Inventory;
-    if (value?.schemaVersion !== 1 || !value.entries || typeof value.entries !== "object" || Array.isArray(value.entries)) throw Error("registration_inventory_invalid");
+    if (value?.schemaVersion !== 2 || !value.entries || typeof value.entries !== "object" || Array.isArray(value.entries)) throw Error("registration_inventory_invalid");
     for (const [id, entry] of Object.entries(value.entries)) { validate(entry); if (identity(entry) !== id) throw Error("registration_inventory_invalid"); }
     return value;
-  } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return { schemaVersion: 1, entries: {} }; throw error; }
+  } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return { schemaVersion: 2, entries: {} }; throw error; }
 }
 async function locked<T>(root: string, action: (state: Inventory) => Promise<T>): Promise<T> {
   await fs.mkdir(root, { recursive: true });
   if ((await fs.lstat(root)).isSymbolicLink()) throw Error("registration_inventory_unsafe");
   const lockPath = join(root, "inventory.lock");
-  const lock = await fs.open(lockPath, "wx", 0o600);
+  const lock = await acquireOwnedFileLock(lockPath, "registration-inventory");
   try { return await action(await load(root)); }
-  finally { await lock.close(); await fs.unlink(lockPath); }
+  finally { await lock.release(); }
 }
 const save = (root: string, state: Inventory) => atomicReplace(join(root, "inventory.json"), JSON.stringify(state));
 
+/** Read validated cleanup intents for conservative runtime retention. */
+export async function listTrackedRegistrations(root = registrationInventoryRoot()): Promise<RegistrationEntry[]> {
+  return locked(root, async state => Object.values(state.entries).map(entry => ({ ...entry })));
+}
+
 /** Persist the cleanup intent before touching host configuration; retain failed intents for recovery. */
 export async function trackRegistration<T>(entry: RegistrationEntry, apply: () => Promise<T>, root = registrationInventoryRoot()): Promise<T> {
-  validate(entry);
+  validate(entry, false);
   return locked(root, async state => {
-    state.entries[identity(entry)] = { ...entry, extensionPath: resolve(entry.extensionPath) };
+    state.entries[identity(entry)] = { ...entry, extensionPath: resolve(entry.extensionPath), installationId: installationId(root, entry.extensionPath) };
     await save(root, state);
     return apply();
   });
@@ -60,7 +70,8 @@ async function removeEntry(state: Inventory, id: string): Promise<void> {
     // A missing project needs no cleanup; never recreate it during uninstall.
     try { await fs.lstat(entry.project); }
     catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") { delete state.entries[id]; return; } throw error; }
-    await persistClaudeMcpRegistration(entry.project);
+    const result = await persistClaudeMcpRegistration(entry.project);
+    if (result.status === "not-owned") throw Error("claude_mcp_not_owned");
   }
   delete state.entries[id];
 }
@@ -77,7 +88,7 @@ export async function cleanupInstallation(extensionPath: string, root = registra
   return locked(root, async state => {
     const result = { removed: 0, failures: [] as { id: string; error: string }[] };
     for (const [id, entry] of Object.entries(state.entries)) {
-      if (resolve(entry.extensionPath) !== resolve(extensionPath)) continue;
+      if (entry.installationId !== installationId(root, extensionPath)) continue;
       try { await removeEntry(state, id); await save(root, state); result.removed++; }
       catch (error) { result.failures.push({ id, error: error instanceof Error ? error.message : String(error) }); }
     }

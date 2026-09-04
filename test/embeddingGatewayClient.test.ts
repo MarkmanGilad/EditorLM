@@ -23,7 +23,7 @@ test("Stage 7 client sends only validated chunks to the fixed embedding endpoint
         model: "text-embedding-3-large",
         embeddings: [[0.1, 0.2], [0.3, 0.4]],
         usage: { totalTokens: 12 },
-      }), { status: 200 });
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
     },
   });
 
@@ -40,7 +40,7 @@ test("Stage 7 client refuses malformed gateway output and local unsafe requests"
     gatewayUrl: "https://editorlm.example",
     publishableKey: "public-key",
     sessionProvider: { getActiveAccessToken: async () => "session-token" },
-    fetchImplementation: async () => new Response(JSON.stringify({ model: "text-embedding-3-large", embeddings: [["not-a-number"]], usage: { totalTokens: 1 } }), { status: 200 }),
+    fetchImplementation: async () => new Response(JSON.stringify({ model: "text-embedding-3-large", embeddings: [["not-a-number"]], usage: { totalTokens: 1 } }), { status: 200, headers: { "Content-Type": "application/json" } }),
   });
 
   await assert.rejects(() => client.embed({ ...validRequest, sourcePath: "sources/private.pdf" }), /may contain only/);
@@ -85,7 +85,7 @@ test("Stage 7 client refreshes and retries exactly once after an unauthorized ga
         model: "text-embedding-3-large",
         embeddings: [[0.1, 0.2], [0.3, 0.4]],
         usage: { totalTokens: 12 },
-      }), { status: 200 });
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
     },
   });
 

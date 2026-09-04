@@ -21,9 +21,8 @@ async function preparePublication(inputs, keys) {
   for (const { release, envelope } of rows) {
     sql.push(`insert into public.capability_catalog (capability_id, category) values (${quote(release.id)}, ${quote(release.category)}) on conflict (capability_id) do nothing;`);
     sql.push(`insert into public.account_capability_entitlements (account_id, capability_id) select account.id, ${quote(release.id)} from public.editorlm_accounts account where account.status = 'active' and exists (select 1 from public.capability_catalog where capability_id = ${quote(release.id)} and active) on conflict (account_id, capability_id) do nothing;`);
-    // The database immutability trigger rejects a changed envelope at an existing
-    // version. Retrying identical bytes does not reactivate revoked releases.
-    sql.push(`insert into public.capability_releases (capability_id, version, status, signed_envelope) values (${quote(release.id)}, ${quote(release.version)}, 'published', ${quote(JSON.stringify(envelope))}::jsonb) on conflict (capability_id, version) do update set signed_envelope = excluded.signed_envelope;`);
+    // A retry never rewrites immutable bytes or changes release status.
+    sql.push(`insert into public.capability_releases (capability_id, version, status, signed_envelope) values (${quote(release.id)}, ${quote(release.version)}, 'published', ${quote(JSON.stringify(envelope))}::jsonb) on conflict (capability_id, version) do nothing;`);
   }
   sql.push("commit;", "");
   return sql.join("\n");

@@ -59,9 +59,9 @@ begin
     'Before installing EditorLM',
     'Confirm both usage conditions',
     '{#SetupInstruction}' + #13#10 + #13#10 +
-    'EditorLM also registers and allows its five local Codex tools so they can run without repeated prompts. You can remove them later. These acknowledgements do not authorize a future token purchase.',
+    'Choose your agent and approve its account and connection permissions later in setup. These acknowledgements do not authorize an agent download or a future token purchase.',
     False, False);
-  UsageConsentPage.Add('Codex uses my ChatGPT account and is subject to my ChatGPT plan and usage limits.');
+  UsageConsentPage.Add('Allow EditorLM local tools, including embedding and semantic search, for my projects. Native agent trust controls still apply.');
   UsageConsentPage.Add('Embeddings and semantic search consume EditorLM tokens; any applicable token charges are paid to EditorLM under my EditorLM plan.');
 end;
 
@@ -85,10 +85,10 @@ begin
   StateDirectory := ExpandConstant('{localappdata}\EditorLM\state');
   ConsentPath := StateDirectory + '\usage-consent.json';
   ConsentJson := '{' + #13#10 +
-    '  "schemaVersion": 2,' + #13#10 +
-    '  "chatGptAccountAccepted": true,' + #13#10 +
+    '  "schemaVersion": 3,' + #13#10 +
+    '  "localToolsAccepted": true,' + #13#10 +
     '  "editorLmTokenCostsAccepted": true,' + #13#10 +
-    '  "codexToolsAccepted": true' + #13#10 +
+    '  "hosts": {}' + #13#10 +
     '}' + #13#10;
   if (not ForceDirectories(StateDirectory)) or
      (not SaveStringToFile(ConsentPath, ConsentJson, False)) then

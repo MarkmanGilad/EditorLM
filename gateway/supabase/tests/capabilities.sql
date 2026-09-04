@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(18);
+select plan(21);
 
 insert into auth.users (id, email, aud, role, encrypted_password, created_at, updated_at)
 values ('79000000-0000-4000-8000-000000000001', 'capabilities@example.invalid', 'authenticated', 'authenticated', '', now(), now());
@@ -32,6 +32,9 @@ select is(public.authorize_capability_request('medical.il-disability', '999.0.0'
 select set_config('request.jwt.claim.sub', '79000000-0000-4000-8000-000000000001', true);
 select throws_ok($$update public.capability_releases set signed_envelope = '{}' where capability_id = 'medical.il-disability' and version = '999.0.0'$$, 'P0001', 'capability_release_immutable', 'published bytes cannot be changed');
 select throws_ok($$delete from public.capability_releases where capability_id = 'medical.il-disability' and version = '999.0.0'$$, 'P0001', 'capability_release_immutable', 'release history cannot be deleted');
+select throws_ok($$truncate public.capability_releases$$, 'P0001', 'capability_release_immutable', 'release history cannot be truncated');
+insert into public.capability_catalog (capability_id, category) values ('expertise.trigger-test', 'expertise');
+select ok(exists(select 1 from public.account_capability_entitlements where account_id = auth.uid() and capability_id = 'expertise.trigger-test'), 'catalog insertion provisions active accounts');
 update public.skill_entitlements set enabled = false where account_id = auth.uid();
 select is(public.authorize_capability_request('medical.il-disability', '999.0.0'), 'capability_entitlement_required', 'base entitlement remains mandatory');
 update public.skill_entitlements set enabled = true where account_id = auth.uid();
@@ -41,6 +44,7 @@ select throws_ok($$update public.capability_releases set status = 'published', r
 select ok(not exists(select 1 from public.list_capability_releases() where version = '999.0.0'), 'revoked version is not advertised');
 select ok(not has_table_privilege('authenticated', 'public.capability_releases', 'INSERT'), 'client cannot publish releases directly');
 select ok(not has_table_privilege('authenticated', 'public.account_capability_entitlements', 'SELECT'), 'client cannot read other accounts eligibility');
+select ok(not has_table_privilege('authenticated', 'public.capability_catalog', 'SELECT'), 'client cannot read the catalog table directly');
 
 select * from finish();
 rollback;
