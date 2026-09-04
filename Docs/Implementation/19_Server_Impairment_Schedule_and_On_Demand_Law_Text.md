@@ -1,6 +1,6 @@
 # Stage 19 — Server Impairment Schedule and On-Demand Local Law Text
 
-**Status:** Implemented in the 1.3.1 codebase; hosted deployment and installed end-to-end evaluation remain. Stage 16 is the historical local baseline.
+**Status:** **Delivered in the 1.3.1 codebase and deployed.** The managed service is live and reports dataset version 1.0.0. Installed authenticated parity, privacy, latency, migration, rollback, and failure-mode evaluation remain release gates, tracked in [Release Readiness](../Operations/Release_Readiness.md). Stage 16 is the archived local baseline.
 
 ## Implementation outcome
 

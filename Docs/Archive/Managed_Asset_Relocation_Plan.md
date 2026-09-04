@@ -1,5 +1,7 @@
 # Managed Asset Relocation Plan
 
+> **Archived.** Superseded by [Stage 13 — Server Skills and Protected Hosted Assets](../Implementation/13_Server_Skills_and_Protected_Hosted_Assets.md). Historical analysis only.
+
 **Status: Superseded on 2026-09-02 by Stage 13 Server Skills and Protected Hosted
 Assets.** Retained only as historical analysis of a per-machine asset-store option.
 
@@ -8,7 +10,7 @@ Assets.** Retained only as historical analysis of a per-machine asset-store opti
 The per-machine relocation described below was declined because it only moved readable
 assets between local directories. The later product decision is different: managed
 default skill bodies will be delivered as complete authenticated server payloads under
-[Stage 13](Implementation/13_Server_Skills_and_Protected_Hosted_Assets.md), while
+[Stage 13](../Implementation/13_Server_Skills_and_Protected_Hosted_Assets.md), while
 meaningful native Codex skill stubs and user-owned skills remain local.
 
 **Rationale**

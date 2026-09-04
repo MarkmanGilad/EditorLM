@@ -8,9 +8,9 @@ The product may later become a branded standalone Code - OSS desktop app.
 
 ## Source of truth
 
-- Product direction: `Docs/EditorLM_Project_Summary.md`
+- Product direction: `Docs/Product/EditorLM_Project_Summary.md`
 - Documentation index: `Docs/Repository_Context.md`
-- Implementation stages: `Docs/Implementation/`
+- Implementation stages and completion register: `Docs/Implementation/00_Overview.md`
 - Project-shell and default-skill generation: `src/project/projectInitializer.ts`
 
 Update `Docs/Repository_Context.md` when adding, deleting, renaming, or materially repurposing a Markdown document.

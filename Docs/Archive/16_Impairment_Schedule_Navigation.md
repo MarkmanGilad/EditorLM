@@ -1,5 +1,7 @@
 # Revised plan: impairment-first medical evidence workflow
 
+> **Archived.** Delivered as the local baseline, then superseded by [Stage 19 — Server Impairment Schedule and On-Demand Local Law Text](../Implementation/19_Server_Impairment_Schedule_and_On_Demand_Law_Text.md). Kept for traceability; the impairment-first workflow it defines remains in force through Stage 19.
+
 **Status:** Implemented historical local baseline. Version 1.3.0 replaces local structured JSON and TypeScript lookup with the Stage 19 authenticated server lookup while preserving the impairment-first workflow and retained local law HTML.
 
 ## Purpose

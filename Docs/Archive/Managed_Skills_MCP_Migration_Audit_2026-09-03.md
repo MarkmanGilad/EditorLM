@@ -1,5 +1,7 @@
 # Managed Skills and MCP Migration Audit — 2026-09-03
 
+> **Archived.** A dated point-in-time audit. Findings it raised are either resolved in later releases or carried in the [completion register](../Implementation/00_Overview.md); do not read it as current state.
+
 ## Scope and method
 
 This audit read every managed skill body, every included managed reference, all thirteen local activation envelopes, the repository and project `AGENTS.md` guidance, the protected tool guide, the MCP schemas/dispatch/registration list, and the current managed-tool implementation. It compared the local-to-server relocation and the later direct-script-to-MCP migration with the current Stage 9, Stage 10, Stage 20, implementation log, and OCR triage plan.

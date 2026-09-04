@@ -1,5 +1,7 @@
 # Stage 15 — Remaining Implementation and Release Work
 
+> **Archived.** Split on 2026-09-04: the completion ledger became the [implementation completion register](../Implementation/00_Overview.md), and the evaluation list became [Release Readiness](../Operations/Release_Readiness.md). Its status rows were already out of date when it was archived. Kept for traceability only.
+
 **Status:** Active consolidated tracker. This is the only implementation-stage document that lists work intentionally left for later. Earlier stage documents retain their technical specifications but do not maintain separate deferred-work lists.
 
 ## Completion ledger
@@ -7,7 +9,7 @@
 | Stage | Implementation status | Work still required |
 | --- | --- | --- |
 | 1 — Project Setup | **Finished and packaged in version 0.2.9** | None for the implemented beta scope. |
-| 1A — Project File Visibility Toggle | **Finished** | None. |
+| 1A — Project File Visibility Toggle | **Finished historical behavior** | Stage 21 plans to retire the selector and migrate managed Explorer exclusions to clean view. |
 | 2 — Project Subject | **Finished** | None. |
 | 3 — Add Sources | **Finished** | None. |
 | 4 — Source Registration and Status | **Finished** | None. |
@@ -22,7 +24,22 @@
 | 13 — Server Skills and Protected Hosted Assets | **Implemented in the 1.2.0 codebase; not deployed** | Fix first: `on_auth_user_created` never inserts a `skill_entitlements` row, and migration `202609030001` backfilled only accounts existing at that time, so every account created after 2026-09-03 gets `entitlement_required` from `authorize_skill_request`. Extend the trigger and backfill. Then deploy and configure the Python skill service, and run paired full-local versus server-body Codex evaluation, compaction/reload tests, disclosure-resistance tests, and installed new/migrated-project checks. Claude remains a later separately evaluated adapter. |
 | 14 — Production Deployment and Operations | **Partially implemented** | The embedding gateway is deployed. Production readiness still needs a domain/auth completion page, custom SMTP, signed distribution, monitoring, incident response, rollback, support ownership, and an approved payment model before paid service. |
 | 17 — Managed Skill Assets and Project Guidance | **Implemented baseline; delivery superseded by Stage 13 in 1.2.0** | Verify the packaged VSIX on a new project and a migrated existing project; native managed envelopes replace local bodies while user skills and project settings remain preserved. |
+| 18 — Word HTML Finalization | **Partially implemented** | Verify actual Word automation and rendered output; preserve the no-Word fallback and platform-specific limitations during Stage 21. |
 | 19 — Server Impairment Schedule and On-Demand Local Law Text | **Implemented in the 1.3.0 codebase; not deployed** | Deploy and configure the managed Python service, then run installed authenticated parity, privacy, latency, migration, rollback, disclosure-resistance, and failure-mode evaluations. FastAPI endpoint tests also remain to be executed in an environment with the service dependencies installed. |
+| 20 — Managed Local Operations through MCP | **Implemented boundary** | Installed workflow and platform verification remains; Stage 21 adds scoped optional-tool exposure and dynamic OCR languages without weakening source review. |
+| 21 — Capability Packages and Agent Selection | **Implementation plan completed for review; not implemented** | Complete P0–P7 in the linked plan: catalog/entitlements, transactions, host adapters, medical split, OCR-language packages/tool, setup UI, migrations/uninstall, and Windows/macOS release evidence. |
+
+## Planned capability and multi-agent installation track
+
+[Stage 21](../Implementation/21_Capability_Packages_and_Agent_Selection.md) is the implementation contract for the requested modular setup. Its scope includes both Codex and Claude Code in VS Code, with at least one required, separate native stubs, one optional medical expertise package, and adding OCR languages during work. Claude is included in this track rather than an unspecified future adapter; older stage descriptions refer to their original scope.
+
+- [ ] P0: Record baseline/new-account entitlement behavior and installed host/platform probe results; coordinate entitlement fixes with the accounts/billing track.
+- [ ] P1–P2: Implement signed catalog/release contracts, ownership/state and recoverable asynchronous installation.
+- [ ] P3–P4: Implement both provider adapters and independent runtimes, separate envelopes/routers, optional medical assets/tools, migration and uninstall.
+- [ ] P5–P6: Implement OCR-language selection and the later language-addition tool, dynamic setup cards, localizations and clean-view migration.
+- [ ] P7: Pass the contract's acceptance/platform matrix and old/new-client rollout/rollback checks; record unresolved release gates explicitly.
+
+No item is marked implemented by the plan review. Existing source-processing, native macOS OCR, hosted-service, Word-output, and signing evaluation gates remain until verified. Resolve the release version against concurrent work before packaging.
 
 ## Consolidated release evaluations
 
@@ -45,7 +62,7 @@ These checks validate finished implementation; they are not additional user-faci
 - Encrypted evidence-PDF input and generated evidence-packet index pages.
 - Payment collection, subscriptions, Stripe, taxes, and paid top-ups. Access, credit
   accounting, and payment are now planned in
-  [Accounts, Self-Signup, and Billing Plan](../Accounts_Signup_and_Billing_Plan.md);
+  [Accounts, Self-Signup, and Billing Plan](../Accounts_and_Billing/00_Accounts_Signup_and_Billing_Plan.md);
   its Phase A (free self-signup with a credit ledger and manual grants) is intended to
   replace invite-only access before the beta widens, and its Phase B remains outside the
   closed beta.

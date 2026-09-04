@@ -1,5 +1,7 @@
 # Code and Guidance Review — outstanding items
 
+> **Archived.** A dated review snapshot taken after release 1.2.1. Anything still outstanding belongs in a stage document or [Release Readiness](../Operations/Release_Readiness.md), not here.
+
 **Status: current state as of 2026-09-03, after release 1.2.1.** The findings that were
 accepted and implemented in 1.1.4 have been removed from this document along with the
 review discussion, verdicts, and open questions that produced them;

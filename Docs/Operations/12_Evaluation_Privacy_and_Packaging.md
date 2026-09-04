@@ -1,6 +1,6 @@
 # Stage 12 — Evaluation, Privacy, and Packaging
 
-**Status:** **Not finished.** Windows and unsigned macOS beta packages exist, but the required release evaluations are incomplete. Stage 15 is the only consolidated status checklist; this document retains the detailed evaluation procedures.
+**Status:** **Standing release gate, not a stage that completes.** Windows and unsigned macOS beta packages exist, but the required release evaluations are incomplete. [Release Readiness](Release_Readiness.md) is the consolidated checklist; this document retains the detailed evaluation procedures.
 
 ## Intended goal
 

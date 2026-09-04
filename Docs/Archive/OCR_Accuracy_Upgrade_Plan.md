@@ -1,5 +1,7 @@
 # EditorLM OCR Review Triage
 
+> **Archived.** Describes OCR review triage as implemented in 1.1.3. Retained as the record of that decision; current OCR behaviour is specified in [Stage 10](../Implementation/10_OCR_and_Agent_Reviewed_Text.md).
+
 **Status: implemented in 1.1.3.** This document describes the behaviour now in the
 product and the items deliberately left out of it. The design rationale, threshold
 sweep, implementation steps, verification plan, and acceptance criteria were removed

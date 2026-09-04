@@ -1,6 +1,8 @@
 # Stage 14 — Production Deployment and Operations
 
-**Status:** **Partially implemented.** The beta gateway is deployed and verified; full production distribution and operations are not implemented. The remaining work is tracked only in Stage 15.
+> **Moved on 2026-09-04** from `Docs/Implementation/` into the Accounts and Billing track, keeping stage number 14. It covers both account/email operations and product distribution, signing, monitoring, and support ownership; the distribution half must not be lost inside the billing work. Execution order is set by the [Accounts and Billing roadmap](01_Overview.md).
+
+**Status:** **Partially implemented.** The beta gateway is deployed and verified; full production distribution and operations are not implemented. The remaining work is tracked in the [Accounts and Billing roadmap](01_Overview.md) and [Release Readiness](../Operations/Release_Readiness.md).
 
 ## Goal
 
@@ -29,9 +31,9 @@ Deploy the approved EditorLM services and distribute supported EditorLM releases
 - Stage 8 local embedding/index flow uses the gateway successfully in a controlled test environment.
 - Stage 9 writing and delivery workflows are implemented and behaviorally evaluated.
 - Stage 10 OCR is implemented and its selected release evaluations pass.
-- Stage 11 directed document retrieval is either implemented or excluded from the target release in Stage 15.
+- Stage 11 directed document retrieval is either implemented or explicitly excluded from the target release in [Future Plans](../Future_Plans/11_Directed_Document_Retrieval_for_Evidence_Gaps.md).
 - Stage 12 evaluation, privacy, packaging, and recovery criteria are approved.
-- Stage 13 server-skills service is implemented and approved for production use, or explicitly excluded from the target release in Stage 15.
+- Stage 13 server-skills service is deployed; its remaining installed-behaviour evaluation passes the applicable [Release Readiness](../Operations/Release_Readiness.md) gates.
 - The selected cloud host, domain, email provider, deployment pipeline, and support owner are explicitly approved.
 - A production SMTP provider, sender domain, authentication records, and email-delivery monitoring are configured and tested.
 

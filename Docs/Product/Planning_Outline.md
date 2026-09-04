@@ -22,20 +22,14 @@
 
 ## Status
 
-The product concept and the numbered implementation-stage structure have been approved. This document records the enduring product direction, major decisions, and the remaining planning work. [Implementation Stages](Implementation/00_Overview.md) is the single authoritative build order and implementation-status record.
+The product concept and the numbered implementation-stage structure have been approved. This document records the enduring product direction, major decisions, and the remaining planning work. [Implementation Stages](../Implementation/00_Overview.md) is the single authoritative build order and implementation-status record.
 
 ## Implementation status
 
-Stages 1 through 4 are implemented locally:
-
-1. Project Setup
-2. Project Subject
-3. Add Sources
-4. Source Registration and Status
-
-Stage 4 owns automatic source registration and status for every supported format. Stage 5 has an implementation plan for user-approved Codex processing of relevant sources, including the evidence-gap review before planning, using originals when directly readable and Stage 6 parsed text otherwise. Stage 6 owns local format conversion and image-vision guidance. Stage 9 owns the short Plan → Draft → Review and Verify → Finalize flow, including workflows that begin from a user-supplied starter document. Stage 10 owns local OCR and Codex review of uncertain recognized text. Stage 11 owns narrow, gap-triggered document retrieval using the user's own authenticated browser session. Stage 12 owns packaging and release readiness; current development and testing use the VSIX directly. The detailed status and acceptance criteria for every stage belong in [Implementation Stages](Implementation/00_Overview.md), not in a second sequence here.
-
-The draft [Corpus Navigation and Knowledge Architecture](Corpus_Navigation_and_Knowledge_Architecture.md) is the **central design document for EditorLM's main advantage**: it lets Codex understand and narrow a very large corpus without reading every source. It defines the Level A–D knowledge artifacts, progressive overview hierarchy, source-to-artifact links, and Codex reading order. All AI Source Processing, retrieval, summary, and verification decisions must follow this document; its open decisions must be resolved before AI Source Processing is implemented.
+This document does not track implementation status. The authoritative record is the
+[implementation completion register](../Implementation/00_Overview.md), and release gates are in
+[Release Readiness](../Operations/Release_Readiness.md). What follows is the enduring product direction
+and the ordered planning decisions behind it.
 
 ## Approved product direction
 
@@ -167,7 +161,7 @@ Show processing progress, completed/failed files, actual token usage where the p
 
 ### 6. Design corpus research and evidence grounding
 
-Treat [Corpus Navigation and Knowledge Architecture](Corpus_Navigation_and_Knowledge_Architecture.md) as the authoritative design for how Codex enters, narrows, and verifies the corpus. Its Level A overview, Level B general summaries, Level C context summaries, and Level D source material are not incidental generated files: together they are the product capability that makes EditorLM substantially more useful than an ordinary Codex workspace for a large document collection.
+Treat [Corpus Navigation and Knowledge Architecture](../Architecture/Corpus_Navigation_and_Knowledge_Architecture.md) as the authoritative design for how Codex enters, narrows, and verifies the corpus. Its Level A overview, Level B general summaries, Level C context summaries, and Level D source material are not incidental generated files: together they are the product capability that makes EditorLM substantially more useful than an ordinary Codex workspace for a large document collection.
 
 Define the corpus source map: a compact representation of what each source contains, used before opening original passages. For an ordinary question, Codex searches this map and the local retrieval index, then reads the relevant original passages before responding.
 
@@ -217,26 +211,26 @@ Define privacy disclosures clearly: local project data remains in the project; s
 
 ### 10. Create the technical implementation plan
 
-The detailed, authoritative build order is the numbered [Implementation Stages](Implementation/00_Overview.md):
+The detailed, authoritative build order is the numbered [Implementation Stages](../Implementation/00_Overview.md):
 
-1. [Project Setup](Implementation/01_Project_Setup.md) — implemented
-2. [Project Subject](Implementation/02_Project_Subject.md) — implemented
-3. [Add Sources](Implementation/03_Add_Sources.md) — implemented
-4. [Source Registration and Status](Implementation/04_Source_Discovery_and_Status.md) — implemented
-5. [Processing Readable Text Sources](Implementation/05_Basic_Source_Processing.md) — guidance implemented; validate in a real Codex session
-6. [Format Processing and Source Locations](Implementation/06_Format_Processing_and_Source_Locations.md)
-7. [EditorLM Account and Embedding Gateway](Implementation/07_EditorLM_Account_and_Gateway.md)
-8. [Embeddings and Semantic Retrieval](Implementation/08_Embeddings_and_Semantic_Retrieval.md)
-9. [Planning, Drafting, Verification, and Delivery](Implementation/09_Planning_Drafting_Verification_and_Delivery.md)
-10. [OCR and Agent-Reviewed Text](Implementation/10_OCR_and_Agent_Reviewed_Text.md)
-11. [Directed Document Retrieval for Evidence Gaps](Implementation/11_Directed_Document_Retrieval_for_Evidence_Gaps.md)
-12. [Evaluation, Privacy, and Packaging](Implementation/12_Evaluation_Privacy_and_Packaging.md)
-13. [Server Skills and Protected Hosted Assets](Implementation/13_Server_Skills_and_Protected_Hosted_Assets.md)
-14. [Production Deployment and Operations](Implementation/14_Production_Deployment_and_Operations.md)
+1. [Project Setup](../Implementation/01_Project_Setup.md) — implemented
+2. [Project Subject](../Implementation/02_Project_Subject.md) — implemented
+3. [Add Sources](../Implementation/03_Add_Sources.md) — implemented
+4. [Source Registration and Status](../Implementation/04_Source_Discovery_and_Status.md) — implemented
+5. [Processing Readable Text Sources](../Implementation/05_Basic_Source_Processing.md) — guidance implemented; validate in a real Codex session
+6. [Format Processing and Source Locations](../Implementation/06_Format_Processing_and_Source_Locations.md)
+7. [EditorLM Account and Embedding Gateway](../Implementation/07_EditorLM_Account_and_Gateway.md)
+8. [Embeddings and Semantic Retrieval](../Implementation/08_Embeddings_and_Semantic_Retrieval.md)
+9. [Planning, Drafting, Verification, and Delivery](../Implementation/09_Planning_Drafting_Verification_and_Delivery.md)
+10. [OCR and Agent-Reviewed Text](../Implementation/10_OCR_and_Agent_Reviewed_Text.md)
+11. [Directed Document Retrieval for Evidence Gaps](../Future_Plans/11_Directed_Document_Retrieval_for_Evidence_Gaps.md)
+12. [Evaluation, Privacy, and Packaging](../Operations/12_Evaluation_Privacy_and_Packaging.md)
+13. [Server Skills and Protected Hosted Assets](../Implementation/13_Server_Skills_and_Protected_Hosted_Assets.md)
+14. [Production Deployment and Operations](../Accounts_and_Billing/14_Production_Deployment_and_Operations.md)
 
 Each stage needs a narrow scope, acceptance criteria, tests, documentation updates, and human review before the next stage.
 
-The implementation stages do not replace the [Corpus Navigation and Knowledge Architecture](Corpus_Navigation_and_Knowledge_Architecture.md). That document is the cross-stage specification for EditorLM's core corpus advantage, and Stages 5, 6, and 8 implement its artifact structure and Codex navigation behavior.
+The implementation stages do not replace the [Corpus Navigation and Knowledge Architecture](../Architecture/Corpus_Navigation_and_Knowledge_Architecture.md). That document is the cross-stage specification for EditorLM's core corpus advantage, and Stages 5, 6, and 8 implement its artifact structure and Codex navigation behavior.
 
 ### 11. Plan later product stages without implementing them now
 

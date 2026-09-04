@@ -1,6 +1,6 @@
 # Stage 7 — EditorLM Account and Embedding Gateway
 
-**Status:** **Finished for the invite-only beta.** The Supabase account schema, narrow embedding gateway, server-side provider secret, sign-in screen, allowance behavior, migrations, and end-to-end requests are deployed and live-verified. Full production operations are tracked in Stage 15.
+**Status:** **Finished for the invite-only beta.** The Supabase account schema, narrow embedding gateway, server-side provider secret, sign-in screen, allowance behavior, migrations, and end-to-end requests are deployed and live-verified. Full production operations are tracked in the [Accounts and Billing roadmap](../Accounts_and_Billing/01_Overview.md).
 
 ## Goal
 
@@ -53,7 +53,7 @@ The local extension retains the project files, source text, summaries, vectors, 
 6. Run an invite-only allowance-based beta.
 7. Connect Stage 8's local embedding/index work to this gateway.
 
-The detailed product and privacy requirements are in [EditorLM Account and Embedding Gateway](../EditorLM_Account_and_Gateway.md).
+The continuing product, gateway and privacy requirements are consolidated in [Accounts, Self-Signup, and Billing Plan](../Accounts_and_Billing/00_Accounts_Signup_and_Billing_Plan.md#existing-account-and-gateway-contract). This stage records the original invite-only implementation; new account/billing work is tracked in the [separate roadmap](../Accounts_and_Billing/01_Overview.md).
 
 ## Acceptance criteria
 

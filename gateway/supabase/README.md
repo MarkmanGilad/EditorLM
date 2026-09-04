@@ -12,7 +12,7 @@ This folder contains the deployment material for the hosted EditorLM account, em
    values ('user@example.com');
    ```
 
-   New beta invitations receive the default free allowance of 1,000,000 embedding tokens.
+   New beta invitations receive the default free allowance of 2,000,000 embedding tokens.
 
 3. Configure a passwordless email redirect URI for the EditorLM VS Code extension.
 4. Set `OPENAI_API_KEY` only as an Edge Function secret. Never place it in this repository or the extension.

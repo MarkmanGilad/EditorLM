@@ -6,9 +6,10 @@ EditorLM helps users write documents grounded in their sources.
 
 ## Source of truth
 
-- Product direction: `Docs/EditorLM_Project_Summary.md`
+- Product direction: `Docs/Product/EditorLM_Project_Summary.md`
 - Documentation index: `Docs/Repository_Context.md`
-- Implementation stages: `Docs/Implementation/`
+- Implementation stages and completion register: `Docs/Implementation/00_Overview.md`
+
 - Managed project-shell assets: `resources/project-shell/`; installation and rendering: `src/project/projectAssets.ts`
 
 Update `Docs/Repository_Context.md` when adding, deleting, renaming, or materially repurposing a Markdown document.

@@ -1,6 +1,6 @@
 # Stage 9 — Planning, Drafting, Verification, and Delivery
 
-**Status:** **Finished.** Planning, drafting, combined review/verification, finalization, Hebrew DOCX generation, structural validation, template routing, and original-page evidence packets are implemented. Remaining release evaluation and optional future packet features are tracked only in Stage 15.
+**Status:** **Finished.** Planning, drafting, combined review/verification, finalization, Hebrew DOCX generation, structural validation, template routing, and original-page evidence packets are implemented. Remaining release evaluation is tracked in [Release Readiness](../Operations/Release_Readiness.md); optional future packet features are not committed work.
 
 ## Implemented source-page evidence-packet core
 
@@ -22,7 +22,7 @@ The automated core tests retain schema-version-1 compatibility and cover schema-
 
 The normal outputs are an approved selection JSON in `work/`, optional verified cover PDFs in `work/`, a sectioned copied-page PDF and provenance manifest in `work/`, and a separately cited Markdown summary or user-requested DOCX. The same source/page verification rules apply in every domain. For medical records specifically, the skill must not infer a diagnosis from a medication, measurement, or isolated finding; must distinguish documented facts from organization or user context; and must disclose uncertain transcription, retrieval limitations, and the need for user/professional review. This is a safety profile for the general delivery capability, not a separate workflow stage.
 
-Core acceptance now covers exact agreement between the approved selection and output pages, unchanged source bytes, correct manifest mappings, path/source-change rejection, atomic validation failure, and owned-orphan recovery after simulated mid-publication process termination. The consolidated release-evaluation requirements are recorded in Stage 15. Retrieval recall is evaluated under Stage 8; page text/provenance is evaluated under Stage 10.
+Core acceptance now covers exact agreement between the approved selection and output pages, unchanged source bytes, correct manifest mappings, path/source-change rejection, atomic validation failure, and owned-orphan recovery after simulated mid-publication process termination. The consolidated release-evaluation requirements are recorded in [Release Readiness](../Operations/Release_Readiness.md). Retrieval recall is evaluated under Stage 8; page text/provenance is evaluated under Stage 10.
 
 Exact-page navigation is implemented in EditorLM's packaged read-only PDF viewer. It embeds the Apache-2.0 `mathematic.vscode-pdf` 0.1.11/PDF.js assets. EditorLM validates project-relative Unicode PDF paths and positive page numbers. For an open PDF it reveals the existing panel and sends `goToPage`; otherwise it stores one short-lived request keyed by the fragment-free file path and injects that page when the panel resolves. The webview waits for `pdfViewer.pagesPromise`, applies the page directly, and confirms it through the local **EditorLM PDF Navigation** output channel. This retains the upstream page-readiness correction while removing exact-page links' dependency on VS Code preserving a custom-document URI fragment. Automated source/ordering coverage passes; the packaged VSIX click test remains a release evaluation.
 

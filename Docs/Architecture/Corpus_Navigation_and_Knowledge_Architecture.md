@@ -1,6 +1,6 @@
 # Corpus Navigation and Knowledge Architecture
 
-**Status:** Draft for product review. This document defines the proposed complete picture of how Codex finds, narrows, reads, and verifies source material. It does not authorize implementation yet.
+**Status:** Implemented cross-stage architecture. This document defines how the agent finds, narrows, reads, and verifies source material; Stages 5, 6, 8, and 10 implement its artifact structure and navigation behavior. Release evaluation remains in [Release Readiness](../Operations/Release_Readiness.md).
 
 ## Contents
 

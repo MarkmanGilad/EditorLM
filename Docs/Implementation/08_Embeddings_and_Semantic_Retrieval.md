@@ -1,6 +1,6 @@
 # Stage 8 — Embeddings and Semantic Retrieval
 
-**Status:** **Finished.** The local embedding/retrieval implementation, deployed Supabase gateway, shared consent, allowance warnings, recovery behavior, and universal typed page-aware indexing are implemented and verified. All remaining release evaluation and post-beta payment work is tracked only in Stage 15.
+**Status:** **Finished.** The local embedding/retrieval implementation, deployed Supabase gateway, shared consent, allowance warnings, recovery behavior, and universal typed page-aware indexing are implemented and verified. Remaining release evaluation is tracked in [Release Readiness](../Operations/Release_Readiness.md); post-beta payment work is in the [Accounts and Billing roadmap](../Accounts_and_Billing/01_Overview.md).
 
 ## Goal
 
@@ -220,7 +220,7 @@ Keyword search remains a normal Codex/workspace operation for names, quotations,
 4. **Implemented locally:** two required installer/first-run acknowledgements, shared user-level consent enforcement, automatic managed-skill embedding, and 75%/exhaustion warnings.
 5. **Verified through the packaged setup:** version `0.0.117` installed successfully into the EditorLM profile, activated the extension and local bridge, registered the MCP tools, and supported the real-project embedding/retrieval and post-deployment smoke tests. The separate VSIX-only fallback remains to be checked.
 6. **Verified externally:** the three Stage 7/8 migrations and matching Edge Function were deployed together; the migrated-schema pgTAP suite passed all 23 assertions, post-deployment schema/function checks passed, one consent-gated semantic search returned three current results, and a duplicate-request concurrency test produced exactly one execution with zero stranded reservation.
-7. **Implementation finished:** cross-format and release evaluation is recorded in Stage 15 rather than maintained in this stage.
+7. **Implementation finished:** cross-format and release evaluation is recorded in [Release Readiness](../Operations/Release_Readiness.md) rather than maintained in this stage.
 
 ## Verified real-project beta evidence
 
@@ -324,4 +324,4 @@ Page metadata is required for ordinary citation checking, source navigation, leg
 - Return exact source path and page metadata from `semantic_search_sources` for every paginated result. Codex still opens the canonical text or original page before relying on the result.
 - Increment the local index schema safely. Mark affected existing sources stale and re-embed only chunks whose old vectors cannot be reused with proven text and identity equivalence; explain any one-time allowance impact concisely.
 
-Implemented coverage confirms single- and multi-page semantic units, typed quote/vector round trips, SQLite schema-3 migration, semantic-result compatibility, and exact page-span retrieval. Existing overlap, long-source, stale-source, and incremental-reuse tests remain green. The representative recall release gate and its 95% candidate-page target are consolidated in Stage 15; the target is not a promise of exhaustive retrieval.
+Implemented coverage confirms single- and multi-page semantic units, typed quote/vector round trips, SQLite schema-3 migration, semantic-result compatibility, and exact page-span retrieval. Existing overlap, long-source, stale-source, and incremental-reuse tests remain green. The representative recall release gate and its 95% candidate-page target are consolidated in [Release Readiness](../Operations/Release_Readiness.md); the target is not a promise of exhaustive retrieval.

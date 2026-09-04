@@ -1,5 +1,7 @@
 # Managed Skill Assets and Project Guidance
 
+> **Archived.** Delivered as the packaged-Markdown baseline, then superseded for skill delivery by [Stage 13 — Server Skills and Protected Hosted Assets](../Implementation/13_Server_Skills_and_Protected_Hosted_Assets.md). Its static router and managed Python-tool asset rules remain in force.
+
 **Status:** **Implemented historical baseline, superseded for managed skill delivery by Stage 13 in 1.2.0.** The static router and managed Python-tool asset rules remain active; complete skill bodies now live only in the server source tree and projects receive native activation envelopes.
 
 ## Purpose

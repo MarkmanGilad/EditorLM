@@ -1,5 +1,7 @@
 # Stage 20 — Managed local operations through MCP
 
+**Status:** **Delivered.** Every managed local operation is exposed as a task-level MCP tool routed through the authenticated workspace-bound bridge, and the protected tool guide contains no direct `.editorlm/tools/` invocation, meeting this stage's completion criterion. Installed-VSIX acceptance evidence is not recorded; see [Release Readiness](../Operations/Release_Readiness.md).
+
 ## Decision
 
 Replace agent-initiated execution of EditorLM-managed Python scripts with a small, task-level MCP interface. The MCP server remains a separate local process and reaches the VS Code extension through the existing authenticated, workspace-bound bridge. The extension is the only component that launches the private runtime.

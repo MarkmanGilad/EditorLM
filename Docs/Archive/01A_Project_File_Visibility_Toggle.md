@@ -1,5 +1,7 @@
 # Stage 1A — Project File Visibility Toggle
 
+> **Archived.** Delivered as described, then superseded by [Stage 21 — Capability Packages and Agent Selection](../Implementation/21_Capability_Packages_and_Agent_Selection.md), which removes the visibility selector and migrates projects to clean view. Kept for traceability; do not implement from this document.
+
 **Status:** **Finished.** Implemented and locally verified in version 0.0.122.
 
 ## Goal

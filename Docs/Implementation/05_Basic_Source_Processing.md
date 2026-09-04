@@ -1,6 +1,6 @@
 # Stage 5 — Processing Readable Text Sources
 
-**Status:** **Finished.** This is the implemented Codex-led Source Processing workflow for every registered source relevant to the active Project Subject and either directly readable or supported by local extraction. Release evaluation is tracked only in Stage 15.
+**Status:** **Finished.** This is the implemented Codex-led Source Processing workflow for every registered source relevant to the active Project Subject and either directly readable or supported by local extraction. Release evaluation is tracked in [Release Readiness](../Operations/Release_Readiness.md).
 
 ## Contents
 
@@ -60,7 +60,7 @@ Codex uses normal workspace reading and its normal file-edit approval flow. Ther
 
 ## Generated artifacts
 
-Stage 5 follows the artifact paths in [Corpus Navigation and Knowledge Architecture](../Corpus_Navigation_and_Knowledge_Architecture.md):
+Stage 5 follows the artifact paths in [Corpus Navigation and Knowledge Architecture](../Architecture/Corpus_Navigation_and_Knowledge_Architecture.md):
 
 ```text
 knowledge/

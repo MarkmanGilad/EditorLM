@@ -77,6 +77,14 @@ test("Beta users receive a one-million-token allowance", async () => {
   assert.match(migration, /update public\.embedding_entitlements[\s\S]*allowance_tokens = 1000000/);
 });
 
+test("The free grant is raised to two million tokens without lowering any existing allowance", async () => {
+  const migration = await readFile("gateway/supabase/migrations/202609030002_editorlm_free_grant_allowance.sql", "utf8");
+
+  assert.match(migration, /allowance_tokens set default 2000000/);
+  assert.match(migration, /update public\.editorlm_invites[\s\S]*allowance_tokens = 2000000[\s\S]*where allowance_tokens < 2000000/);
+  assert.match(migration, /update public\.embedding_entitlements[\s\S]*allowance_tokens = 2000000[\s\S]*where allowance_tokens < 2000000/);
+});
+
 test("managed skill delivery has separate entitlement and bounded rate authorization", async () => {
   const migration = await readFile("gateway/supabase/migrations/202609030001_editorlm_skill_entitlement.sql", "utf8");
   assert.match(migration, /create table if not exists public\.skill_entitlements/);

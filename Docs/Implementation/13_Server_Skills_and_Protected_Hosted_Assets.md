@@ -1,6 +1,6 @@
 # Stage 13 — Server Skills and Protected Hosted Assets
 
-**Status:** **Implemented in the 1.3.2 codebase; deployment and behavioral parity evaluation remain.** The extension now installs native envelopes, removes legacy local bodies, exposes one generic loader, and includes the separate authenticated Python service. Stage 15 remains the authoritative tracker for deployment and release evaluation.
+**Status:** **Delivered in the 1.3.2 codebase and deployed.** The managed service is live and healthy; the extension installs native envelopes, removes legacy local bodies, exposes one generic loader, and reaches the authenticated Python service. Paired parity, compaction/reload, and disclosure-resistance evaluation remain release gates, tracked in [Release Readiness](../Operations/Release_Readiness.md).
 
 ## Goal
 
@@ -193,6 +193,24 @@ A user controls the local VS Code environment and can inspect the stubs, names, 
 The design preserves native discovery, removes complete bodies from local installation, raises the cost of casual copying, prevents unauthenticated bulk download, and supports revocation and immediate server updates. It cannot prevent a determined authorized user from capturing a body that their agent is allowed to receive.
 
 ## Entitlement and availability behavior
+
+### Accepted exposure once self-signup opens (2026-09-03)
+
+The protection this stage relies on is `authorize_skill_request` — an active account plus a
+bounded request rate. `PROTECTION.md` instructs the agent; it does not restrict access.
+While the beta is invite-only, that gate corresponds to a known cohort.
+
+[Accounts, Self-Signup, and Billing Plan](../Accounts_and_Billing/00_Accounts_Signup_and_Billing_Plan.md) opens
+free self-registration, at which point any verified email address can retrieve the complete
+skill set. **This exposure is accepted deliberately** for the current stage: reach is worth
+more than a gate that a determined competitor would clear anyway. The compensating measures
+are the existing 60-per-minute limit plus aggregate alerting on skill retrievals per
+account, so bulk harvesting is visible even though it is not prevented.
+
+The revisit trigger is accounts that register, pull the full skill set, and never process a
+source. `skill_entitlements` already carries `plan` and `expires_at`, so full skills can
+move behind a paid tier with a free-account subset without a migration.
+
 
 - Skill loading uses the existing EditorLM account with a separately scoped server permission from embedding.
 - The server validates account status, plan, client compatibility, and requested name before returning content.
