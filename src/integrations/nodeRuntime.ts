@@ -3,12 +3,24 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { promisify } from "node:util";
+import { createHash } from "node:crypto";
+import { editorLmApplicationDataRoot } from "../core/usageConsent.js";
 
 const execFileAsync = promisify(execFile);
 
-export async function findSqliteCapableNodeRuntime(): Promise<string> {
+export async function findSqliteCapableNodeRuntime(options: { includeCodexRuntime?: boolean } = {}): Promise<string> {
   const candidates: string[] = [];
-  for (const codexRuntimeRoot of codexNodeRuntimeRoots()) {
+  const privateRoot = path.join(editorLmApplicationDataRoot(), "EditorLM", "runtime", "node");
+  const privateNode = path.join(privateRoot, process.platform === "win32" ? "node.exe" : "node");
+  try {
+    const receipt = JSON.parse(await fs.readFile(path.join(privateRoot, "node-receipt.json"), "utf8"));
+    const bytes = await fs.readFile(privateNode);
+    if (receipt.schemaVersion !== 1 || createHash("sha256").update(bytes).digest("hex") !== receipt.executableSha256) throw new Error("node_runtime_integrity_invalid");
+    candidates.push(privateNode);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  for (const codexRuntimeRoot of options.includeCodexRuntime === false ? [] : codexNodeRuntimeRoots()) {
     try {
       const versions = (await fs.readdir(codexRuntimeRoot)).sort().reverse();
       for (const version of versions) {
@@ -22,9 +34,14 @@ export async function findSqliteCapableNodeRuntime(): Promise<string> {
 
   for (const candidate of candidates) {
     if (candidate !== "node" && !await fs.access(candidate).then(() => true, () => false)) continue;
-    if (await nodeRuntimeSupportsSqlite(candidate)) return candidate;
+    try {
+      const { stdout } = await execFileAsync(candidate, ["-e", "require('node:sqlite'); process.stdout.write(process.execPath)"], { windowsHide: true, timeout: 10_000 });
+      if (path.isAbsolute(stdout.trim())) return stdout.trim();
+    } catch {
+      // Continue to the next already-installed runtime; never download implicitly.
+    }
   }
-  throw new Error("EditorLM tools require a Node.js runtime with node:sqlite support. Update Codex or install Node.js 22.5 or later, then try again.");
+  throw new Error("EditorLM tools require an available Node.js runtime with node:sqlite support (22.5 or later). No runtime was downloaded or installed.");
 }
 
 export function codexNodeRuntimeRoots(

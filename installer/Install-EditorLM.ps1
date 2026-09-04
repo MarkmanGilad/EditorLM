@@ -74,7 +74,7 @@ function Set-WelcomeContent([string[]]$CompletedSteps, [string]$CurrentStep, [st
     $lines += "> If VS Code shows **Restricted Mode**, click **Restricted Mode** in the status bar, choose **Trust** for this window/workspace, and confirm."
     $lines += "> **SETUP WILL NOT CONTINUE UNTIL YOU APPROVE TRUST.**"
   } else {
-    $lines += "Setup is complete. If Codex asks you to sign in, use **Next** and **Sign In** in Codex's own panel."
+    $lines += "EditorLM is ready for setup. Choose at least one agent in EditorLM, then sign in using that agent's own panel."
   }
   $lines += ""
   foreach ($step in $CompletedSteps) {
@@ -102,6 +102,11 @@ function Set-WelcomeFailure([string]$FailedStep, [string]$ErrorMessage) {
   )
   New-Item -ItemType Directory -Path (Split-Path -Parent $welcomeFilePath) -Force | Out-Null
   Set-Content -LiteralPath $welcomeFilePath -Value ($lines -join "`r`n") -Encoding utf8
+}
+
+function Install-EditorLmNodeRuntime {
+  & $runtimePython (Join-Path $PSScriptRoot "install-node-runtime.py") --manifest (Join-Path $PSScriptRoot "node-runtime-manifest.json") --runtime-root (Join-Path $env:LOCALAPPDATA "EditorLM\runtime\node")
+  if ($LASTEXITCODE -ne 0) { throw "The verified private Node runtime could not be installed. Release metadata may be unavailable." }
 }
 
 function Install-EditorLmPythonRuntime {
@@ -595,6 +600,7 @@ if ($RuntimeOnly) {
   # file: nothing would ever display it, so writing it would just be stale
   # state left on disk.
   Install-EditorLmPythonRuntime
+  Install-EditorLmNodeRuntime
   Install-EditorLmOcrRuntime
   Install-EditorLmPandocRuntime
   Install-EditorLmPdfRenderer
@@ -615,7 +621,7 @@ $currentStepName = "Preparing your EditorLM workspace"
 try {
   Set-WelcomeContent -CompletedSteps @() -CurrentStep $currentStepName -PendingSteps @(
     "Preparing local processing tools (Python, OCR)",
-    "Installing Codex",
+    "Installing supporting extensions",
     "Installing EditorLM extensions",
     "Opening EditorLM"
   )
@@ -651,24 +657,24 @@ try {
 
   $currentStepName = "Preparing local processing tools (Python, OCR)"
   Set-WelcomeContent -CompletedSteps @("Preparing your EditorLM workspace") -CurrentStep $currentStepName -PendingSteps @(
-    "Installing Codex",
+    "Installing supporting extensions",
     "Installing EditorLM extensions",
     "Opening EditorLM"
   )
 
   Install-EditorLmPythonRuntime
   Install-EditorLmOcrRuntime
+  Install-EditorLmNodeRuntime
   Install-EditorLmPandocRuntime
   Install-EditorLmPdfRenderer
 
-  $currentStepName = "Installing Codex"
+  $currentStepName = "Installing supporting extensions"
   Set-WelcomeContent -CompletedSteps @(
     "Preparing your EditorLM workspace",
     "Preparing local processing tools (Python, OCR)"
   ) -CurrentStep $currentStepName -PendingSteps @("Installing EditorLM extensions", "Opening EditorLM")
 
   foreach ($dependency in @(
-    @{ Id = "openai.chatgpt"; Name = "Codex" },
     @{ Id = "silurus.office-open-xml-viewer"; Name = "Office Open XML Viewer" },
     @{ Id = "pdconsec.vscode-print"; Name = "Print" }
   )) {
@@ -681,7 +687,7 @@ try {
   Set-WelcomeContent -CompletedSteps @(
     "Preparing your EditorLM workspace",
     "Preparing local processing tools (Python, OCR)",
-    "Installing Codex"
+    "Installing supporting extensions"
   ) -CurrentStep $currentStepName -PendingSteps @("Opening EditorLM")
 
   Initialize-EditorLmActivationRequest
@@ -703,7 +709,7 @@ try {
   Set-WelcomeContent -CompletedSteps @(
     "Preparing your EditorLM workspace",
     "Preparing local processing tools (Python, OCR)",
-    "Installing Codex",
+    "Installing supporting extensions",
     "Installing EditorLM extensions"
   ) -CurrentStep $currentStepName -PendingSteps @()
   if (-not $editorLmWindowOpenedThisRun) {
@@ -716,7 +722,7 @@ try {
   Set-WelcomeContent -CompletedSteps @(
     "Preparing your EditorLM workspace",
     "Preparing local processing tools (Python, OCR)",
-    "Installing Codex",
+    "Installing supporting extensions",
     "Installing EditorLM extensions",
     "Opening EditorLM"
   ) -CurrentStep $null -PendingSteps @()

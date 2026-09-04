@@ -1,0 +1,293 @@
+import { createHash } from "node:crypto";
+import * as fs from "node:fs/promises";
+import { join, dirname } from "node:path";
+import { CapabilityManager, type CapabilityInstallHandler, type CapabilitySetupSelection, type CapabilityOperation } from "./manager.js";
+import { readInstalledState } from "./state.js";
+import { readProjectCapabilities, writeProjectCapabilities, type AgentHost } from "./projectState.js";
+import { requireContract, isCapabilityId, type CapabilityRelease } from "./contracts.js";
+import { verifyCachedRelease } from "./trust.js";
+import { CapabilityGatewayClient, type ResolvedCapabilities } from "../gateway/capabilityGatewayClient.js";
+import { refreshManagedProjectAssets } from "../project/projectAssets.js";
+import { readProjectLayoutVersion } from "../core/projectLayout.js";
+import { readProjectSettings, updateProjectLanguageSettings } from "../core/projectSettings.js";
+import { initializeProject } from "../project/projectInitializer.js";
+import { projectLanguage, validateOcrLanguages } from "../core/languages.js";
+import { atomicReplace } from "../shared/atomicReplace.js";
+import { readAgentReadiness } from "../core/agentReadiness.js";
+import { installOwnedAsset, rollbackOwnedAssets, safeAssetTarget } from "./ownedAssets.js";
+import { pathToFileURL } from "node:url";
+import type { LawSourceRequest, ExtractedLawProvision } from "../impairmentSchedule/sourceExtractor.js";
+
+export interface CapabilityServiceOptions {
+  root: string;
+  project: string;
+  scope: string;
+  keys: ReadonlyMap<string, string>;
+  gateway: Pick<CapabilityGatewayClient, "catalog" | "resolve" | "authorize" | "asset">;
+  tessdata: string;
+  confirm(plan: ResolvedCapabilities): Promise<boolean>;
+  confirmChange(action: string, ids: string[]): Promise<boolean>;
+  installHost(host: AgentHost): Promise<void>;
+  isHostReady?(host: AgentHost): Promise<boolean>;
+  disableHost?(host: AgentHost): Promise<void>;
+  syncHosts?(): Promise<void>;
+  verifyOcrLanguage?(language: string): Promise<void>;
+}
+
+/** No URLs, commands, paths, code or approval booleans are accepted at this boundary. */
+export class CapabilityService {
+  private readonly manager: CapabilityManager;
+  constructor(private readonly options: CapabilityServiceOptions) {
+    const handler: CapabilityInstallHandler = {
+      validate: async release => this.validate(release),
+      apply: async (release, cache, operationId, recordEffect) => this.apply(release, cache, operationId!, recordEffect),
+      rollback: async operationId => {
+        const receipt = JSON.parse(await fs.readFile(join(this.options.project, ".editorlm", "state", "capability-transactions", `${operationId}.json`), "utf8"));
+        const current = await readProjectCapabilities(this.options.project);
+        requireContract(JSON.stringify(current) === JSON.stringify(receipt.after) || JSON.stringify(current) === JSON.stringify(receipt.before), "capability_rollback_conflict");
+        if (receipt.settingsAfter !== undefined) {
+          const settingsPath = await safeAssetTarget(this.options.project, ".editorlm/PROJECT_SETTINGS.md");
+          const settings = await fs.readFile(settingsPath, "utf8");
+          requireContract(settings === receipt.settingsBefore || settings === receipt.settingsAfter, "capability_settings_rollback_conflict");
+          if (settings === receipt.settingsAfter) await atomicReplace(settingsPath, receipt.settingsBefore);
+        }
+        await rollbackOwnedAssets(this.options.project, operationId);
+        await rollbackOwnedAssets(this.options.tessdata, operationId);
+        if (receipt.ocrAfter !== undefined) {
+          const target = await safeAssetTarget(this.options.tessdata, "editorlm-languages.json");
+          const current = await fs.readFile(target, "utf8").catch(error => { if (error.code === "ENOENT") return null; throw error; });
+          requireContract(current === receipt.ocrAfter || current === receipt.ocrBefore, "ocr_language_rollback_conflict");
+          if (current === receipt.ocrAfter) {
+            if (receipt.ocrBefore === null) await fs.unlink(target);
+            else await atomicReplace(target, receipt.ocrBefore);
+          }
+        }
+        await writeProjectCapabilities(this.options.project, receipt.before);
+        await refreshManagedProjectAssets(this.options.project, await readProjectLayoutVersion(this.options.project));
+        for (const host of current.hosts) if (receipt.beforeInitialized === false || !receipt.before.hosts.includes(host)) await this.options.disableHost?.(host);
+        if (receipt.beforeInitialized !== false) await this.options.syncHosts?.();
+      },
+    };
+    this.manager = new CapabilityManager({ ...options,
+      beforeApply: async (plan, operation) => this.prepareProject(plan, operation),
+      disable: async (operation, applying) => this.disable(operation, applying),
+      handlers: new Map(["managed-skills", "managed-data", "project-assets", "provider", "node-handler", "ocr-language"].map(type => [`${type}@1`, handler])),
+    });
+  }
+
+  async extractLawProvision(request: LawSourceRequest): Promise<ExtractedLawProvision> {
+    requireContract(request && typeof request === "object" && Object.keys(request).every(key => ["sourceProvisionId", "startAnchor", "endAnchor", "fragmentSha256", "sourceVersion", "sourceSha256"].includes(key)), "capability_request_invalid");
+    for (const value of [request.sourceProvisionId, request.startAnchor, request.sourceVersion]) requireContract(typeof value === "string" && value.length > 0 && value.length <= 1000, "capability_request_invalid");
+    for (const value of [request.fragmentSha256, request.sourceSha256]) requireContract(typeof value === "string" && /^[a-f0-9]{64}$/.test(value), "capability_request_invalid");
+    requireContract(request.endAnchor === undefined || typeof request.endAnchor === "string" && request.endAnchor.length <= 1000, "capability_request_invalid");
+    const state = await readProjectCapabilities(this.options.project);
+    const enabled = state.enabled["medical.il-disability"];
+    requireContract(enabled, "capability_not_enabled");
+    const release = await verifyCachedRelease(this.options.root, "medical.il-disability", enabled.version, this.options.keys);
+    await this.options.gateway.authorize([release]);
+    const component = release.components.find(item => item.type === "node-handler" && item.config?.handler === "medical-source-extractor");
+    requireContract(component?.config?.asset, "capability_handler_missing");
+    await this.validate(release);
+    const modulePath = join(this.options.root, release.id, release.version, ...component.config.asset.split("/"));
+    const module = await import(pathToFileURL(modulePath).href) as { extractLawProvision?: (path: string, request: LawSourceRequest) => Promise<ExtractedLawProvision> };
+    requireContract(typeof module.extractLawProvision === "function", "capability_handler_invalid");
+    return module.extractLawProvision(join(this.options.project, ".editorlm", "law", "impairment-schedule", "DisabilityStatue.html"), request);
+  }
+
+  /** Trusted onboarding entry point. Agent requests cannot supply setup or consent. */
+  async installSetup(ids: string[], selection: CapabilitySetupSelection, key: string): Promise<CapabilityOperation> {
+    requireContract(selection.hosts.length > 0 && selection.hosts.length <= 2 && selection.hosts.every(host => host === "codex" || host === "claude-code"), "capability_provider_required");
+    requireContract(selection.hosts.every(host => ids.includes(`provider.${host}`)), "capability_provider_required");
+    const setup = { hosts: [...new Set(selection.hosts)], settings: {
+      conversation: projectLanguage(selection.settings.conversation), artifact: projectLanguage(selection.settings.artifact),
+      ocrLanguages: validateOcrLanguages(selection.settings.ocrLanguages ?? ["eng", "heb"]),
+    } };
+    return this.manager.install(ids.map(id => ({ id })), key, setup);
+  }
+
+  async completeSetup(operationId: string): Promise<void> {
+    await this.manager.completeReload(operationId, async operation => {
+      const state = await readProjectCapabilities(this.options.project);
+      requireContract(state.lastOperationId === operationId, "capability_project_changed");
+      for (const host of state.hosts) {
+        const observed = Date.parse((await readAgentReadiness(this.options.project, host))?.skillLoadedAt ?? "invalid");
+        requireContract(Number.isFinite(observed) && observed >= Date.parse(operation.applyingAt ?? "invalid") && await this.options.isHostReady?.(host), "capability_agent_connection_required");
+      }
+      state.pendingReload = false;
+      await writeProjectCapabilities(this.options.project, state);
+      await refreshManagedProjectAssets(this.options.project, await readProjectLayoutVersion(this.options.project));
+    });
+  }
+
+  private async prepareProject(plan: ResolvedCapabilities, operation: CapabilityOperation): Promise<void> {
+    if (!operation.setup) return;
+    requireContract(operation.setup.hosts.every(host => plan.releases.some(release => release.id === `provider.${host}`)), "capability_provider_required");
+    const before = await readProjectCapabilities(this.options.project);
+    const existing = await readProjectSettings(this.options.project);
+    const settingsPath = existing ? await safeAssetTarget(this.options.project, ".editorlm/PROJECT_SETTINGS.md") : undefined;
+    const settingsBefore = settingsPath ? await fs.readFile(settingsPath, "utf8") : undefined;
+    const settingsAfter = settingsBefore === undefined ? undefined : updateProjectLanguageSettings(settingsBefore, operation.setup.settings);
+    const after = { ...before, hosts: existing ? [...new Set([...before.hosts, ...operation.setup.hosts])] : operation.setup.hosts, pendingReload: true, lastOperationId: operation.operationId };
+    const receiptPath = join(this.options.project, ".editorlm", "state", "capability-transactions", `${operation.operationId}.json`);
+    await fs.mkdir(dirname(receiptPath), { recursive: true });
+    await atomicReplace(receiptPath, JSON.stringify({ before, after, beforeInitialized: Boolean(existing), settingsBefore, settingsAfter }));
+    await writeProjectCapabilities(this.options.project, after);
+    if (settingsPath && settingsAfter !== settingsBefore) {
+      requireContract(await fs.readFile(settingsPath, "utf8") === settingsBefore, "capability_settings_changed");
+      await atomicReplace(settingsPath, settingsAfter!);
+    }
+    if (!existing) await initializeProject(this.options.project, operation.setup.settings);
+  }
+
+  async dispatch(request: Record<string, unknown>): Promise<unknown> {
+    requireContract(Object.keys(request).every(key => ["action", "ids", "operation_id", "idempotency_key", "language"].includes(key)), "capability_request_invalid");
+    const action = request.action;
+    if (action === "status") {
+      if (request.operation_id !== undefined) return this.manager.status(String(request.operation_id));
+      return { project: await readProjectCapabilities(this.options.project), installed: await this.installed() };
+    }
+    if (action === "resume") return this.manager.resume(String(request.operation_id));
+    if (action === "catalog") return this.options.gateway.catalog();
+    if (action === "add_ocr_language") {
+      requireContract(typeof request.language === "string" && /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(request.language));
+      // Local readiness must work offline; unsigned installed metadata only selects
+      // candidates. All returned metadata and bytes come from the verified envelope.
+      const candidates = (await this.installed()).filter(release => release.category === "ocr-language" && release.components.some(component => component.config?.locale === request.language));
+      for (const candidate of candidates) {
+        const installed = await verifyCachedRelease(this.options.root, candidate.id, candidate.version, this.options.keys);
+        const component = installed.components.find(item => item.type === "ocr-language" && item.config?.locale === request.language);
+        requireContract(component, "ocr_language_invalid");
+        const asset = installed.assets.find(item => item.path === component.config?.asset);
+        requireContract(asset, "ocr_language_invalid");
+        const data = await fs.readFile(join(this.options.tessdata, `${component.config!.language}.traineddata`));
+        requireContract(data.length === asset.size && createHash("sha256").update(data).digest("hex") === asset.sha256, "ocr_language_invalid");
+        await this.options.verifyOcrLanguage?.(component.config!.language!);
+        return { status: "already_installed", language: component.config!.language, version: installed.version };
+      }
+      const catalog = await this.options.gateway.catalog();
+      const matches = catalog.filter(release => release.category === "ocr-language" && release.components.some(component => component.config?.locale === request.language));
+      requireContract(matches.length > 0, "ocr_language_unsupported");
+      const release = matches.sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }))[0];
+      return this.manager.install([{ id: release.id, version: release.version }], this.idempotency(request));
+    }
+    requireContract(Array.isArray(request.ids) && request.ids.length > 0 && request.ids.length <= 100 && request.ids.every(isCapabilityId), "capability_request_invalid");
+    const ids = request.ids as string[];
+    if (action === "repair") {
+      const installed = await this.installed();
+      const requested = ids.map(id => {
+        const release = installed.find(item => item.id === id);
+        requireContract(release, "capability_not_installed");
+        return { id, version: release.version };
+      });
+      return this.manager.install(requested, this.idempotency(request), undefined, "repair");
+    }
+    if (action === "install" || action === "update") return this.manager.install(ids.map(id => ({ id })), this.idempotency(request));
+    if (action === "enable") return this.manager.install(ids.map(id => ({ id })), this.idempotency(request));
+    if (action === "disable") return this.manager.install(ids.map(id => ({ id })), this.idempotency(request), undefined, "disable");
+    requireContract(false, "capability_action_unsupported");
+  }
+
+  private async disable(operation: CapabilityOperation, applying: () => Promise<void>): Promise<{ cancelled?: boolean; externalEffects?: string[] }> {
+    const ids = operation.requested.map(item => item.id);
+    requireContract(!ids.includes("editorlm.core"), "capability_provider_required");
+    const before = await readProjectCapabilities(this.options.project);
+    const removedHosts = before.hosts.filter(host => ids.includes(`provider.${host}`));
+    const remaining = before.hosts.filter(host => !removedHosts.includes(host));
+    requireContract(remaining.length > 0, "capability_provider_required");
+    const installed = await this.installed();
+    requireContract(!installed.some(release => ids.includes(release.id) && release.category === "ocr-language"), "ocr_language_disable_unsupported_use_source_language_selection");
+    requireContract(ids.every(id => Boolean(before.enabled[id])), "capability_not_enabled");
+    requireContract(!installed.some(release => before.enabled[release.id] && !ids.includes(release.id) && release.dependencies.some(dependency => ids.includes(dependency.id))), "capability_dependency_in_use");
+    const ensureReady = async () => {
+      if (removedHosts.length) requireContract((await Promise.all(remaining.map(host => this.options.isHostReady?.(host) ?? Promise.resolve(false)))).some(Boolean), "capability_ready_provider_required");
+    };
+    await ensureReady();
+    if (!await this.options.confirmChange("disable", ids)) return { cancelled: true };
+    await ensureReady();
+    requireContract(JSON.stringify(await readProjectCapabilities(this.options.project)) === JSON.stringify(before), "capability_project_changed");
+    const after = structuredClone(before);
+    after.hosts = remaining;
+    for (const id of ids) delete after.enabled[id];
+    after.pendingReload = true;
+    after.lastOperationId = operation.operationId;
+    const receiptPath = await safeAssetTarget(this.options.project, `.editorlm/state/capability-transactions/${operation.operationId}.json`);
+    await atomicReplace(receiptPath, JSON.stringify({ before, after }));
+    await applying();
+    await writeProjectCapabilities(this.options.project, after);
+    await refreshManagedProjectAssets(this.options.project, await readProjectLayoutVersion(this.options.project));
+    for (const host of removedHosts) await this.options.disableHost?.(host);
+    await this.options.syncHosts?.();
+    return { externalEffects: ["assets-and-installed-provider-extensions-retained", ...removedHosts.map(host => `provider:${host}:disabled-in-project`)] };
+  }
+
+  private idempotency(request: Record<string, unknown>): string {
+    requireContract(typeof request.idempotency_key === "string", "capability_idempotency_required");
+    return request.idempotency_key;
+  }
+  private async installed(): Promise<CapabilityRelease[]> {
+    const key = createHash("sha256").update(this.options.scope).digest("hex");
+    return (await readInstalledState(this.options.root)).profiles[key]?.releases ?? [];
+  }
+  private async validate(release: CapabilityRelease): Promise<void> {
+    for (const component of release.components) {
+      const config = component.config;
+      if (component.type === "provider") requireContract(config?.host && release.id === `provider.${config.host}`, "capability_provider_invalid");
+      if (component.type === "managed-skills") requireContract(config?.skills?.length, "capability_skills_invalid");
+      if (["project-assets", "ocr-language"].includes(component.type) || component.type === "managed-data" && config?.asset) requireContract(config?.asset && release.assets.some(asset => asset.path === config.asset), "capability_asset_missing");
+      if (component.type === "project-assets") requireContract(config?.destination?.startsWith("law/") || config?.destination?.startsWith("packages/"), "capability_asset_path_invalid");
+      if (component.type === "ocr-language") requireContract(config?.language && config.locale && release.category === "ocr-language", "ocr_language_invalid");
+      if (component.type === "node-handler") requireContract(release.id === "medical.il-disability" && config?.handler === "medical-source-extractor" && config.asset?.endsWith(".js") && release.assets.some(asset => asset.path === config.asset), "capability_handler_unsupported");
+    }
+  }
+  private async apply(release: CapabilityRelease, cache: string, operationId: string, recordEffect?: (effect: string) => Promise<void>): Promise<{ restartRequired: boolean; externalEffects: string[] }> {
+    // Manager invokes a handler once per component; make each release application idempotent.
+    const state = await readProjectCapabilities(this.options.project);
+    const receiptPath = join(this.options.project, ".editorlm", "state", "capability-transactions", `${operationId}.json`);
+    await fs.mkdir(dirname(receiptPath), { recursive: true });
+    let receipt: { before: typeof state; after: typeof state; beforeInitialized?: boolean; ocrBefore?: string | null; ocrAfter?: string } = { before: structuredClone(state), after: structuredClone(state), beforeInitialized: Boolean(await readProjectSettings(this.options.project)) };
+    try { receipt = JSON.parse(await fs.readFile(receiptPath, "utf8")); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+    await atomicReplace(receiptPath, JSON.stringify(receipt));
+    const effects: string[] = [];
+    const operation = await this.manager.status(operationId);
+    for (const component of release.components) {
+      const config = component.config!;
+      if (component.type === "provider") {
+        await recordEffect?.(`provider:${config.host}:installation-or-configuration-started;external-extension-may-be-retained`);
+        await this.options.installHost(config.host!);
+        effects.push(`provider:${config.host}:configured-native-approval-pending`);
+        if (!state.hosts.includes(config.host!)) state.hosts.push(config.host!);
+      }
+      if (component.type === "project-assets" || component.type === "ocr-language") {
+        const asset = release.assets.find(asset => asset.path === config.asset)!;
+        const bytes = await fs.readFile(join(cache, ...asset.path.split("/")));
+        const result = await installOwnedAsset(component.type === "ocr-language" ? this.options.tessdata : this.options.project,
+          component.type === "ocr-language" ? `${config.language}.traineddata` : `.editorlm/${config.destination!}`, bytes,
+          { packageId: release.id, version: release.version, sha256: asset.sha256 }, operation.mode === "repair", operationId);
+        if (result.backup) effects.push(`asset-backup:${result.backup}`);
+        if (component.type === "ocr-language") {
+          const languagePath = await safeAssetTarget(this.options.tessdata, "editorlm-languages.json");
+          const previous = await fs.readFile(languagePath, "utf8").catch(error => { if (error.code === "ENOENT") return null; throw error; });
+          const languages: { schemaVersion: number; languages: Record<string, unknown> } = previous === null ? { schemaVersion: 1, languages: {} } : JSON.parse(previous);
+          requireContract(languages.schemaVersion === 1, "ocr_language_invalid");
+          languages.languages[config.language!] = { sha256: asset.sha256, version: release.version, packageId: release.id };
+          if (receipt.ocrBefore === undefined) receipt.ocrBefore = previous;
+          receipt.ocrAfter = JSON.stringify(languages);
+          await atomicReplace(receiptPath, JSON.stringify(receipt));
+          await atomicReplace(languagePath, receipt.ocrAfter);
+          await this.options.verifyOcrLanguage?.(config.language!);
+        }
+      }
+    }
+    if (release.category !== "ocr-language") {
+      state.enabled[release.id] = { version: release.version, enabledAt: new Date().toISOString(), skills: release.components.flatMap(component => component.config?.skills ?? []) };
+      state.pendingReload = true;
+      state.lastOperationId = operationId;
+      receipt.after = structuredClone(state);
+      await atomicReplace(receiptPath, JSON.stringify(receipt));
+      await writeProjectCapabilities(this.options.project, state);
+      await refreshManagedProjectAssets(this.options.project, await readProjectLayoutVersion(this.options.project));
+      await this.options.syncHosts?.();
+    }
+    return { restartRequired: release.category !== "ocr-language", externalEffects: effects };
+  }
+}

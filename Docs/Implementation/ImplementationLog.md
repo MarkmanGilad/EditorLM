@@ -1,7 +1,97 @@
 # EditorLM Implementation Log
 
+## 2026-09-04 — 1.4.0 release preparation (not deployed)
+
+Set package and lockfile versions to 1.4.0. Signed all five initial releases (core,
+both providers, medical, French OCR) with the approved DPAPI-protected production
+key, verified signatures and assets, and generated `release/capabilities-1.4.0/publication.sql`.
+Added exclusive, signature-checked Docker asset staging with rejection/allowlist tests.
+The service image includes root-owned read-only assets, avoiding a paid storage change.
+Local Docker build and network-disabled read-only health/asset/user checks passed.
+Updated the authenticated smoke command/task to require the exact medical release version.
+
+Verification: 253 Node passed, 2 skipped (255 total), 41 Python service tests passed;
+VSIX isolated module/tokenizer check passed. Built `release/editorlm-1.4.0.vsix`
+(SHA256 `3b95e3937fffc2f94f59d06fe0dae7eb6250c36da818cdbf54d4f50f7712a879`)
+and `release/EditorLM-Setup-1.4.0.exe`
+(SHA256 `f2779241d524fb7be090fb3f4e71b9a3c25c5923789ad23b98cec145f4d10eed`).
+Moved the previous VSIX, without deleting it, to
+`C:/Users/Gilad/AppData/Local/Temp/editorlm-previous-release-13df1ac33dd54c32b88dc04933aef9c3/`.
+
+Installed the new VSIX successfully using isolated VS Code user-data and extension
+directories under `C:/Users/Gilad/AppData/Local/Temp/editorlm-140-install-82dbbe99f957417297fe528bf04e9ca8/`.
+Inventory: EditorLM 1.4.0, vscode-print 1.6.0, office-open-xml-viewer 0.85.3; neither
+agent was installed implicitly. This is extension installation evidence, not a
+completed setup wizard, native agent connection, French OCR or EXE execution test.
+The normal VS Code installation and development project shell were not changed.
+
+Production health returned ok (catalog 21, dataset 1.0.0). GitHub authentication and
+Docker are available. No commit/push, production migration or deployment occurred.
+There is an unrelated unpushed local commit; a release push must isolate it.
+Deployment remains pending the separately required approval for capability-only
+production migration `202609040001_editorlm_capabilities.sql` and subsequent catalog
+publication. No billing migration or Mac release is included. Repository-wide
+whitespace checks reported pre-existing extra EOF blank lines in three unrelated
+implementation documents; the files changed in this continuation passed.
+
+## 2026-09-04 — Capability foundations (unreleased)
+
+Implementation resumed after backup: serialized dead-owner recovery inspection/removal to prevent concurrent resumes from removing a newly acquired installation lock. Added transactional existing-project language-setting updates with exact rollback, preservation of user notes and rejection of customized-rule conflicts. Capability additions preserve existing OCR defaults, including French data installed during Hebrew work; output-only changes no longer reset French source defaults. Full verification: 252 Node passed, 2 skipped (254 total); 41 Python service tests passed. No production signing, publication, installation, version bump or database change occurred. The key and verified portable backup already exist; remaining release actions need authorization and Windows native evidence, not a replacement key.
+
+Portable backup completed: the user ran the console launcher and supplied the password locally. Its output reported `verified: true` after disk-read decryption and a signing/verification challenge. Independently recomputed the encrypted file's SHA256: `e8e05fca098dd5eef625faee5f797d63af66b9e581055a9dcf74fa72dbe62913`, matching the user's output. Location: `EditorLM Backups/Signing Keys/editorlm-capabilities-20260904.backup.json` under the user's Dropbox root, outside the repository. No password or plaintext key was supplied in chat. This supersedes the pending/absent-backup notes from the earlier attempts below. Dropbox cloud synchronization, sharing permissions and password-manager storage have not been verified. No package publication or installation occurred.
+
+Backup visibility follow-up: user still could not see the separate dialog. Added `--console` with local hidden readline input and confirmation; changed the user launcher to use it. Compilation and both targeted backup tests passed, including no-echo and terminal-mode restoration. Confirmed the intended backup file is still absent; user password entry and actual backup completion remain pending. No claim is made about the underlying Windows window-launch cause.
+
+Backup UI follow-up: the user could not see the tool-launched password dialog. The specific Node/dialog processes were identified and stopped; the target backup file was absent. Added `scripts/Create-Signing-Key-Backup.cmd` for direct interactive Windows execution and made the password form topmost/taskbar-visible. No production backup is claimed; user-run password entry and subsequent completion verification remain pending.
+
+Portable-backup continuation: user approved a separate Dropbox backup. Added local masked password/confirmation dialog and password-encrypted scrypt/AES-256-GCM backup utility with disk-read signature verification, no plaintext key file and no overwrite. Automated tests passed: 247 Node, 2 skipped (249 total), 41 Python service tests. At this update the production backup command is waiting for user password entry; do not claim that a backup exists or has synchronized. Intended target: `EditorLM Backups/Signing Keys/editorlm-capabilities-20260904.backup.json` under the user's Dropbox root, outside the repository. No password is requested through chat. Cloud synchronization/sharing and actual production recovery remain unverified until the operation completes.
+
+Approved production-key continuation: created Ed25519 key `editorlm-capabilities-20260904` under `%LOCALAPPDATA%/EditorLM/release-signing/capabilities-2026-09-04`, outside the repository. Private PKCS8 bytes are Windows CurrentUser DPAPI-protected; only the public key enters `resources/capability-trust.json`. Inspected folder/file ACLs: inheritance disabled at the directory, only `GILAD-DESKTOP/Gilad` allowed. Decrypt/sign/verify self-test passed. Added reusable protected-key creation/loading and signer support; creation refuses existing targets or repository paths. An isolated test verifies round-trip, mismatch rejection and overwrite protection. The initial PowerShell module-loading failure was fixed using the .NET ACL API, without weakening protection. Sandboxed ACL testing is denied; the full suite passed with approved escalation: 246 Node passed, 2 skipped (248 total), and 41 Python service tests passed. Metadata release prerequisites pass, but no packages were signed/published and no installation/deployment occurred. Windows-account DPAPI recovery or a separately approved portable backup remains operational follow-up.
+
+Windows-only continuation (latest): the user explicitly deferred Mac implementation/evaluation because no test machine is available. Package builders now target Windows x64 and normal release packaging omits Mac; existing Mac code is retained. Added serialized registration inventory plus standalone/retained ownership-aware cleanup for both hosts, including cross-installation lease preservation, user-edit conflicts, retry records and isolated no-VS-Code hook tests. Fixed committed-operation journal recovery, unchanged dependency reapplication during OCR addition, separate atomic per-host readiness observations, confirmation account-switch checks, and the older panel initialization bypass. Added offline signature/asset-verified publication SQL preparation with immutable retry semantics and active-account eligibility provisioning (no silent project activation). Latest full suite: 245 Node passed, 2 skipped (247 total), 41 Python service tests passed; 5 Python bootstrap tests and Windows installer PowerShell parsing passed. No VSIX was built, installed or deployed; production trust remains empty. Required next inputs are the approved publication key and authorization for publication/native Windows evaluation. Mac is no longer a current release blocker.
+
+Approved runtime audit continuation: pinned Node 24.20.0 Windows x64/arm64 and macOS arm64/x64 from the official SHASUMS256 listing; downloaded all four archives and verified their SHA256 and regular executable/license members without running them. The bootstrap now retains the license and atomically publishes hashed receipts. Downloaded pinned official French tessdata and license; added an offline integrity-checking OCR package builder and successfully built an unsigned audit package. Nothing was installed, signed, published or deployed. Tesseract Windows archive SHA256 matched; Authenticode returned `UnknownError`, not a verified signature. The official 5.5.3 release has no Mac binary; private Mac OCR packaging remains open. Latest tests: 237 Node passed, 2 skipped; 41 Python service tests passed; 5 new offline Python bootstrap tests passed. Native runtime execution and Mac evidence remain pending.
+
+Completion continuation: added exact-version repair with verified replacement/quarantined cache, owned-asset pending receipts/backups/rollback, OCR receipt rollback, provider-side-effect journaling, serialized resume recovery, last-ready-provider guards and unified manager aliases. Added Codex project/profile ownership leases and medical-permission union, a cross-profile bridge registry, saved-operation UI resume/repair/update/disable, operation-bound readiness completion and one build version source. Removed compiled medical extraction code from core/runtime; the optional signed/authorized handler is loaded from the verified capability cache. Added an unsigned package builder (core/two providers/medical), component-specific validation, private-engine OCR language checks and source language-data provenance. These changes do not constitute a released or end-to-end validated installer.
+
+Verification for this continuation: 236 Node tests passed, 2 skipped (238 total); all 41 Python service tests passed. Python syntax and Windows installer parsing passed. Added package separation, damaged-cache repair, asset rollback/recovery, provider-disable readiness and shared Codex ownership/conflict tests. Existing SQL evidence remains 41 assertions; no new database run occurred.
+
+The earlier runtime-metadata permission blocker was resolved by explicit user approval. The approved audit above supplies private Node archive hashes; macOS OCR artifact selection/provisioning, production signing keys and release/uninstaller integration remain open. No provider/runtime package was installed, no release built, and nothing was deployed.
+
+Latest product correction: the application has not been delivered to customers. The user removed old-client compatibility and beta-user migration from scope. Deleted the 1.3.x authorization exception and legacy medical state/detection/selection logic; all medical requests now require an exact package release and current authorization. Removed superseded migration requirements and the approval blocker from the active plan. No existing source or law files were deleted.
+
+Latest verification: 228 Node tests passed, 2 skipped (230 total); all 40 Python service tests passed. New authorization coverage includes missing/malformed release headers, base denial, exact-release decisions, revocation and core independence. Prior isolated database evidence is unchanged (41 assertions). No installer, deployment or native-agent/Mac verification was performed.
+
+Setup continuation: moved project initialization/host selection behind confirmation, verified downloads and authorization; selections are persisted with the operation and readiness observations must be newer than that operation. Removed unconditional VS Code reload. Already-installed OCR languages are checked against signed local envelopes and actual file hashes without contacting the catalog. Added end-to-end disposable-project setup cancellation/Claude-only and offline-language tests. Hardened capability journal, envelope and state writes using staged atomic replacement with bounded Windows sharing-violation retries, never live-file copying.
+
+Extended continuation: wired a dedicated capability view and initial service/bridge/MCP operations; added project activation state, twelve core-only stubs with dual-host rendering and owned-file retirement; removed unconditional law provisioning and provider dependencies in bootstrap. Added settings schema 2 and source-only OCR language propagation, finalizer locale compatibility, private Node bootstrap scaffolding, signed-envelope retention, cache reuse and initial resume/managed rollback. Tests: 226 Node passed, 2 skipped; 35 Python passed. Python syntax and PowerShell parsing passed. The packaging prerequisite check correctly fails on absent approved publication keys; Node release metadata is also intentionally unfilled. No downloads, packaging, installation or deployment occurred.
+
+The earlier compatibility approval issue is superseded by the no-legacy-users decision above. Significant integration code remains, detailed in the plan; the feature is not finished or released.
+
+Claude setup command continuation: added explicit Enable/Remove Tools in Claude Code commands, trust/project/consent/extension guards and native modal confirmation. Extracted shared `mcpRuntime.ts`: retained version directories, staging publication and no deletion of runtimes referenced by older registrations. Claude uses existing system Node, resolved to an absolute executable with SQLite support, without probing Codex. Four new tests cover setup effects, concurrent publication, preservation/failure and provider-independent Node discovery. Updated copied-runtime regression test to execute the real publisher. Full suite: 222 Node passed, 2 skipped; 35 Python passed. No VSIX or user-project registration was performed. Clean-machine private Node, onboarding provider choices, native stubs and actual Claude connection remain open; existing automatic Codex setup is not yet removed.
+
+Claude persistence continuation: added `claudeMcpRegistration.ts` with project-local ownership receipts, exclusive locking, atomic replacement, recoverable pending writes and receipt-owned removal. Preserves unrelated configuration and rejects edited entries and unknown receipt schemas. Tests use temporary projects only. Full suite: 218 Node passed, 2 skipped (220 total); 35 Python passed. Native Claude connection and setup wiring remain pending; stale-lock recovery is deliberately not automatic. No provider configuration on the user's projects was changed.
+
+Claude registration correction: replaced the planned mandatory standalone CLI/user-global registration with EditorLM-managed project `.mcp.json`, as clarified by the user. Added safe merge/removal helpers and explicit project-bound MCP startup; four new tests include a spawned MCP process rejecting another project. Full suite now passes 216 Node tests (2 skipped) and 35 Python tests. Actual discovery/connection inside the Claude VS Code panel remains unverified; no user registration was changed or CLI installed.
+
+Latest continuation: after explicit Docker approval, started isolated `editorlm-capability-tests` (Supabase CLI 2.116.0, Postgres image 17.6.1.165), applied all migrations and passed 41 pgTAP assertions, including 18 capability tests. Stopped this test stack with backup retained. No remote DB was changed. Added cache/state promotion with failure/schema-preservation tests, and removed the initialized-panel hidden-file toggle with owned-key clean-view migration. Latest full run: 212 Node tests passed, 2 skipped, and 35 Python tests passed without skips. VS Code inventory confirmed both agent extensions; standalone Claude CLI remains unavailable at checked locations. Production deployment, actual host/project tests, manager recovery/rollback and remaining package/OCR/setup implementation are still open.
+
+Continuation after explicit Python-dependency approval: created ignored `.test-runtime`, installed service requirements there and ran all 35 Python tests successfully, including HTTP tests previously skipped. Added `/resolve`, authenticated declared-asset delivery, verified client dependency resolution/staging, an Ed25519 signing CLI and asynchronous manager foundations. Latest full Node suite: 210 passed, 0 failed, 2 skipped. `EDITORLM_TEST_SERVICE_PYTHON` lets the suite select the isolated service interpreter without changing global Python. Docker daemon was unavailable; local database setup approval was requested separately. No server deployment, database migration or provider installation occurred.
+
+Stage 21 implementation started with isolated modules; the existing installation and runtime are unchanged.
+
+- Added `src/capabilities/contracts.ts`, `signatures.ts` and `resolver.ts`: preliminary release contract validation, localized labels, exact versions, portable asset paths, exact-byte Ed25519/SHA-256 verification and dependency compatibility/order checks.
+- Added eight unit tests in `test/capabilities.test.ts` for valid signatures, tampering, malformed encoding, path collisions, unsupported handlers, target compatibility and dependency failures.
+- Added draft `gateway/supabase/migrations/202609040001_editorlm_capabilities.sql`. It defines catalog/release/eligibility storage, access RPCs and additive active-account provisioning without replacing invitation/signup/embedding policy. It is not applied, deployed or database-tested; schema hardening and coordination with the A0H entitlement fix remain open.
+- Baseline `npm test`: 194 passed, 0 failed, 2 skipped. After changes: 202 passed, 0 failed, 2 skipped, including successful TypeScript compilation. The nested Python suite skips four service tests because local service dependencies are absent. SQL correctness and actual host/platform operation are not established by this suite.
+- Read-only PATH probe found `code` and `codex`, but no `claude` command. No conclusion was drawn about whether the Claude VS Code extension is installed. No disposable-host/account integration probe was completed.
+- Updated the active plan and status register and removed incorporated historical review appendices at the user's request. All approved requirements and open acceptance gates remain.
+
+Production signing keys/publication, manager crash recovery/rollback, concrete install handlers, UI/MCP wiring, complete provider adapters, package split, OCR-language integration and onboarding remain open. Installed-state promotion and Claude persistence foundations are implemented, not a finished installer. No version bump, VSIX, provider installation, account mutation or deployment was performed. P0–P3/P6 are partial; P4–P5/P7 remain open. Earlier baseline figures above are historical; the newest continuation records the latest verification.
+
 ## Contents
 
+- [2026-09-04 — Capability foundations (unreleased)](#2026-09-04--capability-foundations-unreleased)
 - [2026-08-31 — Packaged managed skill assets and static project guidance 0.3.18](#2026-08-31--packaged-managed-skill-assets-and-static-project-guidance-0318)
 - [2026-08-28 — Project-folder profile pinning repair](#2026-08-28--project-folder-profile-pinning-repair)
 - [2026-08-28 — Installer MCP registration sequencing repair](#2026-08-28--installer-mcp-registration-sequencing-repair)
@@ -848,3 +938,10 @@ Ran `npm test` successfully with 20 passing tests, including the installer launc
 - `npm test` completed with 176 passing Node tests and the existing optional live-database test skipped. The Python managed-service suite completed seven store tests; three FastAPI endpoint tests were skipped because the local Python environment does not contain the service dependencies, while `py_compile` passed for all service modules.
 - Built and inspected the 1.3.0 VSIX: its local law directory contains only `DisabilityStatue.{html,pdf,docx,doc}` and `SOURCE_VERSION`; it contains no schedule JSON, server data, server search implementation, or legacy `schedule.js`. Built matching Windows and unsigned macOS installers and removed the superseded 1.2.1 release artifacts. SHA-256: VSIX `d1da96f3b860f33f8d4f63f9d9363a6df4f0992b19efc9d147075eac21eba6db`; Windows installer `e1114131cb10e0d57db5831dfa944730a8fa0ec5bc75c5a5ff4e1a3addaa2a9a`; macOS ZIP `05fcdc20f60055b5c6ff1490d23f98ecfce6c7bf28d3af4ab4a961ff9c4ca165`.
 - Hosted deployment and configured installed end-to-end evaluation remain required. Until `editorlm.skillServiceUrl` points to the deployed service, managed skills and schedule lookup are intentionally unavailable rather than falling back to protected local bodies or JSON.
+
+## 2026-09-04 — Unlogged release window 1.3.1 through 1.3.21
+
+- Releases 1.3.1 through 1.3.21 were shipped without log entries. That window includes the Word rendered-review work, the evidence-packet contract restoration, the packaged-tokenizer fix, and the deployment of the managed skill and impairment-schedule service.
+- A decision was taken on 2026-09-04 not to reconstruct those entries. Commit history is the record for that window; the decisions and verification results behind each release were not captured at the time and are not recoverable from it.
+- The current delivered and deployed state is recorded in the [completion register](00_Overview.md), verified against the working tree and the live service rather than against this log.
+- Per-release entries resume from the next version. Do not read the gap as "nothing shipped".

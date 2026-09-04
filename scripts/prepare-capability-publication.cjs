@@ -1,0 +1,44 @@
+// Offline release handoff. Verify signatures and every byte before preparing SQL.
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { verifyCapabilityRelease } = require("../out/src/capabilities/signatures.js");
+const { verifyReleaseFiles } = require("../out/src/capabilities/state.js");
+const quote = value => "'" + value.replace(/'/g, "''") + "'";
+
+async function preparePublication(inputs, keys) {
+  if (!Array.isArray(inputs) || !inputs.length || inputs.length > 1000) throw Error("publication_inputs_invalid");
+  const rows = [];
+  const seen = new Set();
+  for (const { envelope, assetDirectory } of inputs) {
+    const release = verifyCapabilityRelease(envelope, keys);
+    const identity = `${release.id}@${release.version}`;
+    if (seen.has(identity)) throw Error("publication_duplicate_release");
+    seen.add(identity);
+    await verifyReleaseFiles(assetDirectory, release);
+    rows.push({ release, envelope });
+  }
+  const sql = ["begin;"];
+  for (const { release, envelope } of rows) {
+    sql.push(`insert into public.capability_catalog (capability_id, category) values (${quote(release.id)}, ${quote(release.category)}) on conflict (capability_id) do nothing;`);
+    sql.push(`insert into public.account_capability_entitlements (account_id, capability_id) select account.id, ${quote(release.id)} from public.editorlm_accounts account where account.status = 'active' and exists (select 1 from public.capability_catalog where capability_id = ${quote(release.id)} and active) on conflict (account_id, capability_id) do nothing;`);
+    // The database immutability trigger rejects a changed envelope at an existing
+    // version. Retrying identical bytes does not reactivate revoked releases.
+    sql.push(`insert into public.capability_releases (capability_id, version, status, signed_envelope) values (${quote(release.id)}, ${quote(release.version)}, 'published', ${quote(JSON.stringify(envelope))}::jsonb) on conflict (capability_id, version) do update set signed_envelope = excluded.signed_envelope;`);
+  }
+  sql.push("commit;", "");
+  return sql.join("\n");
+}
+module.exports = { preparePublication };
+if (require.main === module) {
+  (async () => {
+    const [inputPath, trustPath, outputPath] = process.argv.slice(2);
+    if (process.argv.length !== 5) throw Error("Usage: node scripts/prepare-capability-publication.cjs INPUTS_JSON TRUST_JSON NEW_SQL");
+    const trust = JSON.parse(await fs.readFile(trustPath, "utf8"));
+    if (trust.schemaVersion !== 1 || !Array.isArray(trust.keys) || !trust.keys.length || new Set(trust.keys.map(key => key.id)).size !== trust.keys.length) throw Error("publication_trust_invalid");
+    const entries = JSON.parse(await fs.readFile(inputPath, "utf8"));
+    const inputs = await Promise.all(entries.map(async entry => ({ envelope: JSON.parse(await fs.readFile(path.resolve(path.dirname(inputPath), entry.envelopePath), "utf8")), assetDirectory: path.resolve(path.dirname(inputPath), entry.assetDirectory) })));
+    const sql = await preparePublication(inputs, new Map(trust.keys.map(key => [key.id, key.publicKey])));
+    await fs.writeFile(outputPath, sql, { flag: "wx", mode: 0o600 });
+    console.log("Verified publication SQL prepared. Upload assets before applying it; nothing deployed.");
+  })().catch(error => { console.error(error.message); process.exitCode = 1; });
+}

@@ -8,6 +8,7 @@ import test from "node:test";
 import { addEditorLmMcpSection, editorLmMcpTools, hasCompleteEditorLmMcpRegistration, removeEditorLmMcpSection } from "../src/integrations/codexMcpConfig.js";
 import { secureSecretMatch } from "../src/integrations/bridgeSecurity.js";
 import { nodeRuntimeSupportsSqlite } from "../src/integrations/nodeRuntime.js";
+import { installMcpRuntime } from "../src/integrations/mcpRuntime.js";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
 
 test("Stage 8 MCP registration is explicit, scoped, removable, and contains no credential", () => {
@@ -24,42 +25,36 @@ test("Stage 8 MCP registration is explicit, scoped, removable, and contains no c
   assert.equal(removeEditorLmMcpSection(enabled).trim(), original.trim());
 });
 
-test("Stage 8 installation consent registers all local tools without a second confirmation", async () => {
+test("provider recovery aliases use the capability manager and registration retains runtime checks", async () => {
   const extension = await readFile("src/extension.ts", "utf8");
   const registration = await readFile("src/integrations/codexMcpRegistration.ts", "utf8");
   assert.match(extension, /applyInstallationMcpRegistration\(context, bridge\.registryPath\)/);
-  assert.match(extension, /mcpRegistrationPromise\.then\(\(\) => openCodexSidebar\(\)\)/);
+  assert.doesNotMatch(extension, /mcpRegistrationPromise\.then\(\(\) => openCodexSidebar\(\)\)/);
   assert.match(extension, /await mcpRegistrationPromise;/);
-  assert.match(extension, /enableEditorLmMcp\(context, bridge\.registryPath\)/);
+  assert.match(extension, /service\.dispatch\(\{ action, ids:/);
+  assert.doesNotMatch(extension, /await disableEditorLmMcp\(\)/);
   assert.match(extension, /reloadCodexForChangedMcpRegistration\(\)/);
   assert.match(extension, /runtimeChanged \|\| registration\.changed/);
   assert.match(registration, /hasCompleteEditorLmMcpRegistration/);
-  assert.match(registration, /editorlm-runtime-version\.txt/);
-  assert.match(extension, /executeCommand\("editorlm\.enableCodexTools"\)/);
+  assert.match(registration, /installMcpRuntime as installRuntime/);
+  assert.match(extension, /openCapabilitySetup/);
   assert.doesNotMatch(registration, /showWarningMessage\(\s*"Finish EditorLM installation/);
 });
 
 test("Stage 8 MCP runtime verifies built-in SQLite before registration", async () => {
   assert.equal(await nodeRuntimeSupportsSqlite(process.execPath), true);
   assert.equal(await nodeRuntimeSupportsSqlite("editorlm-node-command-that-does-not-exist"), false);
-  const registration = await readFile("src/integrations/codexMcpRegistration.ts", "utf8");
-  assert.match(registration, /\["mcp", "embedding", "gateway", "shared", "core", "impairmentSchedule", "tools"\]/);
+  const runtime = await readFile("src/integrations/mcpRuntime.ts", "utf8");
+  assert.match(runtime, /\["mcp", "embedding", "gateway", "shared", "core", "tools"\]/);
+  assert.doesNotMatch(runtime, /"impairmentSchedule"/);
 });
 
 test("Stage 8 copied MCP runtime starts with every transitive product dependency", async () => {
-  const registration = await readFile("src/integrations/codexMcpRegistration.ts", "utf8");
-  const folderList = registration.match(/for \(const folder of (\[[^\]]+\])\)/)?.[1];
-  assert.ok(folderList, "MCP runtime folder list was not found.");
-  const folders = JSON.parse(folderList) as string[];
   const runtimeRoot = await mkdtemp(join(tmpdir(), "editorlm-mcp-runtime-"));
   let child: ReturnType<typeof spawn> | undefined;
   try {
-    for (const folder of folders) {
-      await cp(join("out", "src", folder), join(runtimeRoot, folder), { recursive: true });
-    }
-    await mkdir(join(runtimeRoot, "node_modules", "@dqbd"), { recursive: true });
-    await cp(join("resources", "runtime-dependencies", "tiktoken"), join(runtimeRoot, "node_modules", "@dqbd", "tiktoken"), { recursive: true });
-    child = spawn(process.execPath, [join(runtimeRoot, "mcp", "server.js"), "--bridge", "unused-bridge.json"], {
+    const runtime = await installMcpRuntime({ extensionPath: process.cwd(), globalStorageUri: { fsPath: runtimeRoot }, extension: { packageJSON: { version: "1.4.0" } } });
+    child = spawn(process.execPath, [runtime.serverPath, "--bridge", "unused-bridge.json"], {
       cwd: process.cwd(), stdio: ["pipe", "pipe", "pipe"],
     });
     let response: { result?: { serverInfo?: { name?: string } } } | undefined;
@@ -139,8 +134,9 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
   const listed = responses[1] as { result?: { tools?: Array<{ name?: string; inputSchema?: { properties?: Record<string, unknown> } }> } };
   assert.equal(initialize.result?.serverInfo?.name, "editorlm");
   assert.deepEqual(listed.result?.tools?.map((tool) => tool.name), [
+    "editorlm_manage_capabilities", "editorlm_add_ocr_language",
     "editorlm_project_status", "editorlm_quote_embedding", "editorlm_embed_sources",
-    "editorlm_embedding_status", "semantic_search_sources", "search_impairment_schedule", "editorlm_open_project_file",
+    "editorlm_embedding_status", "semantic_search_sources", "editorlm_open_project_file",
     "editorlm_get_source_processing_status", "editorlm_extract_source", "editorlm_start_source_ocr", "editorlm_get_source_review_queue", "editorlm_get_source_unresolved_pages", "editorlm_open_source_page", "editorlm_get_rendered_source_page", "editorlm_submit_source_page_review", "editorlm_complete_source_review", "editorlm_update_corpus_map", "editorlm_estimate_embedding_tokens", "editorlm_build_evidence_pdf", "editorlm_finalize_document", "editorlm_finalize_word",
     "get_project_workflow", "get_project_tool_guide", "get_skill",
   ]);
@@ -240,16 +236,23 @@ test("Stage 8 packaging includes explicit enable/remove commands without adding 
   assert.doesNotMatch(panel, /enableCodexTools|quote_embedding|embed_sources|semantic_search_sources/);
 });
 
-test("Stage 8 uninstall hook removes only EditorLM's Codex registration", async () => {
+test("uninstall hook removes only receipted Codex leases without VS Code or account access", async () => {
   const codexHome = await mkdtemp(join(tmpdir(), "editorlm-uninstall-"));
   const configPath = join(codexHome, "config.toml");
   await mkdir(codexHome, { recursive: true });
   const original = "model = \"gpt-test\"\n\n[mcp_servers.other]\ncommand = \"other\"\n";
-  await writeFile(configPath, addEditorLmMcpSection(original, "node", "server.js", "bridge.json"), "utf8");
+  await writeFile(configPath, original, "utf8");
+  const { trackRegistration } = await import("../src/integrations/registrationInventory.js");
+  const { updateOwnedCodexRegistration } = await import("../src/integrations/codexMcpOwnership.js");
+  const { editorLmApplicationDataRoot } = await import("../src/core/usageConsent.js");
+  const environment = { ...process.env, CODEX_HOME: codexHome, LOCALAPPDATA: codexHome, XDG_DATA_HOME: codexHome, HOME: codexHome };
+  const inventory = join(editorLmApplicationDataRoot(process.platform, environment, codexHome), "EditorLM", "state", "registrations");
+  await trackRegistration({ host: "codex", owner: "test-profile", extensionPath: process.cwd(), project: codexHome, configPath },
+    () => updateOwnedCodexRegistration(configPath, "test-profile", { command: process.execPath, serverPath: join(codexHome, "server.js"), registryPath: join(codexHome, "bridges"), medical: false }), inventory);
   try {
     await new Promise<void>((resolve, reject) => {
       const child = spawn(process.execPath, ["out/src/integrations/uninstall.js"], {
-        cwd: process.cwd(), env: { ...process.env, CODEX_HOME: codexHome }, stdio: "ignore",
+        cwd: process.cwd(), env: environment, stdio: "pipe",
       });
       child.once("error", reject);
       child.once("exit", (code) => code === 0 ? resolve() : reject(new Error(`Uninstall hook exited with ${code}.`)));

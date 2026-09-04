@@ -12,6 +12,7 @@ export interface ImpairmentScheduleGatewayRequest {
   view?: ImpairmentScheduleView;
   clientVersion: string;
   requestId: string;
+  capabilityVersion?: string;
 }
 
 export interface ImpairmentSourceLocator {
@@ -87,6 +88,7 @@ export class ImpairmentScheduleGatewayClient {
         "Cache-Control": "no-store",
         "X-Client-Request-Id": request.requestId,
         "X-EditorLM-Client-Version": request.clientVersion,
+        ...(request.capabilityVersion ? { "X-EditorLM-Capability-Version": request.capabilityVersion } : {}),
       },
       body: JSON.stringify(body),
     });
@@ -94,7 +96,7 @@ export class ImpairmentScheduleGatewayClient {
 }
 
 function validateScheduleRequest(value: ImpairmentScheduleGatewayRequest): ImpairmentScheduleGatewayRequest {
-  const allowed = new Set(["query", "chapter", "provisionId", "limit", "view", "clientVersion", "requestId"]);
+  const allowed = new Set(["query", "chapter", "provisionId", "limit", "view", "clientVersion", "requestId", "capabilityVersion"]);
   if (Object.keys(value).some((key) => !allowed.has(key))) throw new Error("Unsupported schedule request field.");
   const view = value.view ?? "structured";
   if (!["structured", "source", "both"].includes(view)) throw new Error("Invalid impairment-schedule view.");

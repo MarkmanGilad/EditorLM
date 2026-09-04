@@ -5,8 +5,9 @@ import * as fs from "node:fs";
 import { randomUUID } from "node:crypto";
 
 import { EmbeddingBridgeError, EditorLmEmbeddingService } from "../embedding/embeddingService.js";
-import { extractLawProvision } from "../impairmentSchedule/sourceExtractor.js";
+import { sameWorkspace } from "../shared/workspaceIdentity.js";
 import { LocalExtensionBridgeClient } from "./bridgeClient.js";
+import { clientVersion } from "../core/clientVersion.js";
 
 interface JsonRpcRequest {
   jsonrpc?: string;
@@ -22,9 +23,12 @@ interface ToolCall {
 
 const bridgePath = argumentValue("--bridge-registry") ?? argumentValue("--bridge");
 if (!bridgePath) throw new Error("EditorLM MCP requires --bridge-registry <directory-path>.");
-const defaultProjectRoot = findProjectRoot(process.cwd());
-const bridge = new LocalExtensionBridgeClient(path.resolve(bridgePath));
-const editorLmClientVersion = "1.3.21";
+const registeredProjectRoot = argumentValue("--project-root");
+if (registeredProjectRoot && !path.isAbsolute(registeredProjectRoot)) throw new Error("EditorLM MCP project root must be absolute.");
+const defaultProjectRoot = registeredProjectRoot ? path.resolve(registeredProjectRoot) : findProjectRoot(process.cwd());
+const agentHost = argumentValue("--agent-host") === "claude-code" ? "claude-code" : "codex";
+const bridge = new LocalExtensionBridgeClient(path.resolve(bridgePath), agentHost);
+const editorLmClientVersion = clientVersion();
 const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 
 input.on("line", (line) => {
@@ -49,7 +53,14 @@ async function dispatch(method: string, params: unknown): Promise<unknown> {
     return { protocolVersion: "2025-06-18", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "editorlm", version: editorLmClientVersion } };
   }
   if (method === "ping") return {};
-  if (method === "tools/list") return { tools };
+  if (method === "tools/list") {
+    let medical = false;
+    try {
+      const status = await bridge.projectCapabilities(defaultProjectRoot) as { enabled?: Record<string, unknown> };
+      medical = Boolean(status.enabled?.["medical.il-disability"]);
+    } catch { /* No matching live bridge: expose core only, never optional tools. */ }
+    return { tools: tools.filter(tool => (tool as { name: string }).name !== "search_impairment_schedule" || medical) };
+  }
   if (method === "tools/call") return callTool(params as ToolCall);
   throw new Error(`Unsupported MCP method: ${method}`);
 }
@@ -59,10 +70,26 @@ async function callTool(call: ToolCall): Promise<unknown> {
   const projectRoot = typeof args.workspace_root === "string" && args.workspace_root.trim()
     ? path.resolve(args.workspace_root)
     : defaultProjectRoot;
+  if (!sameWorkspace(defaultProjectRoot, projectRoot)) {
+    throw new EmbeddingBridgeError("workspace_mismatch", "This MCP registration belongs to another project.");
+  }
+  const capabilityState = path.join(projectRoot, ".editorlm", "state", "capabilities.json");
+  if (fs.existsSync(capabilityState)) {
+    const state = JSON.parse(fs.readFileSync(capabilityState, "utf8"));
+    if (state.schemaVersion !== 1 || !Array.isArray(state.hosts) || !state.hosts.includes(agentHost)) {
+      throw new EmbeddingBridgeError("capability_provider_not_enabled", "This agent is not enabled for this project.");
+    }
+  }
   const service = new EditorLmEmbeddingService(projectRoot, bridge);
   try {
     let result: unknown;
     switch (call.name) {
+      case "editorlm_manage_capabilities":
+        result = await bridge.capabilities(projectRoot, Object.fromEntries(Object.entries(args).filter(([key]) => key !== "workspace_root")));
+        break;
+      case "editorlm_add_ocr_language":
+        result = await bridge.capabilities(projectRoot, { action: "add_ocr_language", language: requiredString(args.language, "language"), idempotency_key: requiredString(args.idempotency_key, "idempotency_key") });
+        break;
       case "editorlm_project_status":
         result = await service.projectStatus();
         break;
@@ -89,8 +116,8 @@ async function callTool(call: ToolCall): Promise<unknown> {
           requestId: randomUUID(),
         });
         if ((scheduleResult.view === "source" || scheduleResult.view === "both") && scheduleResult.sourceLocator) {
-          const extracted = await extractLawProvision(
-            path.join(projectRoot, ".editorlm", "law", "impairment-schedule", "DisabilityStatue.html"),
+          const extracted = await bridge.extractLawProvision(
+            projectRoot,
             {
               ...scheduleResult.sourceLocator,
               sourceVersion: scheduleResult.sourceVersion,
@@ -131,6 +158,7 @@ async function callTool(call: ToolCall): Promise<unknown> {
       case "editorlm_start_source_ocr":
         result = await bridge.managedTool(projectRoot, "start_source_ocr", {
           source: requiredString(args.source, "source"), mode: optionalOcrMode(args.mode), ...(optionalString(args.pages) === undefined ? {} : { pages: optionalString(args.pages) }),
+          ...(args.languages === undefined ? {} : { languages: args.languages }),
         });
         break;
       case "editorlm_get_source_review_queue":
@@ -249,6 +277,16 @@ async function callTool(call: ToolCall): Promise<unknown> {
 }
 
 const tools = [
+  tool("editorlm_manage_capabilities", "Inspect or request EditorLM capability changes. Installation always requires native user confirmation; retain the operation ID to check status.", {
+    action: { type: "string", enum: ["status", "catalog", "install", "enable", "disable", "update", "repair", "resume"] },
+    ids: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 100 },
+    operation_id: { type: "string", pattern: "^[a-f0-9]{64}$" },
+    idempotency_key: { type: "string", minLength: 8, maxLength: 128 },
+  }, ["action"]),
+  tool("editorlm_add_ocr_language", "Request a signed OCR language package, with native approval before downloading. Does not change project defaults or process sources.", {
+    language: { type: "string", description: "Catalog locale, for example fr." },
+    idempotency_key: { type: "string", minLength: 8, maxLength: 128 },
+  }, ["language", "idempotency_key"]),
   tool("editorlm_project_status", "Refresh account allowance and report corpus mapping, embedding readiness, and completion. Its processedSources count excludes OCR sources awaiting review; use editorlm_get_source_processing_status for OCR state.", {}, []),
   tool("editorlm_quote_embedding", "Create a local no-provider embedding quote for selected processed sources.", {
     sources: { type: "array", items: { type: "string" }, description: "Registered source-relative paths beneath sources/. Omit for all processed sources." },
@@ -280,6 +318,7 @@ const tools = [
   }, ["source"]),
   tool("editorlm_start_source_ocr", "Start OCR or prepare pages for agent vision for one PDF or image source.", {
     source: { type: "string", minLength: 1, maxLength: 1000 },
+    languages: { type: "array", minItems: 1, maxItems: 12, uniqueItems: true, items: { type: "string", pattern: "^[a-z]{3}(_[a-z]{3,8})?$" }, description: "Optional source-only installed OCR language codes, for example fra; does not change project defaults." },
     mode: { type: "string", enum: ["ocr", "agent_vision", "agent_vision_pages"], default: "ocr" },
     pages: { type: "string", minLength: 1, maxLength: 1000, description: "Required only with agent_vision_pages; comma-separated one-based pages or ranges." },
   }, ["source"]),

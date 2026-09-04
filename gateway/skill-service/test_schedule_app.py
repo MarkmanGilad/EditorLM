@@ -17,12 +17,13 @@ class ScheduleAppTests(unittest.TestCase):
         self.client = TestClient(app)
         self.headers = {
             "Authorization": "Bearer test-token",
-            "X-EditorLM-Client-Version": "1.3.0",
+            "X-EditorLM-Client-Version": "1.4.0",
+            "X-EditorLM-Capability-Version": "1.0.0",
             "X-Client-Request-Id": str(uuid4()),
         }
 
     def test_authenticated_lookup_returns_no_store_structured_result(self) -> None:
-        with patch("app.authorize_skill_request", new=AsyncMock(return_value=None)):
+        with patch("app.authorize_skill_request", new=AsyncMock(return_value=None)), patch("capability_routes.rpc", new=AsyncMock(return_value="allowed")):
             result = self.client.post(
                 "/v1/impairment-schedule/lookup",
                 headers=self.headers,
@@ -35,7 +36,7 @@ class ScheduleAppTests(unittest.TestCase):
         self.assertNotIn("sourceLocator", result.json())
 
     def test_source_lookup_requires_one_provision_id(self) -> None:
-        with patch("app.authorize_skill_request", new=AsyncMock(return_value=None)):
+        with patch("app.authorize_skill_request", new=AsyncMock(return_value=None)), patch("capability_routes.rpc", new=AsyncMock(return_value="allowed")):
             result = self.client.post(
                 "/v1/impairment-schedule/lookup",
                 headers=self.headers,
@@ -60,6 +61,15 @@ class ScheduleAppTests(unittest.TestCase):
         self.assertIn("catalogVersion", result.json())
         self.assertIn("datasetVersion", result.json())
         self.assertEqual(result.headers["cache-control"], "no-store")
+
+    def test_missing_optional_medical_data_does_not_disable_core_health(self) -> None:
+        with patch("app.schedule_store", None), patch("app.authorize_skill_request", new=AsyncMock(return_value=None)), patch("capability_routes.rpc", new=AsyncMock(return_value="allowed")):
+            self.assertEqual(self.client.get("/healthz").status_code, 200)
+            core = self.client.post("/v1/skills/get", headers=self.headers, json={"name": "editorlm-project-subject"})
+            self.assertEqual(core.status_code, 200)
+            medical = self.client.post("/v1/impairment-schedule/lookup", headers=self.headers, json={"query": "test"})
+            self.assertEqual(medical.status_code, 503)
+            self.assertEqual(medical.json()["error"], "schedule_unavailable")
 
 
 if __name__ == "__main__":

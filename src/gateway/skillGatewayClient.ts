@@ -8,6 +8,7 @@ export interface SkillGatewayRequest {
   name: string;
   clientVersion: string;
   requestId: string;
+  capabilityVersion?: string;
 }
 
 export interface SkillGatewayResult {
@@ -69,6 +70,7 @@ export class SkillGatewayClient {
         "Cache-Control": "no-store",
         "X-Client-Request-Id": request.requestId,
         "X-EditorLM-Client-Version": request.clientVersion,
+        ...(request.capabilityVersion ? { "X-EditorLM-Capability-Version": request.capabilityVersion } : {}),
       },
       body: JSON.stringify({ name: request.name }),
     });

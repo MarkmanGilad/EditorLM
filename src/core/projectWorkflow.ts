@@ -4,7 +4,6 @@ export const defaultProjectFolders = [
   ".editorlm",
   ".editorlm/excluded",
   ".editorlm/knowledge/corpus",
-  ".editorlm/law/impairment-schedule",
   ".editorlm/processed",
   ".editorlm/skills/user",
   ".editorlm/state",

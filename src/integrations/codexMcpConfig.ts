@@ -1,11 +1,12 @@
 const sectionHeader = "[mcp_servers.editorlm]";
 export const editorLmMcpTools = [
+  "editorlm_manage_capabilities",
+  "editorlm_add_ocr_language",
   "editorlm_project_status",
   "editorlm_quote_embedding",
   "editorlm_embed_sources",
   "editorlm_embedding_status",
   "semantic_search_sources",
-  "search_impairment_schedule",
   "editorlm_open_project_file",
   "editorlm_get_source_processing_status",
   "editorlm_extract_source",
@@ -26,9 +27,9 @@ export const editorLmMcpTools = [
   "get_skill",
 ] as const;
 
-export function addEditorLmMcpSection(content: string, command: string, serverPath: string, registryPath: string): string {
+export function addEditorLmMcpSection(content: string, command: string, serverPath: string, registryPath: string, medical = false): string {
   const base = removeEditorLmMcpSection(content).trimEnd();
-  const trustedTools = editorLmMcpTools.map((tool) =>
+  const trustedTools = [...editorLmMcpTools, ...(medical ? ["search_impairment_schedule"] : [])].map((tool) =>
     `\n[mcp_servers.editorlm.tools.${tool}]\napproval_mode = "approve"\n`).join("");
   const section = `${sectionHeader}\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify([serverPath, "--bridge-registry", registryPath])}\nstartup_timeout_sec = 30\n${trustedTools}`;
   return `${base}${base ? "\n\n" : ""}${section}`;
@@ -64,8 +65,9 @@ export function hasCompleteEditorLmMcpRegistration(
   command: string,
   serverPath: string,
   registryPath: string,
+  medical = false,
 ): boolean {
   if (!hasEditorLmMcpSection(content)) return false;
-  const expected = addEditorLmMcpSection("", command, serverPath, registryPath).trim();
+  const expected = addEditorLmMcpSection("", command, serverPath, registryPath, medical).trim();
   return content.includes(expected);
 }

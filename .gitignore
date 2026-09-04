@@ -1,5 +1,7 @@
 # Installed dependencies and package-manager state
 node_modules/
+.test-runtime/
+.test-supabase/
 .pnpm-store/
 
 # TypeScript build output and local extension packages

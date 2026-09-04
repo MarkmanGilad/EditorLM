@@ -1,7 +1,10 @@
 param(
     [Parameter(Mandatory = $true)]
     [ValidatePattern('^https://')]
-    [string]$ServiceUrl
+    [string]$ServiceUrl,
+    [Parameter(Mandatory = $true)]
+    [ValidatePattern('^\d+\.\d+\.\d+$')]
+    [string]$MedicalCapabilityVersion
 )
 
 $ErrorActionPreference = "Stop"
@@ -47,6 +50,7 @@ try {
 
     $scheduleRequestId = [guid]::NewGuid().ToString()
     $headers["X-Client-Request-Id"] = $scheduleRequestId
+    $headers["X-EditorLM-Capability-Version"] = $MedicalCapabilityVersion
     $schedule = Invoke-RestMethod -Method Post -Uri "$ServiceUrl/v1/impairment-schedule/lookup" -Headers $headers -ContentType "application/json" -Body '{"query":"סוכרת","limit":1,"view":"structured"}'
     if ($schedule.requestId -ne $scheduleRequestId -or -not $schedule.structuredInterpretation.results) {
         throw "Impairment-schedule smoke response is invalid."

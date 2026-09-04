@@ -9,7 +9,7 @@ import { initializeProject, restoreEditorLmWorkflowDefaults } from "../src/proje
 
 test("Python managed service validates skill and impairment-schedule stores", async () => {
   await new Promise<void>((resolve, reject) => {
-    const child = spawn("python", ["-m", "unittest", "discover", "-p", "test_*.py"], { cwd: join(process.cwd(), "gateway", "skill-service"), stdio: "inherit" });
+    const child = spawn(process.env.EDITORLM_TEST_SERVICE_PYTHON ?? "python", ["-m", "unittest", "discover", "-p", "test_*.py"], { cwd: join(process.cwd(), "gateway", "skill-service"), stdio: "inherit" });
     child.once("error", reject);
     child.once("exit", (code) => code === 0 ? resolve() : reject(new Error(`Python managed-service tests exited with ${code}.`)));
   });
@@ -28,7 +28,7 @@ test("project installation contains native envelopes but no complete managed bod
     const manifest = JSON.parse(await readFile(join(root, ".editorlm", "state", "managed-skill-stubs.json"), "utf8")) as {
       skills: Array<{ path: string }>;
     };
-    assert.equal(manifest.skills.length, 14);
+    assert.equal(manifest.skills.length, 12);
     for (const skill of manifest.skills) {
       const installed = await readFile(join(root, ...skill.path.split("/")), "utf8");
       assert.match(installed, /Call the MCP tool `get_skill`/);

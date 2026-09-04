@@ -41,6 +41,8 @@ def main() -> None:
         b"__EDITORLM_VERSION__", version.encode("ascii")
     )
     with ZipFile(output, "w") as archive:
+        for name in ("install-node-runtime.py", "node-runtime-manifest.json"):
+            add_file(archive, f"{prefix}/{name}", normalized_text(installer_root / name), 0o100644)
         add_file(archive, f"{prefix}/Install EditorLM.command", command, 0o100755)
         add_file(archive, f"{prefix}/EditorLM-Consent.js", normalized_text(macos_root / "EditorLM-Consent.js"), 0o100644)
         add_file(archive, f"{prefix}/README.txt", normalized_text(macos_root / "README.txt"), 0o100644)

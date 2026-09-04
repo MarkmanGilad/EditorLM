@@ -3,12 +3,12 @@ import { randomBytes } from "node:crypto";
 import type { SourceInventory } from "../sources/sourceDiscovery.js";
 import type { BasicProcessingSummary } from "../sources/basicProcessing.js";
 import type { EditorLmAccountState } from "../gateway/accountService.js";
-import type { ProjectFileVisibilityState } from "../project/projectFileVisibility.js";
+import { languageChoices } from "../core/languages.js";
 
-export type PanelAction = "open-folder" | "open-setup" | "open-welcome" | "set-conversation" | "set-artifact" | "create-project" | "start-sign-in" | "set-clean-view" | "show-editorlm-files";
+export type PanelAction = "open-folder" | "open-setup" | "open-welcome" | "set-conversation" | "set-artifact" | "create-project" | "start-sign-in";
 
 // Add a language here to offer it in the conversation/artifact setup dropdowns.
-export const SUPPORTED_SETUP_LANGUAGES = ["English", "Hebrew"] as const;
+export const SUPPORTED_SETUP_LANGUAGES = languageChoices;
 export type SetupLanguage = (typeof SUPPORTED_SETUP_LANGUAGES)[number];
 
 export interface SetupLanguages {
@@ -26,8 +26,6 @@ export interface EditorLmPanelState {
   setupLanguages?: SetupLanguages;
   sourceInventory?: SourceInventory;
   basicProcessing?: BasicProcessingSummary;
-  projectFileVisibility?: ProjectFileVisibilityState;
-  projectFileVisibilityError?: string;
 }
 
 export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
@@ -67,9 +65,6 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
     .choice { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); width: auto; }
     .choice.selected { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
     .language-select { background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border); border-radius: 3px; color: var(--vscode-dropdown-foreground); font: inherit; padding: 6px 8px; width: 100%; }
-    .file-visibility { border-top: 1px solid var(--vscode-widget-border); margin-top: 14px; padding-top: 10px; }
-    .file-visibility .choices { display: grid; grid-template-columns: 1fr 1fr; }
-    .file-visibility .choice { text-align: center; }
     .hint { color: var(--vscode-descriptionForeground); font-size: 12px; line-height: 1.35; margin: 7px 0 0; }
     code { color: var(--vscode-textPreformat-foreground); font-family: var(--vscode-editor-font-family); }
     button { background: var(--vscode-button-background); border: 0; border-radius: 3px; color: var(--vscode-button-foreground); cursor: pointer; font: inherit; padding: 8px 10px; text-align: left; width: 100%; }
@@ -84,7 +79,6 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
     ${action}
     ${state.initialized && usageConsentAccepted ? '<div class="agent-direction">Ask the agent how to continue</div>' : ""}
     ${state.initialized && state.sourceInventory ? getSourceInventoryHtml(state.sourceInventory, state.basicProcessing) : ""}
-    ${state.initialized && state.projectFileVisibility ? getProjectFileVisibilityHtml(state.projectFileVisibility, state.projectFileVisibilityError) : ""}
   </main>
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
@@ -169,21 +163,6 @@ function getSourceInventoryHtml(
 
 function getMetric(label: string, count: number): string {
   return `<div class="metric"><span>${label}</span><strong>${count}</strong></div>`;
-}
-
-function getProjectFileVisibilityHtml(
-  visibility: ProjectFileVisibilityState,
-  error?: string,
-): string {
-  return `<section class="file-visibility">
-    <p class="status">Project files</p>
-    <div class="choices">
-      <button class="choice${visibility.mode === "clean" ? " selected" : ""}" data-command="set-clean-view">Clean view</button>
-      <button class="choice${visibility.mode === "show-editorlm" ? " selected" : ""}" data-command="show-editorlm-files">Show EditorLM files</button>
-    </div>
-    ${visibility.limitedByOtherSettings ? '<p class="hint">Some EditorLM files are still hidden by your VS Code settings.</p>' : ""}
-    ${error ? `<p class="warning">${escapeHtml(error)}</p>` : ""}
-  </section>`;
 }
 
 function escapeHtml(value: string): string {

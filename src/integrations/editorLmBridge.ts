@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { recordAgentReadiness } from "../core/agentReadiness.js";
 import * as fs from "node:fs/promises";
 import * as net from "node:net";
 import * as path from "node:path";
@@ -6,7 +7,7 @@ import * as vscode from "vscode";
 
 import { EditorLmAccountService } from "../gateway/accountService.js";
 import { allowanceWarningLevel, type AllowanceWarningLevel } from "../core/allowanceWarnings.js";
-import { hasUsageConsent } from "../core/usageConsent.js";
+import { hasUsageConsent, editorLmApplicationDataRoot } from "../core/usageConsent.js";
 import { EditorLmEmbeddingGatewayClient, EditorLmEmbeddingGatewayHttpError } from "../gateway/embeddingGatewayClient.js";
 import { SkillGatewayClient } from "../gateway/skillGatewayClient.js";
 import { ProjectWorkflowGatewayClient } from "../gateway/projectWorkflowGatewayClient.js";
@@ -14,8 +15,12 @@ import { ProjectToolGuideGatewayClient } from "../gateway/projectToolGuideGatewa
 import { ImpairmentScheduleGatewayClient } from "../gateway/impairmentScheduleGatewayClient.js";
 import { secureSecretMatch } from "./bridgeSecurity.js";
 import { ManagedToolService, type SourcePageOpener } from "../tools/managedToolService.js";
+import { sameWorkspace } from "../shared/workspaceIdentity.js";
+import { readProjectCapabilities, requireProjectCapability, medicalCapabilityId } from "../capabilities/projectState.js";
+import { capabilityService } from "./capabilityIntegration.js";
 
 interface BridgeRequest {
+  host?: "codex" | "claude-code";
   secret?: string;
   projectRoot?: string;
   method?: string;
@@ -37,7 +42,7 @@ export async function startEditorLmBridge(
   const pipeName = process.platform === "win32"
     ? `\\\\.\\pipe\\editorlm-${bridgeId}`
     : path.join(context.globalStorageUri.fsPath, `bridge-${bridgeId}.sock`);
-  const registryPath = path.join(context.globalStorageUri.fsPath, "mcp-bridges");
+  const registryPath = path.join(editorLmApplicationDataRoot(), "EditorLM", "mcp-bridges");
   const descriptorPath = path.join(registryPath, `bridge-${bridgeId}.json`);
   await fs.mkdir(registryPath, { recursive: true });
   const server = net.createServer((socket) => {
@@ -66,7 +71,7 @@ export async function startEditorLmBridge(
   await fs.writeFile(descriptorPath, `${JSON.stringify({
     schemaVersion: 2,
     bridgeId,
-    workspaceRoot: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? null,
+    workspaceRoot: vscode.workspace.workspaceFolders?.length === 1 ? vscode.workspace.workspaceFolders[0].uri.fsPath : null,
     pipeName,
     secret,
     createdAt: new Date().toISOString(),
@@ -86,9 +91,21 @@ export async function startEditorLmBridge(
 async function handleBridgeLine(line: string, secret: string, accountService: EditorLmAccountService, context: vscode.ExtensionContext, openSourcePage?: SourcePageOpener): Promise<unknown> {
   const request = JSON.parse(line) as BridgeRequest;
   if (!secureSecretMatch(request.secret, secret)) throw codedError("bridge_unauthorized", "EditorLM bridge authentication failed.");
+  if ((vscode.workspace.workspaceFolders?.length ?? 0) > 1) throw codedError("multi_root_workspace_unsupported", "Open each EditorLM project in its own VS Code window.");
   const workspace = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-  if (!workspace || !request.projectRoot || path.resolve(request.projectRoot).toLowerCase() !== path.resolve(workspace).toLowerCase()) {
+  if (!workspace || !request.projectRoot || !sameWorkspace(request.projectRoot, workspace)) {
     throw codedError("workspace_mismatch", "The MCP request does not match the active VS Code workspace.");
+  }
+  if (!vscode.workspace.isTrusted) throw codedError("workspace_trust_required", "Trust this project before using EditorLM tools.");
+  if (request.method === "project_capabilities") return readProjectCapabilities(workspace);
+  const selectedHosts = (await readProjectCapabilities(workspace)).hosts;
+  if ((request.host !== "codex" && request.host !== "claude-code") || !selectedHosts.includes(request.host)) {
+    throw codedError("capability_provider_not_enabled", "This agent is not enabled for this project. Use EditorLM: Manage Capabilities.");
+  }
+  if (request.method === "manage_capabilities") return (await capabilityService(context, accountService, workspace, path.join(editorLmApplicationDataRoot(), "EditorLM", "mcp-bridges"))).dispatch(request.params ?? {});
+  if (request.method === "extract_law_provision") {
+    const service = await capabilityService(context, accountService, workspace, path.join(editorLmApplicationDataRoot(), "EditorLM", "mcp-bridges"));
+    return service.extractLawProvision(request.params as unknown as import("../impairmentSchedule/sourceExtractor.js").LawSourceRequest);
   }
   if (request.method === "account_snapshot") {
     const snapshot = await accountService.getAllowanceSnapshot();
@@ -129,11 +146,17 @@ async function handleBridgeLine(line: string, secret: string, accountService: Ed
     const serviceUrl = vscode.workspace.getConfiguration("editorlm").get<string>("skillServiceUrl", "");
     const client = new SkillGatewayClient({ serviceUrl, sessionProvider: accountService });
     const params = request.params ?? {};
-    return client.getSkill({
+    const capability = typeof params.name === "string" && params.name.startsWith("editorlm-medical-") ? await requireProjectCapability(workspace, medicalCapabilityId) : undefined;
+    const result = await client.getSkill({
+      ...(capability ? { capabilityVersion: capability.version } : {}),
       name: requiredBridgeString(params.name, "name"),
       clientVersion: requiredBridgeString(params.clientVersion, "clientVersion"),
       requestId: requiredBridgeString(params.requestId, "requestId"),
     });
+    if (request.host === "codex" || request.host === "claude-code") {
+      await recordAgentReadiness(workspace, request.host, String(params.name));
+    }
+    return result;
   }
   if (request.method === "get_project_workflow") {
     if (!await hasUsageConsent()) {
@@ -160,6 +183,7 @@ async function handleBridgeLine(line: string, secret: string, accountService: Ed
       requestId: requiredBridgeString(params.requestId, "requestId"),
     });
   }  if (request.method === "lookup_impairment_schedule") {
+    const capability = await requireProjectCapability(workspace, medicalCapabilityId);
     if (!await hasUsageConsent()) {
       throw codedError("usage_consent_required", "Complete the EditorLM installation acknowledgements before searching the managed impairment schedule.");
     }
@@ -167,6 +191,7 @@ async function handleBridgeLine(line: string, secret: string, accountService: Ed
     const client = new ImpairmentScheduleGatewayClient({ serviceUrl, sessionProvider: accountService });
     const params = request.params ?? {};
     return client.lookup({
+      capabilityVersion: capability.version,
       ...(params.query === undefined ? {} : { query: requiredBridgeString(params.query, "query") }),
       ...(params.chapter === undefined ? {} : { chapter: requiredBridgeString(params.chapter, "chapter") }),
       ...(params.provisionId === undefined ? {} : { provisionId: requiredBridgeString(params.provisionId, "provisionId") }),
@@ -196,6 +221,7 @@ async function dispatchManagedTool(service: ManagedToolService, params: Record<s
       requiredBridgeString(params.source, "source"),
       params.mode === undefined ? "ocr" : requiredOcrMode(params.mode),
       params.pages === undefined ? undefined : requiredBridgeString(params.pages, "pages"),
+      params.languages,
     );
     case "get_source_review_queue": return service.getSourceReviewQueue(requiredBridgeString(params.source, "source"));
     case "get_source_unresolved_pages": return service.getSourceUnresolvedPages(requiredBridgeString(params.source, "source"));

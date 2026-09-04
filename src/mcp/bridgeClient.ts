@@ -9,6 +9,7 @@ import type { ProjectWorkflowGatewayRequest, ProjectWorkflowGatewayResult } from
 import type { ProjectToolGuideGatewayRequest, ProjectToolGuideGatewayResult } from "../gateway/projectToolGuideGatewayClient.js";
 import type { ImpairmentScheduleGatewayRequest, ImpairmentScheduleGatewayResult } from "../gateway/impairmentScheduleGatewayClient.js";
 import type { ManagedToolService } from "../tools/managedToolService.js";
+import { sameWorkspace } from "../shared/workspaceIdentity.js";
 
 interface BridgeDescriptor {
   schemaVersion: 1 | 2;
@@ -26,7 +27,11 @@ interface BridgeResponse {
 }
 
 export class LocalExtensionBridgeClient implements EmbeddingBridge {
-  constructor(private readonly registryPath: string) {}
+  constructor(private readonly registryPath: string, private readonly host: "codex" | "claude-code" = "codex") {}
+
+  async extractLawProvision(projectRoot: string, request: import("../impairmentSchedule/sourceExtractor.js").LawSourceRequest): Promise<import("../impairmentSchedule/sourceExtractor.js").ExtractedLawProvision> {
+    return this.request(projectRoot, "extract_law_provision", request) as Promise<import("../impairmentSchedule/sourceExtractor.js").ExtractedLawProvision>;
+  }
 
   async accountSnapshot(projectRoot: string): Promise<AccountAllowanceSnapshot> {
     return this.request(projectRoot, "account_snapshot", {}) as Promise<AccountAllowanceSnapshot>;
@@ -58,6 +63,12 @@ export class LocalExtensionBridgeClient implements EmbeddingBridge {
   async managedTool(projectRoot: string, operation: string, request: Record<string, unknown>): Promise<unknown> {
     return this.request(projectRoot, "managed_tool", { operation, ...request });
   }
+  async capabilities(projectRoot: string, request: Record<string, unknown>): Promise<unknown> {
+    return this.request(projectRoot, "manage_capabilities", request);
+  }
+  async projectCapabilities(projectRoot: string): Promise<unknown> {
+    return this.request(projectRoot, "project_capabilities", {});
+  }
 
   private async request(projectRoot: string, method: string, params: unknown): Promise<unknown> {
     const descriptors = await this.readDescriptors(projectRoot);
@@ -84,7 +95,7 @@ export class LocalExtensionBridgeClient implements EmbeddingBridge {
   }
 
   private async requestDescriptor(descriptor: BridgeDescriptor, projectRoot: string, method: string, params: unknown): Promise<unknown> {
-    const payload = JSON.stringify({ secret: descriptor.secret, projectRoot, method, params });
+    const payload = JSON.stringify({ secret: descriptor.secret, projectRoot, method, params, host: this.host });
     const response = await new Promise<BridgeResponse>((resolve, reject) => {
       const socket = net.createConnection(descriptor.pipeName);
       let buffer = "";
@@ -124,7 +135,7 @@ export class LocalExtensionBridgeClient implements EmbeddingBridge {
       const stat = await fs.stat(this.registryPath);
       if (stat.isFile()) {
         const descriptor = await this.readDescriptorFile(this.registryPath);
-        return descriptor ? [descriptor] : [];
+        return descriptor && sameWorkspace(descriptor.workspaceRoot, projectRoot) ? [descriptor] : [];
       }
       if (!stat.isDirectory()) return [];
       const fileNames = await fs.readdir(this.registryPath);
@@ -133,7 +144,7 @@ export class LocalExtensionBridgeClient implements EmbeddingBridge {
         .map((name) => this.readDescriptorFile(path.join(this.registryPath, name))));
       return descriptors
         .filter((descriptor): descriptor is BridgeDescriptor => Boolean(descriptor))
-        .filter((descriptor) => descriptor.schemaVersion === 1 || sameWorkspace(descriptor.workspaceRoot, projectRoot))
+        .filter((descriptor) => sameWorkspace(descriptor.workspaceRoot, projectRoot))
         .sort((left, right) => descriptorTime(right) - descriptorTime(left));
     } catch {
       return [];
@@ -143,10 +154,10 @@ export class LocalExtensionBridgeClient implements EmbeddingBridge {
   private async readDescriptorFile(descriptorPath: string): Promise<BridgeDescriptor | undefined> {
     try {
       const descriptor = JSON.parse(await fs.readFile(descriptorPath, "utf8")) as BridgeDescriptor;
-      if ((descriptor.schemaVersion !== 1 && descriptor.schemaVersion !== 2)
+      if (descriptor.schemaVersion !== 2
         || !descriptor.pipeName
         || !descriptor.secret
-        || Date.parse(descriptor.expiresAt) <= Date.now()) {
+        || !Number.isFinite(Date.parse(descriptor.expiresAt)) || Date.parse(descriptor.expiresAt) <= Date.now()) {
         return undefined;
       }
       return descriptor;
@@ -154,15 +165,6 @@ export class LocalExtensionBridgeClient implements EmbeddingBridge {
       return undefined;
     }
   }
-}
-
-function sameWorkspace(left: string | null | undefined, right: string): boolean {
-  if (!left) return false;
-  const resolvedLeft = path.resolve(left);
-  const resolvedRight = path.resolve(right);
-  return process.platform === "win32"
-    ? resolvedLeft.toLowerCase() === resolvedRight.toLowerCase()
-    : resolvedLeft === resolvedRight;
 }
 
 function descriptorTime(descriptor: BridgeDescriptor): number {

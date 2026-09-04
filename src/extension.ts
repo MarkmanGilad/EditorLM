@@ -14,7 +14,6 @@ import {
   writeInstallerActivationReceipt,
 } from "./integrations/installerActivation.js";
 import {
-  initializeProject,
   migrateProjectMapName,
   refreshProjectMap,
   restoreEditorLmWorkflowDefaults,
@@ -24,9 +23,7 @@ import {
 } from "./project/projectInitializer.js";
 import {
   applyProjectFileVisibility,
-  getProjectFileVisibilityState,
   type FilesExcludeSetting,
-  type ProjectFileVisibilityMode,
 } from "./project/projectFileVisibility.js";
 import { collectSourceInventory, type SourceInventory } from "./sources/sourceDiscovery.js";
 import {
@@ -44,7 +41,9 @@ import { closeMicrosoftWelcomeTabs, isMicrosoftWelcomeTab, suppressMicrosoftWelc
 import { EditorLmAccountService, type EditorLmAccountState } from "./gateway/accountService.js";
 import { EditorLmEmbeddingGatewayClient } from "./gateway/embeddingGatewayClient.js";
 import { startEditorLmBridge } from "./integrations/editorLmBridge.js";
-import { applyInstallationMcpRegistration, disableEditorLmMcp, enableEditorLmMcp, refreshRegisteredMcpRuntime } from "./integrations/codexMcpRegistration.js";
+import { applyInstallationMcpRegistration, refreshRegisteredMcpRuntime } from "./integrations/codexMcpRegistration.js";
+import { openCapabilitySetup, capabilityService } from "./integrations/capabilityIntegration.js";
+import { readProjectCapabilities } from "./capabilities/projectState.js";
 import { resolvePdfPageTarget } from "./integrations/pdfPageNavigation.js";
 import { EditorLmPdfViewerProvider, editorLmPdfViewType } from "./integrations/pdfViewer.js";
 import { executeProjectStructureMigration, planProjectStructureMigration } from "./project/projectStructureMigration.js";
@@ -70,6 +69,9 @@ export function activate(context: vscode.ExtensionContext): void {
     return bridge;
   });
   const mcpRegistrationPromise = bridgePromise.then(async (bridge) => {
+    const root = getWorkspaceRoot();
+    if (!root || !(await readProjectCapabilities(root.fsPath)).hosts.includes("codex") || !vscode.extensions.getExtension(codexExtensionId)) return;
+    if (!await pathExists(path.join(root.fsPath, ".editorlm", "PROJECT_MAP.md"))) return;
     const runtimeChanged = await refreshRegisteredMcpRuntime(context);
     const registration = await applyInstallationMcpRegistration(context, bridge.registryPath);
     if ((runtimeChanged || registration.changed) && vscode.extensions.getExtension(codexExtensionId)?.isActive) {
@@ -111,12 +113,13 @@ export function activate(context: vscode.ExtensionContext): void {
   }));
   const existingRoot = getWorkspaceRoot();
   if (existingRoot) {
-    sourceReconciliation.run = pathExists(path.join(existingRoot.fsPath, "AGENTS.md"))
+    sourceReconciliation.run = Promise.all([pathExists(path.join(existingRoot.fsPath, "AGENTS.md")), pathExists(path.join(existingRoot.fsPath, ".editorlm", "PROJECT_MAP.md"))]).then(values => values.some(Boolean))
       .then(async (initialized) => {
         if (!initialized) return;
         await migrateProjectMapName(existingRoot.fsPath);
         await upgradeProjectSubjectStartGuidance(existingRoot.fsPath);
         await upgradeProjectEditorAssociations(existingRoot.fsPath);
+        await ensureCleanProjectFileVisibility(existingRoot);
         await processExistingBasicTextSources(existingRoot.fsPath);
       })
       .then(() => provider.refresh())
@@ -141,22 +144,22 @@ export function activate(context: vscode.ExtensionContext): void {
 
   context.subscriptions.push(
     vscode.commands.registerCommand("editorlm.initializeProject", async () => {
-      const languages = await selectLanguages();
-      if (!languages) {
-        return;
-      }
-      await initializeActiveProject(languages, provider, accountService);
+      await openCapabilitySetup(context, accountService, (await bridgePromise).registryPath);
     }),
+    vscode.commands.registerCommand("editorlm.manageCapabilities", async () => openCapabilitySetup(context, accountService, (await bridgePromise).registryPath)),
     vscode.commands.registerCommand("editorlm.openWelcome", () => openWelcome(accountService, provider)),
     vscode.commands.registerCommand("editorlm.testEmbeddingGateway", () => testEmbeddingGateway(accountService)),
-    vscode.commands.registerCommand("editorlm.enableCodexTools", async () => {
-      const bridge = await bridgePromise;
-      const registration = await enableEditorLmMcp(context, bridge.registryPath);
-      if (registration.changed && vscode.extensions.getExtension(codexExtensionId)?.isActive) {
-        await reloadCodexForChangedMcpRegistration();
-      }
-    }),
-    vscode.commands.registerCommand("editorlm.disableCodexTools", () => disableEditorLmMcp()),
+    ...(["codex", "claude-code"] as const).flatMap(host => (["enable", "disable"] as const).map(action =>
+      vscode.commands.registerCommand(`editorlm.${action}${host === "codex" ? "Codex" : "Claude"}Tools`, async () => {
+        try {
+          const root = requireWorkspaceRoot();
+          const service = await capabilityService(context, accountService, root.fsPath, (await bridgePromise).registryPath);
+          const operation = await service.dispatch({ action, ids: [`provider.${host}`], idempotency_key: randomUUID() }) as { operationId: string };
+          await context.workspaceState.update("editorlm.capabilityOperation", operation.operationId);
+          await openCapabilitySetup(context, accountService, (await bridgePromise).registryPath);
+        } catch (error) { void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
+      }),
+    )),
     vscode.commands.registerCommand("editorlm.openPdfAtPage", async (relativePath: string, page: number) => {
       const query = new URLSearchParams({ path: relativePath, page: String(page) }).toString();
       await openPdfAtPage(resolvePdfPageTarget(requireWorkspaceRoot().fsPath, query), pdfViewerProvider);
@@ -189,7 +192,6 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
 
-  void mcpRegistrationPromise.then(() => openCodexSidebar()).catch(() => {});
   const welcomeTimer = setTimeout(() => {
     void openWelcomeIfNeeded(accountService, provider);
   }, welcomeStartupDelayMs);
@@ -211,7 +213,6 @@ async function handlePendingInstallerActivation(
     const installerActivation = await readPendingInstallerActivationRequest();
     if (!installerActivation) return;
     await mcpRegistrationPromise;
-    await openCodexSidebar();
     const accountState = await accountService.state();
     if (accountState !== "active") {
       await openWelcome(accountService, provider);
@@ -229,10 +230,10 @@ async function handlePendingInstallerActivation(
 }
 
 async function reloadCodexForChangedMcpRegistration(): Promise<void> {
-  // Registration is canonicalized. After this reload the next activation
-  // reads an unchanged configuration, so this reacts to every repair without
-  // creating a reload loop.
-  await vscode.commands.executeCommand("workbench.action.reloadWindow");
+  const choice = await vscode.window.showInformationMessage(
+    "EditorLM tools changed. Reload VS Code when convenient to reconnect your agent.", "Reload now",
+  );
+  if (choice === "Reload now") await vscode.commands.executeCommand("workbench.action.reloadWindow");
 }
 
 async function handlePdfPageUri(uri: vscode.Uri, pdfViewerProvider: EditorLmPdfViewerProvider): Promise<void> {
@@ -328,7 +329,7 @@ async function closeInstallerTabs(accountState: EditorLmAccountState): Promise<v
 
 async function openWelcomeIfNeeded(accountService: EditorLmAccountService, provider: EditorLmPanelProvider): Promise<void> {
   const root = getWorkspaceRoot();
-  const initialized = root ? await pathExists(path.join(root.fsPath, "AGENTS.md")) : false;
+  const initialized = root ? await pathExists(path.join(root.fsPath, ".editorlm", "PROJECT_MAP.md")) : false;
   const accountState = await accountService.state();
   const usageConsentAccepted = await hasUsageConsent();
   if (shouldShowWelcome({ workspaceOpen: Boolean(root), initialized, accountState, usageConsentAccepted })) {
@@ -361,7 +362,6 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
       case "accept-usage-consent":
         if (message.chatGptAccountAccepted && message.editorLmTokenCostsAccepted) {
           await acceptUsageConsent();
-          await vscode.commands.executeCommand("editorlm.enableCodexTools");
           provider.refresh();
           await refreshWelcomePanel(accountService);
         }
@@ -404,20 +404,13 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   private view: vscode.WebviewView | undefined;
   private setupLanguages: SetupLanguages | undefined;
   private signInEmail: string | undefined;
-  private projectFileVisibilityError: string | undefined;
   constructor(
     private readonly accountService: EditorLmAccountService,
     private readonly onStateChanged: (signInEmail?: string) => void = () => {},
   ) {}
 
   async startSetup(): Promise<void> {
-    welcomeSetupInProgress = true;
-    this.setupLanguages = { conversation: "English", artifact: "English" };
-    await vscode.commands.executeCommand("workbench.view.explorer");
-    await vscode.commands.executeCommand("workbench.view.extension.editorlm-activitybar");
-    await vscode.commands.executeCommand("workbench.action.openView", "editorlm.home");
-    this.view?.show(true);
-    this.refresh();
+    await vscode.commands.executeCommand("editorlm.manageCapabilities");
   }
 
   async startSignIn(): Promise<void> {
@@ -471,19 +464,6 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
         this.refresh();
         return;
       }
-      if (message.command === "set-clean-view" || message.command === "show-editorlm-files") {
-        const root = getWorkspaceRoot();
-        if (!root || !await pathExists(path.join(root.fsPath, "AGENTS.md"))) return;
-        try {
-          await setProjectFileVisibility(root, message.command === "set-clean-view" ? "clean" : "show-editorlm");
-          this.projectFileVisibilityError = undefined;
-          await vscode.commands.executeCommand("workbench.files.action.refreshFilesExplorer");
-        } catch {
-          this.projectFileVisibilityError = "EditorLM could not change the project-file view.";
-        }
-        this.refresh();
-        return;
-      }
     });
     this.refresh();
   }
@@ -510,9 +490,6 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       ? await getBasicProcessingSummary(root.fsPath, sourceInventory.unprocessed.map((source) => source.path))
       : undefined;
     const primaryAction = getPrimaryInitializationAction(snapshot);
-    const projectFileVisibility = snapshot.initialized && root
-      ? readProjectFileVisibility(root)
-      : undefined;
 
     this.view.webview.html = getEditorLmPanelHtml({
       initialized: snapshot.initialized,
@@ -524,8 +501,6 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       setupLanguages: !snapshot.initialized ? this.setupLanguages : undefined,
       sourceInventory,
       basicProcessing,
-      projectFileVisibility,
-      projectFileVisibilityError: this.projectFileVisibilityError,
     });
   }
 }
@@ -568,20 +543,13 @@ async function notifyReservedSourceFolders(root: string, relativePaths: readonly
   await fs.writeFile(settingsPath, `${JSON.stringify(settings, null, 2)}\n`, "utf8");
 }
 
-function readProjectFileVisibility(root: vscode.Uri) {
-  const configuration = vscode.workspace.getConfiguration("files", root);
-  const inspected = configuration.inspect<FilesExcludeSetting>("exclude");
-  const local = getLocalFilesExclude(inspected);
-  const effective = configuration.get<FilesExcludeSetting>("exclude", {});
-  return getProjectFileVisibilityState(local, effective);
-}
-
-async function setProjectFileVisibility(root: vscode.Uri, mode: ProjectFileVisibilityMode): Promise<void> {
+async function ensureCleanProjectFileVisibility(root: vscode.Uri): Promise<void> {
   const configuration = vscode.workspace.getConfiguration("files", root);
   const inspected = configuration.inspect<FilesExcludeSetting>("exclude");
   const target = getFilesExcludeTarget();
   const local = getLocalFilesExclude(inspected);
-  await configuration.update("exclude", applyProjectFileVisibility(local, mode), target);
+  const updated = applyProjectFileVisibility(local, "clean");
+  if (JSON.stringify(local) !== JSON.stringify(updated)) await configuration.update("exclude", updated, target);
 }
 
 function getFilesExcludeTarget(): vscode.ConfigurationTarget {
@@ -627,14 +595,14 @@ async function openCodexSidebar(): Promise<void> {
 }
 
 function getWorkspaceRoot(): vscode.Uri | undefined {
-  return vscode.workspace.workspaceFolders?.[0]?.uri;
+  return vscode.workspace.workspaceFolders?.length === 1 ? vscode.workspace.workspaceFolders[0].uri : undefined;
 }
 
 async function getInitializationSnapshot(root = getWorkspaceRoot()): Promise<{ initialized: boolean }> {
   if (!root) {
     return { initialized: false };
   }
-  return { initialized: await pathExists(path.join(root.fsPath, "AGENTS.md")) };
+  return { initialized: await pathExists(path.join(root.fsPath, ".editorlm", "PROJECT_MAP.md")) };
 }
 
 async function selectLanguages(): Promise<ProjectLanguages | undefined> {
@@ -686,10 +654,9 @@ async function initializeActiveProject(
     void vscode.window.showWarningMessage("Open a folder before initializing an EditorLM project.");
     return;
   }
-  await initializeProject(workspace.fsPath, languages);
-  await processExistingBasicTextSources(workspace.fsPath);
-  provider.refresh();
-  void vscode.window.showInformationMessage("EditorLM project setup is complete. Ask the agent how to continue.");
+  // Every UI entry goes through provider selection and the approved transaction.
+  // Never create a shell or claim readiness from the older panel message alone.
+  await vscode.commands.executeCommand("editorlm.initializeProject");
 }
 
 function isSetupLanguage(value: string | undefined): value is SetupLanguages["conversation"] {

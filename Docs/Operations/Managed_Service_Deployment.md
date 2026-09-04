@@ -16,6 +16,29 @@ current Render price.
 
 ## One-time deployment
 
+### Capability release 1.4.0 preparation (2026-09-04)
+
+Five production-key-signed releases are prepared under `release/capabilities-1.4.0/`:
+core, Codex, Claude Code, medical expertise, and French OCR. The publication SQL was
+generated only after signature and asset verification. It has **not** been applied.
+`scripts/stage-capability-assets.cjs` copies only declared verified assets and public
+envelopes into `gateway/skill-service/capability-releases/`; the Dockerfile includes
+them at `/app/capability-releases`, root-owned and read-only to the non-root service.
+This uses immutable image storage on the existing plan, not a paid persistent disk.
+Never add a private key or portable key backup to this directory.
+
+The local image `editorlm-managed-service:1.4.0` built successfully. Its health check,
+five declared asset hashes, non-root identity and read-only storage passed with
+network disabled. This is local evidence, not production deployment evidence.
+
+Before deployment, obtain separate approval for the capability-only migration
+`202609040001_editorlm_capabilities.sql`, verify its prerequisites in production,
+and apply only that migration (not unrelated pending billing migrations). Deploy
+the assets/service before applying the verified `publication.sql`. Run authenticated
+smoke tests with an entitled test account and exact medical version `1.4.0`, then
+evaluate native Windows host discovery before distribution. Do not push unrelated
+local commits as a side effect of this release.
+
 1. Sign in to Render and choose **New → Blueprint**.
 2. Connect the GitHub repository `MarkmanGilad/EditorLM`, branch `main`, using the root
    `render.yaml` file.
@@ -71,43 +94,11 @@ path from silently publishing broader infrastructure changes.
   smoke task is still required because it also tests Supabase entitlement and both public
   API contracts.
 
-## Review findings (2026-09-03)
+## Open issues in the publish pipeline
 
-Verified against `scripts/publish-server-skills.ps1`, `scripts/validate-skill-service.ps1`,
-`scripts/smoke-managed-service.ps1`, `.github/workflows/skill-service.yml`, and the
-service source. No code was changed.
+Three unresolved issues in the publish path, found on 2026-09-03 and still present. Resolved findings from that review were removed on 2026-09-04: `render.yaml` sets `autoDeployTrigger: checksPass`, the `free` plan, the service-directory root, and the `/healthz` check, which closes the CI-gating question and the three previously unverified Blueprint statements.
 
-### Confirmed working
-
-- `/healthz` loads a real skill and both stores, raises 503 on failure so Render's health
-  gate behaves, and returns only status and version identifiers.
-- The smoke task exercises both endpoints, recomputes the SHA-256 independently, checks
-  the returned request ID, enforces HTTPS by parameter validation, and zeroes the token
-  buffer.
-- The publisher refuses to start with anything already staged, checks whitespace, stages
-  only the skill tree and manifest, verifies nothing else was staged, and fails when there
-  is nothing to publish. `release_skill.py` writes only `manifest.json`, so the staged set
-  covers everything it changes.
-- The workflow pins Python 3.12 to match the container, regenerates the schedule release
-  and fails on any diff — which catches a stale committed artifact — and builds the
-  container so a broken Dockerfile cannot reach deployment.
-
-### 1. Continuous integration does not actually gate Render
-
-"Chosen path" states that Render waits for the GitHub check to pass. Nothing in the
-repository establishes that. `.github/workflows/skill-service.yml` has no deployment step
-and no Render integration, and waiting for a CI check is a Render dashboard setting that
-no checked-in file can express.
-
-If that setting is not enabled, Render deploys on push in parallel with CI and a failing
-test does not stop the deployment. The failure mode is quiet: the workflow file exists, so
-the pipeline looks configured.
-
-**Missing from "One-time deployment":** a step that enables the Render option to wait for
-the GitHub check, and a verification that it is active — for example by pushing a
-deliberately failing test on a branch and confirming no deployment starts.
-
-### 2. The publisher does not check the branch
+### 1. The publisher does not check the branch
 
 `publish-server-skills.ps1` runs `git push` on whatever branch is checked out, while both
 the workflow and Render act on `main` only. A developer on another branch still receives
@@ -115,7 +106,7 @@ the closing message that GitHub tests now gate the automatic Render deployment, 
 nothing reached `main` and nothing will deploy. The message is most misleading in exactly
 the case that needs a warning.
 
-### 3. `git push` also publishes earlier unpushed commits
+### 2. `git push` also publishes earlier unpushed commits
 
 This section states that the publisher refuses unrelated service-code changes. That holds
 for the commit it creates, not for what the push delivers: `git push` sends every pending
@@ -123,7 +114,7 @@ commit on the branch. A developer holding an earlier local commit that touched `
 would ship it through the wording-update path, which is the outcome this path exists to
 prevent.
 
-### 4. The smoke task hardcodes the client version
+### 3. The smoke task hardcodes the client version
 
 `smoke-managed-service.ps1` sends `X-EditorLM-Client-Version: 1.3.2` as a literal. The
 manifest currently requires a minimum of `1.3.0`, so it passes today, but the service
@@ -131,10 +122,3 @@ validates version compatibility and the literal drifts silently in both directio
 skill release raising the minimum above 1.3.2 fails the smoke test while real clients are
 fine, and the test never exercises the version actually being shipped. Read the value from
 `package.json` instead.
-
-### Not verified
-
-`render.yaml` is at the repository root, which was not available to this review. Three
-statements in this document therefore remain unchecked: that the Blueprint starts on the
-`free` plan, that the watched path is limited to the service directory, and that the
-health-check path is configured.

@@ -21,6 +21,9 @@ test("clean view adds only EditorLM-owned exclusions", () => {
     "**/AGENTS.md": true,
     "**/.gitignore": true,
     "**/.agents/skills/editorlm-*": true,
+    "**/.claude/skills/editorlm-*": true,
+    ".mcp.json": true,
+    "CLAUDE.md": true,
   });
   assert.deepEqual(original, { "**/*.tmp": true, "**/generated": { when: "$(basename).ts" } });
 });
@@ -32,11 +35,14 @@ test("show EditorLM files removes only EditorLM-owned exclusions", () => {
     "**/AGENTS.md": true,
     "**/.gitignore": true,
     "**/.agents/skills/editorlm-*": true,
+    "**/.claude/skills/editorlm-*": true,
+    ".mcp.json": true,
+    "CLAUDE.md": true,
     "**/*.tmp": true,
   }, "show-editorlm");
 
   assert.deepEqual(updated, { "**/*.tmp": true });
-  assert.equal(editorLmFileExclusionKeys.length, 5);
+  assert.equal(editorLmFileExclusionKeys.length, 8);
 });
 
 test("read-only protection adds only EditorLM-managed paths", () => {
@@ -60,6 +66,9 @@ test("visibility state distinguishes local clean view from inherited hiding", ()
     "**/AGENTS.md": true,
     "**/.gitignore": true,
     "**/.agents/skills/editorlm-*": true,
+    "**/.claude/skills/editorlm-*": true,
+    ".mcp.json": true,
+    "CLAUDE.md": true,
   }), { mode: "clean", limitedByOtherSettings: false });
 
   assert.deepEqual(getProjectFileVisibilityState({}, { "**/.editorlm": true }), {
@@ -68,30 +77,25 @@ test("visibility state distinguishes local clean view from inherited hiding", ()
   });
 });
 
-test("initialized panel renders the project-file selector without workflow controls", () => {
+test("initialized panel has no hidden-file selector or workflow controls", () => {
   const clean = getEditorLmPanelHtml({
     initialized: true,
-    projectFileVisibility: { mode: "clean", limitedByOtherSettings: false },
   });
-  assert.match(clean, /Project files/);
-  assert.match(clean, /data-command="set-clean-view">Clean view/);
-  assert.match(clean, /data-command="show-editorlm-files">Show EditorLM files/);
-  assert.match(clean, /choice selected" data-command="set-clean-view"/);
+  assert.match(clean, /Ask the agent how to continue/);
+  assert.doesNotMatch(clean, /Project files|set-clean-view|show-editorlm-files/);
   assert.doesNotMatch(clean, /Start Project Definition|Assess Source Processing|Review Evidence Gaps/);
 
   const beforeSetup = getEditorLmPanelHtml({
     initialized: false,
-    projectFileVisibility: { mode: "clean", limitedByOtherSettings: false },
   });
   assert.doesNotMatch(beforeSetup, /data-command="set-clean-view"/);
 });
 
-test("panel reports inherited exclusions and escapes visibility errors", () => {
-  const html = getEditorLmPanelHtml({
-    initialized: true,
-    projectFileVisibility: { mode: "show-editorlm", limitedByOtherSettings: true },
-    projectFileVisibilityError: "Could not update <settings>.",
-  });
-  assert.match(html, /Some EditorLM files are still hidden by your VS Code settings/);
-  assert.match(html, /Could not update &lt;settings&gt;\./);
+test("clean-view migration preserves unrelated exclusions and is idempotent", () => {
+  const current = { "**/.editorlm": false, "**/private": true, "**/user-skill": { when: "README.md" } };
+  const migrated = applyProjectFileVisibility(current, "clean");
+  assert.equal(migrated["**/.editorlm"], true);
+  assert.equal(migrated["**/private"], true);
+  assert.deepEqual(migrated["**/user-skill"], { when: "README.md" });
+  assert.deepEqual(applyProjectFileVisibility(migrated, "clean"), migrated);
 });

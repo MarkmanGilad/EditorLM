@@ -41,13 +41,21 @@
         "-File",
         "${workspaceFolder}\\scripts\\smoke-managed-service.ps1",
         "-ServiceUrl",
-        "${input:managedServiceUrl}"
+        "${input:managedServiceUrl}",
+        "-MedicalCapabilityVersion",
+        "${input:medicalCapabilityVersion}"
       ],
       "problemMatcher": [],
       "label": "EditorLM: smoke deployed managed service"
     }
   ],
   "inputs": [
+    {
+      "id": "medicalCapabilityVersion",
+      "type": "promptString",
+      "description": "Exact published medical capability version",
+      "default": "1.4.0"
+    },
     {
       "id": "serverSkillCommitMessage",
       "type": "promptString",

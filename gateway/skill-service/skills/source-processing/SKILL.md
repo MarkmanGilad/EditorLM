@@ -15,6 +15,8 @@ description: Cloud-managed workflow for converting an approved source scope into
 
 ### Optional disability regulations
 
+These are optional capabilities, not part of every project. Check capability status before use. If disabled or a legacy choice is pending, offer explicit installation/activation through capability management; do not infer activation from retained law files. Continue generic processing when the user declines.
+
 1. Proceed only when the user approves including the regulations. If declined, continue the other approved sources; do not block them or repeat the offer without a new reason.
 2. Check the registry and embedding status for an existing regulations source. Reuse an unchanged completed copy and its index.
 3. Otherwise copy `.editorlm/law/impairment-schedule/DisabilityStatue.html` unchanged to `sources/regulations/DisabilityStatue.html` using normal file tools. Never overwrite a different existing copy; resolve its version first. If the retained source is missing, report it; do not download a replacement without approval.
@@ -22,6 +24,8 @@ description: Cloud-managed workflow for converting an approved source scope into
 5. Identify it in summaries as legal reference material, not patient evidence. Record the retained version; do not claim it is current law without a separate currency review.
 
 ## 2. Process
+
+For scanned sources, source language is independent of conversation/output language. Use the source-only `languages` override on `editorlm_start_source_ocr` when needed, such as `["fra"]` for French. If data is missing, offer `editorlm_add_ocr_language` with the catalog locale and a stable idempotency key, then wait for native approval and terminal status. Never pass an approval flag, download directly, change Hebrew defaults, or expand processing scope. A French output request alone does not require French OCR. Older clients without capability tools require an EditorLM update.
 
 1. Use EditorLM MCP tools only.
 2. Choose one route per source:

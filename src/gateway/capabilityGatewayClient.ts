@@ -1,0 +1,133 @@
+import { randomUUID, type KeyObject } from "node:crypto";
+import { isCapabilityId, record, requireContract, versionParts, type CapabilityRelease, type SignedCapabilityRelease } from "../capabilities/contracts.js";
+import { resolveCapabilityReleases, type CapabilityTarget } from "../capabilities/resolver.js";
+import { verifyCapabilityRelease } from "../capabilities/signatures.js";
+import type { SkillGatewaySessionProvider } from "./skillGatewayClient.js";
+
+export interface ResolvedCapabilities {
+  releases: CapabilityRelease[];
+  totalBytes: number;
+  envelopes?: SignedCapabilityRelease[];
+}
+
+export async function boundedResponse(response: Response, limit: number): Promise<Uint8Array> {
+  const reader = response.body?.getReader();
+  requireContract(reader, "capability_response_invalid");
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const next = await reader.read();
+      if (next.done) break;
+      size += next.value.length;
+      requireContract(size <= limit, "capability_response_too_large");
+      chunks.push(next.value);
+    }
+  } finally {
+    await reader.cancel();
+  }
+  return Buffer.concat(chunks);
+}
+
+export class CapabilityGatewayClient {
+  private readonly base: URL;
+  private readonly fetcher: typeof fetch;
+  constructor(private readonly options: {
+    serviceUrl: string;
+    sessionProvider: SkillGatewaySessionProvider;
+    target: CapabilityTarget;
+    trustedKeys: ReadonlyMap<string, string | KeyObject>;
+    fetchImplementation?: typeof fetch;
+  }) {
+    this.base = new URL(options.serviceUrl);
+    requireContract(this.base.protocol === "https:" && !this.base.username && !this.base.password
+      && !this.base.search && !this.base.hash && this.base.pathname === "/", "capability_service_invalid");
+    versionParts(options.target.clientVersion);
+    this.fetcher = options.fetchImplementation ?? fetch;
+  }
+
+  async catalog(): Promise<CapabilityRelease[]> {
+    const payload = await this.json("/v1/capabilities/catalog");
+    requireContract(Array.isArray(payload.entries) && payload.entries.length <= 1000);
+    const releases = payload.entries.map(entry => this.release(entry));
+    requireContract(new Set(releases.map(item => `${item.id}@${item.version}`)).size === releases.length);
+    return releases;
+  }
+
+  async resolve(requested: readonly { id: string; version?: string }[]): Promise<ResolvedCapabilities> {
+    requireContract(requested.length > 0 && requested.length <= 100);
+    for (const item of requested) {
+      requireContract(isCapabilityId(item.id));
+      if (item.version !== undefined) versionParts(item.version);
+    }
+    const payload = await this.json("/v1/capabilities/resolve", {
+      releases: requested.map(item => ({ id: item.id, ...(item.version ? { version: item.version } : {}) })),
+      os: this.options.target.os, arch: this.options.target.arch,
+    });
+    requireContract(Array.isArray(payload.releases) && payload.releases.length <= 100);
+    const releases = payload.releases.map(entry => this.release(entry));
+    const roots = requested.map(item => {
+      const candidates = releases.filter(release => release.id === item.id && (!item.version || item.version === release.version));
+      requireContract(candidates.length === 1, "capability_resolution_mismatch");
+      return { id: item.id, version: candidates[0].version };
+    });
+    const ordered = resolveCapabilityReleases(roots, releases, this.options.target);
+    requireContract(ordered.length === releases.length, "capability_resolution_mismatch");
+    const totalBytes = ordered.reduce((sum, release) => sum + release.assets.reduce((size, asset) => size + asset.size, 0), 0);
+    requireContract(Number.isSafeInteger(totalBytes) && totalBytes === payload.totalBytes, "capability_resolution_mismatch");
+    // Download URLs are derived from verified identities and paths, never accepted from the response.
+    return { releases: ordered, totalBytes, envelopes: ordered.map(release => {
+      const entry = (payload.releases as { id: string; version: string; envelope: SignedCapabilityRelease }[]).find(entry => entry.id === release.id && entry.version === release.version)!;
+      return entry.envelope;
+    }) };
+  }
+
+  async authorize(releases: readonly CapabilityRelease[]): Promise<void> {
+    const expected = releases.map(({ id, version }) => ({ id, version }));
+    const payload = await this.json("/v1/capabilities/authorize", { releases: expected });
+    requireContract(payload.authorized === true && JSON.stringify(payload.releases) === JSON.stringify(expected), "capability_authorization_invalid");
+  }
+
+  async asset(release: CapabilityRelease, asset: CapabilityRelease["assets"][number]): Promise<Response> {
+    requireContract(release.assets.some(item => item.path === asset.path && item.sha256 === asset.sha256 && item.size === asset.size));
+    const suffix = `/v1/capabilities/assets/${release.id}/${release.version}/${asset.path.split("/").map(encodeURIComponent).join("/")}`;
+    return this.request(suffix);
+  }
+
+  private release(entry: unknown): CapabilityRelease {
+    record(entry);
+    const release = verifyCapabilityRelease(entry.envelope, this.options.trustedKeys);
+    requireContract(entry.id === release.id && entry.version === release.version && entry.category === release.category
+      && ["published", "superseded"].includes(String(entry.releaseStatus)), "capability_resolution_mismatch");
+    return release;
+  }
+
+  private async json(path: string, body?: unknown): Promise<Record<string, unknown>> {
+    const response = await this.request(path, body);
+    requireContract(response.headers.get("content-type")?.startsWith("application/json"), "capability_response_invalid");
+    const payload: unknown = JSON.parse(Buffer.from(await boundedResponse(response, 16 * 1024 * 1024)).toString("utf8"));
+    record(payload);
+    requireContract(payload.schemaVersion === 1, "capability_schema_unsupported");
+    return payload;
+  }
+
+  private async request(path: string, body?: unknown): Promise<Response> {
+    const requestId = randomUUID();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const token = await this.options.sessionProvider.getActiveAccessToken(attempt === 1);
+      const response = await this.fetcher(new URL(path, this.base), {
+        method: body === undefined ? "GET" : "POST", redirect: "error", signal: AbortSignal.timeout(120_000),
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "X-Client-Request-Id": requestId,
+          "X-EditorLM-Client-Version": this.options.target.clientVersion, "Cache-Control": "no-store" },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      if (response.status === 401 && attempt === 0) { await response.body?.cancel(); continue; }
+      if (!response.ok) {
+        await response.body?.cancel();
+        requireContract(false, response.status === 403 ? "capability_not_authorized" : "capability_service_unavailable");
+      }
+      return response;
+    }
+    throw new Error("capability_service_unavailable");
+  }
+}

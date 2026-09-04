@@ -116,7 +116,7 @@ set_welcome_content() {
   local steps=(
     "Preparing your EditorLM workspace"
     "Preparing local processing tools"
-    "Installing Codex and supporting extensions"
+    "Installing supporting extensions"
     "Installing EditorLM"
     "Opening EditorLM"
   )
@@ -125,7 +125,7 @@ set_welcome_content() {
     echo "# Setting up EditorLM"
     echo
     if (( active_stage >= ${#steps[@]} )); then
-      echo "Setup is complete. If Codex asks you to sign in, use **Next** and **Sign In** in Codex's own panel."
+      echo "EditorLM is ready for setup. Choose at least one agent in EditorLM, then sign in using that agent's own panel."
     else
       echo "# ACTION REQUIRED: APPROVE RESTRICTED MODE"
       echo
@@ -401,12 +401,12 @@ fi
 CURRENT_STEP="Preparing local processing tools"
 set_welcome_content 1
 install_python_runtime
+"$RUNTIME_PYTHON" "$SCRIPT_DIR/install-node-runtime.py" --manifest "$SCRIPT_DIR/node-runtime-manifest.json" --runtime-root "$APP_SUPPORT_ROOT/runtime/node"
 install_pandoc_runtime
 install_libreoffice_renderer
 
-CURRENT_STEP="Installing Codex and supporting extensions"
+CURRENT_STEP="Installing supporting extensions"
 set_welcome_content 2
-install_profile_extension "$CODE_COMMAND" "openai.chatgpt" "Codex" force
 install_profile_extension "$CODE_COMMAND" "silurus.office-open-xml-viewer" "Office Open XML Viewer" force
 install_profile_extension "$CODE_COMMAND" "pdconsec.vscode-print" "Print" force
 remove_legacy_profile_extension "$CODE_COMMAND" "imfing.office-viewer-vscode"
@@ -417,7 +417,7 @@ initialize_editorlm_activation_request
 install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-$EDITORLM_VERSION.vsix" "EditorLM" force
 
 installed_extensions="$("$CODE_COMMAND" --profile "$EDITORLM_PROFILE" --list-extensions)"
-for required_extension in "openai.chatgpt" "silurus.office-open-xml-viewer" "pdconsec.vscode-print" "editorlm.editorlm"; do
+for required_extension in "silurus.office-open-xml-viewer" "pdconsec.vscode-print" "editorlm.editorlm"; do
   if ! printf '%s\n' "$installed_extensions" | /usr/bin/grep -Fxq "$required_extension"; then
     echo "Required extension '$required_extension' was not verified."
     exit 1

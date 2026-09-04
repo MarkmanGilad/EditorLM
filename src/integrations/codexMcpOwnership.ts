@@ -1,0 +1,76 @@
+import * as fs from "node:fs/promises";
+import { dirname } from "node:path";
+import { createHash } from "node:crypto";
+import { addEditorLmMcpSection, removeEditorLmMcpSection } from "./codexMcpConfig.js";
+import { atomicReplace } from "../shared/atomicReplace.js";
+
+interface State { schemaVersion: 1; owners: Record<string, { medical: boolean }>; ownedHash?: string }
+interface Receipt extends State { pending?: { before: string; after: string; next: State } }
+const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+
+export function ownedCodexSection(content: string): string {
+  let owned = false;
+  const lines: string[] = [];
+  for (const line of content.split(/\r?\n/)) {
+    if (/^\s*\[/.test(line)) owned = /^\s*\[mcp_servers\.editorlm(?:\.|\])/.test(line);
+    if (owned) lines.push(line);
+  }
+  return lines.join("\n").trim();
+}
+async function read(path: string): Promise<string> {
+  try {
+    const stat = await fs.lstat(path);
+    if (!stat.isFile() || stat.isSymbolicLink()) throw new Error("codex_mcp_unsafe_path");
+    return await fs.readFile(path, "utf8");
+  } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return ""; throw error; }
+}
+function validate(state: State): void {
+  if (state.schemaVersion !== 1 || !state.owners || typeof state.owners !== "object" || Array.isArray(state.owners) || Object.entries(state.owners).some(([id, value]) => !/^[a-f0-9]{64}$/.test(id) || typeof value.medical !== "boolean") || state.ownedHash !== undefined && !/^[a-f0-9]{64}$/.test(state.ownedHash)) throw new Error("codex_mcp_receipt_invalid");
+}
+function withoutMedicalPermission(content: string): string {
+  let skipping = false;
+  return content.split(/\r?\n/).filter(line => {
+    if (/^\s*\[/.test(line)) skipping = /^\s*\[mcp_servers\.editorlm\.tools\.search_impairment_schedule\]\s*$/.test(line);
+    return !skipping;
+  }).join("\n").trimEnd() + "\n";
+}
+
+/** A shared registration is owned by leases, never by whichever project opens last. */
+export async function updateOwnedCodexRegistration(configPath: string, owner: string,
+  registration?: { command: string; serverPath: string; registryPath: string; medical: boolean }): Promise<boolean> {
+  await fs.mkdir(dirname(configPath), { recursive: true });
+  if ((await fs.lstat(dirname(configPath))).isSymbolicLink()) throw new Error("codex_mcp_unsafe_path");
+  const lockPath = `${configPath}.editorlm.lock`;
+  const lock = await fs.open(lockPath, "wx", 0o600);
+  try {
+    const receiptPath = `${configPath}.editorlm-receipt.json`;
+    const current = await read(configPath);
+    const encoded = await read(receiptPath);
+    let receipt: Receipt = encoded ? JSON.parse(encoded) : { schemaVersion: 1, owners: {} };
+    validate(receipt);
+    if (receipt.pending) {
+      validate(receipt.pending.next);
+      if (hash(current) === receipt.pending.after) receipt = receipt.pending.next;
+      else if (hash(current) === receipt.pending.before) delete receipt.pending;
+      else throw new Error("codex_mcp_recovery_conflict");
+      await atomicReplace(receiptPath, JSON.stringify(receipt));
+    }
+    const existing = ownedCodexSection(current);
+    if (receipt.ownedHash ? hash(existing) !== receipt.ownedHash : Boolean(existing) || /\[[^\]\n]*["']editorlm["']/.test(current)) throw new Error("codex_mcp_ownership_conflict");
+    const key = hash(owner);
+    const owners = { ...receipt.owners };
+    if (registration) owners[key] = { medical: registration.medical };
+    else delete owners[key];
+    // A disabling project cannot select another project's executable or rewrite
+    // its live configuration. Retain the existing shared entry while leased.
+    const next = registration ? addEditorLmMcpSection(current, registration.command, registration.serverPath, registration.registryPath, Object.values(owners).some(lease => lease.medical))
+      : Object.keys(owners).length ? Object.values(owners).some(lease => lease.medical) ? current : withoutMedicalPermission(current) : removeEditorLmMcpSection(current);
+    const nextSection = ownedCodexSection(next);
+    const state: State = { schemaVersion: 1, owners, ...(nextSection ? { ownedHash: hash(nextSection) } : {}) };
+    await atomicReplace(receiptPath, JSON.stringify({ ...receipt, pending: { before: hash(current), after: hash(next), next: state } }));
+    if (await read(configPath) !== current) throw new Error("codex_mcp_concurrent_edit");
+    if (next !== current) await atomicReplace(configPath, next);
+    await atomicReplace(receiptPath, JSON.stringify(state));
+    return next !== current;
+  } finally { await lock.close(); await fs.unlink(lockPath); }
+}

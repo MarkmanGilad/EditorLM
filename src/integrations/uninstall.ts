@@ -1,25 +1,15 @@
-import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
+import { cleanupInstallation, registrationInventoryRoot } from "./registrationInventory.js";
 
-import { hasEditorLmMcpSection, removeEditorLmMcpSection } from "./codexMcpConfig.js";
-
-async function cleanupEditorLmMcpRegistration(): Promise<void> {
-  const codexHome = process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
-  const configPath = path.join(codexHome, "config.toml");
-  const current = await fs.readFile(configPath, "utf8").catch(() => "");
-  if (!hasEditorLmMcpSection(current)) return;
-
-  const temporary = `${configPath}.${process.pid}.editorlm-uninstall.tmp`;
-  await fs.writeFile(temporary, removeEditorLmMcpSection(current), "utf8");
-  await fs.rename(temporary, configPath).catch(async () => {
-    await fs.copyFile(temporary, configPath);
-    await fs.unlink(temporary).catch(() => {});
-  });
-}
-
-void cleanupEditorLmMcpRegistration().catch((error: unknown) => {
-  // Do not block VS Code from completing an uninstall. The explicit
-  // "EditorLM: Remove Tools from Codex" command remains available before removal.
-  console.error("EditorLM could not remove its Codex MCP registration during uninstall:", error);
+const args = process.argv.slice(2);
+const extensionPath = args.length === 0 ? path.resolve(__dirname, "../../..")
+  : args.length === 2 && args[0] === "--extension-root" ? args[1] : "";
+void cleanupInstallation(extensionPath).then(result => {
+  if (result.failures.length) {
+    console.error("EditorLM retained conflicting registrations. See", path.join(registrationInventoryRoot(), "cleanup-result.json"));
+    process.exitCode = 1;
+  }
+}).catch((error: unknown) => {
+  console.error("EditorLM registration cleanup did not complete; no unowned configuration will be removed:", error);
+  process.exitCode = 1;
 });

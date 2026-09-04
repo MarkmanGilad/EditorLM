@@ -12,6 +12,9 @@ test("approved retained regulations use ordinary HTML source processing without 
   try {
     await initializeProject(root, { conversation: "English", artifact: "English" });
     const retained = join(root, ".editorlm/law/impairment-schedule/DisabilityStatue.html");
+    // Simulate a retained original; core setup no longer provisions law.
+    await mkdir(join(root, ".editorlm/law/impairment-schedule"), { recursive: true });
+    await copyFile(join("resources", "Law", "DisabilityStatue.html"), retained);
     const original = await readFile(retained);
     const source = "sources/regulations/DisabilityStatue.html";
     await mkdir(join(root, "sources/regulations"));

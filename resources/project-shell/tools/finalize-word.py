@@ -42,7 +42,7 @@ def contains_hebrew(text):
 
 def artifact_is_hebrew(root):
     settings = root / ".editorlm" / "PROJECT_SETTINGS.md"
-    return settings.is_file() and re.search(r"^artifact_language:\s*Hebrew\s*$", settings.read_text(encoding="utf-8"), re.MULTILINE) is not None
+    return settings.is_file() and re.search(r"^artifact_language:\s*(Hebrew|he)\s*$", settings.read_text(encoding="utf-8"), re.MULTILINE) is not None
 
 
 def default_template(root, text):

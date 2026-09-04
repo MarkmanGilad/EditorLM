@@ -10,6 +10,8 @@ import { getSourceFormat, isDirectTextSourcePath } from "../shared/sourceFormats
 import { loadEmbeddableSources } from "../embedding/projectCorpus.js";
 import { chunkSource } from "../embedding/chunker.js";
 import { evidenceSelectionError, evidencePdfDiagnostic } from "./evidenceSelection.js";
+import { readProjectSettings } from "../core/projectSettings.js";
+import { validateOcrLanguages } from "../core/languages.js";
 
 const execFileAsync = promisify(execFile);
 const pythonVersion = "3.12.10";
@@ -81,8 +83,10 @@ export class ManagedToolService {
     return this.run("extract-source.py", ["--source", sourcePath]);
   }
 
-  async startSourceOcr(source: string, mode: "ocr" | "agent_vision" | "agent_vision_pages", pages?: string): Promise<unknown> {
+  async startSourceOcr(source: string, mode: "ocr" | "agent_vision" | "agent_vision_pages", pages?: string, languages?: unknown): Promise<unknown> {
     const args = ["--source", this.evidenceSource(source)];
+    const selected = validateOcrLanguages(languages ?? (await readProjectSettings(this.projectRoot))?.ocrLanguages ?? ["eng", "heb"]);
+    args.push("--languages", selected.join("+"));
     if (mode === "agent_vision") args.push("--agent-vision");
     if (mode === "agent_vision_pages") {
       if (!pages) throw new ManagedToolError("invalid_ocr_request", "agent_vision_pages requires a page selection.");

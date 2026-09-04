@@ -4,6 +4,9 @@ export const editorLmFileExclusionKeys = [
   "**/AGENTS.md",
   "**/.gitignore",
   "**/.agents/skills/editorlm-*",
+  "**/.claude/skills/editorlm-*",
+  ".mcp.json",
+  "CLAUDE.md",
 ] as const;
 
 export const editorLmReadOnlyKeys = [
@@ -11,6 +14,9 @@ export const editorLmReadOnlyKeys = [
   ".editorlm/PROJECT_MAP.md",
   ".agents/skills/editorlm-*",
   ".agents/skills/editorlm-*/**",
+  "CLAUDE.md",
+  ".claude/skills/editorlm-*",
+  ".claude/skills/editorlm-*/**",
   ".editorlm/tools",
   ".editorlm/tools/**",
   ".editorlm/templates/defaults",

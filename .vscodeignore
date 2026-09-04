@@ -1,4 +1,9 @@
 .editorlm/**
+resources/Law/**
+out/src/impairmentSchedule/**
+resources/project-shell/skills/stubs/medical-*/**
+.test-runtime/**
+.test-supabase/**
 AGENTS.md
 CLAUDE.md
 .gitignore

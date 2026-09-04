@@ -1,5 +1,17 @@
 # EditorLM Managed Service
 
+## Unreleased capability endpoints
+
+Both medical skills and `/v1/impairment-schedule/lookup` require `X-EditorLM-Capability-Version` containing the exact installed release of `medical.il-disability`, in addition to base entitlement. Each request checks the release authorization RPC before loading protected content. Missing selection returns `409 capability_selection_required`; revoked releases are denied. All clients follow this contract: the application has no shipped legacy users and no compatibility exception is provided.
+
+The working tree adds `GET /v1/capabilities/catalog` and `POST /v1/capabilities/authorize`. Both require the existing bearer token, client-version header and request UUID, and preserve base skill entitlement checks. Catalog query filters are `category`, `os`, `arch` and `locale`; signed envelopes retain all translations. Authorization accepts only `{releases: [{id, version}]}` and never project content or activation state.
+
+These routes depend on the unexecuted `202609040001_editorlm_capabilities.sql` migration. They are not deployed. Catalog transport checks do not establish signature validity: publication must verify signatures, and the client independently verifies them. No releases/keys are published by the migration.
+
+`POST /v1/capabilities/resolve` accepts `{releases: [{id, version?}], os, arch}` and returns exact dependency-ordered envelopes and declared asset URLs. `GET /v1/capabilities/assets/{id}/{version}/{path}` rechecks eligibility and reads only declared, size/hash-verified files beneath `EDITORLM_CAPABILITY_ASSET_ROOT/<id>/<version>/`. The Dockerfile provisions verified `capability-releases/` as root-owned read-only image storage at `/app/capability-releases`; no paid persistent disk is required. Stage releases with `scripts/stage-capability-assets.cjs` before building. The prepared 1.4.0 image has passed local offline checks, but is not yet deployed. Paths and URLs cannot be supplied as installation commands. Run HTTP tests with the existing service requirements and pgTAP tests against a disposable migrated database before deployment. For Node test integration, set `EDITORLM_TEST_SERVICE_PYTHON` to the isolated interpreter's absolute path.
+
+## Existing service
+
 This Python service exposes two authenticated, protected EditorLM capabilities:
 
 - `POST /v1/project-workflow/get` returns the complete managed project workflow.

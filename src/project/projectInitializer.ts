@@ -4,12 +4,14 @@ import { dirname, join } from "node:path";
 import { defaultProjectFolders } from "../core/projectWorkflow.js";
 import { readProjectLayoutVersion, type ProjectLayoutVersion } from "../core/projectLayout.js";
 import { readProjectSettings, writeProjectSettings } from "../core/projectSettings.js";
+import { projectLanguage, type ProjectLanguage } from "../core/languages.js";
 import { refreshManagedProjectAssets, refreshManagedProjectMap, refreshManagedTools } from "./projectAssets.js";
 import { applyEditorLmReadOnlyProtection, applyProjectFileVisibility } from "./projectFileVisibility.js";
 
 export interface ProjectLanguages {
   conversation: string;
   artifact: string;
+  ocrLanguages?: string[];
 }
 
 const managedDocxTemplates = ["Hebrew-Template.docx", "Hebrew-Template.dotx"] as const;
@@ -44,6 +46,7 @@ export async function initializeProject(
   await writeProjectSettings(rootPath, {
     conversation: requireLanguage(languages.conversation),
     artifact: requireLanguage(languages.artifact),
+    ocrLanguages: languages.ocrLanguages ?? ["eng", "heb"],
     layoutVersion,
   });
   await removeLegacyProjectSettings(rootPath);
@@ -53,7 +56,6 @@ export async function initializeProject(
     writeIfMissing(join(rootPath, ".editorlm", "WORK_LOG.md"), buildWorkLog()),
     refreshManagedTools(rootPath),
     refreshManagedDocxTemplates(rootPath),
-    refreshManagedImpairmentSchedule(rootPath),
     mkdir(join(rootPath, ".editorlm", "skills", "user"), { recursive: true }),
     writeWorkspaceSettings(rootPath, projectAlreadyInitialized ? "preserve" : "clean"),
   ]);
@@ -70,7 +72,6 @@ export async function restoreEditorLmWorkflowDefaults(rootPath: string): Promise
     refreshManagedProjectAssets(rootPath, layoutVersion, { archiveLegacyRouter: true }),
     refreshManagedTools(rootPath),
     refreshManagedDocxTemplates(rootPath),
-    refreshManagedImpairmentSchedule(rootPath),
     mkdir(join(rootPath, ".editorlm", "skills", "user"), { recursive: true }),
     writeWorkspaceSettings(rootPath, "preserve"),
   ]);
@@ -123,9 +124,8 @@ function isLanguage(value: unknown): value is "English" | "Hebrew" {
   return value === "English" || value === "Hebrew";
 }
 
-function requireLanguage(value: string): "English" | "Hebrew" {
-  if (isLanguage(value)) return value;
-  throw new Error("EditorLM project language must be English or Hebrew.");
+function requireLanguage(value: string): ProjectLanguage {
+  return projectLanguage(value);
 }
 
 export async function migrateProjectMapName(rootPath: string): Promise<void> {
@@ -148,7 +148,6 @@ export async function upgradeProjectSubjectStartGuidance(rootPath: string): Prom
   const settings = await ensureProjectSettings(rootPath);
   await refreshManagedProjectAssets(rootPath, settings.layoutVersion, { archiveLegacyRouter: true });
   await refreshManagedDocxTemplates(rootPath);
-  await refreshManagedImpairmentSchedule(rootPath);
   await writeIfMissing(join(rootPath, ".editorlm", "WORK_LOG.md"), buildWorkLog());
   await upgradeWorkLogTemplate(rootPath);
   await Promise.all([

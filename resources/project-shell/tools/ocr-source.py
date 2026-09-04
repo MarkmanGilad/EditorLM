@@ -21,7 +21,7 @@ verify_managed_runtime()
 SCHEMA_VERSION = 2
 PROCESSOR_VERSION = 6
 OCR_DPI = 300
-LANGUAGES = "eng+heb"
+DEFAULT_LANGUAGES = "eng+heb"
 LOW_CONFIDENCE = 70.0
 REUSABLE_OCR_PROCESSOR_VERSIONS = {4, 5, PROCESSOR_VERSION}
 EXPECTED_TESSDATA_HASHES = {
@@ -123,19 +123,29 @@ def runtime_command():
     return [str(executable)], tessdata, executable
 
 
-def verify_runtime():
+def verify_runtime(languages=DEFAULT_LANGUAGES):
     command, tessdata, executable = runtime_command()
     test_override = os.environ.get("EDITORLM_OCR_TEST_MODE") == "1" and bool(os.environ.get("EDITORLM_TESSERACT_COMMAND_JSON"))
     if executable is not None and not executable.is_file():
         raise RuntimeError("EditorLM OCR runtime is unavailable. Repair or update the EditorLM installation.")
     language_hashes = []
-    for language in ("eng", "heb", "osd"):
+    expected_hashes = dict(EXPECTED_TESSDATA_HASHES)
+    installed_manifest = tessdata / "editorlm-languages.json"
+    if installed_manifest.is_file():
+        installed = json.loads(installed_manifest.read_text(encoding="utf-8"))
+        if installed.get("schemaVersion") != 1:
+            raise RuntimeError("ocr_language_invalid: unsupported installed language manifest")
+        for code, record in installed.get("languages", {}).items():
+            if not re.fullmatch(r"[a-z]{3}(?:_[a-z]{3,8})?", code) or not re.fullmatch(r"[a-f0-9]{64}", record.get("sha256", "")):
+                raise RuntimeError("ocr_language_invalid: invalid installed language receipt")
+            expected_hashes[code] = record["sha256"]
+    for language in [*languages.split("+"), "osd"]:
         language_path = tessdata / f"{language}.traineddata"
         if not language_path.is_file():
-            raise RuntimeError(f"EditorLM OCR language data is missing: {language}.traineddata")
+            raise RuntimeError(f"ocr_language_missing: {language}.traineddata; install its language package with EditorLM")
         language_hash = file_fingerprint(language_path)
-        if not test_override and language_hash != EXPECTED_TESSDATA_HASHES[language]:
-            raise RuntimeError(f"EditorLM OCR language data failed its integrity check: {language}.traineddata")
+        if not test_override and language_hash != expected_hashes.get(language):
+            raise RuntimeError(f"ocr_language_invalid: {language}.traineddata; repair its language package with EditorLM")
         language_hashes.append(f"{language}:{language_hash}")
     result = subprocess.run(command + ["--version"], capture_output=True, text=True, encoding="utf-8", errors="replace")
     if result.returncode != 0:
@@ -144,10 +154,26 @@ def verify_runtime():
     version = first_line[0].strip() if first_line else "Tesseract 5"
     if not re.search(r"tesseract\s+v?5(?:\.|\b)", version, re.IGNORECASE):
         raise RuntimeError(f"EditorLM requires Tesseract 5; found: {version}")
+    available = subprocess.run(command + ["--tessdata-dir", str(tessdata), "--list-langs"],
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+    recognized = {line.strip() for line in (available.stdout + "\n" + available.stderr).splitlines()}
+    if available.returncode != 0 or not set([*languages.split("+"), "osd"]).issubset(recognized):
+        raise RuntimeError("ocr_language_unrecognized: Tesseract cannot load the selected language data")
     runtime_signature = hashlib.sha256(
-        f"{version}|{LANGUAGES}|{OCR_DPI}|{'|'.join(language_hashes)}".encode("utf-8")
+        f"{version}|{languages}|{OCR_DPI}|{'|'.join(language_hashes)}".encode("utf-8")
     ).hexdigest()
     return command, tessdata, version, runtime_signature
+
+
+def language_data_provenance(tessdata, languages):
+    if tessdata is None:
+        return []
+    receipt_path = tessdata / "editorlm-languages.json"
+    installed = json.loads(receipt_path.read_text(encoding="utf-8")) if receipt_path.is_file() else {}
+    return [{"language": code, "sha256": file_fingerprint(tessdata / f"{code}.traineddata"),
+             "packageId": installed.get("languages", {}).get(code, {}).get("packageId", "editorlm.core"),
+             "packageVersion": installed.get("languages", {}).get(code, {}).get("version")}
+            for code in sorted(set([*languages.split("+"), "osd"]))]
 
 
 def run_tesseract(command, tessdata, arguments, cwd=None):
@@ -217,11 +243,11 @@ def parse_tsv(path):
     return words
 
 
-def ocr_image(project_root, image_path, raw_base, command, tessdata):
+def ocr_image(project_root, image_path, raw_base, command, tessdata, languages=DEFAULT_LANGUAGES):
     raw_base.parent.mkdir(parents=True, exist_ok=True)
     run_tesseract(command, tessdata, [
         relative_tesseract_path(project_root, image_path), relative_tesseract_path(project_root, raw_base), "--tessdata-dir", str(tessdata),
-        "-l", LANGUAGES, "--oem", "1", "--psm", "3", "txt", "tsv",
+        "-l", languages, "--oem", "1", "--psm", "3", "txt", "tsv",
     ], project_root)
     text_path = raw_base.with_suffix(".txt")
     tsv_path = raw_base.with_suffix(".tsv")
@@ -408,7 +434,7 @@ def parse_page_selection(value):
     return selected
 
 
-def process_ocr(project_root, relative_path, original, registry, agent_vision=False, agent_vision_pages=None):
+def process_ocr(project_root, relative_path, original, registry, agent_vision=False, agent_vision_pages=None, selected_languages=DEFAULT_LANGUAGES):
     suffix = original.suffix.lower()
     if suffix == ".pdf":
         from pypdf import PdfReader
@@ -431,14 +457,14 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
     vision_pages = requested_vision_pages & non_selectable_pages
     ocr_pages = non_selectable_pages - vision_pages
     if ocr_pages:
-        command, tessdata, ocr_engine_version, ocr_runtime_signature = verify_runtime()
+        command, tessdata, ocr_engine_version, ocr_runtime_signature = verify_runtime(selected_languages)
     else:
         command, tessdata = None, None
         ocr_engine_version, ocr_runtime_signature = None, None
     if vision_pages and ocr_pages:
         recognition_mode = "mixed"
         engine_version = f"{ocr_engine_version}; Codex agent vision"
-        languages = f"{LANGUAGES}; agent-selected"
+        languages = f"{selected_languages}; agent-selected"
     elif vision_pages:
         recognition_mode = "agent-vision"
         engine_version = "Codex agent vision"
@@ -446,7 +472,7 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
     else:
         recognition_mode = "local-ocr"
         engine_version = ocr_engine_version
-        languages = LANGUAGES
+        languages = selected_languages
     runtime_signature = hashlib.sha256(
         f"{recognition_mode}|{ocr_runtime_signature or 'none'}|{','.join(map(str, sorted(vision_pages)))}|{PROCESSOR_VERSION}|{OCR_DPI}".encode("utf-8")
     ).hexdigest()
@@ -476,6 +502,7 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
         "ocrRuntimeSignature": ocr_runtime_signature,
         "runtimeSignature": runtime_signature,
         "languages": languages,
+        "languageData": language_data_provenance(tessdata, selected_languages),
         "recognitionMode": recognition_mode,
         "dpi": OCR_DPI,
         "createdAt": utc_now(),
@@ -512,7 +539,7 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
                 }
             else:
                 image, rotation = orient_image(project_root, image, paths["image"], command, tessdata)
-                text, words = ocr_image(project_root, paths["image"], paths["rawBase"], command, tessdata)
+                text, words = ocr_image(project_root, paths["image"], paths["rawBase"], command, tessdata, selected_languages)
                 page_record = {
                     "page": page_number, "mode": mode, "rotationApplied": rotation,
                     "imagePath": relative_artifact(project_root, paths["image"]),
@@ -563,6 +590,7 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
             "engineVersion": engine_version,
             "runtimeSignature": runtime_signature,
             "languages": languages,
+            "languageData": manifest["languageData"],
             "recognitionMode": manifest["recognitionMode"],
             "ocrPageCount": sum(page["mode"] == "ocr" for page in manifest["pages"]),
             "visionPageCount": sum(page["mode"] == "agent-vision" for page in manifest["pages"]),
@@ -740,6 +768,7 @@ def complete_review(project_root, relative_path, original, registry):
             "ocrEngineVersion": manifest["engineVersion"],
             "ocrRuntimeSignature": manifest["runtimeSignature"],
             "ocrLanguages": manifest["languages"],
+            "ocrLanguageData": manifest.get("languageData", []),
             "ocrPageCount": sum(page["mode"] == "ocr" for page in manifest["pages"]),
             "visionPageCount": sum(page["mode"] == "agent-vision" for page in manifest["pages"]),
             "recognitionMode": manifest.get("recognitionMode", "local-ocr"),
@@ -759,10 +788,14 @@ def main():
     parser = argparse.ArgumentParser(description="Prepare readable text for one approved EditorLM PDF or image source.")
     parser.add_argument("--project-root", default=".")
     parser.add_argument("--source", required=True)
+    parser.add_argument("--languages", default=DEFAULT_LANGUAGES, help="Captured source-specific OCR language codes; never changes project defaults.")
     parser.add_argument("--complete-review", action="store_true")
     parser.add_argument("--agent-vision", action="store_true", help="Render non-selectable pages for Codex visual transcription without running Tesseract.")
     parser.add_argument("--agent-vision-pages", help="Comma-separated 1-based pages or ranges to route through agent vision; other non-selectable pages use local OCR.")
     args = parser.parse_args()
+    codes = args.languages.split("+")
+    if not 1 <= len(codes) <= 12 or len(set(codes)) != len(codes) or any(not re.fullmatch(r"[a-z]{3}(?:_[a-z]{3,8})?", code) for code in codes):
+        raise SystemExit("ocr_languages_invalid")
     project_root = Path(args.project_root).resolve()
     relative_path = source_path(project_root, args.source)
     original = (project_root / Path(*PurePosixPath(relative_path).parts)).resolve()
@@ -779,7 +812,7 @@ def main():
         else:
             if args.agent_vision and args.agent_vision_pages:
                 raise ValueError("Use either --agent-vision or --agent-vision-pages, not both.")
-            process_ocr(project_root, relative_path, original, registry, args.agent_vision, parse_page_selection(args.agent_vision_pages))
+            process_ocr(project_root, relative_path, original, registry, args.agent_vision, parse_page_selection(args.agent_vision_pages), "+".join(sorted(codes)))
     except Exception as error:
         now = utc_now()
         existing = registry["sources"].get(relative_path, {})

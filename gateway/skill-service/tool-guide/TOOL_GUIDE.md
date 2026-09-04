@@ -1,5 +1,11 @@
 # EditorLM Project Tool Guide
 
+## Optional capabilities and OCR languages
+
+On package-capable clients, `editorlm_manage_capabilities` provides status, catalog, install, enable, disable, update, repair and interrupted-operation resume. Mutations require native user confirmation; retain the operation ID and query status rather than repeating installation. Never pass URLs, commands, skill bodies or an approval boolean.
+
+`editorlm_add_ocr_language` uses the same installer for a catalog locale such as `fr`. It does not change project defaults or authorize processing. After completion, resume only the already-approved source with its source-specific language override. Older clients without these tools require an EditorLM update. Medical tools and skills require explicit project activation; retained law files alone do not enable them.
+
 Use these product tools; do not edit their scripts or make direct gateway calls. EditorLM registers and reconnects its MCP tools automatically; never ask the user to run a command or edit configuration to repair tool access.
 
 ## MCP tools

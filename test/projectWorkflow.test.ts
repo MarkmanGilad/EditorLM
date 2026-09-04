@@ -1,3 +1,4 @@
+import { capabilityMapSection, readProjectCapabilities } from "../src/capabilities/projectState.js";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { access, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
@@ -52,10 +53,6 @@ const managedPythonAssets = [
   "project_layout.py",
 ] as const;
 
-function wordCount(value: string): number {
-  return value.trim().split(/\s+/).filter(Boolean).length;
-}
-
 const managedSkillNames = [
   "corpus",
   "project-subject",
@@ -72,83 +69,6 @@ const managedSkillNames = [
   "medical-evidence-classification",
   "medical-committee-argument",
 ] as const;
-
-const maximumManagedSkillWords: Record<(typeof managedSkillNames)[number], number> = {
-  "corpus": 140,
-  "project-subject": 220,
-  "source-processing": 470,
-  "resolve-unclear-sources": 180,
-  "research": 200,
-  "evidence-review": 160,
-  "embedding": 280,
-  "plan": 150,
-  "draft": 210,
-  "review": 170,
-  "finalize": 180,
-  "evidence-packet": 180,
-  "medical-evidence-classification": 380,
-  "medical-committee-argument": 420,
-};
-
-function assertManagedSkillEnvelope(skill: string, name: string, maximumWords: number): void {
-  assert.match(skill, new RegExp(`^---\\nname: ${name}\\ndescription: [^\\n]+\\n---`));
-  if (name === "project-subject") {
-    assert.match(skill, /short context that keeps source processing and summaries relevant/);
-  } else if (name === "source-processing") {
-    assert.match(skill, /## 1\. Scope/);
-  } else if (name === "corpus") {
-    assert.match(skill, /source-to-artifact corpus map/);
-  } else if (name === "resolve-unclear-sources") {
-    assert.match(skill, /work\/UNREADABLE_PAGES\.md/);
-    assert.match(skill, /Do not embed until all required text is resolved/);
-  } else if (name === "research") {
-    assert.match(skill, /Evidence Review normally offers this after it records gaps/);
-    assert.match(skill, /give it a direct, precise source link/);
-  } else if (name === "embedding") {
-    assert.match(skill, /After Source Processing completes a source, embed it automatically/);
-  } else if (name === "evidence-review") {
-    assert.match(skill, /work\/EVIDENCE_GAPS\.md/);
-    assert.match(skill, /Keep `EVIDENCE_GAPS\.md` concise/);
-  } else if (name === "plan") {
-    assert.match(skill, /Ask the user for the document structure/);
-    assert.match(skill, /Check `sources\/examples\/` for relevant examples/);
-  } else if (name === "draft") {
-    assert.match(skill, /`work\/PLAN\.md` cannot be skipped/);
-    assert.match(skill, /decline to help write it/);
-    assert.match(skill, /draft one section or propose one or two broad revisions/);
-    assert.match(skill, /Check `sources\/examples\/` for relevant examples/);
-    assert.match(skill, /Give every material claim a direct, precise link to its source/);
-    assert.match(skill, /never use `DRAFT\.md`/);
-  } else if (name === "review") {
-    assert.match(skill, /Review and Verify are one action/);
-    assert.match(skill, /Each must have a direct, precise source link/);
-    assert.match(skill, /propose and apply one or two approved changes at a time/);
-    assert.match(skill, /After each fix, recheck it and update its result in `work\/VERIFICATION\.md`/);
-  } else if (name === "finalize") {
-    assert.match(skill, /Always complete structural validation/);
-    assert.match(skill, /DOCX templates/);
-    assert.match(skill, /offer DOCX, PPTX, PDF, or HTML/);
-  } else if (name === "evidence-packet") {
-    assert.match(skill, /complete exact section\/source\/page list/);
-    assert.match(skill, /never assemble a packet ad hoc/);
-  } else if (name === "medical-evidence-classification") {
-    assert.match(skill, /MEDICAL_REFERENCES_BY_IMPAIRMENT\.md/);
-    assert.match(skill, /complete `Relevant documents` list/);
-    assert.match(skill, /do not select a representative document only/);
-    assert.match(skill, /never from a medical-topic or body-system grouping/);
-    assert.match(skill, /leave one without a candidate provision path/);
-    assert.match(skill, /Do not diagnose, choose a disability percentage/);
-  } else if (name === "medical-committee-argument") {
-    assert.match(skill, /Use Medical Evidence Classification first/);
-    assert.match(skill, /complete `Relevant documents` list/);
-    assert.match(skill, /distinct candidate schedule path/);
-    assert.match(skill, /Ground every factual assertion, date, quotation/);
-  } else {
-    assert.match(skill, /shared language, brevity, approval, evidence, writing, and next-action rules in project `AGENTS\.md`/);
-  }
-  assert.doesNotMatch(skill, /editorlm-response-language|editorlm-concise-responses|Converse with the user in/);
-  assert.ok(wordCount(skill) <= maximumWords, `${name} must remain at or below ${maximumWords} words`);
-}
 
 test("managed Python assets install as validated raw bytes", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-managed-python-"));
@@ -353,6 +273,8 @@ if log:
         handle.write(" ".join(args) + "\\n")
 if "--version" in args:
     print("tesseract v5.5.3")
+elif "--list-langs" in args:
+    print("eng\\nheb\\nosd\\nfra")
 elif "--psm" in args and args[args.index("--psm") + 1] == "0":
     print("Orientation in degrees: 0\\nRotate: 0")
 else:
@@ -449,7 +371,6 @@ test("setup creates a compact project layout with all internal folders under .ed
     ".editorlm",
     ".editorlm/excluded",
     ".editorlm/knowledge/corpus",
-    ".editorlm/law/impairment-schedule",
     ".editorlm/processed",
     ".editorlm/skills/user",
     ".editorlm/state",
@@ -461,34 +382,17 @@ test("setup creates a compact project layout with all internal folders under .ed
   ]);
 });
 
-test("project setup copies only local law HTML and version marker", async () => {
+test("core setup never provisions law; upgrades retain existing law copies", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-impairment-schedule-"));
   try {
     await initializeProject(root, { conversation: "English", artifact: "English" });
-    const sourceDirectory = join("resources", "Law");
-    const targetDirectory = join(root, ".editorlm", "law", "impairment-schedule");
-    for (const fileName of ["DisabilityStatue.html"]) {
-      assert.deepEqual(
-        await readFile(join(targetDirectory, fileName)),
-        await readFile(join(sourceDirectory, fileName)),
-        `${fileName} should be copied unchanged`,
-      );
-    }
-    for (const fileName of ["DisabilityStatue.pdf", "DisabilityStatue.docx", "DisabilityStatue.doc"]) {
-      await assert.rejects(access(join(targetDirectory, fileName)));
-      await writeFile(join(targetDirectory, fileName), "legacy copy", "utf8");
-    }
-    assert.equal((await readdir(targetDirectory)).some((name) => name.endsWith(".json")), false);
-    assert.match(await readFile(join(targetDirectory, "SOURCE_VERSION"), "utf8"), /^source_version=/m);
-    await writeFile(join(targetDirectory, "statute_dict.json"), "{\"legacy\":true}\n", "utf8");
+    const target = join(root, ".editorlm", "law", "impairment-schedule");
+    await assert.rejects(access(target));
+    await mkdir(target, { recursive: true });
+    await writeFile(join(target, "DisabilityStatue.html"), "retained original");
     await restoreEditorLmWorkflowDefaults(root);
-    await assert.rejects(access(join(targetDirectory, "statute_dict.json")));
-    for (const fileName of ["DisabilityStatue.pdf", "DisabilityStatue.docx", "DisabilityStatue.doc"]) {
-      await assert.rejects(access(join(targetDirectory, fileName)));
-    }
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
+    assert.equal(await readFile(join(target, "DisabilityStatue.html"), "utf8"), "retained original");
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 test("project setup opens Office formats with the local OOXML Viewer by default", async () => {
@@ -539,6 +443,9 @@ test("project setup preserves existing workspace settings while enabling clean v
       "**/AGENTS.md": true,
       "**/.gitignore": true,
       "**/.agents/skills/editorlm-*": true,
+      "**/.claude/skills/editorlm-*": true,
+      ".mcp.json": true,
+      "CLAUDE.md": true,
     });
     assert.deepEqual(settings["files.readonlyInclude"], {
       "**/vendor/**": true,
@@ -546,6 +453,9 @@ test("project setup preserves existing workspace settings while enabling clean v
       ".editorlm/PROJECT_MAP.md": true,
       ".agents/skills/editorlm-*": true,
       ".agents/skills/editorlm-*/**": true,
+      "CLAUDE.md": true,
+      ".claude/skills/editorlm-*": true,
+      ".claude/skills/editorlm-*/**": true,
       ".editorlm/tools": true,
       ".editorlm/tools/**": true,
       ".editorlm/templates/defaults": true,
@@ -606,9 +516,9 @@ test("managed project guidance comes from packaged assets while project settings
 
     const settingsPath = join(root, ".editorlm", "PROJECT_SETTINGS.md");
     const settings = await readFile(settingsPath, "utf8");
-    assert.match(settings, /^---\r?\neditorlm_project_settings: 1\r?$/m);
-    assert.match(settings, /^conversation_language: Hebrew\r?$/m);
-    assert.match(settings, /^artifact_language: English\r?$/m);
+    assert.match(settings, /^---\r?\neditorlm_project_settings: 2\r?$/m);
+    assert.match(settings, /^conversation_language: he\r?$/m);
+    assert.match(settings, /^artifact_language: en\r?$/m);
     await assert.rejects(access(join(root, ".editorlm", "state", "project-settings.json")));
 
     const userSkillPath = join(root, ".editorlm", "skills", "user", "preferred-method", "SKILL.md");
@@ -623,7 +533,7 @@ test("managed project guidance comes from packaged assets while project settings
     assert.equal(await readFile(join(root, "AGENTS.md"), "utf8"), await readFile(join("resources", "project-shell", "AGENTS.md"), "utf8"));
     assert.equal(
       await readFile(join(root, ".editorlm", "PROJECT_MAP.md"), "utf8"),
-      renderManagedAsset(await readFile(join("resources", "project-shell", "PROJECT_MAP.md"), "utf8"), 2),
+      renderManagedAsset(await readFile(join("resources", "project-shell", "PROJECT_MAP.md"), "utf8"), 2) + capabilityMapSection(await readProjectCapabilities(root)),
     );
     const envelope = await readFile(join(root, ".agents", "skills", "editorlm-source-processing", "SKILL.md"), "utf8");
     assert.match(envelope, /^name: editorlm-source-processing$/m);
@@ -655,7 +565,7 @@ test("existing projects migrate once to the packaged router without mixing legac
     assert.equal(await readFile(join(root, "AGENTS.md"), "utf8"), packagedRouter);
     assert.doesNotMatch(await readFile(join(root, "AGENTS.md"), "utf8"), /Legacy embedded workflow/);
     assert.equal(await readFile(join(root, ".editorlm", "migrations", "AGENTS.legacy.md"), "utf8"), legacyAgents);
-    assert.match(await readFile(join(root, ".editorlm", "PROJECT_SETTINGS.md"), "utf8"), /^conversation_language: Hebrew\r?$/m);
+    assert.match(await readFile(join(root, ".editorlm", "PROJECT_SETTINGS.md"), "utf8"), /^conversation_language: he\r?$/m);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -667,6 +577,8 @@ test("every project-initialization entry point enforces the active account gate"
   assert.match(initializer, /await accountService\.state\(\)/);
   assert.match(initializer, /accountState !== "active"/);
   assert.match(initializer, /return;/);
+  assert.match(initializer, /executeCommand\("editorlm.initializeProject"\)/);
+  assert.doesNotMatch(extension, /await initializeProject\(/);
 });
 
 test("restoring EditorLM workflow defaults preserves sources, knowledge, user skills, and writing artifacts", async () => {
@@ -701,8 +613,8 @@ test("restoring EditorLM workflow defaults preserves sources, knowledge, user sk
     assert.match(agents, /get_project_workflow/);
     assert.doesNotMatch(agents, /\| Action \| Default skill \|/);
     const projectSettings = await readFile(join(root, ".editorlm", "PROJECT_SETTINGS.md"), "utf8");
-    assert.match(projectSettings, /^conversation_language: Hebrew\r?$/m);
-    assert.match(projectSettings, /^artifact_language: English\r?$/m);
+    assert.match(projectSettings, /^conversation_language: he\r?$/m);
+    assert.match(projectSettings, /^artifact_language: en\r?$/m);
     const restoredSourceSkill = await readFile(join(root, ".agents", "skills", "editorlm-source-processing", "SKILL.md"), "utf8");
     assert.match(restoredSourceSkill, /^name: editorlm-source-processing$/m);
     assert.match(restoredSourceSkill, /Call the MCP tool `get_skill`/);
@@ -1733,7 +1645,7 @@ test("EditorLM contributes its setup and registration-status view in its own Act
   assert.equal(manifest.author, "Gilad Markman");
   assert.ok(manifest.activationEvents.includes("onStartupFinished"));
   assert.ok(manifest.activationEvents.includes("onUri"));
-  assert.ok(manifest.extensionDependencies.includes("openai.chatgpt"));
+  assert.equal(manifest.extensionDependencies.includes("openai.chatgpt"), false);
   assert.equal(manifest.extensionDependencies.includes("mathematic.vscode-pdf"), false);
   assert.ok(!manifest.extensionDependencies.includes("KunalPathak.safe-pdf-viewer"));
   assert.ok(manifest.extensionDependencies.includes("silurus.office-open-xml-viewer"));
@@ -1754,7 +1666,7 @@ test("EditorLM contributes its setup and registration-status view in its own Act
   assert.equal(manifest.dependencies?.["node-html-parser"], undefined);
   const vscodeIgnore = await readFile(".vscodeignore", "utf8");
   assert.doesNotMatch(vscodeIgnore, /^node_modules\/$/m);
-  assert.doesNotMatch(vscodeIgnore, /^resources\//m);
+  assert.doesNotMatch(vscodeIgnore, /^resources\/\*\*$/m);
   const builtInTemplate = await readFile(join("resources", "templates", "defaults", "Hebrew-Template.docx"));
   assert.deepEqual(builtInTemplate.subarray(0, 2), Buffer.from("PK"));
   assert.match(vscodeIgnore, /^installer\/$/m);
@@ -1814,12 +1726,12 @@ test("the canonical Windows installer opens one setup window and installs the ad
   assert.match(installer, /\$installExitCode = \$installProcess\.ExitCode/);
   assert.match(installer, /\$installProcess\.Dispose\(\)/);
   assert.match(installer, /taskkill\.exe \/PID \$installProcess\.Id \/T \/F/);
-  assert.match(installer, /openai\.chatgpt/);
+  assert.doesNotMatch(installer, /install_profile_extension.*openai\.chatgpt/);
   assert.doesNotMatch(installer, /mathematic\.vscode-pdf/);
   assert.match(installer, /silurus\.office-open-xml-viewer/);
   assert.match(installer, /pdconsec\.vscode-print/);
   const macInstaller = await readFile("installer/macos/Install-EditorLM.command", "utf8");
-  assert.match(macInstaller, /install_profile_extension "\$CODE_COMMAND" "openai\.chatgpt" "Codex" force/);
+  assert.doesNotMatch(macInstaller, /install_profile_extension "\$CODE_COMMAND" "openai\.chatgpt"/);
   assert.doesNotMatch(macInstaller, /mathematic\.vscode-pdf/);
   assert.match(macInstaller, /install_profile_extension "\$CODE_COMMAND" "silurus\.office-open-xml-viewer" "Office Open XML Viewer" force/);
   assert.match(macInstaller, /install_profile_extension "\$CODE_COMMAND" "pdconsec\.vscode-print" "Print" force/);
@@ -2020,7 +1932,7 @@ test("the macOS beta installer uses the verified single-window flow and preserve
   assert.match(installer, /--profile "\$EDITORLM_PROFILE"/);
   assert.match(installer, /--new-window "\$WELCOME_PATH"/);
   assert.doesNotMatch(installer, /open -g/);
-  assert.match(installer, /openai\.chatgpt/);
+  assert.doesNotMatch(installer, /install_profile_extension.*openai\.chatgpt/);
   assert.doesNotMatch(installer, /mathematic\.vscode-pdf/);
   assert.match(installer, /silurus\.office-open-xml-viewer/);
   assert.match(installer, /pdconsec\.vscode-print/);
@@ -2041,7 +1953,7 @@ test("the macOS beta installer uses the verified single-window flow and preserve
   assert.match(installer, /"schemaVersion": 1, "nonce": sys\.argv\[2\], "activated": True/);
   const execution = installer.slice(installer.lastIndexOf('VSCODE_APP="$(install_vscode_if_needed)"'));
   assert.ok(execution.indexOf('ensure_profile "$VSCODE_APP" "$CODE_COMMAND"') < execution.indexOf("install_python_runtime"));
-  assert.ok(execution.indexOf("install_python_runtime") < execution.indexOf('install_profile_extension "$CODE_COMMAND" "openai.chatgpt"'));
+  assert.ok(execution.indexOf("install_python_runtime") < execution.indexOf('install_profile_extension "$CODE_COMMAND" "silurus.office-open-xml-viewer"'));
   assert.ok(execution.indexOf("initialize_editorlm_activation_request") < execution.indexOf('install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-$EDITORLM_VERSION.vsix"'));
   assert.ok(execution.indexOf('install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-$EDITORLM_VERSION.vsix"') < execution.indexOf("wait_for_editorlm_activation"));
   assert.ok(installer.indexOf('"chatGptAccountAccepted": true') < installer.indexOf('VSCODE_APP="$(install_vscode_if_needed)"'));
@@ -2054,7 +1966,7 @@ test("the macOS beta installer uses the verified single-window flow and preserve
   assert.match(builder, /create_system = 3/);
   assert.match(manifest.scripts["package:macos"], /build-macos-installer\.py/);
   assert.match(manifest.scripts["package:release"], /build-installer\.ps1/);
-  assert.match(manifest.scripts["package:release"], /build-macos-installer\.py/);
+  assert.doesNotMatch(manifest.scripts["package:release"], /build-macos-installer\.py/); // Mac deferred by product decision.
 });
 
 test("EditorLM opens its welcome page only until the project is initialized", () => {
@@ -2141,14 +2053,10 @@ test("the EditorLM panel asks for a folder before offering project setup", () =>
   assert.doesNotMatch(html, /Set Up EditorLM Project/);
 });
 
-test("starting setup opens the EditorLM activity-bar container before its panel", async () => {
-  const extensionSource = await readFile("src/extension.ts", "utf8");
-  const startSetup = extensionSource.slice(
-    extensionSource.indexOf("async startSetup()"),
-    extensionSource.indexOf("async startSignIn()"),
-  );
-  assert.match(startSetup, /workbench\.view\.extension\.editorlm-activitybar/);
-  assert.match(startSetup, /workbench\.action\.openView", "editorlm\.home/);
+test("starting setup routes to capability onboarding", async () => {
+  const source = await readFile("src/extension.ts", "utf8");
+  const setup = source.slice(source.indexOf("async startSetup()"), source.indexOf("async startSignIn()"));
+  assert.match(setup, /editorlm\.manageCapabilities/);
 });
 
 test("an unconfigured hosted account does not leak a boolean into the panel", () => {
@@ -2269,12 +2177,10 @@ test("the welcome command does not call an unsupported VS Code close-welcome com
   assert.match(extensionSource, /refreshWelcomePanel\(accountService\)/);
 });
 
-test("language setup opens and focuses the EditorLM panel", async () => {
-  const extensionSource = await readFile("src/extension.ts", "utf8");
-  const startSetup = extensionSource.slice(extensionSource.indexOf("async startSetup()"), extensionSource.indexOf("async startSignIn()"));
-  assert.match(startSetup, /await vscode\.commands\.executeCommand\("workbench\.view\.explorer"\)/);
-  assert.match(startSetup, /await vscode\.commands\.executeCommand\("workbench\.action\.openView", "editorlm\.home"\)/);
-  assert.match(startSetup, /this\.view\?\.show\(true\)/);
+test("language setup uses the dedicated capability view", async () => {
+  const source = await readFile("src/extension.ts", "utf8");
+  const setup = source.slice(source.indexOf("async startSetup()"), source.indexOf("async startSignIn()"));
+  assert.match(setup, /editorlm\.manageCapabilities/);
 });
 
 test("startup upgrades ignore folders that are not initialized EditorLM projects", async () => {
@@ -2367,19 +2273,19 @@ test("initialization creates the approved local project shell from packaged Mark
     assert.match(workflowAsset, /temporary internal artifacts under `\.editorlm\/tmp\//);
 
     const settings = await readFile(join(root, ".editorlm", "PROJECT_SETTINGS.md"), "utf8");
-    assert.match(settings, /^conversation_language: Hebrew\r?$/m);
-    assert.match(settings, /^artifact_language: English\r?$/m);
+    assert.match(settings, /^conversation_language: he\r?$/m);
+    assert.match(settings, /^artifact_language: en\r?$/m);
     assert.match(settings, /^layout_version: 2\r?$/m);
     assert.match(settings, /Write every response to the user in Hebrew/);
 
     const mapAsset = await readFile(join("resources", "project-shell", "PROJECT_MAP.md"), "utf8");
     assert.equal(
       await readFile(join(root, ".editorlm", "PROJECT_MAP.md"), "utf8"),
-      renderManagedAsset(mapAsset, 2),
+      renderManagedAsset(mapAsset, 2) + capabilityMapSection(await readProjectCapabilities(root)),
     );
     await assert.rejects(stat(join(root, "PROJECT_MAP.md")));
 
-    for (const skillName of managedSkillNames) {
+    for (const skillName of managedSkillNames.filter(name => !name.startsWith("medical-"))) {
       const source = await readFile(join("resources", "project-shell", "skills", "stubs", skillName, "SKILL.md"), "utf8");
       const installed = await readFile(join(root, ".agents", "skills", `editorlm-${skillName}`, "SKILL.md"), "utf8");
       assert.equal(installed, source);
@@ -2400,7 +2306,7 @@ test("initialization creates the approved local project shell from packaged Mark
 
 test("VSIX packaging includes the managed project-shell asset tree", async () => {
   const ignoreRules = await readFile(".vscodeignore", "utf8");
-  assert.doesNotMatch(ignoreRules, /resources(?:\/|\\)project-shell/);
+  assert.doesNotMatch(ignoreRules, /^resources\/project-shell\/\*\*$/m);
   await Promise.all([
     stat(join("resources", "project-shell", "AGENTS.md")),
     stat(join("resources", "project-shell", "PROJECT_MAP.md")),
@@ -2430,7 +2336,7 @@ test("an existing project map is replaced by the packaged navigation asset", asy
     await upgradeProjectSubjectStartGuidance(root);
 
     const asset = await readFile(join("resources", "project-shell", "PROJECT_MAP.md"), "utf8");
-    assert.equal(await readFile(mapPath, "utf8"), renderManagedAsset(asset, 2));
+    assert.equal(await readFile(mapPath, "utf8"), renderManagedAsset(asset, 2) + capabilityMapSection(await readProjectCapabilities(root)));
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -2491,7 +2397,7 @@ test("an existing project replaces local workflow bodies with native skill envel
     const agents = await readFile(join(root, "AGENTS.md"), "utf8");
     assert.equal(agents, await readFile(join("resources", "project-shell", "AGENTS.md"), "utf8"));
     assert.doesNotMatch(agents, /\| Action \| Default skill \||Agent Workflow|Resolve Unclear Sources/);
-    for (const skillName of managedSkillNames) {
+    for (const skillName of managedSkillNames.filter(name => !name.startsWith("medical-"))) {
       const envelope = await readFile(join(root, ".agents", "skills", `editorlm-${skillName}`, "SKILL.md"), "utf8");
       assert.match(envelope, new RegExp(`^name: editorlm-${skillName}$`, "m"));
       assert.match(envelope, new RegExp(`get_skill.+editorlm-${skillName}`));
@@ -2499,7 +2405,7 @@ test("an existing project replaces local workflow bodies with native skill envel
     }
     await assert.rejects(access(join(root, ".editorlm", "skills", "defaults")));
     const manifest = JSON.parse(await readFile(join(root, ".editorlm", "state", "managed-skill-stubs.json"), "utf8")) as { skills: unknown[] };
-    assert.equal(manifest.skills.length, managedSkillNames.length);
+    assert.equal(manifest.skills.length, managedSkillNames.filter(name => !name.startsWith("medical-")).length);
     await stat(join(root, ".editorlm", "templates", "defaults", "Hebrew-Template.docx"));
     await stat(join(root, ".editorlm", "tools", "extract-html.py"));
     await stat(join(root, ".editorlm", "tools", "extract-source.py"));
@@ -2575,7 +2481,7 @@ test("an existing Hebrew project migrates its response directive to project sett
     const skill = await readFile(join(root, ".agents", "skills", "editorlm-source-processing", "SKILL.md"), "utf8");
     const settings = await readFile(join(root, ".editorlm", "PROJECT_SETTINGS.md"), "utf8");
     assert.equal(agents, await readFile(join("resources", "project-shell", "AGENTS.md"), "utf8"));
-    assert.match(settings, /^conversation_language: Hebrew\r?$/m);
+    assert.match(settings, /^conversation_language: he\r?$/m);
     assert.match(settings, /Write every response to the user in Hebrew/);
     assert.match(skill, /^name: editorlm-source-processing$/m);
     assert.doesNotMatch(skill, /חובה לכתוב כל תשובה למשתמש בעברית/);

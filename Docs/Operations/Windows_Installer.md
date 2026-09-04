@@ -1,5 +1,32 @@
 # Windows Installer
 
+## Unreleased modular installer update — 2026-09-04
+
+**1.4.0 build evidence:** `release/EditorLM-Setup-1.4.0.exe` and
+`release/editorlm-1.4.0.vsix` were built successfully. The VSIX passed isolated loading
+and installation into a separate temporary VS Code profile, with only the generic
+document-viewing dependencies. The EXE itself has not been run. Production capability
+migration/publication and authenticated native-host setup remain pending; do not
+distribute this build yet. Hashes and isolated paths are recorded in the implementation log.
+
+### Production signing key
+
+**Portable backup completed — 2026-09-04:** the user-created encrypted file is `EditorLM Backups/Signing Keys/editorlm-capabilities-20260904.backup.json` under the user's Dropbox root. The console reported successful local recovery verification, and an independent file hash matched `e8e05fca098dd5eef625faee5f797d63af66b9e581055a9dcf74fa72dbe62913`. Cloud synchronization and separate password storage still require user confirmation. Earlier no-backup statements refer to the initial key-creation action, not the current state.
+
+If the separate password dialog is not visible, run `scripts/Create-Signing-Key-Backup.cmd` directly in an interactive Windows command window. It now uses `--console`: password entry is hidden in that same window, with no popup and no command-line password argument. The console-input test verifies that password characters are not echoed. No backup is complete until the command reports successful creation and local recovery verification.
+
+Portable backup tooling: `node scripts/backup-signing-key.cjs PROTECTED_KEY NEW_BACKUP_PATH` requests and confirms a password in a local masked Windows dialog, never in chat or command arguments. It writes an authenticated scrypt (`N=131072, r=8, p=1`) / AES-256-GCM encrypted backup, refuses overwrites and repository/linked destinations, and verifies a disk-read restoration with an Ed25519 signing challenge. `decryptBackup` exported by that script restores a Node KeyObject from the backup and password without DPAPI; recovery therefore does not require the original Windows account. Keep the password in a separate password manager. Local verification does not establish successful Dropbox cloud synchronization or folder sharing permissions. The portable encryption test covers independent recovery, wrong passwords and altered metadata/ciphertext.
+
+The user approved creating `editorlm-capabilities-20260904`. Its Ed25519 public key is embedded in `resources/capability-trust.json`. The private key is stored only at `%LOCALAPPDATA%/EditorLM/release-signing/capabilities-2026-09-04/signing-key.dpapi.json`, outside the repository and Dropbox workspace. Windows CurrentUser DPAPI encrypts its PKCS8 bytes; the directory disables inherited permissions and grants only the current Windows user access. Folder and file ACLs were inspected, and signing/verification after decryption passed. Same-user processes can decrypt it: this is local key protection, not a hardware vault.
+
+`sign-capability-release.cjs` accepts that protected JSON path in its private-key argument. It decrypts through an in-memory pipe; neither plaintext key bytes nor passwords are placed in arguments or temporary files. `protected-signing-key.cjs NEW_EXTERNAL_DIRECTORY KEY_ID` creates a new key only, refusing an existing directory or a path inside the repository. Do not rerun key creation to repair an existing key. A copy of the encrypted JSON alone is not a portable backup: account/machine recovery must preserve Windows DPAPI master keys. Arrange a separately approved secure recovery/export procedure before relying on this key for long-term release continuity. No portable private-key backup, package signing, service publication or installation was performed by this key-creation action.
+
+The capability installer selects Codex, Claude Code's VS Code extension, or both after account setup; it does not unconditionally install Codex or open its sidebar. Private Node 24.20.0 is hash-pinned independently of either agent. The following older release-flow description is historical where it mentions mandatory Codex. Current release packaging targets Windows x64; Mac is deferred by explicit user decision.
+
+Registration cleanup is provided by `out/src/integrations/uninstall.js` and retained in each versioned private MCP runtime. It reads `%LOCALAPPDATA%/EditorLM/state/registrations/inventory.json`, uses owned receipts for both hosts, preserves other installations and edited/unowned files, and records per-entry failures in `cleanup-result.json`. To retry after resolving a conflict, run the retained helper with the private Node executable and `--extension-root` followed by the exact removed extension path recorded in that result. No provider application, account credential, project source or package cache is deleted. Native VS Code uninstall/reinstall evaluation is still required; an isolated child-process hook test is not that evaluation.
+
+Publication tooling is offline: `build-capability-packages.cjs`, `build-ocr-language-package.cjs`, `sign-capability-release.cjs`, then `prepare-capability-publication.cjs`. The last command accepts a JSON list of `{envelopePath, assetDirectory}`, the approved trust JSON and a new SQL output path; it verifies signatures and declared asset hashes before preparing SQL. Upload assets under the service's configured immutable package storage before applying the SQL. No production key is generated, no files are uploaded and no database changes are applied by these preparation commands. Empty production trust blocks distribution.
+
 **Status:** The single-window design is the canonical Windows installer as of version 0.2.17. The legacy hidden-bootstrap implementation and the temporary side-by-side packaging path were removed after commit `72caf9e`; Git history is the recovery path.
 
 ## Product flow
@@ -50,12 +77,3 @@ A clean-machine visual test remains required before claiming complete release ve
 - PowerShell parsing and the full suite passed with 134 tests and one optional live-database test skipped. Inno Setup 6.7.3 built the canonical Windows executable, and the macOS ZIP was inspected to confirm that it contains the matching VSIX.
 - The matching 0.2.17 artifacts were retained at adoption and then removed when the cross-platform 0.2.18 packages superseded them.
 - Removed artifacts: `EditorLM-Setup-0.2.15.exe`, `EditorLM-Setup-0.2.15-macOS.zip`, `editorlm-0.2.16.vsix`, and `EditorLM-SingleWindow-Setup-0.2.16.exe`.
-
-## Activation correction — 2026-08-27
-
-- The 0.2.18 clean-profile run proved that extension installation and `onStartupFinished` activation occurred in the first window, while the subsequent URI command opened a second window and did not deliver the installer route to the intended profile.
-- Adding `--open-url` was rejected after a controlled probe routed the URL to another active VS Code profile and still produced no receipt.
-- Version 0.2.19 keeps the canonical visible single-window design and replaces only the activation handoff with a local, fresh, nonce-bound request file. No hidden bootstrap or second application launch was restored.
-- The first 0.2.19 clean-profile run opened exactly one window and completed after the user clicked Restricted Mode. Version 0.2.20 made that Trust approval explicit and extended the bounded wait from one to ten minutes.
-- The same run retained three setup-related tabs. Version 0.2.20 closes the generated progress document and Welcome/walkthrough tabs at successful activation, while preserving the account-registration editor only when registration is still needed.
-- A 0.2.20 run with no other VS Code window open failed before setup because Windows PowerShell 5.1 misdecoded its BOM-less UTF-8 Hebrew line and rejected the script during parsing. Version 0.2.21 makes both platform installers English-only, adds an ASCII and Windows PowerShell parse gate, and corrects empty-log failure reporting.

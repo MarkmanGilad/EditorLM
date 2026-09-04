@@ -48,8 +48,10 @@ def artifact_language(root):
     settings = root / ".editorlm" / "PROJECT_SETTINGS.md"
     if not settings.is_file():
         return "English"
-    match = re.search(r"^artifact_language:\s*(English|Hebrew)\s*$", settings.read_text(encoding="utf-8"), flags=re.MULTILINE)
-    return match.group(1) if match else "English"
+    match = re.search(r"^artifact_language:\s*(English|Hebrew|French|en|he|fr)\s*$", settings.read_text(encoding="utf-8"), flags=re.MULTILINE)
+    if not match:
+        raise ValueError("project_settings_invalid: unsupported artifact language")
+    return {"en": "English", "he": "Hebrew", "fr": "French"}.get(match.group(1), match.group(1))
 
 
 def pandoc():

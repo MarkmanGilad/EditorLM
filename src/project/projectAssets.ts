@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 
 import type { ProjectLayoutVersion } from "../core/projectLayout.js";
 import { atomicWrite } from "../shared/atomicWrite.js";
+import { readProjectCapabilities, writeProjectCapabilities, capabilityMapSection, medicalCapabilityId, type AgentHost } from "../capabilities/projectState.js";
 
 const assetRoot = path.join(__dirname, "..", "..", "..", "resources", "project-shell");
 const managedToolAssets = [
@@ -24,14 +25,27 @@ export async function refreshManagedProjectAssets(
   options: { archiveLegacyRouter?: boolean } = {},
 ): Promise<void> {
   const agentsTarget = path.join(projectRoot, "AGENTS.md");
+  const capabilities = await readProjectCapabilities(projectRoot);
+  await writeProjectCapabilities(projectRoot, capabilities);
   if (options.archiveLegacyRouter) await archiveLegacyRouterOnce(projectRoot, agentsTarget);
 
   await fs.mkdir(path.join(projectRoot, ".editorlm"), { recursive: true });
   await replaceManagedSkillsWithEnvelopes(projectRoot, layoutVersion);
   await Promise.all([
-    copyRenderedAsset(path.join(assetRoot, "AGENTS.md"), agentsTarget, layoutVersion),
+    ...(capabilities.hosts.includes("codex") ? [copyRenderedAsset(path.join(assetRoot, "AGENTS.md"), agentsTarget, layoutVersion)] : []),
     copyRenderedAsset(path.join(assetRoot, "PROJECT_MAP.md"), path.join(projectRoot, ".editorlm", "PROJECT_MAP.md"), layoutVersion),
   ]);
+  if (capabilities.hosts.includes("claude-code")) {
+    const target = path.join(projectRoot, "CLAUDE.md");
+    const content = renderManagedAsset(await fs.readFile(path.join(assetRoot, "AGENTS.md"), "utf8"), layoutVersion).replaceAll("AGENTS.md", "CLAUDE.md").replaceAll(".agents/skills", ".claude/skills");
+    const receipt = path.join(projectRoot, ".editorlm", "state", "claude-router.sha256");
+    const current = await readTextIfPresent(target);
+    const owned = await readTextIfPresent(receipt);
+    if (current !== undefined && sha256(current) !== owned && current !== content) throw new Error("claude_router_collision");
+    await atomicWrite(target, content);
+    await atomicWrite(receipt, sha256(content));
+  }
+  await refreshManagedProjectMap(projectRoot, layoutVersion);
   await fs.rm(path.join(projectRoot, ".editorlm", "tools", "README.md"), { force: true });
 }
 
@@ -41,6 +55,8 @@ export async function refreshManagedProjectMap(projectRoot: string, layoutVersio
     path.join(projectRoot, ".editorlm", "PROJECT_MAP.md"),
     layoutVersion,
   );
+  const target = path.join(projectRoot, ".editorlm", "PROJECT_MAP.md");
+  await fs.appendFile(target, capabilityMapSection(await readProjectCapabilities(projectRoot)), "utf8");
 }
 
 export async function refreshManagedTools(projectRoot: string): Promise<void> {
@@ -51,25 +67,36 @@ export async function refreshManagedTools(projectRoot: string): Promise<void> {
   ));
 }
 
-interface ManagedSkillEnvelopeRecord { name: string; path: string; sha256: string }
-interface ManagedSkillEnvelopeManifest { schemaVersion: 1; catalogVersion: string; skills: ManagedSkillEnvelopeRecord[] }
+interface ManagedSkillEnvelopeRecord { name: string; path: string; sha256: string; host?: AgentHost; packageId?: string; releaseVersion?: string }
+interface ManagedSkillEnvelopeManifest { schemaVersion: 1 | 2; catalogVersion: string; skills: ManagedSkillEnvelopeRecord[] }
 
 async function replaceManagedSkillsWithEnvelopes(projectRoot: string, layoutVersion: ProjectLayoutVersion): Promise<void> {
   const sourceRoot = path.join(assetRoot, "skills", "stubs");
   const targetRoot = path.join(projectRoot, ".agents", "skills");
   const manifestPath = path.join(projectRoot, ".editorlm", "state", "managed-skill-stubs.json");
   const previous = await readManagedSkillManifest(manifestPath);
+  const capabilities = await readProjectCapabilities(projectRoot);
   const sourceEntries = (await fs.readdir(sourceRoot, { withFileTypes: true }))
-    .filter((entry) => entry.isDirectory())
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith("medical-"))
     .sort((left, right) => left.name.localeCompare(right.name));
   const next: Array<ManagedSkillEnvelopeRecord & { content: string; absolutePath: string }> = [];
 
-  for (const entry of sourceEntries) {
+  for (const host of capabilities.hosts) for (const entry of sourceEntries) {
     const content = renderManagedAsset(await fs.readFile(path.join(sourceRoot, entry.name, "SKILL.md"), "utf8"), layoutVersion);
     const name = `editorlm-${entry.name}`;
-    const relativePath = `.agents/skills/${name}/SKILL.md`;
-    const absolutePath = path.join(targetRoot, name, "SKILL.md");
-    next.push({ name, path: relativePath, sha256: sha256(content), content, absolutePath });
+    const relativePath = `${host === "codex" ? ".agents" : ".claude"}/skills/${name}/SKILL.md`;
+    const absolutePath = path.join(projectRoot, ...relativePath.split("/"));
+    const packageId = entry.name.startsWith("medical-") ? medicalCapabilityId : "editorlm.core";
+    next.push({ name, host, packageId, releaseVersion: capabilities.enabled[packageId]?.version ?? "1.0.0", path: relativePath, sha256: sha256(content), content, absolutePath });
+  }
+
+  for (const host of capabilities.hosts) for (const [packageId, release] of Object.entries(capabilities.enabled)) {
+    for (const skill of release.skills ?? []) {
+      const relativePath = `${host === "codex" ? ".agents" : ".claude"}/skills/${skill.name}/SKILL.md`;
+      if (next.some(item => item.path === relativePath)) throw new Error("capability_skill_collision");
+      const content = `---\nname: ${skill.name}\ndescription: ${JSON.stringify(skill.description)}\n---\n\n# EditorLM managed skill\n\nFirst call the EditorLM MCP tool \`get_skill\` with \`name: "${skill.name}"\` and load the complete authenticated instructions before working.\n`;
+      next.push({ name: skill.name, host, packageId, releaseVersion: release.version, path: relativePath, sha256: sha256(content), content, absolutePath: path.join(projectRoot, ...relativePath.split("/")) });
+    }
   }
 
   for (const item of next) {
@@ -92,13 +119,13 @@ async function replaceManagedSkillsWithEnvelopes(projectRoot: string, layoutVers
     const absolutePath = path.join(projectRoot, ...retired.path.split("/"));
     const current = await readTextIfPresent(absolutePath);
     if (current === undefined || sha256(current) !== retired.sha256) continue;
-    await fs.rm(path.dirname(absolutePath), { recursive: true, force: true });
+    await fs.rm(absolutePath, { force: true }); // Never remove user additions beside a managed SKILL.md.
   }
 
   const manifest: ManagedSkillEnvelopeManifest = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     catalogVersion: "2",
-    skills: next.map(({ name, path: relativePath, sha256: digest }) => ({ name, path: relativePath, sha256: digest })),
+    skills: next.map(({ name, path: relativePath, sha256: digest, host, packageId, releaseVersion }) => ({ name, path: relativePath, sha256: digest, host, packageId, releaseVersion })),
   };
   await fs.mkdir(path.dirname(manifestPath), { recursive: true });
   await atomicWrite(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
@@ -108,9 +135,11 @@ async function replaceManagedSkillsWithEnvelopes(projectRoot: string, layoutVers
 async function readManagedSkillManifest(manifestPath: string): Promise<ManagedSkillEnvelopeManifest | undefined> {
   try {
     const value = JSON.parse(await fs.readFile(manifestPath, "utf8")) as ManagedSkillEnvelopeManifest;
-    return value.schemaVersion === 1 && Array.isArray(value.skills) ? value : undefined;
-  } catch {
-    return undefined;
+    if (![1, 2].includes(value.schemaVersion) || !Array.isArray(value.skills)) throw new Error("managed_skill_manifest_schema_unsupported");
+    return value;
+  } catch (error) {
+    if (isNotFound(error)) return undefined;
+    throw error;
   }
 }
 
@@ -124,7 +153,7 @@ async function readTextIfPresent(filePath: string): Promise<string | undefined> 
 }
 
 function isManagedEnvelopePath(relativePath: string): boolean {
-  return /^\.agents\/skills\/editorlm-[a-z0-9-]+\/SKILL\.md$/.test(relativePath);
+  return /^\.(agents|claude)\/skills\/editorlm-[a-z0-9-]+\/SKILL\.md$/.test(relativePath);
 }
 
 function sha256(value: string): string {

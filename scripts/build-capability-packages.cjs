@@ -1,0 +1,59 @@
+// Builds unsigned, reviewable releases only. Signing and publication are separate.
+const fs = require("node:fs");
+const path = require("node:path");
+const { createHash } = require("node:crypto");
+const { validateRelease, versionParts } = require("../out/src/capabilities/contracts.js");
+
+function buildPackages(repository, output, keyId, version) {
+  versionParts(version);
+  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(keyId)) throw Error("Invalid signing key identifier");
+  const target = path.resolve(output);
+  if (fs.existsSync(target)) throw Error("Output must be a new directory");
+  const skills = fs.readdirSync(path.join(repository, "resources/project-shell/skills/stubs"), { withFileTypes: true })
+    .filter(entry => entry.isDirectory()).map(entry => {
+      const markdown = fs.readFileSync(path.join(repository, "resources/project-shell/skills/stubs", entry.name, "SKILL.md"), "utf8");
+      const name = markdown.match(/^name:\s*(.+)$/m)?.[1].trim();
+      const description = markdown.match(/^description:\s*(.+)$/m)?.[1].trim();
+      if (!name || !description) throw Error("Invalid managed stub metadata");
+      return { name, description: description.replace(/^['"]|['"]$/g, "") };
+    });
+  const common = { schemaVersion: 1, keyId, version, minimumClientVersion: "1.4.0", defaultLocale: "en",
+    targets: [{ os: "win32", arch: "x64" }], dependencies: [], assets: [] };
+  const coreDependency = [{ id: "editorlm.core", version }];
+  const releases = [
+    { ...common, id: "editorlm.core", category: "core", locales: { en: { title: "EditorLM", description: "Source-grounded document workflows" }, he: { title: "EditorLM", description: "כתיבת מסמכים מבוססי מקורות" } }, components: [{ type: "managed-skills", handlerVersion: 1, config: { skills: skills.filter(skill => !skill.name.startsWith("editorlm-medical-")) } }] },
+    ...["codex", "claude-code"].map(host => ({ ...common, id: `provider.${host}`, category: "provider", dependencies: coreDependency, locales: { en: { title: host === "codex" ? "Codex" : "Claude Code", description: "VS Code agent extension and EditorLM connection" } }, components: [{ type: "provider", handlerVersion: 1, config: { host } }] })),
+    { ...common, id: "medical.il-disability", category: "expertise", dependencies: coreDependency, locales: { en: { title: "Disability and medical committees", description: "Israeli impairment schedule and medical document workflows" }, he: { title: "נכות וועדות רפואיות", description: "תקנות הנכות וסוגי מסמכים רפואיים" } }, components: [
+      { type: "managed-skills", handlerVersion: 1, config: { skills: skills.filter(skill => skill.name.startsWith("editorlm-medical-")) } },
+      { type: "project-assets", handlerVersion: 1, config: { asset: "DisabilityStatue.html", destination: "law/impairment-schedule/DisabilityStatue.html" } },
+      { type: "project-assets", handlerVersion: 1, config: { asset: "SOURCE_VERSION", destination: "law/impairment-schedule/SOURCE_VERSION" } },
+      { type: "node-handler", handlerVersion: 1, config: { handler: "medical-source-extractor", asset: "sourceExtractor.js" } },
+    ] },
+  ];
+  const files = new Map([
+    ["DisabilityStatue.html", path.join(repository, "resources/Law/DisabilityStatue.html")],
+    ["SOURCE_VERSION", path.join(repository, "resources/Law/SOURCE_VERSION")],
+    ["sourceExtractor.js", path.join(repository, "out/src/impairmentSchedule/sourceExtractor.js")],
+  ]);
+  const medical = releases.at(-1);
+  medical.assets = [...files].map(([name, source]) => {
+    const bytes = fs.readFileSync(source);
+    return { path: name, size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
+  });
+  for (const release of releases) validateRelease(release);
+  fs.mkdirSync(target, { recursive: true });
+  for (const release of releases) {
+    const directory = path.join(target, release.id, release.version);
+    fs.mkdirSync(directory, { recursive: true });
+    if (release === medical) for (const [name, source] of files) fs.copyFileSync(source, path.join(directory, name), fs.constants.COPYFILE_EXCL);
+    fs.writeFileSync(path.join(directory, "release.json"), JSON.stringify(release, null, 2) + "\n", { flag: "wx" });
+  }
+  return releases;
+}
+module.exports = { buildPackages };
+if (require.main === module) {
+  const [output, keyId, version] = process.argv.slice(2);
+  if (!output || !keyId || !version || process.argv.length !== 5) throw Error("Usage: node scripts/build-capability-packages.cjs NEW_OUTPUT KEY_ID VERSION");
+  buildPackages(path.resolve(__dirname, ".."), output, keyId, version);
+  process.stdout.write("Unsigned core, provider and medical packages prepared; nothing published.\n");
+}

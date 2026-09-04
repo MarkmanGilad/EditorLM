@@ -15,11 +15,16 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from schedule_store import ScheduleStore
 from skill_store import SkillStore
+from capability_routes import router as capability_router
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app.include_router(capability_router)
 store = SkillStore()
-schedule_store = ScheduleStore(store.root / "law")
+try:
+    schedule_store = ScheduleStore(store.root / "law")
+except (OSError, ValueError, RuntimeError):
+    schedule_store = None  # Optional medical data must not take core workflows down.
 VERSION_PATTERN = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
 
 
@@ -48,7 +53,7 @@ async def health(response: Response) -> dict[str, str]:
         loaded = store.load("editorlm-project-subject")
         workflow = store.load_project_workflow()
         tool_guide = store.load_project_tool_guide("windows")
-        dataset_version = schedule_store.manifest.get("datasetVersion")
+        dataset_version = schedule_store.manifest.get("datasetVersion") if schedule_store else "unavailable"
         catalog_version = store.manifest.get("catalogVersion")
         if not loaded.body or not workflow.body or not tool_guide.body or not isinstance(dataset_version, str) or not isinstance(catalog_version, str):
             raise RuntimeError("invalid_store")
@@ -76,6 +81,7 @@ async def get_skill(
     authorization: str | None = Header(default=None),
     client_version: str | None = Header(default=None, alias="X-EditorLM-Client-Version"),
     request_id: str | None = Header(default=None, alias="X-Client-Request-Id"),
+    capability_version: str | None = Header(default=None, alias="X-EditorLM-Capability-Version"),
 ) -> dict[str, str]:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "unauthenticated")
@@ -86,6 +92,8 @@ async def get_skill(
     except ValueError:
         raise HTTPException(400, "invalid_request_id") from None
     await authorize_skill_request(authorization)
+    if payload.name in {"editorlm-medical-committee-argument", "editorlm-medical-evidence-classification"}:
+        await authorize_medical_capability(authorization, capability_version)
     try:
         skill = store.load(payload.name)
     except KeyError:
@@ -169,9 +177,13 @@ async def lookup_impairment_schedule(
     authorization: str | None = Header(default=None),
     client_version: str | None = Header(default=None, alias="X-EditorLM-Client-Version"),
     request_id: str | None = Header(default=None, alias="X-Client-Request-Id"),
+    capability_version: str | None = Header(default=None, alias="X-EditorLM-Capability-Version"),
 ) -> dict:
     validate_managed_request(authorization, client_version, request_id)
     await authorize_skill_request(authorization or "")
+    await authorize_medical_capability(authorization or "", capability_version)
+    if schedule_store is None:
+        raise HTTPException(503, "schedule_unavailable")
     minimum = schedule_store.manifest.get("minimumClientVersion", "")
     if not isinstance(minimum, str) or not VERSION_PATTERN.fullmatch(minimum):
         raise HTTPException(503, "schedule_unavailable")
@@ -195,6 +207,24 @@ async def lookup_impairment_schedule(
     response.headers["Pragma"] = "no-cache"
     result["requestId"] = request_id or ""
     return result
+
+
+async def authorize_medical_capability(authorization: str, capability_version: str | None) -> None:
+    # The application has not shipped: every client uses explicit package access.
+    if capability_version is None:
+        raise HTTPException(409, "capability_selection_required")
+    if len(capability_version) > 64 or not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", capability_version):
+        raise HTTPException(400, "invalid_capability_version")
+    from capability_routes import rpc
+    decision = await rpc(authorization, "authorize_capability_request", {
+        "requested_capability_id": "medical.il-disability", "requested_version": capability_version,
+    })
+    if decision == "allowed":
+        return
+    status = {"unauthenticated": 401, "invalid_request": 400, "capability_entitlement_required": 403,
+              "capability_release_not_found": 404, "capability_release_revoked": 403,
+              "capability_release_unavailable": 403}.get(decision if isinstance(decision, str) else "")
+    raise HTTPException(status or 503, decision if status else "capability_authorization_unavailable")
 
 
 async def authorize_skill_request(authorization: str) -> None:

@@ -1,0 +1,168 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile, mkdir, readFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { readInstalledState } from "../src/capabilities/state.js";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { CapabilityManager } from "../src/capabilities/manager.js";
+import type { CapabilityRelease } from "../src/capabilities/contracts.js";
+
+const release: CapabilityRelease = { schemaVersion: 1, keyId: "test", id: "package.test", version: "1.0.0", category: "expertise",
+  minimumClientVersion: "1.4.0", defaultLocale: "en", locales: { en: { title: "Test", description: "Test" } },
+  targets: [{ os: "win32", arch: "x64" }], dependencies: [], components: [{ type: "managed-data", handlerVersion: 1 }], assets: [] };
+
+test("concurrent recovery never steals a live replacement lock or repeats effects", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-concurrent-recovery-"));
+  let applied = 0;
+  const options = { root, scope: "account", confirm: async () => true,
+    gateway: { resolve: async () => ({ releases: [release], totalBytes: 0 }), authorize: async () => {}, asset: async () => new Response() },
+    handlers: new Map([["managed-data@1", { validate: async () => {}, apply: async () => { applied++; return {}; } }]]) };
+  try {
+    const initial = new CapabilityManager({ ...options, confirm: async () => false });
+    const operation = await initial.install([{ id: release.id }], "recovery-race");
+    const cancelled = await initial.settled(operation.operationId);
+    await writeFile(join(root, "transactions", `${operation.operationId}.json`), JSON.stringify({ ...cancelled, state: "downloading" }));
+    const deadPid = await new Promise<number>((resolve, reject) => {
+      const child = spawn(process.execPath, ["-e", "process.exit(0)"], { windowsHide: true });
+      child.once("error", reject);
+      child.once("exit", () => resolve(child.pid!));
+    });
+    const lock = join(root, "installation.lock");
+    await mkdir(lock);
+    await writeFile(join(lock, "owner.json"), JSON.stringify({ pid: deadPid, operationId: operation.operationId }));
+    const managers = [new CapabilityManager(options), new CapabilityManager(options)];
+    const results = await Promise.allSettled(managers.map(manager => manager.resume(operation.operationId)));
+    assert.ok(results.some(result => result.status === "fulfilled"));
+    for (const manager of managers) await manager.settled(operation.operationId);
+    assert.equal((await managers[0].status(operation.operationId)).state, "completed");
+    assert.equal(applied, 1);
+    // A live owner's marker survives a new recovery attempt unchanged.
+    await writeFile(join(root, "transactions", `${operation.operationId}.json`), JSON.stringify({ ...cancelled, state: "downloading" }));
+    await mkdir(lock);
+    const marker = JSON.stringify({ pid: process.pid, operationId: operation.operationId });
+    await writeFile(join(lock, "owner.json"), marker);
+    await assert.rejects(new CapabilityManager(options).resume(operation.operationId), /installation_busy/);
+    assert.equal(await readFile(join(lock, "owner.json"), "utf8"), marker);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("resume after installed-state commit does not repeat or roll back handler effects", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-commit-recovery-"));
+  let applied = 0;
+  let rolledBack = 0;
+  const options = { root, scope: "account", confirm: async () => true,
+    gateway: { resolve: async () => ({ releases: [release], totalBytes: 0 }), authorize: async () => {}, asset: async () => new Response() },
+    handlers: new Map([["managed-data@1", { validate: async () => {}, apply: async () => { applied++; return {}; }, rollback: async () => { rolledBack++; } }]]) };
+  try {
+    const manager = new CapabilityManager(options);
+    const operation = await manager.install([{ id: release.id }], "commit-recovery");
+    const done = await manager.settled(operation.operationId);
+    assert.equal(done.state, "completed");
+    await writeFile(join(root, "transactions", `${done.operationId}.json`), JSON.stringify({ ...done, state: "applying" }));
+    const restarted = new CapabilityManager(options);
+    await restarted.resume(done.operationId);
+    assert.equal((await restarted.settled(done.operationId)).state, "completed");
+    assert.equal(applied, 1);
+    assert.equal(rolledBack, 0);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("capability manager returns before confirmation and cancellation makes no installation", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-manager-"));
+  let confirm!: (value: boolean) => void;
+  const decision = new Promise<boolean>(resolve => { confirm = resolve; });
+  let applied = false;
+  const manager = new CapabilityManager({ root, scope: "profile/account/project", confirm: async () => decision,
+    gateway: { resolve: async () => ({ releases: [release], totalBytes: 0 }), authorize: async () => {}, asset: async () => new Response() },
+    handlers: new Map([["managed-data@1", { validate: async () => {}, apply: async () => { applied = true; return {}; } }]]) });
+  try {
+    const operation = await manager.install([{ id: release.id }], "request-key");
+    assert.equal(operation.state, "awaiting_confirmation");
+    confirm(false);
+    assert.equal((await manager.settled(operation.operationId)).state, "cancelled");
+    assert.equal(applied, false);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("adding a data package does not reapply an installed core dependency or request reload", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-data-dependency-"));
+  const core = { ...release, id: "editorlm.core", category: "core" as const };
+  const data = { ...release, id: "package.language", dependencies: [{ id: core.id, version: core.version }] };
+  const calls: string[] = [];
+  const manager = new CapabilityManager({ root, scope: "account", confirm: async () => true,
+    gateway: { resolve: async requested => ({ releases: requested[0].id === core.id ? [core] : [core, data], totalBytes: 0 }), authorize: async () => {}, asset: async () => new Response() },
+    handlers: new Map([["managed-data@1", { validate: async () => {}, apply: async item => { calls.push(item.id); return { restartRequired: item.id === core.id }; } }]]) });
+  try {
+    const first = await manager.install([{ id: core.id }], "core-install");
+    await manager.settled(first.operationId);
+    await manager.completeReload(first.operationId, async () => {});
+    const next = await manager.install([{ id: data.id }], "data-install");
+    assert.equal((await manager.settled(next.operationId)).state, "completed");
+    assert.deepEqual(calls, [core.id, data.id]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("capability manager binds idempotency to scope and reports host reload without repeating handlers", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-manager-"));
+  let applied = 0;
+  const options = { root, scope: "account-a", confirm: async () => true,
+    gateway: { resolve: async () => ({ releases: [release], totalBytes: 0 }), authorize: async () => {}, asset: async () => new Response() },
+    handlers: new Map([["managed-data@1", { validate: async () => {}, apply: async () => { applied++; return { restartRequired: true, externalEffects: ["test host configured"] }; } }]]) };
+  const manager = new CapabilityManager(options);
+  try {
+    const operation = await manager.install([{ id: release.id }], "request-key");
+    const complete = await manager.settled(operation.operationId);
+    assert.equal(complete.state, "awaiting_host_reload");
+    assert.deepEqual(complete.externalEffects, ["test host configured"]);
+    await manager.install([{ id: release.id }], "request-key");
+    assert.equal(applied, 1);
+    await assert.rejects(manager.install([{ id: "package.other" }], "request-key"), /idempotency_conflict/);
+    await assert.rejects(new CapabilityManager({ ...options, scope: "account-b" }).status(operation.operationId), /scope_mismatch/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("capability manager rejects unsupported handlers before confirmation", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-manager-"));
+  let confirmed = false;
+  const manager = new CapabilityManager({ root, scope: "account", confirm: async () => { confirmed = true; return true; },
+    gateway: { resolve: async () => ({ releases: [release], totalBytes: 0 }), authorize: async () => {}, asset: async () => new Response() }, handlers: new Map() });
+  try {
+    const operation = await manager.install([{ id: release.id }], "request-key");
+    assert.equal((await manager.settled(operation.operationId)).error, "capability_handler_unsupported");
+    assert.equal(confirmed, false);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("failed handler preserves the prior installed version and does not publish the new pointer", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-manager-"));
+  let selected = release;
+  let fail = false;
+  const manager = new CapabilityManager({ root, scope: "account", confirm: async () => true,
+    gateway: { resolve: async () => ({ releases: [selected], totalBytes: 0 }), authorize: async () => {}, asset: async () => new Response() },
+    handlers: new Map([["managed-data@1", { validate: async () => {}, apply: async () => { if (fail) throw Error("private diagnostic"); return {}; } }]]) });
+  try {
+    const first = await manager.install([{ id: release.id }], "first-key");
+    assert.equal((await manager.settled(first.operationId)).state, "completed");
+    selected = { ...release, version: "2.0.0" };
+    fail = true;
+    const next = await manager.install([{ id: release.id }], "second-key");
+    assert.equal((await manager.settled(next.operationId)).error, "capability_installation_failed");
+    const state = await readInstalledState(root);
+    assert.equal(Object.values(state.profiles)[0].releases[0].version, "1.0.0");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("newer installed-state schema is preserved and blocks installation before confirmation", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-manager-"));
+  let confirmed = false;
+  const manager = new CapabilityManager({ root, scope: "account", confirm: async () => { confirmed = true; return true; },
+    gateway: { resolve: async () => ({ releases: [release], totalBytes: 0 }), authorize: async () => {}, asset: async () => new Response() }, handlers: new Map() });
+  try {
+    await writeFile(join(root, "installed.json"), JSON.stringify({ schemaVersion: 99, profiles: {} }));
+    const operation = await manager.install([{ id: release.id }], "request-key");
+    assert.equal((await manager.settled(operation.operationId)).error, "capability_state_schema_unsupported");
+    assert.equal(confirmed, false);
+    await assert.rejects(readInstalledState(root), /schema_unsupported/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
