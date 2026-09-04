@@ -46,6 +46,49 @@ Deploy the approved EditorLM services and distribute supported EditorLM releases
 - A failed deployment can be rolled back without loss of local project files or the local retrieval index.
 - Beta users receive clear release notes, privacy information, and a way to report a problem.
 
+## Assignment to roadmap stages — 2026-09-04
+
+This stage was moved into the track with its items unassigned. Every item now has an owning stage. Nothing here is new scope; it is the existing scope placed where it will be executed and accepted.
+
+| Stage 14 item | Owning stage | Note |
+| --- | --- | --- |
+| Deployed account/embedding gateway and its production configuration | A0 | Already deployed for the beta. A0 records the deployed revision, migrations and settings as evidence rather than re-deploying. |
+| Production SMTP provider, sender domain, SPF/DKIM/DMARC and delivery monitoring | A3 | A3 already owns transactional email; this is the same work. Production sender configuration is prepared in A3 and applied under separate approval. |
+| Authentication-completion page on the production domain with a visible **Open EditorLM** action | A3 | Identical to A3 item 1. No separate deliverable. |
+| Supported extension versions, upgrade path and release notes | A3 for the supported-version policy and compatibility window; A7 for the published notes | A3 must record the minimum supported version anyway to retire the legacy callback. |
+| Production data-retention controls | A5 | A5 owns the approved retention schedules and purge procedures. |
+| Health checks, uptime and rate-limit alerting, error monitoring, incident response and support ownership | A6 | A6 already builds the alerting, outbox, heartbeat and incident-owner routing. |
+| Deployment pipeline: image build and publish, rolling or blue-green deploy, post-deployment smoke test against both endpoints with digest verification, automatic rollback | A6 | Deploy observability and safe deployment before public signup. The smoke test must exercise skill retrieval **and** impairment-schedule lookup; one endpoint passing is not a healthy deployment. |
+| Human-gated migration approval, invitation/entitlement decisions and secret placement | A1 for migration approval and additive-migration rollback; A4 for invitation and entitlement decisions | Already stated as release rules in the roadmap; recorded here so the pipeline design does not automate them. |
+| Signed, versioned release through the delivery channel; Windows installer that installs VS Code and the VSIX with the service origin preconfigured | A7 | A7 already owns packaging. Reconcile the version stream with Stage 21's 1.4.0 target before building. |
+| Documented rollback that loses no local project files or local index | A7 | Exercised during A7, per its existing exit gate. |
+| Invite-only beta with privacy disclosure, support channel and operational review | A7 | This is the A7 pilot. |
+| User-facing message for a managed-service outage | A6 | Drafted below on 2026-09-04. With no local fallback, service availability is product availability, so the message is a release prerequisite rather than follow-up work. |
+| macOS signing, notarization and platform parity | Out of this track — [Stage 23](../Implementation/23_macOS_Feature_Parity.md) | Stage 23 is release-blocking and sequenced independently. Owner decision of 2026-09-04: Stages 21 and 22 complete Windows-only, this track ships a Windows-only public beta, and macOS waits for Stage 23. Stage 23 gates general availability, not the beta. |
+
+### Managed-service outage message — drafted 2026-09-04
+
+Requirements. The message must name what stopped working in product terms, state plainly that local work is intact, state that nothing was charged, and give one next action. It must not expose a hostname, platform, provider name or HTTP status; must not blame the user's network or configuration; and must never be phrased so that it can be mistaken for an empty balance, a suspended account or an unverified signup. Those are separate states with separate messages, and reporting a temporary failure as a zero balance is explicitly prohibited.
+
+Hebrew, primary:
+
+> שירותי EditorLM אינם זמינים כרגע, ולכן פעולות מנוהלות — אחזור מיומנויות וחיפוש בלוח הליקויים — לא יפעלו כעת. הפרויקט, הקבצים והאינדקס המקומי לא נפגעו, ואפשר להמשיך לעבוד עליהם. לא נוצלה יתרה ולא בוצע חיוב. נסו שוב בעוד מספר דקות; אם התקלה נמשכת, אפשר לפנות לתמיכה.
+
+English, primary:
+
+> EditorLM services are temporarily unavailable, so managed operations — skill retrieval and impairment-schedule lookup — cannot run right now. Your project, documents and local index are unaffected, and you can keep working on them. No credit was used and nothing was charged. Try again in a few minutes; if it continues, contact support.
+
+Short form, for a status bar or inline notice where the full text does not fit:
+
+> **he:** שירותי EditorLM אינם זמינים כרגע. העבודה המקומית נשמרת; לא בוצע חיוב.
+> **en:** EditorLM services are temporarily unavailable. Local work is safe; nothing was charged.
+
+Render with the locale and direction already used for setup surfaces (`lang` and `dir` selected by locale, RTL for Hebrew). Neighbouring states keep their own wording and must not reuse this text: exhausted credit offers the request-credit action, a suspended account explains its status and support path, and a pending signup says verification is incomplete.
+
+### Resolved: skill-service client decoupling
+
+The section below asks for two changes before the first production deployment: a stable custom domain in front of the service, and that origin shipped as the setting's default. **Both are already in place.** `editorlm.skillServiceUrl` in `package.json` defaults to `https://skills.editorlm.com`, not an empty string and not a platform-generated hostname. A0 confirms this against the deployed service and marks the requirement satisfied; no separate repair stage is needed. The surrounding pipeline guidance still applies.
+
 ## Skill-service deployment pipeline and client coupling (2026-09-03)
 
 Stage 13 added a separately deployed container service. Its deployment differs from the

@@ -20,7 +20,7 @@ Reorganized on 2026-09-04. Stage numbers are permanent identifiers: a stage keep
 
 ## Sequencing
 
-Current position: Stages 1–10, 13, 18, 19 and 20 are delivered; the managed service is deployed. [Stage 21 — Capability Packages and Agent Selection](Implementation/21_Capability_Packages_and_Agent_Selection.md) is the active plan and is not implemented. When Stage 21 is delivered, work moves to [Stage 22 — Accounts and Billing](Implementation/22_Accounts_and_Billing.md), which is a pointer to the [Accounts and Billing](Accounts_and_Billing/01_Overview.md) track. New implementation work outside that track takes the next free stage number in `Docs/Implementation/`.
+Current position: Stages 1–10, 13, 18, 19 and 20 are delivered; the managed service is deployed. [Stage 21 — Capability Packages and Agent Selection](Implementation/21_Capability_Packages_and_Agent_Selection.md) is in progress: contract/signature, server resolution/download and initial asynchronous manager modules are tested. P0–P2 remain partial and P3–P7 are open. When Stage 21 is delivered, work moves to [Stage 22 — Accounts and Billing](Implementation/22_Accounts_and_Billing.md), which is a pointer to the [Accounts and Billing](Accounts_and_Billing/01_Overview.md) track. New implementation work outside that track takes the next free stage number in `Docs/Implementation/`.
 
 The single exception to that order is Accounts and Billing task A0H, the repair of missing skill-entitlement provisioning, which fixes a live defect and does not wait for Stage 21.
 
@@ -41,7 +41,7 @@ The single exception to that order is Accounts and Billing task A0H, the repair 
 | --- | --- |
 | [Architecture](Architecture/Architecture.md) | The system's components and the boundary between EditorLM, the agent host, and VS Code. |
 | [Codebase Architecture Guide](Architecture/Codebase_Architecture_Guide.md) | Developer guide to the repository: extension lifecycle, local project flow, source modules, and the gateway. |
-| [Corpus Navigation and Knowledge Architecture](Architecture/Corpus_Navigation_and_Knowledge_Architecture.md) | The cross-stage specification for corpus navigation: the Level A–D knowledge hierarchy, overview scaling, and required reading order. Stages 5, 6, 8, and 10 implement it. |
+| [Corpus Navigation and Knowledge Architecture](Architecture/Corpus_Navigation_and_Knowledge_Architecture.md) | The cross-stage specification for corpus navigation: the knowledge hierarchy, source-to-artifact links, and required reading order. Stages 5, 6, 8, and 10 implement it. |
 | [Source Processing Design](Architecture/Source_Processing_Design.md) | How approved sources are converted, summarized, and recorded. |
 | [Semantic Retrieval Design](Architecture/Semantic_Retrieval_Design.md) | Local embedding and retrieval, and the boundary between EditorLM and the agent. |
 | [Project Map File Design](Architecture/Project_Context_File_Design.md) | The layout and contents of the generated project map. |
@@ -61,13 +61,13 @@ The single exception to that order is Accounts and Billing task A0H, the repair 
 | [7 — Account and Embedding Gateway](Implementation/07_EditorLM_Account_and_Gateway.md) | Delivered; gateway deployed and live-verified. |
 | [8 — Embeddings and Semantic Retrieval](Implementation/08_Embeddings_and_Semantic_Retrieval.md) | Delivered. |
 | [9 — Planning, Drafting, Verification, and Delivery](Implementation/09_Planning_Drafting_Verification_and_Delivery.md) | Delivered. |
-| [10 — OCR and Agent-Reviewed Text](Implementation/10_OCR_and_Agent_Reviewed_Text.md) | Delivered in 0.2.8 on Windows; macOS OCR is an open decision. |
+| [10 — OCR and Agent-Reviewed Text](Implementation/10_OCR_and_Agent_Reviewed_Text.md) | Delivered in 0.2.8 on Windows; macOS OCR is committed in Stage 23. |
 | [13 — Server Skills and Protected Hosted Assets](Implementation/13_Server_Skills_and_Protected_Hosted_Assets.md) | Delivered in 1.3.2 and deployed. |
-| [18 — Word HTML Finalization](Implementation/18_Word_HTML_Finalization.md) | Delivered and in regular use on Windows; the macOS real-Word path is not complete. |
+| [18 — Word HTML Finalization](Implementation/18_Word_HTML_Finalization.md) | Delivered and in regular use on Windows; the macOS Word path is committed in Stage 23. |
 | [19 — Server Impairment Schedule and On-Demand Law Text](Implementation/19_Server_Impairment_Schedule_and_On_Demand_Law_Text.md) | Delivered in 1.3.1 and deployed. |
 | [20 — Managed Local Operations through MCP](Implementation/20_MCP_Managed_Local_Operations.md) | Delivered. |
-| [21 — Capability Packages and Agent Selection](Implementation/21_Capability_Packages_and_Agent_Selection.md) | **Active plan; not implemented.** |
-| [Implementation Log](Implementation/ImplementationLog.md) | Per-release record of implemented work, deferrals, and verification results. Its last entry is 1.3.0; releases 1.3.1–1.3.21 are unlogged. |
+| [21 — Capability Packages and Agent Selection](Implementation/21_Capability_Packages_and_Agent_Selection.md) | **Unreleased; Windows-only scope.** Dual-host setup, OCR, ownership-aware cleanup, serialized recovery and transactional language updates. Production key/public trust and portable backup ready. 252 Node and 41 Python service tests pass; prior bootstrap: 5. Final signing/publication and native Windows evaluation remain; Mac is deferred. |
+| [Implementation Log](Implementation/ImplementationLog.md) | Implemented work, deferrals and verification results, including unreleased Stage 21 foundations on 2026-09-04. Releases 1.3.1–1.3.21 remain unlogged. |
 
 ## Operations
 
@@ -75,7 +75,7 @@ The single exception to that order is Accounts and Billing task A0H, the repair 
 | --- | --- |
 | [Release Readiness](Operations/Release_Readiness.md) | The standing release gate: what must be verified before release, and what is deliberately out of scope. |
 | [Stage 12 — Evaluation, Privacy, and Packaging](Operations/12_Evaluation_Privacy_and_Packaging.md) | The detailed evaluation procedures behind the release gate. |
-| [Windows Installer](Operations/Windows_Installer.md) | The canonical single-window Windows setup executable and its behaviour. |
+| [Windows Installer](Operations/Windows_Installer.md) | Windows setup, owned-registration cleanup/retry, offline publication, DPAPI production key, and password-encrypted portable backup/recovery tooling with local password entry. |
 | [macOS Installer](Operations/macOS_Installer.md) | The unsigned macOS beta bundle and its activation flow. |
 | [Managed Service Deployment](Operations/Managed_Service_Deployment.md) | How the protected skill and impairment-schedule service is deployed and configured. |
 

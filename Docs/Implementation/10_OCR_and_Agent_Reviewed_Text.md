@@ -29,7 +29,7 @@ Scanned-text conversion is part of an approved Source Processing scope, not a se
 4. EditorLM creates page artifacts, typed/legacy location data, available confidence signals, and a review queue.
 5. Codex visually reviews every threshold-routed page against the original. During summarization or later work, it also reviews an unreviewed page when a material passage is illogical, contradictory, or requires guessing.
 6. Unreadable text remains explicitly marked as uncertain or missing; Codex must not guess.
-7. After review, the normal Level A–C summaries, corpus map, and automatic embedding use the reviewed readable text.
+7. After review, the normal Level B and C summaries, corpus map, and automatic embedding use the reviewed readable text.
 
 The existing approval for that source-processing scope covers local OCR and the necessary Codex review. Do not add per-page approval prompts. If a future design sends images to a service other than the user's existing Codex session, it requires a separate product and privacy decision.
 
@@ -60,7 +60,7 @@ Before final implementation, verify a pinned Tesseract 5 pipeline with a narrowl
 
 Tesseract 5 with official `heb+eng` language data is the selected OCR engine. Existing usable PDF text remains authoritative; only scanned or defective pages are rendered and sent to OCR. Tesseract TSV output supplies word confidence and bounding-box signals for the Codex review queue. Codex checks the output against rendered originals and corrects only derived text; it is not the OCR engine.
 
-The Windows installer now provisions this separate runtime by pinned download and never uses system `PATH`; the vendor package includes license files. `installer/ocr-runtime-manifest.json` records the exact download URL, engine and language-data SHA-256 values, signer, immutable `tessdata_fast` commit, library versions, and verification method. The separate macOS OCR packaging decision is recorded in the [completion register](00_Overview.md).
+The Windows installer now provisions this separate runtime by pinned download and never uses system `PATH`; the vendor package includes license files. `installer/ocr-runtime-manifest.json` records the exact download URL, engine and language-data SHA-256 values, signer, immutable `tessdata_fast` commit, library versions, and verification method. macOS OCR packaging is committed release-blocking work in [Stage 23 — macOS Feature Parity](23_macOS_Feature_Parity.md).
 
 Use an isolated layout such as `%LOCALAPPDATA%\EditorLM\runtime\ocr\tesseract-<version>\` on Windows and `~/Library/Application Support/EditorLM/runtime/ocr/tesseract-<version>/` on macOS. The Windows implementation verifies the native dependencies, licensing, redistribution source, and isolated runtime. The representative English/Hebrew quality, processing-time, and native macOS gates are consolidated in [Release Readiness](../Operations/Release_Readiness.md). The initial implementation remains entirely local and uses no second OCR engine.
 
@@ -139,7 +139,7 @@ Codex compares each queued page and its flagged word regions with the rendered o
 - Original source hashes remain unchanged after OCR, review, retry, update, and failure.
 - Interrupted processing resumes without repeating completed pages.
 - Reviewed text feeds normal summaries and embeddings; unreviewed required items block completion.
-- The Windows installer provisions and verifies the pinned engine and English/Hebrew language data without modifying the user's system Python or project folder. Stage 12 applies the equivalent requirement to macOS before macOS OCR distribution.
+- The Windows installer provisions and verifies the pinned engine and English/Hebrew language data without modifying the user's system Python or project folder. [Stage 23](23_macOS_Feature_Parity.md) applies the equivalent requirement to macOS.
 - A representative real corpus confirms acceptable English/Hebrew accuracy and practical processing time before release approval.
 
 ## Acceptance criteria
@@ -151,7 +151,7 @@ Codex compares each queued page and its flagged word regions with the rendered o
 - Mixed PDFs preserve existing selectable text and route only pages needing conversion through OCR or agent vision.
 - No source is summarized, embedded, or marked complete from unreviewed OCR when required review items remain.
 - The workflow adds no repeated approvals or new panel controls.
-- Packaging, privacy, multilingual quality, resume, and source-preservation tests pass for the current Windows beta. Stage 12 repeats the platform gates before macOS OCR distribution.
+- Packaging, privacy, multilingual quality, resume, and source-preservation tests pass for the current Windows beta. [Stage 23](23_macOS_Feature_Parity.md) repeats the platform gates on macOS.
 
 ## Real-corpus evaluation — combined-language OCR and full review
 
@@ -176,20 +176,6 @@ The cost claim can now be made concrete. OpenAI's published GPT-5.6 formula uses
 At current GPT-5.6 Sol API rates, the 20 image inputs cost approximately $0.82, while the OCR text input costs approximately $0.035. If direct vision must also emit the complete canonical transcription required by EditorLM, the estimated output raises the direct path to roughly $1 for this 20-page document. At GPT-5.6 Luna rates the comparable direct-path amount is only about $0.05, but equivalent Hebrew transcription quality has not been established. Codex subscription use is not billed to the user per document in this way, yet image processing still consumes materially more model context and usage allowance. Embedding cost is essentially the same after canonical text exists and does not affect this comparison. See [GPT-5.6 model pricing](https://developers.openai.com/api/docs/models/compare).
 
 This assessment led to the implemented mixed per-page routing rather than a fixed source-wide engine choice. As a useful measurement threshold, reviewing no more than about 20% of pages retains roughly 75% of the input-token saving; reviewing about half retains only roughly 46%. Representative accuracy, elapsed-time, review-rate, and model-usage measurement is consolidated in [Release Readiness](../Operations/Release_Readiness.md).
-
-### Follow-up: citations independently verified, one overclaim withdrawn, one gap in the cost comparison
-
-Fetched both cited pages directly rather than taking the figures on faith. `developers.openai.com/api/docs/guides/images-vision` does state the patch formula `ceil(width/32) × ceil(height/32)` with a 1.2 multiplier for `gpt-5.6-sol`/`gpt-5.6-terra`, and `original`/omitted `detail` on GPT-5.6 models does behave as claimed. Recomputed from the formula independently: `ceil(2480/32) × ceil(3507/32) = 78 × 110 = 8,580` patches × 1.2 = exactly 10,296 tokens/page, × 20 = 205,920. `developers.openai.com/api/docs/models/compare` lists Sol at $4.00/1M input tokens; 205,920 × $4/1M = $0.8237 and 8,657 × $4/1M = $0.0346 — both match the assessment's figures to the cent. The citations and arithmetic hold up; this isn't a hand-wavy estimate.
-
-**Withdrawing the overclaim, keeping the demonstrated mechanism.** Fair correction: a 2-page A/B test doesn't establish `eng+heb` as *the sole or universal* cause, and I shouldn't have implied that. What it does establish, because the same page/engine/image was run twice with only the language argument changed, is that this specific mechanism (combined-language mode substituting whole Hebrew words with garbage Latin tokens) is real and reproduces on demand — that's narrower than "the primary problem" but it's not merely "encouraging," either; it's a controlled before/after on identical input. The assessment's caution that a real evaluation needs to compare both paths against the same manually-checked pages, with `tessdata_best`/PSM/language all varied independently, is the right bar and higher than what either informal test cleared.
-
-**One gap in the cost comparison as written:** it's built entirely around a choice between `gpt-5.6-sol` and `gpt-5.6-luna`, but EditorLM doesn't get to pick a tier per request — whichever model actually backs a given Codex session is the only one that matters for this decision, and that isn't named here. The Luna number is also explicitly caveated as unverified for Hebrew accuracy in this same section, which is the right caveat — but it means the "$0.05 vs $1" contrast currently reads more favorably to the cheap tier than the evidence supports, since the entire case for direct vision over OCR rests on accuracy, not just cost, and Luna's accuracy is exactly the untested variable. Before finalizing a page threshold, the representative evaluation this section already calls for should be run against whatever model tier EditorLM's Codex integration actually uses, not against Sol as a stand-in.
-
-### Follow-up: on the specific proposal to standardize on Luna for direct-vision reading
-
-Confirmed Luna's price is real (verified above, $0.20/1M input vs Sol's $4.00/1M — a genuine ~20x reduction). But this proposal is trading on the cost side of a comparison whose accuracy side is explicitly marked unverified in the same section, and that's the side that actually decides whether this is a good idea. A cheap model that reads Hebrew unreliably doesn't save anything — it reproduces exactly the failure this whole investigation started from: a source that looked "processed" but was quietly wrong throughout, discovered only because someone happened to check. Smaller/cheaper model tiers typically show their biggest accuracy gaps on lower-resource scripts precisely because there's less Hebrew training data to compress into a smaller model, so there's real reason to expect Luna's gap versus Sol to be *larger* for Hebrew than for English, not the same size — the opposite of what the cost table alone would suggest.
-
-I have no way to test this myself: there's no tool available to me here that can invoke GPT-5.6 Luna, so I can't independently reproduce a Luna-vs-Sol accuracy comparison the way I reproduced the Tesseract `heb`-vs-`eng+heb` one. This needs someone with API access to run: same representative pages (include at least one dense small-print page like the page-20 footer/sidebar case, since that's the hardest layout found so far), Luna transcription vs Sol transcription vs corrected-Tesseract (`heb`-only + `tessdata_best`) vs a manually-checked ground truth, scored on actual word-level accuracy, not eyeballed. If Luna's error rate on Hebrew is high enough that a meaningful fraction of pages then need Sol-tier or human review to fix, the net cost may land back above pure Sol — the same "OCR-plus-review-everything erases the saving" shape already found twice in this document, just with a different cheap first pass. Worth running that test explicitly before adopting Luna as the default, rather than adopting it on the price difference alone.
 
 ## Direct-vision model comparison — completed follow-up evaluation
 
@@ -301,28 +287,6 @@ Stage 10 ends with universal canonical page text and page provenance. It does no
 
 Automated tests cover selectable, OCR, agent-vision, and mixed-mode pages; typed and legacy location fields; unresolved text, resume/correction behavior, unchanged source hashes, and runtime compatibility with legacy location maps. The managed tool accepts `--agent-vision-pages 2,5-7`; unselected non-selectable pages remain on local OCR, while `--agent-vision` retains source-wide routing. Routing discovery is now explicit in the managed visual-verification reference, and rerouting reuses unchanged OCR pages when the source and OCR runtime are unchanged. Every completed physical page receives a 1-based typed location entry, including blank or unresolved text. Representative mixed-language and multi-image evaluation remains required before release acceptance.
 
-## Proposed follow-up — parallel visual review for long scanned sources
+## Parallel visual review
 
-**Status:** Planned; no implementation is included in the current release.
-
-### Goal
-
-Reduce elapsed time for large scanned sources that need visual transcription while preserving page provenance, resumability, and one canonical publication step.
-
-### Workflow: serial versus parallel
-
-1. **Serial — prepare and OCR one source.** Render each required page once at 300 DPI and retain its page number, source fingerprint, image fingerprint, and review state. Run local OCR for every non-selectable page, then queue pages under the implemented confidence, empty-output, and character-noise rules. Do not add a visual sample.
-2. **Parallel — independent page transcription.** The coordinator assigns the queued pages to separate, non-overlapping page ranges; a document map is not needed for this fixed page-range split. Each Codex native subagent writes only immutable per-page JSON review records under the processed-source directory. A record includes page number, corrected transcription or unresolved note, status, and source/image fingerprints.
-3. **Serial — publish canonical text.** The coordinator validates complete page coverage and fingerprints, then merges records in page order into `ocr/corrections.jsonl`, `parsed-text.txt`, and the location map. No worker writes these shared canonical files.
-4. **Serial — map a long document.** One coordinator creates `DOCUMENT_MAP.md` from the complete canonical text: the chronological structure, physical section boundaries, page ranges, and each section's scope. This is the sole document map for the source; workers never create or change it.
-5. **Parallel — section summaries.** After canonical text and the document map are complete, Codex may assign independent mapped sections to native subagents for both a neutral section summary and a Project-Subject section summary. Workers cite only their assigned original page ranges and write separate section-summary files.
-6. **Serial — synthesize and publish.** The coordinator checks that every mapped section has both summaries, resolves duplication or contradiction, writes the two source-level summaries, then updates corpus records. It embeds only when no unresolved material remains or the user explicitly skips it.
-7. **Serial — unresolved reporting.** Treat batches as internal context and scheduling limits. After source-processing approval, Codex continues through all batches without requesting another user confirmation. Unresolved pages are recorded but do not interrupt remaining approved pages; only after all processing are they listed for Resolve Unclear Sources.
-8. Checkpoint each page and section. An interrupted run resumes only unfinished work.
-
-### Evaluation and acceptance
-
-- Test a representative corpus of at least 100 scanned Hebrew pages containing handwriting, tables, blank pages, and printed text.
-- Compare sequential execution with two-, three-, and four-way Codex-native page ranges.
-- Measure elapsed time, complete page coverage, duplicate or missing records, restart behavior, visual-transcription quality, and model/rate-limit failures.
-- Start with at most three concurrent page ranges. Raise the limit only when the representative evaluation shows no quality or reliability regression.
+A proposal to shorten elapsed time on long scanned sources by transcribing queued pages in parallel is not part of this stage and is not planned: see [Parallel Visual Review for Long Scanned Sources](../Future_Plans/Parallel_Visual_Review.md).

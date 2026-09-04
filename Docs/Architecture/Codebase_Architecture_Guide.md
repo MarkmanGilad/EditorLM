@@ -339,13 +339,11 @@ It rejects extra fields, arbitrary models, empty chunks, oversized chunks, overs
 
 `src/gateway/embeddingContract.ts` is the local TypeScript equivalent of those request and allowance rules. It has unit tests so policy mistakes can be caught before deployment.
 
-### 8.6 Stage 7 verification and production follow-up
+### 8.6 Account and gateway deployment state
 
-Stage 7's original invite-only beta slice is deployed and verified. The VS Code redirect URI, active beta invitation, OpenAI Edge Function secret, and deployed `embedding-gateway` were verified by one real, explicitly approved embedding request from an active EditorLM account. The command sent only the fixed harmless test sentence and returned a valid vector plus token usage.
+The account and embedding gateway is deployed and live-verified, including the VS Code redirect URI, beta invitation flow, provider secret, and the `embedding-gateway` Edge Function. The managed skill and impairment-schedule service is deployed separately and reports healthy.
 
-The 2026-08-21 retry, multilingual reservation, settlement-cap, rate-limit, and client-latency hardening passes local regression tests. Its forward migration and matching Edge Function revision are not yet deployed; they must be deployed together and reverified before Stage 8 sends real source chunks.
-
-Production follow-up belongs to Stage 14: configure custom SMTP delivery, monitoring, service policies, operational rate limiting, and support/recovery procedures. Stage 8 now implements the local vector store, explicit MCP tool boundary, quote/approval flow, and bounded recovery locally; the new migrations and Edge revision must be deployed before real corpus use.
+Remaining production work — custom SMTP delivery, monitoring, service policies, operational rate limiting, and support and recovery procedures — belongs to the [Accounts and Billing](../Accounts_and_Billing/01_Overview.md) track.
 
 ## 9. Files, classes, and modules
 

@@ -164,6 +164,3 @@ The complete test suite passes **111 runnable tests**; the optional external Sup
 
 These are the latest packaged artifacts. The current development packages are unsigned.
 
-## Implemented Hebrew DOCX generation review
-
-The project-specific Claude improvement was generalized into product code rather than copied as an unrestricted user script. `python-docx`, already present in EditorLM's private runtime, powers a managed module installed in every project. Finalize and the dedicated skill authorize only direction/language and list-instance XML needed for correct Hebrew output while retaining the prohibition on direct alignment and visual styling. Version `0.2.6` also turns structural validation into a callable tool and prevents unsupported inline Markdown from becoming visible document text.

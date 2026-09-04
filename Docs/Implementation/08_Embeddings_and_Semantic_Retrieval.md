@@ -295,9 +295,7 @@ The Windows installer rejects `/SILENT` and `/VERYSILENT` during `InitializeSetu
 
 The installer or VSIX first-run gate records the user's approval of EditorLM's five local Codex tools and automatically registers them in the user-level Codex configuration. Each tool receives the documented per-tool `approval_mode = "approve"` override, distinct from the `prompt` mode, so later status, embedding, and semantic-search calls do not require separate permission cards. The explicit enable and removal commands remain available for recovery and revocation, and automated tests verify the complete registered tool list and approval configuration.
 
-### Resolved: activation-time registration is sequenced before the Codex sidebar opens
-
-The previous implementation started bridge registration and Codex sidebar opening independently. On a slow bridge start or configuration write, Codex could load before the five EditorLM tools were registered.
+### Activation-time registration is sequenced before the agent sidebar opens
 
 ```typescript
 const mcpRegistrationPromise = bridgePromise.then(async (bridge) => {
@@ -307,9 +305,9 @@ const mcpRegistrationPromise = bridgePromise.then(async (bridge) => {
 void mcpRegistrationPromise.then(() => openCodexSidebar());
 ```
 
-ensures that Codex does not open until local runtime installation and automatic MCP registration complete. Installer activation also awaits the same promise before acknowledging success.
+The agent does not open until local runtime installation and automatic MCP registration complete, so it cannot load before EditorLM's tools are registered. Installer activation awaits the same promise before acknowledging success.
 
-If Codex is already active while EditorLM changes or repairs the registration, EditorLM verifies the complete generated section and reloads the window automatically. The next activation sees an unchanged canonical configuration, so this cannot create a reload loop. The recovery command remains available for support diagnostics only; managed guidance never asks an end user to run it.
+If the agent is already active while EditorLM changes or repairs the registration, EditorLM verifies the complete generated section and reloads the window automatically. The next activation sees an unchanged canonical configuration, so this cannot create a reload loop. The recovery command remains available for support diagnostics only; managed guidance never asks an end user to run it.
 
 Managed conversions retain the 120-second private-runtime limit. Conventional OCR of a scanned source has a fifteen-minute private-runtime limit and a sixteen-minute bridge allowance, because a long medical or legal record must finish atomically and publish its review queue before it is reported. EditorLM never retries an interrupted managed operation automatically, because a second OCR invocation could overlap the first operation's project-state updates.
 

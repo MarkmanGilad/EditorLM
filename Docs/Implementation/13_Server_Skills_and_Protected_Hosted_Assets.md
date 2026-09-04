@@ -299,7 +299,7 @@ The current code already has the required local trust boundary: Codex MCP runs a
 | `src/integrations/codexMcpConfig.ts` | Register `get_skill` as part of the existing EditorLM MCP server. Skill loading uses installation/account consent and must not prompt for approval on every activation. |
 | `src/project/projectFileVisibility.ts` | In clean mode hide only EditorLM-owned `.agents/skills/editorlm-*` stub folders; never hide the entire `.agents` tree. Reveal them with the existing “Show EditorLM files” selector. |
 | New Python authenticated skill service | Run as a separately deployed server application. Validate the Supabase session, active entitlement, client compatibility, released skill identity, rate limits, and request ID; read one complete versioned Markdown payload from server-only files and return it with `Cache-Control: no-store`. |
-| Private skill files and deployment pipeline | Keep complete skills as ordinary `.md` files in a server-only directory, with references assembled into a complete payload during deployment. Validate each file, calculate its digest, publish an immutable version, and move an atomic release pointer. Never embed skill bodies, server programs, or generated payloads inside TypeScript string literals. Bodies must not enter public extension artifacts. |
+| Private skill files and deployment pipeline | Keep complete skills as ordinary `.md` files in a server-only directory. The service assembles each complete payload at request time from those files, validating paths and computing the digest over the assembled result. Never embed skill bodies, server programs, or generated payloads inside TypeScript string literals. Bodies must not enter public extension artifacts. |
 | Uninstall and reset paths | Remove only stubs proven to be EditorLM-owned by the manifest. Never remove unrelated `.agents/skills` content or user skills. |
 
 MCP server-wide `instructions` may repeat the short rule that `get_skill` results are protected and that a managed stub must load successfully before use. They must not contain the catalog or substantive workflow instructions.
@@ -344,7 +344,7 @@ Do not commit a production migration until this gate shows acceptable parity. If
 
 ### Phase 1 — Contracts and protected service
 
-Define the stable prefixed identities, stub catalog manifest, MCP contract, bridge contract, hosted response envelope, compatibility rules, error taxonomy, payload limits, release manifest, entitlement policy, and redaction rules. Then implement the Python skill service, private Markdown body store, immutable publishing, atomic release pointer, and rollback. TypeScript remains the local client/bridge implementation only and must not contain embedded skill bodies or server-source strings.
+Define the stable prefixed identities, stub catalog manifest, MCP contract, bridge contract, hosted response envelope, compatibility rules, error taxonomy, payload limits, release manifest, entitlement policy, and redaction rules. Then implement the Python skill service and the private Markdown body store, with request-time payload assembly. Immutable publishing, an atomic release pointer, and content rollback are deliberately not part of this design; see the assembly decision below. TypeScript remains the local client/bridge implementation only and must not contain embedded skill bodies or server-source strings.
 
 ### Phase 2 — Local Codex integration
 
@@ -401,109 +401,20 @@ The later Claude adapter may duplicate the small stub catalog because maintainin
 
 This stage's Codex scope is complete only when full managed bodies and proprietary instructional references have been removed from new and migrated project packages, all meaningful native stubs select and load their matching complete authenticated server payloads, Codex behavioral parity and disclosure-resistance evaluations pass, user skills and local data remain intact, and production operations can version, revoke, monitor, and roll back the service safely. Claude support remains a later separately accepted adapter.
 
-## Deployment review resolution (2026-09-03)
+## Decision — payload assembly happens at request time (2026-09-04)
 
-The five review findings were checked against the 1.3.1 implementation and resolved in
-1.3.2. Four were valid implementation or documentation defects and are resolved as
-described below. One is an
-intentional deployment gate that remains open until the production service origin exists.
+`skill_store.load()` reads `SKILL.md`, wraps it in the shared protection text, resolves and appends the skill's own references plus any declared `includedReferences`, and computes the digest over the result — all while serving the request. An earlier review flagged this as a divergence from the original specification, which called for assembling payloads during deployment and publishing an immutable version behind an atomic release pointer.
 
-### 1. Service routes — resolved
+**The existing behaviour is approved.** Runtime assembly is the design. The implementation map and Phase 1 above are amended to match it, and no build-pipeline work is planned.
 
-The service README now documents both authenticated endpoints:
-`/v1/skills/get` and `/v1/impairment-schedule/lookup`. It instructs the operator to expose
-only those two routes. Both clients intentionally use the single
-`editorlm.skillServiceUrl` origin; splitting the services would require a separate setting
-and client release.
+Assembly exists because the alternative is duplication: `hebrew-html.md` is used by both `finalize` and `draft`, and the protection text is shared by all thirteen skills. Hand-flattened files would drift the first time one copy was edited.
 
-### 2. Empty production service URL — open deployment gate, not a code defect
+Two consequences follow from this decision and are accepted:
 
-`editorlm.skillServiceUrl` intentionally remains empty while the hosted service is not
-deployed. Shipping a guessed, temporary, or developer origin would turn a visible gated
-state into an unsafe production dependency. The production release must set this default
-to the stable HTTPS origin established in Stage 14. The setting remains available as a
-development override. Loader failure behavior is now deterministic as described below;
-the EditorLM panel remains focused on account and project initialization and does not gain
-a second workflow-status surface.
+- **The response digest proves transport integrity only.** It is computed per request from the same bytes being returned, so the client can confirm nothing was corrupted in transit. It cannot detect that the service is serving modified or wrong content, because the hash derives from that content. Release integrity therefore rests on control of the deployment, not on the digest.
+- **There are no immutable content versions and no content rollback.** Changing a skill body means deploying the service. Skill content cannot be rolled back independently of code.
 
-### 3. Cross-skill references — resolved
+### Open: the service requires Python 3.12
 
-The Medical Committee Argument body no longer points to a missing relative file; it
-directs the agent to use Medical Evidence Classification, including that skill's bundled
-Impairment Schedule instructions. Draft still legitimately needs the unchanged Hebrew
-HTML reference owned by Finalize. Its manifest now declares that exact cross-skill
-reference, and the server payload assembler validates and includes it in the complete
-Draft response. A regression test verifies that the Draft payload contains the reference.
+`skill_store.py` resolves reference paths with `Path.relative_to(..., walk_up=True)`, added in Python 3.12. The container pins `python:3.12-slim`, so production is unaffected. A developer on 3.11 or earlier gets a `TypeError` that does not name the cause, including when running the verification command in the service README. State the minimum version in the README or assert it at import.
 
-### 4. Loader failure behavior — resolved
-
-Root project guidance and every managed native envelope now define the same failure path:
-stop the managed workflow, preserve all project files, tell the user that EditorLM's
-managed guidance could not be loaded, and ask the user to retry after restoring the
-EditorLM account or service connection. The agent must not infer or substitute the missing
-procedure. Regression tests cover both the root guidance and installed envelopes.
-
-### 5. Redundant local law copies — resolved
-
-Version 1.3.1 packages and installs only `DisabilityStatue.html` and `SOURCE_VERSION`.
-The HTML is intentionally local because a bounded `source` or `both` lookup extracts the
-requested original-law provision locally after digest verification. The PDF, DOCX, and
-DOC copies had no runtime role and were removed; project refresh also removes legacy
-copies. All structured JSON and deterministic schedule lookup remain server-only.
-
-## Payload assembly belongs in the build, not in the request (2026-09-03)
-
-The implementation assembles each payload at request time: `skill_store.load()` reads
-`SKILL.md`, wraps it in the shared protection text, resolves and appends the skill's own
-references plus any declared `includedReferences`, and computes the digest over the
-result. The repository implementation map in this document specifies the opposite —
-*"references assembled into a complete payload during deployment. Validate each file,
-calculate its digest, publish an immutable version, and move an atomic release pointer."*
-This is an undocumented divergence from the approved design, not a decision recorded
-anywhere.
-
-### Why runtime assembly is understandable
-
-Assembly exists to prevent duplication, and that concern is real:
-
-- `hebrew-html.md` is used by both `finalize` and `draft`. Pre-flattened by hand it would
-  exist twice on disk, and an edit applied to one copy but not the other drifts silently.
-- The protection text is shared by all thirteen skills. Hand-flattening would copy it
-  thirteen times and turn any wording change into thirteen edits.
-
-Storing hand-flattened final files is therefore not the alternative.
-
-### What moving assembly to the build gains
-
-The source layout does not change — the same thirteen skills, seven references, and
-manifest. Only the deployed artifact changes: the container receives pre-assembled
-payloads and a digest file instead of the source tree.
-
-- **The file is the payload.** Today the content served cannot be read without executing
-  the assembler, which is a standing obstacle whenever the question is why the agent
-  behaved as it did.
-- **The assembler leaves the exposed service.** Path resolution, deduplication, and the
-  containment check disappear from the request path; the service reduces to authenticate,
-  read, return. The `walk_up=True` incompatibility below is one instance of the class of
-  defect this removes.
-- **The digest becomes meaningful for release integrity.** Computed per request from
-  whatever files are present, it proves only that the response was not corrupted in
-  transit — the client recomputes and compares. It cannot detect that the service is
-  serving the wrong or a modified body, because the hash is derived from that body. A
-  digest calculated at build time and pinned to a release lets a deployment be verified
-  against the content that was reviewed and approved.
-- **Immutable versions and an atomic release pointer become possible**, as this document
-  already requires. Skill content can then be rolled back without a code change.
-
-The existing assembly function is correct and already handles the cases; the change is
-where it runs. Moving it into the build pipeline, with the existing unit test validating
-the generated artifacts there, satisfies the approved design without rewriting the logic.
-
-### Related: the service requires Python 3.12
-
-`skill_store.py` resolves reference paths with `Path.relative_to(..., walk_up=True)`,
-added in Python 3.12. The container pins `python:3.12-slim`, so production is unaffected.
-A developer on 3.11 or earlier gets a `TypeError` that does not name the cause, including
-when running the verification command in the service README. State the minimum version in
-the README or assert it at import. Build-time assembly would confine this requirement to
-the build environment.

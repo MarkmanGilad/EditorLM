@@ -196,8 +196,5 @@ This result tells Codex where to look; it does not open or return the original s
 
 ## Open technical decisions
 
-- Validation that the preferred SQLite runtime works across the supported VS Code/Code - OSS environments. Vector extensions are a later scale option, not an MVP dependency.
-- EditorLM-account/gateway authentication, rate-limit, and deletion design.
 - Validation corpus and success thresholds for Codex-assisted source extraction across PDF, DOCX, and PPTX variants.
-- Source-location schema for pages, paragraphs, slides, and vision-derived content.
 - First supported operating systems and Codex IDE extension compatibility constraints.

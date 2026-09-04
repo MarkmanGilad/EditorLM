@@ -1,6 +1,6 @@
 # Stage 18 — Word HTML Finalization
 
-**Status:** **Delivered and in regular use on Windows.** The managed tool, Hebrew DOTX/DOCX templates, Word-automation path, and no-Word Hebrew fallback are implemented and the Word route works in daily project work. The macOS real-Word path is not complete: until it is, macOS DOCX finalization uses the Pandoc fallback. Completing or formally dropping macOS Word support is an open decision in the [completion register](00_Overview.md).
+**Status:** **Delivered and in regular use on Windows.** The managed tool, Hebrew DOTX/DOCX templates, Word-automation path, and no-Word Hebrew fallback are implemented and the Word route works in daily project work. The macOS real-Word path is committed release-blocking work in [Stage 23 — macOS Feature Parity](23_macOS_Feature_Parity.md); until it lands, macOS DOCX finalization uses the Pandoc fallback.
 
 ## Purpose
 

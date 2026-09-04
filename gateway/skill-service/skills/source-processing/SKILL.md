@@ -40,6 +40,13 @@ For scanned sources, source language is independent of conversation/output langu
 3. Immediately activate `editorlm-embedding` and embed the exact completed source paths under the installation consent; do this before reporting source processing as finished.
 4. If pages remain unresolved: record them, use Resolve Unclear Sources, and do not mark the source complete.
 
+### General summary
+
+1. Neutral and reusable across tasks; never task-directed.
+2. Cover subject, structure, main claims, key evidence, important terms, limitations, and likely relevance.
+3. Link material facts and qualifications to their original locations.
+4. Scale length to the source; never pad a thin source or compress a long record.
+
 ## 4. Respond
 
 1. After successful embedding, report that processing and embedding are complete and state whether local retrieval is ready.

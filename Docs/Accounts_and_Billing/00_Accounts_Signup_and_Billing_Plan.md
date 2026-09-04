@@ -10,6 +10,22 @@
 - Historical implementation evidence remains in [Stage 7 — Account and Gateway](../Implementation/07_EditorLM_Account_and_Gateway.md). See also [deployment and operations](14_Production_Deployment_and_Operations.md) and [remaining work](../Archive/15_Remaining_Implementation_and_Release_Work.md). Historical completion is not proof of current production configuration.
 - Execution stages and their status are maintained separately in [Accounts and Billing — Implementation Roadmap](01_Overview.md). This document remains the policy source of truth.
 
+## Current scale — recorded 2026-09-04
+
+Pre-distribution. One account exists, the owner's. Nothing has been distributed, no client is installed elsewhere, and the owner tests everything himself. **The database is disposable: it can be dropped and rebuilt.**
+
+This removes a whole class of work from the plan rather than reducing it:
+
+- **No migration problem exists.** There is no data to preserve, so there is no opening backfill, no maintenance-window cutover, no before/after balance fixtures and no rollback rehearsal against real balances.
+- **No compatibility problem exists.** Nothing is installed in the field, so there is no compatibility window, no minimum-supported-version policy and no deprecation path. The token-bearing callback is deleted, not deprecated.
+- **The accumulated migration chain is consolidated, not patched.** The existing migrations carry defects that a fresh schema removes at once: an allowance migration that assigns one million unconditionally, a signup trigger that never learned to create skill entitlements, a recovery function without the account-status and period checks its sibling has, and table grants revoked in the newest migration but not the older ones. A1 defines one clean baseline schema with the ledger in it from the start.
+- **Obligations begin at the first distributed installer.** From that point there are real balances and installed clients, and schema and wire changes need migration and compatibility discipline. Nothing before that point needs to anticipate it, and this plan does not ask it to. Verify that no other account exists before relying on any of the above.
+
+Two coordination points, because the environment is not entirely empty:
+
+- The deployed Edge Function and managed-skill service call specific RPC names. A rebuilt schema keeps those names or is deployed together with the code that calls them.
+- Stage 21 owns its own capability migrations, already applied and tested in an isolated project. A rebuilt baseline must include them; coordinate with that stage before dropping anything.
+
 ## Decisions taken
 
 Business decisions from 2026-09-03 remain unchanged. The requirements below make their implementation precise.
@@ -27,7 +43,11 @@ Business decisions from 2026-09-03 remain unchanged. The requirements below make
 | Skills | Complete managed skills for active accounts, including free accounts. A future paid tier needs a separate product decision and authorization implementation. |
 | Signup | Initiated in the extension. No web signup form. |
 | Skill exposure | Free registrants can retrieve complete skill bodies. This is accepted exposure, not something agent instructions prevent. |
-| Grant-redemption retention | Approved on 2026-09-04: retain a minimal protected identifier for one year from account deletion solely to prevent another signup grant, then delete it automatically. |
+| Grant-redemption retention | Approved on 2026-09-04, implementation deferred for the beta. The policy stands: if a repeat-grant identifier is stored it is minimal, protected, used only to prevent another signup grant, and deleted one year after account deletion. The mechanism is not built while distribution is to individually chosen recipients — see [Operations at Scale](../Future_Plans/Accounts_Operations_At_Scale.md). |
+| Missing provider usage | Approved on 2026-09-04: a settlement whose provider response carried no `usage` is never charged to the customer. Record it as `unknown` basis, absorb the provider cost, alert, and count it against the absorbed-cost budget. |
+| Revenue recognition | Approved on 2026-09-04: revenue is recognized when the money is received, not as credit is consumed. Unused rollover credit therefore carries no accounting deadline; refunds are adjustments in a later period. |
+| Paid-record retention | Approved on 2026-09-04: financial records and paid-account records are retained **seven years**, matching the limitation period, with an explicit mechanism to extend an individual account's records while a legal proceeding is open. |
+| Customer identity for invoices | Approved on 2026-09-04: identifying customer details required for tax invoices are held in the invoicing system only. EditorLM's database keeps no name, address or business number for invoicing purposes, and its deletion rules stand unchanged — a pseudonymous reference links a ledger entry to its invoice. |
 
 ## Verified repository baseline
 
@@ -50,8 +70,8 @@ Business decisions from 2026-09-03 remain unchanged. The requirements below make
 
 - `reserve_embedding_recovery` lacks the normal path's active-account and period checks. It requires a completed charged original and is bounded by linked-recovery uniqueness and the Edge Function's rate limit, but those controls do not replace account authorization. Test invited/suspended/deleted accounts directly on both paths; remove legacy period expiry only under the no-expiry migration.
 - `202608220003_editorlm_beta_allowance.sql` unconditionally assigns one million tokens and can lower higher allowances or violate existing used/hold constraints. Do not replay it against current accounts; inventory it separately from the later upward-only 2M migration.
-- The current desktop callback consumes access/refresh tokens from a URI fragment. A3 replaces this shipped behaviour with the code-exchange flow and a version/date-bounded compatibility window.
-- The client estimates with `cl100k_base`, while the Edge Function recomputes UTF-8 bytes plus per-chunk padding. Its estimate, not the client's, places the hold. This can reject a batch that passed client preflight; language-specific multipliers in review notes are not verified benchmarks.
+- The current desktop callback consumes access/refresh tokens from a URI fragment. A3 removes it and replaces it with the code-exchange flow; nothing is installed elsewhere, so there is no compatibility window to honour.
+- The client counts tokens with `cl100k_base` through `estimateEmbeddingReservationTokens` in `src/gateway/embeddingContract.ts`, while the Edge Function ignores that number and recomputes UTF-8 bytes plus per-chunk padding. The Edge Function's number, not the client's, places the hold, so a batch that passes client preflight can still be refused with `allowance_exhausted`. A1 removes the divergence by counting exactly on both sides; the byte formula is conservative in both languages, so this is a correctness and user-experience defect rather than an under-reservation risk.
 - The Edge Function currently substitutes its reservation estimate when provider usage is absent. That is estimated billing, not measured usage; A1 must make the distinction explicit and resolve its charging policy before acceptance.
 - The 2M migration raises **all** lower allowances, including zero rows. It is not a verified-signup grant. Before deployment, report affected pending, suspended and exhausted accounts and confirm that the broad beta uplift is intended.
 - A checked-in migration does not prove production behaviour. Verify deployed migrations and affected rows before declaring a live incident.
@@ -123,7 +143,7 @@ available_tokens = posted_balance - reserved_tokens
 reserved_tokens  = SUM(holds on reserved, charged-to-account requests)
 ```
 
-These equations become enforced reconciliation invariants after opening backfill and atomic writer cutover. Existing mutable allowances do not already have a matching ledger history; direct post-cutover writes would break equality.
+These equations are enforced reconciliation invariants from the baseline schema onward, because that schema provides no way to change a balance without a ledger entry.
 
 | Field | Meaning |
 | --- | --- |
@@ -138,8 +158,11 @@ These equations become enforced reconciliation invariants after opening backfill
 - A partial admin removal may proceed while holds exist if it fits available credit; otherwise return `insufficient_available_credit`. Full closure requires all work reconciled and zero holds before lowering allowance to used tokens, as required by the existing database CHECK.
 - If provider actual usage exceeds its reservation, reject normal settlement without a customer debit; do not silently clamp reported usage or invent a partial charge. Record the full provider-paid usage and terminal `usage_exceeds_reservation` anomaly durably, release the hold once and alert. Prevent replay from redispatching that anomalous request. This preserves the current no-debit failure outcome while making cost visible.
 - An uncertain settlement response is different from a confirmed rejection: reconcile persisted request/ledger state before releasing or retrying. Never treat a timeout as proof that no debit committed.
-- A1 aligns normalized input, tokenizer/encoding and reservation policy on client and server, with independent server recomputation. Calibrate a versioned percentage margin plus per-chunk floor using shared multilingual/Unicode fixtures; do not claim reservation equals final measured usage. Record exact policy parameters before acceptance and test near-exhausted balances and concurrent holds.
-- Missing provider usage must never silently become measured usage. Record `usage_basis` (measured/estimated/unknown), reservation policy and price version; separate metrics and show the basis in account history. Owner approval of whether an estimate may be charged is an A1 gate; existing fallback behaviour is not approval of a future billing rule.
+- **The reservation is an exact token count, not an estimate.** `text-embedding-3-large` bills in `cl100k_base`, and the codebase already counts in that encoding through `estimateEmbeddingReservationTokens`. A1 runs that same counting in the Edge Function, which today recomputes UTF-8 bytes, so the number quoted to the user, held against the balance and charged at settlement is one number. There is no calibrated margin, no percentage and no language multiplier.
+- The server must compute the count itself and must not accept it from the client: an understated value would buy free embeddings. Both sides must apply one shared normalization rule, since the counts agree only if the string counted is the string sent. Validate that the packaged tokenizer runs in the Edge Function's runtime during A1 rather than assuming it does.
+- Whether any fixed per-request floor is needed is a measurement, not a calibration: compare `total_tokens` from a real `text-embedding-3-large` response against the local count. If they agree, no margin is added. If they differ, add a small fixed per-request floor and record why. Test near-exhausted balances and concurrent holds either way.
+- `estimatedTokens` on the wire and in `embeddingContract.ts` should be renamed to reflect an exact count; `p_estimated_tokens` is a published function signature, so either rename it as a migration or document it as exact. Correct the stale comment above `estimatedTokens`, which still describes the byte behaviour the tokenizer replaced.
+- Missing provider usage must never silently become measured usage. Record `usage_basis` (measured/estimated/unknown), reservation policy and price version; separate metrics and show the basis in account history. **Approved rule, 2026-09-04: a response without provider `usage` produces no customer debit.** Release the hold once, record the full provider-paid usage under `unknown` basis, alert, and count it against the absorbed-cost budget. The Edge Function's current fallback of debiting its own reservation figure is superseded and must be removed in A1; never bill a number the provider did not report.
 
 ### Ledger schema contract
 
@@ -149,8 +172,8 @@ This is a required contract, not executable migration SQL.
 | --- | --- | --- |
 | `id` | Generated primary key | Stable history entry. |
 | `account_id` | Required UUID | Owner; choose retention-safe foreign keys before implementation. |
-| `kind` | Required enum | `opening_balance`, `opening_usage`, `signup_free_grant`, `admin_manual_grant`, `monthly_subscription_grant`, `paid_topup`, `embedding_usage`, `adjustment`. |
-| `delta_tokens` | Nonzero bigint | Positive grants/opening balance; negative usage/opening usage; adjustment may have either sign. Opening kinds are migration-only. |
+| `kind` | Required enum | `signup_free_grant`, `admin_manual_grant`, `monthly_subscription_grant`, `paid_topup`, `embedding_usage`, `adjustment`. |
+| `delta_tokens` | Nonzero bigint | Positive for grants; negative for usage; adjustment may have either sign. |
 | `operation_key` | Required globally unique namespaced text | Business-operation identity, not a fresh ID on each retry. |
 | `reason` | Bounded text | Required for manual grants/adjustments. No project/medical content; distinguish user-visible reason from private admin notes. |
 | `actor_id` | Nullable UUID | Administrator for manual actions; trusted system origin otherwise. Deletion must not destroy the audit. |
@@ -170,7 +193,7 @@ This is a required contract, not executable migration SQL.
 2. Validate caller, account state, operation identity, amount and available credit.
 3. Insert the ledger entry and update entitlement/request in **one transaction**.
 4. Preserve retry/recovery semantics; repeated completion cannot debit twice.
-5. Route every balance writer through this path: signup, invitations, webhooks and admins. Direct balance edits cease after cutover.
+5. Route every balance writer through this path: signup, invitations, webhooks and admins. The schema exposes no direct balance-edit path at all.
 6. Reconcile ledger/cache/holds from one consistent database snapshot. Alert on drift; do not silently repair.
 
 - Enable RLS; revoke unnecessary direct table access from anonymous/authenticated clients.
@@ -189,17 +212,13 @@ This is a required contract, not executable migration SQL.
 3. Handle both already-confirmed inserts and first email-confirmation transitions. An insert-only trigger is insufficient.
 4. Activate an eligible verified account and post its grant atomically. A valid invitation supplies the larger eligible amount, not a second free grant. Retries are harmless.
 5. Verified blocked-domain accounts may be active with zero credit and a clear request-credits action. Unverified users cannot embed or retrieve skills.
-6. Backfill missing skill rows without re-enabling deliberately disabled access. Handle existing pending users explicitly; never reactivate suspended/deleted users.
+6. The baseline schema provisions the skill row with the account, so no backfill is needed after it. Until then, the A0H interim fix adds the row to the owner's account.
 7. Remove balance-expiry behaviour for the approved rollout, including existing period bounds. Audit affected rows first; preserve balances and holds.
 
 ### Abuse controls
 
 - Enforce grant eligibility in the database; the extension is untrusted.
-- Retain a separate unique redemption record for one year from account deletion. Store a keyed HMAC of the Auth-consistent normalized verified email plus only the key version and grant/deletion/expiry timestamps needed for eligibility/retention. Do not retain the raw email, deleted account ID or project data in this record.
-- Use this record only to prevent a repeat signup grant; it must not block registration or paid access. Claim redemption and post the grant atomically so concurrent registrations cannot both receive it.
-- Keep the HMAC key server-side, separate from the records; restrict lookup to the eligibility operation. Define key rotation without losing duplicate detection. This is pseudonymous data, not anonymous data.
-- Resolve key-version lookup/retirement before A2 starts issuing grants. Retain detection for unexpired records across rotation; do not require raw email retention or reset expiry to make rotation convenient.
-- Set expiry to the deletion timestamp plus one calendar year, using UTC. Enforce expiry during eligibility checks and automatically purge expired records; retries and eligibility lookups must not extend retention. Disclose this deletion exception before launch. After expiry, the deleted account's grant no longer disqualifies a new signup; do not promise lifetime duplicate prevention.
+- **Repeat-grant prevention is deferred for the beta.** The ledger's partial unique constraint already allows one signup grant per account, so no account can be granted twice. What is not built is the cross-account check that would stop the same person deleting an account and registering again for another grant. With installers sent to individually chosen recipients, a re-registration is visible in the account list. The mechanism and its retention rules are specified in [Operations at Scale](../Future_Plans/Accounts_Operations_At_Scale.md) and implemented when distribution widens.
 - Do not strip dots/plus-addressing across all providers. Email verification and domain lists do not prove one person per account.
 - Maintain a configurable disposable-domain list and manual credit-review path.
 - Record/test actual Auth throttling and email settings. A proxy alone does not protect a directly callable Auth endpoint. CAPTCHA is a possible supported integration, not inherently impossible in an extension flow.
@@ -231,7 +250,7 @@ This is a required contract, not executable migration SQL.
 - Use explicit production callback/return URLs, not wildcard or client-selected destinations. Development redirects stay in isolated test configuration.
 - Prevent account enumeration in sign-in responses. Apply server-enforced resend limits; a UI countdown alone is insufficient.
 - Test Windows and macOS, the EditorLM profile, another default VS Code profile, a closed application and concurrent sign-ins. If the correct profile cannot be targeted automatically, give one clear recovery action; never deliver credentials to a different profile silently.
-- Keep old supported clients working during rollout through an explicit compatibility window. Do not remove their callback until the minimum supported version and upgrade path are published.
+- No client is installed anywhere but the owner's machine, so the first release has no compatibility window to honour and the legacy callback is removed outright. From the first distributed installer onward this rule applies in full: keep old supported clients working through an explicit compatibility window, and do not remove their callback until the minimum supported version and upgrade path are published.
 
 ### Transactional email
 
@@ -271,9 +290,9 @@ This is a required contract, not executable migration SQL.
 - Start with one administrator: the owner's existing verified account, explicitly assigned by an audited operator action. No separate shared login and no automatic admin role based on email/domain.
 - Require MFA for every admin session, including read access. A magic link or extension-to-browser handoff alone does not grant administrative access. Ordinary users retain the normal sign-in flow.
 - Verify the active account, current protected admin role and verified MFA assurance on every server/RPC request. Hiding controls in the UI is not authorization; removing a role takes effect on the next request.
-- Require fresh MFA verification within five minutes for credit changes, suspension/reactivation, skill disablement, role changes and deletion. Use a trusted authentication timestamp, not a token-refresh timestamp or client claim. This step-up does not end the ordinary user session.
-- Require a reason for every administrative change. Credit changes retain stable operation IDs; amounts above the configured ceiling need an additional explicit confirmation. Deletion requires typing the target identifier. Confirmation does not replace MFA.
-- Enforce last-administrator protection transactionally, including concurrent role removal, suspension and deletion. A new administrator must enroll in MFA before using admin access.
+- **Beta scope:** MFA is enforced on the administrator session and checked on every request; per-action step-up is deferred while one administrator exists. When step-up is built, require fresh MFA verification within five minutes for credit changes, suspension/reactivation, skill disablement, role changes and deletion, using a trusted authentication timestamp rather than a token-refresh timestamp or client claim. The step-up does not end the ordinary user session.
+- Require a reason for every administrative change, and a stable operation ID for credit changes. Deletion requires typing the target identifier. Amount ceilings with a second confirmation are deferred with the other single-administrator reductions. Confirmation does not replace MFA.
+- No in-product role management ships in the beta, so there is no path to remove the only administrator and no last-administrator protection to enforce. When role management is added: enforce last-administrator protection transactionally, including concurrent role removal, suspension and deletion, and require a new administrator to enroll in MFA before using admin access.
 - Restrict the admin surface to account status, credit, usage aggregates and authorized account actions. No project content, provider secrets, arbitrary SQL or generic proxy actions.
 - Keep user-scoped database access for ordinary admin operations; grant only specific protected RPCs. Auth revocation/deletion uses a separate server-only adapter exposing those exact operations. No privileged credential in the browser, extension, managed-skill service or logs.
 - The exact supported Auth-admin credential remains a launch prerequisite. Do not introduce a broad service-role key silently. Until that integration is approved, require an explicit provider-dashboard operator step and report incomplete revocation/deletion truthfully.
@@ -310,7 +329,7 @@ This is a required contract, not executable migration SQL.
 - Keep one UTC daily aggregate per account: successful provider tokens, customer-charged tokens, requests, allowance/rate rejections, skill requests and schedule lookups. Use nonnegative bigint counters.
 - Separate charged/uncharged recovery usage. Customer debits alone understate provider cost.
 - Snapshot model, pricing version and rate for provider usage; aggregate by version when needed. Do not reprice historical usage using today's rate.
-- Capture this data from A1 cutover, before A6 aggregation and dashboards. Include absorbed above-reservation failures and uncharged recovery; label unavailable pre-cutover price history unknown.
+- Capture this data from the A1 baseline, before A6 aggregation and dashboards. Include absorbed above-reservation failures and uncharged recovery; label unavailable pre-cutover price history unknown.
 - Skill rate-limit counters count attempts, including rejected calls, not successful deliveries. Keep attempted/allowed/rejected metrics separate; no priced skill entitlement is introduced by this counter.
 - Persist rejection counters outside transactions that raise exceptions, or return structured denials from a committing transaction. Arbitrary client-submitted counters are not trustworthy.
 - Deduplicate metric retries by operation identity. Financial reconciliation must not rely on best-effort telemetry.
@@ -351,7 +370,7 @@ These are implementation defaults, not claims about deployed settings. Keep them
 | Incident owner | Bootstrap owner administrator; verify the notification address before rollout. No broadcast to all users. |
 | Weekly digest | Sunday 09:00, `Asia/Jerusalem`; report the preceding complete UTC days and label the reporting interval. Handle daylight-saving changes without duplicate sends. |
 | Threshold evaluation | Every 5 minutes; alerts are not instantaneous. |
-| Ledger/hold reconciliation | Hourly, plus after cutover and manual incident recovery. |
+| Ledger/hold reconciliation | Hourly, plus after the baseline build and manual incident recovery. |
 | Independent health checks | Every 5 minutes; alert after two consecutive failures. Check both service health and last successful scheduler runs. |
 | Missed scheduler runs | Alert when a 5-minute job is over 15 minutes stale or reconciliation is over 2 hours stale; allow an explicit bounded maintenance window. |
 | Retention cleanup | Daily; alert if the last successful cleanup is over 26 hours old. Enforce eligibility expiry even before physical purge. |
@@ -360,6 +379,16 @@ These are implementation defaults, not claims about deployed settings. Keep them
 
 - Define aggregate cost and per-account token thresholds in deployment configuration; require explicit owner-approved values before opening signup. Do not infer a spending budget from the 2M free grant.
 - Threshold crossing raises an alert, not account suspension or credit removal. The separately configured emergency circuit breaker must have an approved budget, clear paused-service message and explicit resume action.
+
+**Absorbed-cost budget — owner-approved starting values, 2026-09-04.** Absorbed cost is provider usage EditorLM pays for and never charges the customer: uncharged lost-response recovery, above-reservation settlement, and any response without provider `usage` that the approved charging rule does not bill. At the current seed rate a million absorbed tokens costs roughly thirteen cents, so these thresholds exist as a fault detector, not as cost control. Keep them server-configurable and recalibrate after the pilot.
+
+| Class | Budget | On breach |
+| --- | --- | --- |
+| Uncharged recovery | Absorbed recovery tokens at most 2% of charged tokens per UTC day, in aggregate and per account | Alert. A sustained rise means the retry or lost-response path is misbehaving, not that costs are rising. |
+| Above-reservation settlement | Zero events once A1 counts exactly on both sides | Alert on the first occurrence. With exact counting a single event is a defect signal, never expected noise. |
+| Aggregate backstop | 5 USD of absorbed provider cost per rolling week | Trip the emergency circuit breaker, pause new provider dispatch, settle already-dispatched work, notify the incident owner. |
+
+- The backstop is deliberately absolute rather than proportional: a runaway condition can inflate charged volume too, leaving the ratio thresholds quiet.
 - Configure signup and skill-volume thresholds before the pilot; compare them with the pilot baseline before public launch. These signals are not proof of abuse.
 - A zero-activity digest must arrive. Test SMTP failure with a functioning independent dashboard/monitor; email cannot be the only evidence that email is broken.
 
@@ -383,10 +412,11 @@ The one-year durations below are approved product policy, not legal retention de
 | Daily account usage aggregates | One calendar year after the end of the UTC activity day. | Purge automatically; delete earlier on account deletion. No copies in another analytics store. |
 | Administrator/security audit | One calendar year from the action. | Purge automatically; on account deletion remove email/display name and retain only the minimal pseudonymous actor/target reference needed for the remaining audit period. |
 | Closed notification-delivery records | One calendar year from completion. | Retain status/error code, not email bodies; purge automatically. Open failures stay in the operational queue until resolved, with age alerts. |
-| Free-grant redemption identifier | Approved: one calendar year from account deletion. | Delete automatically at expiry; no extension by lookup or retry. |
+| Free-grant redemption identifier | Not stored in the beta; the policy applies if the mechanism is built. One calendar year from account deletion. | Delete automatically at expiry; no extension by lookup or retry. |
 | Active-account ledger and settlement/idempotency records | Retain the history needed to explain the current balance and prevent duplicate charges/grants while the account exists. | Excluded from annual telemetry cleanup; old grants do not expire or disappear from the balance. |
 | Deleted free-account ledger and settled request records | Approved: one calendar year from account deletion. | Retain minimal pseudonymous reconciliation records, then purge automatically, subject to the closure requirements below. |
-| Paid-account ledger, payment references and related records | Decide the required duration and its starting event before collecting payment. | No automatic one-year purge. Implement the approved financial retention/deletion policy before paid launch. |
+| Paid-account ledger, payment references and related financial records | Approved: seven calendar years. | No one-year purge. An account that has ever had a paid transaction moves permanently onto this schedule, including the records created while it was free. Purge automatically at expiry unless a legal hold is set. |
+| Legal hold | Set explicitly by the owner; released explicitly. | Suspends automatic purge for the named account's records while a proceeding is open. Requires a recorded reason, the setter, the date and a review date; an audit entry is written for both setting and release. A hold without a review date is a defect, not a longer retention period. |
 
 - Restrict audit access to administrators and retention jobs. Pseudonymous IDs are still sensitive; do not label the retained audit anonymous.
 - A scheduled cleanup uses original timestamps, never last-read/update time. Test expiry boundaries and alert on overdue cleanup; normal requests cannot reset retention.
@@ -397,8 +427,8 @@ The one-year durations below are approved product policy, not legal retention de
 
 1. Distinguish account deletion from subscription cancellation. Cancellation preserves the account and its balance. Before deletion, display the remaining balance and warn that deletion permanently cancels it and re-registration will not restore it; require separate explicit confirmation of this consequence. An administrator's typed confirmation does not replace the user's approval.
 2. Stop new dispatch and reconcile in-flight requests before completing deletion. Never release a hold merely because deletion was requested if provider work may already have completed.
-3. Preserve only entry kind, token amount, timestamps, stable operation/reconciliation references and a pseudonymous account reference for the applicable retention period. Remove email, display name, unnecessary free-text reasons and session credentials. Preserve historical pricing metadata where needed to explain recorded cost.
-4. Keep the deleted-account accounting reference separate from the email-redemption HMAC. Use neither for marketing or analytics; retained accounting records must not silently extend the approved one-year repeat-grant restriction.
+3. Preserve only entry kind, token amount, timestamps, stable operation/reconciliation references and a pseudonymous account reference for the applicable retention period. Remove email, display name, unnecessary free-text reasons and session credentials. Identifying details needed for a tax invoice are not an exception to this: they live in the invoicing system, and EditorLM stores only the reference that links a ledger entry to its invoice. Preserve historical pricing metadata where needed to explain recorded cost.
+4. If the redemption identifier is built, keep the deleted-account accounting reference separate from it. Use neither for marketing or analytics; retained accounting records must not silently extend the approved one-year repeat-grant restriction.
    Purge ledger/request/closure entries through their retention-safe accounting reference; expire redemption records through their own HMAC/key-version/expiry fields. Do not give both datasets a shared identity solely to simplify cleanup.
 5. Late callbacks must not recreate a deleted account or issue another grant. Reconcile legitimate pending outcomes through the closed-account procedure; reject unrelated stale operations.
 6. At expiry, purge related closed ledger/request records consistently. An unresolved accounting exception needs a recorded reason, owner and review deadline; it must not silently become indefinite retention. Keep the original deletion/expiry timestamps.
@@ -409,15 +439,15 @@ The one-year durations below are approved product policy, not legal retention de
 - Zero entitlement holds alone is insufficient: also require no outstanding reserved/reconciliation-pending request, including uncharged recovery. Those requests consume no customer hold but may still be running at the provider.
 - Record the warning version and confirmation time. If deletion fails before closure, do not report success or silently discard credit. Reconcile and report the actual closure state after partial external failures.
 - This approved cancellation applies only to explicit account deletion, not subscription cancellation, suspension or inactivity. Paid-account refund obligations and published terms remain pre-payment gates; this product decision does not settle them.
-- Financial-record retention for paid accounts remains a pre-payment gate. Do not assume that deleting the Auth user or retaining invoices at the payment provider settles it.
+- Classify the account at closure: one that has ever had a paid transaction follows the seven-year financial schedule, not the one-year free schedule, and the classification is recorded with the closure. Deleting the Auth user or relying on invoices held at the payment provider does not satisfy this retention.
 
 ## Migration and rollout order
 
-1. **Inventory:** record deployed migrations, balances/holds, period bounds, pending accounts, missing skills and 2M uplift scope. Resolve Phase A prerequisites below.
-2. **Ledger:** resolve both legacy allowance migrations before opening backfill. Apply only approved, reviewed pre-cutover changes; never replay the unconditional 1M assignment. If an approved uplift remains after cutover, post its positive difference through the ledger with a stable migration/account key, not raw SQL updates. Then backfill positive opening allowance and negative opening usage, skipping zeros.
-3. **Atomic cutover:** backfill and switch every writer under consistent locking or maintenance. Capture provider usage/historical rates immediately, including recovery and settlement anomalies. No interval may accept unrecorded grants or double-count completions. Preserve holds and settle once afterward.
-4. **Verification:** extend the existing 23-assertion SQL suite; add multi-account, suspension, skill authorization, RLS and real concurrency cases rather than relying on its current coverage. Test ledger/reconciliation, anomalous/uncertain settlement and older-client compatibility.
-5. **Provisioning:** resolve HMAC rotation first, then fix future skill rows, verification and invitation handling; keep signup disabled. Audit/remove legacy period-expiry checks without changing allowance, usage or holds. Preserve suspended/deleted/disabled states.
+1. **Confirm the ground:** verify that the owner's is the only account and that nothing is distributed. Coordinate with Stage 21 on its capability migrations. Resolve Phase A prerequisites below.
+2. **Baseline schema:** define one consolidated schema containing accounts, entitlements, requests, skill entitlements and the ledger, with the known defects of the existing chain corrected rather than carried forward. Rebuild the database from it and post the owner's allowance as an ordinary ledger grant.
+3. **One writer:** every balance change goes through the ledger and no direct-write path exists in the schema at all. Capture provider usage, model and rate from the first dispatch, including uncharged recovery and settlement anomalies.
+4. **Verification:** write the SQL suite against the baseline schema, reusing what applies from the existing 23 assertions. Cover multi-account access, suspension, skill authorization, RLS, real concurrency, ledger reconciliation and anomalous or uncertain settlement.
+5. **Provisioning:** fix future skill rows, verification and invitation handling; keep signup disabled. Audit/remove legacy period-expiry checks without changing allowance, usage or holds. Preserve suspended/deleted/disabled states.
 6. **Surfaces:** deploy separate web service, sender/domain configuration, secure handoff, admin operations and extension balance/links. Complete supported Auth administration before exposing automatic revocation/deletion.
 7. **Operations:** deploy metrics, reconciliation, alerts, external freshness monitoring and abuse controls; test failures and kill switches.
 8. **Pilot:** test signup, cross-folder sessions, grants, embedding/recovery, exhaustion and support. Enable self-signup only after Phase A acceptance.
@@ -425,7 +455,7 @@ The one-year durations below are approved product policy, not legal retention de
 
 - Flags stop new signup/grants/checkout without deleting balances.
 - Additive SQL alone does not make rollback safe. Never restore an old writer that bypasses the ledger; use a compatible rollback build or roll forward.
-- Do not roll back by deleting posted records. Verify backups and document migration/recovery ownership before production cutover.
+- Do not roll back by deleting posted records. Backups, restore rehearsal and documented recovery ownership are required from the first distributed installer; before that the database is rebuilt from the baseline schema.
 
 ## Acceptance criteria
 
@@ -439,7 +469,7 @@ The one-year durations below are approved product policy, not legal retention de
 - Cross-account reads/writes, forged admin roles, direct grants and public webhook/metric posting fail authorization.
 - Admin tests reject missing/stale MFA, refreshed tokens without fresh verification, removed roles and direct RPC bypasses. Concurrent changes cannot remove the last administrator; audit failure prevents mutation.
 - Same-profile folders reuse sessions. Test expiry, parallel refresh, network failure, replay and wrong-recipient handoff on Windows/macOS.
-- Verify the completion page, closed-app/profile routing, 60-second handoff expiry, sign-in-state expiry, safe resend and older-client compatibility. No access/refresh token, verifier or login link appears in logs.
+- Verify the completion page, closed-app/profile routing, 60-second handoff expiry, sign-in-state expiry and safe resend. No access/refresh token, verifier or login link appears in logs.
 - Suspension blocks new normal/recovery/skill requests. Supported session revocation works; reactivation preserves credit.
 - Panel/account pages distinguish available, reserved and stale balances; credit requests/manual grants work.
 - Historical cost does not change with today's price; provider-paid recovery is counted.
@@ -466,30 +496,12 @@ The one-year durations below are approved product policy, not legal retention de
 | Item | Gate |
 | --- | --- |
 | Subscription price, monthly grant and pack sizes/prices | Phase B. |
-| Reservation calibration, absorbed-usage budget and missing-usage charging policy | A1 acceptance. Absorb-and-alert remains the planned above-reservation behaviour; obtain owner budget approval. Do not silently introduce estimated customer charges. |
+| Reservation floor confirmation | A1 acceptance. Reservation policy, absorbed-cost budget and missing-usage charging are all settled above. The only remaining check is mechanical: compare `total_tokens` from one real `text-embedding-3-large` response against the local count and record whether a fixed per-request floor is needed. |
 | Merchant eligibility, markets, currency, tax/invoices, terms and refunds | Phase B; validate provider fit before investing in its integration. |
 | Plan changes, proration, cancellation and consumed-credit refunds/chargebacks | Phase B. |
-| Redemption key rotation | Before A2 eligibility implementation; maintain duplicate detection across unexpired key versions without extending retention. |
-| Backup expiry and retention disclosure | Before A5 acceptance. Approved one-year periods remain unchanged; paid-record retention remains a Phase B gate. |
-| Supported Auth-admin integration and verification of administrator policy | Phase A admin launch. MFA and five-minute step-up rules are specified above; the exact privileged Auth credential/integration still requires approval. No privileged keys in extension/skill service. |
+| Backup expiry and retention disclosure | Before A5 acceptance. Approved one-year periods for free accounts and the seven-year period for paid records remain unchanged. |
+| Automated Auth administration (the beta uses the operator step) | Phase A admin launch. MFA and five-minute step-up rules are specified above; the exact privileged Auth credential/integration still requires approval. No privileged keys in extension/skill service. |
 | SMTP/Auth integration verification and approved alert/spend thresholds | Phase A readiness. Callback requirements, email policy, owner routing and scheduling defaults are specified above. Verify provider capabilities and delivery; approve numeric budget/volume thresholds before opening signup. |
 | Scope/deployment status of the broad 2M allowance uplift | Verify before migration; do not infer production state from this plan. |
 
 Pricing does not block free-signup development. Security, retention and operational readiness **do** block public launch. These prerequisites do not change the settled grant, rollover or failed-payment policy.
-
-## Review comment — token counting is exact, not estimated (2026-09-04)
-
-**Owner decision: the reservation is a token count, not an estimate. A tokenizer already exists in the codebase and should be used.**
-
-`estimateEmbeddingReservationTokens` in `src/gateway/embeddingContract.ts` already counts tokens with `cl100k_base`, using the `@dqbd/tiktoken` build packaged at `resources/runtime-dependencies/tiktoken/`. `text-embedding-3-large` bills in that same encoding, so the count of the chunks being sent is the number the provider will charge for. There is nothing to approximate: the quote shown to the user, the hold placed against the balance and the amount settled are one exact number, computed from the same function.
-
-This replaces the earlier framing of reservation as an estimate needing a calibrated margin. Where this document or the roadmap asks for a percentage margin, language multipliers or byte-based conservatism, read it as superseded by this decision.
-
-What still has to be true for it to work:
-
-- **The Edge Function computes the count itself.** It cannot accept the client's number over the wire — an understated count would buy free embeddings — so the same tokenizer has to run in `gateway/supabase/functions/embedding-gateway/index.ts`, which today recomputes UTF-8 bytes instead. Verify the WASM build under Deno during A1 rather than assuming it loads.
-- **Both sides normalize input identically.** The counts match only if the string the client counted is the string the server counts. Trimming and normalization must be one shared rule, not two implementations that happen to agree.
-- **One open question, worth a single measurement.** `complete_embedding_request` rejects any settlement above the reservation, so an exactly-sized hold leaves no room if the provider's reported `total_tokens` ever differs from the local count. It should not, but capture the `usage` block from one real `text-embedding-3-large` response and compare. If it matches, no margin is needed and A1's absorb-and-alert branch becomes a genuine anomaly path. If it differs, add a small fixed floor per request — not a percentage, and not a language-dependent multiplier.
-- **Naming follows the decision.** `estimatedTokens` on the wire and in `embeddingContract.ts` should say what it is. `p_estimated_tokens` is a published function signature, so renaming it is a migration decision; documenting it as exact is an acceptable alternative.
-
-The stale comment above `estimatedTokens` in `embeddingContract.ts`, which still describes the byte behaviour the tokenizer replaced, should be corrected in the same change.

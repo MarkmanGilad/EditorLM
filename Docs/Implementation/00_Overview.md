@@ -1,5 +1,11 @@
 # EditorLM Implementation Stages
 
+**1.4.0 preparation (2026-09-04):** five packages signed and verified; Windows VSIX/EXE
+built; VSIX installed in an isolated profile; local read-only service image checks passed.
+253 Node tests passed (2 skipped), 41 Python service tests passed. Production capability
+migration/publication and native agent/OCR evaluation remain incomplete. This is not
+a release-completion claim; Mac is deferred. See track 21 and the implementation log.
+
 ## Purpose
 
 This folder holds the delivered implementation stages, the plan currently being executed, and the pointer to the next track. Each stage is a separate document so it can be reviewed, approved, implemented, and verified independently.
@@ -26,7 +32,7 @@ This document is the authoritative completion register. It replaces the former S
 
 ## Core cross-stage specification
 
-[Corpus Navigation and Knowledge Architecture](../Architecture/Corpus_Navigation_and_Knowledge_Architecture.md) is the cross-stage specification for EditorLM's most important product advantage: helping the agent navigate a large corpus efficiently instead of reading every source. It defines the Level A–D knowledge hierarchy, progressive overview scaling, source-to-artifact links, and required reading order. Stages 5, 6, 8, and 10 implement this design; they may not introduce incompatible generated artifacts or a competing navigation route.
+[Corpus Navigation and Knowledge Architecture](../Architecture/Corpus_Navigation_and_Knowledge_Architecture.md) is the cross-stage specification for EditorLM's most important product advantage: helping the agent navigate a large corpus efficiently instead of reading every source. It defines the Level B–D knowledge hierarchy, source-to-artifact links, and required reading order. Stages 5, 6, 8, and 10 implement this design; they may not introduce incompatible generated artifacts or a competing navigation route.
 
 ## Completion register
 
@@ -43,13 +49,14 @@ Verified against the 1.3.21 working tree and the live managed service on 2026-09
 | [7 — Account and Embedding Gateway](07_EditorLM_Account_and_Gateway.md) | — | Delivered; gateway deployed and live-verified | Production email and operations belong to the Accounts and Billing track. |
 | [8 — Embeddings and Semantic Retrieval](08_Embeddings_and_Semantic_Retrieval.md) | — | Delivered | Recall, performance, and privacy evaluations are release gates. |
 | [9 — Planning, Drafting, Verification, and Delivery](09_Planning_Drafting_Verification_and_Delivery.md) | — | Delivered | Exact-page-link and evidence-packet fidelity checks are release gates. |
-| [10 — OCR and Agent-Reviewed Text](10_OCR_and_Agent_Reviewed_Text.md) | 0.2.8 | Delivered on Windows | macOS OCR needs a redistributable native runtime and a clean-Mac test, or an explicit decision to drop macOS OCR from scope. |
+| [10 — OCR and Agent-Reviewed Text](10_OCR_and_Agent_Reviewed_Text.md) | 0.2.8 | Delivered on Windows | macOS OCR is committed work in [Stage 23](23_macOS_Feature_Parity.md). |
 | [13 — Server Skills and Protected Hosted Assets](13_Server_Skills_and_Protected_Hosted_Assets.md) | 1.3.2 | Delivered **and deployed** | Paired local-versus-server parity, compaction/reload, and disclosure-resistance evaluation. |
-| [18 — Word HTML Finalization](18_Word_HTML_Finalization.md) | — | Delivered on Windows and in regular use | The macOS real-Word path is not complete. Until it is, macOS DOCX finalization relies on the Pandoc fallback. |
+| [18 — Word HTML Finalization](18_Word_HTML_Finalization.md) | — | Delivered on Windows and in regular use | The macOS real-Word path is committed work in [Stage 23](23_macOS_Feature_Parity.md). Until it lands, macOS DOCX finalization uses the Pandoc fallback. |
 | [19 — Server Impairment Schedule and On-Demand Law Text](19_Server_Impairment_Schedule_and_On_Demand_Law_Text.md) | 1.3.1 | Delivered **and deployed** | Installed authenticated parity, latency, migration, rollback, and failure-mode evaluation. |
 | [20 — Managed Local Operations through MCP](20_MCP_Managed_Local_Operations.md) | — | Delivered | Its own completion criterion is met: the protected tool guide contains no direct `.editorlm/tools/` invocation. Installed-VSIX acceptance evidence is not recorded anywhere. |
-| [21 — Capability Packages and Agent Selection](21_Capability_Packages_and_Agent_Selection.md) | — | **Active plan; not implemented** | The whole stage. Step 0 verification of Claude Code discovery and configuration is the entry prerequisite. |
+| [21 — Capability Packages and Agent Selection](21_Capability_Packages_and_Agent_Selection.md) | Unreleased | **Windows scope; not release-verified** | Dual-host setup, OCR, owned-registration uninstall, serialized recovery and transactional language updates. Production key/public trust and portable backup ready. 252 Node and 41 Python service tests pass; prior bootstrap: 5, SQL: 41. Final signing/publication and native Windows evaluation remain. Mac is deferred. |
 | [22 — Accounts and Billing](22_Accounts_and_Billing.md) | — | **Planned; follows Stage 21** | A pointer only. Its specifications and execution order live in [`Docs/Accounts_and_Billing/`](../Accounts_and_Billing/01_Overview.md). Task A0H is the one part that does not wait for Stage 21. |
+| [23 — macOS Feature Parity](23_macOS_Feature_Parity.md) | — | **Deferred by user; not release-blocking** | No Mac test machine is available. Native OCR and Word automation remain future work; current release scope is Windows. |
 
 ### Deployment status
 
@@ -61,12 +68,15 @@ The managed skill and impairment-schedule service is live: `editorlm.skillServic
 
 ## Decisions still needed
 
-These are unfinished items that may be worth dropping rather than doing. They need an explicit answer, not silent carry-forward.
+None. Every item carried into 2026-09-04 was answered; the decisions are recorded below. New open items belong here, not buried in a stage document.
+### Decided on 2026-09-04
 
-1. **macOS OCR (Stage 10).** Either fund a redistributable native OCR runtime and a clean-Mac test, or drop macOS OCR from the supported scope and say so in the product documentation.
-2. **macOS Word finalization (Stage 18).** Same shape: complete the real-Word path on macOS, or state that macOS uses the Pandoc fallback by design.
-3. **Upstream PDF viewer replacement.** The recheck of the merged `mathematic-inc/vscode-pdf` fix is housekeeping, not a release gate; consider tracking it outside the release list.
-4. **Stage 11.** Confirm it stays unplanned. It is now in Future Plans and no other document depends on it.
+- **Windows-first; Mac deferred.** The user superseded the earlier parity requirement on 2026-09-04 because no Mac test machine is available. [Stage 23](23_macOS_Feature_Parity.md) retains the future Mac scope but does not block Windows release.
+- **Request-time payload assembly is the approved design.** Stage 13's implementation map and Phase 1 are amended to match the service as built. Accepted consequences: the response digest proves transport integrity only, and skill content cannot be rolled back independently of a service deployment. The Python 3.12 minimum still needs stating in the service README.
+- **`GENERAL_SUMMARY.md` has a defined shape.** Required coverage and a proportional length rule were added to the managed `source-processing` skill; the architecture document now defers to it.
+- **The upstream PDF-viewer recheck is housekeeping, not a release gate.** Moved out of the numbered evaluations into the housekeeping note in [Release Readiness](../Operations/Release_Readiness.md). No upstream release contains the merged fix as of 2026-09-04.
+- **Stage 11 stays unplanned.** It remains in [Future Plans](../Future_Plans/11_Directed_Document_Retrieval_for_Evidence_Gaps.md). If revived it returns here keeping stage number 11, and starts with the authenticated-browser capability and authorization spike its own document specifies.
+- **Level A is removed from the corpus architecture.** `CORPUS_OVERVIEW.md` was never implemented and `CORPUS_MAP.md` plus semantic retrieval cover its purpose.
 
 ## Stage rules
 

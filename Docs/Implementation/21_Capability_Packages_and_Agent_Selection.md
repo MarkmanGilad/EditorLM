@@ -2,6 +2,17 @@
 
 ## Status
 
+**Production update — 2026-09-04:** after separate user approval, applied only
+`202609040001_editorlm_capabilities.sql` in an explicit transaction and published
+the five verified 1.4.0 releases. No billing migration was applied. Production
+catalog/authorization RPC checks under `authenticated` returned five visible
+releases, all allowed for an eligible account; the verification transaction was
+rolled back. GitHub service CI passed and the live capability endpoint responds
+401 without credentials (not 404). The build is ready for a supervised user trial,
+not certified end-to-end: signed-in HTTP asset downloads, native agent discovery
+and French scan OCR still require evaluation. This supersedes earlier pending
+database/publication statements below.
+
 **Release preparation — 2026-09-04:** client version is now 1.4.0 as requested. All five initial packages were signed with the approved production key and verified, including every asset hash; publication SQL and read-only Docker asset storage are prepared. The local service image built and passed offline health/non-root/read-only/asset checks. Full automated tests: 253 Node passed, 2 skipped (255 total), 41 Python service tests passed. Production database migration/catalog publication and native Windows evaluation remain pending. The service and package publication are authorized; the deployment procedure requires separate approval for the capability-only production database migration.
 
 **Key and backup status — 2026-09-04:** the production Ed25519 key `editorlm-capabilities-20260904` is outside the repository, protected by Windows CurrentUser DPAPI and a current-user-only ACL. Only the public key is included in the build trust ring. The password-encrypted portable backup passed local recovery and hash checks; the user reported finding it in Dropbox. Earlier references below to missing keys, unsigned packages or missing backups are historical, not current blockers.
@@ -421,3 +432,28 @@ For rollback, restore the last compatible client/service/package set and preserv
 The plan now specifies the entry-point APIs, signature wire format, state ownership, asynchronous operations, both host registration routes, OCR-language execution, package-change/uninstall behavior, and file-level work packages. The product choices are settled. Actual executable versions/hashes and host/platform test results are produced and recorded in P0–P7; they are not invented here.
 
 Completion requires all work packages and applicable acceptance cases to pass, both hosts to load their separate stubs against the same service skills, dynamic later French installation to work without changing Hebrew project defaults, and real macOS installation evidence. If a platform/host probe contradicts the documented mechanism, record the exact failure and compatible alternative before changing the approved product behavior. No implementation is considered complete based on documentation, static checks, or a Windows-only build.
+
+## Independent implementation review — 2026-09-04 (Claude)
+
+Scope of this review: static inspection of the 1.4.0 working tree, verification of the built capability releases in `release/capabilities-1.4.0/`, and a full compile plus Node test run executed in a Linux sandbox that mounts the repository. No VSIX/installer was built, nothing was installed, no key or package was created, and no server or database action was performed.
+
+### Verified as claimed
+
+- **Package signing and assets.** All five envelopes (`editorlm.core`, `provider.codex`, `provider.claude-code`, `medical.il-disability`, `ocr.fra`) verify against the single embedded trust key `editorlm-capabilities-20260904` using the shipped `verifyCapabilityRelease`, and every declared asset hash matches the bytes on disk (`DisabilityStatue.html`, `SOURCE_VERSION`, `sourceExtractor.js`, `fra.traineddata`, `tessdata-LICENSE`). Dependencies resolve to `editorlm.core@1.4.0`; targets are Windows x64 only, consistent with the deferred-macOS decision.
+- **Client version single source.** `package.json` is 1.4.0 and no hard-coded `1.4.0` literal remains under `src/`.
+- **Optional-payload exclusion.** `.vscodeignore` excludes `resources/Law/**`, `out/src/impairmentSchedule/**` and `resources/project-shell/skills/stubs/medical-*`; the built `editorlm-1.4.0.vsix` contains no law data and no medical stub templates, and the law extractor is delivered only as a signed package asset.
+- **Bridge gating.** `lookup_impairment_schedule` calls `requireProjectCapability(workspace, medicalCapabilityId)` before any gateway call.
+- **P6 surface.** The reveal/visibility selector is gone from `src/ui/panel.ts` and the command contributions; `editorlm.manageCapabilities` and `src/ui/capabilitySetup.ts` exist as the separate management surface. `editorlm_manage_capabilities` and `editorlm_add_ocr_language` are both exposed by the MCP server, and `registrationInventory.ts` / `uninstall.ts` implement the serialized standalone uninstall.
+- **Tests.** `tsc -p .` compiles clean. `node --test out/test/*.test.js`: 255 tests, 246 pass, 3 skipped, 6 fail — all six failures are sandbox-environment artifacts (no Pandoc, no `xlwt`, no `pytest`, and a non-executable temporary fixture), not product regressions. This is consistent with, but does not independently reproduce, the recorded Windows result.
+
+### Findings that need action
+
+1. **Medical skill envelopes ship inside the core VSIX.** `extension/.agents/skills/editorlm-medical-committee-argument/SKILL.md` and `extension/.agents/skills/editorlm-medical-evidence-classification/SKILL.md` are present in `release/editorlm-1.4.0.vsix`. They come from the repository's own `.agents/skills/` tree, which `.vscodeignore` does not exclude. This contradicts the **Core package inspection** acceptance case ("no medical stubs ... remain in the core VSIX"). `scripts/verify-vsix.py` does not catch it because its forbidden list covers only `resources/Law/`, `resources/project-shell/skills/stubs/medical-` and `out/src/impairmentSchedule/`. Fix: exclude `.agents/**` and `.claude/**` from the VSIX and extend the forbidden list to any packaged path matching `editorlm-medical-`.
+2. **Unconditional medical runtime import in the core bridge.** `src/integrations/editorLmBridge.ts` statically imports `ImpairmentScheduleGatewayClient`. Access is correctly gated, so this is not an authorization defect, but the plan requires that no unconditional medical runtime module dependency remain in core. Load it dynamically after the capability check, as the law extractor already is.
+3. **`get_skill` membership is decided by a name prefix.** The bridge requires the medical capability only when the requested name starts with `editorlm-medical-`. The plan requires capability membership enforcement "even if the caller guesses an optional skill name". A future optional package whose skill names lack that prefix would pass the client check and rely solely on server entitlement. Derive membership from the installed package's signed `managed-skills` component list instead of a string prefix.
+4. **`release/` retains superseded artifacts.** It holds `EditorLM-Setup-1.3.21.exe` and `EditorLM-Setup-1.3.21-macOS.zip` alongside the 1.4.0 EXE and VSIX. The stated rule is to keep only the newest release artifact, and the macOS ZIP also carries a support claim that the current scope explicitly defers.
+5. **Test-count drift between documents.** This file records "253 Node passed, 2 skipped (255 total)"; `00_Overview.md` row 21 still records 252 passed. One of the two is stale — reconcile against `ImplementationLog.md`.
+
+### Assessment
+
+The signing, catalog, manager, provider-adapter, OCR and UI work is materially in place and internally consistent, and the four open release gates named in the status section (publication approval, isolated Windows setup, both-host discovery, French image OCR and uninstall evaluation) remain the real blockers. Findings 1–3 are code-level gaps against already-approved acceptance criteria and should be closed before the isolated Windows evaluation, so the evaluated build is the one that satisfies the core-package boundary. Findings 4–5 are hygiene. Nothing reviewed here changes the conclusion that the track is unreleased and must not be described as verified.

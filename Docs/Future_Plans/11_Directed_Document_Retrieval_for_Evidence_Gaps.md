@@ -1,6 +1,6 @@
 # Stage 11 — Directed Document Retrieval for Evidence Gaps
 
-**Status:** **Not implemented and not currently planned.** This specification is retained for possible later work. Nothing else in the documentation depends on it; if it is revived, it re-enters `Docs/Implementation/` keeping stage number 11.
+**Status:** **Not implemented and not currently planned.** Confirmed unplanned on 2026-09-04. This specification is retained for possible later work. Nothing else in the documentation depends on it; if it is revived, it re-enters `Docs/Implementation/` keeping stage number 11.
 
 ## Goal
 

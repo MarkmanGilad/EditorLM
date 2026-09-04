@@ -1,5 +1,21 @@
 # EditorLM Implementation Log
 
+## 2026-09-04 — Approved production capability catalog
+
+After explicit approval, applied capability migration `202609040001` to EditorLM
+Supabase project `kggaqypblwbpttlovtns` using an explicit transaction through the
+Management API. Prerequisite account/skill tables existed; capability tables did
+not. No migration-history table existed, so no general `db push` or history repair
+was performed. No billing migration was applied. Reverified production signatures
+and all local release bytes, then applied publication SQL for all five 1.4.0
+releases; a subsequent query confirmed each is published. A rollback-only check
+under `authenticated` found five visible releases and all authorization results
+allowed for an eligible existing account, without returning personal identifiers.
+CI run 33885276031 succeeded; live `/healthz` is ok and `/v1/capabilities/catalog`
+returns the expected unauthenticated 401. Authenticated HTTP downloads and native
+host setup remain unverified. The Windows build may now enter a supervised trial;
+do not represent it as fully release-verified.
+
 ## 2026-09-04 — 1.4.0 release preparation (not deployed)
 
 Set package and lockfile versions to 1.4.0. Signed all five initial releases (core,

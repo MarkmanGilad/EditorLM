@@ -13,7 +13,7 @@
 
 - Approve merchant eligibility, supported markets/currencies, subscription/pack amounts, invoice/tax handling and published terms.
 - Specify upgrades/downgrades, proration, discounts/trials, duplicate subscriptions, failed payment, refunds/chargebacks and consumed/reserved credit handling.
-- Approve paid-record retention and deletion behaviour, including pending payments and subscription cancellation before account closure.
+- Paid-record retention is settled at seven years with a legal-hold extension, and revenue is recognized on receipt; see the policy document. Customer identity for invoices is held in the invoicing system only, never in EditorLM's database; EditorLM keeps a pseudonymous reference to the invoice. What B0 still decides here is deletion behaviour around pending payments and subscription cancellation before account closure.
 - Define eligible invoice/payment business keys and grant calculation from server-controlled product configuration.
 - Confirm local invoice requirements with the seller's accounting adviser. Name the issuing system and reconciliation owner if the payment provider is not sufficient; do not infer compliance from a successful Checkout test.
 - Specify commercial repricing and customer notice without silently devaluing previously sold credit. Provider-cost metadata changes alone do not change pack contents or the credit ratio.

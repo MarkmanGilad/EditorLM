@@ -48,12 +48,11 @@ Codex must wait for explicit approval before processing a proposed scope. A dire
 For each approved directly readable source—including Markdown, plain text, source code, and supported text configuration—Codex:
 
 1. Opens the original file in `sources/`.
-2. Creates or refreshes the source's **Level A overview entry**: one to three neutral sentences and concise topic labels for `CORPUS_OVERVIEW.md`.
-3. Creates or refreshes the neutral **Level B general summary**.
-4. Creates or refreshes the high-recall **Level C context summary** for the saved Project Subject.
-5. Updates the corpus map with links to the original and generated artifacts.
-6. Adds `editorlm_source_processed: sources/path/to/file.ext` beside the completed map entry, enabling a later explicit incremental embedding scope without claiming corpus-wide completion.
-7. Tells the user what was processed, what remains unprocessed, and one clear next action.
+2. Creates or refreshes the neutral **Level B general summary**.
+3. Creates or refreshes the high-recall **Level C context summary** for the saved Project Subject.
+4. Updates the corpus map with links to the original and generated artifacts.
+5. Adds `editorlm_source_processed: sources/path/to/file.ext` beside the completed map entry, enabling a later explicit incremental embedding scope without claiming corpus-wide completion.
+6. Tells the user what was processed, what remains unprocessed, and one clear next action.
 8. When any source page remains unreadable, creates or refreshes `work/UNREADABLE_PAGES.md` with a link to the original page or image, the recorded limitation, and a place for the user to supply text or provide a clearer replacement source.
 
 Codex uses normal workspace reading and its normal file-edit approval flow. There is no `process-sources` command, custom chat, or custom source reader for directly readable text. The source-processing skill gives Codex the workflow; the generated Markdown files are the connection back to EditorLM.
@@ -63,22 +62,20 @@ Codex uses normal workspace reading and its normal file-edit approval flow. Ther
 Stage 5 follows the artifact paths in [Corpus Navigation and Knowledge Architecture](../Architecture/Corpus_Navigation_and_Knowledge_Architecture.md):
 
 ```text
-knowledge/
+.editorlm/knowledge/
 ├─ corpus/
-│  ├─ CORPUS_OVERVIEW.md
 │  └─ CORPUS_MAP.md
 └─ documents/
    └─ <source-artifact-id>/
       ├─ GENERAL_SUMMARY.md
       └─ task_summaries/
-         └─ <context-id>.md
+         └─ PROJECT_SUBJECT.md
 ```
 
-The processing creates three distinct knowledge levels from each approved source:
+The processing creates two distinct knowledge levels from each approved source:
 
-1. **Level A — Overview:** a one-to-three-sentence neutral entry and topic labels in `CORPUS_OVERVIEW.md`. Codex reads the complete overview first to choose what deserves deeper reading.
-2. **Level B — General summary:** a fuller neutral `GENERAL_SUMMARY.md` for the source. Codex opens it only when Level A, the user, or retrieval suggests the source is relevant.
-3. **Level C — Context summary:** a high-recall summary for the active Project Subject. It preserves support, opposing material, qualifications, gaps, and pointers to the original.
+1. **Level B — General summary:** a fuller neutral `GENERAL_SUMMARY.md` for the source. Codex opens it only when the corpus map, the user, or retrieval suggests the source is relevant.
+2. **Level C — Context summary:** a high-recall summary for the active Project Subject. It preserves support, opposing material, qualifications, gaps, and pointers to the original.
 
 `CORPUS_MAP.md` connects all of those artifacts to the original file.
 
@@ -103,7 +100,7 @@ If no registered source appears likely to contain the evidence, Codex asks the u
 
 ## Acceptance criteria
 
-- For an approved directly readable document, code, or configuration source, Codex creates the Level A–C artifacts in the documented locations and links them in `CORPUS_MAP.md`.
+- For an approved directly readable document, code, or configuration source, Codex creates the Level B and C artifacts in the documented locations and links them in `CORPUS_MAP.md`.
 - Codex never processes a source merely because it was added or because the user typed **Assess Source Processing**.
 - The user can approve a narrow scope and see exactly which sources were processed.
 - A direct named-source request processes only that registered source and does not trigger a corpus-wide assessment.

@@ -17,7 +17,7 @@
 4. Run existing gateway/consent/client tests and SQL tests in an isolated environment. Record pre-existing failures.
 5. Specify account/closure state transitions, ledger key/sign rules, lock order, retained identity references and compatible RPC responses. Resolve how legacy grants count toward signup eligibility so existing accounts do not receive a duplicate grant.
 6. Validate supported Auth code exchange, MFA freshness and narrow revocation/deletion integration in a test environment. Resolve feasibility before building the public flow.
-7. Resolve the HMAC key-version/rotation contract before A2. Older unexpired redemption records must remain detectable without storing raw email or extending their retention.
+7. No redemption-identifier work is required: repeat-grant prevention is deferred. Confirm the ledger's one-signup-grant-per-account constraint covers the in-beta case.
 
 **Exit gate:** writer inventory, reproducible baseline, approved migration/credential boundaries and a concrete test matrix. No unresolved accounting transition is hidden behind a UI assumption.
 
@@ -25,54 +25,54 @@
 
 ## A0H — Isolated beta provisioning repair
 
-**Entry:** A0 confirms the missing future skill-entitlement path; separate approval to implement/deploy the repair. Do not wait for A1.
+**Entry:** A0 confirms the missing future skill-entitlement path. A1's baseline schema fixes this permanently, but A1 comes after Stage 21, so this is the interim one-line fix that unblocks Stage 21's own verification now. Do not wait for A1, and do not wait for Stage 21: that stage's own P0/P7 verification needs a working new-account entitlement check, and the [Release Readiness](../Operations/Release_Readiness.md) evaluations that depend on a newly registered account are blocked until this is fixed. Confirming the defect is a targeted check against the current signup trigger, not the full A0 inventory.
 
-- Amend `create_editorlm_account_for_user` to provision the default skill row; backfill only missing rows. Preserve status, allowances and deliberately disabled access; keep signup invite-only.
-- Test new invited users, pending users, suspended/disabled accounts and idempotent backfill. Verify managed-skill access using a test account after deployment.
-- Exit: repair evidence and affected-user communication recorded by the incident owner. No assertion of production impact without verification.
+- Amend `create_editorlm_account_for_user` to provision the default skill row, and add the missing row to the owner's account. Only one account exists, so there is no population to survey, no suspended or deliberately disabled state to preserve and no affected-user communication. Keep signup invite-only.
+- Test that a newly created account receives the row, that re-running the fix is idempotent, and that an explicitly disabled row is not re-enabled. Verify managed-skill access with a fresh test account after deployment.
+- Exit: a newly registered account can retrieve managed skills. Record the deployed migration; no incident communication is needed while the owner is the only user.
 - Recovery: roll back the trigger change if necessary without deleting valid entitlement rows or altering balances.
 
-## A1 — Ledger and safe accounting cutover
+## A1 — Baseline schema, ledger and reconciliation
 
 **Depends on:** A0 accounting contract.
 
 **Work**
 
-1. Add ledger, operation uniqueness, retention-safe references, restricted posting functions and paginated account-history reads in new migrations. Do not rewrite already-deployed migrations.
+1. Define one consolidated baseline schema and rebuild the database from it: accounts, entitlements, requests, skill entitlements and the ledger, with operation uniqueness, retention-safe references, restricted posting functions and paginated history reads. Correct the known defects of the existing chain in the new schema rather than layering fixes — the unconditional one-million allowance assignment, the signup trigger that never created skill entitlements, the recovery function missing its account-status and period checks, and the table grants revoked only in the newest migration. Keep the RPC names the deployed Edge Function and skill service call, or deploy those together; coordinate with Stage 21 on its capability migrations before dropping anything.
 2. Preserve entitlement columns; atomically update ledger, cache and requests using the documented lock order. Apply account gates to normal and recovery dispatch.
 3. Implement stable grant/adjustment/completion keys and conflicting-retry rejection. Recovery remains uncharged to the customer.
-4. Backfill opening allowance and negative opening usage, skipping zeros. Preserve pending holds and higher grants; do not award new credit through backfill.
-5. Rehearse a locking/maintenance cutover that backfills and replaces **all** writers without a gap. Keep minimum reconciliation available from cutover, not only after the dashboard is built.
+4. Post the owner's intended allowance as an ordinary ledger grant with a stable key. There is no opening backfill and no opening entry kinds; nothing exists to preserve.
+5. The schema contains no direct balance-write path: every change goes through the ledger by construction. Keep minimum reconciliation available from the start, not only after the dashboard is built.
 6. Capture provider usage, model and historical rate from the first new dispatch, including uncharged recovery and settlement anomalies. A6 adds aggregation/UI, not the first durable capture. Mark pre-cutover historical cost unknown where no reliable snapshot exists.
-7. Inventory `202608220003_editorlm_beta_allowance.sql` and `202609030002_editorlm_free_grant_allowance.sql` explicitly. Never replay the former's unconditional one-million assignment against existing higher allowances. Resolve approved legacy changes before opening backfill, or post only an approved positive difference through the ledger with migration/account-specific keys; no raw allowance writes after cutover.
+7. The historical allowance migrations are superseded by the baseline schema and are not carried into it.
 8. Revoke unnecessary direct access on existing account, entitlement, request, invite and configuration tables, not just new ledger tables. Test effective role privileges and every executable posting function.
 9. Handle above-reservation actual usage without silently clamping it: preserve no customer debit on this rejected-settlement branch, durably record full provider-paid usage and a terminal anomaly, release the hold once and alert. An uncertain completion response requires state reconciliation before any release or retry.
-10. Align client/Edge Function tokenizers and normalized input, independently recomputing on the server. Fix the stale byte-estimator comment during implementation. Calibrate a shared versioned percentage/floor reservation margin; validate the runtime package rather than assuming WASM compatibility. Test near-balance limits without copying unverified language ratios into acceptance criteria.
-11. Record measured/estimated/unknown usage explicitly; make fallback estimates visible in history/metrics. Obtain the owner's missing-usage charging rule and absorbed-cost budget before accepting A1. Never silently debit the full hold as measured usage.
+10. Count reservation tokens exactly on both sides rather than estimating. Run the existing `cl100k_base` counting from `src/gateway/embeddingContract.ts` inside the Edge Function, which today recomputes UTF-8 bytes, and share one normalization rule so the number quoted, held and charged is identical. The server recomputes independently and never accepts the client's count. Validate that the packaged tokenizer loads in the Edge Function runtime rather than assuming WASM compatibility. Add no percentage margin: compare `total_tokens` from one real `text-embedding-3-large` response against the local count, and add a small fixed per-request floor only if they differ, recording the evidence. Fix the stale byte-estimator comment and the `estimatedTokens` naming in the same change. Test near-balance limits and concurrent holds.
+11. Record measured/estimated/unknown usage explicitly; make any non-measured settlement visible in history and metrics. With exact counting the fallback debits the true count, but a response that carried no provider `usage` is still not measured and must be labelled and alertable. Implement the owner-approved absorbed-cost budget as configured thresholds: uncharged recovery at most 2% of charged tokens per UTC day, zero above-reservation events, and a 5 USD rolling-weekly aggregate backstop wired to the circuit breaker. Apply the approved missing-usage rule: a response without provider `usage` produces no customer debit — release the hold once, record the provider-paid usage under `unknown` basis, alert, and count it against the absorbed-cost budget. Remove the Edge Function's current fallback that settles with its own reservation figure. Never silently debit the full hold as measured usage.
 
 **Tests:** extend the existing 23-assertion SQL suite with multi-account suspension/skill/RLS tests and real concurrent reserve/complete/release/grant/removal cases. Cover duplicate/conflicting keys, uncharged recovery, price changes, above-reservation anomalies, lost completion responses, unsafe legacy migration replay, crashes and ledger/cache/hold equality. Existing pgTAP success alone does not establish this coverage.
 
-**Exit gate:** before/after balances match on migration fixtures, holds settle once, zero drift and compatible old-client request behaviour.
+**Exit gate:** the owner's balance is explained entirely by ledger entries, holds settle once, reconciliation shows zero drift, and the schema offers no path that changes a balance without a ledger entry.
 
-- Additional acceptance: quote/reservation policy parity on multilingual fixtures; absorbed anomalies produce full uncharged provider records and no customer debit; missing-usage responses retain their basis and follow the approved rule. Freeze `embedding-wire-v1` compatibility fixtures from A0.
+- Additional acceptance: client and server produce identical counts on multilingual fixtures, and a batch accepted by client preflight is never refused by the server for allowance; absorbed anomalies produce full uncharged provider records and no customer debit; missing-usage responses retain their basis and follow the approved rule. Freeze `embedding-wire-v1` compatibility fixtures from A0.
 
-**Deployment/recovery:** deploy only after authorized backup/restore rehearsal. On failure before commit, roll back the transaction; after cutover, disable new exposure and use ledger-compatible code or roll forward. Never restore pre-ledger writers.
+**Deployment/recovery:** the database is disposable until the first distribution, so recovery is rebuild-from-schema rather than restore-and-reconcile. Backup, restore rehearsal and forward-only recovery become requirements at the first distributed installer, not before.
 
 ## A2 — Verified signup and eligibility
 
-**Depends on:** A1 and the A0 HMAC key-lifecycle contract.
+**Depends on:** A1.
 
 **Work**
 
 1. Add server configuration, disabled signup/grant flags and atomic pending-account/embedding/skill provisioning.
 2. Handle verified inserts and first verification updates. Activate eligible users and post one configured grant; valid invites override the amount rather than add another grant.
-3. Add unique email-redemption HMAC records and blocked-domain handling. Define active-account redemption tracking and the approved deletion-expiry lifecycle.
-4. Backfill missing skill entitlements and legacy redemption evidence without re-enabling intentionally disabled or suspended accounts.
+3. Add blocked-domain handling. Repeat-grant prevention across deleted accounts is deferred; the ledger constraint that allows one signup grant per account stays.
+4. The baseline schema provisions the skill row with the account; no backfill or legacy redemption evidence exists to carry.
 5. Separate expected business outcomes: pending verification, zero grant, exhausted credit and unavailable service. Never report a temporary failure as an empty balance.
 6. Audit and remove legacy balance-expiry bounds/checks under the approved no-expiry policy, including invite and entitlement period handling. Do not change allowance, used tokens or holds. Explicit active-account authorization remains mandatory on normal and recovery paths.
    Update `create_editorlm_account_for_user` as well as existing rows so new invitations no longer copy period expiry into balances. Preserve any separately approved invitation-validity rule without turning it into credit expiry.
 
-**Tests:** concurrent signup/verification replay, legacy accounts, invite override, blocked domain, flag off, suspended/deleted state, email normalization, one-year boundary and key rotation. An active account with an old expired period retains its balance and can use it after migration; invited/suspended/deleted accounts remain denied. Registration without another grant must remain possible.
+**Tests:** concurrent signup/verification replay, invite override, blocked domain, flag off, suspended/deleted state, email normalization, one-year boundary and key rotation. An active account with an old expired period retains its balance and can use it after migration; invited/suspended/deleted accounts remain denied. Registration without another grant must remain possible.
 
 **Exit gate:** verified signup creates one consistent account/grant/skill state; unverified users cannot spend or retrieve skills; migration awards no duplicate free credit.
 
@@ -84,12 +84,13 @@
 
 **Work**
 
-1. Add the separate server-rendered completion service and supported PKCE/state exchange. Update the extension callback without breaking the documented old-client window.
+1. Add the separate server-rendered completion service and supported PKCE/state exchange. Replace the extension callback outright: no installed client exists elsewhere, so there is no compatibility window to honour on this first release.
 2. Implement purpose-bound, one-use desktop and browser handoffs; secure cookie/CSRF handling; coordinated refresh and profile routing.
 3. Configure test sender/templates and safe resend; prepare production sender/domain configuration without applying it automatically.
 4. Add completion, expiry, wrong-profile and service-failure messages, each with one clear next action.
 5. Own cross-window refresh coordination in `src/gateway/accountService.ts` and its shared host mechanism: serialize rotation, re-read credentials after acquiring ownership and prevent a stale failure from deleting newer credentials. A per-window mutex alone is insufficient.
-6. Replace the shipped token-bearing URI callback deliberately. Before release, record the minimum supported extension version and a dated legacy-callback retirement milestone; require an upgrade after the compatibility window instead of extending the insecure path indefinitely.
+6. Own the Stage 14 email and completion-page items: production SMTP provider, sender domain, SPF/DKIM/DMARC and delivery monitoring, prepared here and applied under separate approval; and the production-domain completion page with its visible **Open EditorLM** action. Record the minimum supported extension version and upgrade path as the supported-version policy.
+7. Remove the shipped token-bearing URI callback rather than deprecating it; nothing in the field depends on it. Record the first distributed version as the baseline minimum supported version, so that every release after the first distribution carries a real compatibility window instead of inheriting an assumption that none is needed.
 
 **Tests:** interception/replay, 60-second handoff expiry, 15-minute pending state, concurrent refresh, closed app, wrong profile, separate browser, stale link, SMTP failure and enumeration resistance. Inspect logs for credential leakage.
 
@@ -97,23 +98,25 @@
 
 **Exit gate:** real Windows and macOS round trips, retained cross-folder sessions, authenticated browser handoff and representative mail delivery evidence. A mocked callback is insufficient.
 
-**Deployment/recovery:** approve DNS/SMTP/secrets separately. Keep old allowlisted callbacks through the compatibility window; rollback must preserve working credentials and existing access.
+**Deployment/recovery:** approve DNS/SMTP/secrets separately. The old callback allowlist entry is removed with the callback; rollback must preserve the owner's working credentials.
 
 ## A4 — Balance, history and administrator actions
 
 **Depends on:** A1–A3.
 
+**Scope decided by the owner on 2026-09-04: build the administrator page, reduced.** A real page is required — granting credit during the beta is not reduced to a script — but it carries only what a single administrator needs. Kept: account lookup by email or ID, grant and remove credit, suspend and reactivate, disable skills, a required reason with a stable action ID, an atomic audit entry, typed confirmation for deletion, and MFA on the administrator session. [Deferred](../Future_Plans/Accounts_Operations_At_Scale.md): per-action fresh MFA re-verification, configured amount ceilings with a second confirmation, administrator role management and last-administrator protection. The monitoring dashboard deferred from A6 is a different surface and is not this page.
+
 **Work**
 
 1. Extend account snapshots and panel/account pages with available/reserved/spent amounts, stale state and history. Confirm the display ratio before shipping it.
 2. Add request-more-credit flow and known-account admin lookup. Keep workflow planning/source content out of these surfaces.
-3. Add protected grant/adjustment, suspend/reactivate, skill-control and role operations; atomic audit, stable action IDs and last-admin protection.
-4. Enforce MFA for admin access and trusted fresh verification for sensitive actions. Add the approved Auth-admin adapter; no broad public RPC or provider-owned Auth-table mutation.
+3. Add protected grant/adjustment, suspend/reactivate and skill-control operations, each with a required reason, a stable action ID and an atomic audit entry. The single administrator is assigned by the audited operator action already specified; no in-product role management, and therefore no last-administrator protection to enforce.
+4. Enforce MFA on the administrator session, checked on every server request. Per-action fresh re-verification is deferred. Session revocation and account deletion use the explicit provider-dashboard operator step for the beta; the Auth-admin adapter is built when it is automated. No broad public RPC and no provider-owned Auth-table mutation, ever.
 5. Preserve all seven existing `get_current_editorlm_account` result fields and distinguish pending, absent account and missing-entitlement/configuration faults. Pending signup already provisions a zero entitlement; a missing row is not automatically normal pending state. Prefer an additive versioned RPC if return-type changes would break callers; otherwise replace transactionally with grants/dependencies verified.
 6. Show exact token amounts on every history row even when headline balances use credits. Reject credit removal beyond available credit with `insufficient_available_credit`; unrelated existing holds do not prohibit a smaller valid removal.
 7. Show provider-cost estimates with pricing version/time separately from customer credits. A provider-rate configuration change alone does not change the credit ratio. Serve balances/payment state from EditorLM records, not a synchronous payment-provider request.
 
-**Tests:** arithmetic/rounding, pagination, stale snapshot, cross-account access, forged roles, direct RPC bypass, stale MFA despite fresh token, concurrent last-admin removal, audit failure and grant ceiling confirmation.
+**Tests:** arithmetic/rounding, pagination, stale snapshot, cross-account access, forged roles, direct RPC bypass, an administrator session without MFA, and audit failure blocking the mutation. Step-up, ceiling and last-administrator tests belong with the deferred protections.
 
 **Exit gate:** user can explain the balance; authorized admin action appears once; revoked/suspended access fails on every relevant remote path. No provider/admin secrets in client artifacts.
 
@@ -121,23 +124,23 @@
 
 ## A5 — Account closure and retention
 
-**Depends on:** A1, A2, A4; approved backup/HMAC/disclosure settings.
+**Depends on:** A1, A2, A4; approved backup and disclosure settings.
 
 **Work**
 
 1. Implement separately confirmed deletion showing the remaining credit and irreversible cancellation warning. Ordinary cancellation/suspension preserves credit.
 2. Gate new dispatch, settle in-flight work, post one final closure adjustment and close the account consistently. Track external Auth failures as retryable closure work rather than pretending cross-service atomicity.
 3. Detach/minimize retained references without losing reconciliation or late-operation protection; re-registration cannot restore cancelled credit.
-4. Implement the approved one-year schedules with their distinct starting events, early usage deletion on account removal, and redemption expiry during eligibility lookup.
-5. Add purge/restore-replay procedures. Keep active ledger and unresolved accounting operations outside telemetry cleanup.
+4. Implement the approved one-year schedules with their distinct starting events and early usage deletion on account removal. No redemption identifier is stored in the beta, so nothing expires through the eligibility lookup.
+5. Document the retention procedure and run it manually for the beta; the scheduled purge jobs, cleanup-freshness alerting and restore-replay procedure are [deferred](../Future_Plans/Accounts_Operations_At_Scale.md). The policy and its due dates are unchanged. Keep active ledger and unresolved accounting operations outside any cleanup.
 6. Require all outstanding work reconciled and `reserved_tokens = 0` before the final balance-cancelling adjustment. Return `account_closure_pending_requests` with a retry/status action while work remains; do not expose an unexplained database constraint error.
    Also query outstanding request states, including `charged_to_account = false` recovery and settlement reconciliation. Test closure when the entitlement hold is zero but recovery is still reserved.
 
-**Tests:** missing confirmation, zero balance, in-flight completion, repeated deletion, failed Auth revocation, late callback, leap-year/UTC boundaries, no retention reset on lookup, key rotation and restore with previously deleted records.
+**Tests:** missing confirmation, zero balance, in-flight completion, repeated deletion, failed Auth revocation and late callback. Expiry-boundary, key-rotation and restore-replay tests are written with the deferred automation; the eligibility check still enforces expiry at read time.
 
-**Exit gate:** confirmed closure cancels once, retained data is minimal, expiry/purge is reproducible and backup limitations are disclosed. No effect on local project files.
+**Exit gate:** confirmed closure cancels once, retained data is minimal, the retention procedure is documented and executable, and backup limitations are disclosed. No effect on local project files.
 
-**Deployment/recovery:** dry-run cleanup reports before enabling deletion jobs. Preserve evidence of pending closures; retries resume the recorded state. Never restore cancelled credit or reset retention timestamps automatically.
+**Deployment/recovery:** preserve evidence of pending closures; retries resume the recorded state. Never restore cancelled credit or reset retention timestamps. Dry-run cleanup reports are required when the deletion jobs are built.
 
 ## A6 — Metrics and operational readiness
 
@@ -145,15 +148,16 @@
 
 **Work**
 
-1. Aggregate the A1 provider-usage/price records into trusted daily metrics and add durable rejection accounting. Separate customer charges, uncharged recovery and absorbed anomalies; never infer historical prices from current configuration. Separate attempted/allowed/rejected skill calls rather than using the rate-limit counter as successful delivery volume.
-2. Add admin dashboard, notification outbox, digest, independent heartbeat/health monitoring and cleanup freshness checks.
-3. Apply the policy's scheduling/retry defaults. Verify actual scheduler/provider support and incident-recipient delivery.
-4. Obtain explicit numeric budget/volume settings; implement independent signup/grant/checkout controls and the approved provider-spend pause/resume procedure.
-5. Capture skill attempts, authorization outcomes and delivery outcomes at their trusted service/authorization boundary. The resetting rate-limit counter cannot reconstruct historical delivery; distinguish an allowed request from a failed response.
+1. Keep the A1 per-dispatch capture of provider usage, model and price version as the durable record; never infer historical prices from current configuration. Daily aggregation, durable rejection accounting and skill attempt/authorization/delivery telemetry are [deferred](../Future_Plans/Accounts_Operations_At_Scale.md) — they are reads over data A1 already retains, and can be added when there is volume to read.
+2. Send the threshold and incident alerts directly to the incident owner. The admin dashboard, notification outbox with retries, weekly digest, independent heartbeat monitoring and cleanup-freshness checks are [deferred](../Future_Plans/Accounts_Operations_At_Scale.md); the owner inspects the database directly at beta scale. Keep the managed service's health check.
+3. Verify that alerts actually reach the incident owner. The scheduling and retry defaults in the policy document apply when the deferred notification machinery is built.
+4. Implement the absorbed-cost thresholds and their alerts, the independent signup, grant and checkout controls, the grant kill switch, and the approved provider-spend pause/resume circuit breaker. These stay in the beta: they are what stops an unbounded provider bill.
+5. Own the Stage 14 operations items at beta scale: health checks, rate-limit and error alerting to the incident owner, and the deployment pipeline — image build and publish, a post-deployment smoke test covering both skill retrieval and impairment-schedule lookup with digest verification, and rollback on failure. Blue-green deployment and uptime monitoring follow the deferred plan. Implement the managed-service outage message drafted in [Stage 14](14_Production_Deployment_and_Operations.md#managed-service-outage-message--drafted-2026-09-04), in Hebrew and English with correct direction. Keep it distinct from exhausted credit, suspension and pending verification; a temporary failure must never render as an empty balance. With no local fallback this is a release prerequisite, not follow-up work.
+6. When skill telemetry is built, capture attempts, authorization outcomes and delivery outcomes at their trusted service or authorization boundary. The resetting rate-limit counter cannot reconstruct historical delivery and is not a substitute.
 
-**Tests:** historical price changes, uncharged recovery, SQL rollback rejection counts, forged metrics, retries, zero-activity digest, daylight saving, failed mail/scheduler, repeated alerts, retained-window labels and circuit-breaker recovery.
+**Tests:** historical price changes, uncharged recovery, forged metrics, absorbed-cost threshold alerts reaching the owner, and circuit-breaker pause and recovery. Digest, daylight-saving, scheduler-failure and alert-deduplication tests belong to the deferred plan.
 
-**Exit gate:** injected incidents are observable without relying solely on the failing component; reconciliation is clean; thresholds/owner/runbooks are recorded with no customer source data.
+**Exit gate:** an injected spend or absorbed-cost incident reaches the owner and the circuit breaker stops provider work and resumes cleanly; reconciliation is clean; thresholds, owner and runbooks are recorded with no customer source data.
 
 **Deployment/recovery:** deploy observability before public signup. Alert thresholds do not automatically confiscate credit or suspend users. Pausing new provider work still allows settlement of already-dispatched requests.
 
@@ -162,23 +166,14 @@
 **Depends on:** accepted A0–A6; explicit production approval.
 
 1. Run the complete policy acceptance matrix and record release evidence, not just test names.
-2. Rehearse production migration and restore against an isolated representative dataset; confirm no pre-ledger writer remains.
-3. Build/version matching VSIX and installers; run clean Windows/macOS and older-client compatibility checks. Keep only current release artifacts under release policy.
+2. Rehearse deployment and restore against an isolated dataset before distributing. This is where backup and restore discipline starts to matter: from the first installer onward the database is no longer disposable.
+3. Build/version matching VSIX and installers with the service origin preconfigured, publish the signed release through the delivery channel with release notes, and reconcile the version stream with Stage 21's 1.4.0 target before building. macOS signing and notarization come from Stage 23; A7 consumes that result rather than producing it. Run clean Windows checks. There is no older client to test against on this release; from the next release onward, compatibility against the distributed beta version is required. macOS is deferred to Stage 23 by owner decision: this track delivers a Windows-only public beta, so activation does not wait for Stage 23, but the beta is offered to Windows users only and says so at download and at signup. Nothing in the release may claim macOS OCR or Word support, or offer a macOS download, before Stage 23's gates pass. Keep only current release artifacts under release policy.
 4. Deploy reviewed migrations/services with public signup disabled; smoke-test existing accounts, skills, normal/recovery embedding, history, admin access and deletion.
 5. Enable a controlled pilot; verify real sender delivery, credits, exhaustion, digest/alerts and recovery. Record an owner-approved observation window and incident-free exit criteria before starting it.
 6. Obtain public-activation approval; enable signup independently of payments. Keep paid checkout disabled.
 
-- Before the pilot, classify unauthorized access, lost/duplicate customer charges, data leakage, unexplained drift and unrecoverable sign-in failures as stop conditions requiring correction and a new observation window. Absorbed anomalies are not automatically harmless: each must reconcile and remain within the owner-approved rate/cost budget. Exceeding that budget stops the pilot; do not assume language predicts an acceptable anomaly rate.
+- Before the pilot, classify unauthorized access, lost/duplicate customer charges, data leakage, unexplained drift and unrecoverable sign-in failures as stop conditions requiring correction and a new observation window. Absorbed anomalies are not automatically harmless: each must reconcile and remain within the approved budget. During the pilot that means uncharged recovery staying at or under 2% of charged tokens per UTC day, no above-reservation settlement events at all, and absorbed provider cost under 5 USD per rolling week. Any above-reservation event is investigated before the pilot continues; a second one, or a breach of either other line, stops the pilot and starts a new observation window after correction. Do not assume language predicts an acceptable anomaly rate.
 
 **Exit gate:** deployed revision/migrations/flags documented; no unexplained balance drift or critical failures; all required platform/security checks passed; rollback/pause has been exercised.
 
 **Recovery:** disable new signup/grants as appropriate, preserve sign-in and accrued credit, reconcile pending work, then restore compatible services or roll forward. Never undo posted grants by deleting ledger rows.
-
-## Review comment — A1 token counting (2026-09-04)
-
-**Owner decision: use the existing tokenizer and count exactly; do not estimate.** `estimateEmbeddingReservationTokens` in `src/gateway/embeddingContract.ts` already counts with `cl100k_base` via the packaged tiktoken build, which is the encoding `text-embedding-3-large` bills in. A1 items 10 and 11 should be read against that decision rather than against a calibrated-margin approach:
-
-- The work in item 10 is to run that same counting in the Edge Function — which today recomputes UTF-8 bytes — and to share one normalization rule between the two sides, so the number quoted, held and charged is the same number. Computing server-side is not optional: accepting the client's count would let an understated value buy free embeddings.
-- "Calibrate a shared versioned percentage/floor reservation margin" is superseded. The one thing to settle is whether any floor is needed at all, and that is a measurement, not a calibration: capture the `usage` block from a real `text-embedding-3-large` response and compare `total_tokens` to the local count. If they match, no margin. If they differ, a small fixed per-request floor — not a percentage, not a language multiplier.
-- Item 9's absorb-and-alert branch stays, and becomes more useful: with an exact count it fires only on a real mismatch instead of on the difference between two estimators.
-- Item 11's `usage_basis` field stays valuable for the case where the provider omits `usage` entirely. With exact counting the fallback debits the true count, but the response should still be recorded as unmeasured.

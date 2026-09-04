@@ -29,9 +29,9 @@ For source-grounded planning, research, or writing, Codex starts in this order:
 
 ```text
 AGENTS.md
-  → docs/PROJECT_MAP.md
-  → PROJECT_SUBJECT.md
-  → knowledge/corpus/CORPUS_OVERVIEW.md
+  → .editorlm/PROJECT_MAP.md
+  → work/PROJECT_SUBJECT.md
+  → .editorlm/knowledge/corpus/CORPUS_MAP.md
   → selected GENERAL_SUMMARY.md files
   → selected context summaries and/or semantic-search results
   → parsed text, source locations, and original source passages
@@ -44,50 +44,45 @@ The agent may skip levels when the user explicitly directs it to a document, fol
 ```text
 project/
 │
-├─ AGENTS.md
+├─ AGENTS.md                                     Router the agent reads first
 │
-├─ docs/
-│  └─ PROJECT_MAP.md
-│
-├─ PROJECT_SUBJECT.md
-│
-├─ work/
-│  └─ plan.md
-│
-├─ sources/                                      Original evidence
+├─ sources/                                      Original evidence, never modified
 │  ├─ cases/Smith v Jones.pdf
 │  ├─ papers/article.docx
 │  ├─ notes.md
-│  └─ interviews/notes.txt
+│  ├─ starter/                                   Reserved: not evidence
+│  ├─ examples/                                  Reserved: not evidence
+│  └─ templates/                                 Reserved: not evidence
 │
-├─ excluded/                                     Intentionally outside the corpus
-│
-├─ knowledge/                                    Codex-facing generated knowledge
-│  ├─ corpus/
-│  │  ├─ CORPUS_OVERVIEW.md                      Level A: short flat or routing view
-│  │  ├─ CORPUS_MAP.md                           Source-to-artifact navigation
-│  │  └─ overviews/                              Created only for a large corpus
-│  │     └─ <group-id>.md                        Detailed group overview
-│  │
-│  └─ documents/
-│     └─ <source-artifact-id>/
-│        ├─ GENERAL_SUMMARY.md                   Level B: full neutral source summary
-│        └─ task_summaries/
-│           └─ <context-id>.md                   Level C: high-recall context summary
-│
-├─ work/
+├─ work/                                         Every editable and generated artifact
+│  ├─ PROJECT_SUBJECT.md
+│  ├─ PLAN.md
 │  └─ <working-document>.md
 │
-├─ skills/                                       Editable Codex workflow skills
+├─ .agents/skills/editorlm-<name>/SKILL.md       Managed activation envelopes
 │
 └─ .editorlm/                                    EditorLM internal state
-   ├─ source-registry.json                       Current change/processing state
-   ├─ processing-log.jsonl                       Processing history
+   ├─ PROJECT_MAP.md                             Project routing document
+   ├─ PROJECT_SETTINGS.md                        Language and layout settings
+   ├─ WORK_LOG.md                                Concise handoff record
+   ├─ excluded/                                  Intentionally outside the corpus
+   ├─ knowledge/
+   │  ├─ corpus/
+   │  │  └─ CORPUS_MAP.md                        Source-to-artifact navigation
+   │  └─ documents/
+   │     └─ <source-artifact-id>/
+   │        ├─ GENERAL_SUMMARY.md                Level B: full neutral source summary
+   │        └─ task_summaries/
+   │           └─ PROJECT_SUBJECT.md             Level C: high-recall context summary
    ├─ processed/
    │  └─ <source-artifact-id>/
    │     ├─ parsed-text.txt                      Level D: derived readable text
    │     └─ location-map.json                    Links text ranges to the original
-   └─ index.sqlite                               Later local semantic retrieval index
+   ├─ skills/user/                               Editable user workflow skills
+   ├─ state/
+   │  ├─ source-registry.json                    Current change/processing state
+   │  └─ processing-log.jsonl                    Processing history
+   └─ index.sqlite                               Local semantic retrieval index
 ```
 
 ## Artifact responsibilities
@@ -104,12 +99,6 @@ The short project navigation page. It links the active Project Subject, source f
 
 Compact directional context for context-sensitive processing. Its body is one paragraph of 3–5 sentences and no more than 120 words. It states only the intended output, central question or thesis, relevant perspective or audience, and how sources should support the work. Detailed requirements belong in original sources and `work/PLAN.md`.
 
-### `knowledge/corpus/CORPUS_OVERVIEW.md` — Level A
-
-The short bird's-eye view of the whole corpus. It must be small enough for Codex to read in full at the start of a task. For a small corpus, each source has one or two neutral sentences and concise topic labels. For a large corpus, it becomes the short routing overview that links to detailed group-overview files under `knowledge/corpus/overviews/`.
-
-Its purpose is document selection: it helps Codex decide which sources deserve a full general summary, a context summary, semantic search, or direct reading. It does not contain detailed analysis or quotes.
-
 ### `knowledge/corpus/CORPUS_MAP.md`
 
 The explicit source-to-artifact connection. Each source entry links to the original source and, when available, its extracted text, location map, general summary, and context summaries. It is a grouped Markdown list, not a table and not a duplicate Explorer tree.
@@ -118,9 +107,9 @@ It becomes important when a PDF, DOCX, PPTX, HTML file, or image has generated t
 
 ### `knowledge/documents/<source-artifact-id>/GENERAL_SUMMARY.md` — Level B
 
-The full, neutral summary of one source. Codex reads it only after Level A, a user instruction, or semantic retrieval suggests that the source is relevant.
+The full, neutral summary of one source. Codex reads it only after the corpus map, a user instruction, or semantic retrieval suggests that the source is relevant.
 
-It should cover the source's subject, structure, main points or claims, key evidence, important terms, limitations, likely relevance, and precise source pointers where available. It does not replace the original source.
+Its required coverage and length rule are defined in the managed `source-processing` skill, which is the single source of truth for what a general summary must contain. It does not replace the original source.
 
 ### `knowledge/documents/<source-artifact-id>/task_summaries/<context-id>.md` — Level C
 
@@ -151,9 +140,6 @@ This contains the user's writing artifacts, not corpus knowledge. `work/PLAN.md`
 ## Knowledge levels
 
 ```text
-Level A  CORPUS_OVERVIEW.md
-         Read in full first. Very short entry for every source.
-
 Level B  GENERAL_SUMMARY.md
          Read only for sources that appear relevant.
 
@@ -164,24 +150,9 @@ Level D  Parsed text / original source
          Open for precise evidence, verification, quotations, and details.
 ```
 
+Level A was a corpus-wide `CORPUS_OVERVIEW.md`. It was never implemented and was removed from this design on 2026-09-04; `CORPUS_MAP.md` carries navigation and semantic retrieval carries topic-finding. The letters B, C and D are left unchanged so existing references in other documents stay valid.
+
 Semantic retrieval is a parallel narrowing route. It may lead Codex directly from the active question to a Level D passage or to a Level B/C artifact, but it does not replace the navigation structure.
-
-## Progressive overview hierarchy
-
-EditorLM begins with one flat `CORPUS_OVERVIEW.md`. It does not create categories or a folder hierarchy merely because a corpus might become large. This keeps small projects simple and gives Codex one consistent first artifact to read.
-
-After initial source processing, EditorLM measures the overview against agreed limits for entry count and Markdown size. If it remains within those limits, the flat overview remains the complete Level A view. The exact limits are an open product decision.
-
-If the overview exceeds a limit, Codex uses its initial source understanding to propose meaningful groups, such as document type, topic, parties, date ranges, collection, or another corpus-specific division. Once the grouping is accepted, processing creates the hierarchy:
-
-```text
-knowledge/corpus/CORPUS_OVERVIEW.md        Short routing overview; always read first
-knowledge/corpus/overviews/<group-id>.md   Detailed Level A entries for one group
-```
-
-The routing overview contains only the groups, a short description of each, its document count, and a link to its detailed overview. It must remain small enough for Codex to read in full. Codex then opens only the group overview relevant to the current Project Subject, user direction, or semantic-search result.
-
-The hierarchy is not recreated casually. It changes only when a processing run crosses a limit, the corpus materially changes, or the user requests a different organization. Existing source-to-artifact links in `CORPUS_MAP.md` remain stable regardless of overview grouping.
 
 ## Initial processing and new contexts
 
@@ -189,12 +160,12 @@ The Project Subject exists before the first Source Processing run. For each sour
 
 ```text
 One source analysis for the first Project Subject
-  → one short entry in CORPUS_OVERVIEW.md              (Level A)
   → GENERAL_SUMMARY.md for that source                 (Level B)
-  → task_summaries/context.01.md for that source       (Level C)
+  → task_summaries/PROJECT_SUBJECT.md for that source  (Level C)
+  → one linked entry in CORPUS_MAP.md                  (navigation)
 ```
 
-The three outputs remain separate because they serve different reading decisions. The Corpus Overview is short enough to read in full. The general summary is the reusable neutral account of one source. The first context summary is high-recall material for the initial Project Subject.
+The outputs remain separate because they serve different reading decisions. The general summary is the reusable neutral account of one source. The first context summary is high-recall material for the initial Project Subject.
 
 When the user creates a materially new context, such as a new thesis, side of a dispute, audience, or question, Codex creates only a new context-summary artifact for the user-selected scope:
 
@@ -210,24 +181,23 @@ It does **not** rebuild the Corpus Overview, General Summaries, extracted text, 
 | Stage | Artifacts created or updated | Purpose |
 | --- | --- | --- |
 | Stage 4 — Source Registration and Status | `.editorlm/source-registry.json`, `.editorlm/processing-log.jsonl` | Automatic, local change/status registration for every supported source; Markdown/plain text are additionally validated; no AI or provider request. |
-| Stage 5 — Processing Readable Text Sources | `CORPUS_OVERVIEW.md`, `CORPUS_MAP.md`, general summaries, and initial context summaries | User-approved, Codex-led knowledge artifacts for relevant sources, using original readable text or Stage 6 parsed text. |
+| Stage 5 — Processing Readable Text Sources | `CORPUS_MAP.md`, general summaries, and initial context summaries | User-approved, Codex-led knowledge artifacts for relevant sources, using original readable text or Stage 6 parsed text. |
 | Stage 6 — Format Processing | parsed text, location maps, `CORPUS_MAP.md` source-to-artifact links | Make extracted formats navigable and traceable during user-approved AI Source Processing where Codex is needed. |
-| AI Source Processing | `CORPUS_OVERVIEW.md`, `GENERAL_SUMMARY.md`, initial context summaries; enrich `CORPUS_MAP.md` | Give Codex the Level A–C knowledge structure. |
+| AI Source Processing | `GENERAL_SUMMARY.md`, initial context summaries; enrich `CORPUS_MAP.md` | Give the agent the Level B–D knowledge structure. |
 | Stage 8 — Embeddings | `.editorlm/index.sqlite` | Add semantic retrieval without changing the source/summary navigation artifacts. |
-| Later context processing | additional `task_summaries/<context-id>.md`; update overview/map status as needed | Support a new perspective without rebuilding unchanged extraction or embeddings. |
+| Later context processing | additional `task_summaries/<context-id>.md`; update map status as needed | Support a new perspective without rebuilding unchanged extraction or embeddings. |
 
 ## Codex navigation playbook
 
-1. Read `AGENTS.md` and `docs/PROJECT_MAP.md`.
+1. Read `AGENTS.md` and `.editorlm/PROJECT_MAP.md`.
 2. Read the active compact `work/PROJECT_SUBJECT.md` before selecting sources.
-3. Read all of `CORPUS_OVERVIEW.md` to form a quick mental model of the corpus.
-4. If it is a routing overview, open only the relevant detailed group overview.
-5. Select relevant sources based on the applicable overview, user directions, or semantic-search results.
-6. Use `CORPUS_MAP.md` to find the original, parsed text, locations, and any summaries for each selected source.
-7. Read the selected general summaries.
-8. Read the relevant context summaries for the active Project Subject or current task.
-9. Open Level D text and original passages to verify material used in the answer, plan, or draft.
-10. Write or revise artifacts under `work/` through Codex's normal approval flow.
+3. Read `CORPUS_MAP.md` to see every registered source, its processing status, and which artifacts exist for it.
+4. Select relevant sources from the map, user direction, or semantic-search results.
+5. Use `CORPUS_MAP.md` to open the original, parsed text, locations, and summaries for each selected source.
+6. Read the selected general summaries.
+7. Read the relevant context summaries for the active Project Subject or current task.
+8. Open Level D text and original passages to verify material used in the answer, plan, or draft.
+9. Write or revise artifacts under `work/` through the agent's normal approval flow.
 
 ## What EditorLM uses internally
 
@@ -237,9 +207,12 @@ Codex does not need a metadata-search tool. It uses Markdown navigation, normal 
 
 ## Open decisions
 
-1. Confirm whether Level A is neutral and reusable, or also includes a separate short context briefing for the active Project Subject.
-2. Define the target size and required fields for each Level A entry.
-3. Define the required headings and target size for `GENERAL_SUMMARY.md`.
-4. Decide whether Level C needs one context-summary file per source, or an additional corpus-wide context briefing.
-5. Define the exact `source-artifact-id` convention for generated special-format artifacts.
-6. Define the entry-count and Markdown-size limits that cause a flat Corpus Overview to become a routing hierarchy.
+None.
+
+### Closed on 2026-09-04
+
+- **`GENERAL_SUMMARY.md` shape.** Its required coverage and a proportional length rule now live in the managed `source-processing` skill, which is the single source of truth. This document describes the artifact's role and defers to the skill for its contents.
+
+- **Level A.** Removed from the design. `CORPUS_OVERVIEW.md` was specified but never implemented, and `CORPUS_MAP.md` plus semantic retrieval cover the source-selection job it was invented for. This also closes the questions about Level A entry size and fields, and about the entry-count limit that would turn a flat overview into an `overviews/<group-id>.md` routing hierarchy.
+- **Context summaries.** One per source, at the fixed path `task_summaries/PROJECT_SUBJECT.md`. There is no corpus-wide context briefing.
+- **`source-artifact-id` convention.** Generated by `extract-source.py` as `<slug>--<digest>`: the filename stem lowercased with non-alphanumeric runs collapsed to `-`, then a short content digest. Never invent one; reuse the existing ID.
