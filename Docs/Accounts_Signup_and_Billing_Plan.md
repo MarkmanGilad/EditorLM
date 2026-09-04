@@ -1,385 +1,418 @@
 # Accounts, Self-Signup, and Billing Plan
 
-## Contents
+## Purpose and status
 
-- [Purpose](#purpose)
-- [Verified current state](#verified-current-state)
-- [Service split](#service-split)
-- [One product surface](#one-product-surface)
-- [Core decision: a credit ledger](#core-decision-a-credit-ledger)
-- [Ledger data model](#ledger-data-model)
-- [Phase A — free self-signup](#phase-a--free-self-signup)
-- [Phase B — paid subscriptions and top-ups](#phase-b--paid-subscriptions-and-top-ups)
-- [Sign-in persistence on a device](#sign-in-persistence-on-a-device)
-- [Explicit boundaries](#explicit-boundaries)
-- [Migration and work order](#migration-and-work-order)
-- [Acceptance criteria](#acceptance-criteria)
-- [Open decisions](#open-decisions)
+- Replace invite-only access with free self-signup, then add subscriptions and fixed credit packs.
+- Preserve the embedding request contract, local project storage and existing installation consent.
+- This is an implementation plan, **not a statement that these features are deployed**.
+- Reviewed against repository code on 2026-09-04. Production migrations, Auth settings, payment-provider availability and external pricing were not checked in this review.
+- This plan owns access and billing decisions. Existing technical specifications remain in [Account and Gateway](EditorLM_Account_and_Gateway.md), [deployment and operations](Implementation/14_Production_Deployment_and_Operations.md), and [remaining work](Implementation/15_Remaining_Implementation_and_Release_Work.md).
 
-## Purpose
+## Decisions taken
 
-Replace invite-only access with self-service registration, then add paid access, without
-changing the embedding gateway contract in Stage 7 or moving any project data off the
-user's device.
+Business decisions from 2026-09-03 remain unchanged. The requirements below make their implementation precise.
 
-This document is the single plan for account access, credit accounting, and payment. It
-supersedes the scattered "billing-ready" notes in
-[EditorLM Account and Embedding Gateway](EditorLM_Account_and_Gateway.md) and the payment
-line items in [Stage 15](Implementation/15_Remaining_Implementation_and_Release_Work.md);
-those documents keep their existing technical specifications and point here for access and
-billing decisions.
-
-## Verified current state
-
-Read from the repository, not assumed:
-
-| Area | State |
+| Decision | Required behaviour |
 | --- | --- |
-| Authentication | Supabase passwordless magic link (`/auth/v1/otp`), callback `vscode://editorlm.editorlm/auth-callback`. |
-| Account records | `editorlm_accounts` with `status` (`invited`/`active`/`suspended`/`deleted`) and empty `billing_customer_id`, `billing_plan_id`, `billing_status` columns. |
-| Allowance | `embedding_entitlements` holds three scalars: `allowance_tokens`, `used_tokens`, `reserved_tokens`, plus an optional period window. |
-| Usage records | `embedding_requests` keyed `(account_id, request_id)` with `reserved`/`completed`/`released` states and atomic reserve/complete/release functions. |
-| Access gate | `editorlm_invites` (email → allowance, default 1,000,000 tokens). The `on_auth_user_created` trigger sets `active` **only** when a matching invitation exists; otherwise the account is `invited` and cannot reserve. |
-| Rate limits | 30 embedding attempts per account per minute; 60 skill requests per account per minute (`authorize_skill_request`). |
-| Pricing metadata | `embedding_service_config` (single row): model, `pricing_version`, `input_microusd_per_million_tokens`. |
-| Skill access | `skill_entitlements` (`enabled`, `plan`, `expires_at`) separate from the embedding allowance. |
-| Render | One service, `editorlm-managed-service`: Python FastAPI in Docker from `gateway/skill-service`, Frankfurt, free plan, health check `/healthz`. It serves skills and impairment-schedule lookups. It hosts **no** web pages today. |
-| Missing | Self-signup, credit history, payment collection, Stripe, a billing page, a user-visible balance page, and any admin surface for granting credits. |
+| Free grant | 2,000,000 tokens per eligible verified signup; amount controlled by the server. |
+| Pricing | Monthly subscription; additional credit sold as fixed packs, not a per-request tariff. Show prices and included amounts clearly. |
+| Balance | Visible in the signed-in panel and account page; distinguish available, reserved and spent amounts. |
+| Rollover | All unused credits carry forward without expiry. |
+| Explicit account deletion | Approved: cancel remaining credit only after a clear warning and separate user confirmation. Subscription cancellation, suspension and inactivity do not cancel credit. |
+| Manual grants | Admin page on `app.editorlm.com`, separate from the managed-skill service. |
+| Failed payment | Preserve accrued credit and skill access; withhold only the unpaid grant. |
+| Sessions | No product-imposed time limit or inactivity timeout. Reuse credentials where available; reauthentication cannot be ruled out in every circumstance. |
+| Skills | Complete managed skills for active accounts, including free accounts. A future paid tier needs a separate product decision and authorization implementation. |
+| Signup | Initiated in the extension. No web signup form. |
+| Skill exposure | Free registrants can retrieve complete skill bodies. This is accepted exposure, not something agent instructions prevent. |
+| Grant-redemption retention | Approved on 2026-09-04: retain a minimal protected identifier for one year from account deletion solely to prevent another signup grant, then delete it automatically. |
 
-The important structural gap: the current allowance is a **balance without a history**. It
-can answer "how much is left" but not "why", and it cannot express a grant that expires, a
-purchase that does not, a refund, or a plan change.
+## Verified repository baseline
 
-## Service split
+| Area | Evidence and limitation |
+| --- | --- |
+| Authentication | `src/gateway/accountService.ts` sends `/auth/v1/otp` with `create_user: true` and a direct `vscode://editorlm.editorlm/auth-callback` redirect. The web-completion flow is not implemented there. |
+| Session storage | `editorlm.accountSession` in VS Code `SecretStorage`; reusable across folders in the same host/profile, not guaranteed across devices or profiles. |
+| Accounts | `editorlm_accounts`: invited, active, suspended, deleted; billing identifier/status columns already exist. |
+| Entitlements | `embedding_entitlements`: cumulative allowance, used tokens, reserved tokens and optional period bounds. No grant/adjustment history. |
+| Requests | `embedding_requests`: reserve/complete/release, `charged_to_account` and bounded lost-response recovery. Recovery can cost EditorLM without charging the customer again. |
+| Signup trigger | `202608180002_editorlm_beta_accounts.sql` creates account and embedding entitlement on Auth-user insertion. A valid invite determines activation; this is not verified self-signup. |
+| Two-million default | `202609030002_editorlm_free_grant_allowance.sql` exists in the working tree. It raises invite defaults and allowance rows below 2M; it does not reset usage or provide a fresh 2M remaining balance. Deployment is unverified. |
+| Skill entitlement gap | `202609030001_editorlm_skill_entitlement.sql` backfills existing accounts. The signup trigger does not insert future skill entitlements; no fix appears in these migrations. |
+| Rate limits | Embedding: 30 attempts/minute/account; managed skills: 60 requests/minute/account. Preserve these limits. |
+| Pricing | `embedding_service_config` holds model, pricing version and micro-USD per million tokens. It is current configuration, not a historical per-request price snapshot. |
+| Hosting | `gateway/skill-service` serves managed content. Separate account/admin pages, ledger and Stripe flows are planned additions. |
+| Telemetry | Completed request usage exists. Durable rejection and daily skill histories do not; writes made before a raised SQL exception roll back. |
 
-```
-app.editorlm.com  (Render — FastAPI + server-rendered pages)
-  -> signup / sign-in landing and auth-completion page
-  -> account page: balance, credit history, plan
-  -> admin: manual grants, suspend, inspect usage
-  -> Stripe Checkout redirect and verified webhook endpoint (Phase B)
+### Additional risks found
 
-Supabase
-  -> Auth (magic link, sessions, refresh tokens)
-  -> PostgreSQL: accounts, credit ledger, usage records, entitlements
-  -> Edge Function: embedding gateway (provider key, reserve/settle)
+- Check every provider-entry path: `reserve_embedding_recovery` in `202608220001_editorlm_embedding_recovery.sql` lacks an explicit active-account check. Suspension tests must cover recovery, not only normal reservations.
+- The 2M migration raises **all** lower allowances, including zero rows. It is not a verified-signup grant. Before deployment, report affected pending, suspended and exhausted accounts and confirm that the broad beta uplift is intended.
+- A checked-in migration does not prove production behaviour. Verify deployed migrations and affected rows before declaring a live incident.
 
-Stripe
-  -> cards, subscriptions, invoices, tax, customer portal
+## Service boundaries
 
-EditorLM extension
-  -> sign-in, cached balance display, embedding and skill requests
-  -> deep link out to app.editorlm.com for top-up and billing
-```
+| Component | Responsibility | Credential boundary |
+| --- | --- | --- |
+| Extension | Signup initiation, session, balance, account/billing links. No payment form or workflow dashboard. | User session in secure storage; publishable configuration only. |
+| `app.editorlm.com` | Separate Render FastAPI service, server-rendered completion/account/admin pages; later Checkout and webhooks. | Server-only session/payment secrets and narrow database authority. |
+| Managed-skill service | Existing authenticated skill and schedule delivery. | Publishable Supabase key and caller token; no service-role key. |
+| Supabase | Auth, credit records, transactional reserve/settle, existing embedding Edge Function. | Provider key remains server-side in the embedding gateway. |
+| Stripe, Phase B | Hosted payment collection and supported customer-portal functions. | No card data in EditorLM; confirm merchant eligibility and required invoice/tax support first. |
 
-Render is chosen for the web and webhook tier because it already runs the FastAPI managed
-service; adding pages there avoids a fourth platform. The embedding gateway stays a
-Supabase Edge Function so the provider key and the allowance check remain in one place next
-to the database that enforces them.
+- Use one EditorLM layout and sender identity where supported. Label hosted-payment transitions; do not promise that every external screen or URL hides its provider.
+- No cloud projects, vectors, source storage or generic provider proxy.
+- Text still passes transiently through the existing embedding gateway. Never persist it in billing, logs, analytics or alerts.
+- Billing introduces payment identifiers, ledger/audit records and usage aggregates. Document their privacy and retention requirements rather than claiming no new data category exists.
 
-## One product surface
+## Credit accounting
 
-The user sees `app.editorlm.com` and the EditorLM panel. Nothing in the visible flow names
-Supabase, Render, or Stripe.
+### Units and invariants
 
-- Signup, sign-in, the auth-completion page, the account page, and checkout all live under
-  `app.editorlm.com` with one layout and one sender identity.
-- Supabase Auth emails are sent through the production SMTP sender on the EditorLM domain
-  (already a Stage 14 requirement) and their links resolve to `app.editorlm.com`, never to
-  a Supabase-generated hostname.
-- Stripe Checkout and the Customer Portal are the only externally branded screens. They are
-  entered from an EditorLM page and return to one, and the transition is labelled as a
-  secure payment step so it reads as intentional rather than as a hand-off to a different
-  product.
-- The extension never renders a payment form. It links to `app.editorlm.com` with the
-  session already established.
+- Store integer tokens. Proposed display ratio: **1 credit = 1,000 tokens**, so the free grant is **2,000 credits**.
+- Serve the ratio from configuration. Preserve fractional precision or provide exact token detail; display rounding must not change accounting or hide the last spendable tokens.
+- Provider-price changes must not silently devalue existing credit. A change to the ratio or what credit buys requires an explicit product decision and migration policy.
+- Keep existing entitlement columns and the request contract. The ledger is authoritative for posted credit; entitlements are its transactionally maintained cache.
 
-## Core decision: a credit ledger
-
-Credit state becomes an append-only ledger of transactions rather than three mutable
-scalars:
-
-```
-+50,000   signup_free_grant
--1,240    embedding_usage
-+100,000  admin_manual_grant
-+500,000  monthly_subscription_grant
-+200,000  paid_topup
+```text
+posted_balance   = SUM(credit_ledger.delta_tokens)
+                 = allowance_tokens - used_tokens
+available_tokens = posted_balance - reserved_tokens
+reserved_tokens  = SUM(holds on reserved, charged-to-account requests)
 ```
 
-This is what makes pricing changes, plan changes, credits, refunds, manual grants, and a
-truthful user-facing balance explanation possible without a schema migration each time.
+| Field | Meaning |
+| --- | --- |
+| `allowance_tokens` | Cumulative grants plus signed credit adjustments; not remaining balance. |
+| `used_tokens` | Cumulative settled customer charges; not estimated usage or all provider usage. |
+| `reserved_tokens` | Temporarily held credit, not spent credit. Never subtract it twice. |
 
-**The hot path must not sum the ledger.** Every embedding request already takes a single
-row lock on `embedding_entitlements` to reserve tokens; summing an append-only table per
-request would replace that with a growing scan and change the concurrency behaviour that
-Stage 7's hardening and pgTAP tests established. So:
+- Release removes a hold without a ledger debit. Settlement debits actual usage once and releases the entire hold.
+- `charged_to_account = false` recovery creates no customer debit/hold. Record its provider usage separately.
+- Preserve nonnegative used/reserved amounts and `used_tokens + reserved_tokens <= allowance_tokens`.
+- Reject credit removal that would consume existing holds or make available credit negative. Debt/refund handling needs a separate approved policy.
 
-- `credit_ledger` is the **source of truth** for history, audit, and reconciliation.
-- `embedding_entitlements` becomes a **derived cache** of the current balance, updated in
-  the same transaction as the ledger insert. Reserve, complete, and release keep their
-  current shape and their existing tests.
-- A scheduled reconciliation job recomputes the cached balance from the ledger and alerts
-  on any drift. Drift is a bug signal, not a routine correction.
+### Ledger schema contract
 
-Renaming `allowance_tokens`/`used_tokens` to a single `balance_tokens` is tempting but is
-deferred: those columns are read by the deployed Edge Function, the extension's
-`get_current_editorlm_account` snapshot, and the pgTAP suite. Phase A keeps the columns and
-adds the ledger beside them; a later additive migration can introduce `balance_tokens` as a
-generated or maintained column once the ledger is authoritative.
+This is a required contract, not executable migration SQL.
 
-## Ledger data model
+| Field | Type / rule | Meaning |
+| --- | --- | --- |
+| `id` | Generated primary key | Stable history entry. |
+| `account_id` | Required UUID | Owner; choose retention-safe foreign keys before implementation. |
+| `kind` | Required enum | `opening_balance`, `opening_usage`, `signup_free_grant`, `admin_manual_grant`, `monthly_subscription_grant`, `paid_topup`, `embedding_usage`, `adjustment`. |
+| `delta_tokens` | Nonzero bigint | Positive grants/opening balance; negative usage/opening usage; adjustment may have either sign. Opening kinds are migration-only. |
+| `operation_key` | Required globally unique namespaced text | Business-operation identity, not a fresh ID on each retry. |
+| `reason` | Bounded text | Required for manual grants/adjustments. No project/medical content; distinguish user-visible reason from private admin notes. |
+| `actor_id` | Nullable UUID | Administrator for manual actions; trusted system origin otherwise. Deletion must not destroy the audit. |
+| `related_entry_id` | Nullable ledger reference | Entry being corrected; never overwrite it. |
+| `created_at` | Server timestamp | Posting time, not client-controlled. |
 
-```sql
-create type public.credit_entry_kind as enum (
-  'signup_free_grant',
-  'admin_manual_grant',
-  'monthly_subscription_grant',
-  'paid_topup',
-  'embedding_usage',
-  'adjustment',
-  'expiry'
-);
+- No expiry kind, expiry date, expiry job or period reset: the approved policy is no expiry.
+- Index `(account_id, created_at, id)` for stable paginated history.
+- Add a partial unique constraint allowing one signup grant per account. This does **not** prevent deletion/re-registration with the same email.
+- Operation-key examples: `signup:<account-id>`, `usage:<account-id>:<request-id>`, `admin:<action-id>`, `subscription:<invoice-id>:<eligible-line-id>`, `topup:<payment-id>:<eligible-item-id>`.
+- A duplicate operation is successful only if account, kind and amount match. Conflicting reuse fails and alerts.
+- Corrections append adjustments. Runtime callers cannot update/delete ledger rows; approved retention cleanup is a separate procedure.
 
-create table public.credit_ledger (
-  id bigint generated always as identity primary key,
-  account_id uuid not null references public.editorlm_accounts(id) on delete cascade,
-  kind public.credit_entry_kind not null,
-  delta_tokens bigint not null check (delta_tokens <> 0),
-  reason text,
-  external_ref text,              -- Stripe event/invoice id, admin action id, request id
-  expires_at timestamptz,         -- null = does not expire
-  created_at timestamptz not null default now()
-);
+### Atomicity and authorization
 
-create unique index credit_ledger_external_ref_idx
-  on public.credit_ledger (account_id, kind, external_ref)
-  where external_ref is not null;
+1. Lock the entitlement row, then request/operation rows in a consistent order.
+2. Validate caller, account state, operation identity, amount and available credit.
+3. Insert the ledger entry and update entitlement/request in **one transaction**.
+4. Preserve retry/recovery semantics; repeated completion cannot debit twice.
+5. Route every balance writer through this path: signup, invitations, webhooks and admins. Direct balance edits cease after cutover.
+6. Reconcile ledger/cache/holds from one consistent database snapshot. Alert on drift; do not silently repair.
 
-create index credit_ledger_account_created_idx
-  on public.credit_ledger (account_id, created_at desc);
-```
-
-Rules:
-
-- **Append-only.** No `update` or `delete`. A mistake is corrected with an `adjustment`
-  row. Row-level security stays off for clients; only `security definer` functions write.
-- **Idempotent grants.** The partial unique index makes a replayed Stripe webhook, a
-  double-clicked admin button, or a retried signup trigger a no-op rather than a second
-  grant.
-- **Expiry is a column, not a policy branch.** A monthly subscription grant carries
-  `expires_at = period_ends_at`; a purchased top-up carries `null`. An `expiry` job writes
-  negative rows for lapsed grants, so the balance never silently changes without a visible
-  entry.
-- **Usage rows are aggregate.** `embedding_usage` records a token count and a request UUID.
-  It never records chunk text, source paths, project names, or file counts.
-- **Consumption order** when a balance mixes expiring and non-expiring credit: spend the
-  soonest-expiring credit first, so purchased credit is not consumed while granted credit
-  lapses. This requires the balance cache to track expiring and non-expiring buckets
-  separately — decide the exact representation during Phase B design, before the first
-  subscription grant is written.
+- Enable RLS; revoke unnecessary direct table access from anonymous/authenticated clients.
+- Security-definer functions need fixed trusted search paths, schema-qualified objects and explicit EXECUTE grants. Revoke default PUBLIC execution.
+- Scope user reads to `auth.uid()`; never authorize from a caller-supplied account ID alone.
+- Admin functions check the authenticated active administrator in protected database records, not user-editable metadata.
+- Webhooks have no user session: provide a dedicated server-only least-privileged posting interface, never a public grant RPC.
 
 ## Phase A — free self-signup
 
-Goal: a user registers alone, receives an initial credit grant, and starts working. When
-the grant runs out, an administrator can add credits manually. This removes the invite-only
-dependency without introducing payment.
+### Provisioning
 
-### Access change
-
-- `on_auth_user_created` sets `status = 'active'` for every verified new user and writes a
-  `signup_free_grant` ledger row with a **server-configured** amount.
-- `editorlm_invites` is kept, demoted from a gate to an override: a matching invitation
-  grants a larger amount or a longer period. No invitation is no longer a block.
-- The free grant amount lives in a configuration row (alongside
-  `embedding_service_config`), changeable without a migration or a VSIX release. It should
-  be small enough to survive abuse and large enough to complete one realistic evaluation
-  corpus — set it from measured Stage 8 corpus costs, not by guess.
-- **Blocker found while writing this plan:** `on_auth_user_created` inserts into
-  `editorlm_accounts` and `embedding_entitlements` only. Migration
-  `202609030001_editorlm_skill_entitlement.sql` backfilled `skill_entitlements` for accounts
-  that existed at migration time and nothing creates a row for accounts created after it, so
-  `authorize_skill_request` returns `entitlement_required` and managed skills fail for every
-  new user. This already affects any account created since 2026-09-03, invited or not, and
-  must be fixed before self-signup opens: extend the trigger to insert the default
-  `skill_entitlements` row and backfill the accounts created since that migration.
+1. Keep self-signup behind a disabled flag until Phase A gates pass.
+2. On Auth-user creation, create a pending account, zero embedding entitlement and skill-entitlement row atomically. Deny access until verification/activation.
+3. Handle both already-confirmed inserts and first email-confirmation transitions. An insert-only trigger is insufficient.
+4. Activate an eligible verified account and post its grant atomically. A valid invitation supplies the larger eligible amount, not a second free grant. Retries are harmless.
+5. Verified blocked-domain accounts may be active with zero credit and a clear request-credits action. Unverified users cannot embed or retrieve skills.
+6. Backfill missing skill rows without re-enabling deliberately disabled access. Handle existing pending users explicitly; never reactivate suspended/deleted users.
+7. Remove balance-expiry behaviour for the approved rollout, including existing period bounds. Audit affected rows first; preserve balances and holds.
 
 ### Abuse controls
 
-Self-signup with a funded resource behind it is the point where cost becomes attacker-
-controlled. Required before the gate opens:
+- Enforce grant eligibility in the database; the extension is untrusted.
+- Retain a separate unique redemption record for one year from account deletion. Store a keyed HMAC of the Auth-consistent normalized verified email plus only the key version and grant/deletion/expiry timestamps needed for eligibility/retention. Do not retain the raw email, deleted account ID or project data in this record.
+- Use this record only to prevent a repeat signup grant; it must not block registration or paid access. Claim redemption and post the grant atomically so concurrent registrations cannot both receive it.
+- Keep the HMAC key server-side, separate from the records; restrict lookup to the eligibility operation. Define key rotation without losing duplicate detection. This is pseudonymous data, not anonymous data.
+- Set expiry to the deletion timestamp plus one calendar year, using UTC. Enforce expiry during eligibility checks and automatically purge expired records; retries and eligibility lookups must not extend retention. Disclose this deletion exception before launch. After expiry, the deleted account's grant no longer disqualifies a new signup; do not promise lifetime duplicate prevention.
+- Do not strip dots/plus-addressing across all providers. Email verification and domain lists do not prove one person per account.
+- Maintain a configurable disposable-domain list and manual credit-review path.
+- Record/test actual Auth throttling and email settings. A proxy alone does not protect a directly callable Auth endpoint. CAPTCHA is a possible supported integration, not inherently impossible in an extension flow.
+- Configure spend/signup/skill-volume alerts and a grant kill switch. Stopping new grants does not stop spending existing credit.
+- Define a separate emergency provider-spend circuit breaker and recovery procedure; pause remote work without deleting balances/local data.
+- Zero-credit accounts still incur Auth, email, database and skill-service load.
 
-- One free grant per verified email address, enforced by the ledger's unique index rather
-  than by application logic.
-- Signup rate limiting per IP and per email domain at the Render page.
-- CAPTCHA or equivalent challenge on the signup form.
-- A disposable-domain blocklist, refreshable without a deployment.
-- Keep the existing 30-per-minute embedding limit and 60-per-minute skill limit.
-- A daily aggregate spend alert with a defined threshold and a documented owner, plus a
-  server-side kill switch that suspends new signups without a deployment.
+## Authentication and account surfaces
 
-The deliberate tradeoff: a **low** free grant plus an easy manual top-up path is safer than
-a generous grant plus sophisticated fraud detection, and it is the only version of this that
-one maintainer can operate.
+### Completion and browser handoff
 
-### Surfaces to build
+- Signup remains in the extension. Add a branded completion page with **Open EditorLM** and clear retry/recovery guidance.
+- The direct callback does not automatically pass through `app.editorlm.com`. Update/test redirect allowlists, email templates and the extension callback together.
+- Use a supported code-exchange/PKCE flow with state and proof of possession bound to the initiating client. Validate provider support in an integration test before replacing the current callback; never invent an unsupported Auth exchange or fall back to bearer tokens in URLs.
+- Never put long-lived access/refresh tokens in account-page URLs, logs or analytics. Handoff codes must be opaque, single-use, short-lived, purpose-bound and redeemable only by the intended recipient.
+- Reuse authentication when opening the account page from the extension; do not routinely request a second email. Expired/unavailable credentials may require sign-in.
+- Use secure HttpOnly cookies, appropriate SameSite policy, CSRF protection, exact redirect allowlists and no third-party scripts on completion pages. Redact sensitive URL parameters and suppress referrer leakage.
+- Browser and extension sessions have separate secure storage. Do not share one rotating refresh token across independent clients.
 
-- `app.editorlm.com` signup and sign-in pages, plus the auth-completion page Stage 14
-  already requires (succeeded / return to EditorLM / **Open EditorLM** action).
-- An account page showing plan, current balance, and credit history rendered from the
-  ledger — the reason a ledger exists is that this page can explain the balance.
-- A "request more credits" path for an exhausted account: a form that reaches the
-  maintainer, not a dead end.
-- An admin page: look up an account, grant credits, suspend, and view aggregate usage.
-  Manual grants write `admin_manual_grant` rows with the acting admin recorded in `reason`.
-- Extension: the exhausted-balance message points to the account page. The panel's cached
-  balance snapshot already exists; extend it to show the balance in credit terms and a link.
+### Authentication implementation contract
 
-Admin actions must authenticate as an EditorLM administrator and must not require the
-Supabase service-role key to be present anywhere the skill service can reach — the skill
-service intentionally holds only the publishable key, and Stage 14 records that as a
-boundary worth protecting.
+1. The extension creates a cryptographically random state and PKCE verifier, stores them outside the project, and starts email sign-in. Keep the verifier off URLs and server logs.
+2. The approved HTTPS completion route validates the Auth result and preserves the initiating-client binding. Display success only after verification; provide **Open EditorLM**, expired-link and retry states.
+3. The desktop callback receives only state and a short-lived exchange code. Exchange requires the original verifier; consume the code atomically. Wrong-client, expired and replayed codes fail without changing an existing session.
+4. Store the resulting desktop session in `SecretStorage`; discard pending flow secrets on success, expiry or cancellation. Opening the link in a different browser must not bypass the initiating desktop binding.
+5. Account-page handoff uses a distinct purpose-bound flow and server-side browser session. Bind redemption to that browser session; exchange only after confirming the initiating extension. Do not reuse the desktop refresh token or allow handoff to bypass administrator MFA.
 
-## Phase B — paid subscriptions and top-ups
+- Initial implementation defaults: handoff codes expire after 60 seconds; pending desktop sign-in state after 15 minutes. Align the actual Auth-email expiry with the flow and verify supported provider settings before release.
+- Use explicit production callback/return URLs, not wildcard or client-selected destinations. Development redirects stay in isolated test configuration.
+- Prevent account enumeration in sign-in responses. Apply server-enforced resend limits; a UI countdown alone is insufficient.
+- Test Windows and macOS, the EditorLM profile, another default VS Code profile, a closed application and concurrent sign-ins. If the correct profile cannot be targeted automatically, give one clear recovery action; never deliver credentials to a different profile silently.
+- Keep old supported clients working during rollout through an explicit compatibility window. Do not remove their callback until the minimum supported version and upgrade path are published.
 
-Goal: a monthly subscription that grants a renewing credit allotment, plus one-time top-ups
-when a user exhausts it mid-month.
+### Transactional email
 
-### Flow
+- Use the existing production SMTP sender if it passes verification; otherwise select and configure a provider before public signup. No additional provider purchase or DNS change is authorized by this plan.
+- Send as **EditorLM** from a verified domain mailbox, with a monitored support reply address. Keep credentials in the appropriate server secret stores, never in repository/client configuration.
+- Separate authentication mail from administrative digests/alerts so an alert burst cannot exhaust sign-in capacity. Configure provider quotas and monitor remaining capacity.
+- Templates: sign-in, invalid/expired-link guidance, credit-request acknowledgement, weekly admin digest and incident alert. Use the selected supported language, no document information, tracking pixels or marketing content.
+- Verify SPF/DKIM and domain alignment; configure DMARC after reviewing legitimate senders. Check bounce/rejection handling and representative inbox delivery before opening signup.
+- Do not reuse an expired sign-in message or issue repeated automatic OTPs after an uncertain send. Show a safe resend action; notification retries use stable message identities and the outbox.
+- Record only template ID, delivery status, timestamps and sanitized error codes. Restrict recipient data to delivery needs and apply the retention/deletion rules; no OTPs or login URLs in logs.
 
-1. The account page offers a plan. A **Stripe Checkout** session is created server-side on
-   Render and the user is redirected.
-2. Stripe handles the card, the subscription, the invoice, and tax. EditorLM stores
-   `billing_customer_id`, `billing_plan_id`, and `billing_status` on the existing account
-   columns — no card data, ever.
-3. A **verified webhook** on Render receives `checkout.session.completed`,
-   `invoice.paid`, `customer.subscription.updated/deleted`, and payment-failure events. It
-   writes ledger rows keyed by the Stripe event id, so replays are no-ops.
-4. Subscription renewal writes `monthly_subscription_grant` with `expires_at` at the period
-   end. A top-up purchase writes `paid_topup` with no expiry.
-5. The **embedding gateway never calls Stripe.** It continues to check the cached balance
-   and the account status exactly as it does today. This is the property Stage 7's
-   acceptance criteria already commit to, and it is what keeps the request contract stable.
-6. The **Stripe Customer Portal** handles payment methods, invoices, plan changes, and
-   cancellation, so EditorLM builds none of those screens.
+### Persistence and revocation
 
-### Decisions this phase forces
+- Preserve `SecretStorage` across folders in the same profile. Coordinate refreshes across windows; transient network failures must not erase valid credentials.
+- Configure/verify no product session time-box or inactivity timeout; retain refresh-token rotation. Access tokens still expire and refresh.
+- Signout, revocation, profile deletion, OS credential loss or security events can require sign-in. Ordinary upgrades/reinstalls must not intentionally clear credentials.
+- Suspension blocks new remote work through server account-status checks, including recovery. Existing JWTs may remain cryptographically valid until expiry.
+- Use supported Auth administration for refresh-session revocation. **Do not mutate provider-owned `auth.sessions` or refresh-token tables directly.**
+- The earlier blanket no-service-role proposal does not supply an Auth-admin mechanism. Keep the ban in the extension and skill service; approve a supported isolated Auth-admin integration and credential boundary before automated revocation/deletion. Until then, use an explicit provider-dashboard operator step.
+- Define in-flight handling: settle already-dispatched completed work once; prohibit new dispatch after suspension. Revocation does not replace account authorization.
 
-- **Customer-facing unit.** Bill in abstract EditorLM credits, not provider tokens, so a
-  provider price change does not change the published price or the user's mental model.
-  `embedding_service_config` already separates model and pricing version from the enforced
-  balance, which makes a credits-per-token conversion a configuration value rather than a
-  schema change. Tokens remain the internal accounting unit.
-- **Renewal semantics.** Recommended: the monthly grant expires at period end (use it or
-  lose it) while purchased top-ups roll over indefinitely. This is the common expectation
-  and it bounds EditorLM's liability. It requires the expiring/non-expiring bucket split
-  noted above.
-- **Failed payment.** Define the dunning path: which Stripe event moves the account out of
-  `active`, whether a grace period applies, and whether an unpaid account keeps read access
-  to its own history. Local projects and local vectors are unaffected either way — nothing
-  is hosted — which makes a hard stop on new embedding requests an acceptable failure mode.
-- **Tax and jurisdiction.** Israeli VAT handling, Stripe Tax configuration, invoice
-  requirements, supported countries and currency, and the terms/refund policy must be
-  settled before the first charge. This is a business gate, not an implementation step.
+### User and administrator pages
 
-## Sign-in persistence on a device
+- Account page: available/reserved/spent credit, paginated history, plan/payment status and request-more-credits action. Mark stale/offline panel snapshots; the server decides spendability.
+- Admin page: look up a known email/account ID; grant/remove credit, suspend/reactivate, disable skills, manage admin roles and request deletion. No unnecessary browsable user directory.
+- Require reason/stable action ID for credit changes, additional confirmation above a configured ceiling and typed deletion confirmation.
+- Audit actor, target, action, result and time; successful changes and audits commit together. Apply the administrator policy below.
+- Bootstrap the first administrator through an audited operator action. Prevent self-service escalation and accidental removal of the last administrator.
+- Suspension/skill disablement does not confiscate credit. Reactivation preserves it.
+- Exhausted credit does not disable skills. A future paid subset needs per-skill authorization, not merely a different `plan` string.
+- Skill retrieval without embeddings may suggest harvesting but proves nothing about local source processing, which the server cannot observe.
 
-Already implemented and worth stating so it is not rebuilt: the session is stored in
-`vscode.SecretStorage` under `editorlm.accountSession`, which is scoped to the VS Code
-installation and profile rather than to a workspace. Opening another project folder in the
-same EditorLM profile does not require signing in again, and `editorlm.supabaseUrl` and
-`editorlm.supabasePublishableKey` ship as package defaults so a folder without
-`.vscode/settings.json` is still configured. An expired access token is refreshed
-automatically; only a rejected refresh (`400`/`401`) deletes the session and requires a new
-sign-in.
+### Administrator policy
 
-Two things remain undefined and belong in Phase A:
+- Start with one administrator: the owner's existing verified account, explicitly assigned by an audited operator action. No separate shared login and no automatic admin role based on email/domain.
+- Require MFA for every admin session, including read access. A magic link or extension-to-browser handoff alone does not grant administrative access. Ordinary users retain the normal sign-in flow.
+- Verify the active account, current protected admin role and verified MFA assurance on every server/RPC request. Hiding controls in the UI is not authorization; removing a role takes effect on the next request.
+- Require fresh MFA verification within five minutes for credit changes, suspension/reactivation, skill disablement, role changes and deletion. Use a trusted authentication timestamp, not a token-refresh timestamp or client claim. This step-up does not end the ordinary user session.
+- Require a reason for every administrative change. Credit changes retain stable operation IDs; amounts above the configured ceiling need an additional explicit confirmation. Deletion requires typing the target identifier. Confirmation does not replace MFA.
+- Enforce last-administrator protection transactionally, including concurrent role removal, suspension and deletion. A new administrator must enroll in MFA before using admin access.
+- Restrict the admin surface to account status, credit, usage aggregates and authorized account actions. No project content, provider secrets, arbitrary SQL or generic proxy actions.
+- Keep user-scoped database access for ordinary admin operations; grant only specific protected RPCs. Auth revocation/deletion uses a separate server-only adapter exposing those exact operations. No privileged credential in the browser, extension, managed-skill service or logs.
+- The exact supported Auth-admin credential remains a launch prerequisite. Do not introduce a broad service-role key silently. Until that integration is approved, require an explicit provider-dashboard operator step and report incomplete revocation/deletion truthfully.
+- Record successful mutations atomically with their audit entry; record denied/failed attempts separately without tokens or secrets. Alert on admin-role changes and account deletion. Audit failure blocks a mutation rather than allowing an unlogged change.
+- Recover lost admin MFA through a verified, audited provider/operator recovery procedure. Do not add an email-only MFA bypass or a shared recovery account in EditorLM.
 
-- **Session lifetime policy.** JWT expiry and refresh-token rotation/reuse-interval are
-  Supabase project settings currently left at their defaults. Set them deliberately,
-  record the values, and state the expected re-sign-in frequency in support material.
-- **Re-sign-in after reinstall.** Reinstalling or resetting the isolated `EditorLM` VS Code
-  profile clears secret storage. The account page should make recovery obviously
-  self-service — enter the email, get a link — so a wiped profile is never a support ticket.
+## Phase B — subscriptions and fixed packs
 
-## Explicit boundaries
+### Payment flow
 
-- No card numbers, no card data, and no payment-form rendering in EditorLM or in the
-  extension. Stripe holds all of it.
-- The embedding request contract from Stage 7 does not change:
-  `embed(chunks, model) -> vectors, usage`.
-- The ledger stores account ids, kinds, token counts, timestamps, and external references.
-  It never stores chunk text, source paths, source filenames, project names, summaries,
-  vectors, or Codex data.
-- No hosted projects, no hosted vectors, no cloud sync. Billing adds no new user data
-  category beyond payment identifiers held by Stripe.
-- The skill service keeps only the publishable Supabase key. A service-role key must not
-  be introduced there to support admin or billing features.
-- No generic provider proxy endpoint is added for any billing reason.
+1. Create Checkout server-side for the authenticated account using allowed prices/products and server-controlled grant amounts. Never trust client amounts or arbitrary customer IDs.
+2. Verify signatures over the raw webhook body. Keep a bounded durable event inbox with unique event ID, processing state and retry/error metadata; avoid unnecessary full payload retention.
+3. Resolve trusted customer/account mapping and validate payment state, product, currency and entitlement rule.
+4. Grant monthly credit only for qualifying paid invoice lines. Checkout completion and invoice-paid must not each grant the initial subscription credit.
+5. Grant fixed-pack credit only after confirmed successful payment, including delayed-payment handling. Checkout completion alone is not proof of payment.
+6. Deduplicate event delivery by event ID **and** credit posting by stable invoice/payment business key. Different events for one payment still yield one grant.
+7. Commit posting and event-processing state atomically where possible; durable retries/reconciliation cover external boundaries. Acknowledge only durably accepted work; asynchronous processing requires a retrying worker.
+8. Reconcile reordered events against authoritative payment state. Stale events must not overwrite newer state. Alert on unmatched payments.
+9. Use the hosted portal for supported billing actions. No Stripe call occurs on the embedding hot path.
 
-## Migration and work order
+### Commercial rules
 
-Each migration is additive and independently deployable, matching the Stage 14 rule that a
-deployment must roll back without a schema change.
+- Show plan/pack price, currency and included credit clearly. A pack presentation does not remove the customer's ability to calculate an effective rate.
+- Roll over unused credit; no calendar/invoice balance reset.
+- Failed renewal withholds only its unpaid grant. Do not suspend the account or remove previous credit/skills because the subscription lapses.
+- Decide before charging: monthly grant, packs, upgrades/downgrades, proration, trials, discounts, duplicate subscriptions, cancellation, refunds and chargebacks.
+- Refunds/chargebacks differ from failed renewal. Approve consumed/reserved-credit handling before automating negative adjustments.
+- Confirm merchant eligibility, markets, currencies, tax/invoices, terms and retention with appropriate business/accounting advice. This plan does not establish legal compliance.
 
-1. `credit_ledger`, `credit_entry_kind`, indexes, and `security definer` write functions.
-   Backfill one `admin_manual_grant` row per existing account equal to its current
-   `allowance_tokens`, and one aggregate `embedding_usage` row per account equal to its
-   current `used_tokens`, so today's balances reconcile from day one.
-2. Wire `complete_embedding_request` to write an `embedding_usage` row in the same
-   transaction as the existing cache update. Extend the pgTAP suite to assert ledger and
-   cache agreement, then run both the pgTAP suite and the concurrent-reservation
-   integration test against the migrated database before deployment — the same gate
-   Stage 7 applied.
-3. Signup configuration row and the revised `on_auth_user_created` trigger, deployed
-   **behind a disabled flag** so the self-signup gate opens as an operational decision
-   rather than as a side effect of a migration.
-4. Render web tier: signup, sign-in, auth-completion, account page, admin page. Custom
-   domain and stable origin first, per Stage 14's decoupling rule.
-5. Abuse controls, spend alerting, and the signup kill switch. Then enable the flag.
-6. Extension: credit-based balance display and links to the account page.
-7. Phase B: Stripe products, Checkout, webhook, Customer Portal, expiring-bucket balance,
-   dunning, tax. Gated on approved pricing.
+## Operations, cost and notifications
+
+### Minimal metrics
+
+- Keep one UTC daily aggregate per account: successful provider tokens, customer-charged tokens, requests, allowance/rate rejections, skill requests and schedule lookups. Use nonnegative bigint counters.
+- Separate charged/uncharged recovery usage. Customer debits alone understate provider cost.
+- Snapshot model, pricing version and rate for provider usage; aggregate by version when needed. Do not reprice historical usage using today's rate.
+- Persist rejection counters outside transactions that raise exceptions, or return structured denials from a committing transaction. Arbitrary client-submitted counters are not trustworthy.
+- Deduplicate metric retries by operation identity. Financial reconciliation must not rely on best-effort telemetry.
+- Daily account aggregates reveal activity dates. Restrict access and apply the retention policy below; they are not anonymous. Dashboard queries must label their retained reporting window rather than presenting a one-year count as lifetime activity.
+- No document text, names, paths, summaries, queries or vectors in metrics.
+
+### Cost units
+
+```text
+estimated_cost_microusd = provider_tokens * rate_microusd_per_million / 1,000,000
+estimated_cost_usd      = provider_tokens * rate_microusd_per_million / 1,000,000,000,000
+```
+
+- The checked-in seed rate is 130,000 micro-USD/million tokens. At that illustrative rate, 2M tokens cost $0.26; 1,000 fully used free grants cost $260. This is not current-price verification or total operating cost.
+- Use precise arithmetic and round only for display. Include provider-paid recovery; flag unsettled/unknown provider usage instead of assuming zero.
+- Reconcile estimates with provider billing. Auth/email/hosting/payment fees are separate costs.
+- Unspent service credit can grow with grants and shrink with use. Its provider-cost estimate is not automatically its financial-accounting valuation.
+- Keep estimated future redemption cost at current rates separate from historical spend. Do not assert a yearly subscription-cost bound before deciding its grant size.
+
+### Dashboard and alerts
+
+- Show signups, embedding-active accounts, activation, cost estimates, outstanding credit, quota friction, high consumers by account ID and reconciliation/webhook health.
+- No embeddings does not mean no local work. Label metrics accordingly.
+- Send a weekly digest even with zero activity; include accounts needing credit and unresolved incidents.
+- Alert on configured spend/signup/skill thresholds, missing entitlements, drift and webhook failures. Invalid signatures do not prove money moved.
+- Prefer database scheduling where available; verify `pg_cron`/`pg_net` support and permissions. Email invocation still needs authentication and secrets.
+- Reuse the production sender identity through a supported delivery path, not an assumed Auth mail API.
+- Use a pending/sent/failed outbox, retry/backoff and stable deduplication keys. Distinguish provider acceptance from confirmed delivery.
+- Define evaluation frequency and alert latency; polling is not instantaneous. Deduplicate repeats while allowing escalation/recovery notices.
+- Monitor scheduler freshness independently: a dead scheduler cannot reliably alert on its own failure.
+
+### Initial operational settings
+
+These are implementation defaults, not claims about deployed settings. Keep them server-configurable and record changes in the admin audit.
+
+| Setting | Initial value / behaviour |
+| --- | --- |
+| Incident owner | Bootstrap owner administrator; verify the notification address before rollout. No broadcast to all users. |
+| Weekly digest | Sunday 09:00, `Asia/Jerusalem`; report the preceding complete UTC days and label the reporting interval. Handle daylight-saving changes without duplicate sends. |
+| Threshold evaluation | Every 5 minutes; alerts are not instantaneous. |
+| Ledger/hold reconciliation | Hourly, plus after cutover and manual incident recovery. |
+| Independent health checks | Every 5 minutes; alert after two consecutive failures. Check both service health and last successful scheduler runs. |
+| Missed scheduler runs | Alert when a 5-minute job is over 15 minutes stale or reconciliation is over 2 hours stale; allow an explicit bounded maintenance window. |
+| Retention cleanup | Daily; alert if the last successful cleanup is over 26 hours old. Enforce eligibility expiry even before physical purge. |
+| Notification retry | Backoff at 1, 5, 15 and 60 minutes, then hourly up to 24 hours. Leave a visible failed item and escalate through independent monitoring. |
+| Alert deduplication | One initial notification per condition/account/UTC day; send recovery and severity-escalation notices separately. Never suppress the underlying dashboard incident. |
+
+- Define aggregate cost and per-account token thresholds in deployment configuration; require explicit owner-approved values before opening signup. Do not infer a spending budget from the 2M free grant.
+- Threshold crossing raises an alert, not account suspension or credit removal. The separately configured emergency circuit breaker must have an approved budget, clear paused-service message and explicit resume action.
+- Configure signup and skill-volume thresholds before the pilot; compare them with the pilot baseline before public launch. These signals are not proof of abuse.
+- A zero-activity digest must arrive. Test SMTP failure with a functioning independent dashboard/monitor; email cannot be the only evidence that email is broken.
+
+## Account deletion and retention
+
+- Approve retention by category: identity, redemption, ledger, payment reference, admin audit, daily aggregates and provider records.
+- The minimal grant-redemption identifier is an approved exception to account deletion, solely for repeat-grant prevention. Keep it independent of account cascades, disclose it to users, and delete it automatically one year after account deletion. Other retained records need their own policy.
+- Free accounts still raise anti-abuse/audit questions. Absence of payment does not mean nothing needs retaining.
+- Block new service work, revoke sessions through the approved mechanism, resolve in-flight holds, then delete/anonymize according to policy.
+- For paid accounts, address active subscriptions and pending payments/webhooks; prevent future charges and recreation from late events.
+- Do not cascade financial history by default. Stripe invoice retention alone does not establish EditorLM's own retention/reconciliation obligations.
+- Specify pseudonymous billing references and retention-safe foreign keys before the migration. Exceptional cleanup requires authorization/audit.
+- Account deletion never deletes local files or vectors. Explain the separate local cleanup action.
+
+### Retention schedule
+
+The one-year durations below are approved product policy, not legal retention determinations. Each period starts at the event specified in its row.
+
+| Record | Duration / starting point | Deletion behaviour |
+| --- | --- | --- |
+| Daily account usage aggregates | One calendar year after the end of the UTC activity day. | Purge automatically; delete earlier on account deletion. No copies in another analytics store. |
+| Administrator/security audit | One calendar year from the action. | Purge automatically; on account deletion remove email/display name and retain only the minimal pseudonymous actor/target reference needed for the remaining audit period. |
+| Closed notification-delivery records | One calendar year from completion. | Retain status/error code, not email bodies; purge automatically. Open failures stay in the operational queue until resolved, with age alerts. |
+| Free-grant redemption identifier | Approved: one calendar year from account deletion. | Delete automatically at expiry; no extension by lookup or retry. |
+| Active-account ledger and settlement/idempotency records | Retain the history needed to explain the current balance and prevent duplicate charges/grants while the account exists. | Excluded from annual telemetry cleanup; old grants do not expire or disappear from the balance. |
+| Deleted free-account ledger and settled request records | Approved: one calendar year from account deletion. | Retain minimal pseudonymous reconciliation records, then purge automatically, subject to the closure requirements below. |
+| Paid-account ledger, payment references and related records | Decide the required duration and its starting event before collecting payment. | No automatic one-year purge. Implement the approved financial retention/deletion policy before paid launch. |
+
+- Restrict audit access to administrators and retention jobs. Pseudonymous IDs are still sensitive; do not label the retained audit anonymous.
+- A scheduled cleanup uses original timestamps, never last-read/update time. Test expiry boundaries and alert on overdue cleanup; normal requests cannot reset retention.
+- Never delete unresolved reservations or payment/operation deduplication keys as part of log cleanup. Their lifecycle belongs to accounting/recovery, not telemetry.
+- Apply the same policy to exports, email recipients, provider logs and backups. Before launch, document actual backup expiry and ensure restore procedures reapply deletions before restoring service; do not claim immediate erasure from immutable backups.
+
+### Closing account records
+
+1. Distinguish account deletion from subscription cancellation. Cancellation preserves the account and its balance. Before deletion, display the remaining balance and warn that deletion permanently cancels it and re-registration will not restore it; require separate explicit confirmation of this consequence. An administrator's typed confirmation does not replace the user's approval.
+2. Stop new dispatch and reconcile in-flight requests before completing deletion. Never release a hold merely because deletion was requested if provider work may already have completed.
+3. Preserve only entry kind, token amount, timestamps, stable operation/reconciliation references and a pseudonymous account reference for the applicable retention period. Remove email, display name, unnecessary free-text reasons and session credentials. Preserve historical pricing metadata where needed to explain recorded cost.
+4. Keep the deleted-account accounting reference separate from the email-redemption HMAC. Use neither for marketing or analytics; retained accounting records must not silently extend the approved one-year repeat-grant restriction.
+5. Late callbacks must not recreate a deleted account or issue another grant. Reconcile legitimate pending outcomes through the closed-account procedure; reject unrelated stale operations.
+6. At expiry, purge related closed ledger/request records consistently. An unresolved accounting exception needs a recorded reason, owner and review deadline; it must not silently become indefinite retention. Keep the original deletion/expiry timestamps.
+
+- One-year retention of minimal deleted free-account records is approved, in addition to the minimal redemption identifier. Disclose both exceptions separately. Retained history is an audit record, not recoverable credit.
+- After user confirmation, stop new operations, settle in-flight work and cancel the final unused balance atomically with account closure. Post a negative `adjustment` with a stable `account-closure:<account-id>` operation key and explicit closure reason; preserve the original ledger entries. Skip a zero adjustment. Retries cannot cancel twice or leave a spendable closed account.
+- Record the warning version and confirmation time. If deletion fails before closure, do not report success or silently discard credit. Reconcile and report the actual closure state after partial external failures.
+- This approved cancellation applies only to explicit account deletion, not subscription cancellation, suspension or inactivity. Paid-account refund obligations and published terms remain pre-payment gates; this product decision does not settle them.
+- Financial-record retention for paid accounts remains a pre-payment gate. Do not assume that deleting the Auth user or retaining invoices at the payment provider settles it.
+
+## Migration and rollout order
+
+1. **Inventory:** record deployed migrations, balances/holds, period bounds, pending accounts, missing skills and 2M uplift scope. Resolve Phase A prerequisites below.
+2. **Ledger:** add schema/restricted functions. Backfill positive `opening_balance = allowance_tokens` and negative `opening_usage = used_tokens`, skipping zeros; use stable migration keys.
+3. **Atomic cutover:** backfill and switch every writer under consistent locking or maintenance. No interval may accept unrecorded grants or double-count completions. Preserve holds and settle once afterward.
+4. **Verification:** run existing pgTAP, concurrency and recovery tests plus ledger/authorization/reconciliation cases. Preserve published RPC signatures; test older clients against additive response fields.
+5. **Provisioning:** fix future skill rows, verification transitions and invitation handling; keep signup disabled. Preserve suspended/deleted/disabled states.
+6. **Surfaces:** deploy separate web service, sender/domain configuration, secure handoff, admin operations and extension balance/links. Complete supported Auth administration before exposing automatic revocation/deletion.
+7. **Operations:** deploy metrics, reconciliation, alerts, external freshness monitoring and abuse controls; test failures and kill switches.
+8. **Pilot:** test signup, cross-folder sessions, grants, embedding/recovery, exhaustion and support. Enable self-signup only after Phase A acceptance.
+9. **Paid launch:** resolve Phase B gates and test payments/refunds/reconciliation in the provider test environment. Enable Checkout separately.
+
+- Flags stop new signup/grants/checkout without deleting balances.
+- Additive SQL alone does not make rollback safe. Never restore an old writer that bypasses the ledger; use a compatible rollback build or roll forward.
+- Do not roll back by deleting posted records. Verify backups and document migration/recovery ownership before production cutover.
 
 ## Acceptance criteria
 
-Phase A:
+### Phase A
 
-- A user with no invitation can register at `app.editorlm.com`, receive the configured free
-  grant, sign in from the extension, and complete an embedding request.
-- The account page shows a balance and a credit history whose entries sum to that balance.
-- An administrator can grant credits to an exhausted account, and the effect is visible to
-  the user without an extension release.
-- A replayed signup, a double-submitted admin grant, and a retried trigger each produce
-  exactly one ledger row.
-- The embedding gateway's reserve/complete/release behaviour, request contract, rate limit,
-  and concurrency guarantees are unchanged, proven by the existing test suites.
-- Reconciliation reports zero drift between the ledger and the cached balance.
-- Signup rate limits, the disposable-domain blocklist, the spend alert, and the kill switch
-  are all demonstrated in a live test.
+- Verified uninvited signup receives one eligible grant and skill access. Unverified users receive no usable credit or skills.
+- Confirmed insert, later confirmation, retry, invite override, blocked domain and recreation follow the eligibility policy.
+- Higher grants, used amounts, holds, suspended accounts and deliberately disabled skills survive migration.
+- Ledger equals posted balance; available balance subtracts customer holds. Concurrent grant/settlement/release/removal preserve invariants.
+- Duplicate operations do not double-post; conflicting keys fail. Uncharged recovery never debits the customer.
+- Cross-account reads/writes, forged admin roles, direct grants and public webhook/metric posting fail authorization.
+- Admin tests reject missing/stale MFA, refreshed tokens without fresh verification, removed roles and direct RPC bypasses. Concurrent changes cannot remove the last administrator; audit failure prevents mutation.
+- Same-profile folders reuse sessions. Test expiry, parallel refresh, network failure, replay and wrong-recipient handoff on Windows/macOS.
+- Verify the completion page, closed-app/profile routing, 60-second handoff expiry, sign-in-state expiry, safe resend and older-client compatibility. No access/refresh token, verifier or login link appears in logs.
+- Suspension blocks new normal/recovery/skill requests. Supported session revocation works; reactivation preserves credit.
+- Panel/account pages distinguish available, reserved and stale balances; credit requests/manual grants work.
+- Historical cost does not change with today's price; provider-paid recovery is counted.
+- Injected drift, missed scheduler heartbeat, rejected requests and mail failures produce observable, deduplicated alerts and recoverable retries.
+- Verify sender authentication and delivery across representative providers; do not promise universal non-spam delivery.
+- Test zero-activity digest, daylight-saving scheduling, notification retries, independent scheduler/mail failure detection and daily cleanup freshness against the operational settings above.
+- Deletion follows approved retention/redemption policy and handles in-flight work. No source content enters records or alerts.
+- Test the one-year deletion-retention boundary: the retained identifier blocks only the repeat grant before expiry, ceases to disqualify signup at expiry, and is automatically purged. Lookups/retries do not reset the clock.
+- Test approved telemetry/audit expiry, early usage deletion on account removal, audit identity minimization and post-restore deletion replay. Cleanup must leave credit balances, reservations and accounting idempotency intact.
+- Test closed-account reconciliation, late callbacks and coordinated free-record expiry. Deleting accounting history must not recreate an account, double-charge work, change another account's balance or extend redemption eligibility restrictions.
+- Test that deletion without separate credit-cancellation confirmation is blocked; confirmed closure settles holds and posts the final balance adjustment once. Zero-balance closure posts no zero entry. Cancellation/suspension preserve credit; re-registration does not restore cancelled credit.
 
-Phase B:
+### Phase B
 
-- A subscription purchase grants credits through a verified webhook, and a replayed webhook
-  event grants nothing further.
-- A top-up purchase adds credit that survives a period boundary; an unused subscription
-  grant expires with a visible `expiry` entry.
-- The embedding gateway makes no Stripe call on any request path.
-- A failed payment moves the account to the documented state and produces an accurate
-  user-facing message, with local projects and local vectors unaffected.
-- Invoices, VAT, and refunds are handled by Stripe and match the published terms.
+- Duplicate deliveries and different events for one invoice/payment produce one grant.
+- Initial checkout plus invoice-paid, delayed payment, failure and reordered events yield correct state.
+- Paid credit survives period boundaries; failed renewal preserves prior credit and skills.
+- Refund, chargeback, plan change and deletion with pending webhooks follow approved rules; no silent debt policy.
+- Reconciliation finds paid-but-uncredited operations and safely replays them.
+- No Stripe call occurs on the embedding hot path; local project/retrieval behaviour is unchanged.
 
-## Open decisions
+## Open decisions and launch prerequisites
 
-1. The free-grant amount, set from measured corpus costs.
-2. The credits-per-token conversion and the published price.
-3. Renewal semantics (recommendation above: subscription grants expire, top-ups do not) and
-   the exact expiring/non-expiring balance representation.
-4. Whether Phase A's admin surface is a Render page or a maintainer-only script for the
-   first cohort. A script ships sooner; a page is the thing that eventually has to exist.
-5. Dunning policy and grace period.
-6. Israeli VAT, Stripe Tax configuration, supported countries, currency, terms, and refund
-   policy.
-7. Supabase session lifetime and refresh-token rotation values.
-8. Whether skill-service access remains coupled to a single account status or becomes a
-   separately priced entitlement — `skill_entitlements` already allows the split.
+| Item | Gate |
+| --- | --- |
+| Subscription price, monthly grant and pack sizes/prices | Phase B. |
+| Merchant eligibility, markets, currency, tax/invoices, terms and refunds | Phase B; validate provider fit before investing in its integration. |
+| Plan changes, proration, cancellation and consumed-credit refunds/chargebacks | Phase B. |
+| Backup expiry, redemption key rotation and disclosure | Phase A. One-year retention is approved for usage, closed notifications, admin audit and the redemption identifier, measured from their respective events above. Paid-record retention remains a Phase B gate. |
+| Supported Auth-admin integration and verification of administrator policy | Phase A admin launch. MFA and five-minute step-up rules are specified above; the exact privileged Auth credential/integration still requires approval. No privileged keys in extension/skill service. |
+| SMTP/Auth integration verification and approved alert/spend thresholds | Phase A readiness. Callback requirements, email policy, owner routing and scheduling defaults are specified above. Verify provider capabilities and delivery; approve numeric budget/volume thresholds before opening signup. |
+| Scope/deployment status of the broad 2M allowance uplift | Verify before migration; do not infer production state from this plan. |
+
+Pricing does not block free-signup development. Security, retention and operational readiness **do** block public launch. These prerequisites do not change the settled grant, rollover or failed-payment policy.
