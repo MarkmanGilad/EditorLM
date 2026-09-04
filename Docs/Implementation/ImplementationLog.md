@@ -1,5 +1,44 @@
 # EditorLM Implementation Log
 
+## 2026-09-05 — Project-independent capability choices, source only
+
+Moved the initial language, agent and optional-capability choices ahead of project
+folder selection. The authenticated signed catalog can now populate the full setup
+page in an empty VS Code window. Continuing requires at least one agent, stores only
+an account-bound two-hour setup draft, then opens the native folder picker. The new
+project window resumes that draft automatically; package resolution, the inline
+transaction summary, host consent, downloads and project creation remain inside the
+selected project context. Existing configured projects ignore and clear a stale draft.
+
+The final review also prevents duplicate setup panels, restores the setup page when
+folder selection is cancelled, retires stale discovery stubs when a user skill becomes
+incomplete, and treats a damaged user-skill ownership receipt as recoverable without
+deleting existing native files. Explicit user Explorer exclusions are preserved.
+
+Compile and the full Windows suite passed: **285 Node tests passed, 2 optional tests
+skipped (287 total), and 46/46 Python tests passed**. The restricted run denied the
+DPAPI fixture; its isolated rerun passed with local Windows permission. No version
+bump, release build, installation, signing, deployment, commit or push was performed.
+Native installed-flow evaluation remains open.
+
+## 2026-09-04 — Visible user skills and dual-host discovery stubs, source only
+
+Exposed the canonical `.editorlm/skills/user/` subtree in the normal Explorer while
+retaining clean-view exclusions for managed state, tools, law, processed content and
+managed native envelopes. A valid user-owned `SKILL.md` now produces independent,
+hash-owned discovery stubs under `.agents/skills/` and `.claude/skills/` for the
+selected hosts; the editable body is not duplicated. Workspace changes resynchronize
+the stubs. Incomplete skill bodies are preserved but excluded from native discovery;
+foreign native-name collisions are preserved and reported without blocking discovery
+on the other host. Removal retires only unchanged
+EditorLM-owned stubs, and managed refresh/reset continues to preserve user content.
+
+Compile and the full Windows suite passed: **282 Node tests passed, 2 optional tests
+skipped (284 total), and 46/46 Python tests passed**. The restricted run denied the
+DPAPI fixture; its isolated rerun passed with local Windows permission. No version
+bump, release build, installation, signing, deployment, commit or push was performed.
+Project-independent onboarding and native installed-host evaluation remain open.
+
 ## 2026-09-04 — Review rounds four through thirteen corrected, source only
 
 Post-review correction: the setup page had begun requiring the project capability

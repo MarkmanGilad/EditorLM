@@ -40,8 +40,22 @@ function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unk
     document: { querySelector: () => form, getElementById: (id: string) => elements.get(id), querySelectorAll: () => [], createElement: () => new Element() },
     window: { addEventListener: (_name: string, callback: typeof receive) => { receive = callback; } },
   });
-  return { html, inputs, elements, messages, saved: () => stored, change: (id: string) => listeners.change({ target: elements.get(id) }), receive: (data: unknown) => receive({ data }) };
+  return { html, inputs, elements, messages, saved: () => stored, change: (id: string) => listeners.change({ target: elements.get(id) }),
+    submit: () => listeners.submit({ preventDefault() {} }), receive: (data: unknown) => receive({ data }) };
 }
+
+test("pre-project onboarding keeps the full choices and continues to folder selection", () => {
+  const page = render({ revision: "pre-project:account", preProject: true, ids: ["provider.codex"] });
+  assert.match(page.html, /Continue to project folder/);
+  assert.match(page.html, /before any package is downloaded/);
+  assert.equal(page.inputs[0].checked, true);
+  page.submit();
+  assert.equal(page.messages.at(-1).action, "chooseProject");
+  assert.deepEqual(Array.from(page.messages.at(-1).hosts), ["provider.codex"]);
+  assert.equal(page.elements.get("install")!.disabled, true);
+  page.receive({ resumeChoices: true });
+  assert.equal(page.elements.get("install")!.disabled, false);
+});
 
 test("wizard preserves same-revision drafts but canonical state wins after install or account change", () => {
   const first = render({ revision: "account-project-state-1", ids: ["provider.codex"] });

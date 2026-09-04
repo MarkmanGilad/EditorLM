@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import type { SourceInventory } from "../sources/sourceDiscovery.js";
 import type { BasicProcessingSummary } from "../sources/basicProcessing.js";
 import type { EditorLmAccountState } from "../gateway/accountService.js";
-export type PanelAction = "open-folder" | "open-setup" | "open-welcome" | "start-sign-in" | "sign-out";
+export type PanelAction = "open-setup" | "open-welcome" | "start-sign-in" | "sign-out";
 
 export interface EditorLmPanelState {
   initialized: boolean;
@@ -93,7 +93,6 @@ function getAccountAction(accountState: EditorLmAccountState, signInEmail?: stri
 }
 
 function getActionButton(action: PanelAction): string {
-  if (action === "open-folder") return '<button class="primary" data-command="open-folder">Open or Create Project Folder</button>';
   if (action === "open-welcome") return '<button class="primary" data-command="open-welcome">Review Usage Terms</button>';
   return action === "open-setup"
     ? '<button class="primary" data-command="open-setup">Choose Languages and Agents</button>'

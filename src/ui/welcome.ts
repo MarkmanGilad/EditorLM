@@ -46,8 +46,8 @@ export function getWelcomeHtml(state: WelcomeState): string {
         <p class="status">Keep VS Code open. If the email does not arrive, check Spam or Junk before requesting another link.</p>
         <div class="buttons">${accountAction}</div>`
     : !state.workspaceOpen
-      ? `<h2>Choose your project folder</h2><p>Open an existing folder or create a new one.</p>
-        <div class="buttons"><button class="primary" data-command="open-folder">Open or Create Project Folder</button></div>`
+      ? `<h2>Choose languages and agents</h2><p>Choose at least one agent and any optional capabilities. You will select the project folder next.</p>
+        <div class="buttons"><button class="primary" data-command="open-setup">Choose Languages and Agents</button></div>`
       : !state.initialized
         ? `<h2>Set up this folder</h2><p>Create the local EditorLM environment and register files already present under <code>sources/</code>.</p>
           <div class="buttons"><button class="primary" data-command="open-setup">Choose Languages and Agents</button></div>`

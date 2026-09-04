@@ -4,13 +4,14 @@
 
 **Current source version: 1.4.2; changes are not packaged.** Review rounds two through thirteen
 are implemented with per-topic correction tracking and regression coverage, ready for another code review.
-The whole track is still not complete: visible custom skills, folder-independent
-onboarding and native Windows evaluation remain open. No version bump, VSIX/EXE
+Folder-independent onboarding and visible custom skills are implemented in source.
+Native Windows evaluation remains open.
+No version bump, VSIX/EXE
 build, installation, publication, deployment, commit or push occurred in this pass.
 Existing 1.4.2 binaries predate these corrections and are unchanged.
 
-**Current verification:** compile passed; 279 Node tests passed, 2 skipped
-(281 total), and 46 Python service tests passed on Windows. The optional live
+**Current verification:** compile passed; 285 Node tests passed, 2 skipped
+(287 total), and 46 Python service tests passed on Windows. The optional live
 database and installed-Word tests were not enabled. The Windows DPAPI test passed
 with approved local permission after its sandbox-restricted attempt failed.
 
@@ -18,8 +19,7 @@ Historical 1.4.2 Windows checks: 256 Node passed, 2 skipped (258 total), 41 Pyth
 VSIX exclusion/module/tokenizer checks and Windows EXE build passed. The local UI
 preview confirmed Hebrew switching and inline confirmation/cancellation. Signed-in
 host discovery and full installation remain unverified. These historical results
-do not describe the current code pass; its results are above. Visible custom skills are
-added to the plan only; no folder was moved or exposed in this correction.
+do not describe the current code pass; its results are above.
 
 ### User trial corrections — 2026-09-04
 
@@ -31,9 +31,11 @@ added to the plan only; no folder was moved or exposed in this correction.
   choice. The regression verifies that the catalog is requested only for a genuinely
   new folder. No release artifact was built.
 - Fix the reproduced duplicate core-skill registration failure before another trial.
-- Retain the spacious setup page for this correction; the originally approved
-  project-independent onboarding flow is still unfinished and must not be described
-  as implemented. Sidebar remains compact during normal work.
+- The spacious capability page now opens before folder selection. It saves an
+  account-bound, two-hour setup draft, asks for the project folder next, and resumes
+  automatically in that folder. Package resolution, confirmation, download and
+  project creation still occur only in the selected project context. Sidebar remains
+  compact during normal work.
 - Display English and Hebrew OCR as included in the Windows installer, alongside
   optional French data; do not equate installer inclusion with fresh runtime verification.
 - Apply interface-language changes immediately, including Hebrew RTL, and preserve
@@ -42,15 +44,22 @@ added to the plan only; no folder was moved or exposed in this correction.
   summary and confirmation on the same page, not in a second modal. Agent-requested
   later installations still require native confirmation. Show Retry, Resume and
   connection verification only when relevant; group maintenance actions separately.
-- **Visible user skills (new user requirement):** make the custom user-skill folder
-  accessible in the normal project Explorer so users can add predefined skills.
+- **Visible user skills (implemented in source):** the canonical custom user-skill
+  folder `.editorlm/skills/user/` is accessible in the normal project Explorer so
+  users can add predefined skills.
   Managed `.agents/skills/editorlm-*` and `.claude/skills/editorlm-*` remain hidden and
   protected. Do not restore a general hidden-file reveal switch or add another file
   explorer. Resolve the visible folder name/location and native discovery for both
   agents while preserving the current `.editorlm/skills/user/` contents and ownership;
   do not silently move or delete existing skills. Acceptance: a user can open the
   folder from Explorer, add a custom skill, and have the selected host discover it;
-  managed updates/repair/uninstall must preserve it. This item is planned, not implemented.
+  managed updates/repair/uninstall must preserve it. EditorLM now creates separate
+  hash-owned discovery stubs in `.agents/skills/` and `.claude/skills/` for each
+  selected host while keeping one editable canonical body. A workspace watcher
+  refreshes valid additions, edits and removals. Incomplete skill bodies remain in the
+  canonical user folder but are excluded from native discovery; foreign native-name
+  collisions are preserved and reported without blocking the other host. A damaged
+  ownership receipt preserves existing native files and is rebuilt safely.
 
 **Production update — 2026-09-04:** after separate user approval, applied only
 `202609040001_editorlm_capabilities.sql` in an explicit transaction and published
@@ -105,7 +114,7 @@ The code is **not yet complete or releasable**. This update supersedes older inc
 
 **Updated product decision — 2026-09-04:** the user confirmed that there are no existing customers. Removed the 1.3.x entitlement exception and legacy-medical state/selection flow. Every medical skill or schedule request requires an explicit exact package version and current server authorization; core skills remain independent. Do not implement old-client transition windows, beta-project adoption, or one-time migration notices.
 
-**Current remaining work:** review round-two and round-three fixes; complete visible custom skills and project-independent onboarding; then perform separately scheduled isolated Windows setup, both-host discovery, French image OCR, interruption and uninstall evaluations. Coordinate the context-aware service deployment and verify state-bearing email callbacks before another trial. Signing and initial capability publication are already complete. Mac and old-client migration are out of scope. No release is authorized in this review pass.
+**Current remaining work:** perform separately scheduled isolated Windows setup, both-host discovery, custom-skill discovery, French image OCR, interruption and uninstall evaluations. Coordinate the context-aware service deployment and verify state-bearing email callbacks before another trial. Signing and initial capability publication are already complete. Mac and old-client migration are out of scope. No release is authorized in this review pass.
 
 | Work | Actual result | Remaining work |
 | --- | --- | --- |
@@ -514,7 +523,7 @@ Reproduced `capability_skill_collision` using the published core manifest: its s
 
 ### Remaining evaluation
 
-Native signed-in agent discovery, full installer lifecycle and representative French OCR remain open. The original project-independent entry flow remains unfinished; the current correction retains the setup page and folder requirement. Visible custom user skills are now an explicit planned requirement above, not a shipped claim. Do not describe passing unit tests or a browser preview as full installed VS Code validation.
+Native signed-in agent discovery, full installer lifecycle and representative French OCR remain open. The project-independent choice flow and visible custom user skills are implemented in source but still need installed-VS Code evaluation. Do not describe passing unit tests or a browser preview as full installed VS Code validation.
 
 
 ## Review comments, round two — setup and installation flow
@@ -588,19 +597,19 @@ account-bound confirmation and user files intact.
 | 7 — State and affordances | Give included English/Hebrew OCR informational styling. Use a real progress indicator or omit the static step chips. Verify canonical installed state independently of draft selections. Preserve drafts for locale changes/catalog retry only when scoped to the same account/project and unchanged canonical revision; installed state wins after an operation changes it. | Unchecked draft hosts cannot block checking installed connections; locale/retry retains valid edits; reload after install/disable cannot resurrect stale selections; included OCR cards do not look clickable. Include keyboard, RTL and high-contrast checks. |
 | 8 — Evidence | Compile and run relevant regressions followed by the full available Windows suite; keep live-database/Word opt-ins explicit. Update this plan's dispositions and counts from actual output. | Each finding has a named regression/result. No VSIX/EXE build, version increment, installation or deployment; installed-host tests remain separate from mocks/browser previews. |
 
-Visible custom skills and folder-independent onboarding are additional unfinished
-requirements, not resolved by these seven fixes. For custom skills, agree a normal
-Explorer-visible directory and native discovery for each host without duplicating
-editable user content or exposing managed directories. Test addition, modification,
-name collisions and preservation through repair/reset/uninstall for each host and
-both together. No source or skill folder is moved by this plan update.
+Visible custom skills were completed in the subsequent source-only pass. The normal
+Explorer exposes only `.editorlm/skills/user/` from the internal skill tree; one
+editable skill body produces separately owned native discovery stubs for each
+selected host. Automated coverage verifies addition, modification, removal, invalid
+content, name collisions and dual-host behavior. Managed refresh/reset preserves the
+canonical folder. Installed-host discovery remains evaluation work.
 
 ### Assessment
 
 The round-two corrections now have automated Windows regression evidence, not
 native-host certification. Re-review the changed code before deciding whether to
 build another Windows candidate. Visible custom skills and folder-independent
-onboarding remain unfinished; macOS remains deferred. Existing binaries do not
+onboarding are implemented in source; macOS remains deferred. Existing binaries do not
 contain this pass, and no new release was made.
 
 ## Review comments, round three — service connection, account registration and skill activation
@@ -659,7 +668,8 @@ query, and exercise actual email sign-in and both native hosts. An older service
 will fail closed for workflow/tool-guide context rather than serve unfiltered
 instructions. OCR row styling has not had a fresh visual evaluation. Independent
 body signatures remain a separate hardening decision, not a completed correction.
-Visible custom skills and folder-independent onboarding remain planned work.
+Visible custom skills and folder-independent onboarding were implemented in later
+source-only passes; native installed-flow evaluation remains open.
 No version bump, release build, installation, publication, deployment, commit or
 push was performed.
 

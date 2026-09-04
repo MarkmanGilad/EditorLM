@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import type { ProjectLayoutVersion } from "../core/projectLayout.js";
 import { atomicWrite } from "../shared/atomicWrite.js";
 import { readProjectCapabilities, writeProjectCapabilities, capabilityMapSection, medicalCapabilityId, type AgentHost } from "../capabilities/projectState.js";
+import { syncUserSkillEnvelopes } from "./userSkills.js";
 
 const assetRoot = path.join(__dirname, "..", "..", "..", "resources", "project-shell");
 const managedToolAssets = [
@@ -31,6 +32,7 @@ export async function refreshManagedProjectAssets(
 
   await fs.mkdir(path.join(projectRoot, ".editorlm"), { recursive: true });
   await replaceManagedSkillsWithEnvelopes(projectRoot, layoutVersion);
+  await syncUserSkillEnvelopes(projectRoot, capabilities.hosts);
   const baseRouter = renderManagedAsset(await fs.readFile(path.join(assetRoot, "AGENTS.md"), "utf8"), layoutVersion);
   await syncRouter(projectRoot, "codex", capabilities.hosts.includes("codex") ? baseRouter : undefined);
   await syncRouter(projectRoot, "claude", capabilities.hosts.includes("claude-code") ? baseRouter.replaceAll("AGENTS.md", "CLAUDE.md").replaceAll(".agents/skills", ".claude/skills") : undefined);

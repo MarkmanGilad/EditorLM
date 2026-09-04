@@ -1,5 +1,18 @@
 export const editorLmFileExclusionKeys = [
-  "**/.editorlm",
+  "**/.editorlm/excluded",
+  "**/.editorlm/knowledge",
+  "**/.editorlm/law",
+  "**/.editorlm/migrations",
+  "**/.editorlm/processed",
+  "**/.editorlm/skills/defaults",
+  "**/.editorlm/state",
+  "**/.editorlm/templates",
+  "**/.editorlm/tmp",
+  "**/.editorlm/tools",
+  "**/.editorlm/index.sqlite*",
+  "**/.editorlm/PROJECT_MAP.md",
+  "**/.editorlm/PROJECT_SETTINGS.md",
+  "**/.editorlm/WORK_LOG.md",
   "**/.vscode",
   "**/AGENTS.md",
   "**/.gitignore",
@@ -60,9 +73,10 @@ export function getProjectFileVisibilityState(
   workspaceLocal: FilesExcludeSetting | undefined,
   effective: FilesExcludeSetting | undefined = workspaceLocal,
 ): ProjectFileVisibilityState {
-  const clean = editorLmFileExclusionKeys.every((key) => workspaceLocal?.[key] === true);
+  const legacyRootHidden = workspaceLocal?.["**/.editorlm"] === true;
+  const clean = !legacyRootHidden && editorLmFileExclusionKeys.every((key) => workspaceLocal?.[key] === true);
   return {
     mode: clean ? "clean" : "show-editorlm",
-    limitedByOtherSettings: !clean && editorLmFileExclusionKeys.some((key) => effective?.[key] === true),
+    limitedByOtherSettings: !clean && (effective?.["**/.editorlm"] === true || editorLmFileExclusionKeys.some((key) => effective?.[key] === true)),
   };
 }

@@ -35,18 +35,20 @@ import {
   type SourceReconciliationState,
 } from "./sources/sourceReconciliation.js";
 import { getEditorLmPanelHtml, type PanelAction } from "./ui/panel.js";
+import { capabilityMessage } from "./ui/capabilityMessages.js";
 import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/welcome.js";
 import { closeMicrosoftWelcomeTabs, isMicrosoftWelcomeTab, suppressMicrosoftWelcome } from "./ui/microsoftWelcome.js";
 import { EditorLmAccountService, type EditorLmAccountState } from "./gateway/accountService.js";
 import { EditorLmEmbeddingGatewayClient } from "./gateway/embeddingGatewayClient.js";
 import { startEditorLmBridge } from "./integrations/editorLmBridge.js";
 import { applyInstallationMcpRegistration } from "./integrations/codexMcpRegistration.js";
-import { openCapabilitySetup, capabilityService, applyClaudeMcpRegistration } from "./integrations/capabilityIntegration.js";
+import { openCapabilitySetup, capabilityService, applyClaudeMcpRegistration, hasPendingCapabilitySetup } from "./integrations/capabilityIntegration.js";
 import { readProjectCapabilitiesOptional } from "./capabilities/projectState.js";
 import { pruneUnreferencedMcpRuntimes } from "./integrations/mcpRuntime.js";
 import { resolvePdfPageTarget } from "./integrations/pdfPageNavigation.js";
 import { EditorLmPdfViewerProvider, editorLmPdfViewType } from "./integrations/pdfViewer.js";
 import { executeProjectStructureMigration, planProjectStructureMigration } from "./project/projectStructureMigration.js";
+import { isUserSkillPath, syncUserSkillEnvelopes } from "./project/userSkills.js";
 
 let activeWelcomePanel: vscode.WebviewPanel | undefined;
 
@@ -110,6 +112,29 @@ export function activate(context: vscode.ExtensionContext): void {
     run: Promise.resolve(),
     pending: new Map(),
   };
+  let userSkillSynchronization = Promise.resolve();
+  let userSkillTimer: ReturnType<typeof setTimeout> | undefined;
+  const scheduleUserSkillSynchronization = (uri: vscode.Uri) => {
+    const root = getWorkspaceRoot();
+    if (!root || uri.scheme !== "file" || !isUserSkillPath(root.fsPath, uri.fsPath)) return;
+    if (userSkillTimer) clearTimeout(userSkillTimer);
+    userSkillTimer = setTimeout(() => {
+      userSkillTimer = undefined;
+      userSkillSynchronization = userSkillSynchronization.then(async () => {
+        const capabilities = await readProjectCapabilitiesOptional(root.fsPath);
+        if (!capabilities) return;
+        const result = await syncUserSkillEnvelopes(root.fsPath, capabilities.hosts);
+        if (result.ignored.length) {
+          const he = context.globalState.get<string>("editorlm.interfaceLocale", "en") === "he";
+          void vscode.window.showWarningMessage(`${he ? "EditorLM שמר סקיל אישי שאינו מוכן לגילוי על ידי הסוכן" : "EditorLM preserved a user skill that is not ready for agent discovery"}: ${result.ignored[0]}`);
+        }
+      }).catch(() => {
+        const he = context.globalState.get<string>("editorlm.interfaceLocale", "en") === "he";
+        void vscode.window.showWarningMessage(he ? "EditorLM לא הצליח לרענן את גילוי הסקילים האישיים. בדוק את הסקיל ושמור אותו שוב." : "EditorLM could not refresh user-skill discovery. Check the user skill and retry by saving it again.");
+      });
+    }, 300);
+  };
+  context.subscriptions.push(new vscode.Disposable(() => { if (userSkillTimer) clearTimeout(userSkillTimer); }));
   context.subscriptions.push(vscode.window.registerWebviewViewProvider("editorlm.home", provider));
   context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((event) => {
     const root = getWorkspaceRoot();
@@ -136,23 +161,26 @@ export function activate(context: vscode.ExtensionContext): void {
     sourceWatcher,
     sourceWatcher.onDidCreate((uri) => {
       provider.refresh();
+      scheduleUserSkillSynchronization(uri);
       scheduleSourceReconciliation(uri, "upsert", provider, sourceReconciliation);
     }),
     sourceWatcher.onDidChange((uri) => {
       provider.refresh();
+      scheduleUserSkillSynchronization(uri);
       scheduleSourceReconciliation(uri, "upsert", provider, sourceReconciliation);
     }),
     sourceWatcher.onDidDelete((uri) => {
       provider.refresh();
+      scheduleUserSkillSynchronization(uri);
       scheduleSourceReconciliation(uri, "remove", provider, sourceReconciliation);
     }),
   );
 
   context.subscriptions.push(
     vscode.commands.registerCommand("editorlm.initializeProject", async () => {
-      await openCapabilitySetup(context, accountService, (await bridgePromise).registryPath);
+      await openCapabilitySetup(context, accountService, (await bridgePromise).registryPath, openEditorLmProjectFolder);
     }),
-    vscode.commands.registerCommand("editorlm.manageCapabilities", async () => openCapabilitySetup(context, accountService, (await bridgePromise).registryPath)),
+    vscode.commands.registerCommand("editorlm.manageCapabilities", async () => openCapabilitySetup(context, accountService, (await bridgePromise).registryPath, openEditorLmProjectFolder)),
     vscode.commands.registerCommand("editorlm.openWelcome", () => openWelcome(accountService, provider)),
     vscode.commands.registerCommand("editorlm.signOut", async () => {
       await accountService.signOut();
@@ -168,7 +196,7 @@ export function activate(context: vscode.ExtensionContext): void {
           const service = await capabilityService(context, accountService, root.fsPath, (await bridgePromise).registryPath);
           const operation = await service.dispatch({ action, ids: [`provider.${host}`], idempotency_key: randomUUID() }) as { operationId: string };
           await context.workspaceState.update("editorlm.capabilityOperation", operation.operationId);
-          await openCapabilitySetup(context, accountService, (await bridgePromise).registryPath);
+          await openCapabilitySetup(context, accountService, (await bridgePromise).registryPath, openEditorLmProjectFolder);
         } catch (error) { void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
       }),
     )),
@@ -205,7 +233,13 @@ export function activate(context: vscode.ExtensionContext): void {
   );
 
   const welcomeTimer = setTimeout(() => {
-    void openWelcomeIfNeeded(accountService, provider);
+    void (async () => {
+      if (getWorkspaceRoot() && await hasPendingCapabilitySetup(context, accountService)) {
+        await openCapabilitySetup(context, accountService, (await bridgePromise).registryPath, openEditorLmProjectFolder);
+        return;
+      }
+      await openWelcomeIfNeeded(accountService, provider);
+    })().catch(error => void vscode.window.showErrorMessage(capabilityMessage(error, context.globalState.get<string>("editorlm.interfaceLocale", "en"))));
   }, welcomeStartupDelayMs);
   context.subscriptions.push(new vscode.Disposable(() => clearTimeout(welcomeTimer)));
   context.subscriptions.push(new vscode.Disposable(() => {
@@ -378,9 +412,6 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
           await refreshWelcomePanel(accountService);
         }
         break;
-      case "open-folder":
-        await openEditorLmProjectFolder();
-        break;
       case "explorer":
         await vscode.commands.executeCommand("workbench.view.explorer");
         await vscode.commands.executeCommand("workbench.action.openView", "editorlm.home");
@@ -454,10 +485,6 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
         await vscode.commands.executeCommand("editorlm.signOut");
         return;
       }
-      if (message.command === "open-folder") {
-        await openEditorLmProjectFolder();
-        return;
-      }
       if (message.command === "open-setup") {
         await this.startSetup();
         return;
@@ -499,14 +526,14 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       accountState,
       accountStatusError: this.accountService.statusError,
       signInEmail: this.signInEmail,
-      primaryAction: root ? (primaryAction ? "open-setup" : undefined) : "open-folder",
+      primaryAction: root ? (primaryAction ? "open-setup" : undefined) : "open-setup",
       sourceInventory,
       basicProcessing,
     });
   }
 }
 
-async function openEditorLmProjectFolder(): Promise<void> {
+async function openEditorLmProjectFolder(): Promise<boolean> {
   const selected = await vscode.window.showOpenDialog({
     canSelectFiles: false,
     canSelectFolders: true,
@@ -515,10 +542,11 @@ async function openEditorLmProjectFolder(): Promise<void> {
     title: "Open or Create EditorLM Project Folder",
   });
   const folder = selected?.[0];
-  if (!folder) return;
+  if (!folder) return false;
 
   const request = getEditorLmOpenFolderCommand(folder);
   await vscode.commands.executeCommand(request.command, request.folder, request.options);
+  return true;
 }
 
 async function discoverSourceInventory(root: vscode.Uri): Promise<SourceInventory> {

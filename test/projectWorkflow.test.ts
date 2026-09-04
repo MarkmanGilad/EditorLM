@@ -21,6 +21,7 @@ import {
   upgradeProjectSubjectStartGuidance,
 } from "../src/project/projectInitializer.js";
 import { renderManagedAsset } from "../src/project/projectAssets.js";
+import { editorLmFileExclusionKeys } from "../src/project/projectFileVisibility.js";
 import {
   executeProjectStructureMigration,
   planProjectStructureMigration,
@@ -469,14 +470,7 @@ test("project setup preserves existing workspace settings while enabling clean v
     const settings = JSON.parse(await readFile(join(root, ".vscode", "settings.json"), "utf8")) as Record<string, any>;
     assert.deepEqual(settings["files.exclude"], {
       "**/*.tmp": true,
-      "**/.editorlm": true,
-      "**/.vscode": true,
-      "**/AGENTS.md": true,
-      "**/.gitignore": true,
-      "**/.agents/skills/editorlm-*": true,
-      "**/.claude/skills/editorlm-*": true,
-      ".mcp.json": true,
-      "CLAUDE.md": true,
+      ...Object.fromEntries(editorLmFileExclusionKeys.map((key) => [key, true])),
     });
     assert.deepEqual(settings["files.readonlyInclude"], {
       "**/vendor/**": true,
@@ -554,7 +548,8 @@ test("managed project guidance comes from packaged assets while project settings
 
     const userSkillPath = join(root, ".editorlm", "skills", "user", "preferred-method", "SKILL.md");
     await mkdir(join(root, ".editorlm", "skills", "user", "preferred-method"), { recursive: true });
-    await writeFile(userSkillPath, "# User-owned skill\n", "utf8");
+    const userSkill = "---\nname: preferred-method\ndescription: Follow the user's preferred method.\n---\n\n# User-owned skill\n";
+    await writeFile(userSkillPath, userSkill, "utf8");
     await writeFile(join(root, "AGENTS.md"), "# Altered managed router\n", "utf8");
     await writeFile(join(root, ".editorlm", "PROJECT_MAP.md"), "# Altered managed map\n", "utf8");
     await writeFile(settingsPath, `${settings}\nUser-preserved setting note.\n`, "utf8");
@@ -574,7 +569,11 @@ test("managed project guidance comes from packaged assets while project settings
     assert.match(envelope, /Call the MCP tool `get_skill`/);
     await assert.rejects(access(join(root, ".editorlm", "skills", "defaults")));
     assert.match(await readFile(settingsPath, "utf8"), /User-preserved setting note\./);
-    assert.equal(await readFile(userSkillPath, "utf8"), "# User-owned skill\n");
+    assert.equal(await readFile(userSkillPath, "utf8"), userSkill);
+    assert.match(
+      await readFile(join(root, ".agents", "skills", "preferred-method", "SKILL.md"), "utf8"),
+      /\.editorlm\/skills\/user\/preferred-method\/SKILL\.md/,
+    );
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -2039,8 +2038,9 @@ test("the welcome page handles setup without explaining the later workflow", () 
   assert.match(emailSent, /Send Another Registration Email/);
 
   const noFolder = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "active" });
-  assert.match(noFolder, /Choose your project folder/);
-  assert.match(noFolder, /data-command="open-folder">Open or Create Project Folder/);
+  assert.match(noFolder, /Choose languages and agents/);
+  assert.match(noFolder, /data-command="open-setup">Choose Languages and Agents/);
+  assert.match(noFolder, /select the project folder next/);
   assert.doesNotMatch(noFolder, /Set Up EditorLM Project/);
 
   const needsSetup = getWelcomeHtml({ workspaceOpen: true, initialized: false, accountState: "active" });
@@ -2072,14 +2072,14 @@ test("the EditorLM panel sends missing installer consent back to the setup page"
   assert.doesNotMatch(html, /Set Up EditorLM Project|Ask the agent how to continue/);
 });
 
-test("the EditorLM panel asks for a folder before offering project setup", () => {
+test("the EditorLM panel offers capability choices before a project folder", () => {
   const html = getEditorLmPanelHtml({
     initialized: false,
     accountState: "active",
-    primaryAction: "open-folder",
+    primaryAction: "open-setup",
   });
-  assert.match(html, /data-command="open-folder">Open or Create Project Folder/);
-  assert.doesNotMatch(html, /Set Up EditorLM Project/);
+  assert.match(html, /data-command="open-setup">Choose Languages and Agents/);
+  assert.doesNotMatch(html, /Open or Create Project Folder/);
 });
 
 test("starting setup routes to capability onboarding", async () => {
@@ -2239,7 +2239,7 @@ test("folder opening explicitly pins the selected folder to the EditorLM profile
   });
 
   const extensionSource = await readFile("src/extension.ts", "utf8");
-  assert.equal(extensionSource.match(/await openEditorLmProjectFolder\(\)/g)?.length, 2);
+  assert.equal(extensionSource.match(/registryPath, openEditorLmProjectFolder/g)?.length, 4);
   const openFolderHelper = extensionSource.slice(
     extensionSource.indexOf("async function openEditorLmProjectFolder"),
     extensionSource.indexOf("async function", extensionSource.indexOf("async function openEditorLmProjectFolder") + 1),

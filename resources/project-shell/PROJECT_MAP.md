@@ -27,8 +27,8 @@
 
 ## Skills
 
-- [Native EditorLM skill envelopes](../.agents/skills/) — meaningful activation metadata; each managed workflow loads its complete authenticated instructions through `get_skill`
-- [User skills](skills/user/) — preserved user-created skills; relevant user procedures take precedence over overlapping defaults
+- Native EditorLM skill envelopes — separate hidden discovery metadata under `.agents/skills/` and `.claude/skills/`; each managed workflow loads its complete authenticated instructions through `get_skill`
+- [User skills](skills/user/) — visible, preserved user-created skills; EditorLM creates separate native discovery stubs for each selected agent, and relevant user procedures take precedence over overlapping defaults
 
 ## Evidence rule
 
