@@ -1378,3 +1378,35 @@ Do not mark the overall goal complete from a subset of this register.
   screenshot now shows its repository selector with `MarkmanGilad/EditorLM` and
   **Connect**. No account keys belong in the existing managed service. Private
   Render credential placement and the coordinated hosted rollout remain pending.
+
+### Owner-deployed Free account service; public health verified — 2026-09-05
+
+- The owner filled all eight account-host fields privately, using the encrypted
+  helper for the active-key identifier, full JSON encryption keyring, rate key
+  and restricted database URL. The owner supplied the Session pooler hostname
+  `aws-1-eu-west-3.pooler.supabase.com`. No secret values are retained here.
+  The existing confidential OAuth client was reused; its selected secret remains
+  unverified until a real sign-in exchange succeeds.
+- The owner explicitly approved deployment of only `editorlm-account-service`
+  on Free. The attempted computer-use button click failed with geometry
+  unavailable; a subsequent check still found the setup form. The owner then
+  performed the submission. Later dashboard inspection was blocked to protect
+  credential fields; no alternate private-access route was used.
+- Owner screenshots show the `editorlm-accounts` Blueprint's creation and domain
+  steps complete, followed by the new Python 3 service **Live**, **Free**, on
+  `main` revision `ddd1c6e`. The displayed deployment duration was 1m19s.
+  This is the independent account host, not a managed-service replacement.
+- Independent, unauthenticated HTTPS GET to
+  `https://editorlm-account-service.onrender.com/healthz` returned HTTP 200 and
+  `{"status":"ok","service":"editorlm-account"}`. In this revision, ASGI
+  startup performs the restricted database-authority check before serving; the
+  successful health response therefore demonstrates startup passed. It does not
+  validate the OAuth secret, mail delivery, ledger actions or native sign-in.
+- `https://app.editorlm.com/healthz` could not connect. Both A and CNAME lookups
+  returned DNS name-not-found. Render's domain entry alone did not create DNS.
+  Next obtain approval for the new DNS record, verify domain HTTPS, and apply the
+  exact Auth URLs before the real account-flow checks. Disable and verify the new
+  Blueprint's Auto Sync separately; service Auto-Deploy is declared off but its
+  live setting is not independently verified yet.
+- No database reset, credential rotation, paid-plan change, signup/grant
+  activation, old-service deployment or installation build was performed.

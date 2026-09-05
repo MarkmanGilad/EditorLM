@@ -14,8 +14,10 @@ The 2026-09-05 dashboard observation shows the existing service already uses
 `d7355ab324d2246964c1cdf2d9f36311f21d1543`. The checked-in `render.yaml` still says
 `free`: this is configuration drift, not authorization to downgrade the live service.
 Do not resync that Blueprint during the Accounts rollout without reconciling it.
-The separately approved Free account service uses `render-accounts.yaml`; it has
-not been created. This split leaves the existing managed service unchanged.
+The separately approved Free account service uses `render-accounts.yaml`; the
+owner's screenshot shows it Live at `ddd1c6e`, and its public Render-hostname
+health check passes. Its custom-domain DNS/HTTPS and account-flow checks remain
+pending. This split leaves the existing managed service unchanged.
 
 Later on 2026-09-05, the owner approved changing only this service's Auto-Deploy
 from **After CI Checks Pass** to **Off**. The saved value was observed, and the

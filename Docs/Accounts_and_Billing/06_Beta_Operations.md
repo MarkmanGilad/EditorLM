@@ -195,12 +195,16 @@ Alert keys and real inbox delivery remain pending.
 The direct alert adapter is tested locally, not deployed. Do not distribute the
 new account flow before the remaining checks pass.
 
-## Account-service hosting — Free approved; not provisioned
+## Account-service hosting — Free live; account flow pending
 
 The account service can use Render's native Python runtime; it needs no local
 Docker installation. The existing managed-skill service remains separate, with
 its current configuration untouched. The owner approved Render Free for the new
-account service on 2026-09-05. No paid account-service plan or upgrade is approved.
+account service on 2026-09-05 and subsequently deployed the independent Blueprint.
+The owner-supplied service screenshot shows Python 3, Free and Live at `ddd1c6e`.
+The public Render-hostname `/healthz` check returns HTTP 200 with the expected
+account-service identity. Custom-domain DNS/HTTPS, Auth sign-in and native Windows
+acceptance are not yet verified. No paid account-service plan or upgrade is approved.
 
 Render's [Free service limits](https://render.com/docs/free) include sleeping
 after 15 idle minutes and about a minute to wake, with 750 running hours shared
@@ -234,7 +238,7 @@ configuration factory. It does not create secrets or run database changes.
 Keep session state in the restricted Supabase
 web store, not Render's ephemeral filesystem. Supabase sends sign-in SMTP;
 server alerts use Resend HTTPS, so the account service does not need outbound
-SMTP ports. No paid hosting upgrade or new service has been applied.
+SMTP ports. The new Free service is deployed; no paid hosting upgrade was applied.
 
 Use the independent `render-accounts.yaml` Blueprint after its source is pushed
 and the fresh database, restricted database login and OAuth credentials are ready.
@@ -243,7 +247,11 @@ during initial cutover and all credentials supplied through Render's secret
 fields. `.python-version` selects the tested Python 3.12 series, using Render's
 latest corresponding patch rather than its unrelated default runtime. The
 existing managed-service Blueprint must not be resynced to create this service.
-Domain verification/DNS and smoke tests remain separate rollout steps.
+Public DNS checks after deployment returned name-not-found for `app.editorlm.com`.
+Adding the domain in Render did not create the required external DNS record.
+Approve and add that record separately, verify HTTPS, then update the Auth URLs.
+The new Blueprint's Auto Sync and service Auto-Deploy must also be checked and
+kept disabled with operator approval before further source rollout.
 
 ### Private account-service credential setup
 
@@ -278,10 +286,12 @@ pasting credentials.
    The SQL contains a [PostgreSQL SCRAM verifier](https://www.postgresql.org/docs/17/sql-createrole.html),
    not the raw password or encryption keys. Do not publish the SQL or its history.
 2. Choose **2–4** to fill the matching Render active-key, encryption-keyring and
-   rate-key fields. Use the existing Supabase publishable key and the owner's
+   rate-key fields. Keep the complete JSON copied for `EDITORLM_ACCOUNT_ENCRYPTION_KEYS`,
+   including braces and quotation marks; do not extract only its inner key value.
+   Use the existing Supabase publishable key and the owner's
    confidential OAuth client ID/secret for their separate fields; never use an
    admin, service-role or `postgres` credential in the account host.
-3. For **5**, read the hostname under Supabase **Connect → Session pooler** and
+3. For **5**, read the hostname under Supabase **Connect → Direct → Session pooler** and
    enter only that hostname into the helper. It constructs the restricted
    `<role>.<project-ref>` username and a TLS URL on port **5432**. No hostname is
    guessed, and port 6543/transaction mode is rejected. The

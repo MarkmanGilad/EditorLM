@@ -124,22 +124,29 @@ The Accounts source and private setup helper are published at `45080f5`.
 passes both the real PostgreSQL/Auth suites and the Windows encrypted-setup job;
 the preceding managed-service source also passed its CI. These checks do not
 prove hosted readiness.
-Read-only Render inspection still shows only `editorlm-managed-service`.
-The owner-approved repository connection succeeded. The unsaved new Blueprint
-form is named `editorlm-accounts`, uses `main` and `render-accounts.yaml`, and
-previews only the new account service plus its domain. Its eight credential
-fields are empty; no Blueprint deployment or service creation has occurred.
-Do not resync the existing Blueprint. After creating the new Blueprint, also
-disable its separate Auto Sync control; service Auto-Deploy Off is not enough.
+The owner completed private credential entry and approved deployment of only the
+new Free account service. The `editorlm-accounts` Blueprint uses `main` and
+`render-accounts.yaml`; the owner's screenshots show both creation steps complete
+and `editorlm-account-service` **Live**, Python 3, Free, at `ddd1c6e`.
+An independent GET to `https://editorlm-account-service.onrender.com/healthz`
+returned HTTP 200 with the expected account-service identity. The deployed startup
+path checks restricted database authority before serving requests, so this proves
+startup passed, not that OAuth sign-in or account operations work end to end.
+Public DNS checks found no A or CNAME record for `app.editorlm.com`; the custom
+domain added in Render is not yet reachable. Obtain approval for its DNS record
+and verify HTTPS before changing Auth URLs or attempting the hosted account flow.
+Do not resync the existing Blueprint. The new Blueprint's separate Auto Sync
+still needs to be disabled with approval; verify its service Auto-Deploy too.
 
 The owner reports completing OAuth client creation. The approved database-password
 and server-key bundle is generated and DPAPI-verified in private LocalAppData
 storage. The owner ran the complete restricted-login script and returned
 `restricted_login_created,editorlm_account_web_login`. Do not rerun it or reset
-the password. A real connection using that login is still unverified.
-Next place the account credentials privately in Render and provision the
-independent account-service hosting,
-then apply the approved domain/redirect configuration and verify the hosted flow.
+the password. The owner supplied the actual Session pooler hostname to the helper
+and pasted its restricted TLS connection value privately. The new host passed its
+database-authority startup gate; the owner's chosen OAuth secret still requires
+a real sign-in check. Next finish approved DNS/redirect configuration and verify
+the hosted flow. Do not reveal, regenerate or rotate credentials to diagnose it.
 Exact token display is settled for the free beta; a priced-credit ratio is not a
 current blocker. Public signup/grants stay off until the coordinated pilot gate.
 Do not rerun the database reset or historical allowance migrations. The existing
