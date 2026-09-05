@@ -1687,3 +1687,28 @@ Do not mark the overall goal complete from a subset of this register.
   **1.0.0**. No runtime redeployment follows this version-only/package fix. Actual
   installer execution, email/OAuth, admin/MFA, hosted grant and embedding still
   require the owner pilot. The automatic deployment controller remains disabled.
+
+### Pushed-release verification and tester handoff — 2026-09-05
+
+- Release commit `15a98a1dfebdf6243906199c5714c408c47a0e83` is pushed to `main`.
+  [Accounts CI run 33989964216](https://github.com/MarkmanGilad/EditorLM/actions/runs/33989964216)
+  completed **successfully**. Both Windows setup-secrets and contracts/database
+  jobs passed. The latter includes real local Auth/PostgREST, PostgreSQL, Python
+  account-service tests, Edge failure paths and client accounting checks. This
+  workflow did not deploy or change production configuration.
+- Source comparison confirms no account-service changes since deployed
+  `ddd1c6e`, and no managed-service or embedding-runtime changes since `558c1a4`.
+  The major client version does not require another backend deployment.
+- A read-only production snapshot at **2026-09-05 20:26:50 UTC** still shows zero
+  Auth users, owner users, verified owner users, accounts, administrators, ledger
+  entries and account-service email requests. Signup/grants are true, the grant
+  is 2M, checkout is false and both optional caps are NULL. No signup, email or
+  admin operation was synthesized to bypass the owner-operated sign-in check.
+- Added [short 2.0.0 release notes](../Operations/Release_2.0.0.md), including
+  Windows/unsigned status, first sign-in, free-token policy, privacy and support.
+  Indexed the document and linked it from Release Readiness. These are docs-only
+  follow-ups; the verified 2.0.0 installation files are not rebuilt or replaced.
+- Completion remains unproven for hosted email/OAuth, owner admin/MFA, actual
+  grant/embedding/top-up, the approved pilot observation window and production
+  backup/retention arrangements. The installer is ready for owner testing; local
+  tests and health checks do not claim those live acceptance outcomes.

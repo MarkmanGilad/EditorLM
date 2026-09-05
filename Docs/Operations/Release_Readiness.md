@@ -2,6 +2,8 @@
 
 ## Current Accounts owner-test candidate — 2.0.0, 2026-09-05
 
+Tester handoff: [2.0.0 beta release notes](Release_2.0.0.md).
+
 Windows VSIX and EXE are built and checked in `release/`. The release pipeline
 passed 354 Node tests (2 optional skips), 103 managed-service Python tests and
 14 isolated Windows publisher checks. Actual package exclusion, isolated loading,
