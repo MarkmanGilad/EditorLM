@@ -119,6 +119,14 @@ Append one record per stage here when work begins; until then the register's sta
 
 ## Current deployment step
 
+The Accounts source checkpoint is published. The corrected runner setup at
+`9e95f50` passes [Accounts CI](https://github.com/MarkmanGilad/EditorLM/actions/runs/33979371818),
+including the real PostgreSQL and Auth suites; the preceding source checkpoint
+also passed managed-service CI. These checks do not prove hosted readiness.
+Read-only Render inspection still shows only `editorlm-managed-service`.
+The independent account Blueprint is not created; its repository-connection
+step awaits explicit owner approval. Do not resync the existing Blueprint.
+
 The owner reports completing OAuth client creation. Next provision the restricted
 database login and independent account-service hosting, place credentials privately,
 then apply the approved domain/redirect configuration and verify the hosted flow.

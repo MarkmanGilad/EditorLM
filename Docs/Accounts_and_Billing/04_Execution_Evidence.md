@@ -1256,3 +1256,24 @@ Do not mark the overall goal complete from a subset of this register.
   real-Auth suites remain unchanged. The Linux CI rerun is the acceptance gate.
 - Local validation: the extracted Bash block passed `bash -n`; all five
   deployment-contract checks passed. No application or schema code changed.
+
+### Accounts CI green; account-host repository handoff — 2026-09-05
+
+- Committed and pushed the runner correction as
+  `9e95f50c96a7fb68e1c009bb7131f8725d781a7b`.
+  [Accounts CI run 33979371818](https://github.com/MarkmanGilad/EditorLM/actions/runs/33979371818)
+  completed successfully: 74 account-service Python tests, 105 client checks,
+  offline Edge tests, reproducible handoffs, 77 PostgreSQL billing/restore
+  checks, 22 replacement checks and 17 real Auth/PostgREST checks. The owned
+  PostgreSQL server stopped normally. This resolves the CI startup gate above.
+- Refreshed Render through native computer-use after browser automation timed
+  out. The existing Blueprint still displays **Sync paused / Auto Sync No**.
+  The workspace shows one active service and one total service, named
+  `editorlm-managed-service`; no account service is present.
+- Opened New Blueprint's repository selector. It lists `MarkmanGilad/EditorLM`.
+  The tool's safety review rejected its **Connect** action pending specific
+  repository-access approval. Did not bypass the rejection, create a service,
+  submit a Blueprint, change credentials, or trigger deployment. The next owner
+  decision is whether to connect that repository for the separate account host;
+  restricted database login and private credential placement remain subsequent
+  prerequisites. Production data and existing hosting were unchanged.
