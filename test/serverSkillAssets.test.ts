@@ -116,8 +116,57 @@ test("wording-only skill publisher versions, validates, and stages only protecte
   assert.match(publisher, /validate-skill-service\.ps1/);
   assert.match(publisher, /git add -- gateway\/skill-service\/skills gateway\/skill-service\/workflow gateway\/skill-service\/manifest\.json/);
   assert.doesNotMatch(publisher, /git add\s+\.|git add\s+-A/);
+  assert.match(publisher, /symbolic-ref.*--quiet.*--short.*HEAD/);
+  assert.match(publisher, /main must exactly match the current origin\/main/);
+  assert.match(publisher, /push --porcelain origin "\$\{publishCommit\}:refs\/heads\/main"/);
+  assert.match(publisher, /Deployment has not been verified/);
 
   const tasks = await readFile(join(".vscode", "tasks.json"), "utf8");
   assert.match(tasks, /EditorLM: publish server skill changes/);
   assert.match(tasks, /EditorLM: smoke deployed managed service/);
+});
+
+test("Windows wording publisher passes real Git safety and failure tests", { skip: process.platform !== "win32" }, async () => {
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn(process.execPath, ["scripts/test-skill-publisher.cjs"], { stdio: "inherit", windowsHide: true });
+    child.once("error", reject);
+    child.once("exit", code => code === 0 ? resolve() : reject(new Error(`Publisher acceptance exited with ${code}.`)));
+  });
+});
+
+test("operator smoke uses the pinned production origin and a hidden private token pipe", async () => {
+  const script = await readFile(join("scripts", "smoke-managed-service.ps1"), "utf8");
+  assert.match(script, /ValidateSet\('https:\/\/skills\.editorlm\.com'/);
+  assert.match(script, /Read-Host[^\r\n]*-AsSecureString/);
+  assert.match(script, /\$accessToken \| & \$pythonCommand\.Source \$smokeScript[^\r\n]*--token-stdin/);
+  assert.match(script, /ZeroFreeBSTR/);
+  assert.match(script, /\$secureToken\.Dispose\(\)/);
+  assert.match(script, /\$LASTEXITCODE -ne 0/);
+  assert.doesNotMatch(script, /Invoke-RestMethod|Set-Content|Out-File|pip install|--token\s+\$accessToken|env:.*Token/i);
+  const tasks = JSON.parse(await readFile(join(".vscode", "tasks.json"), "utf8"));
+  assert.equal(tasks.inputs.find((input: { id: string }) => input.id === "managedServiceUrl").default, "https://skills.editorlm.com");
+  const workflow = await readFile(join(".github", "workflows", "skill-service.yml"), "utf8");
+  assert.match(workflow, /py_compile[^\r\n]*smoke_service\.py/);
+});
+
+test("managed deployment is opt-in, main-only, serialized and dependent on both test jobs", async () => {
+  const workflow = await readFile(join(".github", "workflows", "skill-service.yml"), "utf8");
+  assert.match(workflow, /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);
+  const deployment = workflow.slice(workflow.indexOf("\n  deploy:\n") >= 0
+    ? workflow.indexOf("\n  deploy:\n") : workflow.indexOf("\r\n  deploy:\r\n"));
+  assert.match(deployment, /needs: \[test, wording-publisher\]/);
+  assert.match(deployment, /github\.repository == 'MarkmanGilad\/EditorLM'/);
+  assert.match(deployment, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(deployment, /github\.event_name == 'push' \|\| github\.event_name == 'workflow_dispatch'/);
+  assert.match(deployment, /vars\.EDITORLM_MANAGED_DEPLOY_ENABLED == 'true'/);
+  assert.match(deployment, /environment: managed-service-production/);
+  assert.match(deployment, /group: editorlm-managed-service-production[\s\S]*cancel-in-progress: false/);
+  assert.match(deployment, /fetch-depth: 0/);
+  assert.match(deployment, /persist-credentials: false/);
+  assert.match(deployment, /run: python gateway\/skill-service\/deployment_main\.py/);
+  assert.doesNotMatch(deployment, /curl|deployHook|service_role|SUPABASE_SERVICE_ROLE|--api-key|--password/i);
+  const runner = await readFile(join("gateway", "skill-service", "deployment_main.py"), "utf8");
+  assert.match(runner, /verifier\.prepare\(commit\)/);
+  assert.match(runner, /DeploymentGuard\(hosting, verifier, report=report\)\.run\(commit\)/);
+  assert.doesNotMatch(await readFile(join("gateway", "skill-service", "Dockerfile"), "utf8"), /deployment_(main|render|smoke)/);
 });

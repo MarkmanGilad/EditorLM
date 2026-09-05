@@ -1,9 +1,14 @@
 import { randomUUID, type KeyObject } from "node:crypto";
-import { isCapabilityId, record, requireContract, versionParts, type CapabilityRelease, type SignedCapabilityRelease } from "../capabilities/contracts.js";
+import { CapabilityContractError, isCapabilityId, record, requireContract, versionParts, type CapabilityRelease, type SignedCapabilityRelease } from "../capabilities/contracts.js";
 import { resolveCapabilityReleases, type CapabilityTarget } from "../capabilities/resolver.js";
 import { verifyCapabilityRelease } from "../capabilities/signatures.js";
 import type { SkillGatewaySessionProvider } from "./skillGatewayClient.js";
-import { trustedServiceUrl } from "./transportPolicy.js";
+import { trustedServiceUrl, transportOptions } from "./transportPolicy.js";
+
+/** Distinguish actual unavailable transport from arbitrary server error strings. */
+export class CapabilityServiceUnavailableError extends CapabilityContractError {
+  constructor() { super("capability_service_unavailable"); }
+}
 
 export interface ResolvedCapabilities {
   releases: CapabilityRelease[];
@@ -106,7 +111,13 @@ export class CapabilityGatewayClient {
   private async json(path: string, body?: unknown): Promise<Record<string, unknown>> {
     const response = await this.request(path, body);
     requireContract(response.headers.get("content-type")?.startsWith("application/json"), "capability_response_invalid");
-    const payload: unknown = JSON.parse(Buffer.from(await boundedResponse(response, 16 * 1024 * 1024)).toString("utf8"));
+    let bytes: Uint8Array;
+    try { bytes = await boundedResponse(response, 16 * 1024 * 1024); }
+    catch (error) {
+      if (error instanceof CapabilityContractError) throw error;
+      throw new CapabilityServiceUnavailableError();
+    }
+    const payload: unknown = JSON.parse(Buffer.from(bytes).toString("utf8"));
     record(payload);
     requireContract(payload.schemaVersion === 1, "capability_schema_unsupported");
     return payload;
@@ -116,12 +127,18 @@ export class CapabilityGatewayClient {
     const requestId = randomUUID();
     for (let attempt = 0; attempt < 2; attempt++) {
       const token = await this.options.sessionProvider.getActiveAccessToken(attempt === 1);
-      const response = await this.fetcher(new URL(path, this.base), {
-        method: body === undefined ? "GET" : "POST", redirect: "error", signal: AbortSignal.timeout(120_000),
+      const policy = transportOptions();
+      let response: Response;
+      try { response = await this.fetcher(new URL(path, this.base), {
+        method: body === undefined ? "GET" : "POST", ...policy,
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "X-Client-Request-Id": requestId,
           "X-EditorLM-Client-Version": this.options.target.clientVersion, "Cache-Control": "no-store" },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      });
+      }); } catch { throw new CapabilityServiceUnavailableError(); }
+      if (response.status >= 500 || response.status === 408) {
+        await response.body?.cancel().catch(() => {});
+        throw new CapabilityServiceUnavailableError();
+      }
       if (response.status === 401 && attempt === 0) { await response.body?.cancel(); continue; }
       if (!response.ok) {
         const known = new Set(["client_update_required", "capability_release_revoked", "skill_entitlement_required", "entitlement_required", "skill_rate_limited", "rate_limited", "capability_entitlement_required", "capability_release_not_found", "capability_release_unavailable", "capability_target_incompatible", "unauthenticated"]);

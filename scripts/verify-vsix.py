@@ -28,7 +28,7 @@ Module._load = function (id, ...rest) {
 };
 const extension = require(path.join(root, 'out/src/extension.js'));
 assert.equal(typeof extension.activate, 'function');
-const { estimateEmbeddingReservationTokens } = require(path.join(root, 'out/src/gateway/embeddingContract.js'));
-assert.ok(estimateEmbeddingReservationTokens(['שלום עולם disability regulations']) > 0);
+const { countEmbeddingInputTokens } = require(path.join(root, 'out/src/gateway/embeddingContract.js'));
+assert.ok(countEmbeddingInputTokens(['שלום עולם disability regulations']) > 0);
 console.log('VSIX isolated extension-module load and tokenizer/WASM execution passed.');
 ''', str(root)], check=True, cwd=directory)

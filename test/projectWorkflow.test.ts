@@ -2031,7 +2031,9 @@ test("the welcome page handles setup without explaining the later workflow", () 
   const needsConsent = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "signed-out", usageConsentAccepted: false });
   assert.match(needsConsent, /Allow EditorLM's local tools/);
   assert.doesNotMatch(needsConsent, /ChatGPT|Codex uses/);
-  assert.match(needsConsent, /Embeddings and semantic search consume EditorLM tokens/);
+  assert.match(needsConsent, /Embedding and semantic search use my EditorLM token allowance/);
+  assert.match(needsConsent, /2,000,000 tokens/);
+  assert.match(needsConsent, /Codex or Claude subscriptions are paid separately/);
   assert.match(needsConsent, /data-command="accept-usage-consent" disabled/);
   assert.doesNotMatch(needsConsent, /Register or Sign In to EditorLM/);
 
@@ -2049,7 +2051,7 @@ test("the welcome page handles setup without explaining the later workflow", () 
   assert.match(emailSent, /allow the browser to return you to VS Code/i);
   assert.match(emailSent, /<details><summary>Email hasn’t arrived\?/);
   assert.match(emailSent, /Send another email/);
-  const pending = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "pending", signInEmail: "writer@example.com" });
+  const pending = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "invited", signInEmail: "writer@example.com" });
   assert.match(pending, /Your account is awaiting access/);
   assert.doesNotMatch(pending, /Check your email|data-command="editorlm-sign-in"/);
 
@@ -2146,8 +2148,8 @@ test("the EditorLM panel distinguishes an account-status failure from a pending 
   });
 
   assert.match(html, /EditorLM could not verify your account status/);
-  assert.match(html, /404: missing function/);
-  assert.match(html, /Sign In Again to EditorLM/);
+  assert.doesNotMatch(html, /404: missing function/);
+  assert.match(html, /Retry connection/);
   assert.doesNotMatch(html, /waiting for a beta invitation/);
 });
 

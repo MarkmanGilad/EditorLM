@@ -1,4 +1,5 @@
-import { trustedServiceUrl, transportOptions, boundedJson, requireFreshManagedBody, managedProjectContext, requireReturnedContextWithDrops, type ManagedProjectContext } from "./transportPolicy.js";
+import { trustedServiceUrl, transportOptions, requireFreshManagedBody, managedProjectContext, requireReturnedContextWithDrops, type ManagedProjectContext } from "./transportPolicy.js";
+import { managedContentFetch, managedContentJson } from "./managedServiceTransport.js";
 import { createHash } from "node:crypto";
 
 import type { SkillGatewaySessionProvider } from "./skillGatewayClient.js";
@@ -45,14 +46,14 @@ export class ProjectWorkflowGatewayClient {
       response = await this.send(request, token);
     }
     const contentType = response.headers.get("content-type") ?? "";
-    const payload = await boundedJson(response).catch(error => { if (response.ok) throw error; return {}; }) as unknown;
+    const payload = await managedContentJson(response, "guidance").catch(error => { if (response.ok) throw error; return {}; }) as unknown;
     if (!response.ok) throw new ProjectWorkflowGatewayHttpError(response.status, errorCode(payload));
     if (!contentType.toLowerCase().startsWith("application/json")) throw new Error("EditorLM received an invalid project-workflow response type.");
     return validateResponse(payload, request);
   }
 
   private send(request: ProjectWorkflowGatewayRequest, token: string): Promise<Response> {
-    return this.fetchImplementation(this.endpoint, { method: "POST", ...transportOptions(), headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Cache-Control": "no-store", "X-Client-Request-Id": request.requestId, "X-EditorLM-Client-Version": request.clientVersion }, body: JSON.stringify(managedProjectContext(request)) });
+    return managedContentFetch(this.fetchImplementation, this.endpoint, { method: "POST", ...transportOptions(), headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Cache-Control": "no-store", "X-Client-Request-Id": request.requestId, "X-EditorLM-Client-Version": request.clientVersion }, body: JSON.stringify(managedProjectContext(request)) }, "guidance");
   }
 }
 

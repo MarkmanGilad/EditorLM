@@ -1,4 +1,5 @@
-import { trustedServiceUrl, transportOptions, boundedJson } from "./transportPolicy.js";
+import { trustedServiceUrl, transportOptions } from "./transportPolicy.js";
+import { managedContentFetch, managedContentJson } from "./managedServiceTransport.js";
 export interface ImpairmentScheduleSessionProvider {
   getActiveAccessToken(forceRefresh?: boolean): Promise<string>;
 }
@@ -66,7 +67,7 @@ export class ImpairmentScheduleGatewayClient {
       response = await this.send(request, token);
     }
     const contentType = response.headers.get("content-type") ?? "";
-    const payload = await boundedJson(response, 2_000_000).catch(error => { if (response.ok) throw error; return {}; }) as unknown;
+    const payload = await managedContentJson(response, "schedule", 2_000_000).catch(error => { if (response.ok) throw error; return {}; }) as unknown;
     if (!response.ok) throw new ImpairmentScheduleGatewayHttpError(response.status, errorCode(payload));
     if (!contentType.toLowerCase().startsWith("application/json")) throw new Error("EditorLM received an invalid schedule response type.");
     return validateScheduleResponse(payload, request);
@@ -78,7 +79,7 @@ export class ImpairmentScheduleGatewayClient {
     if (request.chapter !== undefined) body.chapter = request.chapter;
     if (request.provisionId !== undefined) body.provision_id = request.provisionId;
     if (request.limit !== undefined) body.limit = request.limit;
-    return this.fetchImplementation(this.endpoint, {
+    return managedContentFetch(this.fetchImplementation, this.endpoint, {
       method: "POST", ...transportOptions(),
       headers: {
         Authorization: `Bearer ${token}`,
@@ -89,7 +90,7 @@ export class ImpairmentScheduleGatewayClient {
         ...(request.capabilityVersion ? { "X-EditorLM-Capability-Version": request.capabilityVersion } : {}),
       },
       body: JSON.stringify(body),
-    });
+    }, "schedule");
   }
 }
 

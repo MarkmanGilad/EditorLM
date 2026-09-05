@@ -2,6 +2,7 @@
 node_modules/
 .test-runtime/
 .test-supabase/
+.test-postgres/
 .pnpm-store/
 
 # Local browser UI review artifacts

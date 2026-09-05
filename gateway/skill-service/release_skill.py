@@ -40,19 +40,20 @@ def main() -> None:
         raise RuntimeError("No changed managed guidance files were found.")
 
     base = json.loads(git_output("show", f"HEAD:{MANIFEST_REPOSITORY_PATH}"))
-    current_text = MANIFEST_PATH.read_text(encoding="utf-8")
+    current_bytes = MANIFEST_PATH.read_bytes()
+    current_text = current_bytes.decode("utf-8")
     current = json.loads(current_text)
     expected = build_release_manifest(base, changed_directories, workflow_changed)
     if current not in (base, expected):
         raise RuntimeError("manifest.json contains unrelated edits; publish them through the normal development flow first.")
 
-    MANIFEST_PATH.write_text(json.dumps(expected, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    MANIFEST_PATH.write_text(json.dumps(expected, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     try:
         store = SkillStore(SERVICE_ROOT)
         for name in sorted(store.manifest["skills"]):
             store.load(name)
     except Exception:
-        MANIFEST_PATH.write_text(current_text, encoding="utf-8")
+        MANIFEST_PATH.write_bytes(current_bytes)
         raise
 
     published = [name for name, record in expected["skills"].items() if record["directory"] in changed_directories]

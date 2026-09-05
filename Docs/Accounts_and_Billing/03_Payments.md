@@ -2,10 +2,35 @@
 
 ## Status and boundaries
 
-- Status: deferred; not required for the free-signup launch.
+- Status: **deferred to a later paid release**, by the owner's latest 2026-09-05 decision. The current deliverable is a free Windows beta for friends/company testers: 2M embedding tokens and owner-managed replenishment. Users pay Codex/Claude directly. Do not implement or expose Checkout/subscriptions for this beta; keep checkout disabled. The stages below are the future payment plan, not current release blockers.
 - Parent: [roadmap](01_Overview.md). Policy: [account/billing plan](00_Accounts_Signup_and_Billing_Plan.md).
 - Reuse the ledger, account service, admin boundary and monitoring from Track A. Do not add a second balance system or put a payment provider on the embedding hot path.
 - Stripe is the planned integration, subject to seller/provider fit. A different provider requires an explicit decision, not an implementation workaround.
+
+## Company accounts — future paid release
+
+**Approved addition to the plan, 2026-09-05. Not implemented; does not delay the free beta.**
+
+- One company pays EditorLM for several people. Each person signs in independently; no shared credentials.
+- A company administrator manages members and company billing. Company roles are separate from EditorLM's protected platform-admin role.
+- Keep individual paid accounts available. Codex/Claude subscriptions and local project access remain separate from company billing.
+
+**Decisions before implementation (B0):**
+
+- Shared embedding-token pool versus allocated per-user allowances; any member spending limits.
+- Company/seat pricing, invitation acceptance, membership limits, and whether a person may belong to more than one company.
+- Ownership of unused tokens when a member leaves; movement between personal and company billing. No automatic transfers or duplicated signup grants.
+- Company administrator handover/recovery, company closure, employee departure and personal-account deletion are distinct actions.
+
+**Implementation (B1–B2):**
+
+- Add a company billing entity and explicit, permission-checked memberships. Do not overload a person's account or reuse their login as the company identity.
+- Extend the existing ledger/reservation path to identify the paying entity and the acting user. Apply the chosen pool/allocation model atomically; do not create a parallel balance system.
+- Record the payer on each request when work begins. Leaving a company blocks new company-funded work but cannot reassign or discard an existing reservation or settlement.
+- Scope checkout, invoices, usage views and company-admin actions to verified membership and role. Removing company membership never exposes/deletes personal local files.
+- Define a safe upgrade from the distributed free-beta schema when implementing this feature. Do not restructure the current beta database merely for this future addition.
+
+**Acceptance (before B3):** cross-company isolation, unauthorized invitations/role changes, duplicate payment grants, concurrent spending by several members, exhausted company credit, departure with in-flight work, administrator handover and the distinct closure/deletion cases. Verify the B0-selected allowance and refund rules explicitly.
 
 ## B0 — Commercial and provider contract
 
@@ -15,6 +40,7 @@
 - Specify upgrades/downgrades, proration, discounts/trials, duplicate subscriptions, failed payment, refunds/chargebacks and consumed/reserved credit handling.
 - Paid-record retention is settled at seven years with a legal-hold extension, and revenue is recognized on receipt; see the policy document. Customer identity for invoices is held in the invoicing system only, never in EditorLM's database; EditorLM keeps a pseudonymous reference to the invoice. What B0 still decides here is deletion behaviour around pending payments and subscription cancellation before account closure.
 - Define eligible invoice/payment business keys and grant calculation from server-controlled product configuration.
+- Resolve the company-account decisions above before adding multi-user billing; a company account is not implied by an individual subscription.
 - Confirm local invoice requirements with the seller's accounting adviser. Name the issuing system and reconciliation owner if the payment provider is not sufficient; do not infer compliance from a successful Checkout test.
 - Specify commercial repricing and customer notice without silently devaluing previously sold credit. Provider-cost metadata changes alone do not change pack contents or the credit ratio.
 - Record an explicit consumed/reserved-credit refund decision. The current ledger prohibits negative available credit; do not implement debt or consume holds without separately approved changes to that invariant. Provider refunds and token adjustments must be distinguished and reconciled.

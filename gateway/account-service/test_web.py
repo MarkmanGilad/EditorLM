@@ -1,0 +1,93 @@
+import re
+import secrets
+import unittest
+from urllib.parse import parse_qs, urlsplit
+
+from fastapi.testclient import TestClient
+
+from auth_provider import pkce_challenge
+from email_signin import EmailSignIn
+from test_auth import MemoryStore, FakeProvider
+from web_app import create_app
+
+
+class WebTests(unittest.TestCase):
+    def setUp(self):
+        self.origin = "https://app.editorlm.com"
+        self.provider = FakeProvider()
+        self.service = EmailSignIn(MemoryStore(lambda: 100000), self.provider, secrets.token_bytes(32), clock=lambda: 100000)
+        self.client = TestClient(create_app(self.service, self.origin), base_url=self.origin, follow_redirects=False)
+        self.client.__enter__()
+        self.state, self.verifier = secrets.token_hex(32), secrets.token_urlsafe(48)
+
+    def tearDown(self):
+        self.client.__exit__(None, None, None)
+
+    def start(self, locale="en"):
+        response = self.client.post("/api/sign-in/start", json={"email": "owner@example.invalid", "state": self.state,
+                                    "challenge": pkce_challenge(self.verifier), "locale": locale})
+        self.assertEqual(response.status_code, 200)
+
+    def test_clean_completion_and_desktop_exchange(self):
+        self.start()
+        response = self.client.get("/auth/complete", params={"state": self.state, "code": "test-provider-code"})
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], "/auth/complete/view")
+        cookie = response.headers["set-cookie"]
+        for flag in ("Secure", "HttpOnly", "SameSite=lax", "Max-Age=300"):
+            self.assertIn(flag, cookie)
+        view = self.client.get(response.headers["location"])
+        self.assertEqual(view.status_code, 200)
+        self.assertNotIn("signed in", view.text)
+        self.assertNotIn("test-provider-code", view.text)
+        csrf = re.search('name="csrf" value="([^"]+)"', view.text)[1]
+        opened = self.client.post("/auth/complete/open", data={"csrf": csrf}, headers={"origin": self.origin})
+        self.assertEqual(opened.status_code, 303)
+        params = parse_qs(urlsplit(opened.headers["location"]).query)
+        result = self.client.post("/api/sign-in/redeem", json={"state": self.state, "code": params["code"][0], "verifier": self.verifier})
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json()["accessToken"], "opaque-access")
+        self.assertIn("signed in", self.client.get("/auth/complete/view").text)
+
+    def test_hebrew_completion_is_concise_and_rtl(self):
+        self.start("he")
+        self.client.get("/auth/complete", params={"state": self.state, "code": "test-provider-code"})
+        view = self.client.get("/auth/complete/view")
+        self.assertIn('lang="he" dir="rtl"', view.text)
+        self.assertIn("פתיחת EditorLM", view.text)
+        self.assertEqual(view.text.count("<button"), 1)
+
+    def test_error_responses_never_echo_credentials_or_enable_cross_origin_posts(self):
+        response = self.client.post("/api/sign-in/redeem", json={"state": "secret-to-not-echo", "code": "private-code", "verifier": "private-verifier"})
+        self.assertEqual(response.status_code, 400)
+        self.assertNotIn("private", response.text)
+        self.assertNotIn("secret-to-not-echo", response.text)
+        rejected = self.client.post("/api/sign-in/start", json={}, headers={"origin": "https://attacker.invalid"})
+        self.assertEqual(rejected.status_code, 403)
+        self.assertEqual(self.client.post("/auth/complete/open", data={"csrf": "unknown"}).status_code, 403)
+
+    def test_body_limit_and_security_headers(self):
+        response = self.client.post("/api/sign-in/start", content="x" * 8193)
+        self.assertEqual(response.status_code, 413)
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        self.assertEqual(response.headers["referrer-policy"], "no-referrer")
+        self.assertIn("frame-ancestors 'none'", response.headers["content-security-policy"])
+
+    def test_duplicate_or_unsolicited_callback_shows_recovery_not_success(self):
+        response = self.client.get("/auth/complete?state=a&state=b&code=private-code")
+        self.assertEqual(response.status_code, 410)
+        self.assertNotIn("private-code", response.text)
+        self.assertIn("Request a new email", response.text)
+        self.assertEqual(self.client.get("/auth/complete/view").status_code, 410)
+
+    def test_resend_response_explains_cooldown_instead_of_claiming_email_was_sent(self):
+        self.start()
+        response = self.client.post("/api/sign-in/start", json={"email": "owner@example.invalid", "state": secrets.token_hex(32),
+                                    "challenge": pkce_challenge(self.verifier)})
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.headers["retry-after"], "60")
+        self.assertNotIn("email_requested", response.text)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import type { EmbeddingUsage } from "../gateway/embeddingInput.js";
+import { maximumEmbeddingChunks, maximumEmbeddingRequestCharacters } from "../gateway/embeddingInput.js";
 
 import { chunkSource } from "./chunker.js";
 import { fingerprintSourceSet, normalizeText, sha256 } from "./fingerprints.js";
@@ -13,7 +15,7 @@ export interface EmbeddingBridge {
     requestId: string;
     chunks: string[];
     recoveryOfRequestId?: string;
-  }): Promise<{ embeddings: number[][]; usage: { totalTokens: number } }>;
+  }): Promise<{ embeddings: number[][]; usage: EmbeddingUsage }>;
 }
 
 export class EmbeddingBridgeError extends Error {
@@ -65,9 +67,9 @@ export class EditorLmEmbeddingService {
     const store = new EmbeddingIndexStore(this.projectRoot);
     try {
       const changed = chunks.filter((chunk) => !store.hasCurrentVector(chunk));
-      const estimatedTokens = changed.reduce((total, chunk) => total + chunk.estimatedTokens, 0);
+      const inputTokens = changed.reduce((total, chunk) => total + chunk.inputTokens, 0);
       const available = snapshot.allowanceTokens - snapshot.usedTokens - snapshot.reservedTokens;
-      if (estimatedTokens > available) throw new EmbeddingBridgeError("allowance_exhausted", "The estimated embedding scope exceeds the current allowance snapshot.");
+      if (inputTokens > available) throw new EmbeddingBridgeError("allowance_exhausted", "The embedding scope exceeds the current allowance snapshot.");
       const quote: EmbeddingQuote = {
         quoteId: randomUUID(),
         createdAt: new Date().toISOString(),
@@ -77,13 +79,13 @@ export class EditorLmEmbeddingService {
         chunkCount: chunks.length,
         changedChunkCount: changed.length,
         reusedChunkCount: chunks.length - changed.length,
-        estimatedTokens,
+        inputTokens,
         allowanceRemainingBefore: available,
-        allowanceRemainingAfterMaximum: available - estimatedTokens,
+        allowanceRemainingAfterMaximum: available - inputTokens,
         model: embeddingModel,
         pricingVersion: snapshot.pricingVersion,
         estimatedProviderMicrousd: snapshot.inputMicrousdPerMillionTokens === undefined ? undefined
-          : Math.ceil(estimatedTokens * snapshot.inputMicrousdPerMillionTokens / 1_000_000),
+          : Math.ceil(inputTokens * snapshot.inputMicrousdPerMillionTokens / 1_000_000),
       };
       store.saveQuote(quote, chunks, snapshot);
       return quote;
@@ -96,7 +98,8 @@ export class EditorLmEmbeddingService {
     quoteId: string;
     embeddedChunks: number;
     reusedChunks: number;
-    totalTokens: number;
+    totalTokens: number | null;
+    chargedTokens: number;
   }> {
     const store = new EmbeddingIndexStore(this.projectRoot);
     try {
@@ -127,7 +130,9 @@ export class EditorLmEmbeddingService {
             requestId: job?.requestId ?? randomUUID(),
             recoveryRequestId: job?.recoveryRequestId,
             chunkIds: requestChunks.map((chunk) => chunk.id),
-            actualTokens: job?.actualTokens ?? 0,
+            actualTokens: job?.actualTokens ?? null,
+            usageBasis: job?.usageBasis,
+            chargedTokens: job?.chargedTokens ?? 0,
             status: job?.status ?? "pending",
           };
           store.saveJobBatch(job);
@@ -150,7 +155,7 @@ export class EditorLmEmbeddingService {
           });
         }
         if (result.embeddings.length !== requestChunks.length) throw new Error("Gateway vector count did not match the approved batch.");
-        store.persistBatchVectors(job, requestChunks, result.embeddings, result.usage.totalTokens);
+        store.persistBatchVectors(job, requestChunks, result.embeddings, result.usage);
       }
 
       for (const source of sources) {
@@ -161,7 +166,7 @@ export class EditorLmEmbeddingService {
       }
       store.markQuoteStatus(quoteId, "completed");
       const completed = store.completedJobSummary(quoteId);
-      return { quoteId, embeddedChunks: completed.chunks, reusedChunks: currentChunks.length - completed.chunks, totalTokens: completed.actualTokens };
+      return { quoteId, embeddedChunks: completed.chunks, reusedChunks: currentChunks.length - completed.chunks, totalTokens: completed.actualTokens, chargedTokens: completed.chargedTokens };
     } catch (error) {
       if (error instanceof EmbeddingBridgeError && ["quote_expired", "requote_required"].includes(error.code)) {
         store.markQuoteStatus(quoteId, "failed");
@@ -255,7 +260,7 @@ function makeBatches(chunks: readonly EmbeddingChunk[]): EmbeddingChunk[][] {
   let batch: EmbeddingChunk[] = [];
   let characters = 0;
   for (const chunk of chunks) {
-    if (batch.length >= 32 || characters + chunk.text.length > 400_000) {
+    if (batch.length >= maximumEmbeddingChunks || characters + chunk.text.length > maximumEmbeddingRequestCharacters) {
       batches.push(batch);
       batch = [];
       characters = 0;

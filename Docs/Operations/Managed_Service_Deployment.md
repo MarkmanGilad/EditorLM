@@ -2,17 +2,29 @@
 
 ## Chosen path
 
-EditorLM's protected skill and impairment-schedule service is deployed as the existing
-Docker service on Render. `render.yaml` is the infrastructure definition and
-`.github/workflows/skill-service.yml` is the deployment gate. Render watches only the
-service directory, waits for the GitHub check to pass, builds a new instance, requires
-`/healthz` to succeed, and then replaces the running instance.
+EditorLM's protected skill and impairment-schedule service remains the existing
+Docker service on Render. `render.yaml` describes the original checks-passed
+automatic deployment path. `.github/workflows/skill-service.yml` now also contains
+a locally tested, **disabled-by-default** deployment controller with authenticated
+verification and rollback. These must not be enabled as competing controllers.
+No live deployment or configuration change was made while adding this code.
 
-The checked-in Blueprint starts with Render's `free` plan so the first deployment and
-integration test do not create a paid service implicitly. Free instances sleep after 15
-minutes without traffic and can take about one minute to wake. Before an external beta,
-change `plan` in `render.yaml` to `0.5c-512mb` or another approved paid plan and review the
-current Render price.
+The 2026-09-05 dashboard observation shows the existing service already uses
+`0.5c-512mb`, Frankfurt, at revision
+`d7355ab324d2246964c1cdf2d9f36311f21d1543`. The checked-in `render.yaml` still says
+`free`: this is configuration drift, not authorization to downgrade the live service.
+Do not resync that Blueprint during the Accounts rollout without reconciling it.
+The separately approved Free account service uses `render-accounts.yaml`; it has
+not been created. This split leaves the existing managed service unchanged.
+
+Later on 2026-09-05, the owner approved changing only this service's Auto-Deploy
+from **After CI Checks Pass** to **Off**. The saved value was observed, and the
+owner's post-reload screenshot confirms **Off**. The service remained **Live** at
+the displayed `d7355ab` revision. The owner's next screenshot showed Blueprint
+**Auto Sync = Yes**. With separate approval, changed it to **No** and saved;
+after reload the dashboard shows **No** and **Sync paused**. Both automatic
+triggers are now disabled. No Manual sync or deployment was started. Reconcile
+the checked-in YAML before any later approved sync or controller activation.
 
 ## One-time deployment
 
@@ -20,48 +32,193 @@ current Render price.
 
 Five production-key-signed releases are prepared under `release/capabilities-1.4.0/`:
 core, Codex, Claude Code, medical expertise, and French OCR. The publication SQL was
-generated only after signature and asset verification. It has **not** been applied.
+generated only after signature and asset verification. The owner-executed fresh
+database replacement and post-cutover checks now confirm preservation of all five
+hosted envelopes, statuses and original timestamps; see
+[Fresh Database Deployment](../Accounts_and_Billing/07_Fresh_Database_Deployment.md).
 `scripts/stage-capability-assets.cjs` copies only declared verified assets and public
 envelopes into `gateway/skill-service/capability-releases/`; the Dockerfile includes
 them at `/app/capability-releases`, root-owned and read-only to the non-root service.
 This uses immutable image storage on the existing plan, not a paid persistent disk.
 Never add a private key or portable key backup to this directory.
 
-The local image `editorlm-managed-service:1.4.0` built successfully. Its health check,
+The earlier local image `editorlm-managed-service:1.4.0` built successfully. Its health check,
 five declared asset hashes, non-root identity and read-only storage passed with
-network disabled. This is local evidence, not production deployment evidence.
+network disabled. This is historical local evidence, not current production
+deployment evidence. No local Docker operation is needed for the current checks.
 
-Before deployment, obtain separate approval for the capability-only migration
-`202609040001_editorlm_capabilities.sql`, verify its prerequisites in production,
-and apply only that migration (not unrelated pending billing migrations). Deploy
-the assets/service before applying the verified `publication.sql`. Run authenticated
-smoke tests with an entitled test account and exact medical version `1.4.0`, then
-evaluate native Windows host discovery before distribution. Do not push unrelated
-local commits as a side effect of this release.
+The Accounts rollout now uses the reviewed, atomic fresh baseline containing all
+eight modules and the five verified releases. Do not replay the historical migration
+chain or the earlier standalone publication steps. Follow the linked deployment
+procedure, including exact-target teardown approval, preserved release status,
+disabled signup and coordinated service/gateway rollout. Run authenticated smoke
+tests with an entitled test account and exact medical version `1.4.0`, then evaluate
+native Windows host discovery before distribution.
 
-1. Sign in to Render and choose **New → Blueprint**.
-2. Connect the GitHub repository `MarkmanGilad/EditorLM`, branch `main`, using the root
-   `render.yaml` file.
-3. When prompted, set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` to the same values
-   provisioned in `package.json`. Never use a Supabase service-role key.
-4. Apply `gateway/supabase/migrations/202609030001_editorlm_skill_entitlement.sql` to the
-   production Supabase project if it has not already been applied. Treat database
-   migration approval as a separate manual action.
-5. Deploy the Blueprint. Render builds from `gateway/skill-service/Dockerfile`; no skill
-   body or law JSON is copied to the extension package.
-6. Run the VS Code task **EditorLM: smoke deployed managed service**. Enter the HTTPS
-   Render origin and a real entitled test-account access token when prompted. The token is
-   read as a secure value and is not placed in a command or file. The smoke test checks
-   health, authenticated skill loading, the returned body digest, and impairment-schedule
-   lookup.
-7. Add a stable custom domain such as `skills.<owned-domain>` in Render and configure its
-   DNS record. After TLS is active, put that stable origin in
-   `editorlm.skillServiceUrl`'s default value and build the client release. Installed
-   clients must never depend permanently on the temporary `onrender.com` hostname.
+The existing Render service and stable `https://skills.editorlm.com` origin are already
+in place. The extension ships that origin; do not create a duplicate service or ask
+testers to configure a platform hostname. The managed service retains only
+`SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`, never a Supabase service-role key.
+Render builds the reviewed service directory; protected skill bodies and law JSON
+remain excluded from the extension package.
+
+### Authenticated post-deployment check
+
+Use a local checkout matching the intended deployed release, with the managed-service
+Python dependencies already available. The checker never installs tools, changes
+account state, performs embedding or submits project data. Normal authenticated
+service-rate counters still apply; the test account must have base-skill and medical
+package entitlement. No such live check can pass while Auth has no test users.
+
+Run **EditorLM: smoke deployed managed service**, or use an existing explicit runtime:
+
+```powershell
+./scripts/smoke-managed-service.ps1 -MedicalCapabilityVersion 1.4.0 -PythonPath ./.test-runtime/Scripts/python.exe
+```
+
+The wrapper asks for the test-account access token with hidden input and sends it
+only through a private child-process pipe. It clears its temporary BSTR and disposes
+the secure string; it does not claim guaranteed erasure of managed-memory strings.
+The checker accepts only `https://skills.editorlm.com`, refuses redirects, reads the
+client version from `package.json`, bounds response sizes/network waits, and prints
+only a concise result or fixed failure code. Do not put the token in chat, an argument
+or a file. Direct Python execution also uses hidden input and refuses an echo fallback.
+
+The twelve requests verify:
+
+- Exact health catalog and medical dataset versions, not just `status: ok`.
+- Workflow and Windows tool guidance for both Codex and Claude Code, each with
+  core-only and medical-enabled context; exact bodies, versions, request IDs,
+  expiry, digests and accepted package context must match the local release.
+- A core skill and a medical skill, including their complete body/digest contracts.
+- A fixed schedule lookup whose **entire deterministic response** matches the local
+  law store. A non-empty result or an original-HTML hash alone is insufficient.
+
+The real-route local tests also corrupt these responses and exercise redirects,
+timeouts, oversized bodies, missing entitlement and unavailable medical data. They
+prove the checker detects those faults; they do not prove hosted delivery. The
+checker is also reused by the opt-in deploy/rollback job below. Its manual entry
+point remains available independently of that job.
+
+### Automated deployment components — not activated
+
+The following components are implemented, wired together and tested locally.
+The workflow is **not activated or hosted-verified**:
+
+- `deployment_guard.py` verifies the previous immutable release before any
+  deployment, verifies a candidate after it becomes live, and requests rollback
+  of only its own failed candidate to the previously verified build. A failed
+  build that leaves the previous service live is verified without another write.
+  A rollback is itself observed and smoke-tested; recovery leaves the release
+  check failed. A competing deployment/configuration change prevents replacement
+  of somebody else's work. Transient status reads retry the same handle; a timeout
+  retains that handle for inspection and never starts, cancels or rolls back a
+  deployment merely because observation failed. Writes are never retried blindly.
+- `deployment_snapshot.py` exports only the required committed manifests, skills,
+  workflow/tool guidance and law data using read-only local Git archive. It never
+  checks out another revision or executes its code. Dirty checkout files are not
+  the rollback expectation. Extraction rejects traversal, links, duplicates,
+  unexpected paths and size/count overflows, and removes only its temporary copy.
+- `deployment_smoke.py` authenticates a separately provisioned, UUID-pinned,
+  verified active test account. It requires the authoritative non-admin denial,
+  rejects privileged Supabase keys, keeps credentials out of URLs/shared client
+  headers, and closes only its newly created session. It neither signs up users
+  nor changes entitlements, performs embedding or sends email. Provisioning this
+  dedicated identity and placing credentials in the protected CI environment
+  require operator approval; never reuse the owner's administrator account.
+- `deployment_render.py` targets only the existing service
+  `srv-dach3sifngtc73dfthc0` in its known workspace. It checks repository, branch,
+  root directory, Docker/health configuration, Frankfurt region, one instance,
+  approved existing plan and automatic deploys disabled. It does not change any
+  setting. Paginated deployment history must identify one live release and no
+  pending deployment; unknown states, repeated pages or the 20-page safety limit
+  stop the job. API credentials stay on Render's origin, with no redirects.
+  An uncertain POST, including a queued `202` without a documented handle, is
+  never retried. A malformed successful response retains a valid returned handle
+  for inspection when available.
+- `deployment_main.py` requires the explicit enable flag, this GitHub repository,
+  a main-branch push/manual workflow and a clean checkout of that exact SHA.
+  Candidate assets are checked before hosted reads or writes. It uses separate
+  HTTP clients for Render, Supabase and the managed service, and prints only
+  bounded failure codes and validated deployment IDs/SHAs, never raw exceptions.
+  The job requires both service/container and Windows publisher tests to pass.
+  Main runs and the production deployment group never cancel an in-flight run
+  because of a newer push. No deployment secrets are provided to dependency
+  installation, test jobs or pull-request code.
+
+Forty-six local deployment tests cover these boundaries, including the actual
+HTTP adapter plus state machine through candidate failure and verified rollback.
+The complete managed-service suite has 103 passing tests. The real local Auth/
+PostgREST acceptance test also verifies password-session acquisition, non-admin
+access, refusal after admin promotion, unchanged credit ledger and survival of
+another live session for the same account. Hosted execution remains unverified.
+
+### Activation and operator recovery
+
+Before enabling the job:
+
+1. Finish the coordinated account/Edge rollout and explicitly provision a
+   dedicated verified, active, non-admin test identity with core and medical
+   entitlement. Do not enable public signup merely to create that identity.
+2. Obtain approval for the hosting credential, test-account credentials and their
+   placement in GitHub's protected `managed-service-production` environment.
+   Restrict that environment to reviewed main releases and the required operator
+   approval. Never use the owner's administrator session or a Supabase service key.
+3. Reconcile `render.yaml` with the actual approved live plan. Service Auto-Deploy
+   is **Off** and Blueprint Auto Sync is **No**, verified on 2026-09-05; recheck
+   both before activation and keep competing automatic triggers disabled.
+   The adapter compares an expected plan but never upgrades, downgrades or resyncs
+   it. The checked-in Free/checks-passed configuration is still unreconciled.
+4. Confirm the previous release passes the full authenticated check, its Git
+   objects are available, and Render still retains its rollback build. Old
+   incompatible releases require a separately approved coordinated bootstrap;
+   there is no bypass-baseline or rebuild-the-old-commit fallback in this job.
+5. Perform the controlled hosted deployment/semantic-rollback rehearsal before
+   treating unattended publication as accepted. Local tests are not this evidence.
+
+The repository variable `EDITORLM_MANAGED_DEPLOY_ENABLED` must remain unset or
+`false` until these gates are approved. The job and Python entry point both
+require the exact value `true`. The protected environment then supplies:
+
+| Setting | Location / purpose |
+| --- | --- |
+| `EDITORLM_MANAGED_RENDER_PLAN` | Variable: independently checked existing plan; last dashboard observation was `0.5c-512mb`. |
+| `EDITORLM_MANAGED_MEDICAL_VERSION` | Variable: entitled published version used by both baseline and candidate checks; currently `1.4.0`. |
+| `EDITORLM_RENDER_API_KEY` | Secret: approved Render credential; not a deploy-hook URL. |
+| `SUPABASE_PUBLISHABLE_KEY` | Secret storage: the existing public client key; privileged keys are rejected. |
+| `EDITORLM_SMOKE_USER_ID`, `EDITORLM_SMOKE_EMAIL`, `EDITORLM_SMOKE_PASSWORD` | Secrets: pinned dedicated identity, not an administrator. |
+
+The three origins are fixed in code; there is no arbitrary service/URL argument.
+The controller verifies managed content, not database migrations, package-download
+delivery, email, embedding charges or the account website. Those keep their own
+release checks. A future medical-version change must consider baseline entitlement
+and compatibility too, not merely edit the variable until a check turns green.
+
+Do not start a manual Render deploy, change configuration or resync a Blueprint
+during a controller run. Render exposes no atomic compare-and-swap across the
+read/check/write sequence; the job rechecks observed ownership but cannot prevent
+an external operator acting between requests. Avoid manual GitHub cancellation.
+The job has a 70-minute ceiling; a killed runner cannot execute recovery code.
+
+On a timeout, uncertain write, interruption or job timeout, inspect the fixed
+Render service and any logged deployment handle **before retrying**. Do not launch
+a replacement simply because the previous job is red. A semantic rollback that
+restores and verifies the old build also leaves the release job red, intentionally.
+The operator must distinguish recovered production from a successfully released
+candidate. Missing rollback artifacts or failed recovery require intervention;
+the tool never quietly rebuilds a different image or claims recovery from health
+alone. Provider/environment/secret changes require their own review; this is not
+a database or credential rollback mechanism.
+
+Wire contracts were checked against Render's [public OpenAPI specification](https://api-docs.render.com/openapi/render-public-api-1.json).
+In particular, [API rollback](https://api-docs.render.com/reference/rollback-deploy)
+does not disable automatic deployment as a dashboard rollback does; see
+[Render's rollback behavior](https://render.com/docs/rollbacks). This is why the
+single-controller check is required before any automated write.
 
 Render stores the two environment values. They are not committed, copied into the image,
 or re-entered during ordinary deployments. `/healthz` is public but returns only status
-and release version identifiers. Both functional endpoints remain authenticated.
+and release version identifiers. All functional endpoints remain authenticated.
 
 ## Publishing a future skill wording update
 
@@ -71,11 +228,26 @@ and release version identifiers. Both functional endpoints remain authenticated.
 3. Run **Tasks: Run Task → EditorLM: publish server skill changes** and enter a short
    commit message.
 
-The publisher accepts only skill Markdown changes. It automatically increments the patch
-version of every changed skill and the server catalog version, validates every complete
-payload and reference, runs the service tests, stages only the skill tree and manifest,
-commits, and pushes. It refuses unrelated service-code changes or pre-existing staged
-files. The push starts GitHub CI; Render deploys only after that check passes.
+The publisher accepts skill/workflow Markdown changes. Before changing a version,
+it requires `main` tracking `origin/main`, one matching fetch/push destination, an
+empty index, and HEAD exactly equal to the freshly fetched remote main. Earlier
+unpushed commits, a stale/behind checkout, another branch or detached HEAD stop
+publication. Resolve these through the normal development flow; no auto-rebase,
+reset or force-push is performed.
+
+It increments changed skill/workflow versions and the catalog version, validates
+complete payloads/references, runs the service tests and stages only the allowed
+Markdown and manifest. Before pushing, it verifies the exact staged tree, the
+single new commit's parent, unchanged destination and refreshed remote state.
+The push names that immutable commit and `refs/heads/main` explicitly, overriding
+default push refspecs and disabling automatic tag following. Concurrent index,
+hook or remote changes stop the operation. A rejected or uncertain push retains
+the local commit; inspect the remote before retrying, never blindly re-version.
+
+Manifest output uses LF on Windows too; a preparation-validation failure restores
+the original manifest bytes. The final publisher message confirms only the Git
+push, not deployment or service health. CI/Render and the authenticated smoke
+check must still be inspected.
 
 Service-code, law-data, Blueprint, dependency, or database changes continue through the
 normal reviewed development and release flow. This prevents the convenient wording-update
@@ -90,35 +262,23 @@ path from silently publishing broader infrastructure changes.
   automatic deployment until it is re-enabled.
 - Do not edit skill files inside a running container. Its filesystem is ephemeral and Git
   plus the manifest are the release source of truth.
-- A health check validates that both local protected stores can load. The authenticated
-  smoke task is still required because it also tests Supabase entitlement and both public
-  API contracts.
+- Health validates the core store. Missing optional medical data does not disable core
+  workflows: health reports its dataset as unavailable. The authenticated smoke task
+  is therefore required to verify the intended complete release and Supabase access.
 
-## Open issues in the publish pipeline
+## Verification and remaining pipeline gates
 
-Three unresolved issues in the publish path, found on 2026-09-03 and still present. Resolved findings from that review were removed on 2026-09-04: `render.yaml` sets `autoDeployTrigger: checksPass`, the `free` plan, the service-directory root, and the `/healthz` check, which closes the CI-gating question and the three previously unverified Blueprint statements.
+The publisher's wrong-branch and earlier-unpushed-commit defects are fixed. Fourteen
+Windows acceptance cases execute the actual PowerShell publisher and release
+preparer against disposable local bare remotes. They cover stale tracking refs,
+divergent state, unexpected destinations/staging/code, configured branch/tag pushes,
+commit-hook changes, a concurrent remote update and rejected-push recovery. No
+production repository or network is used. CI has a separate Windows job; normal
+Windows `npm test` also runs these checks. Python tests cover LF output and exact
+manifest-byte restoration after validation failure.
 
-### 1. The publisher does not check the branch
-
-`publish-server-skills.ps1` runs `git push` on whatever branch is checked out, while both
-the workflow and Render act on `main` only. A developer on another branch still receives
-the closing message that GitHub tests now gate the automatic Render deployment, although
-nothing reached `main` and nothing will deploy. The message is most misleading in exactly
-the case that needs a warning.
-
-### 2. `git push` also publishes earlier unpushed commits
-
-This section states that the publisher refuses unrelated service-code changes. That holds
-for the commit it creates, not for what the push delivers: `git push` sends every pending
-commit on the branch. A developer holding an earlier local commit that touched `app.py`
-would ship it through the wording-update path, which is the outcome this path exists to
-prevent.
-
-### 3. The smoke task hardcodes the client version
-
-`smoke-managed-service.ps1` sends `X-EditorLM-Client-Version: 1.3.2` as a literal. The
-manifest currently requires a minimum of `1.3.0`, so it passes today, but the service
-validates version compatibility and the literal drifts silently in both directions: a
-skill release raising the minimum above 1.3.2 fails the smoke test while real clients are
-fine, and the test never exercises the version actually being shipped. Read the value from
-`package.json` instead.
+The deployment controller, Render adapter, private smoke identity and immutable
+Git snapshots are locally tested and wired behind an explicit enable flag.
+Protected CI configuration, authenticated hosted execution, semantic rollback
+rehearsal and live/local plan drift remain separate deployment gates. The checker reads the actual
+`package.json` version; the former hardcoded smoke version is no longer an issue.

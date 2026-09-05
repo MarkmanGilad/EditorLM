@@ -14,15 +14,15 @@ Reorganized on 2026-09-04. Stage numbers are permanent identifiers: a stage keep
 | `Docs/Architecture/` | How the system is designed and built | Describes the system as it is, not a plan. |
 | `Docs/Implementation/` | Delivered stages, the active plan, and the next-track pointer | Only delivered work lives here, except Stage 21's active plan and Stage 22's pointer to Accounts and Billing. |
 | `Docs/Operations/` | Installing, deploying, and releasing | Standing procedures and gates, never "finished". |
-| `Docs/Accounts_and_Billing/` | The next track after Stage 21 | Own roadmap and stage register. |
+| `Docs/Accounts_and_Billing/` | Active account/billing implementation and coordinated release | Own roadmap, stage register and execution evidence. |
 | `Docs/Future_Plans/` | Specified but not planned now | Nothing here may be treated as committed work. |
 | `Docs/Archive/` | Delivered-then-superseded plans and dated audits | Read-only history. Never implement from a document in this folder. |
 
 ## Sequencing
 
-Current position: Stages 1–10, 13, 18, 19 and 20 are delivered; the managed service is deployed. [Stage 21 — Capability Packages and Agent Selection](Implementation/21_Capability_Packages_and_Agent_Selection.md) is code-complete and packaged as Windows test candidate 1.4.3, but not release-verified: the pending database migration requires separate approval before pushing the context-aware service update and testing the corrected client. Installed-host evaluation on Windows follows coordinated deployment. When those gates close, work moves to [Stage 22 — Accounts and Billing](Implementation/22_Accounts_and_Billing.md), which is a pointer to the [Accounts and Billing](Accounts_and_Billing/01_Overview.md) track. New implementation work outside that track takes the next free stage number in `Docs/Implementation/`.
+Current position: Stages 1–10, 13, 18, 19 and 20 are delivered. [Stage 21 — Capability Packages and Agent Selection](Implementation/21_Capability_Packages_and_Agent_Selection.md) was packaged as Windows test candidate 1.4.3, not an Accounts release. The approved fresh database replacement now includes its capability schema and transport authorization; the hosted cutover is verified and must not be repeated. The older managed service still needs coordinated replacement with the account service, Edge gateway and new Windows client. Installed-host acceptance follows that rollout. [Stage 22 — Accounts and Billing](Implementation/22_Accounts_and_Billing.md) is already active under the owner's coordinated-release decision; it points to the [Accounts and Billing](Accounts_and_Billing/01_Overview.md) track. New implementation work outside that track takes the next free stage number in `Docs/Implementation/`.
 
-The single exception to that order is Accounts and Billing task A0H, the repair of missing skill-entitlement provisioning, which fixes a live defect and does not wait for Stage 21.
+The owner started the Accounts and Billing implementation on 2026-09-05. The current deliverable is a free Windows beta: 2M embedding tokens per eligible verified signup, manual owner replenishment, no daily/weekly spend cap, and separate user-paid Codex/Claude subscriptions. Payment implementation and company billing are future Track B work. Worker-only accounting, exact token counting and local persistence are tested locally. The separate `gateway/account-service/` implements email PKCE, browser-bound handoffs, independent sessions, account/history/credit-request pages, protected admin/MFA and confirmed closure. Desktop account states, credential-bound stale balances and usage details (including unknown and uncharged usage) are tested locally. Real local Auth, SMTP, HTTP, PostgREST and PostgreSQL tests verify permissions, usage history, manual grants, closure and operator Auth cleanup. Isolated backup/restore and the disabled-by-default managed-service deployment/rollback controller also pass local tests. Production backup arrangements, hosted activation, real email delivery and native Windows acceptance remain. A0H's original skill-row gap is repaired. [Execution evidence](Accounts_and_Billing/04_Execution_Evidence.md) distinguishes local tests from release/deployment gates.
 
 ## Product
 
@@ -66,7 +66,7 @@ The single exception to that order is Accounts and Billing task A0H, the repair 
 | [18 — Word HTML Finalization](Implementation/18_Word_HTML_Finalization.md) | Delivered and in regular use on Windows; the macOS Word path is committed in Stage 23. |
 | [19 — Server Impairment Schedule and On-Demand Law Text](Implementation/19_Server_Impairment_Schedule_and_On_Demand_Law_Text.md) | Delivered in 1.3.1 and deployed. |
 | [20 — Managed Local Operations through MCP](Implementation/20_MCP_Managed_Local_Operations.md) | Delivered. |
-| [21 — Capability Packages and Agent Selection](Implementation/21_Capability_Packages_and_Agent_Selection.md) | **Code complete in 1.4.2 source; no corrected release yet.** Includes chronological simulations, simplified setup, local browser checks, agent-neutral bootstrap and next-action handoffs in all 14 managed skills. 298 Node passed, 2 skipped; all 48 Python service tests passed without skips. Coordinated database/service/client deployment and installed-host Windows evaluation remain; Mac is deferred. |
+| [21 — Capability Packages and Agent Selection](Implementation/21_Capability_Packages_and_Agent_Selection.md) | **Windows test candidate 1.4.3 packaged; installed-host acceptance pending.** Includes chronological simulations, simplified setup and next-action handoffs in all 14 managed skills. Its database requirements are included in the verified fresh Accounts replacement; service/client rollout is coordinated with Stage 22. Mac is deferred. |
 | [Implementation Log](Implementation/ImplementationLog.md) | Implemented work, deferrals and verification results, including unreleased Stage 21 foundations on 2026-09-04. Releases 1.3.1–1.3.21 remain unlogged. |
 
 ## Operations
@@ -77,18 +77,22 @@ The single exception to that order is Accounts and Billing task A0H, the repair 
 | [Stage 12 — Evaluation, Privacy, and Packaging](Operations/12_Evaluation_Privacy_and_Packaging.md) | The detailed evaluation procedures behind the release gate. |
 | [Windows Installer](Operations/Windows_Installer.md) | Windows setup, owned-registration cleanup/retry, offline publication, DPAPI production key, and password-encrypted portable backup/recovery tooling with local password entry. |
 | [macOS Installer](Operations/macOS_Installer.md) | The unsigned macOS beta bundle and its activation flow. |
-| [Managed Service Deployment](Operations/Managed_Service_Deployment.md) | How the protected skill and impairment-schedule service is deployed and configured. |
+| [Managed Service Deployment](Operations/Managed_Service_Deployment.md) | Exact-release smoke and locally tested, opt-in Render deployment/rollback workflow, with protected CI configuration and operator recovery; activation, live Blueprint drift and hosted acceptance remain gates. |
 
 ## Accounts and Billing
 
-The next track after Stage 21.
+Active track, with one coordinated Windows release including Stage 21.
 
 | Document | Purpose |
 | --- | --- |
 | [Accounts, Self-Signup, and Billing Plan](Accounts_and_Billing/00_Accounts_Signup_and_Billing_Plan.md) | Authoritative policy: free self-signup, credits, retention, and billing decisions. |
 | [Roadmap and Stage Register](Accounts_and_Billing/01_Overview.md) | Execution order, dependencies, verification, and rollout for this track. |
 | [Track A — Free Signup and Credit Management](Accounts_and_Billing/02_Free_Signup_and_Credits.md) | Free signup, the credit ledger, account and admin access, operational readiness. |
-| [Track B — Payments](Accounts_and_Billing/03_Payments.md) | Deferred paid checkout and subscription work. |
+| [Track B — Payments](Accounts_and_Billing/03_Payments.md) | Future paid checkout, subscriptions and company accounts (one payer, several separate users); explicitly deferred by the owner beyond the free beta. |
+| [Accounts and Billing Execution Evidence](Accounts_and_Billing/04_Execution_Evidence.md) | Current review findings, writer/authority inventory, implementation evidence and full-goal completion gates. |
+| [Manual Account Retention](Accounts_and_Billing/05_Manual_Retention.md) | Operator-only dry-run/purge, legal holds, audit versus durable receipts, expired web/MFA cleanup and passed isolated backup/restore rehearsal; hosted retention and backup arrangement remain pending. |
+| [Beta Operating Controls](Accounts_and_Billing/06_Beta_Operations.md) | No daily/weekly caps, manual replenishment, operator-only configuration and pause/resume, anomaly alerts, and approved Resend Free setup with pending delivery checks. |
+| [Fresh Accounts Database Deployment](Accounts_and_Billing/07_Fresh_Database_Deployment.md) | Verified eight-module handoff and hosted replacement, plus exact account-web OAuth/redirect settings; service rollout and activation remain separately gated. |
 | [Stage 14 — Production Deployment and Operations](Accounts_and_Billing/14_Production_Deployment_and_Operations.md) | Distribution, signing, notarization, update channel, monitoring, incident response, and support ownership, moved here from the implementation stages. |
 
 ## Future Plans

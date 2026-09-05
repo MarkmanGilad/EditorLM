@@ -158,13 +158,13 @@ export class ManagedToolService {
     return { path: relative, mappedSources: mapped.map(([source]) => source), complete };
   }
 
-  async estimateEmbeddingTokens(sourcePaths?: string[]): Promise<{ sourcePaths: string[]; chunkCount: number; estimatedTokens: number }> {
+  async estimateEmbeddingTokens(sourcePaths?: string[]): Promise<{ sourcePaths: string[]; chunkCount: number; inputTokens: number }> {
     const sources = await loadEmbeddableSources(this.projectRoot, sourcePaths);
     const chunks = sources.flatMap((source) => chunkSource(source));
     return {
       sourcePaths: sources.map((source) => source.relativePath),
       chunkCount: chunks.length,
-      estimatedTokens: chunks.reduce((total, chunk) => total + chunk.estimatedTokens, 0),
+      inputTokens: chunks.reduce((total, chunk) => total + chunk.inputTokens, 0),
     };
   }
 

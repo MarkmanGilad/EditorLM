@@ -1,4 +1,5 @@
-import { estimateEmbeddingReservationTokens } from "../gateway/embeddingContract.js";
+import { countEmbeddingInputTokens, maximumEmbeddingInputTokens } from "../gateway/embeddingContract.js";
+import { maximumEmbeddingChunkCharacters } from "../gateway/embeddingInput.js";
 import { sha256 } from "./fingerprints.js";
 import type { EmbeddableSource, EmbeddingChunk, PageSpan } from "./models.js";
 
@@ -20,7 +21,7 @@ const defaultOverlapCharacters = 500;
 
 export function chunkSource(source: EmbeddableSource, options: ChunkingOptions = {}): EmbeddingChunk[] {
   const target = options.targetCharacters ?? defaultTargetCharacters;
-  const maximum = options.maximumCharacters ?? defaultMaximumCharacters;
+  const maximum = Math.min(options.maximumCharacters ?? defaultMaximumCharacters, maximumEmbeddingChunkCharacters);
   const overlap = options.overlapCharacters ?? defaultOverlapCharacters;
   if (!Number.isInteger(target) || !Number.isInteger(maximum) || !Number.isInteger(overlap)
     || target < 256 || maximum < target || overlap < 0 || overlap >= target) {
@@ -33,11 +34,15 @@ export function chunkSource(source: EmbeddableSource, options: ChunkingOptions =
   let length = 0;
   for (const unit of units) {
     const separator = current.length > 0 ? 2 : 0;
-    if (current.length > 0 && length + separator + unit.text.length > target) {
+    if (current.length > 0 && (length + separator + unit.text.length > target
+      || countEmbeddingInputTokens([[...current, unit].map(item => item.text).join("\n\n")]) > maximumEmbeddingInputTokens)) {
       groups.push(current);
       current = overlapUnits(current, overlap);
       length = joinedLength(current);
     }
+    // Overlap is useful only when it still leaves room for the next full unit.
+    while (current.length && (joinedLength(current) + 2 + unit.text.length > maximum
+      || countEmbeddingInputTokens([[...current, unit].map(item => item.text).join("\n\n")]) > maximumEmbeddingInputTokens)) current.shift();
     current.push(unit);
     length = joinedLength(current);
     if (length >= maximum) {
@@ -74,7 +79,7 @@ export function chunkSource(source: EmbeddableSource, options: ChunkingOptions =
       pageEnd: pages.at(-1),
       pages: pages.length > 0 ? pages : undefined,
       pageSpans: pageSpans.length > 0 ? pageSpans : undefined,
-      estimatedTokens: estimateEmbeddingReservationTokens([text]),
+      inputTokens: countEmbeddingInputTokens([text]),
     };
   });
 }
@@ -124,10 +129,24 @@ function splitIntoUnits(text: string, maximum: number): TextUnit[] {
 }
 
 function splitLongUnit(unit: TextUnit, maximum: number): TextUnit[] {
-  if (unit.text.length <= maximum) return [unit];
+  if (unit.text.length <= maximum && countEmbeddingInputTokens([unit.text]) <= maximumEmbeddingInputTokens) return [unit];
   const parts: TextUnit[] = [];
-  for (let start = 0; start < unit.text.length; start += maximum) {
-    parts.push({ ...unit, text: unit.text.slice(start, start + maximum) });
+  for (let start = 0; start < unit.text.length;) {
+    let end = Math.min(start + maximum, unit.text.length);
+    while (true) {
+      // Never split a surrogate pair into two invalid JSON text inputs.
+      if (end < unit.text.length && /[\uD800-\uDBFF]/u.test(unit.text[end - 1]!)) end--;
+      if (countEmbeddingInputTokens([unit.text.slice(start, end)]) <= maximumEmbeddingInputTokens) break;
+      end = start + Math.max(2, Math.floor((end - start) / 2));
+    }
+    const raw = unit.text.slice(start, end);
+    const text = raw.trim();
+    if (text) {
+      const contentStart = start + raw.length - raw.trimStart().length;
+      const lineStart = unit.lineStart + (unit.text.slice(0, contentStart).match(/\n/g)?.length ?? 0);
+      parts.push({ text, lineStart, lineEnd: lineStart + (text.match(/\n/g)?.length ?? 0) });
+    }
+    start = end;
   }
   return parts;
 }

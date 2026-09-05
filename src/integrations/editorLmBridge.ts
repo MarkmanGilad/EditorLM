@@ -18,6 +18,7 @@ import { sameWorkspace } from "../shared/workspaceIdentity.js";
 import { readProjectCapabilities, requireProjectCapability, medicalCapabilityId } from "../capabilities/projectState.js";
 import { capabilityService } from "./capabilityIntegration.js";
 import { publicError } from "../shared/publicError.js";
+import { managedReadOperation, managedReadSignal, withManagedReadDeadline } from "../gateway/managedReadDeadline.js";
 
 interface BridgeRequest {
   host?: "codex" | "claude-code";
@@ -61,7 +62,7 @@ export async function startEditorLmBridge(
       buffer = "";
       void handleBridgeLine(line, secret, accountService, context, openSourcePage).then(
         (result) => socket.end(`${JSON.stringify({ ok: true, result })}\n`),
-        (error) => socket.end(`${JSON.stringify({ ok: false, error: bridgeError(error) })}\n`),
+        (error) => socket.end(`${JSON.stringify({ ok: false, error: bridgeError(error, context.globalState.get<string>("editorlm.interfaceLocale", "en")) })}\n`),
       );
     });
   });
@@ -121,6 +122,13 @@ async function handleBridgeLine(line: string, secret: string, accountService: Ed
   if ((request.host !== "codex" && request.host !== "claude-code") || !selectedHosts.includes(request.host)) {
     throw codedError("capability_provider_not_enabled", "This agent is not enabled for this project. Use EditorLM: Manage Capabilities.");
   }
+  const operation = managedReadOperation(request.method);
+  const run = () => handleWorkspaceBridgeRequest(request, workspace, accountService, context, openSourcePage);
+  return operation ? withManagedReadDeadline(operation, run) : run();
+}
+
+async function handleWorkspaceBridgeRequest(request: BridgeRequest, workspace: string, accountService: EditorLmAccountService,
+  context: vscode.ExtensionContext, openSourcePage?: SourcePageOpener): Promise<unknown> {
   if (request.method === "manage_capabilities") return (await capabilityService(context, accountService, workspace, path.join(editorLmApplicationDataRoot(), "EditorLM", "mcp-bridges"))).dispatch(request.params ?? {});
   if (request.method === "extract_law_provision") {
     const service = await capabilityService(context, accountService, workspace, path.join(editorLmApplicationDataRoot(), "EditorLM", "mcp-bridges"));
@@ -175,6 +183,7 @@ async function handleBridgeLine(line: string, secret: string, accountService: Ed
     });
     if (request.host === "codex" || request.host === "claude-code") {
       const operationId = (await readProjectCapabilities(workspace)).enabled[`provider.${request.host}`]?.operationId;
+      managedReadSignal()?.throwIfAborted();
       if (operationId) await recordAgentReadiness(path.join(editorLmApplicationDataRoot(), "EditorLM", "agent-readiness"), workspace, request.host, String(params.name), operationId);
     }
     return result;
@@ -370,6 +379,6 @@ function codedError(code: string, message: string): Error & { code: string; publ
   return Object.assign(new Error(message), { code, publicMessage: true as const });
 }
 
-function bridgeError(error: unknown): { code: string; message: string } {
-  return publicError(error, "bridge_error");
+function bridgeError(error: unknown, locale: string): { code: string; message: string } {
+  return publicError(error, "bridge_error", locale);
 }

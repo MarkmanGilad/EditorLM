@@ -9,6 +9,20 @@ const validRequest = {
   chunks: ["First normalized chunk", "Second normalized chunk"],
 };
 
+test("unknown provider usage is explicit, free and cannot masquerade as measured zero", async () => {
+  let usage: unknown = { totalTokens: null, basis: "unknown", chargedTokens: 0 };
+  const client = new EditorLmEmbeddingGatewayClient({ gatewayUrl: "https://editorlm.example", publishableKey: "public-key",
+    sessionProvider: { getActiveAccessToken: async () => "test" },
+    fetchImplementation: async () => new Response(JSON.stringify({ model: validRequest.model,
+      embeddings: [new Array(3072).fill(0.1), new Array(3072).fill(0.2)], usage }), { headers: { "Content-Type": "application/json" } }) });
+  assert.deepEqual((await client.embed(validRequest)).usage, usage);
+  for (const invalid of [{ totalTokens: null, basis: "measured", chargedTokens: 0 }, { totalTokens: 0, basis: "unknown", chargedTokens: 0 },
+    { totalTokens: null, basis: "unknown", chargedTokens: 1 }, { totalTokens: 5, basis: "measured", chargedTokens: 6 }]) {
+    usage = invalid;
+    await assert.rejects(() => client.embed(validRequest), /invalid embedding usage/);
+  }
+});
+
 test("Stage 7 client sends only validated chunks to the fixed embedding endpoint", async () => {
   let requestedUrl = "";
   let requestedInit: RequestInit | undefined;
@@ -21,8 +35,8 @@ test("Stage 7 client sends only validated chunks to the fixed embedding endpoint
       requestedInit = init;
       return new Response(JSON.stringify({
         model: "text-embedding-3-large",
-        embeddings: [[0.1, 0.2], [0.3, 0.4]],
-        usage: { totalTokens: 12 },
+        embeddings: [new Array(3072).fill(0.1), new Array(3072).fill(0.3)],
+        usage: { totalTokens: 12, basis: "measured", chargedTokens: 12 },
       }), { status: 200, headers: { "Content-Type": "application/json" } });
     },
   });
@@ -32,7 +46,7 @@ test("Stage 7 client sends only validated chunks to the fixed embedding endpoint
   assert.equal(requestedUrl, "https://editorlm.example/functions/v1/embedding-gateway");
   assert.equal(requestedInit?.headers && (requestedInit.headers as Record<string, string>).Authorization, "Bearer session-token");
   assert.deepEqual(JSON.parse(String(requestedInit?.body)), validRequest);
-  assert.deepEqual(result.usage, { totalTokens: 12 });
+  assert.deepEqual(result.usage, { totalTokens: 12, basis: "measured", chargedTokens: 12 });
 });
 
 test("Stage 7 client refuses malformed gateway output and local unsafe requests", async () => {
@@ -83,8 +97,8 @@ test("Stage 7 client refreshes and retries exactly once after an unauthorized ga
       if (attempt === 1) return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
       return new Response(JSON.stringify({
         model: "text-embedding-3-large",
-        embeddings: [[0.1, 0.2], [0.3, 0.4]],
-        usage: { totalTokens: 12 },
+        embeddings: [new Array(3072).fill(0.1), new Array(3072).fill(0.3)],
+        usage: { totalTokens: 12, basis: "measured", chargedTokens: 12 },
       }), { status: 200, headers: { "Content-Type": "application/json" } });
     },
   });

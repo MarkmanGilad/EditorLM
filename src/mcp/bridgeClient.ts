@@ -10,6 +10,7 @@ import type { ProjectToolGuideGatewayRequest, ProjectToolGuideGatewayResult } fr
 import type { ImpairmentScheduleGatewayRequest, ImpairmentScheduleGatewayResult } from "../gateway/impairmentScheduleGatewayClient.js";
 import type { ManagedToolService } from "../tools/managedToolService.js";
 import { sameWorkspace } from "../shared/workspaceIdentity.js";
+import { managedReadOperation, MANAGED_READ_BRIDGE_TIMEOUT_MS } from "../gateway/managedReadDeadline.js";
 
 interface BridgeDescriptor {
   schemaVersion: 1 | 2;
@@ -26,6 +27,8 @@ interface BridgeResponse {
   error?: { code?: string; message?: string };
 }
 
+class BridgeConnectionUnavailableError extends EmbeddingBridgeError {}
+
 export class LocalExtensionBridgeClient implements EmbeddingBridge {
   constructor(private readonly registryPath: string, private readonly host: "codex" | "claude-code" = "codex") {}
 
@@ -37,8 +40,8 @@ export class LocalExtensionBridgeClient implements EmbeddingBridge {
     return this.request(projectRoot, "account_snapshot", {}) as Promise<AccountAllowanceSnapshot>;
   }
 
-  async embed(projectRoot: string, request: { requestId: string; chunks: string[]; recoveryOfRequestId?: string }): Promise<{ embeddings: number[][]; usage: { totalTokens: number } }> {
-    return this.request(projectRoot, "embed", request) as Promise<{ embeddings: number[][]; usage: { totalTokens: number } }>;
+  async embed(projectRoot: string, request: { requestId: string; chunks: string[]; recoveryOfRequestId?: string }): Promise<{ embeddings: number[][]; usage: { totalTokens: number | null; basis: "measured" | "unknown"; chargedTokens: number } }> {
+    return this.request(projectRoot, "embed", request) as Promise<{ embeddings: number[][]; usage: { totalTokens: number | null; basis: "measured" | "unknown"; chargedTokens: number } }>;
   }
 
   async openProjectFile(projectRoot: string, filePath: string): Promise<{ path: string }> {
@@ -84,7 +87,9 @@ export class LocalExtensionBridgeClient implements EmbeddingBridge {
       try {
         return await this.requestDescriptor(descriptor, projectRoot, method, params);
       } catch (error) {
-        if (!(error instanceof EmbeddingBridgeError) || error.code !== "extension_unavailable") throw error;
+        // Only a connection that never reached the extension may try another
+        // descriptor. A lost reply is not permission to repeat work in a window.
+        if (!(error instanceof BridgeConnectionUnavailableError)) throw error;
         lastConnectionError = error;
       }
     }
@@ -96,6 +101,7 @@ export class LocalExtensionBridgeClient implements EmbeddingBridge {
 
   private async requestDescriptor(descriptor: BridgeDescriptor, projectRoot: string, method: string, params: unknown): Promise<unknown> {
     const payload = JSON.stringify({ secret: descriptor.secret, projectRoot, method, params, host: this.host });
+    let connected = false;
     const response = await new Promise<BridgeResponse>((resolve, reject) => {
       const socket = net.createConnection(descriptor.pipeName);
       let buffer = "";
@@ -108,10 +114,11 @@ export class LocalExtensionBridgeClient implements EmbeddingBridge {
         : undefined;
       const timeoutMs = method === "managed_tool" && operation === "start_source_ocr" ? 16 * 60_000
         : method === "managed_tool" && operation === "finalize_word" ? 270_000
-        : method === "managed_tool" ? 150_000 : 30_000;
+        : method === "managed_tool" ? 150_000
+        : managedReadOperation(method) ? MANAGED_READ_BRIDGE_TIMEOUT_MS : 30_000;
       const timer = setTimeout(() => socket.destroy(new Error("EditorLM extension bridge timed out.")), timeoutMs);
       socket.setEncoding("utf8");
-      socket.on("connect", () => socket.write(`${payload}\n`));
+      socket.on("connect", () => { connected = true; socket.write(`${payload}\n`); });
       socket.on("data", (data: string) => {
         buffer += data;
         const end = buffer.indexOf("\n");
@@ -121,8 +128,10 @@ export class LocalExtensionBridgeClient implements EmbeddingBridge {
         try { resolve(JSON.parse(buffer.slice(0, end)) as BridgeResponse); } catch { reject(new Error("EditorLM extension bridge returned invalid JSON.")); }
       });
       socket.on("error", (error) => { clearTimeout(timer); reject(error); });
+      socket.on("close", () => { clearTimeout(timer); reject(new Error("EditorLM extension bridge closed before replying.")); });
     }).catch((error) => {
-      throw new EmbeddingBridgeError("extension_unavailable", error instanceof Error ? error.message : "EditorLM extension bridge is unavailable.", false);
+      const ErrorType = connected ? EmbeddingBridgeError : BridgeConnectionUnavailableError;
+      throw new ErrorType("extension_unavailable", error instanceof Error ? error.message : "EditorLM extension bridge is unavailable.", false);
     });
     if (!response.ok) {
       throw new EmbeddingBridgeError(response.error?.code ?? "bridge_error", response.error?.message ?? "EditorLM extension bridge rejected the request.");

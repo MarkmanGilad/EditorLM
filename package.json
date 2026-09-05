@@ -58,6 +58,10 @@
         "title": "EditorLM: Sign Out"
       },
       {
+        "command": "editorlm.myAccount",
+        "title": "EditorLM: My Account"
+      },
+      {
         "command": "editorlm.testEmbeddingGateway",
         "title": "EditorLM: Test Embedding Gateway (Developer)"
       },
@@ -189,6 +193,14 @@
     "compile": "npm run clean && tsc -p .",
     "watch": "tsc -watch -p .",
     "test": "npm run compile && node --test out/test/*.test.js",
+    "test:accounts-db": "node scripts/test-accounts-db.cjs",
+    "test:accounts-reset": "node scripts/test-accounts-reset.cjs",
+    "test:accounts-auth": "node scripts/test-accounts-auth.cjs",
+    "test:skill-publisher": "node scripts/test-skill-publisher.cjs",
+    "prepare:accounts-baseline": "npm run compile && node scripts/prepare-accounts-baseline.cjs",
+    "prepare:accounts-reset": "npm run compile && node scripts/prepare-accounts-beta-reset.cjs",
+    "build:embedding-edge": "node scripts/build-embedding-edge.cjs",
+    "check:embedding-edge": "node scripts/build-embedding-edge.cjs --check",
     "package:vsix": "npm test && powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"New-Item -ItemType Directory -Force -Path release | Out-Null\" && npx.cmd --yes --package=@vscode/vsce vsce package --allow-missing-repository --no-dependencies --out release\\editorlm-%npm_package_version%.vsix && python scripts/verify-vsix.py release/editorlm-%npm_package_version%.vsix",
     "package:installer": "npm run package:vsix && powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\\build-installer.ps1 -Version %npm_package_version%",
     "package:macos": "npm run package:vsix && python scripts\\build-macos-installer.py --version %npm_package_version%",
@@ -201,6 +213,6 @@
     "typescript": "^5.8.0"
   },
   "dependencies": {
-    "@dqbd/tiktoken": "^1.0.22"
+    "@dqbd/tiktoken": "1.0.22"
   }
 }

@@ -1,0 +1,169 @@
+import json
+import re
+import secrets
+import unittest
+
+import httpx
+from fastapi.testclient import TestClient
+
+from account_gateway import AccountFault, AccountGateway
+from auth_provider import AuthFault, AuthSession
+from browser_routes import SESSION_COOKIE
+from browser_sessions import BrowserSessions
+from email_signin import EmailSignIn
+from test_auth import MemoryStore
+from test_browser import BrowserProvider, USER
+from web_app import create_app
+
+SNAPSHOT = {"status": "active", "allowance_tokens": 2000000, "used_tokens": 100, "reserved_tokens": 50,
+            "available_tokens": 1999850, "credit_request_pending": False, "provider_paused": False,
+            "as_of": "2026-09-05T10:00:00+00:00", "admin_available": False, "closure": None}
+USAGE = {"request_id": USER, "completed_at": SNAPSHOT["as_of"], "actual_tokens": 100, "usage_basis": "measured",
+         "charged_tokens": 100, "is_recovery": False, "model": "text-embedding-3-large", "pricing_version": "fixture-v1",
+         "input_microusd_per_million_tokens": 130000, "provider_cost_microusd": "13.0000000000000000", "cost_basis": "measured"}
+
+
+class AccountTests(unittest.TestCase):
+    def gateway(self, handler):
+        gateway = AccountGateway("https://kggaqypblwbpttlovtns.supabase.co/rest/v1", "sb_publishable_fixture",
+                                 transport=httpx.MockTransport(handler))
+        self.addCleanup(gateway.close)
+        return gateway
+
+    def test_usage_requires_exact_basis_and_consistent_charges_and_cursor(self):
+        unknown = {**USAGE, "actual_tokens": None, "usage_basis": "unknown", "charged_tokens": 0, "cost_basis": "estimated"}
+        for invalid in [None, {}, {**unknown, "actual_tokens": 0}, {**unknown, "charged_tokens": 1},
+                        {**USAGE, "actual_tokens": None}, {**USAGE, "charged_tokens": 99}, {**USAGE, "is_recovery": True},
+                        {**USAGE, "provider_cost_microusd": "NaN"}, {**USAGE, "provider_cost_microusd": 13},
+                        {**USAGE, "cost_basis": "estimated"}, {**USAGE, "pricing_version": "bad\nprice"}]:
+            gateway = self.gateway(lambda request: httpx.Response(200, json=[invalid]))
+            with self.assertRaises(AccountFault):
+                gateway.usage_history("fixture-access")
+        gateway = self.gateway(lambda request: httpx.Response(200, json=[unknown]))
+        row = gateway.usage_history("fixture-access")[0]
+        self.assertIsNone(row["actual_tokens"])
+        self.assertEqual(row["charged_tokens"], 0)
+        with self.assertRaises(AccountFault):
+            gateway.usage_history("fixture-access", before_at=USAGE["completed_at"])
+        with self.assertRaises(AccountFault):
+            gateway.usage_history("fixture-access", USAGE["completed_at"], USAGE["request_id"])
+        for data in [[USAGE, USAGE], [USAGE] * 26]:
+            gateway = self.gateway(lambda request: httpx.Response(200, json=data))
+            with self.assertRaises(AccountFault):
+                gateway.usage_history("fixture-access")
+
+    def test_missing_malformed_and_inconsistent_balances_are_not_zero(self):
+        for data in [None, {}, {**SNAPSHOT, "available_tokens": 0}, {**SNAPSHOT, "used_tokens": "100"},
+                     {**SNAPSHOT, "reserved_tokens": True}, {**SNAPSHOT, "as_of": "today"}]:
+            gateway = self.gateway(lambda request: httpx.Response(200, json=data))
+            with self.assertRaises(AccountFault):
+                gateway.overview("fixture-access")
+        gateway = self.gateway(lambda request: httpx.Response(200, json=SNAPSHOT))
+        self.assertEqual(gateway.overview("fixture-access")["available_tokens"], 1999850)
+
+    def test_incomplete_closure_response_cannot_report_success(self):
+        closure = {"action_id": USER, "confirmed_balance": 100, "cancelled_tokens": None,
+                   "closed": True, "auth_cleanup_pending": True}
+        for status, data in [("deleted", closure), ("active", {**closure, "cancelled_tokens": 100}),
+                             ("closing", {**closure, "closed": False, "cancelled_tokens": 100}), ("deleted", None)]:
+            gateway = self.gateway(lambda request: httpx.Response(200, json={**SNAPSHOT, "status": status, "closure": data}))
+            with self.assertRaises(AccountFault):
+                gateway.overview("fixture-access")
+
+    def test_admin_rpc_arguments_are_narrow_and_typed(self):
+        calls = []
+        def handle(request):
+            calls.append((request.url.path.rsplit("/", 1)[-1], json.loads(request.content)))
+            return httpx.Response(200, json=9)
+        gateway = self.gateway(handle)
+        gateway.admin_action("access", USER, USER, "remove_credit", " Approved ", 100)
+        self.assertEqual(calls, [("admin_adjust_editorlm_credit", {"p_account_id": USER, "p_action_id": USER,
+                         "p_reason": "Approved", "p_delta_tokens": -100})])
+        for amount in (0, -1, True, "100", 9223372036854775808):
+            with self.assertRaisesRegex(AccountFault, "invalid_credit_operation"):
+                gateway.admin_action("access", USER, USER, "add_credit", "Approved", amount)
+        with self.assertRaisesRegex(AccountFault, "deletion_confirmation_required"):
+            gateway.admin_action("access", USER, USER, "record_auth_cleanup", "Approved", confirmation="wrong")
+        with self.assertRaisesRegex(AccountFault, "invalid_admin_action"):
+            gateway.admin_action("access", USER, USER, "delete_auth_user", "Approved")
+        self.assertEqual(len(calls), 1)
+
+    def test_pinned_origin_publishable_key_and_fixed_rpc_allowlist(self):
+        with self.assertRaises(AccountFault):
+            AccountGateway("https://attacker.invalid", "sb_publishable_fixture")
+        with self.assertRaises(AuthFault):
+            AccountGateway("https://kggaqypblwbpttlovtns.supabase.co/rest/v1", "sb_secret_bad")
+        def handle(request):
+            self.assertEqual(request.headers["authorization"], "Bearer user-access")
+            self.assertEqual(request.url.path, "/rest/v1/rpc/get_editorlm_account_overview")
+            self.assertEqual(json.loads(request.content), {})
+            return httpx.Response(200, json=SNAPSHOT)
+        gateway = self.gateway(handle)
+        gateway.overview("user-access")
+        with self.assertRaises(AccountFault):
+            gateway._rpc("delete_auth_user", "user-access", {})
+
+    def test_provider_errors_are_allowlisted_and_history_ids_monotonic(self):
+        for response in [httpx.Response(500, json={"message": "private-database-connection"}),
+                         httpx.Response(302, headers={"location": "https://attacker.invalid"}),
+                         httpx.Response(200, content=b"x" * 131073)]:
+            gateway = self.gateway(lambda request: response)
+            with self.assertRaises(AccountFault) as error:
+                gateway.overview("fixture-access")
+            self.assertNotIn("private", str(error.exception))
+        row = {"id": 2, "kind": "signup_free_grant", "delta_tokens": 2000000, "reason": "Signup", "created_at": SNAPSHOT["as_of"]}
+        gateway = self.gateway(lambda request: httpx.Response(200, json=[row, row]))
+        with self.assertRaises(AccountFault):
+            gateway.history("fixture-access")
+
+    def test_account_page_is_cookie_scoped_escaped_and_not_zero_on_outage(self):
+        now = 100000.0
+        store, provider = MemoryStore(lambda: now), BrowserProvider()
+        sessions = BrowserSessions(store, provider, clock=lambda: now)
+        with store.transaction() as tx:
+            cookie = sessions.issue(tx, AuthSession("browser-access", "browser-refresh", 3600, USER), "he")
+        state = {"fail": False, "pending": False}
+        action_ids = []
+        def handle(request):
+            self.assertEqual(request.headers["authorization"], "Bearer browser-access")
+            if state["fail"]:
+                return httpx.Response(503, json={"message": "connection-secret"})
+            if request.url.path.endswith("get_editorlm_account_overview"):
+                return httpx.Response(200, json={**SNAPSHOT, "credit_request_pending": state["pending"]})
+            if request.url.path.endswith("get_editorlm_credit_history"):
+                return httpx.Response(200, json=[{"id": 1, "kind": "signup_free_grant", "delta_tokens": 2000000,
+                       "reason": '<script>alert("secret")</script>', "created_at": SNAPSHOT["as_of"]}])
+            action_ids.append(json.loads(request.content)["p_action_id"])
+            state["pending"] = True
+            return httpx.Response(200, json=action_ids[-1])
+        gateway = self.gateway(handle)
+        app = create_app(EmailSignIn(store, provider, secrets.token_bytes(32), clock=lambda: now), "https://app.editorlm.com", gateway)
+        with TestClient(app, base_url="https://app.editorlm.com", follow_redirects=False) as client:
+            self.assertEqual(client.get("/account").status_code, 401)
+            client.cookies.set(SESSION_COOKIE, cookie)
+            page = client.get("/account")
+            self.assertEqual(page.status_code, 200)
+            self.assertIn('dir="rtl"', page.text)
+            self.assertIn("1,999,850", page.text)
+            self.assertNotIn('<script>alert', page.text)
+            self.assertIn('&lt;script&gt;', page.text)
+            fields = {key: re.search(f'name="{key}" value="([^"]+)"', page.text)[1] for key in ("csrf", "action_id")}
+            self.assertEqual(client.post("/account/request-credit", data=fields).status_code, 403)
+            response = client.post("/account/request-credit", data=fields, headers={"origin": "https://app.editorlm.com"})
+            self.assertEqual(response.status_code, 303)
+            self.assertEqual(action_ids, [fields["action_id"]])
+            self.assertNotIn('name="action_id"', client.get("/account").text)
+            state["fail"] = True
+            failed = client.get("/account")
+            self.assertEqual(failed.status_code, 503)
+            self.assertNotIn("connection-secret", failed.text)
+            self.assertNotIn('class="balances"', failed.text)
+            self.assertEqual(client.get("/account?before=2&before=3").status_code, 400)
+            out = client.post("/account/sign-out", data={"csrf": fields["csrf"]}, headers={"origin": "https://app.editorlm.com"})
+            self.assertEqual(out.status_code, 401)
+            self.assertEqual(provider.logouts, ["browser-access"])
+            self.assertEqual(client.get("/account").status_code, 401)
+
+
+if __name__ == "__main__":
+    unittest.main()

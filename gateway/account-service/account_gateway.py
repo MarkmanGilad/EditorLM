@@ -1,0 +1,256 @@
+"""User-authorized accounting RPCs. No balance-table or service-role authority."""
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime
+from decimal import Decimal
+from urllib.parse import urlsplit
+from uuid import UUID
+
+import httpx
+
+from auth_provider import _token, validate_publishable_key
+
+
+class AccountFault(Exception):
+    def __init__(self, code="account_service_unavailable"):
+        super().__init__(code)
+        self.code = code
+
+
+def integer(value, *, minimum=0):
+    if type(value) is not int or not minimum <= value <= 9223372036854775807:
+        raise AccountFault("account_response_invalid")
+    return value
+
+
+def timestamp(value):
+    try:
+        if not isinstance(value, str) or len(value) > 40 or datetime.fromisoformat(value.replace("Z", "+00:00")).tzinfo is None:
+            raise ValueError()
+    except ValueError:
+        raise AccountFault("account_response_invalid") from None
+    return value
+
+
+class AccountGateway:
+    def __init__(self, rest_url, publishable_key, *, transport=None, local_test=False):
+        url = urlsplit(rest_url)
+        if not (rest_url == "https://kggaqypblwbpttlovtns.supabase.co/rest/v1"
+                or local_test and url.scheme == "http" and url.hostname == "127.0.0.1" and url.path in {"", "/"}):
+            raise AccountFault("account_configuration_invalid")
+        if url.username or url.password or url.query or url.fragment:
+            raise AccountFault("account_configuration_invalid")
+        validate_publishable_key(publishable_key)
+        self.origin = rest_url.rstrip("/")
+        self.client = httpx.Client(headers={"apikey": _token(publishable_key)}, transport=transport,
+                                  follow_redirects=False, trust_env=False, timeout=httpx.Timeout(12, connect=5))
+
+    def close(self):
+        self.client.close()
+
+    def _rpc(self, name, token, body):
+        if name not in {"get_editorlm_account_overview", "get_editorlm_credit_history", "get_editorlm_usage_history", "request_editorlm_credit",
+                        "get_editorlm_admin_context", "admin_lookup_editorlm_account", "admin_adjust_editorlm_credit",
+                        "admin_set_editorlm_account_access", "request_editorlm_account_closure", "admin_record_editorlm_auth_cleanup"}:
+            raise AccountFault("request_not_allowed")
+        try:
+            with self.client.stream("POST", f"{self.origin}/rpc/{name}", json=body,
+                                    headers={"authorization": "Bearer " + _token(token)}) as response:
+                content = bytearray()
+                for chunk in response.iter_bytes():
+                    content.extend(chunk)
+                    if len(content) > 128 * 1024:
+                        raise AccountFault("account_response_invalid")
+                if response.status_code == 401:
+                    raise AccountFault("browser_sign_in_required")
+                if response.status_code == 429:
+                    raise AccountFault("account_rate_limited")
+                values = json.loads(content)
+                if response.status_code != 200:
+                    allowed = {"account_not_found", "account_configuration_invalid", "account_inactive", "action_conflict",
+                               "admin_required", "admin_mfa_required", "invalid_admin_action", "invalid_account_lookup",
+                               "account_closed", "account_closing", "account_unverified", "insufficient_available_credit",
+                               "invalid_credit_operation", "credit_operation_conflict", "credit_cancellation_confirmation_required",
+                               "closure_balance_changed", "deletion_confirmation_required", "user_closure_required", "auth_cleanup_pending"}
+                    message = values.get("message") if isinstance(values, dict) else None
+                    raise AccountFault(message if message in allowed else "account_service_unavailable")
+                return values
+        except (httpx.HTTPError, ValueError, UnicodeError):
+            raise AccountFault() from None
+
+    def overview(self, token):
+        data = self._rpc("get_editorlm_account_overview", token, {})
+        if not isinstance(data, dict) or data.get("status") not in {"invited", "active", "suspended", "closing", "deleted"}:
+            raise AccountFault("account_response_invalid")
+        numbers = {key: integer(data.get(key)) for key in ("allowance_tokens", "used_tokens", "reserved_tokens", "available_tokens")}
+        if numbers["available_tokens"] != numbers["allowance_tokens"] - numbers["used_tokens"] - numbers["reserved_tokens"]:
+            raise AccountFault("account_response_invalid")
+        if any(type(data.get(key)) is not bool for key in ("credit_request_pending", "provider_paused", "admin_available")):
+            raise AccountFault("account_response_invalid")
+        closure = data.get("closure")
+        if closure is not None:
+            if not isinstance(closure, dict) or any(type(closure.get(key)) is not bool for key in ("closed", "auth_cleanup_pending")):
+                raise AccountFault("account_response_invalid")
+            closure = {"action_id": identifier(closure.get("action_id")), "confirmed_balance": integer(closure.get("confirmed_balance")),
+                       "cancelled_tokens": integer(closure["cancelled_tokens"]) if closure.get("cancelled_tokens") is not None else None,
+                       "closed": closure["closed"], "auth_cleanup_pending": closure["auth_cleanup_pending"]}
+            if (closure["closed"] != (data["status"] == "deleted")
+                    or closure["closed"] != (closure["cancelled_tokens"] is not None)
+                    or not closure["closed"] and data["status"] != "closing"):
+                raise AccountFault("account_response_invalid")
+        elif data["status"] in {"closing", "deleted"}:
+            raise AccountFault("account_response_invalid")
+        # Only validated display data leaves this adapter; never silently fill a
+        # missing entitlement with zeros. Credits remain exact tokens until the
+        # owner approves a display ratio.
+        return {**numbers, "status": data["status"], "credit_request_pending": data["credit_request_pending"],
+                "provider_paused": data["provider_paused"], "admin_available": data["admin_available"], "closure": closure,
+                "as_of": timestamp(data.get("as_of"))}
+
+    def history(self, token, before=None):
+        if before is not None:
+            integer(before, minimum=1)
+        data = self._rpc("get_editorlm_credit_history", token, {"p_before_id": before, "p_limit": 25})
+        if not isinstance(data, list) or len(data) > 25:
+            raise AccountFault("account_response_invalid")
+        result, previous = [], before
+        for row in data:
+            if not isinstance(row, dict):
+                raise AccountFault("account_response_invalid")
+            identifier = integer(row.get("id"), minimum=1)
+            if previous is not None and identifier >= previous:
+                raise AccountFault("account_response_invalid")
+            previous = identifier
+            reason, kind = row.get("reason"), row.get("kind")
+            if not isinstance(reason, str) or len(reason) > 1000 or not isinstance(kind, str) or len(kind) > 50:
+                raise AccountFault("account_response_invalid")
+            result.append({"id": identifier, "reason": reason, "kind": kind,
+                           "delta_tokens": integer(row.get("delta_tokens"), minimum=-9223372036854775808),
+                           "created_at": timestamp(row.get("created_at"))})
+        return result
+
+    def usage_history(self, token, before_at=None, before_request_id=None):
+        if (before_at is None) != (before_request_id is None):
+            raise AccountFault("request_not_allowed")
+        previous = None
+        if before_at is not None:
+            before_at, before_request_id = timestamp(before_at), identifier(before_request_id)
+            previous = (datetime.fromisoformat(before_at.replace("Z", "+00:00")), before_request_id)
+        data = self._rpc("get_editorlm_usage_history", token,
+                         {"p_before_at": before_at, "p_before_request_id": before_request_id, "p_limit": 25})
+        if not isinstance(data, list) or len(data) > 25:
+            raise AccountFault("account_response_invalid")
+        result = []
+        for row in data:
+            if not isinstance(row, dict):
+                raise AccountFault("account_response_invalid")
+            request_id, completed_at = identifier(row.get("request_id")), timestamp(row.get("completed_at"))
+            key = (datetime.fromisoformat(completed_at.replace("Z", "+00:00")), request_id)
+            if previous is not None and key >= previous:
+                raise AccountFault("account_response_invalid")
+            previous = key
+            basis, cost_basis = row.get("usage_basis"), row.get("cost_basis")
+            if basis not in {"measured", "unknown"} or cost_basis != ("measured" if basis == "measured" else "estimated"):
+                raise AccountFault("account_response_invalid")
+            actual = integer(row.get("actual_tokens")) if basis == "measured" else None
+            charged = integer(row.get("charged_tokens"))
+            if ((basis == "unknown" and (row.get("actual_tokens") is not None or charged != 0))
+                    or type(row.get("is_recovery")) is not bool or row["is_recovery"] and charged != 0
+                    or charged > 0 and charged != actual):
+                raise AccountFault("account_response_invalid")
+            price = row.get("pricing_version")
+            if (row.get("model") != "text-embedding-3-large" or not isinstance(price, str)
+                    or not 1 <= len(price) <= 128 or re.search(r"[\x00-\x1f\x7f]", price)):
+                raise AccountFault("account_response_invalid")
+            cost = row.get("provider_cost_microusd")
+            if not isinstance(cost, str) or not re.fullmatch(r"[0-9]{1,24}(?:\.[0-9]{1,24})?", cost):
+                raise AccountFault("account_response_invalid")
+            result.append({"request_id": request_id, "completed_at": completed_at, "actual_tokens": actual,
+                           "usage_basis": basis, "charged_tokens": charged, "is_recovery": row["is_recovery"],
+                           "model": row["model"], "pricing_version": price, "cost_basis": cost_basis,
+                           "input_microusd_per_million_tokens": integer(row.get("input_microusd_per_million_tokens")),
+                           "provider_cost_microusd": Decimal(cost)})
+        return result
+
+    def request_credit(self, token, action_id):
+        try:
+            action_id = str(UUID(action_id))
+        except (ValueError, TypeError, AttributeError):
+            raise AccountFault("request_not_allowed") from None
+        result = self._rpc("request_editorlm_credit", token, {"p_action_id": action_id})
+        try:
+            return str(UUID(result))
+        except (ValueError, TypeError, AttributeError):
+            raise AccountFault("account_response_invalid") from None
+
+    def admin_context(self, token):
+        result = self._rpc("get_editorlm_admin_context", token, {})
+        if not isinstance(result, dict) or type(result.get("mfa_required")) is not bool:
+            raise AccountFault("account_response_invalid")
+        return result["mfa_required"]
+
+    def admin_lookup(self, token, query):
+        if not isinstance(query, str) or not 3 <= len(query.strip()) <= 320:
+            raise AccountFault("invalid_account_lookup")
+        result = self._rpc("admin_lookup_editorlm_account", token, {"p_query": query.strip()})
+        if result is None:
+            return None
+        if not isinstance(result, dict) or result.get("status") not in {"invited", "active", "suspended", "closing", "deleted"}:
+            raise AccountFault("account_response_invalid")
+        email = result.get("email")
+        if email is not None and (not isinstance(email, str) or len(email) > 320):
+            raise AccountFault("account_response_invalid")
+        if (any(type(result.get(key)) is not bool for key in ("skills_enabled", "closure_requested"))
+                or result.get("auth_cleanup_pending") is not None and type(result["auth_cleanup_pending"]) is not bool):
+            raise AccountFault("account_response_invalid")
+        numbers = {key: integer(result.get(key)) for key in ("allowance_tokens", "used_tokens", "reserved_tokens")}
+        if numbers["allowance_tokens"] < numbers["used_tokens"] + numbers["reserved_tokens"]:
+            raise AccountFault("account_response_invalid")
+        return {**numbers, "id": identifier(result.get("id")), "email": email, "status": result["status"],
+                "skills_enabled": result["skills_enabled"], "closure_requested": result["closure_requested"],
+                "auth_cleanup_pending": result["auth_cleanup_pending"]}
+
+    def admin_action(self, token, target, action_id, action, reason, amount=0, confirmation=""):
+        target, action_id = identifier(target), identifier(action_id)
+        if not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 300:
+            raise AccountFault("invalid_admin_action")
+        args = {"p_account_id": target, "p_action_id": action_id, "p_reason": reason.strip()}
+        if action in {"add_credit", "remove_credit"}:
+            if type(amount) is not int or not 1 <= amount <= 9223372036854775807:
+                raise AccountFault("invalid_credit_operation")
+            result = self._rpc("admin_adjust_editorlm_credit", token,
+                               {**args, "p_delta_tokens": amount if action == "add_credit" else -amount})
+            integer(result, minimum=1)
+        elif action in {"suspend", "reactivate", "disable_skills", "enable_skills"}:
+            result = self._rpc("admin_set_editorlm_account_access", token, {**args, "p_action": action})
+            if result != "applied":
+                raise AccountFault("account_response_invalid")
+        elif action == "record_auth_cleanup":
+            if confirmation != target:
+                raise AccountFault("deletion_confirmation_required")
+            result = self._rpc("admin_record_editorlm_auth_cleanup", token, {**args, "p_confirmation": confirmation})
+            if result != "recorded":
+                raise AccountFault("account_response_invalid")
+        else:
+            raise AccountFault("invalid_admin_action")
+        return result
+
+    def close_account(self, token, action_id, balance):
+        result = self._rpc("request_editorlm_account_closure", token, {"p_action_id": identifier(action_id),
+                           "p_warning_version": "credit-cancellation-v1", "p_confirm_credit_cancellation": True,
+                           "p_confirmed_balance": integer(balance)})
+        if not isinstance(result, dict) or result.get("state") not in {"closed", "closed_auth_cleanup_pending",
+                "account_closure_pending_requests", "account_closure_pending_payments"}:
+            raise AccountFault("account_response_invalid")
+        if result["state"].startswith("closed"):
+            return {"state": result["state"], "cancelled_tokens": integer(result.get("cancelled_tokens"))}
+        return {"state": result["state"]}
+
+
+def identifier(value):
+    try:
+        return str(UUID(value))
+    except (ValueError, TypeError, AttributeError):
+        raise AccountFault("request_not_allowed") from None

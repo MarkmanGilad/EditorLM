@@ -6,7 +6,8 @@ import { readInstalledState } from "./state.js";
 import { readProjectCapabilities, readProjectCapabilitiesOptional, writeProjectCapabilities, type AgentHost } from "./projectState.js";
 import { requireContract, isCapabilityId, CapabilityContractError, type CapabilityRelease } from "./contracts.js";
 import { verifyCachedRelease } from "./trust.js";
-import { CapabilityGatewayClient, type ResolvedCapabilities } from "../gateway/capabilityGatewayClient.js";
+import { CapabilityGatewayClient, CapabilityServiceUnavailableError, type ResolvedCapabilities } from "../gateway/capabilityGatewayClient.js";
+import { ManagedServiceUnavailableError, type ManagedReadOperation } from "../gateway/managedReadDeadline.js";
 import { refreshManagedProjectAssets } from "../project/projectAssets.js";
 import { readProjectLayoutVersion } from "../core/projectLayout.js";
 import { readProjectSettings, updateProjectLanguageSettings } from "../core/projectSettings.js";
@@ -92,7 +93,7 @@ export class CapabilityService {
     const enabled = state.enabled["medical.il-disability"];
     requireContract(enabled, "capability_not_enabled");
     const release = await verifyCachedRelease(this.options.root, "medical.il-disability", enabled.version, this.options.keys);
-    await this.options.gateway.authorize([release]);
+    await this.authorizeManagedRead([release], "schedule");
     const component = release.components.find(item => item.type === "node-handler" && item.config?.handler === "medical-source-extractor");
     requireContract(component?.config?.asset, "capability_handler_missing");
     await this.validate(release);
@@ -116,8 +117,16 @@ export class CapabilityService {
     requireContract(owners.length === 1, owners.length ? "capability_skill_collision" : "capability_skill_not_enabled");
     // Core skill access is governed by the base managed-skill entitlement on the
     // service. Optional owners still require current exact-release authorization.
-    if (owners[0].id !== "editorlm.core") await this.options.gateway.authorize(owners);
+    if (owners[0].id !== "editorlm.core") await this.authorizeManagedRead(owners, "guidance");
     return { id: owners[0].id, version: owners[0].version };
+  }
+
+  private async authorizeManagedRead(releases: CapabilityRelease[], operation: ManagedReadOperation): Promise<void> {
+    try { await this.options.gateway.authorize(releases); }
+    catch (error) {
+      if (error instanceof CapabilityServiceUnavailableError) throw new ManagedServiceUnavailableError(operation);
+      throw error; // Revocation, account changes and invalid signed state stay distinct.
+    }
   }
 
   /** Trusted onboarding entry point. Agent requests cannot supply setup or consent. */

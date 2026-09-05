@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import type { EmbeddingUsage } from "../gateway/embeddingInput.js";
 
 import { embeddingIndexSchemaVersion, embeddingModel, type AccountAllowanceSnapshot, type EmbeddingChunk, type EmbeddingQuote } from "./models.js";
 import { deserializeVector, serializeVector } from "./semanticRanker.js";
@@ -16,7 +17,9 @@ export interface StoredJobBatch {
   requestId: string;
   recoveryRequestId?: string;
   chunkIds: string[];
-  actualTokens: number;
+  actualTokens: number | null;
+  usageBasis?: "measured" | "unknown";
+  chargedTokens: number;
   status: "pending" | "completed" | "failed" | "recovery-required";
 }
 
@@ -34,7 +37,7 @@ export class EmbeddingIndexStore {
     fs.mkdirSync(path.dirname(indexPath), { recursive: true });
     this.database = new DatabaseSync(indexPath);
     this.database.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
-    this.migrate();
+    try { this.initializeSchema(); } catch (error) { this.database.close(); throw error; }
   }
 
   close(): void {
@@ -47,21 +50,21 @@ export class EmbeddingIndexStore {
     try {
       this.database.prepare(`INSERT INTO quotes
         (quote_id, created_at, expires_at, status, source_paths_json, source_set_fingerprint, chunk_count,
-         changed_chunk_count, reused_chunk_count, estimated_tokens, model, pricing_version, snapshot_json,
+         changed_chunk_count, reused_chunk_count, input_tokens, model, pricing_version, snapshot_json,
          query_authorization_hours)
         VALUES (?, ?, ?, 'quoted', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(quote.quoteId, quote.createdAt, quote.expiresAt, JSON.stringify(quote.sourcePaths), quote.sourceSetFingerprint,
-          quote.chunkCount, quote.changedChunkCount, quote.reusedChunkCount, quote.estimatedTokens, quote.model,
+          quote.chunkCount, quote.changedChunkCount, quote.reusedChunkCount, quote.inputTokens, quote.model,
           quote.pricingVersion, JSON.stringify(snapshot), 0);
       const insert = this.database.prepare(`INSERT INTO quote_chunks
         (quote_id, chunk_id, source_path, source_fingerprint, ordinal, text, text_fingerprint, line_start, line_end,
-         source_locations_json, page_start, page_end, pages_json, page_spans_json, estimated_tokens)
+         source_locations_json, page_start, page_end, pages_json, page_spans_json, input_tokens)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
       for (const chunk of chunks) {
         insert.run(quote.quoteId, chunk.id, chunk.sourcePath, chunk.sourceFingerprint, chunk.ordinal, chunk.text,
           chunk.textFingerprint, chunk.lineStart, chunk.lineEnd, JSON.stringify(chunk.sourceLocations),
           chunk.pageStart ?? null, chunk.pageEnd ?? null, JSON.stringify(chunk.pages ?? []), JSON.stringify(chunk.pageSpans ?? []),
-          chunk.estimatedTokens);
+          chunk.inputTokens);
       }
       this.database.exec("COMMIT");
     } catch (error) {
@@ -75,16 +78,16 @@ export class EmbeddingIndexStore {
     if (!row) return undefined;
     const sourcePaths = parseJson<string[]>(row.source_paths_json);
     const snapshot = parseJson<AccountAllowanceSnapshot>(row.snapshot_json);
-    const estimatedTokens = Number(row.estimated_tokens);
+    const inputTokens = Number(row.input_tokens);
     const quote: EmbeddingQuote = {
       quoteId: String(row.quote_id), createdAt: String(row.created_at), expiresAt: String(row.expires_at), sourcePaths,
       sourceSetFingerprint: String(row.source_set_fingerprint), chunkCount: Number(row.chunk_count),
       changedChunkCount: Number(row.changed_chunk_count), reusedChunkCount: Number(row.reused_chunk_count),
-      estimatedTokens, allowanceRemainingBefore: snapshot.allowanceTokens - snapshot.usedTokens - snapshot.reservedTokens,
-      allowanceRemainingAfterMaximum: snapshot.allowanceTokens - snapshot.usedTokens - snapshot.reservedTokens - estimatedTokens,
+      inputTokens, allowanceRemainingBefore: snapshot.allowanceTokens - snapshot.usedTokens - snapshot.reservedTokens,
+      allowanceRemainingAfterMaximum: snapshot.allowanceTokens - snapshot.usedTokens - snapshot.reservedTokens - inputTokens,
       model: String(row.model), pricingVersion: String(row.pricing_version),
       estimatedProviderMicrousd: snapshot.inputMicrousdPerMillionTokens === undefined ? undefined
-        : Math.ceil(estimatedTokens * snapshot.inputMicrousdPerMillionTokens / 1_000_000),
+        : Math.ceil(inputTokens * snapshot.inputMicrousdPerMillionTokens / 1_000_000),
     };
     const chunks = (this.database.prepare("SELECT * FROM quote_chunks WHERE quote_id = ? ORDER BY source_path, ordinal").all(quoteId) as Record<string, unknown>[])
       .map(rowToChunk);
@@ -118,21 +121,21 @@ export class EmbeddingIndexStore {
         indexed_at=excluded.indexed_at, model=excluded.model`).run(sourcePath, sourceFingerprint, new Date().toISOString(), embeddingModel);
       const chunkInsert = this.database.prepare(`INSERT INTO chunks
         (chunk_id, source_path, source_fingerprint, ordinal, text, text_fingerprint, line_start, line_end, source_locations_json,
-         page_start, page_end, pages_json, page_spans_json, estimated_tokens)
+         page_start, page_end, pages_json, page_spans_json, input_tokens)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(chunk_id) DO UPDATE SET source_fingerprint=excluded.source_fingerprint, ordinal=excluded.ordinal,
         text=excluded.text, text_fingerprint=excluded.text_fingerprint, line_start=excluded.line_start,
         line_end=excluded.line_end, source_locations_json=excluded.source_locations_json,
         page_start=excluded.page_start, page_end=excluded.page_end, pages_json=excluded.pages_json,
         page_spans_json=excluded.page_spans_json,
-        estimated_tokens=excluded.estimated_tokens`);
+        input_tokens=excluded.input_tokens`);
       const vectorInsert = this.database.prepare(`INSERT INTO vectors (chunk_id, model, dimensions, vector_blob, created_at)
         VALUES (?, ?, ?, ?, ?) ON CONFLICT(chunk_id) DO UPDATE SET model=excluded.model, dimensions=excluded.dimensions,
         vector_blob=excluded.vector_blob, created_at=excluded.created_at`);
       chunks.forEach((chunk, index) => {
         chunkInsert.run(chunk.id, chunk.sourcePath, chunk.sourceFingerprint, chunk.ordinal, chunk.text, chunk.textFingerprint,
           chunk.lineStart, chunk.lineEnd, JSON.stringify(chunk.sourceLocations), chunk.pageStart ?? null, chunk.pageEnd ?? null,
-          JSON.stringify(chunk.pages ?? []), JSON.stringify(chunk.pageSpans ?? []), chunk.estimatedTokens);
+          JSON.stringify(chunk.pages ?? []), JSON.stringify(chunk.pageSpans ?? []), chunk.inputTokens);
         vectorInsert.run(chunk.id, embeddingModel, vectors[index]!.length, serializeVector(vectors[index]!), new Date().toISOString());
       });
       this.database.exec("COMMIT");
@@ -156,12 +159,13 @@ export class EmbeddingIndexStore {
 
   saveJobBatch(batch: StoredJobBatch): void {
     this.database.prepare(`INSERT INTO job_batches
-      (quote_id, batch_ordinal, request_id, recovery_request_id, chunk_ids_json, actual_tokens, status, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(quote_id, batch_ordinal) DO UPDATE SET request_id=excluded.request_id,
+      (quote_id, batch_ordinal, request_id, recovery_request_id, chunk_ids_json, actual_tokens, usage_basis, charged_tokens, status, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(quote_id, batch_ordinal) DO UPDATE SET request_id=excluded.request_id,
       recovery_request_id=excluded.recovery_request_id, chunk_ids_json=excluded.chunk_ids_json,
-      actual_tokens=excluded.actual_tokens, status=excluded.status, updated_at=excluded.updated_at`)
+      actual_tokens=excluded.actual_tokens, usage_basis=excluded.usage_basis, charged_tokens=excluded.charged_tokens,
+      status=excluded.status, updated_at=excluded.updated_at`)
       .run(batch.quoteId, batch.batchOrdinal, batch.requestId, batch.recoveryRequestId ?? null,
-        JSON.stringify(batch.chunkIds), batch.actualTokens, batch.status, new Date().toISOString());
+        JSON.stringify(batch.chunkIds), batch.actualTokens, batch.usageBasis ?? null, batch.chargedTokens, batch.status, new Date().toISOString());
   }
 
   loadJobBatch(quoteId: string, batchOrdinal: number): StoredJobBatch | undefined {
@@ -170,12 +174,14 @@ export class EmbeddingIndexStore {
       quoteId, batchOrdinal, requestId: String(row.request_id),
       recoveryRequestId: row.recovery_request_id ? String(row.recovery_request_id) : undefined,
       chunkIds: parseJson<string[]>(row.chunk_ids_json ?? "[]"),
-      actualTokens: Number(row.actual_tokens ?? 0),
+      actualTokens: row.actual_tokens === null ? null : Number(row.actual_tokens),
+      usageBasis: row.usage_basis === null ? undefined : row.usage_basis as "measured" | "unknown",
+      chargedTokens: Number(row.charged_tokens),
       status: String(row.status) as StoredJobBatch["status"],
     } : undefined;
   }
 
-  persistBatchVectors(batch: StoredJobBatch, chunks: readonly EmbeddingChunk[], vectors: readonly number[][], actualTokens: number): void {
+  persistBatchVectors(batch: StoredJobBatch, chunks: readonly EmbeddingChunk[], vectors: readonly number[][], usage: EmbeddingUsage): void {
     if (chunks.length !== vectors.length || chunks.map((chunk) => chunk.id).join("\0") !== batch.chunkIds.join("\0")) {
       throw new Error("Embedding batch vectors do not match the persisted request membership.");
     }
@@ -190,24 +196,24 @@ export class EmbeddingIndexStore {
       }
       const chunkInsert = this.database.prepare(`INSERT INTO chunks
         (chunk_id, source_path, source_fingerprint, ordinal, text, text_fingerprint, line_start, line_end, source_locations_json,
-         page_start, page_end, pages_json, page_spans_json, estimated_tokens)
+         page_start, page_end, pages_json, page_spans_json, input_tokens)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(chunk_id) DO UPDATE SET source_fingerprint=excluded.source_fingerprint, ordinal=excluded.ordinal,
         text=excluded.text, text_fingerprint=excluded.text_fingerprint, line_start=excluded.line_start,
         line_end=excluded.line_end, source_locations_json=excluded.source_locations_json,
         page_start=excluded.page_start, page_end=excluded.page_end, pages_json=excluded.pages_json,
         page_spans_json=excluded.page_spans_json,
-        estimated_tokens=excluded.estimated_tokens`);
+        input_tokens=excluded.input_tokens`);
       const vectorInsert = this.database.prepare(`INSERT INTO vectors (chunk_id, model, dimensions, vector_blob, created_at)
         VALUES (?, ?, ?, ?, ?) ON CONFLICT(chunk_id) DO UPDATE SET model=excluded.model, dimensions=excluded.dimensions,
         vector_blob=excluded.vector_blob, created_at=excluded.created_at`);
       chunks.forEach((chunk, index) => {
         chunkInsert.run(chunk.id, chunk.sourcePath, chunk.sourceFingerprint, chunk.ordinal, chunk.text, chunk.textFingerprint,
           chunk.lineStart, chunk.lineEnd, JSON.stringify(chunk.sourceLocations), chunk.pageStart ?? null, chunk.pageEnd ?? null,
-          JSON.stringify(chunk.pages ?? []), JSON.stringify(chunk.pageSpans ?? []), chunk.estimatedTokens);
+          JSON.stringify(chunk.pages ?? []), JSON.stringify(chunk.pageSpans ?? []), chunk.inputTokens);
         vectorInsert.run(chunk.id, embeddingModel, vectors[index]!.length, serializeVector(vectors[index]!), new Date().toISOString());
       });
-      this.saveJobBatch({ ...batch, status: "completed", actualTokens });
+      this.saveJobBatch({ ...batch, status: "completed", actualTokens: usage.totalTokens, usageBasis: usage.basis, chargedTokens: usage.chargedTokens });
       this.database.exec("COMMIT");
     } catch (error) {
       this.database.exec("ROLLBACK");
@@ -215,13 +221,14 @@ export class EmbeddingIndexStore {
     }
   }
 
-  completedJobSummary(quoteId: string): { chunks: number; actualTokens: number } {
-    const rows = this.database.prepare(`SELECT chunk_ids_json, actual_tokens FROM job_batches
-      WHERE quote_id=? AND status='completed'`).all(quoteId) as Array<{ chunk_ids_json: string; actual_tokens: number }>;
-    return rows.reduce((summary, row) => ({
+  completedJobSummary(quoteId: string): { chunks: number; actualTokens: number | null; chargedTokens: number } {
+    const rows = this.database.prepare(`SELECT chunk_ids_json, actual_tokens, charged_tokens FROM job_batches
+      WHERE quote_id=? AND status='completed'`).all(quoteId) as Array<{ chunk_ids_json: string; actual_tokens: number | null; charged_tokens: number }>;
+    return rows.reduce<{ chunks: number; actualTokens: number | null; chargedTokens: number }>((summary, row) => ({
       chunks: summary.chunks + parseJson<string[]>(row.chunk_ids_json).length,
-      actualTokens: summary.actualTokens + Number(row.actual_tokens),
-    }), { chunks: 0, actualTokens: 0 });
+      actualTokens: summary.actualTokens === null || row.actual_tokens === null ? null : summary.actualTokens + Number(row.actual_tokens),
+      chargedTokens: summary.chargedTokens + Number(row.charged_tokens),
+    }), { chunks: 0, actualTokens: 0, chargedTokens: 0 });
   }
 
   cachedQueryVector(fingerprint: string): number[] | undefined {
@@ -278,7 +285,10 @@ export class EmbeddingIndexStore {
     this.database.prepare("INSERT INTO metadata(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(key, value);
   }
 
-  private migrate(): void {
+  private initializeSchema(): void {
+    this.database.exec("CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+    const version = this.getMetadata("schema_version");
+    if (version && Number(version) !== embeddingIndexSchemaVersion) throw new Error("Unsupported pre-release local index. Use a new test project; existing source files are unchanged.");
     this.database.exec(`
       CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sources (source_path TEXT PRIMARY KEY, source_fingerprint TEXT NOT NULL, indexed_at TEXT NOT NULL, model TEXT NOT NULL);
@@ -287,7 +297,7 @@ export class EmbeddingIndexStore {
         source_fingerprint TEXT NOT NULL, ordinal INTEGER NOT NULL, text TEXT NOT NULL, text_fingerprint TEXT NOT NULL,
         line_start INTEGER NOT NULL, line_end INTEGER NOT NULL, source_locations_json TEXT NOT NULL,
         page_start INTEGER, page_end INTEGER, pages_json TEXT NOT NULL DEFAULT '[]', page_spans_json TEXT NOT NULL DEFAULT '[]',
-        estimated_tokens INTEGER NOT NULL
+        input_tokens INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS chunks_source ON chunks(source_path, ordinal);
       CREATE TABLE IF NOT EXISTS vectors (
@@ -297,7 +307,7 @@ export class EmbeddingIndexStore {
       CREATE TABLE IF NOT EXISTS quotes (
         quote_id TEXT PRIMARY KEY, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, status TEXT NOT NULL,
         source_paths_json TEXT NOT NULL, source_set_fingerprint TEXT NOT NULL, chunk_count INTEGER NOT NULL,
-        changed_chunk_count INTEGER NOT NULL, reused_chunk_count INTEGER NOT NULL, estimated_tokens INTEGER NOT NULL,
+        changed_chunk_count INTEGER NOT NULL, reused_chunk_count INTEGER NOT NULL, input_tokens INTEGER NOT NULL,
         model TEXT NOT NULL, pricing_version TEXT NOT NULL, snapshot_json TEXT NOT NULL, query_authorization_hours INTEGER NOT NULL
       );
       CREATE TABLE IF NOT EXISTS quote_chunks (
@@ -306,12 +316,13 @@ export class EmbeddingIndexStore {
         text_fingerprint TEXT NOT NULL, line_start INTEGER NOT NULL, line_end INTEGER NOT NULL,
         source_locations_json TEXT NOT NULL, page_start INTEGER, page_end INTEGER,
         pages_json TEXT NOT NULL DEFAULT '[]', page_spans_json TEXT NOT NULL DEFAULT '[]',
-        estimated_tokens INTEGER NOT NULL, PRIMARY KEY(quote_id, chunk_id)
+        input_tokens INTEGER NOT NULL, PRIMARY KEY(quote_id, chunk_id)
       );
       CREATE TABLE IF NOT EXISTS job_batches (
         quote_id TEXT NOT NULL REFERENCES quotes(quote_id) ON DELETE CASCADE, batch_ordinal INTEGER NOT NULL,
         request_id TEXT NOT NULL, recovery_request_id TEXT, chunk_ids_json TEXT NOT NULL,
-        actual_tokens INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, updated_at TEXT NOT NULL,
+        actual_tokens INTEGER, usage_basis TEXT, charged_tokens INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL, updated_at TEXT NOT NULL,
         PRIMARY KEY(quote_id, batch_ordinal)
       );
       CREATE TABLE IF NOT EXISTS query_cache (
@@ -325,22 +336,6 @@ export class EmbeddingIndexStore {
         ready INTEGER NOT NULL CHECK(ready IN (0, 1)), checked_at TEXT NOT NULL
       );
     `);
-    const jobColumns = new Set((this.database.prepare("PRAGMA table_info(job_batches)").all() as Array<{ name: string }>).map((column) => column.name));
-    if (!jobColumns.has("chunk_ids_json")) {
-      this.database.exec("ALTER TABLE job_batches ADD COLUMN chunk_ids_json TEXT NOT NULL DEFAULT '[]'");
-    }
-    if (!jobColumns.has("actual_tokens")) {
-      this.database.exec("ALTER TABLE job_batches ADD COLUMN actual_tokens INTEGER NOT NULL DEFAULT 0");
-    }
-    for (const table of ["chunks", "quote_chunks"]) {
-      const columns = new Set((this.database.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((column) => column.name));
-      if (!columns.has("page_start")) this.database.exec(`ALTER TABLE ${table} ADD COLUMN page_start INTEGER`);
-      if (!columns.has("page_end")) this.database.exec(`ALTER TABLE ${table} ADD COLUMN page_end INTEGER`);
-      if (!columns.has("pages_json")) this.database.exec(`ALTER TABLE ${table} ADD COLUMN pages_json TEXT NOT NULL DEFAULT '[]'`);
-      if (!columns.has("page_spans_json")) this.database.exec(`ALTER TABLE ${table} ADD COLUMN page_spans_json TEXT NOT NULL DEFAULT '[]'`);
-    }
-    const version = this.getMetadata("schema_version");
-    if (version && Number(version) > embeddingIndexSchemaVersion) throw new Error("EditorLM index was created by a newer extension.");
     this.setMetadata("schema_version", String(embeddingIndexSchemaVersion));
   }
 }
@@ -355,7 +350,7 @@ function rowToChunk(row: Record<string, unknown>): EmbeddingChunk {
     pageEnd: row.page_end === null || row.page_end === undefined ? undefined : Number(row.page_end),
     pages: parseJson<number[]>(row.pages_json ?? "[]"),
     pageSpans: parseJson<EmbeddingChunk["pageSpans"]>(row.page_spans_json ?? "[]") ?? [],
-    estimatedTokens: Number(row.estimated_tokens),
+    inputTokens: Number(row.input_tokens),
   };
 }
 

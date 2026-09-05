@@ -14,6 +14,8 @@ import { CapabilityContractError, type CapabilityRelease } from "../src/capabili
 import type { AgentHost } from "../src/capabilities/projectState.js";
 import { readInstalledState } from "../src/capabilities/state.js";
 import { setupOcrLanguages } from "../src/core/languages.js";
+import { CapabilityServiceUnavailableError } from "../src/gateway/capabilityGatewayClient.js";
+import { ManagedServiceUnavailableError } from "../src/gateway/managedReadDeadline.js";
 
 test("adding French OCR or changing output language preserves existing source defaults", () => {
   assert.deepEqual(setupOcrLanguages(["heb"], ["fra"]), ["heb"]);
@@ -164,10 +166,16 @@ test("optional skill membership uses signed declarations, not medical prefixes o
     await writeProjectCapabilities(project, state);
     let authorized = 0;
     let entitled = true;
-    const service = new CapabilityService({ root: cache, project, scope: "membership", keys: new Map([["test", keys.publicKey.export({ type: "spki", format: "pem" }).toString()]]), tessdata: join(root, "tessdata"), confirm: async () => false, confirmChange: async () => false, installHost: async () => {}, gateway: { catalog: async () => [], resolve: async () => assert.fail("Must not resolve"), authorize: async () => { authorized++; if (!entitled) throw new Error("capability_entitlement_required"); }, asset: async () => assert.fail("Must not download") } });
+    let transportFailure: Error | undefined;
+    const service = new CapabilityService({ root: cache, project, scope: "membership", keys: new Map([["test", keys.publicKey.export({ type: "spki", format: "pem" }).toString()]]), tessdata: join(root, "tessdata"), confirm: async () => false, confirmChange: async () => false, installHost: async () => {}, gateway: { catalog: async () => [], resolve: async () => assert.fail("Must not resolve"), authorize: async () => { authorized++; if (transportFailure) throw transportFailure; if (!entitled) throw new Error("capability_entitlement_required"); }, asset: async () => assert.fail("Must not download") } });
     assert.deepEqual(await service.authorizeSkill("editorlm-special-report"), { id: release.id, version: release.version });
     entitled = false;
     await assert.rejects(service.authorizeSkill("editorlm-special-report"), /capability_entitlement_required/);
+    transportFailure = new CapabilityServiceUnavailableError();
+    await assert.rejects(service.authorizeSkill("editorlm-special-report"), error => error instanceof ManagedServiceUnavailableError && error.operation === "guidance");
+    transportFailure = new CapabilityContractError("capability_service_unavailable");
+    await assert.rejects(service.authorizeSkill("editorlm-special-report"), error => error === transportFailure && !(error instanceof ManagedServiceUnavailableError));
+    transportFailure = undefined;
     assert.deepEqual(await readProjectCapabilities(project), state);
     assert.equal(await fs.readFile(join(cache, "envelopes", `${release.id}@${release.version}.json`), "utf8"), JSON.stringify(envelope));
     entitled = true;
@@ -176,7 +184,7 @@ test("optional skill membership uses signed declarations, not medical prefixes o
     state.enabled = {};
     await writeProjectCapabilities(project, state);
     await assert.rejects(service.authorizeSkill("editorlm-special-report"), /capability_skill_not_enabled/);
-    assert.equal(authorized, 3);
+    assert.equal(authorized, 5);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 

@@ -1,0 +1,144 @@
+name: Accounts and billing
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "gateway/supabase/**"
+      - "gateway/account-service/**"
+      - "gateway/skill-service/deployment*.py"
+      - "src/gateway/**"
+      - "src/shared/publicError.ts"
+      - "src/integrations/editorLmBridge.ts"
+      - "src/mcp/bridgeClient.ts"
+      - "test/mcpBridgeRegistry.test.ts"
+      - "test/capabilityService.test.ts"
+      - "test/managedServiceOutage.test.ts"
+      - "render-accounts.yaml"
+      - "src/extension.ts"
+      - "src/embedding/**"
+      - "test/embedding*"
+      - "test/gateway*"
+      - "test/account*"
+      - "scripts/*embedding*"
+      - "scripts/test-accounts-*.cjs"
+      - "scripts/prepare-accounts-baseline.cjs"
+      - "scripts/prepare-accounts-beta-reset.cjs"
+      - "scripts/accounts-deployment-inventory.sql"
+      - "scripts/accounts-legacy-data-check.sql"
+      - "scripts/accounts-reset-*.sql"
+      - "scripts/accounts-restore-*.sql"
+      - "scripts/prepare-capability-publication.cjs"
+      - "src/capabilities/**"
+      - "resources/capability-trust.json"
+      - "gateway/skill-service/capability-releases/**"
+      - "package*.json"
+      - "resources/runtime-dependencies/tiktoken/**"
+      - ".github/workflows/accounts-billing.yml"
+  push:
+    branches: [main]
+    paths:
+      - "gateway/supabase/**"
+      - "gateway/account-service/**"
+      - "gateway/skill-service/deployment*.py"
+      - "src/gateway/**"
+      - "src/shared/publicError.ts"
+      - "src/integrations/editorLmBridge.ts"
+      - "src/mcp/bridgeClient.ts"
+      - "test/mcpBridgeRegistry.test.ts"
+      - "test/capabilityService.test.ts"
+      - "test/managedServiceOutage.test.ts"
+      - "render-accounts.yaml"
+      - "src/extension.ts"
+      - "src/embedding/**"
+      - "test/embedding*"
+      - "test/gateway*"
+      - "test/account*"
+      - "scripts/*embedding*"
+      - "scripts/test-accounts-*.cjs"
+      - "scripts/prepare-accounts-baseline.cjs"
+      - "scripts/prepare-accounts-beta-reset.cjs"
+      - "scripts/accounts-deployment-inventory.sql"
+      - "scripts/accounts-legacy-data-check.sql"
+      - "scripts/accounts-reset-*.sql"
+      - "scripts/accounts-restore-*.sql"
+      - "scripts/prepare-capability-publication.cjs"
+      - "src/capabilities/**"
+      - "resources/capability-trust.json"
+      - "gateway/skill-service/capability-releases/**"
+      - "package*.json"
+      - "resources/runtime-dependencies/tiktoken/**"
+      - ".github/workflows/accounts-billing.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: accounts-billing-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contracts-and-database:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: "2.9.6"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: gateway/account-service/requirements.txt
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27.1"
+          cache: false
+      - run: python -m pip install -r gateway/account-service/requirements.txt
+      - run: python -m unittest discover -s gateway/account-service -p 'test_*.py'
+      - name: Build pinned upstream Auth for real email and OAuth contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --output "$RUNNER_TEMP/auth.zip" https://github.com/supabase/auth/archive/refs/tags/v2.196.0.zip
+          printf '%s  %s\n' '11c77d3b64c5bb88517ba0e207cfab1494dbc21a3f656ea4917dd507261df12c' "$RUNNER_TEMP/auth.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/auth.zip" -d "$RUNNER_TEMP"
+          CGO_ENABLED=0 GOTOOLCHAIN=local go build -C "$RUNNER_TEMP/auth-2.196.0" -buildvcs=false -o "$RUNNER_TEMP/editorlm-test-auth" .
+      - name: Pinned PostgREST for real JWT and account-page checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --output "$RUNNER_TEMP/postgrest.tar.xz" https://github.com/PostgREST/postgrest/releases/download/v16.2/postgrest-v16.2-linux-static-x86-64.tar.xz
+          printf '%s  %s\n' '4712595baae0f5d84a527d55a11166d6bf4d9b0f1d102505c5e9d59219787f08' "$RUNNER_TEMP/postgrest.tar.xz" | sha256sum --check
+          mkdir "$RUNNER_TEMP/editorlm-postgrest"
+          tar -xJf "$RUNNER_TEMP/postgrest.tar.xz" -C "$RUNNER_TEMP/editorlm-postgrest"
+      - run: npm ci
+      - run: npm run check:embedding-edge
+      - run: npm run compile
+      - name: Reproducible offline database deployment handoff
+        run: |
+          node scripts/prepare-accounts-baseline.cjs "$RUNNER_TEMP/editorlm-accounts-deployment"
+          node scripts/prepare-accounts-baseline.cjs --check "$RUNNER_TEMP/editorlm-accounts-deployment"
+          node scripts/prepare-accounts-beta-reset.cjs "$RUNNER_TEMP/editorlm-beta-reset"
+          node scripts/prepare-accounts-beta-reset.cjs --check "$RUNNER_TEMP/editorlm-beta-reset"
+      - name: Client accounting and local persistence
+        run: node --test out/test/embedding*.test.js out/test/gatewayDeployment.test.js out/test/gatewaySecurity.test.js out/test/account*.test.js out/test/managedServiceOutage.test.js out/test/publicError.test.js out/test/capabilityService.test.js out/test/mcpBridgeRegistry.test.js
+      - name: Offline Edge runtime and failure paths
+        run: deno test --no-config --no-npm --no-remote gateway/supabase/functions/embedding-gateway/handler_test.ts
+      - name: Real PostgreSQL, without Docker or external credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          test_pg_bin="$(pg_config --bindir)"
+          test_pg_data="$RUNNER_TEMP/editorlm-accounts-pg"
+          "$test_pg_bin/initdb" -D "$test_pg_data" -U postgres -A trust --no-locale --encoding=UTF8
+          trap '"$test_pg_bin/pg_ctl" -D "$test_pg_data" -m fast -w stop' EXIT
+          "$test_pg_bin/pg_ctl" -D "$test_pg_data" -l "$RUNNER_TEMP/editorlm-accounts-pg.log" -o "-h 127.0.0.1 -p 55439" -w start
+          EDITORLM_TEST_PSQL="$test_pg_bin/psql" npm run test:accounts-db
+          EDITORLM_TEST_PSQL="$test_pg_bin/psql" npm run test:accounts-reset
+          EDITORLM_TEST_PSQL="$test_pg_bin/psql" EDITORLM_TEST_AUTH_BIN="$RUNNER_TEMP/editorlm-test-auth" EDITORLM_TEST_POSTGREST="$RUNNER_TEMP/editorlm-postgrest/postgrest" EDITORLM_TEST_PYTHON="$(command -v python)" npm run test:accounts-auth

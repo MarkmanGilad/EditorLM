@@ -5,10 +5,19 @@
 - Replace invite-only access with free self-signup, then add subscriptions and fixed credit packs.
 - Preserve the embedding request contract, local project storage and existing installation consent.
 - This is an implementation plan, **not a statement that these features are deployed**.
-- Reviewed against repository code on 2026-09-04. Production migrations, Auth settings, payment-provider availability and external pricing were not checked in this review.
+- Implementation review began on 2026-09-05; current findings and deployment boundaries are recorded in [Execution Evidence](04_Execution_Evidence.md). The older repository inventory below is historical unless confirmed there.
 - This document consolidates account/gateway boundaries and signup/billing policy. It replaces the former standalone `Docs/EditorLM_Account_and_Gateway.md`; its continuing requirements are preserved below, while obsolete beta-only exclusions and resolved decisions are not carried forward.
 - Historical implementation evidence remains in [Stage 7 — Account and Gateway](../Implementation/07_EditorLM_Account_and_Gateway.md). See also [deployment and operations](14_Production_Deployment_and_Operations.md) and [remaining work](../Archive/15_Remaining_Implementation_and_Release_Work.md). Historical completion is not proof of current production configuration.
 - Execution stages and their status are maintained separately in [Accounts and Billing — Implementation Roadmap](01_Overview.md). This document remains the policy source of truth.
+
+### Current release scope — owner confirmation, 2026-09-05
+
+- This release is a **free Windows beta** for the owner's friends and company testers.
+- Users pay for their Codex and/or Claude subscriptions directly to those providers. EditorLM does not collect those payments or provide agent subscriptions.
+- Each eligible verified signup receives **2,000,000 embedding tokens**. If a tester runs out, the owner adds tokens manually through the protected administration page.
+- **No daily or weekly usage/spend cap in this beta** (owner decision, 2026-09-05). The token balance is the usage allowance; it does not reset daily or weekly. Keep optional server-side spend caps disabled (`NULL`). This supersedes the earlier 5 USD rolling-week backstop. Anomaly alerts and the operator's manual pause remain available; alerts do not impose another quota.
+- Complete Track A, its operational checks, server deployment and coordinated Windows installation files for this beta. **Defer Track B implementation and charging to a later release.** Checkout remains disabled and there are no payment/subscription controls in the beta UI.
+- Pricing, merchant/provider selection and refund decisions are future payment gates, not blockers for this free beta. Display exact embedding tokens; no conversion into a priced credit unit is required for this release.
 
 ## Current scale — recorded 2026-09-04
 
@@ -33,7 +42,7 @@ Business decisions from 2026-09-03 remain unchanged. The requirements below make
 | Decision | Required behaviour |
 | --- | --- |
 | Free grant | 2,000,000 tokens per eligible verified signup; amount controlled by the server. |
-| Pricing | Monthly subscription; additional credit sold as fixed packs, not a per-request tariff. Show prices and included amounts clearly. |
+| Pricing | Free beta now. Future Track B: monthly subscription and fixed additional packs, subject to approved commercial terms. |
 | Balance | Visible in the signed-in panel and account page; distinguish available, reserved and spent amounts. |
 | Rollover | All unused credits carry forward without expiry. |
 | Explicit account deletion | Approved: cancel remaining credit only after a clear warning and separate user confirmation. Subscription cancellation, suspension and inactivity do not cancel credit. |
@@ -44,7 +53,7 @@ Business decisions from 2026-09-03 remain unchanged. The requirements below make
 | Signup | Initiated in the extension. No web signup form. |
 | Skill exposure | Free registrants can retrieve complete skill bodies. This is accepted exposure, not something agent instructions prevent. |
 | Grant-redemption retention | Approved on 2026-09-04, implementation deferred for the beta. The policy stands: if a repeat-grant identifier is stored it is minimal, protected, used only to prevent another signup grant, and deleted one year after account deletion. The mechanism is not built while distribution is to individually chosen recipients — see [Operations at Scale](../Future_Plans/Accounts_Operations_At_Scale.md). |
-| Missing provider usage | Approved on 2026-09-04: a settlement whose provider response carried no `usage` is never charged to the customer. Record it as `unknown` basis, absorb the provider cost, alert, and count it against the absorbed-cost budget. |
+| Missing provider usage | Approved on 2026-09-04: a settlement whose provider response carried no `usage` is never charged to the customer. Record it as `unknown` basis, absorb the provider cost and alert. Retain estimated exposure for reporting and any explicitly enabled future spend cap; beta caps are disabled. |
 | Revenue recognition | Approved on 2026-09-04: revenue is recognized when the money is received, not as credit is consumed. Unused rollover credit therefore carries no accounting deadline; refunds are adjustments in a later period. |
 | Paid-record retention | Approved on 2026-09-04: financial records and paid-account records are retained **seven years**, matching the limitation period, with an explicit mechanism to extend an individual account's records while a legal proceeding is open. |
 | Customer identity for invoices | Approved on 2026-09-04: identifying customer details required for tax invoices are held in the invoicing system only. EditorLM's database keeps no name, address or business number for invoicing purposes, and its deletion rules stand unchanged — a pseudonymous reference links a ledger entry to its invoice. |
@@ -60,7 +69,7 @@ Business decisions from 2026-09-03 remain unchanged. The requirements below make
 | Requests | `embedding_requests`: reserve/complete/release, `charged_to_account` and bounded lost-response recovery. Recovery can cost EditorLM without charging the customer again. |
 | Signup trigger | `202608180002_editorlm_beta_accounts.sql` creates account and embedding entitlement on Auth-user insertion. A valid invite determines activation; this is not verified self-signup. |
 | Two-million default | `202609030002_editorlm_free_grant_allowance.sql` exists in the working tree. It raises invite defaults and allowance rows below 2M; it does not reset usage or provide a fresh 2M remaining balance. Deployment is unverified. |
-| Skill entitlement gap | `202609030001_editorlm_skill_entitlement.sql` backfills existing accounts. The signup trigger does not insert future skill entitlements; no fix appears in these migrations. |
+| Skill entitlement gap | The original skill migration only backfilled rows. Capability migration `202609040001` subsequently added activation-time skill provisioning and preserves disabled rows. A2 adds verified-signup provisioning in the fresh baseline. |
 | Rate limits | Embedding: 30 attempts/minute/account; managed skills: 60 requests/minute/account. Preserve these limits. |
 | Pricing | `embedding_service_config` holds model, pricing version and micro-USD per million tokens. It is current configuration, not a historical per-request price snapshot. |
 | Hosting | `gateway/skill-service` serves managed content. Separate account/admin pages, ledger and Stripe flows are planned additions. |
@@ -71,7 +80,8 @@ Business decisions from 2026-09-03 remain unchanged. The requirements below make
 - `reserve_embedding_recovery` lacks the normal path's active-account and period checks. It requires a completed charged original and is bounded by linked-recovery uniqueness and the Edge Function's rate limit, but those controls do not replace account authorization. Test invited/suspended/deleted accounts directly on both paths; remove legacy period expiry only under the no-expiry migration.
 - `202608220003_editorlm_beta_allowance.sql` unconditionally assigns one million tokens and can lower higher allowances or violate existing used/hold constraints. Do not replay it against current accounts; inventory it separately from the later upward-only 2M migration.
 - The current desktop callback consumes access/refresh tokens from a URI fragment. A3 removes it and replaces it with the code-exchange flow; nothing is installed elsewhere, so there is no compatibility window to honour.
-- The client counts tokens with `cl100k_base` through `estimateEmbeddingReservationTokens` in `src/gateway/embeddingContract.ts`, while the Edge Function ignores that number and recomputes UTF-8 bytes plus per-chunk padding. The Edge Function's number, not the client's, places the hold, so a batch that passes client preflight can still be refused with `allowance_exhausted`. A1 removes the divergence by counting exactly on both sides; the byte formula is conservative in both languages, so this is a correctness and user-experience defect rather than an under-reservation risk.
+- The client counts with `cl100k_base` plus padding, while the Edge Function uses UTF-8 bytes plus padding. A1 removes both padding rules and estimator divergence using shared normalized exact counts. Client preflight remains advisory: a concurrent request can change available credit before the transactional server reservation.
+- End-user execution of reserve, completion and release RPCs is not a safe accounting boundary. A1 revokes these permissions; the authenticated Edge Function uses server-only authority and the verified account UUID. A per-attempt identifier fences retries, and a server-HMAC input fingerprint binds duplicate/recovery requests without retaining text or a public text hash.
 - The Edge Function currently substitutes its reservation estimate when provider usage is absent. That is estimated billing, not measured usage; A1 must make the distinction explicit and resolve its charging policy before acceptance.
 - The 2M migration raises **all** lower allowances, including zero rows. It is not a verified-signup grant. Before deployment, report affected pending, suspended and exhausted accounts and confirm that the broad beta uplift is intended.
 - A checked-in migration does not prove production behaviour. Verify deployed migrations and affected rows before declaring a live incident.
@@ -100,7 +110,7 @@ embed(chunks, model = "text-embedding-3-large") -> vectors, usage
 - Settle actual provider usage within the safe reservation. One linked lost-response recovery can be funded by EditorLM without a second customer charge; identify it using request IDs and aggregate usage, not source content.
 - Return vectors and the model/usage/error information needed by the local operation. The local index remains `.editorlm/index.sqlite`; no hosted vector index or retrieval-result storage is introduced.
 - The conceptual interface stays stable; preserve the deployed request/response fields and retry semantics, or explicitly version compatible additions. No generic OpenAI proxy, chat, upload or hosted-source endpoint.
-- Name the existing unversioned wire baseline `embedding-wire-v1` in documentation and compatibility fixtures; this does not add a required version field to deployed requests. Its JSON input is `requestId`, optional `recoveryOfRequestId`, `model` and `chunks`; `estimatedTokens` is computed internally, not trusted from the client. Capture success/error fixtures from the current implementation in A0.
+- The new coordinated release keeps the narrow JSON input `requestId`, optional `recoveryOfRequestId`, `model` and `chunks`. `inputTokens` is computed independently at each endpoint and is never accepted from the caller. Results explicitly carry `usage.totalTokens` (nullable), `usage.basis` and `usage.chargedTokens`. Update client, gateway and database together; no old-client compatibility layer is required before first distribution.
 
 ### Privacy, deletion and recovery boundaries
 
@@ -158,11 +168,11 @@ These equations are enforced reconciliation invariants from the baseline schema 
 - A partial admin removal may proceed while holds exist if it fits available credit; otherwise return `insufficient_available_credit`. Full closure requires all work reconciled and zero holds before lowering allowance to used tokens, as required by the existing database CHECK.
 - If provider actual usage exceeds its reservation, reject normal settlement without a customer debit; do not silently clamp reported usage or invent a partial charge. Record the full provider-paid usage and terminal `usage_exceeds_reservation` anomaly durably, release the hold once and alert. Prevent replay from redispatching that anomalous request. This preserves the current no-debit failure outcome while making cost visible.
 - An uncertain settlement response is different from a confirmed rejection: reconcile persisted request/ledger state before releasing or retrying. Never treat a timeout as proof that no debit committed.
-- **The reservation is an exact token count, not an estimate.** `text-embedding-3-large` bills in `cl100k_base`, and the codebase already counts in that encoding through `estimateEmbeddingReservationTokens`. A1 runs that same counting in the Edge Function, which today recomputes UTF-8 bytes, so the number quoted to the user, held against the balance and charged at settlement is one number. There is no calibrated margin, no percentage and no language multiplier.
+- **The reservation is an exact token count, not an estimate.** Both runtimes use `cl100k_base` ordinary-text encoding through the shared contract and `countEmbeddingInputTokens`; no calibrated margin, percentage or language multiplier is added. Provider-reported settlement remains authoritative and anomalies never silently charge the estimate. Actual provider comparison remains a release gate.
 - The server must compute the count itself and must not accept it from the client: an understated value would buy free embeddings. Both sides must apply one shared normalization rule, since the counts agree only if the string counted is the string sent. Validate that the packaged tokenizer runs in the Edge Function's runtime during A1 rather than assuming it does.
 - Whether any fixed per-request floor is needed is a measurement, not a calibration: compare `total_tokens` from a real `text-embedding-3-large` response against the local count. If they agree, no margin is added. If they differ, add a small fixed per-request floor and record why. Test near-exhausted balances and concurrent holds either way.
 - `estimatedTokens` on the wire and in `embeddingContract.ts` should be renamed to reflect an exact count; `p_estimated_tokens` is a published function signature, so either rename it as a migration or document it as exact. Correct the stale comment above `estimatedTokens`, which still describes the byte behaviour the tokenizer replaced.
-- Missing provider usage must never silently become measured usage. Record `usage_basis` (measured/estimated/unknown), reservation policy and price version; separate metrics and show the basis in account history. **Approved rule, 2026-09-04: a response without provider `usage` produces no customer debit.** Release the hold once, record the full provider-paid usage under `unknown` basis, alert, and count it against the absorbed-cost budget. The Edge Function's current fallback of debiting its own reservation figure is superseded and must be removed in A1; never bill a number the provider did not report.
+- Missing provider usage must never silently become measured usage. Record `usage_basis` (measured/estimated/unknown), reservation policy and price version; separate metrics and show the basis in account history. **Approved rule, 2026-09-04: a response without provider `usage` produces no customer debit.** Release the hold once, record unknown usage with explicitly estimated provider-cost exposure, and alert. Count that exposure against a spend cap only if the owner enables one; both caps are disabled for this beta. Never bill a number the provider did not report.
 
 ### Ledger schema contract
 
@@ -193,7 +203,7 @@ This is a required contract, not executable migration SQL.
 2. Validate caller, account state, operation identity, amount and available credit.
 3. Insert the ledger entry and update entitlement/request in **one transaction**.
 4. Preserve retry/recovery semantics; repeated completion cannot debit twice.
-5. Route every balance writer through this path: signup, invitations, webhooks and admins. The schema exposes no direct balance-edit path at all.
+5. Route every balance writer through this path: signup, invitations, webhooks and admins. No application role has direct balance-edit access. The database owner remains privileged for reviewed baseline/retention operations; do not claim SQL can constrain its own superuser.
 6. Reconcile ledger/cache/holds from one consistent database snapshot. Alert on drift; do not silently repair.
 
 - Enable RLS; revoke unnecessary direct table access from anonymous/authenticated clients.
@@ -246,15 +256,23 @@ This is a required contract, not executable migration SQL.
 4. Store the resulting desktop session in `SecretStorage`; discard pending flow secrets on success, expiry or cancellation. Opening the link in a different browser must not bypass the initiating desktop binding.
 5. Account-page handoff uses a distinct purpose-bound flow and server-side browser session. Bind redemption to that browser session; exchange only after confirming the initiating extension. Do not reuse the desktop refresh token or allow handoff to bypass administrator MFA.
 
-- Initial implementation defaults: handoff codes expire after 60 seconds; pending desktop sign-in state after 15 minutes. Align the actual Auth-email expiry with the flow and verify supported provider settings before release.
+- Initial implementation defaults: application-issued handoff codes expire after 60 seconds; pending desktop sign-in state after 15 minutes. Supabase's one-use PKCE auth code has its own five-minute lifetime; do not confuse it with the application handoff. Align Auth-email expiry with the flow and verify supported provider settings before release.
 - Use explicit production callback/return URLs, not wildcard or client-selected destinations. Development redirects stay in isolated test configuration.
 - Prevent account enumeration in sign-in responses. Apply server-enforced resend limits; a UI countdown alone is insufficient.
-- Test Windows and macOS, the EditorLM profile, another default VS Code profile, a closed application and concurrent sign-ins. If the correct profile cannot be targeted automatically, give one clear recovery action; never deliver credentials to a different profile silently.
+- Test Windows, the EditorLM profile, another default VS Code profile, a closed application and concurrent sign-ins. macOS is deferred by the owner. If the correct profile cannot be targeted automatically, give one clear recovery action; never deliver credentials to a different profile silently.
 - No client is installed anywhere but the owner's machine, so the first release has no compatibility window to honour and the legacy callback is removed outright. From the first distributed installer onward this rule applies in full: keep old supported clients working through an explicit compatibility window, and do not remove their callback until the minimum supported version and upgrade path are published.
+
+Local Auth feasibility is now proven using upstream GoTrue, not an invented token
+exchange. The account-web adapter uses the provider's OAuth server and one fixed
+confidential client for independent browser sessions. Register/configure that
+client through the provider operator surface; the running account service uses no
+Auth-admin key. A browser-bound handoff must authorize calling this adapter. Local
+proof does not replace the production settings, email and Windows gates recorded
+in [Execution Evidence](04_Execution_Evidence.md).
 
 ### Transactional email
 
-- Use the existing production SMTP sender if it passes verification; otherwise select and configure a provider before public signup. No additional provider purchase or DNS change is authorized by this plan.
+- **Owner selected Resend Free on 2026-09-05** for sign-in mail and administrator alerts. The account is created and `notify.editorlm.com` is verified after the three approved DNS additions. With approval, the Supabase SMTP form was prepared for **EditorLM** / `signin@notify.editorlm.com`, but not saved: the owner must enter the server-only API key directly. Alert credentials and real delivery checks remain pending; domain verification is not proof of working mail delivery. Do not purchase an upgrade or change further DNS records without the required approval.
 - Send as **EditorLM** from a verified domain mailbox, with a monitored support reply address. Keep credentials in the appropriate server secret stores, never in repository/client configuration.
 - Separate authentication mail from administrative digests/alerts so an alert burst cannot exhaust sign-in capacity. Configure provider quotas and monitor remaining capacity.
 - Templates: sign-in, invalid/expired-link guidance, credit-request acknowledgement, weekly admin digest and incident alert. Use the selected supported language, no document information, tracking pixels or marketing content.
@@ -300,6 +318,15 @@ This is a required contract, not executable migration SQL.
 - Recover lost admin MFA through a verified, audited provider/operator recovery procedure. Do not add an email-only MFA bypass or a shared recovery account in EditorLM.
 
 ## Phase B — subscriptions and fixed packs
+
+### Future business accounts — approved for the plan, 2026-09-05
+
+- Support one company paying for several users, alongside individual accounts.
+- Each person keeps a separate login. A company administrator manages membership and the company's billing; this is not EditorLM platform-administrator access.
+- Company billing does not grant access to members' local projects or documents. Codex/Claude subscriptions remain outside EditorLM billing.
+- Decide before implementation whether embedding tokens form a shared company pool or are allocated per member, and define what happens when a member leaves. Neither option is silently selected now.
+- This is **future Track B work**, not implemented and not a requirement for the current free beta. For the beta, each verified user still receives their own 2M embedding tokens and the owner replenishes accounts manually.
+- Implementation dependencies and acceptance cases are maintained in [Track B — company accounts](03_Payments.md#company-accounts--future-paid-release).
 
 ### Payment flow
 
@@ -377,18 +404,19 @@ These are implementation defaults, not claims about deployed settings. Keep them
 | Notification retry | Backoff at 1, 5, 15 and 60 minutes, then hourly up to 24 hours. Leave a visible failed item and escalate through independent monitoring. |
 | Alert deduplication | One initial notification per condition/account/UTC day; send recovery and severity-escalation notices separately. Never suppress the underlying dashboard incident. |
 
-- Define aggregate cost and per-account token thresholds in deployment configuration; require explicit owner-approved values before opening signup. Do not infer a spending budget from the 2M free grant.
-- Threshold crossing raises an alert, not account suspension or credit removal. The separately configured emergency circuit breaker must have an approved budget, clear paused-service message and explicit resume action.
+- Keep anomaly thresholds and optional spend caps in server configuration. The owner's approved beta setting is **no daily or weekly cap**; opening signup does not require a numeric spending budget. Do not infer one from the 2M free grant.
+- Anomaly threshold crossing raises an alert, not account suspension, credit removal or a usage pause. Manual emergency pause remains available with a clear paused-service message and explicit resume action. Future automatic spend pauses require the owner to enable a cap explicitly.
 
-**Absorbed-cost budget — owner-approved starting values, 2026-09-04.** Absorbed cost is provider usage EditorLM pays for and never charges the customer: uncharged lost-response recovery, above-reservation settlement, and any response without provider `usage` that the approved charging rule does not bill. At the current seed rate a million absorbed tokens costs roughly thirteen cents, so these thresholds exist as a fault detector, not as cost control. Keep them server-configurable and recalibrate after the pilot.
+**Anomaly alerts and optional spend caps — updated by the owner, 2026-09-05.** Absorbed cost is provider usage EditorLM pays for and never charges the customer: uncharged lost-response recovery, above-reservation settlement, and responses without provider `usage`. Alerts detect faults; they do not limit a tester's valid token balance. Keep the optional cap machinery for future use, disabled in the beta.
 
-| Class | Budget | On breach |
+| Class | Beta setting | Behaviour |
 | --- | --- | --- |
-| Uncharged recovery | Absorbed recovery tokens at most 2% of charged tokens per UTC day, in aggregate and per account | Alert. A sustained rise means the retry or lost-response path is misbehaving, not that costs are rising. |
+| Uncharged recovery | Alert above 2% of charged tokens per UTC day, in aggregate and per account | Alert only. Label unknown-usage recovery as estimated; positive recovery with zero charged tokens also alerts. No usage pause or extra debit. |
 | Above-reservation settlement | Zero events once A1 counts exactly on both sides | Alert on the first occurrence. With exact counting a single event is a defect signal, never expected noise. |
-| Aggregate backstop | 5 USD of absorbed provider cost per rolling week | Trip the emergency circuit breaker, pause new provider dispatch, settle already-dispatched work, notify the incident owner. |
+| Rolling-week absorbed-cost cap | Disabled (`absorbed_weekly_limit_microusd = NULL`) | No weekly cap. Only an explicit future numeric setting enables automatic pause. |
+| Daily provider-spend cap | Disabled (`provider_daily_limit_microusd = NULL`) | No daily cap. Only an explicit future numeric setting enables automatic pause. |
 
-- The backstop is deliberately absolute rather than proportional: a runaway condition can inflate charged volume too, leaving the ratio thresholds quiet.
+- If enabled in the future, an absolute spend cap includes uncertain in-flight exposure, pauses new dispatch, and still permits settlement of already-dispatched work. Disabling a cap does not silently resume a manually or automatically paused service; resume is a separate audited action. Manual grants remain the way to replenish an exhausted user's allowance.
 - Configure signup and skill-volume thresholds before the pilot; compare them with the pilot baseline before public launch. These signals are not proof of abuse.
 - A zero-activity digest must arrive. Test SMTP failure with a functioning independent dashboard/monitor; email cannot be the only evidence that email is broken.
 
@@ -463,21 +491,21 @@ The one-year durations below are approved product policy, not legal retention de
 
 - Verified uninvited signup receives one eligible grant and skill access. Unverified users receive no usable credit or skills.
 - Confirmed insert, later confirmation, retry, invite override, blocked domain and recreation follow the eligibility policy.
-- Higher grants, used amounts, holds, suspended accounts and deliberately disabled skills survive migration.
+- Fresh-baseline fixtures cover higher grants, spent credit, holds, suspension and disabled skills. No legacy-account balance migration is required before first distribution.
 - Ledger equals posted balance; available balance subtracts customer holds. Concurrent grant/settlement/release/removal preserve invariants.
 - Duplicate operations do not double-post; conflicting keys fail. Uncharged recovery never debits the customer.
 - Cross-account reads/writes, forged admin roles, direct grants and public webhook/metric posting fail authorization.
-- Admin tests reject missing/stale MFA, refreshed tokens without fresh verification, removed roles and direct RPC bypasses. Concurrent changes cannot remove the last administrator; audit failure prevents mutation.
-- Same-profile folders reuse sessions. Test expiry, parallel refresh, network failure, replay and wrong-recipient handoff on Windows/macOS.
+- Admin tests reject absent MFA assurance, disabled roles and direct RPC bypasses; audit failure prevents mutation. Per-action freshness and role-management/last-admin tests apply only when those explicitly deferred features are built.
+- Same-profile folders reuse sessions. Test expiry, parallel refresh, network failure, replay and wrong-recipient handoff on Windows. Mac parity remains deferred.
 - Verify the completion page, closed-app/profile routing, 60-second handoff expiry, sign-in-state expiry and safe resend. No access/refresh token, verifier or login link appears in logs.
 - Suspension blocks new normal/recovery/skill requests. Supported session revocation works; reactivation preserves credit.
 - Panel/account pages distinguish available, reserved and stale balances; credit requests/manual grants work.
 - Historical cost does not change with today's price; provider-paid recovery is counted.
 - Injected drift, missed scheduler heartbeat, rejected requests and mail failures produce observable, deduplicated alerts and recoverable retries.
 - Verify sender authentication and delivery across representative providers; do not promise universal non-spam delivery.
-- Test zero-activity digest, daylight-saving scheduling, notification retries, independent scheduler/mail failure detection and daily cleanup freshness against the operational settings above.
+- Digest, scheduling, notification-outbox and automated-cleanup tests accompany their explicitly deferred implementations. Current beta acceptance still requires incident delivery, the spend breaker and an executable manual retention procedure.
 - Deletion follows approved retention/redemption policy and handles in-flight work. No source content enters records or alerts.
-- Test the one-year deletion-retention boundary: the retained identifier blocks only the repeat grant before expiry, ceases to disqualify signup at expiry, and is automatically purged. Lookups/retries do not reset the clock.
+- No cross-account redemption identifier is stored in the beta. Its repeat-grant/expiry tests apply when that deferred mechanism is built; per-account signup-grant uniqueness remains mandatory now.
 - Test approved telemetry/audit expiry, early usage deletion on account removal, audit identity minimization and post-restore deletion replay. Cleanup must leave credit balances, reservations and accounting idempotency intact.
 - Test closed-account reconciliation, late callbacks and coordinated free-record expiry. Deleting accounting history must not recreate an account, double-charge work, change another account's balance or extend redemption eligibility restrictions.
 - Test that deletion without separate credit-cancellation confirmation is blocked; confirmed closure settles holds and posts the final balance adjustment once. Zero-balance closure posts no zero entry. Cancellation/suspension preserve credit; re-registration does not restore cancelled credit.
@@ -496,12 +524,12 @@ The one-year durations below are approved product policy, not legal retention de
 | Item | Gate |
 | --- | --- |
 | Subscription price, monthly grant and pack sizes/prices | Phase B. |
-| Reservation floor confirmation | A1 acceptance. Reservation policy, absorbed-cost budget and missing-usage charging are all settled above. The only remaining check is mechanical: compare `total_tokens` from one real `text-embedding-3-large` response against the local count and record whether a fixed per-request floor is needed. |
+| Reservation floor confirmation | A1 acceptance. Reservation policy, disabled beta spend caps and missing-usage charging are settled above. The only remaining check is mechanical: compare `total_tokens` from one real `text-embedding-3-large` response against the local count and record whether a fixed per-request floor is needed. |
 | Merchant eligibility, markets, currency, tax/invoices, terms and refunds | Phase B; validate provider fit before investing in its integration. |
 | Plan changes, proration, cancellation and consumed-credit refunds/chargebacks | Phase B. |
 | Backup expiry and retention disclosure | Before A5 acceptance. Approved one-year periods for free accounts and the seven-year period for paid records remain unchanged. |
 | Automated Auth administration (the beta uses the operator step) | Phase A admin launch. MFA and five-minute step-up rules are specified above; the exact privileged Auth credential/integration still requires approval. No privileged keys in extension/skill service. |
-| SMTP/Auth integration verification and approved alert/spend thresholds | Phase A readiness. Callback requirements, email policy, owner routing and scheduling defaults are specified above. Verify provider capabilities and delivery; approve numeric budget/volume thresholds before opening signup. |
+| SMTP/Auth integration verification and alert routing | Phase A readiness. Verify provider capabilities and real delivery to the incident owner. Daily and weekly spend caps are already decided: disabled for this beta. Scheduling defaults apply only to deferred automation. |
 | Scope/deployment status of the broad 2M allowance uplift | Verify before migration; do not infer production state from this plan. |
 
 Pricing does not block free-signup development. Security, retention and operational readiness **do** block public launch. These prerequisites do not change the settled grant, rollover or failed-payment policy.

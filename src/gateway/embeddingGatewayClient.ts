@@ -1,5 +1,6 @@
 import { trustedServiceUrl, transportOptions, boundedJson } from "./transportPolicy.js";
 import { editorLmEmbeddingModel, parseEmbeddingRequest } from "./embeddingContract.js";
+import type { EmbeddingUsage } from "./embeddingInput.js";
 
 export interface EditorLmGatewaySessionProvider {
   getActiveAccessToken(forceRefresh?: boolean): Promise<string>;
@@ -15,7 +16,7 @@ export interface EditorLmEmbeddingGatewayClientOptions {
 export interface EditorLmEmbeddingGatewayResult {
   model: typeof editorLmEmbeddingModel;
   embeddings: readonly (readonly number[])[];
-  usage: { totalTokens: number };
+  usage: EmbeddingUsage;
 }
 
 export class EditorLmEmbeddingGatewayHttpError extends Error {
@@ -88,13 +89,19 @@ function parseEmbeddingResponse(value: unknown, expectedCount: number): EditorLm
     throw new Error("EditorLM received embeddings with an invalid shape.");
   }
   const totalTokens = value.usage.totalTokens;
-  if (!Number.isSafeInteger(totalTokens) || typeof totalTokens !== "number" || totalTokens < 0) {
+  const basis = value.usage.basis;
+  const chargedTokens = value.usage.chargedTokens;
+  if (basis !== "measured" && basis !== "unknown"
+    || basis === "unknown" && (totalTokens !== null || chargedTokens !== 0)
+    || basis === "measured" && (typeof totalTokens !== "number" || !Number.isSafeInteger(totalTokens) || totalTokens < 0)
+    || typeof chargedTokens !== "number" || !Number.isSafeInteger(chargedTokens) || chargedTokens < 0
+    || typeof totalTokens === "number" && chargedTokens > totalTokens) {
     throw new Error("EditorLM received invalid embedding usage.");
   }
   return {
     model: editorLmEmbeddingModel,
     embeddings: value.embeddings,
-    usage: { totalTokens },
+    usage: { totalTokens: totalTokens as number | null, basis, chargedTokens },
   };
 }
 
@@ -122,7 +129,7 @@ function errorDiagnostic(value: unknown): string | undefined {
 }
 
 function isEmbedding(value: unknown): value is readonly number[] {
-  return Array.isArray(value) && value.every((entry) => typeof entry === "number" && Number.isFinite(entry));
+  return Array.isArray(value) && value.length === 3072 && value.every((entry) => typeof entry === "number" && Number.isFinite(entry));
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

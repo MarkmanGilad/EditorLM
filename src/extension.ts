@@ -51,6 +51,7 @@ import { executeProjectStructureMigration, planProjectStructureMigration } from 
 import { isUserSkillPath, syncUserSkillEnvelopes } from "./project/userSkills.js";
 
 let activeWelcomePanel: vscode.WebviewPanel | undefined;
+let welcomeRenderRevision = 0;
 
 export function activate(context: vscode.ExtensionContext): void {
   const refreshHostAvailability = () => Promise.all([
@@ -100,12 +101,44 @@ export function activate(context: vscode.ExtensionContext): void {
   void mcpRegistrationPromise.catch((error) => {
     void vscode.window.showWarningMessage(`EditorLM local tools are unavailable: ${error instanceof Error ? error.message : String(error)}`);
   });
-  const provider = new EditorLmPanelProvider(accountService, (signInEmail) => void refreshWelcomePanel(accountService, signInEmail));
+  const provider = new EditorLmPanelProvider(accountService, (signInEmail) => void refreshWelcomePanel(accountService, signInEmail),
+    () => context.globalState.get<string>("editorlm.interfaceLocale", "en"));
+  context.subscriptions.push(accountService, accountService.onDidChangeAccount(() => provider.refresh()));
   void handlePendingInstallerActivation(accountService, provider, mcpRegistrationPromise);
+  context.subscriptions.push(vscode.commands.registerCommand("editorlm.myAccount", async () => {
+    const locale = context.globalState.get<string>("editorlm.interfaceLocale", "en");
+    try {
+      const url = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification,
+        title: locale === "he" ? "מתחבר ל־EditorLM. הפעולה עשויה להימשך כדקה." : "Connecting to EditorLM. This may take a minute." },
+        () => accountService.startBrowserLink("account", locale));
+      if (!await vscode.env.openExternal(vscode.Uri.parse(url))) throw Error("browser_not_opened");
+    } catch {
+      void vscode.window.showErrorMessage(locale === "he" ? "לא ניתן לפתוח את החשבון כרגע. בדוק שהתחברת ונסה שוב."
+        : "Your account could not open. Check that you’re signed in, then try My Account again.");
+    }
+  }));
   context.subscriptions.push(vscode.window.registerUriHandler({
     handleUri: async (uri) => {
       if (uri.path === "/open-pdf") {
         await handlePdfPageUri(uri, pdfViewerProvider);
+        return;
+      }
+      if (uri.path === "/account-browser-callback") {
+        const he = context.globalState.get<string>("editorlm.interfaceLocale", "en") === "he";
+        try {
+          const approved = await accountService.completeBrowserLink(uri, async details => {
+            const yes = details.locale === "he" ? "כן, זה המספר" : "Yes, it matches";
+            const message = details.locale === "he" ? `האם המספר בדפדפן הוא ${details.number}?` : `Does your browser show ${details.number}?`;
+            const answer = await vscode.window.showInformationMessage(message, { modal: true,
+              detail: details.locale === "he" ? `החשבון: ${details.email}\nאשר רק אם פתחת כעת את ׳החשבון שלי׳.`
+                : `Account: ${details.email}\nConfirm only if you just opened My Account.` }, yes);
+            return answer === yes;
+          });
+          if (approved) void vscode.window.showInformationMessage(he ? "הדפדפן חובר. חזור אליו כדי להמשיך." : "Browser connected. Return to it to continue.");
+        } catch {
+          void vscode.window.showWarningMessage(he ? "הקישור אינו זמין. בחר שוב ׳החשבון שלי׳ בחלון EditorLM המקורי."
+            : "This link is unavailable. Choose My Account again in the original EditorLM window.");
+        }
         return;
       }
       if (uri.path !== "/auth-callback") return;
@@ -113,9 +146,16 @@ export function activate(context: vscode.ExtensionContext): void {
         const state = await accountService.completePasswordlessSignIn(uri);
         provider.refresh();
         void refreshWelcomePanel(accountService);
-        void vscode.window.showInformationMessage(state === "active" ? "EditorLM account connected." : "EditorLM sign-in succeeded. Your beta invitation is still required.");
+        void vscode.window.showInformationMessage(state === "active" ? "EditorLM account connected."
+          : state === "invited" ? "You’re signed in. Your account is not active yet."
+          : state === "suspended" ? "Your account is paused. Open My Account or contact the beta owner."
+          : state === "closing" || state === "deleted" ? "Your account is closing or closed. Open My Account to check its status."
+          : "You’re signed in. EditorLM could not check your account yet. Try again shortly.");
       } catch (error) {
-        void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM sign-in failed.");
+        const message = error instanceof Error && error.message === "editorlm_sign_in_state_invalid"
+          ? "Open the EditorLM window where you requested sign-in, then request a new email."
+          : error instanceof Error ? error.message : "EditorLM sign-in failed. Request a new sign-in email.";
+        void vscode.window.showErrorMessage(message);
       }
     },
   }));
@@ -359,7 +399,7 @@ async function testEmbeddingGateway(accountService: EditorLmAccountService): Pro
     );
     const dimensions = result.embeddings[0]?.length ?? 0;
     void vscode.window.showInformationMessage(
-      `EditorLM embedding gateway works: ${dimensions} dimensions, ${result.usage.totalTokens} input tokens.`,
+      `EditorLM embedding gateway works: ${dimensions} dimensions, ${result.usage.totalTokens ?? "unknown"} input tokens, ${result.usage.chargedTokens} charged.`,
     );
   } catch (error) {
     void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM embedding gateway test failed.");
@@ -430,6 +470,12 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
       case "editorlm-sign-in":
         await provider.startSignIn();
         break;
+      case "my-account":
+        await vscode.commands.executeCommand("editorlm.myAccount");
+        break;
+      case "refresh-account":
+        provider.refresh();
+        break;
       case "open-setup":
         await provider.startSetup();
         break;
@@ -439,12 +485,15 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
 
 async function refreshWelcomePanel(accountService: EditorLmAccountService, signInEmail?: string): Promise<void> {
   if (!activeWelcomePanel) return;
+  const panel = activeWelcomePanel;
+  const revision = ++welcomeRenderRevision;
   const root = getWorkspaceRoot();
   const snapshot = await getInitializationSnapshot(root);
   const initialized = snapshot.initialized;
   const accountState = await accountService.state();
   const usageConsentAccepted = await hasUsageConsent();
-  activeWelcomePanel.webview.html = getWelcomeHtml({
+  if (activeWelcomePanel !== panel || revision !== welcomeRenderRevision) return;
+  panel.webview.html = getWelcomeHtml({
     workspaceOpen: Boolean(root),
     initialized,
     accountState,
@@ -456,9 +505,11 @@ async function refreshWelcomePanel(accountService: EditorLmAccountService, signI
 class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   private view: vscode.WebviewView | undefined;
   private signInEmail: string | undefined;
+  private renderRevision = 0;
   constructor(
     private readonly accountService: EditorLmAccountService,
     private readonly onStateChanged: (signInEmail?: string) => void = () => {},
+    private readonly interfaceLocale: () => string = () => "en",
   ) {}
 
   async startSetup(): Promise<void> {
@@ -466,13 +517,18 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   }
 
   async startSignIn(): Promise<void> {
-    const email = await vscode.window.showInputBox({ title: "Register or sign in to EditorLM", prompt: "Enter your email. EditorLM will send a confirmation link that you must click to finish registration.", ignoreFocusOut: true });
+    const he = this.interfaceLocale() === "he";
+    const email = await vscode.window.showInputBox({ title: he ? "הרשמה או התחברות ל־EditorLM" : "Register or sign in to EditorLM",
+      prompt: he ? "הזן כתובת דוא״ל לקבלת קישור התחברות." : "Enter your email to receive a sign-in link.", ignoreFocusOut: true });
     if (!email) return;
     try {
-      await this.accountService.startPasswordlessSignIn(email);
-      this.signInEmail = email;
+      await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification,
+        title: he ? "מתחבר ל־EditorLM. הפעולה עשויה להימשך כדקה." : "Connecting to EditorLM. This may take a minute." },
+        () => this.accountService.startPasswordlessSignIn(email.trim(), this.interfaceLocale()));
+      this.signInEmail = email.trim();
       this.refresh();
-      void vscode.window.showInformationMessage("EditorLM sent a confirmation email. Open it, click the link, and allow the browser to return to VS Code.");
+      void vscode.window.showInformationMessage(he ? "בדוק את הדוא״ל. פתח את הקישור ובחר ׳פתיחת EditorLM׳."
+        : "Check your email. Open the link, then choose Open EditorLM.");
     } catch (error) {
       void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM sign-in could not start.");
     }
@@ -496,6 +552,14 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
         await vscode.commands.executeCommand("editorlm.signOut");
         return;
       }
+      if (message.command === "my-account") {
+        await vscode.commands.executeCommand("editorlm.myAccount");
+        return;
+      }
+      if (message.command === "refresh-account") {
+        this.refresh();
+        return;
+      }
       if (message.command === "open-setup") {
         await this.startSetup();
         return;
@@ -505,6 +569,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
         return;
       }
     });
+    view.onDidChangeVisibility(() => { if (view.visible) this.refresh(); });
     this.refresh();
   }
 
@@ -517,11 +582,14 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     if (!this.view) {
       return;
     }
+    const view = this.view;
+    const revision = ++this.renderRevision;
 
     const snapshot = await getInitializationSnapshot();
     const usageConsentAccepted = await hasUsageConsent();
-    const accountState = await this.accountService.state();
-    if (accountState === "active") this.signInEmail = undefined;
+    const accountDisplay = await this.accountService.getDisplayState();
+    const accountState = accountDisplay.state;
+    if (!["signed-out", "unconfigured", "unavailable"].includes(accountState)) this.signInEmail = undefined;
     const root = getWorkspaceRoot();
     const sourceInventory = snapshot.initialized && root
       ? await discoverSourceInventory(root)
@@ -531,10 +599,12 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       : undefined;
     const primaryAction = getPrimaryInitializationAction(snapshot);
 
-    this.view.webview.html = getEditorLmPanelHtml({
+    if (revision !== this.renderRevision || this.view !== view) return;
+    view.webview.html = getEditorLmPanelHtml({
       initialized: snapshot.initialized,
       usageConsentAccepted,
       accountState,
+      accountDisplay,
       accountStatusError: this.accountService.statusError,
       signInEmail: this.signInEmail,
       primaryAction: root ? (primaryAction ? "open-setup" : undefined) : "open-setup",

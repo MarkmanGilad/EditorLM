@@ -5,6 +5,7 @@ import test from "node:test";
 import { trustedServiceUrl, requireFreshManagedBody, boundedJson, requireReturnedContext } from "../src/gateway/transportPolicy.js";
 import { SignInState } from "../src/gateway/signInState.js";
 import { SkillGatewayClient } from "../src/gateway/skillGatewayClient.js";
+import { ManagedServiceUnavailableError } from "../src/gateway/managedServiceTransport.js";
 import { ProjectWorkflowGatewayClient } from "../src/gateway/projectWorkflowGatewayClient.js";
 import { ProjectToolGuideGatewayClient } from "../src/gateway/projectToolGuideGatewayClient.js";
 import { ImpairmentScheduleGatewayClient } from "../src/gateway/impairmentScheduleGatewayClient.js";
@@ -36,10 +37,10 @@ test("every managed-content and embedding client refuses redirects and supplies 
     throw new DOMException("Request deadline exceeded", "TimeoutError");
   };
   const options = { serviceUrl: "https://skills.editorlm.com", sessionProvider, fetchImplementation };
-  await assert.rejects(new SkillGatewayClient(options).getSkill({ ...request, name: "editorlm-draft" }), /deadline/);
-  await assert.rejects(new ProjectWorkflowGatewayClient(options).getProjectWorkflow(request), /deadline/);
-  await assert.rejects(new ProjectToolGuideGatewayClient(options).getProjectToolGuide({ ...request, platform: "windows" }), /deadline/);
-  await assert.rejects(new ImpairmentScheduleGatewayClient(options).lookup({ ...request, query: "test", limit: 1, view: "structured" }), /deadline/);
+  await assert.rejects(new SkillGatewayClient(options).getSkill({ ...request, name: "editorlm-draft" }), ManagedServiceUnavailableError);
+  await assert.rejects(new ProjectWorkflowGatewayClient(options).getProjectWorkflow(request), ManagedServiceUnavailableError);
+  await assert.rejects(new ProjectToolGuideGatewayClient(options).getProjectToolGuide({ ...request, platform: "windows" }), ManagedServiceUnavailableError);
+  await assert.rejects(new ImpairmentScheduleGatewayClient(options).lookup({ ...request, query: "test", limit: 1, view: "structured" }), ManagedServiceUnavailableError);
   await assert.rejects(new EditorLmEmbeddingGatewayClient({ gatewayUrl: "https://kggaqypblwbpttlovtns.supabase.co", publishableKey: "public", sessionProvider, fetchImplementation }).embed({ requestId: request.requestId, model: "text-embedding-3-large", chunks: ["test"] }), /deadline/);
   assert.equal(calls, 5);
 });
@@ -79,18 +80,29 @@ test("capability errors retain only bounded allowlisted service codes", async ()
 test("passwordless callback requires a fresh one-time local state and rejects replay or unsolicited tokens", async () => {
   const values = new Map<string, string>();
   const state = new SignInState({ get: async key => values.get(key), store: async (key, value) => { values.set(key, value); }, delete: async key => { values.delete(key); } });
-  const uri = (link: string) => { const value = new URL(link); return { scheme: value.protocol.slice(0, -1), authority: value.host, path: value.pathname, query: value.search.slice(1), fragment: "access_token=test-access&refresh_token=test-refresh&expires_in=3600" }; };
-  await assert.rejects(state.consume(uri("vscode://editorlm.editorlm/auth-callback")), /state_invalid/);
-  const old = await state.start(), current = await state.start();
-  await assert.rejects(state.consume(uri(old)), /state_invalid/);
-  await assert.rejects(state.consume({ ...uri(current), authority: "different.extension" }), /state_invalid/);
-  const outcomes = await Promise.allSettled([state.consume(uri(current)), state.consume(uri(current))]);
+  const uri = (pending: { state: string }) => ({ scheme: "vscode", authority: "editorlm.editorlm", path: "/auth-callback",
+    query: `state=${pending.state}&code=${"a".repeat(43)}`, fragment: "" });
+  const exchange = async (proof: { verifier: string }) => ({ verified: true, challenge: createHash("sha256").update(proof.verifier).digest("base64url") });
+  await assert.rejects(state.consume(uri({ state: "" }), exchange), /state_invalid/);
+  const old = await state.start();
+  await assert.rejects(state.start(), /resend_wait/);
+  const pendingKey = [...values.keys()][0];
+  assert.equal(JSON.parse(values.get(pendingKey)!).state, old.state, "A rapid resend must preserve the first email's verifier");
+  values.set(pendingKey, JSON.stringify({ ...JSON.parse(values.get(pendingKey)!), createdAt: Date.now() - 61_000 }));
+  const current = await state.start();
+  await assert.rejects(state.consume(uri(old), exchange), /state_invalid/);
+  await assert.rejects(state.consume({ ...uri(current), authority: "different.extension" }, exchange), /state_invalid/);
+  await assert.rejects(state.consume({ ...uri(current), fragment: "access_token=unsolicited&refresh_token=private" }, exchange), /state_invalid/);
+  const outcomes = await Promise.allSettled([state.consume(uri(current), exchange), state.consume(uri(current), exchange)]);
   assert.equal(outcomes.filter(result => result.status === "fulfilled").length, 1);
-  await assert.rejects(state.consume(uri(current)), /state_invalid/);
+  const successful = outcomes.find(result => result.status === "fulfilled");
+  assert.equal(successful?.status === "fulfilled" && successful.value.challenge, current.challenge);
+  await assert.rejects(state.consume(uri(current), exchange), /state_invalid/);
   const expired = await state.start();
   const key = [...values.keys()][0];
   values.set(key, JSON.stringify({ ...JSON.parse(values.get(key)!), expiresAt: Date.now() - 1 }));
-  await assert.rejects(state.consume(uri(expired)), /state_invalid/);
+  await assert.rejects(state.consume(uri(expired), exchange), /state_invalid/);
+  assert.equal(values.size, 0, "Expired pending verifier must be discarded");
 });
 
 test("account identity parsing fails closed and sign-out clears pending callback state", async () => {
@@ -120,5 +132,5 @@ test("account refresh is serialized and compare-and-set guarded in source", asyn
   assert.match(source, /current\?\.refreshToken === session\.refreshToken/);
   assert.match(source, /current\.refreshToken !== session\.refreshToken/);
   assert.match(source, /Number\.isFinite\(session\.expiresAt\)/);
-  assert.match(source, /Promise\.all\(\[this\.secrets\.delete\(sessionSecretKey\), this\.signInState\.clear\(\)\]\)/);
+  assert.match(source, /Promise\.all\(\[this\.secrets\.delete\(sessionSecretKey\), this\.signInState\.clear\(\), this\.browserLinkState\.clear\(\)\]\)/);
 });

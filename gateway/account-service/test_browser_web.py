@@ -1,0 +1,112 @@
+import re
+import secrets
+import unittest
+from urllib.parse import parse_qs, urlsplit
+
+from fastapi.testclient import TestClient
+
+from auth_provider import pkce_challenge
+from browser_routes import SESSION_COOKIE
+from email_signin import EmailSignIn
+from test_auth import MemoryStore
+from test_browser import BrowserProvider
+from web_app import create_app
+
+
+class BrowserWebTests(unittest.TestCase):
+    def setUp(self):
+        self.origin = "https://app.editorlm.com"
+        self.now = 100000.0
+        self.store = MemoryStore(lambda: self.now)
+        self.provider = BrowserProvider()
+        service = EmailSignIn(self.store, self.provider, secrets.token_bytes(32), clock=lambda: self.now)
+        self.client = TestClient(create_app(service, self.origin), base_url=self.origin, follow_redirects=False)
+        self.client.__enter__()
+        self.state, self.verifier = secrets.token_hex(32), secrets.token_urlsafe(48)
+        self.headers = {"authorization": "Bearer desktop-access"}
+
+    def tearDown(self):
+        self.client.__exit__(None, None, None)
+
+    def bind(self, locale="en"):
+        start = self.client.post("/api/browser/start", headers=self.headers, json={"state": self.state,
+                                 "challenge": pkce_challenge(self.verifier), "locale": locale})
+        self.assertEqual(start.status_code, 200)
+        bound = self.client.get(start.json()["url"])
+        self.assertEqual(bound.status_code, 303)
+        self.assertEqual(bound.headers["location"], "/auth/browser/view")
+        self.assertIn("HttpOnly", bound.headers["set-cookie"])
+        self.assertIn("Secure", bound.headers["set-cookie"])
+        view = self.client.get("/auth/browser/view")
+        self.assertEqual(view.status_code, 200)
+        self.csrf = re.search('name="csrf" value="([^"]+)"', view.text)[1]
+        callback = re.search('href="(vscode:[^"]+)"', view.text)[1].replace("&amp;", "&")
+        code = parse_qs(urlsplit(callback).query)["code"][0]
+        self.proof = {"state": self.state, "code": code, "verifier": self.verifier}
+        self.assertNotIn(self.verifier, view.text)
+        self.assertNotIn("browser-refresh", view.text)
+        return view
+
+    def test_complete_handoff_sends_only_opaque_cookie_to_browser(self):
+        self.bind()
+        inspected = self.client.post("/api/browser/inspect", headers=self.headers, json=self.proof)
+        self.assertEqual(inspected.status_code, 200)
+        self.assertRegex(inspected.json()["number"], r"^[0-9]{6}$")
+        confirmed = self.client.post("/api/browser/confirm", headers=self.headers, json={**self.proof, "approved": True})
+        self.assertEqual(confirmed.json(), {"status": "approved"})
+        self.assertEqual(self.client.get("/auth/browser/status").json(), {"phase": "ready"})
+        finished = self.client.post("/auth/browser/finish", headers={"origin": self.origin}, data={"csrf": self.csrf})
+        self.assertEqual(finished.status_code, 303)
+        self.assertEqual(finished.headers["location"], "/account")
+        self.assertIn(SESSION_COOKIE, finished.headers["set-cookie"])
+        self.assertIn("Path=/;", finished.headers["set-cookie"])
+        self.assertNotIn("Domain=", finished.headers["set-cookie"])
+        self.assertNotIn("browser-refresh", str(finished.headers))
+        self.assertEqual(self.client.get("/auth/browser/status").status_code, 410)
+        # Same browser/verified account: no extra prompt or OAuth session.
+        self.state = secrets.token_hex(32)
+        url = self.client.post("/api/browser/start", headers=self.headers, json={"state": self.state,
+                               "challenge": pkce_challenge(self.verifier)}).json()["url"]
+        self.assertEqual(self.client.get(url).headers["location"], "/account")
+        self.assertEqual(self.provider.issued, 1)
+
+    def test_cross_origin_missing_bearer_wrong_cookie_and_duplicate_fields_fail(self):
+        self.assertEqual(self.client.post("/api/browser/start", json={"state": self.state,
+                         "challenge": pkce_challenge(self.verifier)}).status_code, 401)
+        self.bind()
+        self.assertEqual(self.client.post("/api/browser/confirm", headers={**self.headers, "origin": "https://evil.invalid"},
+                         json={**self.proof, "approved": True}).status_code, 403)
+        self.assertEqual(self.client.post("/api/browser/confirm", headers=self.headers,
+                         json={**self.proof, "approved": "true"}).status_code, 400)
+        self.client.post("/api/browser/confirm", headers=self.headers, json={**self.proof, "approved": True})
+        for headers, data in [({}, {"csrf": self.csrf}), ({"origin": self.origin}, {"csrf": "wrong"}),
+                               ({"origin": self.origin, "content-type": "application/x-www-form-urlencoded"}, "csrf=x&csrf=y")]:
+            body = {"content": data} if isinstance(data, str) else {"data": data}
+            self.assertIn(self.client.post("/auth/browser/finish", headers=headers, **body).status_code, (403, 410))
+        self.client.cookies.clear()
+        self.assertEqual(self.client.post("/auth/browser/finish", headers={"origin": self.origin}, data={"csrf": self.csrf}).status_code, 410)
+
+    def test_hebrew_page_one_action_no_third_party_script_or_inline_code(self):
+        view = self.bind("he")
+        self.assertIn('lang="he" dir="rtl"', view.text)
+        self.assertEqual(view.text.count('class="button"'), 1)
+        self.assertIn('src="/assets/browser-handoff.js"', view.text)
+        self.assertNotIn("unsafe-inline", view.headers["content-security-policy"])
+        self.assertEqual(view.headers["referrer-policy"], "no-referrer")
+        self.assertEqual(view.headers["cache-control"], "no-store")
+        self.assertEqual(self.client.get("/assets/browser-handoff.js").status_code, 200)
+
+    def test_expiry_and_cancellation_show_one_recovery_action(self):
+        self.bind()
+        self.client.post("/api/browser/confirm", headers=self.headers, json={**self.proof, "approved": False})
+        self.assertEqual(self.client.get("/auth/browser/status").json(), {"phase": "cancelled"})
+        view = self.client.get("/auth/browser/view")
+        self.assertEqual(view.status_code, 410)
+        self.assertIn("Choose My Account", view.text)
+        self.assertEqual(self.provider.issued, 0)
+        self.now += 90
+        self.assertEqual(self.client.get("/auth/browser/status").status_code, 410)
+
+
+if __name__ == "__main__":
+    unittest.main()

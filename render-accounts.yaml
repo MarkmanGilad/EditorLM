@@ -1,0 +1,33 @@
+# Separate Blueprint: do not sync the existing managed-service Blueprint to
+# provision accounts. Its live compute configuration is owned independently.
+services:
+  - type: web
+    name: editorlm-account-service
+    runtime: python
+    plan: free
+    region: frankfurt
+    branch: main
+    rootDir: gateway/account-service
+    buildCommand: python -m pip install -r requirements.txt
+    startCommand: python serve.py
+    healthCheckPath: /healthz
+    autoDeployTrigger: off
+    domains:
+      - app.editorlm.com
+    envVars:
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: EDITORLM_ACCOUNT_DATABASE_URL
+        sync: false
+      - key: EDITORLM_ACCOUNT_ACTIVE_KEY
+        sync: false
+      - key: EDITORLM_ACCOUNT_ENCRYPTION_KEYS
+        sync: false
+      - key: EDITORLM_ACCOUNT_RATE_KEY
+        sync: false
+      - key: EDITORLM_ACCOUNT_OAUTH_CLIENT_ID
+        sync: false
+      - key: EDITORLM_ACCOUNT_OAUTH_CLIENT_SECRET
+        sync: false

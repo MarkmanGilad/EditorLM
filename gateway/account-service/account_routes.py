@@ -1,0 +1,204 @@
+"""Small account page: balance, history, credit request and browser sign-out."""
+from __future__ import annotations
+
+import html
+import re
+from datetime import datetime, timezone
+from decimal import Decimal, localcontext
+from urllib.parse import urlencode
+from uuid import UUID, uuid4
+
+from fastapi import Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import RedirectResponse
+
+from account_gateway import AccountFault
+from browser_routes import SESSION_COOKIE, form_fields, set_session_cookie
+from browser_sessions import BrowserFault
+
+
+def register_account_routes(app, sessions, gateway, origin, page):
+    def sign_in_page():
+        return page("Open your account from EditorLM", "Choose My Account in EditorLM to connect this browser.", status=401)
+
+    def error_page(context, action_id=None):
+        he = context.locale == "he"
+        form = '<a class="button" href="/account">' + ("רענון החשבון" if he else "Refresh account") + '</a>'
+        if action_id:
+            form += credit_form(context, action_id)
+        return page("החשבון אינו זמין כרגע" if he else "Account temporarily unavailable",
+                    "רענן כדי לבדוק את המצב. היתרה אינה מוצגת כאפס." if he else "Refresh to check the latest balance and request status.",
+                    locale=context.locale, form=form, status=503)
+
+    def credit_form(context, action_id):
+        label = "בקשת תוספת" if context.locale == "he" else "Request more tokens"
+        return (f'<form method="post" action="/account/request-credit"><input type="hidden" name="csrf" value="{context.csrf}">'
+                f'<input type="hidden" name="action_id" value="{html.escape(action_id, quote=True)}"><button>{label}</button></form>')
+
+    @app.get("/account")
+    def account(request: Request):
+        cookie = request.cookies.get(SESSION_COOKIE, "")
+        try:
+            context = sessions.read(cookie)
+        except BrowserFault as error:
+            if error.code == "browser_sign_in_required":
+                return sign_in_page()
+            return page("Account temporarily unavailable", "Try opening My Account again shortly.", status=503)
+        before = request.query_params.get("before")
+        if (set(request.query_params) - {"before"} or len(request.query_params.getlist("before")) > 1
+                or before is not None and (not re.fullmatch(r"[1-9][0-9]{0,18}", before) or int(before) > 9223372036854775807)):
+            return page("Open My Account again", "This history page is unavailable.", status=400)
+        try:
+            if gateway is None:
+                raise AccountFault()
+            overview = gateway.overview(context.access_token)
+            history = gateway.history(context.access_token, int(before) if before else None)
+        except AccountFault as error:
+            if error.code == "browser_sign_in_required":
+                return sign_in_page()
+            return error_page(context)
+        he = context.locale == "he"
+        def text(en, hebrew):
+            return hebrew if he else en
+        notices = {
+            "invited": text("Your account is awaiting activation.", "החשבון ממתין להפעלה."),
+            "suspended": text("Your account is paused. Your remaining tokens are kept.", "החשבון הושהה. היתרה נשמרה."),
+            "closing": text("Account closure is in progress.", "סגירת החשבון בתהליך."),
+            "deleted": text("This account is closed.", "החשבון נסגר."),
+        }
+        content = f'<p><bdi>{html.escape(context.email)}</bdi></p>'
+        if overview["status"] in notices:
+            content += f'<p role="status">{notices[overview["status"]]}</p>'
+        if overview["provider_paused"] and overview["status"] == "active":
+            content += '<p role="status">' + text("New embedding requests are temporarily paused.", "בקשות הטמעה חדשות הושהו זמנית.") + '</p>'
+        content += '<dl class="balances">'
+        for key, label in [("available_tokens", text("Available tokens", "טוקנים זמינים")),
+                           ("reserved_tokens", text("Reserved", "בשימוש בתהליך")), ("used_tokens", text("Used", "נוצלו"))]:
+            content += f'<div><dt>{label}</dt><dd dir="ltr">{overview[key]:,}</dd></div>'
+        updated = datetime.fromisoformat(overview["as_of"].replace("Z", "+00:00")).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        content += '</dl><p class="small">' + text("Updated", "עודכן") + f' <bdi>{updated}</bdi></p>'
+        if overview["status"] == "active":
+            if overview["credit_request_pending"]:
+                content += '<p role="status">' + text("Your request for more tokens is pending.", "בקשת התוספת ממתינה לטיפול.") + '</p>'
+            else:
+                content += credit_form(context, str(uuid4()))
+        content += '<h2>' + text("Token history", "היסטוריית טוקנים") + '</h2><ul class="history">'
+        for row in history:
+            content += (f'<li><span>{html.escape(row["reason"])}</span><strong dir="ltr">{row["delta_tokens"]:+,}</strong>'
+                        f'<time datetime="{html.escape(row["created_at"], quote=True)}">{html.escape(row["created_at"][:10])}</time></li>')
+        content += '</ul>'
+        if not history:
+            content += '<p>' + text("No activity on this page.", "אין פעילות בעמוד זה.") + '</p>'
+        if len(history) == 25:
+            content += f'<a href="/account?before={history[-1]["id"]}">' + text("Older activity", "פעילות קודמת") + '</a>'
+        content += '<p><a href="/account/usage">' + text("Embedding usage details", "פירוט שימוש בהטמעה") + '</a></p>'
+        content += '<nav><a href="/account">' + text("Refresh", "רענון") + '</a>'
+        if overview["admin_available"]:
+            content += '<a href="/admin">' + text("Administration", "ניהול חשבונות") + '</a>'
+        if overview["status"] in {"active", "closing", "deleted"}:
+            content += '<a href="/account/close">' + text("Close account" if overview["status"] == "active" else "Closure status",
+                        "סגירת חשבון" if overview["status"] == "active" else "מצב הסגירה") + '</a>'
+        content += (f'<form method="post" action="/account/sign-out"><input type="hidden" name="csrf" value="{context.csrf}">'
+                    '<button class="secondary">' + text("Sign out of this browser", "יציאה מהחשבון בדפדפן") + '</button></form></nav>')
+        response = page(text("My Account", "החשבון שלי"), text("Your EditorLM balance and activity.", "היתרה והפעילות שלך ב־EditorLM."),
+                        locale=context.locale, form=content)
+        set_session_cookie(response, cookie)
+        return response
+
+    @app.get("/account/usage")
+    def usage(request: Request):
+        cookie = request.cookies.get(SESSION_COOKIE, "")
+        try:
+            context = sessions.read(cookie)
+        except BrowserFault as error:
+            return sign_in_page() if error.code == "browser_sign_in_required" else page(
+                "Account temporarily unavailable", "Try opening My Account again shortly.", status=503)
+        he = context.locale == "he"
+        def text(en, hebrew):
+            return hebrew if he else en
+        before_at, before_id = request.query_params.get("before_at"), request.query_params.get("before_id")
+        invalid_cursor = (set(request.query_params) - {"before_at", "before_id"}
+                          or any(len(request.query_params.getlist(key)) > 1 for key in request.query_params)
+                          or (before_at is None) != (before_id is None))
+        if not invalid_cursor and before_at is not None:
+            try:
+                from account_gateway import timestamp
+                timestamp(before_at)
+                before_id = str(UUID(before_id))
+            except (AccountFault, ValueError):
+                invalid_cursor = True
+        if invalid_cursor:
+            return page(text("History page unavailable", "עמוד הפעילות אינו זמין"),
+                        text("Open usage details again from My Account.", "פתח שוב את פירוט השימוש מתוך החשבון שלי."),
+                        locale=context.locale, form='<a href="/account">' + text("My Account", "החשבון שלי") + '</a>', status=400)
+        try:
+            if gateway is None:
+                raise AccountFault()
+            rows = gateway.usage_history(context.access_token, before_at, before_id)
+        except AccountFault as error:
+            if error.code == "browser_sign_in_required":
+                return sign_in_page()
+            return error_page(context)
+        content = '<ul class="history usage-history">'
+        for row in rows:
+            title = text("Recovery — no charge", "שחזור — ללא חיוב") if row["is_recovery"] else text("Embedding", "הטמעה")
+            charge = text("No charge", "ללא חיוב") if row["charged_tokens"] == 0 else text(
+                f'{row["charged_tokens"]:,} tokens charged', f'נוכו {row["charged_tokens"]:,} טוקנים')
+            basis = text("Provider usage not reported", "הספק לא דיווח על היקף השימוש") if row["usage_basis"] == "unknown" else text(
+                f'Provider-reported usage: {row["actual_tokens"]:,} tokens', f'שימוש לפי דיווח הספק: {row["actual_tokens"]:,} טוקנים')
+            with localcontext() as decimal_context:
+                decimal_context.prec = 60
+                cost = format(row["provider_cost_microusd"] / Decimal(1000000), "f")
+                if "." in cost:
+                    cost = cost.rstrip("0").rstrip(".")
+            completed = datetime.fromisoformat(row["completed_at"].replace("Z", "+00:00")).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+            cost_label = text("Estimated provider cost", "עלות ספק משוערת") if row["cost_basis"] == "estimated" else text(
+                "Provider cost from reported usage", "עלות ספק לפי השימוש המדווח")
+            content += (f'<li><span>{title}</span><strong>{charge}</strong><span class="usage-basis">{basis}</span>'
+                        f'<time datetime="{html.escape(row["completed_at"], quote=True)}"><bdi dir="ltr">{completed}</bdi></time>'
+                        '<details><summary>' + text("Provider cost details", "פרטי עלות הספק") + '</summary>'
+                        f'<p class="small">{cost_label}: <bdi>USD {cost}</bdi>. '
+                        + text("This is not an extra customer charge.", "זה אינו חיוב נוסף למשתמש.") + '</p>'
+                        f'<p class="small">{html.escape(row["model"])}<br>'
+                        + text("Pricing version", "גרסת תמחור") + f': <bdi>{html.escape(row["pricing_version"])}</bdi><br>'
+                        + text("Rate (micro-USD per million tokens)", "תעריף (מיקרו־דולר למיליון טוקנים)")
+                        + f': <bdi>{row["input_microusd_per_million_tokens"]:,}</bdi></p></details></li>')
+        content += '</ul>'
+        if not rows:
+            content += '<p>' + text("No completed embedding requests on this page.", "אין בקשות הטמעה שהושלמו בעמוד זה.") + '</p>'
+        if len(rows) == 25:
+            cursor = urlencode({"before_at": rows[-1]["completed_at"], "before_id": rows[-1]["request_id"]})
+            content += f'<a href="/account/usage?{html.escape(cursor, quote=True)}">' + text("Older activity", "פעילות קודמת") + '</a>'
+        content += '<nav><a href="/account">' + text("My Account", "החשבון שלי") + '</a></nav>'
+        response = page(text("Embedding usage", "שימוש בהטמעה"), text(
+            "Usage includes work covered by EditorLM at no charge to you.", "הפירוט כולל גם שימוש ש־EditorLM מממנת ללא חיוב שלך."),
+            locale=context.locale, form=content)
+        set_session_cookie(response, cookie)
+        return response
+
+    @app.post("/account/request-credit")
+    async def request_credit(request: Request):
+        fields = await form_fields(request, origin, {"csrf", "action_id"})
+        try:
+            fields["action_id"] = str(UUID(fields["action_id"]))
+        except ValueError:
+            raise BrowserFault("request_not_allowed") from None
+        context = await run_in_threadpool(sessions.read, request.cookies.get(SESSION_COOKIE, ""))
+        if not sessions.csrf_matches(context, fields["csrf"]):
+            raise BrowserFault("request_not_allowed")
+        try:
+            if gateway is None:
+                raise AccountFault()
+            await run_in_threadpool(gateway.request_credit, context.access_token, fields["action_id"])
+        except AccountFault:
+            # The outcome may be uncertain: keep the same operation ID on retry.
+            return error_page(context, fields["action_id"])
+        return RedirectResponse("/account", 303)
+
+    @app.post("/account/sign-out")
+    async def sign_out(request: Request):
+        fields = await form_fields(request, origin, {"csrf"})
+        await run_in_threadpool(sessions.sign_out, request.cookies.get(SESSION_COOKIE, ""), fields["csrf"])
+        response = sign_in_page()
+        response.delete_cookie(SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
+        return response

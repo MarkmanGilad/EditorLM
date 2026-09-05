@@ -1,0 +1,268 @@
+"""HTTP boundary tests; the separate live suite verifies real Auth and SQL."""
+import copy
+import html
+import json
+import re
+import secrets
+import unittest
+from uuid import uuid4
+
+import httpx
+from fastapi.testclient import TestClient
+
+from account_gateway import AccountGateway
+from auth_provider import AuthSession
+from browser_routes import SESSION_COOKIE
+from browser_sessions import BrowserSessions
+from email_signin import EmailSignIn
+from test_account_gateway import SNAPSHOT, USAGE
+from test_auth import MemoryStore
+from test_browser import BrowserProvider, USER, OTHER
+from web_app import create_app
+
+
+def hidden_fields(response):
+    return dict(re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', response.text))
+
+
+class AdminWebTests(unittest.TestCase):
+    def setUp(self):
+        self.origin = "https://app.editorlm.com"
+        self.now = 100000.0
+        self.provider = BrowserProvider()
+        self.store = MemoryStore(lambda: self.now)
+        self.sessions = BrowserSessions(self.store, self.provider, clock=lambda: self.now)
+        with self.store.transaction() as tx:
+            self.cookie = self.sessions.issue(tx, AuthSession("browser-access", "browser-refresh", 3600, USER), "en")
+        self.csrf = self.sessions.read(self.cookie).csrf
+        self.admin = False
+        self.calls = []
+        self.faults = {}
+        self.snapshot = copy.deepcopy(SNAPSHOT)
+        self.usage_rows = []
+        self.target = {"id": OTHER, "email": "target@example.invalid", "status": "active", "skills_enabled": True,
+                       "closure_requested": False, "auth_cleanup_pending": None,
+                       "allowance_tokens": 2000000, "used_tokens": 100, "reserved_tokens": 50}
+        self.closure_result = {"state": "closed_auth_cleanup_pending", "cancelled_tokens": 1999900}
+        gateway = AccountGateway("https://kggaqypblwbpttlovtns.supabase.co/rest/v1", "sb_publishable_fixture",
+                                 transport=httpx.MockTransport(self.rpc))
+        service = EmailSignIn(self.store, self.provider, secrets.token_bytes(32), clock=lambda: self.now)
+        self.client = TestClient(create_app(service, self.origin, gateway), base_url=self.origin, follow_redirects=False)
+        self.client.__enter__()
+        self.addCleanup(self.client.__exit__, None, None, None)
+        self.client.cookies.set(SESSION_COOKIE, self.cookie)
+
+    def rpc(self, request):
+        name = request.url.path.rsplit("/", 1)[-1]
+        args = json.loads(request.content)
+        token = request.headers["authorization"]
+        self.calls.append((name, args, token))
+        if name in self.faults:
+            return httpx.Response(400, json={"message": self.faults[name]})
+        if name == "get_editorlm_admin_context":
+            return httpx.Response(200, json={"mfa_required": token != "Bearer mfa-access"}) if self.admin else httpx.Response(400, json={"message": "admin_required"})
+        if name.startswith("admin_") and (not self.admin or token != "Bearer mfa-access"):
+            return httpx.Response(400, json={"message": "admin_mfa_required"})
+        result = {"get_editorlm_account_overview": self.snapshot, "get_editorlm_credit_history": [], "get_editorlm_usage_history": self.usage_rows,
+                  "admin_lookup_editorlm_account": self.target, "admin_adjust_editorlm_credit": 5,
+                  "admin_set_editorlm_account_access": "applied", "admin_record_editorlm_auth_cleanup": "recorded",
+                  "request_editorlm_account_closure": self.closure_result}[name]
+        return httpx.Response(200, json=result)
+
+    def post(self, path, data, **kwargs):
+        return self.client.post(path, data=data, headers={"origin": self.origin}, **kwargs)
+
+    def test_usage_page_separates_unknown_usage_from_no_charge_and_exact_cost(self):
+        self.usage_rows = [{**USAGE, "actual_tokens": None, "usage_basis": "unknown", "charged_tokens": 0,
+                            "cost_basis": "estimated", "provider_cost_microusd": "10000000", "pricing_version": "<fixture>"}]
+        self.assertIn('href="/account/usage"', self.client.get("/account").text)
+        response = self.client.get("/account/usage")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        self.assertIn("Provider usage not reported", response.text)
+        self.assertIn("No charge", response.text)
+        self.assertIn("Estimated provider cost", response.text)
+        self.assertIn("USD 10</bdi>", response.text)
+        self.assertIn("&lt;fixture&gt;", response.text)
+        self.assertNotIn("0 tokens", response.text)
+        self.assertNotIn("browser-access", response.text)
+        self.usage_rows = [{**USAGE, "is_recovery": True, "charged_tokens": 0}]
+        response = self.client.get("/account/usage")
+        self.assertIn("Recovery — no charge", response.text)
+        self.assertIn("100 tokens", response.text)
+        self.assertIn("USD 0.000013", response.text)
+        self.faults["get_editorlm_usage_history"] = "private-provider-detail"
+        response = self.client.get("/account/usage")
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn("private-provider-detail", response.text)
+        self.assertNotIn("No completed", response.text)
+
+    def test_usage_page_rejects_unscoped_and_malformed_cursors_and_requires_browser(self):
+        for query in ["?before_id=" + USER, "?before_at=bad&before_id=" + USER,
+                      "?before_at=2026-09-05&before_id=" + USER, "?account_id=" + OTHER,
+                      "?before_id=" + USER + "&before_id=" + OTHER]:
+            self.assertEqual(self.client.get("/account/usage" + query).status_code, 400)
+        self.assertFalse(any(name == "get_editorlm_usage_history" for name, _, _ in self.calls))
+        self.client.cookies.clear()
+        self.assertEqual(self.client.get("/account/usage").status_code, 401)
+
+    def test_usage_pagination_uses_both_cursor_parts_and_hebrew_page_keeps_unknown_explicit(self):
+        self.usage_rows = [{**USAGE, "request_id": f"77000000-0000-4000-8000-{number:012d}"} for number in range(25, 0, -1)]
+        response = self.client.get("/account/usage")
+        self.assertEqual(response.status_code, 200)
+        older = html.unescape(re.search(r'href="(/account/usage\?[^"]+)"', response.text)[1])
+        self.usage_rows = []
+        self.assertEqual(self.client.get(older).status_code, 200)
+        self.assertEqual(self.calls[-1][1], {"p_before_at": USAGE["completed_at"],
+                                          "p_before_request_id": "77000000-0000-4000-8000-000000000001", "p_limit": 25})
+        with self.store.transaction() as tx:
+            cookie = self.sessions.issue(tx, AuthSession("browser-access", "browser-refresh", 3600, USER), "he")
+        self.client.cookies.clear()
+        self.client.cookies.set(SESSION_COOKIE, cookie)
+        self.usage_rows = [{**USAGE, "actual_tokens": None, "usage_basis": "unknown", "cost_basis": "estimated", "charged_tokens": 0}]
+        response = self.client.get("/account/usage")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('dir="rtl"', response.text)
+        self.assertIn("הספק לא דיווח על היקף השימוש", response.text)
+        self.assertIn("ללא חיוב", response.text)
+
+    def elevate(self):
+        self.admin = True
+        self.assertEqual(self.post("/admin/mfa/enroll", {"csrf": self.csrf}).status_code, 303)
+        fields = hidden_fields(self.client.get("/admin/mfa"))
+        self.assertEqual(self.post("/admin/mfa/verify", {**fields, "code": "123456"}).status_code, 303)
+
+    def action(self, **values):
+        return {"csrf": self.csrf, "account_id": OTHER, "action_id": str(uuid4()), "action": "add_credit",
+                "amount": "100", "reason": "Approved fixture grant", "confirmation": "", **values}
+
+    def test_admin_mfa_gates_get_and_direct_post_before_any_target_access(self):
+        for path in ("/admin", "/admin/mfa"):
+            self.assertEqual(self.client.get(path).status_code, 403)
+        self.assertEqual(self.post("/admin/action", self.action()).status_code, 403)
+        self.admin = True
+        self.assertEqual(self.client.get("/admin").headers["location"], "/admin/mfa")
+        self.assertEqual(self.post("/admin/lookup", {"csrf": self.csrf, "query": OTHER}).headers["location"], "/admin/mfa")
+        self.assertEqual(self.post("/admin/action", self.action()).headers["location"], "/admin/mfa")
+        self.assertFalse(any(name.startswith("admin_") for name, _, _ in self.calls))
+
+    def test_mfa_qr_secret_only_in_protected_no_store_page_and_role_revocation_applies(self):
+        self.admin = True
+        self.assertEqual(self.client.post("/admin/mfa/enroll", data={"csrf": self.csrf}).status_code, 403)
+        self.assertEqual(self.post("/admin/mfa/enroll", {"csrf": "wrong"}).status_code, 403)
+        self.assertEqual(self.provider.enrollments, 0)
+        self.assertEqual(self.post("/admin/mfa/enroll", {"csrf": self.csrf}).status_code, 303)
+        page = self.client.get("/admin/mfa")
+        self.assertEqual(page.headers["cache-control"], "no-store")
+        self.assertIn("data:image/svg+xml;base64,", page.text)
+        self.assertNotIn("<svg>", page.text)
+        self.assertNotIn("browser-access", page.text)
+        fields = hidden_fields(page)
+        self.assertIn("could not be verified", self.post("/admin/mfa/verify", {**fields, "code": "000000"}).text)
+        self.assertEqual(self.post("/admin/mfa/verify", {**fields, "code": "123456"}).status_code, 303)
+        self.assertNotIn("A" * 32, self.client.get("/admin").text)
+        self.admin = False
+        self.assertEqual(self.client.get("/admin").status_code, 403)
+        self.assertEqual(self.post("/admin/action", self.action()).status_code, 403)
+        self.assertFalse(any(name == "admin_adjust_editorlm_credit" for name, _, _ in self.calls))
+
+    def test_admin_lookup_escapes_target_and_rechecks_sql_mfa(self):
+        self.elevate()
+        self.target["email"] = '<img src=x onerror="alert(1)">'
+        page = self.post("/admin/lookup", {"csrf": self.csrf, "query": OTHER})
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("&lt;img", page.text)
+        self.assertNotIn('<img src=x', page.text)
+        self.faults["admin_lookup_editorlm_account"] = "admin_mfa_required"
+        self.assertEqual(self.post("/admin/lookup", {"csrf": self.csrf, "query": OTHER}).status_code, 403)
+
+    def test_admin_timeout_keeps_same_action_without_inventing_account_data(self):
+        self.elevate()
+        self.faults.update(admin_adjust_editorlm_credit="connection-secret", admin_lookup_editorlm_account="connection-secret")
+        fields = self.action(reason='<script>private</script>')
+        page = self.post("/admin/action", fields)
+        self.assertEqual(page.status_code, 503)
+        self.assertEqual(hidden_fields(page)["action_id"], fields["action_id"])
+        self.assertNotIn("connection-secret", page.text)
+        self.assertNotIn("Available tokens", page.text)
+        self.assertNotIn('<script>private', page.text)
+        self.assertIn("&lt;script&gt;private", page.text)
+        self.faults.clear()
+        self.assertEqual(self.post("/admin/action", fields).status_code, 200)
+        ids = [args["p_action_id"] for name, args, _ in self.calls if name == "admin_adjust_editorlm_credit"]
+        self.assertEqual(ids, [fields["action_id"], fields["action_id"]])
+
+    def test_admin_bad_amounts_and_cross_origin_never_mutate(self):
+        self.elevate()
+        for amount in ("0", "", "-1", "1.5", "9223372036854775808"):
+            with self.subTest(amount=amount):
+                self.assertEqual(self.post("/admin/action", self.action(amount=amount)).status_code, 400)
+        self.assertEqual(self.post("/admin/action", self.action(csrf="wrong")).status_code, 403)
+        self.assertEqual(self.client.post("/admin/action", data=self.action(), headers={"origin": "https://evil.invalid"}).status_code, 403)
+        self.assertFalse(any(name == "admin_adjust_editorlm_credit" for name, _, _ in self.calls))
+
+    def test_cleanup_requires_typed_target_and_preserves_confirmation_after_outage(self):
+        self.elevate()
+        self.target.update(status="deleted", closure_requested=True, auth_cleanup_pending=True)
+        fields = self.action(action="record_auth_cleanup", amount="", confirmation="wrong")
+        self.assertEqual(self.post("/admin/action", fields).status_code, 400)
+        self.assertFalse(any(name == "admin_record_editorlm_auth_cleanup" for name, _, _ in self.calls))
+        fields["confirmation"] = OTHER
+        self.faults.update(admin_record_editorlm_auth_cleanup="connection-secret", admin_lookup_editorlm_account="connection-secret")
+        failed = self.post("/admin/action", fields)
+        self.assertEqual(failed.status_code, 503)
+        self.assertIn(f'name="confirmation" required autocomplete="off" value="{OTHER}"', failed.text)
+        self.assertNotIn('value="add_credit"', failed.text)
+        self.faults.clear()
+        self.assertEqual(self.post("/admin/action", fields).status_code, 200)
+
+    def test_closure_needs_explicit_consent_origin_and_csrf(self):
+        page = self.client.get("/account/close")
+        self.assertIn('type="checkbox" name="confirm" value="yes" required', page.text)
+        self.assertIn("1,999,900", page.text)
+        fields = hidden_fields(page)
+        for payload in (fields, {**fields, "confirm": "no"}, {**fields, "confirm": "yes", "csrf": "wrong"}):
+            self.assertEqual(self.post("/account/close", payload).status_code, 403)
+        self.assertEqual(self.client.post("/account/close", data={**fields, "confirm": "yes"}).status_code, 403)
+        self.assertFalse(any(name == "request_editorlm_account_closure" for name, _, _ in self.calls))
+        closed = self.post("/account/close", {**fields, "confirm": "yes"})
+        self.assertIn("operator still needs to remove the sign-in identity", closed.text)
+        self.assertIn("Your local files are unchanged", closed.text)
+
+    def test_closure_balance_change_requires_review_and_uncertainty_preserves_approved_action(self):
+        fields = {**hidden_fields(self.client.get("/account/close")), "confirm": "yes"}
+        self.faults["request_editorlm_account_closure"] = "closure_balance_changed"
+        changed = self.post("/account/close", fields)
+        self.assertEqual(changed.status_code, 409)
+        self.assertIn("Review closure", changed.text)
+        self.assertNotIn('name="action_id"', changed.text)
+        self.faults["request_editorlm_account_closure"] = "connection-secret"
+        failed = self.post("/account/close", fields)
+        self.assertEqual(failed.status_code, 503)
+        self.assertEqual(hidden_fields(failed), fields)
+        self.assertNotIn("Keep account", failed.text)
+        self.assertNotIn("connection-secret", failed.text)
+        self.faults.clear()
+        self.closure_result = {"state": "account_closure_pending_requests"}
+        pending = self.post("/account/close", fields)
+        self.assertEqual(hidden_fields(pending), fields)
+        self.assertIn("New service work is blocked", pending.text)
+        self.assertNotIn("Keep account", pending.text)
+
+    def test_recorded_closure_resumes_original_action_and_closed_page_never_reposts(self):
+        closure = {"action_id": str(uuid4()), "confirmed_balance": 1999900, "cancelled_tokens": None,
+                   "closed": False, "auth_cleanup_pending": True}
+        self.snapshot.update(status="closing", closure=closure)
+        page = self.client.get("/account/close")
+        self.assertEqual(hidden_fields(page)["action_id"], closure["action_id"])
+        self.assertNotIn('type="checkbox"', page.text)
+        self.snapshot.update(status="deleted", allowance_tokens=100, reserved_tokens=0, available_tokens=0)
+        closure.update(closed=True, cancelled_tokens=1999900)
+        page = self.client.get("/account/close")
+        self.assertIn("Account closed", page.text)
+        self.assertNotIn('name="action_id"', page.text)
+        self.assertFalse(any(name == "request_editorlm_account_closure" for name, _, _ in self.calls))
+
+
+if __name__ == "__main__":
+    unittest.main()

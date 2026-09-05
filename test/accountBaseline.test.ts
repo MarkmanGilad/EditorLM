@@ -1,0 +1,157 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import * as fs from "node:fs/promises";
+import test from "node:test";
+
+const { prepareBaseline, writeBaseline, checkBaseline, MODULES, RELEASES } =
+  createRequire(resolve("package.json"))("./scripts/prepare-accounts-baseline.cjs");
+const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+const { prepareBetaReset, writeBetaReset, checkBetaReset, OLD_TABLES, OLD_FUNCTIONS } =
+  createRequire(resolve("package.json"))("./scripts/prepare-accounts-beta-reset.cjs");
+
+async function fixture(action: (root: string) => Promise<void>): Promise<void> {
+  const root = await fs.mkdtemp(join(tmpdir(), "editorlm-baseline-"));
+  try {
+    for (const item of ["gateway/supabase/baseline", "gateway/skill-service/capability-releases", "resources/capability-trust.json"]) {
+      await fs.cp(item, join(root, item), { recursive: true });
+    }
+    await action(root);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+}
+
+test("one reproducible deployment contains all modules and the five existing signed packages", async () => {
+  const first = await prepareBaseline(), second = await prepareBaseline();
+  assert.deepEqual(first, second);
+  assert.equal(first.manifest.modules.length, 8);
+  assert.equal(first.manifest.releases.length, 5);
+  assert.equal(first.manifest.sqlSha256, hash(first.sql));
+  assert.deepEqual(first.manifest.releases.map((item: { id: string }) => item.id), RELEASES);
+  assert.equal((first.sql.match(/^begin;$/gm) ?? []).length, 1);
+  assert.equal((first.sql.match(/^commit;$/gm) ?? []).length, 1);
+  assert.ok(first.sql.indexOf("baseline_requires_empty_auth_users") < first.sql.indexOf("create schema editorlm_private"));
+  assert.ok(first.sql.indexOf("baseline_initial_state_invalid") < first.sql.lastIndexOf("commit;"));
+  for (const name of MODULES) assert.ok(first.sql.includes(`-- Module: gateway/supabase/baseline/${name}\n`));
+  for (const item of first.manifest.releases) {
+    const envelope = JSON.parse(await fs.readFile(join("gateway/skill-service/capability-releases", item.id, item.version, "envelope.json"), "utf8"));
+    assert.equal(item.payloadSha256, envelope.sha256);
+    assert.equal(item.envelopeSha256, hash(JSON.stringify(envelope)));
+  }
+});
+
+test("offline deployment handoff refuses overwrite and detects modified SQL or metadata", async () => {
+  await fixture(async root => {
+    const output = join(root, "handoff");
+    const manifest = await writeBaseline(output, root);
+    assert.deepEqual(await checkBaseline(output, root), manifest);
+    await assert.rejects(writeBaseline(output, root), { code: "EEXIST" });
+    const sqlPath = join(output, "accounts-baseline.sql");
+    const original = await fs.readFile(sqlPath, "utf8");
+    await fs.appendFile(sqlPath, "-- unreviewed change\n");
+    await assert.rejects(checkBaseline(output, root), /baseline_artifact_stale_or_modified/);
+    await fs.writeFile(sqlPath, original);
+    await fs.appendFile(join(output, "accounts-baseline.manifest.json"), "\n");
+    await assert.rejects(checkBaseline(output, root), /baseline_artifact_stale_or_modified/);
+  });
+});
+
+test("module additions cannot silently disappear from the deployment handoff", async () => {
+  await fixture(async root => {
+    await fs.writeFile(join(root, "gateway/supabase/baseline/009_forgotten.sql"), "select 1;\n");
+    await assert.rejects(writeBaseline(join(root, "handoff"), root), /baseline_module_inventory_changed/);
+    await assert.rejects(fs.stat(join(root, "handoff")), { code: "ENOENT" });
+  });
+});
+
+test("additional package versions require explicit deployment inventory review", async () => {
+  await fixture(async root => {
+    await fs.mkdir(join(root, "gateway/skill-service/capability-releases/editorlm.core/1.4.1"));
+    await assert.rejects(prepareBaseline(root), /baseline_release_inventory_changed/);
+  });
+});
+
+test("a valid signed envelope under the wrong package path is rejected", async () => {
+  await fixture(async root => {
+    const releases = join(root, "gateway/skill-service/capability-releases");
+    await fs.copyFile(join(releases, "provider.codex/1.4.0/envelope.json"), join(releases, "editorlm.core/1.4.0/envelope.json"));
+    await assert.rejects(prepareBaseline(root), /baseline_release_identity_mismatch/);
+  });
+});
+
+test("corrupt signed assets cannot produce an otherwise valid deployment", async () => {
+  await fixture(async root => {
+    const asset = join(root, "gateway/skill-service/capability-releases/ocr.fra/1.4.0/fra.traineddata");
+    const bytes = await fs.readFile(asset);
+    bytes[0] ^= 1; // Same size, wrong hash.
+    await fs.writeFile(asset, bytes);
+    await assert.rejects(writeBaseline(join(root, "handoff"), root), /capability_cache_integrity_invalid/);
+    await assert.rejects(fs.stat(join(root, "handoff")), { code: "ENOENT" });
+  });
+});
+
+test("a modified signature or unknown signing key prevents assembly", async () => {
+  await fixture(async root => {
+    const target = join(root, "gateway/skill-service/capability-releases/editorlm.core/1.4.0/envelope.json");
+    const envelope = JSON.parse(await fs.readFile(target, "utf8"));
+    const signature = Buffer.from(envelope.signatureBase64, "base64");
+    signature[0] ^= 1;
+    await fs.writeFile(target, JSON.stringify({ ...envelope, signatureBase64: signature.toString("base64") }));
+    await assert.rejects(prepareBaseline(root), /capability_signature_invalid/);
+    await fs.writeFile(target, JSON.stringify({ ...envelope, keyId: "unknown-key" }));
+    await assert.rejects(prepareBaseline(root), /capability_signing_key_unknown/);
+  });
+});
+
+test("module line endings are portable, while a real source change invalidates the handoff", async () => {
+  await fixture(async root => {
+    const initial = await prepareBaseline(root);
+    for (const name of MODULES) {
+      const file = join(root, "gateway/supabase/baseline", name);
+      await fs.writeFile(file, (await fs.readFile(file, "utf8")).replace(/\r\n/g, "\n").replace(/\n/g, "\r\n"));
+    }
+    assert.deepEqual(await prepareBaseline(root), initial);
+    const output = join(root, "handoff");
+    await writeBaseline(output, root);
+    await fs.appendFile(join(root, "gateway/supabase/baseline/001_accounts.sql"), "\n-- reviewed change needs a new handoff\n");
+    await assert.rejects(checkBaseline(output, root), /baseline_artifact_stale_or_modified/);
+  });
+});
+
+test("one-time reset is reproducible, exactly scoped, and preserves publication timestamps", async () => {
+  const first = await prepareBetaReset();
+  assert.deepEqual(first, await prepareBetaReset());
+  assert.equal(first.manifest.sqlSha256, hash(first.sql));
+  assert.equal(first.manifest.projectRef, "kggaqypblwbpttlovtns");
+  assert.equal(first.manifest.expectedInvites, 3);
+  assert.equal((first.sql.match(/^begin;$/gm) ?? []).length, 1);
+  assert.equal((first.sql.match(/^commit;$/gm) ?? []).length, 1);
+  assert.equal((first.sql.match(/^drop table /gm) ?? []).length, 1);
+  assert.ok(first.sql.includes(`drop table ${OLD_TABLES.map((name: string) => "public." + name).join(", ")};`));
+  for (const name of OLD_FUNCTIONS) assert.ok(first.sql.includes(`drop function public.${name};`));
+  assert.doesNotMatch(first.sql, /^drop schema|^drop .*cascade|^alter table .*disable trigger/gmi);
+  assert.ok(first.sql.indexOf("beta_reset_publication_changed") < first.sql.indexOf("drop trigger on_auth_user_created"));
+  assert.equal((first.sql.match(/^from pg_temp.editorlm_reset_releases where capability_id=/gm) ?? []).length, 5);
+  assert.ok(first.sql.indexOf("beta_reset_publication_not_preserved") < first.sql.lastIndexOf("commit;"));
+  assert.deepEqual(first.manifest.baseline, (await prepareBaseline()).manifest);
+});
+
+test("one-time reset handoff detects overwrite, tampering and baseline source changes", async () => {
+  await fixture(async root => {
+    const output = join(root, "reset-handoff");
+    const manifest = await writeBetaReset(output, root);
+    assert.deepEqual(await checkBetaReset(output, root), manifest);
+    await assert.rejects(writeBetaReset(output, root), { code: "EEXIST" });
+    const sqlPath = join(output, "accounts-beta-reset.sql"), manifestPath = join(output, "accounts-beta-reset.manifest.json");
+    const original = await fs.readFile(sqlPath, "utf8"), originalManifest = await fs.readFile(manifestPath, "utf8");
+    await fs.appendFile(sqlPath, "-- modified\n");
+    await assert.rejects(checkBetaReset(output, root), /beta_reset_artifact_stale_or_modified/);
+    await fs.writeFile(sqlPath, original);
+    await fs.appendFile(manifestPath, "\n");
+    await assert.rejects(checkBetaReset(output, root), /beta_reset_artifact_stale_or_modified/);
+    await fs.writeFile(manifestPath, originalManifest);
+    await fs.appendFile(join(root, "gateway/supabase/baseline/001_accounts.sql"), "\n-- new baseline\n");
+    await assert.rejects(checkBetaReset(output, root), /beta_reset_artifact_stale_or_modified/);
+  });
+});

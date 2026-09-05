@@ -27,7 +27,7 @@ test("Stage 8 chunking is deterministic, multilingual, and location preserving",
   assert.deepEqual(first, second);
   assert.equal(first.length, 1);
   assert.deepEqual(first[0]?.sourceLocations, ["paragraph[1]"]);
-  assert.ok((first[0]?.estimatedTokens ?? 0) > first[0]!.text.length / 4);
+  assert.ok((first[0]?.inputTokens ?? 0) > first[0]!.text.length / 4);
 });
 
 test("Stage 8 preserves coherent cross-page chunks with exact ordered page spans", () => {
@@ -88,7 +88,7 @@ test("Stage 8 SQLite index stores only local rebuildable chunks, vectors, and qu
     const quote: EmbeddingQuote = {
       quoteId: "d56c7d8f-9982-45f4-b988-4811f49e2dd8", createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 60_000).toISOString(),
       sourcePaths: [source.relativePath], sourceSetFingerprint: "set", chunkCount: 1, changedChunkCount: 1,
-      reusedChunkCount: 0, estimatedTokens: chunks[0]!.estimatedTokens, allowanceRemainingBefore: 10_000,
+      reusedChunkCount: 0, inputTokens: chunks[0]!.inputTokens, allowanceRemainingBefore: 10_000,
       allowanceRemainingAfterMaximum: 9_000, model: "text-embedding-3-large", pricingVersion: "test-v1",
     };
     store.saveQuote(quote, chunks, snapshot);
@@ -145,7 +145,7 @@ test("Stage 8 SQLite round-trips typed page provenance for quotes and indexed ve
     const quote: EmbeddingQuote = {
       quoteId: "c6654682-755f-43df-af87-dcae696b0937", createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 60_000).toISOString(),
       sourcePaths: [paginated.relativePath], sourceSetFingerprint: "page-set", chunkCount: 1, changedChunkCount: 1,
-      reusedChunkCount: 0, estimatedTokens: chunks[0]!.estimatedTokens, allowanceRemainingBefore: 10_000,
+      reusedChunkCount: 0, inputTokens: chunks[0]!.inputTokens, allowanceRemainingBefore: 10_000,
       allowanceRemainingAfterMaximum: 9_000, model: "text-embedding-3-large", pricingVersion: "test-v1",
     };
 
@@ -162,38 +162,18 @@ test("Stage 8 SQLite round-trips typed page provenance for quotes and indexed ve
   }
 });
 
-test("Stage 8 migrates a legacy local index to typed page columns", async () => {
-  const root = await mkdtemp(path.join(tmpdir(), "editorlm-index-migration-"));
-  await mkdir(path.join(root, ".editorlm"), { recursive: true });
+test("pre-release indexes are rejected without overwriting their data", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "editorlm-old-index-"));
+  await mkdir(path.join(root, ".editorlm"));
   const database = new DatabaseSync(path.join(root, ".editorlm", "index.sqlite"));
-  database.exec(`
-    CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-    INSERT INTO metadata(key, value) VALUES ('schema_version', '3');
-    CREATE TABLE chunks (
-      chunk_id TEXT PRIMARY KEY, source_path TEXT NOT NULL, source_fingerprint TEXT NOT NULL, ordinal INTEGER NOT NULL,
-      text TEXT NOT NULL, text_fingerprint TEXT NOT NULL, line_start INTEGER NOT NULL, line_end INTEGER NOT NULL,
-      source_locations_json TEXT NOT NULL, estimated_tokens INTEGER NOT NULL
-    );
-    CREATE TABLE quote_chunks (
-      quote_id TEXT NOT NULL, chunk_id TEXT NOT NULL, source_path TEXT NOT NULL, source_fingerprint TEXT NOT NULL,
-      ordinal INTEGER NOT NULL, text TEXT NOT NULL, text_fingerprint TEXT NOT NULL, line_start INTEGER NOT NULL,
-      line_end INTEGER NOT NULL, source_locations_json TEXT NOT NULL, estimated_tokens INTEGER NOT NULL,
-      PRIMARY KEY(quote_id, chunk_id)
-    );
-  `);
+  database.exec("CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO metadata VALUES ('schema_version', '4')");
   database.close();
-
-  const store = new EmbeddingIndexStore(root);
-  store.close();
-  const migrated = new DatabaseSync(path.join(root, ".editorlm", "index.sqlite"));
   try {
-    for (const table of ["chunks", "quote_chunks"]) {
-      const columns = (migrated.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((entry) => entry.name);
-      assert.ok(["page_start", "page_end", "pages_json", "page_spans_json"].every((column) => columns.includes(column)));
-    }
-    assert.equal((migrated.prepare("SELECT value FROM metadata WHERE key='schema_version'").get() as { value: string }).value, "4");
+    assert.throws(() => new EmbeddingIndexStore(root), /Use a new test project/);
+    const unchanged = new DatabaseSync(path.join(root, ".editorlm", "index.sqlite"));
+    assert.equal((unchanged.prepare("SELECT value FROM metadata WHERE key='schema_version'").get() as { value: string }).value, "4");
+    unchanged.close();
   } finally {
-    migrated.close();
     await rm(root, { recursive: true, force: true });
   }
 });

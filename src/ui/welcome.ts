@@ -20,10 +20,10 @@ export function getWelcomeHtml(state: WelcomeState): string {
   const nonce = randomBytes(16).toString("base64");
   const usageConsentAccepted = state.usageConsentAccepted ?? true;
   const accountReady = state.accountState === "active";
-  const accountAction = state.accountState === "signed-out" || state.accountState === "unavailable"
+  const accountAction = state.accountState === "signed-out"
     ? `<button class="primary" data-command="editorlm-sign-in">${state.signInEmail ? "Send another email" : "Sign in or create an account"}</button>`
-    : state.accountState === "pending"
-      ? '<p class="status">Signed in. Your EditorLM beta invitation is still required.</p>'
+    : state.accountState === "unavailable" || state.accountState === "missing"
+      ? '<button class="primary" data-command="refresh-account">Retry connection</button>'
       : accountReady
         ? '<p class="success">EditorLM account registered.</p>'
         : '<p class="status">EditorLM account service is unavailable.</p>';
@@ -31,11 +31,15 @@ export function getWelcomeHtml(state: WelcomeState): string {
     ? `<h2>Before you continue</h2>
       <p>Please accept both conditions. You’ll choose your AI assistant later. This does not approve a purchase or an assistant download.</p>
       <label class="consent"><input id="local-tools-consent" type="checkbox"> Allow EditorLM's local tools, including embedding and semantic search, for my projects. Native agent trust controls still apply.</label>
-      <label class="consent"><input id="editorlm-token-consent" type="checkbox"> Embeddings and semantic search consume EditorLM tokens; any applicable token charges are paid to EditorLM under my EditorLM plan.</label>
+      <label class="consent"><input id="editorlm-token-consent" type="checkbox"> Embedding and semantic search use my EditorLM token allowance. This beta includes 2,000,000 tokens; I can request more from the beta owner. Codex or Claude subscriptions are paid separately to their providers.</label>
       <div class="buttons"><button class="primary" data-command="accept-usage-consent" disabled>Accept and Continue</button></div>`
     : !accountReady
-    ? state.accountState === "pending"
-      ? '<h2>Your account is awaiting access</h2><p>You’re signed in. Contact EditorLM support to activate your invitation.</p>'
+    ? state.accountState === "invited"
+      ? '<h2>Your account is awaiting access</h2><p>You’re signed in. Contact the beta owner to activate your account.</p>'
+      : state.accountState === "suspended" || state.accountState === "closing" || state.accountState === "deleted"
+        ? `<h2>${state.accountState === "suspended" ? "Your account is paused" : state.accountState === "closing" ? "Your account is closing" : "Your account is closed"}</h2><p>Your local files are unchanged. Open My Account to check the account status.</p><div class="buttons"><button class="primary" data-command="my-account">My Account</button></div>`
+      : state.accountState === "missing"
+        ? `<h2>Your account needs attention</h2><p>You’re signed in, but the EditorLM account record was not found. Retry, or contact the beta owner.</p><div class="buttons">${accountAction}</div>`
       : state.accountState === "unavailable" || state.accountState === "unconfigured"
         ? `<h2>We couldn’t connect to EditorLM</h2><p>Check your internet connection. If this continues, contact EditorLM support.</p><div class="buttons">${accountAction}</div>`
         : state.signInEmail

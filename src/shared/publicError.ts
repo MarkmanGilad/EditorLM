@@ -1,3 +1,5 @@
+import { ManagedServiceUnavailableError, managedServiceOutageMessage } from "../gateway/managedServiceTransport.js";
+
 const publicMessages: Record<string, string> = {
   internal_error: "EditorLM could not complete the request. Retry, and contact support if the problem continues.",
   tool_error: "The EditorLM tool request failed. Retry, and contact support if the problem continues.",
@@ -19,7 +21,10 @@ const publicMessages: Record<string, string> = {
 };
 
 /** Return curated EditorLM guidance while keeping arbitrary exception text and local paths private. */
-export function publicError(error: unknown, fallbackCode: string): { code: string; message: string } {
+export function publicError(error: unknown, fallbackCode: string, locale = "en"): { code: string; message: string } {
+  if (error instanceof ManagedServiceUnavailableError) {
+    return { code: error.code, message: managedServiceOutageMessage(error.operation, locale) };
+  }
   const candidate = typeof error === "object" && error !== null && "code" in error && typeof error.code === "string"
     ? error.code
     : error instanceof Error && Object.hasOwn(publicMessages, error.message) ? error.message : fallbackCode;

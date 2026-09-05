@@ -1,4 +1,5 @@
-import { trustedServiceUrl, transportOptions, boundedJson, requireFreshManagedBody } from "./transportPolicy.js";
+import { trustedServiceUrl, transportOptions, requireFreshManagedBody } from "./transportPolicy.js";
+import { managedContentFetch, managedContentJson } from "./managedServiceTransport.js";
 import { createHash } from "node:crypto";
 
 export interface SkillGatewaySessionProvider {
@@ -54,14 +55,14 @@ export class SkillGatewayClient {
       response = await this.send(request, token);
     }
     const contentType = response.headers.get("content-type") ?? "";
-    const payload = await boundedJson(response).catch(error => { if (response.ok) throw error; return {}; }) as unknown;
+    const payload = await managedContentJson(response, "guidance").catch(error => { if (response.ok) throw error; return {}; }) as unknown;
     if (!response.ok) throw new SkillGatewayHttpError(response.status, errorCode(payload));
     if (!contentType.toLowerCase().startsWith("application/json")) throw new Error("EditorLM received an invalid skill response type.");
     return validateResponse(payload, request);
   }
 
   private send(request: SkillGatewayRequest, token: string): Promise<Response> {
-    return this.fetchImplementation(this.endpoint, {
+    return managedContentFetch(this.fetchImplementation, this.endpoint, {
       method: "POST", ...transportOptions(),
       headers: {
         Authorization: `Bearer ${token}`,
@@ -72,7 +73,7 @@ export class SkillGatewayClient {
         ...(request.capabilityVersion ? { "X-EditorLM-Capability-Version": request.capabilityVersion } : {}),
       },
       body: JSON.stringify({ name: request.name }),
-    });
+    }, "guidance");
   }
 }
 

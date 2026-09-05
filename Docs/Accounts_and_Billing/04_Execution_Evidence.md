@@ -1,0 +1,1236 @@
+# Accounts and Billing — Execution Evidence
+
+## Objective and scope — 2026-09-05
+
+Review and improve every stage, implement Accounts and Billing, run the complete
+test matrix, produce Windows installation files, commit/push, and verify deployed
+services before handing the application to the owner for testing. The owner
+confirms this is a disposable, pre-distribution database; use a consolidated
+baseline, not legacy-data migration machinery. Preserve the signed capability
+catalog and server-only secrets when rebuilding. No project files are reset.
+
+The owner's latest 2026-09-05 instruction explicitly defers Track B implementation
+to a later paid release. The requested current deliverable is the complete free
+beta: 2M embedding tokens per verified signup and manual owner replenishment;
+no daily or weekly usage/spend cap. Optional cap settings are disabled, not
+pending a budget decision. Users pay Codex/Claude directly. Company accounts (one payer, separate member
+logins) were subsequently approved as an addition to the future payment plan,
+not current implementation. Do not invent commercial terms or enable charges.
+macOS and the explicitly deferred operations-at-scale features remain out of the
+current Windows beta. Code, local verification and deployment are separate states.
+
+### Owner-approved test identity reset — 2026-09-05
+
+- The owner authorized deleting all existing EditorLM test users and confirmed
+  the permanent deletion after the dashboard inventory showed exactly one user.
+- Deleted that application identity through Supabase Authentication's supported
+  dashboard action. A full reload showed an empty list and **Total: 0 users**.
+- The Supabase organization/project administrator login was not deleted or
+  changed. No project files, signed capability releases or server secrets were
+  changed. This is evidence of Auth-user deletion, not a database-baseline reset
+  or proof that every associated application record has been purged.
+- Fresh registration must wait for the coordinated Accounts release. Its new
+  verified identity requires an explicit audited administrator assignment;
+  email/domain must never confer administrator rights automatically.
+
+## A0 — Current evidence
+
+- Starting commit: `5e73851` on `main`, one commit ahead of `origin/main`; clean
+  worktree at the start. Existing local 1.4.3 packages cover capability work, not
+  this Accounts and Billing implementation. Do not redistribute them as the final
+  deliverable for this objective.
+- Baseline release run: 298 Node tests passed; optional installed-Word and live
+  database tests skipped; 48 managed-service Python tests passed. New accounting
+  acceptance requires a real isolated database and concurrency checks.
+- Initial live preflight, before the fresh cutover: skill service health reported
+  catalog 21 against local 25, and the transport RPC returned `PGRST202`. The later
+  verified replacement supplies the RPC; do not replay its historical migration.
+  Managed-service rollout and authenticated hosted checks remain pending.
+- Reviewed all five existing documents in this directory and the latest account,
+  gateway, capability provisioning and SQL-test implementations.
+
+### Pre-change writer and authority inventory
+
+| Current path | Finding | Required replacement |
+| --- | --- | --- |
+| `create_editorlm_account_for_user` | Auth insertion activates invited users without waiting for verified email; writes allowance directly | Pending zero account plus verified insert/update activation and exactly-once ledger grant |
+| Historical 1M / 2M allowance scripts | Direct balance edits; one can reduce balances | Excluded from fresh baseline; grants use ledger only |
+| `reserve_embedding_request` | Entitlement-then-request locking; authenticated caller supplies amount | Trusted gateway computes exact normalized token count; keep atomic locking and duplicate protection |
+| `reserve_embedding_recovery` | Missing active-account check; no request-content binding | Same authorization as normal dispatch, one uncharged recovery, server HMAC of normalized input |
+| `complete_embedding_request` / `release_embedding_request` | Authenticated end users can call accounting RPCs directly | Revoke client execution; trusted backend-only settlement/release with explicit verified account identity |
+| Edge Function missing usage | Substitutes reservation and debits it | No customer debit; unknown usage and separate cost estimate |
+| Edge Function completion failure | Releases even after an uncertain settlement response | Reconcile request state; never redispatch or cancel a possibly committed charge |
+| Client vs Edge token count | Client tokenizer plus padding; server bytes plus padding | Shared normalization and exact `cl100k_base`; literal special-token text and per-input token limits tested |
+| Capability activation trigger | Already provisions missing skill rows on account activation, preserving disabled rows | Carry into baseline; A0H is not an unimplemented live repair |
+| Account snapshot | Seven fields; empty result conflates absent/incomplete configuration | Keep fields and add explicit state/fault handling, balance/history |
+| Admin/payment writers | Not implemented | Protected role + MFA operations and a single ledger posting path |
+
+### Review corrections
+
+- The plan must not promise that successful client preflight guarantees sufficient
+  server balance: another window may spend/reserve before dispatch. Equal counts
+  remove estimator disagreement; the transactional server decision remains final.
+- Unknown provider usage cannot be called "full measured provider cost". Store
+  usage as unknown, retain an explicitly estimated cost exposure for reporting
+  and any explicitly enabled future spend cap,
+  and never debit the customer using that estimate.
+- Generic outage messages cannot promise "nothing was charged" after an uncertain
+  settlement. That statement is valid for skill-only operations, not all gateway
+  failures. Preserve and reconcile uncertain accounting state.
+- Current beta scope excludes per-action MFA freshness, role management,
+  cross-account repeat-grant identifiers, scheduled retention and weekly digests.
+  Contradictory acceptance bullets must not reintroduce them implicitly.
+- Supabase PKCE auth codes expire after five minutes. The product's 60-second
+  application handoff is a separate one-use credential, not a configurable claim
+  about Supabase's code lifetime.
+
+### External contracts checked
+
+- [OpenAI embeddings](https://developers.openai.com/api/docs/guides/embeddings):
+  third-generation models use `cl100k_base`; input length must be token-bounded.
+  Real provider usage comparison remains required; no provider call made yet.
+- [Supabase PKCE](https://supabase.com/docs/guides/auth/sessions/pkce-flow) and
+  [email OTP](https://supabase.com/docs/reference/javascript/auth-signinwithotp):
+  email supports PKCE; exchange requires the initiating verifier and is one-use.
+- [Supabase server credentials](https://supabase.com/docs/guides/getting-started/migrating-to-new-api-keys):
+  separate user-authorized reads from privileged server actions. No privileged
+  credential is permitted in the extension, browser or managed-skill service.
+
+## Execution register
+
+| Stage | Current state | Evidence still needed |
+| --- | --- | --- |
+| A0 | Writer/authority inventory, exact hosted cutover inventory, upstream Auth contracts and consolidated handoff verified | Hosted runtime configuration and integration |
+| A0H | Superseded by capability provisioning; fresh-account integration passes locally | Fresh hosted account acceptance |
+| A1–A2 | Consolidated baseline and paired gateway/client verified locally; 77 real PostgreSQL and 17 real Auth/PostgREST checks pass; owner-executed hosted cutover verified | Hosted signup/skills/credit checks and live provider comparison |
+| A3 | Email and browser-bound handoffs, desktop callbacks and independent OAuth/MFA sessions verified locally | Production mail/configuration, Windows native round trips and remaining UI states |
+| A4–A5 | Account/admin/MFA/closure pages, desktop states, legal holds, audit-safe manual retention and isolated backup/restore verified locally; operator procedure documented | Hosted/native acceptance, actual operator run and chosen backup arrangement |
+| A6 | Disabled caps, operator controls, direct embedding mail, managed-read outages and opt-in Render deployment/rollback workflow tested locally; Resend domain verified and SMTP saved | Actual inbox delivery, installed-host outage acceptance, wider service alerts, CI activation and hosted deployment/rollback rehearsal |
+| A7 | Not ready | Complete acceptance, new packages, commit/push, deployed smoke tests |
+| B0 | Deferred to the paid release by owner | Prices, company allowance model, merchant/invoice/refund rules and test provider |
+| B1–B3 | Future plan only; company accounts added | Payment posting, company membership/billing, lifecycle/reconciliation and separately approved live pilot |
+
+Do not mark the overall goal complete from a subset of this register.
+
+## Implementation and verification — 2026-09-05
+
+### Database foundation
+
+- Five fresh-schema modules under `gateway/supabase/baseline/` implement account
+  provisioning, a single ledger writer, worker-only request accounting, reduced
+  administrator operations, closure, managed-capability authorization and the
+  account service's separate encrypted flow/session store.
+- Verified signup grants once; invites override rather than add to the grant.
+  Missing configuration is an error, not a zero balance. Disabled skills remain
+  disabled across replay. Credits do not expire.
+- Holds, dispatch and completion use an attempt UUID. A timed-out operation cannot
+  release or settle a replacement attempt. Recovery is uncharged and bound to the
+  original account/input using a server HMAC with a retained key identifier.
+- Missing usage and malformed vectors preserve provider-cost evidence but produce
+  no customer debit. Definite HTTP rejection can release once; HTTP 5xx and network
+  ambiguity retain reconciliation state. In-flight work settles while paused or
+  suspended. Account closure waits for uncharged recovery too.
+- No production schema has been replaced. The historical migration chain remains
+  checked in pending the consolidated baseline/deployment step. Do not deploy the
+  new gateway against that old chain.
+
+### Exact counting and transfer boundaries
+
+- `src/gateway/embeddingInput.ts` is the one normalization/validation contract.
+  `build-embedding-edge.cjs` mechanically builds the Edge module and packages the
+  pinned `@dqbd/tiktoken@1.0.22` lite WASM and `cl100k_base` ranks as JS modules.
+  Generated artifacts are checked against their sources; no startup download or
+  Docker/static-file loader is needed. The upstream MIT notice is included.
+- Counting uses ordinary text encoding, including literal special-token spellings;
+  line endings and trimming match across runtimes. Lone surrogates are rejected.
+  `inputTokens` replaces the misleading estimate name throughout local quotes,
+  chunks and tools. No padding or language multiplier remains.
+- A Deno 2.9.6 stress check of the old 32-chunk batch took about 3,841 ms for
+  224,032 tokens. [Supabase allows 2 seconds of CPU per request](https://supabase.com/docs/guides/functions/limits).
+  Automatic transfers now contain at most 8 chunks, 8,000 UTF-16 code units per
+  chunk and 24,000 per request, with the provider's 8,192-token input limit still
+  enforced. The approved source scope is unchanged and split across more requests.
+  A near-boundary three-chunk Unicode fixture counted 23,997 tokens in about 525 ms
+  locally. Hosted CPU/memory verification is still required; this is not a hosted
+  performance guarantee.
+- Token-aware local splitting preserves surrogate pairs and source-line/page
+  provenance. Every successful batch is durably checkpointed before the next.
+- Gateway results distinguish nullable provider usage, its basis and customer
+  charged tokens. Unknown usage stays null through the bridge and SQLite, not a
+  fabricated measured zero. Local index schema 5 targets new projects; older
+  pre-release indexes are rejected without modifying their source files.
+
+### Test evidence and boundaries
+
+- `npm test`: **311 passed, 2 optional skipped, 0 failed**. The skipped checks are
+  deployed end-user RPC denial and installed-Word rendering. The Windows DPAPI
+  test passed outside the restricted sandbox using a disposable test key; the
+  production signing key was not accessed or changed.
+- `npm run test:accounts-db`: **54 passed** on portable PostgreSQL 17.11, listening
+  only on `127.0.0.1:55439`. The script creates and drops only its own random test
+  database. Real transactions, roles and concurrent sessions are exercised; Auth
+  helper functions are a local fixture, not a claim of live Supabase Auth coverage.
+- Deno: **18 passed**, using `deno test --no-config --no-npm --no-remote
+  gateway/supabase/functions/embedding-gateway/handler_test.ts`. The real WASM runs
+  without network permission. Auth, PostgREST and OpenAI responses are injected
+  fixtures; no provider usage was purchased by this run.
+- Python managed service: **48 passed, none skipped**, using the existing test
+  virtual environment. The nested default-Python run in `npm test` skips optional
+  dependency cases; the separate full run covers them.
+- Added `.github/workflows/accounts-billing.yml` for source parity, client/Edge
+  contracts and a fresh PostgreSQL cluster without Docker. The workflow is not yet
+  pushed or observed running on GitHub.
+- No new installer, commit, push or deployment has been made during this work.
+  Existing 1.4.3 artifacts do not contain these changes.
+
+### Authentication and completion — verified locally
+
+- Built upstream Supabase Auth **v2.196.0** with portable Go **1.27.1**, without
+  Docker. The Windows-only test build removes the Unix `SO_REUSEPORT` listener
+  option in `cmd/serve_cmd.go`; authentication, HTTP handlers and persistence are
+  unchanged. The source archive SHA-256 is
+  `11c77d3b64c5bb88517ba0e207cfab1494dbc21a3f656ea4917dd507261df12c`.
+  CI builds the unmodified upstream source on Linux. No test binary is packaged.
+- `npm run test:accounts-auth`: **14 passed** using real GoTrue, its own Auth
+  schema, PostgreSQL, PostgREST, a loopback SMTP sink and the product FastAPI HTTP service.
+  Each run creates/deletes only its random test database and restricted login
+  role. No real email, production credentials or provider charges are involved.
+- The real raw OTP test confirmed that SDK-shaped `options.email_redirect_to`
+  was ignored. The new adapter sends `redirect_to` in the query and PKCE fields
+  at the top level. The extension now calls the account service, not raw OTP.
+- Desktop state/verifier remain in `SecretStorage`; only state/challenge leave
+  at initiation. The native callback contains state and a 60-second opaque code,
+  never access/refresh tokens. The server requires the original verifier and
+  consumes the handoff under a row lock before the Auth exchange. An uncertain
+  exchange requires a fresh sign-in and never replaces old desktop credentials.
+- The completion page first says to continue in EditorLM. It claims success only
+  after the provider exchange and verified-user check have finished. It removes
+  code-bearing query parameters through a redirect to a cookie-bound clean page.
+  Secure/HttpOnly/SameSite cookies, CSRF/origin checks, body limits, no-store,
+  no-referrer and CSP apply. Validation/transport errors do not echo credentials.
+- `005_account_web.sql` grants the account service only its own encrypted state
+  tables. Startup rejects database creation/role-management authority, Auth-user
+  writes, balance writes and accounting/admin RPC authority. Provider config also
+  rejects service-role/secret keys supplied as a publishable key. Database TLS is
+  required by the production entry point.
+- AES-GCM records bind ciphertext to its purpose and row identity, support retained
+  encryption keys, and never store plain access/refresh tokens. The schema permits
+  non-timeboxed browser sessions. Browser cookies are opaque, HttpOnly/Secure,
+  SameSite=Lax and host-only, with browser-limited persistence renewed on account
+  visits. Clearing or expiring browser storage requires a new desktop handoff;
+  the service imposes no inactivity deadline on the stored Auth session.
+- Real OAuth tests proved that an operator-registered confidential account-web
+  client can obtain a separate session with the same verified user, without a
+  second email or Auth-admin credential. Desktop/browser refreshes are independent.
+  Prior-consent auto-approval and actual TOTP enrollment/verification also work;
+  the resulting MFA session passes the protected administrator RPC. OAuth client
+  registration was performed only in the local test service.
+- Sign-in, sign-out and refresh now share the desktop's cross-window lock. Tests
+  cover a sign-out/replacement racing refresh, wrong-profile callbacks and failed
+  exchanges preserving existing credentials. Fourteen focused Node checks pass,
+  including purpose-specific browser state and confirmation outside the lock.
+- A local one-minute resend guard preserves the first pending verifier instead of
+  replacing it before the server accepts another email. Server limits commit
+  rejection counts and return a generic `429`/`Retry-After: 60`, never a false
+  email-sent confirmation. Uncertain send failures tell the user to check the inbox
+  before retrying; no automatic resend is issued.
+- Account service unit/HTTP tests: **64 passed**. These complement, not replace,
+  the real Auth test above. Full managed-service tests remain **48 passed**.
+- Playwright inspected the real completion rendering in English at 1280×800 and
+  Hebrew at 390×844. One primary button, correct RTL, no horizontal overflow and
+  no console errors were observed. Screenshots are local under
+  `output/playwright/account-completion-en.png` and
+  `output/playwright/account-completion-he-mobile.png`. This used synthetic state;
+  it did not test native VS Code launch or actual inbox delivery. The browser and
+  preview server were closed afterwards.
+- `.github/workflows/accounts-billing.yml` now includes the Python service tests
+  and real Auth/SMTP/HTTP suite. The edited workflow has not yet run on GitHub.
+
+### Browser handoff and account page — verified locally
+
+- `browserLinkState.ts` uses a separate SecretStorage key and callback purpose.
+  Start returns only state/challenge. New-browser confirmation needs its bound
+  cookie, the original verifier, the same verified user and a matching six-digit
+  number approved in EditorLM. Confirmation never holds the desktop refresh lock
+  while waiting for the user. Sign-out/replacement clears pending browser proof.
+- Parent/child records lock in a consistent order. Confirmation claims the flow
+  before OAuth issuance, so duplicate requests or a lost response cannot mint a
+  second session. Finish consumes its candidate once and sets only the opaque
+  browser cookie; no access/refresh token or verifier is returned in HTML/URLs.
+  Authenticated same-user browser visits reuse their own session without another
+  confirmation and adopt the language selected in EditorLM.
+- Browser refresh rotates under its own row lock. New credentials commit before
+  an independent user lookup can fail. Network/client-configuration failures keep
+  recoverable credentials; a definitive invalid grant removes the session. Stale
+  lookup failures cannot erase a concurrent refresh/MFA update. Browser sign-out
+  revokes only that browser session, not the desktop session.
+- `/account` uses a fixed, publishable-key, user-bearer PostgREST adapter with an
+  explicit RPC allowlist. It shows available/reserved/used tokens, dated history
+  with bounded pagination, one pending credit request and browser sign-out.
+  Missing/inconsistent responses and outages never become zero balances. Mutations
+  require same-origin forms and CSRF; uncertain credit-request retry retains its
+  operation ID. No payment prices or credit-display ratio have been invented.
+- The real HTTP test follows browser binding, simultaneous confirm/finish calls,
+  independent OAuth issuance, account-page read and credit-request write. It then
+  reuses the cookie and refreshes the unchanged desktop session. Real PostgREST
+  rejects tampered JWT claims, direct balance-table writes and admin reads without
+  MFA; actual TOTP-elevated Auth credentials pass the protected admin RPC.
+- Local API runtime: upstream **PostgREST 16.2**, official Windows archive SHA-256
+  `f27c3fd12bb6f3a2ff6f7b3283d4fe63ef2a74f718c030cdd387f768ceb15ab9`.
+  Its `LIBPQ.dll` dependency comes from the already verified portable PostgreSQL
+  directory on the test process's PATH only. No Windows service, permanent PATH
+  change or Docker is used. CI pins the official Linux archive and checksum too;
+  the edited workflow still awaits a real GitHub run.
+- Playwright inspected the handoff and account page in English desktop and Hebrew
+  at 390×844; the account page also received a dark-theme check and a link-contrast
+  correction. No horizontal overflow or browser console errors were observed.
+  Screenshots: `output/playwright/account-browser-en.png`,
+  `account-browser-he-mobile.png`, `account-page-en.png`,
+  `account-page-he-mobile.png` and `account-page-he-dark.png`. These are real
+  rendering with synthetic data, not proof of native VS Code or production TLS.
+- Desktop states, stale balances and usage-basis history are covered below.
+  Manual retention/legal holds are covered below. Hosted/native acceptance remains;
+  this is not yet a complete or deployable Accounts/Billing release.
+
+### Administrator and closure pages — verified locally
+
+- `/admin` checks the verified account and current protected role before showing
+  even its setup page. Target lookup and mutations separately require actual
+  Auth `aal2` in SQL. Revoked roles fail on the next request; direct POSTs cannot
+  bypass MFA. Every form enforces same-origin submission and CSRF.
+- Token grants/removals and account/skill pauses require a reason and stable
+  action ID. The ledger/audit transaction binds retries to the actor, target,
+  amount and reason. A successful grant resolves the current credit request;
+  replay cannot resolve a newer request. Uncertain HTTP responses preserve the
+  same action and never fabricate balances from missing data.
+- MFA enrollment reuses its five-minute pending setup; verification attempts are
+  limited per account across browser sessions in separately committed counters.
+  Setup keys now use a separate encrypted, expiring record, not the remembered
+  browser session. Expired keys cannot be read or verified and are removable by
+  bounded cleanup even if the user never returns. Ordinary email login is not a
+  recovery bypass.
+- **Real integration defect fixed:** GoTrue's authenticator SVG was 321,600
+  characters, exceeding the old generic 128KB HTTP and 50KB QR limits. Enrollment
+  alone now permits a bounded 1MB response. SVG bytes are bounded at 512KB and
+  losslessly compressed to at most 24KB before the existing encrypted 64KB session
+  envelope. Display uses bounded decompression and an image data URL; no QR file,
+  new dependency, external script or relaxed generic-response limit is needed.
+- `/account/close` requires the account holder's explicit credit-cancellation
+  approval. Changed balances require a fresh review. Pending/uncertain closure
+  retains the approved action/balance; it no longer misleadingly offers “Keep
+  account” after closure has already begun. Missing/inconsistent closure data
+  cannot be displayed as a successful closure.
+- The administrator only records Auth cleanup after user-confirmed closure,
+  provider-side deletion and typed target-ID confirmation. SQL checks the actual
+  absence of Auth identity before recording completion; it never deletes Auth
+  tables or starts another user's closure. A local API deletion verifies this
+  explicit beta operator step, not an automated production Auth-admin adapter.
+- `npm run test:accounts-auth`: **13 passed**, against real local GoTrue, SMTP
+  sink, product HTTP routes, PostgREST and PostgreSQL. New checks cover MFA setup
+  and the large rendered SVG, simultaneous repeated grants with one ledger/audit,
+  credit-request resolution, removals, account/skill pauses, role revocation,
+  concurrent closure, typed cleanup and real Auth deletion. All accounts are
+  synthetic; test services and their disposable database are cleaned up.
+- Playwright inspected English desktop (1280×900), Hebrew narrow-screen
+  (390×900) admin/MFA/closure pages and dark Hebrew admin. No horizontal overflow,
+  broken fixture images or console errors/warnings. Visual review led to compact
+  status spacing, translated Hebrew account states, wrapping long identifiers
+  and a My Account return link on MFA. Screenshots are under `output/playwright/`:
+  `account-admin-{en,he,he-dark}.png`, `account-mfa-{en,he}.png` and
+  `account-closure-{en,he}.png`. The layout-only QR is visibly marked TEST; real
+  factor/SVG behavior is covered separately by the Auth integration, not claimed
+  from that placeholder. No production authenticator secret was captured.
+- Invalid token amounts now produce a correctable form error instead of a false
+  service-outage message. The 59 unit/HTTP tests also cover secret-safe errors,
+  repeated failed MFA attempts, expiring setup, forged CSRF and conflicting data.
+
+### Desktop balance and usage details — verified locally
+
+- The shared account snapshot parser requires all seven RPC fields with exact
+  nonnegative integer amounts, coherent arithmetic and the approved model. Missing
+  fields, coercible strings and configuration faults never become zero balances.
+  Invited, suspended, closing, deleted, absent and unavailable are distinct states.
+- The panel keeps a credential-bound, memory-only display snapshot. Sign-out and
+  native SecretStorage changes invalidate it; an earlier in-flight response cannot
+  overwrite a newer balance or expose another account's balance. This display
+  cache is never used by `getAllowanceSnapshot` to authorize work.
+- A successful changed balance notifies the panel; identical reads do not create
+  a refresh loop. The displayed snapshot requests one refresh on expiry. An outage
+  shows its last-updated time and a clear stale warning, without repeatedly polling
+  while stale. Account options and detailed amounts are collapsed; My Account is
+  visible. The initialized panel retains the prominent agent direction and does
+  not select a workflow stage.
+- Refresh now removes credentials only for explicit Auth session/token rejection
+  codes. A generic 400/401 or deployment/API-key problem preserves the session for
+  retry. Malformed refreshed tokens and coerced/fractional lifetimes are rejected.
+  Existing shared ownership and compare-and-set protections remain.
+- `/account/usage` is linked from My Account, leaving technical detail off the
+  main balance screen. Its read-only `get_editorlm_usage_history` RPC is scoped by
+  the authenticated identity. It includes measured and unknown provider usage,
+  uncharged recovery/anomalies and exact customer charges without zero ledger
+  entries. `(completed_at, request_id)` pagination handles equal timestamps.
+  No source text, input fingerprints, arbitrary target ID or provider secret is
+  returned. Price version/rate and decimal cost are historical per-request data;
+  a later configuration change cannot rewrite them. Cost details are collapsed,
+  explicitly not an extra customer charge, and unknown usage is never shown as
+  measured zero. Hebrew timestamps use an isolated left-to-right span.
+- Latest verification: **311 Node tests passed, 2 optional skipped; 64 account
+  service tests; 54 PostgreSQL checks; 14 real Auth/PostgREST/HTTP checks; 48 managed
+  service tests; 18 offline Deno checks**. All required local suites passed. Usage
+  integration creates synthetic uncharged work through the actual worker RPCs,
+  then renders its unknown usage through real authenticated browser and REST paths.
+- Playwright inspected the actual product panel HTML at 320×820 for active, zero,
+  stale, paused and signed-out states, plus the free-beta consent page. Details
+  expand correctly. Usage pages were inspected at 390×900 in English, Hebrew and
+  dark Hebrew; no horizontal overflow or console errors/warnings. Screenshots:
+  `output/playwright/desktop-account-{active,zero,stale,paused,signed-out,consent}.png`
+  and `account-usage-{en,he,he-dark}.png`. Fixtures contain synthetic data only;
+  these checks do not replace hosted HTTPS or native Windows acceptance.
+- No new release, commit, push, production secret or deployment was made. Docker
+  was not started. The separately approved Auth test-identity deletion is recorded
+  above. Next implementation: operational safeguards and the coordinated
+  deployment/release gates.
+
+### Manual retention — verified locally
+
+- Added `006_manual_retention.sql`: operator-only legal-hold set/release,
+  read-only eligibility preview and an explicitly confirmed, single-account
+  purge. Runtime roles cannot execute these operations. Dry-run is the default.
+- The purge checks the original UTC calendar-year deadline, completed Auth
+  cleanup, closed/zero/reconciled balance and absence of unsettled work,
+  unresolved incidents and cross-account ledger references. Paid accounts remain
+  excluded until their deferred lifecycle is implemented. An overdue hold review
+  does not release the hold.
+- `npm run test:accounts-db`: **54 passed** on the isolated PostgreSQL runtime,
+  including due-date/leap-year boundaries, concurrent hold/purge serialization,
+  repeated atomic purge and preservation of other accounts and signed packages.
+  The first run exposed a Windows newline-only test assertion mismatch; the
+  corrected assertion and complete rerun passed. No live account retention purge
+  was run, and Docker was not used.
+- Annual audit cleanup now preserves separate minimal operation receipts for
+  existing accounts. Request fingerprints bind original actor/target/action/reason;
+  old access and hold actions cannot reapply after a newer action, and a grant
+  retry cannot duplicate credit or recreate an expired audit. Free-account purge
+  retires the account's old receipts with its accounting data. Orphan receipts
+  expire one year after their action unless their remaining audit is held.
+- Operational cleanup is bounded to 1–1,000 rows per category, defaults to dry-run,
+  skips locked records and audits actual deletion counts atomically. Tests cover
+  concurrent flow renewal, retry results, no retention-clock reset and audit
+  failure rolling back both cleanup and its receipt. Active balances, unsettled
+  work, current rate windows and remembered browser sessions remain untouched.
+- Unresolved incidents can record a review owner, reason and deadline; partial
+  or invalid review assignments fail. Updating a review does not rewrite the
+  incident's creation date. Open incidents still block account purge even after
+  a review deadline passes. A6 owns the separate review/notification workflow.
+- The separate MFA setup record, five-minute expiry and session-specific removal
+  pass the **64** account-service tests. All **14** real Auth/PostgREST/HTTP checks
+  pass with all six modules, including removal of encrypted account web records
+  after confirmed provider Auth deletion. Full Node tests remain **311 passed,
+  2 optional skipped**; managed Python **48 passed**, offline Deno **18 passed**.
+- Added [the executable manual procedure](05_Manual_Retention.md), indexed in
+  `Docs/Repository_Context.md`. The signed-in Supabase dashboard reports no
+  scheduled backups on the current Free plan and no enabled point-in-time
+  recovery. No plan or setting was changed. This does not establish provider
+  internal-log/backup retention; the document explicitly records that limitation.
+- A5 hosted acceptance still requires the chosen backup/export arrangement and
+  an authorized operator run against the coordinated deployed baseline. Local
+  tests do not establish production cleanup or recovery.
+
+### Authentication deployment contract and remaining gates
+
+- Do not publish this extension until the account service and coordinated database
+  are deployed. The old token-bearing callback was removed outright, as approved
+  for this pre-distribution application; the new service is not live yet.
+- Read-only hosted `/auth/v1/health` returned **GoTrue v2.196.0**, matching the
+  upstream version used locally. This does not verify hosted OAuth/SMTP settings.
+- Use `gateway/account-service/main.py` with `uvicorn main:app --host 0.0.0.0
+  --port <host-port> --no-access-log`. Verify platform/proxy access-log redaction as
+  well; suppressing Python access logs alone does not control the hosting layer.
+- Required server configuration: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`,
+  `EDITORLM_ACCOUNT_DATABASE_URL` (separate least-privilege login, TLS),
+  `EDITORLM_ACCOUNT_ACTIVE_KEY`, `EDITORLM_ACCOUNT_ENCRYPTION_KEYS` (JSON map of
+  retained base64-encoded 32-byte keys), `EDITORLM_ACCOUNT_RATE_KEY` (base64 secret,
+  at least 32 bytes), `EDITORLM_ACCOUNT_OAUTH_CLIENT_ID` and
+  `EDITORLM_ACCOUNT_OAUTH_CLIENT_SECRET`. These are not the capability signing key.
+  No production keys have been created or changed during these tests.
+- Enable/configure the provider's OAuth-server feature with authorization path
+  `/oauth/consent`, disable dynamic client registration, and register only the
+  fixed callback `https://app.editorlm.com/auth/browser-complete`. The account
+  service pins that client, callback, origin and `email profile` scope. Record
+  the production provider configuration and beta-feature support before release.
+- Still required: hosted operational cleanup verification; SMTP templates and delivery;
+  HTTPS/native Windows/profile/cold-start tests and hosted log inspection. Current HTTP
+  tests manually carry a Secure cookie over loopback and therefore are not proof
+  of production HTTPS or browser cookie handling.
+
+### Remaining decisions and next implementation
+
+- Complete production Auth configuration, deploy manual retention and configure
+  operational alerts. Assemble the deployable fresh baseline with signed catalog
+  publication preserved. Verify real provider usage against the exact counter.
+- The owner's latest 2026-09-05 decision defers payment implementation to a later
+  release. Deliver the free Windows beta to friends/company testers with 2M
+  embedding tokens and manual admin replenishment. Users pay Codex/Claude
+  directly. Checkout stays disabled; exact token display needs no priced-credit
+  ratio. Commercial questions no longer block this release.
+- Complete all A0–A7 gates with actual evidence. B0–B3 remain documented future
+  work, explicitly deferred by the owner rather than reported as implemented.
+
+### No daily/weekly caps and beta operations — 2026-09-05
+
+- The owner explicitly disabled **both** daily and weekly usage/spend caps. The
+  earlier 5 USD rolling-week backstop is superseded. The fresh baseline stores
+  `NULL` for both optional caps; no budget is required to enable signup. Normal
+  usage stops at the user's token balance and resumes after manual replenishment.
+- Added `007_operations.sql`: operator-only configuration, explicit audited first
+  admin assignment, manual pause/resume, optional numeric spend caps and UTC
+  recovery-anomaly records. Neither runtime roles nor a claimed admin UUID can
+  execute the private operator functions. Checkout cannot be enabled by this API.
+- Disabled caps bypass spend-history scanning. When explicitly enabled, their
+  checks serialize pending estimated exposure and new dispatch; settlement still
+  completes while paused. Clearing a cap does not silently resume service.
+- Renamed the recovery setting to `recovery_alert_basis_points`: 2% is an alert
+  threshold, not a daily usage cap. Exact 2%, above-threshold account/aggregate,
+  unknown estimated recovery, zero-charged days and UTC-session independence are
+  covered. Alerts do not debit credit or pause normal work.
+- Review found service-wide configuration/resume receipts had no account target
+  and would have expired with orphan receipts. They now carry a service-lifetime
+  marker so annual audit cleanup cannot let an old retry re-enable a cap or undo
+  a newer pause. Other account/retention receipt rules are unchanged.
+- `npm run test:accounts-db`: **63 passed**, including full 2M-token exhaustion,
+  manual replenishment, disabled caps despite synthetic exposure above the former
+  backstop, optional daily/weekly controls, concurrent dispatch, bootstrap/audit
+  atomicity and replay safety after annual cleanup. No real provider call/spend.
+- `npm run test:accounts-auth`: **14 passed** with all seven modules, using real
+  local GoTrue, SMTP sink, PostgREST, HTTP and PostgreSQL. No Docker or external mail.
+- `npm test`: TypeScript build passed; **311 Node tests passed, 2 optional tests
+  skipped**. The nested default-Python managed-service check skips 21 optional
+  dependency cases; the earlier dedicated-runtime result remains separately
+  recorded, not presented as rerun here. `git diff --check` passed.
+- Updated policy, roadmap, deferred operations and retention documentation; added
+  [Beta Operating Controls](06_Beta_Operations.md) and indexed it.
+- The owner confirmed no existing sender and selected **Resend Free**. Official
+  [email quotas](https://resend.com/docs/knowledge-base/account-quotas-and-limits)
+  and [Supabase SMTP integration](https://resend.com/docs/send-with-supabase-smtp)
+  were checked. Its 100/day and 3,000/month email allowance is separate from
+  embedding tokens and shared by sign-in and alerts. Account/domain/credentials,
+  direct alert delivery and real inbox checks are still pending.
+- These are local changes, not a deployed release. No new release files,
+  production configuration, commit or push were made for this update.
+
+### Direct alerts and approved sender-domain setup — 2026-09-05
+
+- Added `008_direct_alerts.sql` and `incidentMail.ts`, called after the embedding
+  result/settlement is fixed. Only a trusted worker claims server-generated
+  incidents for an exact account/request scope; ordinary users and account-web
+  cannot choose a recipient, submit metrics or mark a notification accepted.
+- A bounded Resend attempt uses a fixed endpoint, server-only sender settings,
+  allowlisted metadata, no redirects and no arbitrary exception logging.
+  Provider acceptance, rejection, unknown outcome and quota suppression are
+  distinct. Acceptance does not mark inbox delivery or resolve the incident.
+- Direct attempts are retained by the supported hosted background mechanism;
+  there is no outbox, scheduler or automatic retry. A process crash can leave an
+  `attempting` row for operator review. Email failures never alter settlement.
+- The private counter permits 20 embedding-alert emails per UTC day to preserve
+  part of Resend Free capacity for sign-in. This is an email safeguard, not an
+  embedding allowance or daily/weekly spend cap. Suppressed incidents remain
+  visible and new valid embedding calls still work.
+- Review correction: aggregate alerts now retain their triggering account/request
+  for scoped delivery. Those references participate in legal holds and account
+  purge so an account deletion does not leave its notification association behind.
+- Checks: **68 real PostgreSQL tests**, **14 real local Auth/SMTP/PostgREST/HTTP
+  tests**, **24 offline Deno gateway tests**, and **12 Node gateway/security
+  checks passed**. SQL tests cover concurrent claims, role denial, spoofed scope,
+  delivery-versus-acceptance, conflict-safe receipts, quota suppression and UTC
+  reset without balance drift. Deno tests cover transport failures, oversized
+  responses, metadata injection, fixed recipients and background completion.
+- The owner created the Resend account, explicitly approved registering
+  `notify.editorlm.com`, then explicitly approved its three DNS records. Added
+  only the DKIM TXT plus `send.notify` SPF TXT and bounce MX in Cloudflare.
+  Inventory changed from one record to four; the existing managed-service CNAME
+  remained intact. No other domain, root DMARC, root MX or receiving setting changed.
+- Resend domain ID: `bdc4d0a8-4f14-4537-a4ff-a9a50c029d8b`, region
+  `ap-northeast-1` (Tokyo). The verification check was initiated and showed
+  **Pending** at the last observation; DNS responses already expose the records.
+  This is not yet proof of verified sending or real message delivery.
+- No Resend API key was created/read, no external test email was sent, and no
+  Supabase SMTP or accounting-service configuration was changed in this step.
+  Direct embedding alerts are locally tested; broader service alerts, production
+  key setup, real delivery, coordinated deployment and release remain incomplete.
+
+### Verified sender and SMTP preparation — 2026-09-05
+
+- A subsequent Resend dashboard observation showed **Verified** for
+  `notify.editorlm.com`, its DKIM TXT, SPF TXT and bounce MX. The dashboard
+  recorded the domain verification at 15:48. This supersedes the earlier pending
+  observation, but does not establish inbox delivery.
+- The owner explicitly approved preparing Supabase SMTP as **EditorLM** from
+  `signin@notify.editorlm.com`, with the owner entering the secret directly.
+  Prepared the existing project's custom SMTP form using the official Resend
+  settings: `smtp.resend.com`, port `465`, username `resend`. Kept the existing
+  60-second per-user interval; this is an email resend guard, not a token cap.
+- No key was created or read, and **Save changes was not clicked**. Custom SMTP
+  is not claimed as deployed. The owner must supply a scoped sending key in the
+  password field and save; real delivery still requires a separate check.
+
+### Atomic deployment handoff and permission review — 2026-09-05
+
+- Added `scripts/prepare-accounts-baseline.cjs`: one offline transaction for all
+  eight modules, plus the five existing signed `1.4.0` capability publications.
+  It reuses the real signature/asset verifier, refuses changed inventories and
+  does not replace signed bytes, reset data, assign an admin or enable signup.
+- Added empty-Auth/application-schema checks, account-web role checks, bounded
+  locks, post-install disabled-flag checks and a private source-fingerprint
+  receipt. Concurrent installation commits once; replay refuses the installed
+  schema instead of resetting anything. A late exception rolls everything back.
+- Both real-database suites now execute this exact assembled baseline, replacing
+  their separate module loops and manual unsigned SQL fixture publication.
+  `npm run test:accounts-db`: **74 passed**. New coverage includes non-empty Auth,
+  unrelated tables/functions/types, unsafe Auth reads, rollback, concurrency,
+  exact signed-envelope preservation and restricted installation-receipt access.
+- The first rejection test exposed an early-stdin-close crash in the test
+  harness. Both SQL runners now preserve psql's actual error instead of crashing
+  on pipe EOF. The one orphaned local test database was inspected (one synthetic
+  preflight identity, no application tables or other sessions) and removed by its
+  exact name. No production database or user data was involved.
+- Added **8 offline handoff tests** for reproducibility, overwrite refusal,
+  modified SQL/metadata, forgotten modules/packages, wrong package identities,
+  corrupt signatures/assets and portable line endings. CI prepares/checks a
+  handoff and runs those tests plus the assembled real-database suites.
+- Prepared and verified `.test-runtime/accounts-deployment-20260905/`:
+  `accounts-baseline.sql` and `accounts-baseline.manifest.json`.
+  Source fingerprint: `c9cc3290a82636ba2d5d518616ac3a89b9f86156add2c64aa820027088ea617a`.
+  SQL SHA-256: `80db8b58ee14fd4ca4a3fc5bdffc177afd432a6ac534c0e936a44872092bad34`.
+  These are offline artifacts, not a hosted deployment or installer.
+- Additional review correction: the account-service authority check had checked
+  Auth UPDATE and selected writer RPCs, but could miss read-only Auth credentials,
+  other business-table permissions or NOINHERIT role escalation. Startup now
+  rejects any direct non-extension Auth/business table access, public application
+  RPC access, extra role membership, replication/elevated attributes, schema
+  creation/private-schema access and session-user mismatch. It also requires
+  effective CRUD authority on both encrypted web-store tables.
+- `npm run test:accounts-auth`: **15 passed**, including ten actual privilege
+  variations, recovery after each revocation, and all email/OAuth/MFA/account-page
+  flows. Dedicated-runtime Python suites: **64 account-service** and **48 managed-
+  service** tests passed without skips.
+- `npm test`: TypeScript build passed, **319 Node tests passed, 2 optional checks
+  skipped**. The initial sandbox run could not use Windows DPAPI; the approved
+  local-permission rerun passed using a disposable test key, not the production
+  signing key. The nested default-Python run still skips 21 dependency cases;
+  the separate 48-test runtime run above covers them. `git diff --check` passed.
+- Added and indexed [Fresh Database Deployment](07_Fresh_Database_Deployment.md).
+  Hosted teardown/rollout, real email delivery, wider operational alerts, Windows
+  acceptance, new release artifacts, commit and push remain incomplete.
+
+### Owner SMTP entry — verification incomplete
+
+- The owner reported creating a Resend key and completing the SMTP settings.
+  A subsequent browser observation showed SMTP enabled, sender name `EditorLM`,
+  host `smtp.resend.com`, port `465` and interval `60`. No secret was revealed,
+  copied or saved by the agent. Sender-email/username values were not exposed in
+  the accessibility output, so their persisted values are not claimed verified.
+- Auto-review blocked reloading the editable form to avoid discarding a possibly
+  unsaved key. No workaround was attempted. Asked the owner whether Save produced
+  a success message; persisted configuration and actual delivery remain unproved.
+
+### Native account-service launch preparation — 2026-09-05
+
+- Added `gateway/account-service/serve.py` for the native hosted Python runtime:
+  fixed production app, validated platform port, no shell interpolation, no
+  request/access logging and no forwarded-header trust. Secure cookies and URLs
+  retain the configured canonical origin. No Docker was started or installed.
+- Added three launcher checks. The complete dedicated Python account-service
+  suite now has **67 passing tests**; this does not replace the separately
+  recorded **15 real Auth/PostgREST** integration checks.
+- Read Render's official native FastAPI and Free-plan documentation. A second
+  Free service shares the workspace's 750 running hours, sleeps after 15 idle
+  minutes and can take about a minute to wake. Hosting choice/creation remains
+  unapproved; asked the owner whether to use Free for this beta or first review
+  always-on pricing. No new service, DNS entry, paid plan or secret was applied.
+
+### SMTP save, hosting decision and managed-read errors — 2026-09-05
+
+- The owner confirmed successful SMTP saving and approved Render Free for the
+  new account service. A subsequent safe reload showed SMTP enabled, expected
+  server/name/port/interval and Save changes disabled. The owner's screenshot
+  confirms the intended sender and `resend` username. The key remained hidden;
+  no test mail has been sent, so delivery and key validity remain unverified.
+- Render's live dashboard shows one existing service, `editorlm-managed-service`,
+  on **0.5c-512mb**, Frankfurt, with deployed revision
+  `d7355ab324d2246964c1cdf2d9f36311f21d1543`. The local original Blueprint still
+  says Free. This configuration drift must not silently downgrade the live
+  service. No live configuration was changed.
+- Added separate `render-accounts.yaml`: new Free native-Python account service,
+  canonical domain, health check, manually gated initial deploys and exactly the
+  eight server configuration fields consumed by the production factory. Added
+  `.python-version` for the tested 3.12 series. It is preparation, not deployment;
+  source push, fresh database/restricted login, OAuth and secret placement remain.
+- Implemented scoped English/Hebrew managed-read outage messages for skills,
+  project workflow, tool guidance and schedule lookup. Fetch, timeout, stream and
+  HTTP 408/5xx failures no longer expose transport diagnostics. The bridge uses
+  the setup locale and preserves that message through MCP. A typed read-only
+  boundary prevents embedding errors or spoofed server codes from acquiring the
+  no-charge promise. Authorization/rate/validation errors are not relabeled.
+- TypeScript compile and the targeted client/security/bridge suite passed:
+  **29 tests**, including nine new outage-matrix checks. A hosting configuration
+  test and CI coverage were added afterward. The combined deployment/error
+  checks passed **25 tests**; the full `npm test` rerun compiled successfully and
+  passed **329 tests**, with **2 optional skips**. The nested default-Python
+  managed-service check retains its 21 dependency skips; this turn did not rerun
+  the separately recorded complete Python/database suites. `git diff --check`
+  passed. No installer, commit, push or server deployment was performed.
+- A new Supabase SQL editor opened a blank query. Its UI accepted text only with
+  a reported verification failure; accessibility exposed a trailing excerpt,
+  not the complete query. Auto-review therefore blocked Run. No query executed
+  and no workaround was attempted. Added the explicit read-only
+  `scripts/accounts-deployment-inventory.sql` for an operator handoff. The query
+  editor may contain unsaved inventory text; replace it with the complete file
+  before running. Exact hosted inventory and teardown approval remain gates.
+
+### Hosted old-schema inventory and read-only follow-up — 2026-09-05
+
+- The owner ran the inventory manually and supplied the result: **zero Auth
+  users**, eleven old public tables, twelve old public functions and
+  `on_auth_user_created -> create_editorlm_account_for_user()`. No `editorlm*`
+  schema or migration-history table was reported. This is owner-provided SQL
+  evidence of the remaining old schema, not evidence of empty application data
+  or a deployed Accounts baseline.
+- Corrected the inventory's PostgreSQL internal-character concatenation with
+  explicit text casts. Removed the direct dependency on the optional
+  `supabase_migrations.schema_migrations` relation; `to_regclass` now reports
+  absence safely. The whole file passed read-only PostgreSQL tests both with and
+  without that table. No schema/history table was created on the hosted service
+  to hide the error. The owner was instructed to replace the entire query after
+  the separate syntax error; its editor contents were not independently seen.
+- Added `scripts/accounts-legacy-data-check.sql`, scoped to the confirmed old
+  schema. It reports counts, outstanding reservations, configuration, catalog and
+  release statuses, whole-envelope JSONB fingerprints, application types and
+  EditorLM role metadata. It returns no user email, credentials or signed
+  payload. Its output still needs owner execution and comparison before teardown.
+- The real database harness now loads the historical schema only into its own
+  disposable localhost fixture and runs the actual follow-up file in a read-only
+  transaction. Tests cover empty Auth, an invitation and reserved request,
+  inactive/revoked releases, exact signed-envelope fingerprints and private-field
+  exclusion. The production deployment remains the fresh baseline, not this
+  historical test fixture. **Eight deployment/inventory checks passed**, followed
+  by the full **76-check PostgreSQL suite** with no failures. `git diff --check`
+  also passed. The first new harness run needed Windows CRLF normalization when
+  parsing psql output; the SQL itself executed successfully.
+- Rechecked the existing offline handoff: all eight modules and five signed
+  releases still match the recorded source/SQL fingerprints. No hosted database
+  was changed and no release, commit, push or cloud deployment was performed.
+
+### Exact-release managed-service smoke checker — 2026-09-05
+
+- Completed `gateway/skill-service/smoke_service.py` and connected the existing
+  PowerShell smoke task to it. The task now defaults to the pinned stable
+  `https://skills.editorlm.com` origin. It reads the shipped client version from
+  `package.json`, takes a hidden test credential through a private process pipe,
+  refuses redirects, bounds response bytes/network waits and suppresses raw
+  transport diagnostics. No package or tool is installed by the checker.
+- The twelve requests validate health release identity, both agents' workflow and
+  Windows tool guidance with/without medical context, core/medical skill bodies
+  and the full deterministic schedule lookup. Complete local release bodies,
+  digests, versions, expiry, request IDs and package context must match; an HTTP
+  200 or non-empty schedule list alone is not success.
+- Eight new Python tests exercise actual FastAPI routes with synthetic Auth RPCs,
+  altered bodies/metadata/context, unavailable medical data, revoked entitlement,
+  redirects, timeouts, wrong content types, oversize data and hidden-input failure.
+  All **56 managed-service Python tests passed without skips**. The TypeScript
+  build and **8 server-skill asset tests** passed, including the same full Python
+  suite and task/wrapper checks. The PowerShell wrapper syntax check also passed.
+- The final `npm test` rerun compiled successfully: **330 Node tests passed,
+  2 optional checks skipped**. Its nested managed-service run used the complete
+  dedicated runtime and passed all **56 Python tests**, with no dependency skips.
+  Windows DPAPI exercised a disposable test key only. Python compilation and
+  `git diff --check` passed. No installer or hosted smoke run was produced.
+- Corrected the deployment instructions: the old migration/publication recipe is
+  superseded by the fresh Accounts baseline; the stable domain is already in
+  place; core health does not prove optional medical availability; the paid live
+  service and Free checked-in Blueprint differ. Historical local-image evidence
+  is explicitly separate from this rollout. No Docker was run.
+- The checker has not been run against the hosted service: there is currently no
+  Auth test account. Automated authenticated post-deploy checking and semantic
+  rollback are still missing, as are the separately recorded hosting/setup gates.
+  The publisher's missing branch check and pre-existing-unpushed-commit guard were
+  rechecked and remain open. They are not closed by smoke-test improvements.
+- Outage review found two remaining paths: optional-skill preauthorization can
+  still return generic capability-transport errors, and the MCP bridge's ordinary
+  30-second timeout can expire before a managed HTTP request's 120-second timeout.
+  The previous typed read-client tests do not prove these paths or installed-host
+  outage behavior. Resolve them before claiming the complete outage contract.
+
+### Complete hosted data inventory and publication comparison — 2026-09-05
+
+- The owner supplied the second read-only query's result. Auth users, EditorLM
+  accounts, all account entitlements, both rate-limit tables and embedding
+  requests are empty; aggregate reserved tokens are zero. There are **three old
+  invitations**, one embedding configuration row, seven catalog entries and five
+  published release rows. The two application enums are the expected account and
+  embedding-request states. No EditorLM-prefixed roles/memberships were returned.
+- All catalog entries are active. `ocr.eng` and `ocr.heb` have no signed release;
+  the five published identities match the offline baseline. English/Hebrew remain
+  base-included OCR languages. Their unused catalog-only entries do not represent
+  two extra packages that should be silently invented for the fresh baseline.
+- Ran `node scripts/test-accounts-db.cjs --publication-fingerprints`. It executes
+  the verified baseline in a disposable local database, passes the eight
+  deployment/inventory checks and uses the same whole-envelope JSONB hash
+  expression as the hosted query. **All five hosted fingerprints match exactly:**
+
+| Release at 1.4.0 | Whole-envelope JSONB SHA-256 |
+| --- | --- |
+| `editorlm.core` | `605309885eedc64bab99c0890048d28f1322dd9dfe330a4f70c29a318889f0d2` |
+| `medical.il-disability` | `17f8eaf17fdf3693df3d0af05b0a87e62abb3c143aef72f719307a6822c71f91` |
+| `ocr.fra` | `eb301ab6d49507036839d04be4a0422a8ef790589a36c8cc13e5cb4b2bcf4c18` |
+| `provider.claude-code` | `e9fba99c07b2f0d6d1e4fe2604b74482cc4fda0793fceb99391c0d13f4e5c22b` |
+| `provider.codex` | `bb9d05c4f1da01ce095a48561f21a418be4457fa7c189c489685431cc59ced21` |
+
+- Every release has status `published`, null `revoked_at` and original
+  `published_at = 2026-09-04T14:47:37.910502+00:00`. Preserve those timestamps as
+  well as the signed envelopes in the approved replacement; the ordinary
+  empty-database assembler alone uses insertion-time timestamps and does not
+  perform an old-schema teardown. A guarded replacement wrapper is still needed.
+- The exact old application scope is eleven public tables and their owned
+  indexes/triggers, twelve public functions, two public enums and the one
+  application-owned Auth signup trigger. Auth/Storage/provider-owned objects and
+  SMTP settings must remain. The three old invitations require explicit discard
+  approval. Recheck zero users/requests and the exact inventory while locking the
+  replacement transaction; these query results are not a maintenance lock.
+- No hosted deletion, baseline application, account creation or activation has
+  occurred. Signed bytes and publication metadata are verified enough to prepare
+  the exact-target operation, not to claim it has run.
+
+### Managed-read deadline and lost-bridge-reply handling — 2026-09-05
+
+- Resolved the two client code gaps recorded above. A shared 150-second managed-
+  read scope covers preparation, current authorization and response consumption;
+  the bridge allows a five-second delivery margin. Async-local cancellation is
+  isolated between calls, prevents late fetch after expired account waiting and
+  does not cancel shared refresh ownership. Ordinary HTTP deadlines still apply.
+- Capability transport outages have a typed identity. Only skill authorization
+  and law extraction translate that type to the appropriate managed-read outage;
+  revocation, denial, malformed signed state and forged codes are not relabeled.
+  Embedding and mutating/local operations do not enter this read-only scope.
+- A connected bridge that closes or returns an error no longer repeats work in
+  another VS Code window. Only a descriptor that never connects permits fallback.
+  EOF now rejects immediately instead of waiting for the entire timeout.
+- Five new checks cover deadline/cancellation isolation, late refresh, typed
+  capability failure, exact read-method classification and actual named-pipe
+  lost/rejected replies. Existing signed-membership tests now check preauthorization
+  outage versus denial. **52 targeted tests and TypeScript compilation passed.**
+  Native installed-host acceptance still remains; no server change was needed
+  or performed for these client corrections.
+- Full regression then passed: TypeScript build, **335 Node tests** with
+  **2 optional skips**, and all **56 managed-service Python tests** without
+  dependency skips. The copied MCP runtime test covers the new async-local
+  module's transitive runtime dependency. `git diff --check` passed. No release,
+  commit, push or hosted mutation was performed.
+
+### Approved old-beta replacement handoff — 2026-09-05
+
+- The owner explicitly approved deleting the unneeded old data and replacing the
+  old application structure, including the three old invitations. The scope
+  preserves Supabase Auth/Storage/provider-owned objects, email settings and all
+  five verified signed packages. No further approval is pending for that scope.
+- Added `scripts/prepare-accounts-beta-reset.cjs`, an offline, exact-target wrapper
+  around the existing fresh baseline. It locks and rechecks the observed schema
+  and data before teardown; uses no schema-level or cascading deletion; retains
+  verified release envelopes/statuses/original timestamps; and writes a private
+  replacement receipt. Activation flags remain off and no admin is created.
+- Added a disposable, random localhost PostgreSQL old-schema rehearsal. All
+  **20 checks passed**: successful replacement and replay refusal, concurrency,
+  rollback even after the new baseline was installed inside the transaction,
+  new users/data/objects/configuration/trigger changes, revoked or modified
+  publications, unsafe web-role permissions and unrelated dependent views.
+  Preserved provider-schema sentinels and release timestamps were checked.
+  Test-only injected SQL uses callback replacement so PostgreSQL dollar quotes
+  are not rewritten by JavaScript replacement-string rules.
+- All **10 offline assembler tests** passed, including two new reset assembly,
+  scope, overwrite, tampering and stale-input checks. TypeScript compilation
+  passed. Added preparation/test commands and both offline/rehearsal CI steps.
+  No Docker was used.
+- Generated and rechecked the final handoff under
+  `.test-runtime/accounts-beta-reset-20260905-final/`. Source fingerprint:
+  `5b06e2583efde789112e4d3c083d066969aad9be6cea6a5ee7e0bcd048cd4612`;
+  SQL SHA-256: `54d5ff620af388cc3c056c4a6edfcf1fc292dceed27ea07c91996fa5d8a28cfc`.
+  The file returns a non-sensitive receipt summary only after commit.
+- Browser inventory timed out twice, then again after explicit session reset.
+  No browser action, SQL submission or hosted change was performed. The tested
+  SQL file is the owner-operated fallback, not evidence that the reset ran.
+  Hosted receipt verification and the remaining deployment/activation gates are
+  still pending. No release, commit or push was made.
+
+### Hosted replacement detected after owner execution — 2026-09-05
+
+- The owner reported a missing temporary-table error. No reset was retried by the
+  agent. Added `scripts/accounts-reset-state-check.sql`, a read-only query using
+  optional receipt lookups, account-column metadata, Auth count and trigger
+  identities without user/credential data.
+- The returned hosted state shows PostgreSQL 17.6 as `postgres`, zero Auth users,
+  18 public tables, the new `auth_user_id` account column, both signup and email-
+  verification triggers, and both baseline/replacement receipts. This is evidence
+  that the new structure exists, not yet proof that every cutover invariant holds.
+  The owner confirmed the earlier error was a paste error. Do not rerun teardown.
+- Added `scripts/accounts-reset-verification.sql` for the exact approved receipt
+  fingerprints, zero account/ledger/request/admin state, removed invitations,
+  unchanged five signed releases and original timestamps, disabled beta defaults
+  and private receipts. Owner output is pending.
+- The rehearsal now submits the full reset SQL as one database query through
+  psql `\gexec`, instead of relying only on per-statement stdin execution. All
+  **22 local PostgreSQL checks passed**, including read-only diagnostic execution
+  and detection of a changed receipt, activation flag or revoked package.
+- Work on wording-publisher branch/destination/prior-commit safeguards began
+  before the hosted error arrived. The PowerShell edit is syntax-checked only;
+  behavioural tests and acceptance remain unfinished. No real commit or push ran.
+
+### Hosted cutover verification passed — 2026-09-05
+
+- The owner returned `status=verified` from the full read-only verification query.
+  Every result was true: replacement receipt, baseline receipt, empty accounts,
+  old invitations removed, signed packages preserved, beta settings correct and
+  receipts private. The receipt fingerprints match the approved final handoff.
+- This confirms removal of the three unneeded invitations and retention of the
+  five original signed envelopes, version/status/publication timestamp. No account,
+  administrator, request or credit-ledger row exists. Signup/grants/checkout stay
+  off, the eligible-signup grant is 2M, both daily/weekly caps are NULL and provider
+  pause is false. The old data was deliberately discarded, not archived for reuse.
+- No new deletion or reset is required. The missing-temp-table error was the
+  owner's paste error, not reproduced by the full-query local rehearsal.
+  Account hosting, restricted database/OAuth credentials, updated Edge deployment,
+  real email delivery, owner re-registration/admin assignment and Windows release
+  acceptance remain outstanding. Do not infer these from the database result.
+
+### Wording publisher safety and full regression — 2026-09-05
+
+- Completed the two recorded publishing fixes. The actual PowerShell entry point
+  requires main/origin-main, one identical fetch/push destination, a clean index
+  and HEAD equal to a freshly fetched remote before versioning. After validation
+  and commit, it checks the exact staged tree, single expected parent, destination
+  and remote again. It pushes only the verified commit to main, without automatic
+  tag following, and never claims a deployment passed merely because Git pushed.
+- Added 14 real Windows publisher cases using only temporary repositories and
+  local bare remotes. They exercise wrong/detached branches, wrong upstream,
+  earlier unpushed code, stale tracking refs, pre-existing/concurrent staging,
+  different/multiple destinations, uncommitted service code, explicit-ref/tag
+  isolation, commit-hook changes, concurrent remote updates and rejected-push
+  recovery. Failures retain local work/commits; no automatic reset or force-push.
+- These tests exposed a separate Windows defect: release preparation wrote CRLF
+  into a previously LF manifest and failed Git whitespace validation when Git's
+  automatic conversion was disabled. Manifest output now explicitly uses LF.
+  Failed validation restores the original bytes, preserving either original line
+  ending. Added Python coverage for both endings and success/failure paths.
+- All 14 isolated publisher cases pass. They run in normal Windows `npm test`
+  and have a separate Windows CI job. The actual service validation is tested
+  separately; the publisher fixture replaces only that expensive validation step,
+  while executing the real release preparer and complete skill assets.
+- Full `npm test`: TypeScript compilation, **338 Node tests passed**, **2 optional
+  skips**, and all **57 managed-service Python tests passed** with the dedicated
+  runtime. Windows DPAPI used only disposable test keys. `git diff --check` passed;
+  the already-applied final database artifact still passes its byte/signature
+  check. No Docker, production-key change, real Git commit/push or release build
+  occurred. Authenticated deploy/rollback automation and cloud/account setup remain.
+
+### Dashboard-default OAuth compatibility — 2026-09-05
+
+- The owner supplied the OAuth Server and URL Configuration screenshots. Site URL
+  and the only general redirect are still the old VS Code callback. Account-web
+  hosting must precede the coordinated URL change; no live setting was changed.
+- Found an actual deployment mismatch: the account adapter and its isolated test
+  client used `client_secret_post`, while a newly created confidential Supabase
+  client defaults to `client_secret_basic`. Real GoTrue rejects the former body
+  credentials for the default client with `400 / invalid_credentials`.
+- Changed code exchange and browser refresh to form-encoded token grants with
+  request-scoped Basic authentication. Client credentials are absent from grant
+  bodies, URLs, non-token calls and the shared HTTP client's headers. Redirects
+  remain disabled; configuration failures remain non-destructive session errors.
+- The real Auth test now omits the registration override and asserts the default
+  method. It rejects body credentials and a wrong Basic secret, then exercises
+  the product adapter, independent sessions, concurrent refresh, email PKCE,
+  browser handoff, PostgREST, admin MFA, manual credits and closure successfully.
+- **69 account-service unit tests and 16 local Supabase integration checks pass.**
+  The test's two initial expected HTTP statuses were corrected from 401 to the
+  actual upstream 400, retaining explicit `invalid_credentials` assertions.
+  No Docker, external email, production credential, deployment or release action
+  occurred. `git diff --check` passed. Hosted authentication remains unverified.
+- Added exact OAuth client, redirect, secret-handling and activation-order
+  instructions to [Fresh Database Deployment](07_Fresh_Database_Deployment.md).
+  Supabase's OAuth beta status and the still-pending hosted setup remain explicit.
+
+### Deployment safety helpers and local authentication proof — 2026-09-05
+
+- Added the deployment state machine, immutable Git asset snapshotter and
+  dedicated non-admin smoke-session adapter. Their contracts and remaining
+  integration gates are recorded in [Managed Service Deployment](../Operations/Managed_Service_Deployment.md).
+  They are not wired to Render or a deployment command yet and cannot currently
+  deploy anything. The existing hosted service and its settings are unchanged.
+- **27 new local helper tests pass**: previous/candidate/rollback verification,
+  semantic failure, failed build preserving the old image, concurrent deployment
+  or configuration changes, uncertain writes, retrying only the same observed
+  handle, timeout without restart, immutable Git snapshots, unsafe archive paths,
+  dirty-checkout preservation, secret/redirect boundaries, non-admin identity
+  checks and session cleanup. Full managed-service suite: **84 passed**.
+- Extended the real local Auth/PostgREST suite: the new smoke adapter acquires a
+  fresh password session for a pre-provisioned synthetic account, verifies active
+  status and the authoritative non-admin denial, and revokes only that session.
+  A same-account sentinel session remains usable and the single 2M grant remains
+  unchanged. Promotion of that synthetic account to admin causes the next smoke
+  attempt to be refused while the sentinel still survives. **17 real local Auth
+  checks pass**. No user is created by the product smoke adapter itself.
+- The first sentinel assertion used the earlier account's desktop token, which
+  had already been invalidated by the preceding MFA test. Corrected the fixture
+  to create and check a fresh same-account sentinel before testing cleanup; no
+  product session-security behavior was weakened to make the test pass.
+- Full `npm test`: compilation and **338 Node tests passed**, **2 optional skips**;
+  this includes the **84 managed-service Python tests** and **14 isolated Windows
+  publisher cases**. Account-service unit suite remains **69 passed** from the
+  preceding OAuth change. CI and the local validator compile the new helpers;
+  the Accounts workflow includes the new dependency in its path triggers.
+- A read of Render's public OpenAPI specification was blocked by the permission
+  check. A separate read-only approval was requested; no alternative network path
+  was used after that rejection. Render response parsing/workflow wiring and live
+  activation remain unfinished. No Docker, production secret, real Git commit/
+  push, release packaging or hosted deployment occurred in this continuation.
+
+### Real isolated database backup and restore — 2026-09-05
+
+- Extended `scripts/test-accounts-db.cjs` with an actual custom-format `pg_dump`
+  and `pg_restore` into a separately created synthetic database. Added
+  `scripts/accounts-restore-fingerprint.sql` to compare data digests, sequence
+  values, definitions, ownership, privileges and row-security settings. The
+  Accounts CI path filters include that SQL; the existing database job runs it.
+- The restored data preserves signed publications, ledger balances, a pending
+  provider hold, closure/retention state and private receipts. Runtime-role
+  restrictions and reconciliation still pass. Dispatching and completing the
+  restored hold twice settles once; the original database is unchanged.
+- The initial comparison exposed a test-normalization error, not a restore ACL
+  defect: `acldefault` uses lowercase `s` for sequences. Explicit owner-default
+  ACLs in the source and implicit defaults after restore provide the same
+  SELECT/UPDATE/USAGE privileges. A minimal isolated reproduction confirmed that
+  equivalence; the fingerprint now normalizes it correctly without weakening
+  ownership, privilege or business-data comparisons.
+- **All 77 real PostgreSQL checks passed.** The temporary dump and both owned
+  test databases are removed after the rehearsal. No hosted export, production
+  restore, paid backup feature or Docker operation occurred. The test Auth schema
+  is not a hosted GoTrue backup. Export encryption/expiry, provider-owned Auth
+  recovery, manual deletion replay and the chosen hosted backup arrangement
+  remain open; see [Manual Account Retention](05_Manual_Retention.md).
+
+### Render adapter and protected workflow wiring — 2026-09-05
+
+- The owner approved the previously blocked public Render specification read.
+  It succeeded without account credentials or hosted changes. The documented
+  deployment/status/service/pagination and rollback contracts now inform the
+  fixed-target adapter; the earlier documentation-access gate is resolved.
+- Added `deployment_render.py` and `deployment_main.py`, connecting the existing
+  guard, immutable snapshots, private test identity and full smoke checker.
+  The adapter checks the fixed service/workspace/repository/configuration and
+  explicitly disabled automatic deploys, never mutating those settings. It scans
+  bounded paginated history, rejects busy/ambiguous/unknown state and performs
+  only one immutable deploy POST or one previous-build rollback POST. An uncertain
+  or incomplete write response never causes an automatic retry.
+- CI wiring is opt-in on reviewed main pushes/manual runs, after both service/
+  container and Windows-publisher jobs pass. It uses a protected environment,
+  full-history immutable checkout and isolated step-scoped credentials. Main
+  workflow concurrency and the single production controller do not cancel an
+  in-flight deployment on a newer push. The job and executable independently
+  require the enable flag. Pull requests and forks cannot reach deployment.
+- The new **19 Python tests pass**, bringing deployment coverage to **46** and
+  the complete managed-service suite to **103**. Coverage includes HTTP wire
+  parsing, service/config drift, opaque cursors, unknown/busy/duplicate history,
+  redirect/size/status/transport failures, uncertain writes, exact build rollback,
+  CI rejection before network, real clean/dirty Git checkout, secret isolation,
+  snapshot preflight, private-session cleanup and safe diagnostics. An integrated
+  fake Render transport drives the real adapter and guard through verified
+  semantic rollback. This does not claim a hosted rollback occurred.
+- The assets of the last observed hosted commit
+  `d7355ab324d2246964c1cdf2d9f36311f21d1543` also pass actual read-only local Git
+  snapshot preparation, with client version `1.4.0`. A sandbox ownership rejection
+  was resolved by running that read with approval as the repository owner; no
+  Git trust configuration was weakened. This checks archived expectations only,
+  not current live service identity or authenticated behavior.
+- Full `npm test` passed: TypeScript compilation, **339 Node tests**, **2 optional
+  skips**, including **103 Python service tests** and **14 Windows publisher
+  fixtures**. The new Node contract test verifies workflow gates and secret/
+  container separation. No local Docker, hosted configuration/credential change,
+  Git commit/push or installation artifact was produced.
+- Updated the roadmap, deployment runbook, retention runbook and repository
+  index. The workflow remains disabled. Protected CI setup, live Blueprint/plan
+  reconciliation, dedicated smoke identity, owner-approved hosted deployment and
+  rollback rehearsal are still gates. Account-web hosting/OAuth, real SMTP/alert
+  delivery, owner registration/admin assignment and Windows acceptance also remain.
+
+### Current cloud readiness and recovered browser inspection — 2026-09-05
+
+- Rechecked the public managed-service health: `status: ok`, `catalogVersion:
+  "21"`, dataset `1.0.0`. The prior field projection used the new field name and
+  therefore returned null; reading the full public response confirms an older
+  contract, not an empty catalog. The current exact-release smoke intentionally
+  refuses it. Initial coordinated rollout remains necessary; no hosted request
+  with credentials, automatic deploy or rollback was attempted.
+- `app.editorlm.com` DNS did not resolve from the current machine. This is not
+  evidence that the account website is deployed. Restricted database credentials,
+  account hosting, domain setup and OAuth remain actual launch prerequisites.
+- Browser-specific CUA still timed out. After the owner asked to retry, the
+  computer-use skill's native Chrome connection succeeded. Read-only inspection
+  reconfirmed saved Resend SMTP settings without revealing its password. OAuth
+  Apps then showed **OAuth Server is disabled**, **No OAuth apps found**, and a
+  disabled New OAuth App button. Opened OAuth Server settings for the owner;
+  the toggle is off. No security setting, client, secret, account or DNS record
+  was changed. The skill requires owner action for the security setting.
+- Corrected stale current-state gates in the roadmap and this execution register:
+  the hosted cutover is verified, no old-user uplift remains, exact token display
+  needs no paid-credit ratio, Mac deferral is already recorded, and automated
+  privileged Auth administration is future work. Kept real hosted/native/email/
+  backup and release gates open. No code, package, commit or push changed in this
+  inspection; prior passing test results remain evidence for the unchanged code.
+
+### Saved OAuth setting and deployment-plan reconciliation — 2026-09-05
+
+- After the owner reported OAuth ready, native read-only inspection showed the
+  OAuth Server toggle on, Save changes disabled, dynamic registration off and
+  authorization path `/oauth/consent`. The Site URL remains the old VS Code URI
+  until account HTTPS hosting is ready. The agent changed no security setting.
+- Navigation reached the OAuth Apps page, but the native capture failed with
+  `window crop is outside captured monitor`, including the permitted recovery.
+  Browser-specific CUA also timed out. Client existence/redirects were therefore
+  not verified; the owner was asked whether EditorLM Account already exists.
+  Do not infer successful client creation or create a duplicate from this result.
+- Reconciled the repository index, capability plan and Track A/Stage 14 notes:
+  the capability database requirements are already in the verified replacement;
+  candidate 1.4.3 is not an Accounts release; no old-account uplift remains; the
+  new email/OAuth redirects replace the old callback; the stable origin is shipped;
+  rollback automation is implemented but disabled. Outbox/heartbeat/dashboard
+  automation remains deferred, not silently restored as a beta prerequisite.
+- The existing Render trigger must be reconciled before pushing; local controller
+  tests do not establish that a push is deployment-free. No commit, push, release,
+  server configuration or credential change was performed in this turn.
+
+### Account-service lifecycle diagnostics and cleanup — 2026-09-05
+
+- Review found that startup database-authority checks and client shutdown bypassed
+  request middleware. Their raw exceptions could enter ASGI hosting logs, and a
+  startup/first-client failure skipped remaining client cleanup.
+- Added five lifecycle tests first; the old implementation reproduced unsafe
+  exception propagation and incomplete cleanup. Startup still fails closed before
+  serving health or requests, now with `account_service_startup_failed` and no raw
+  diagnostic cause. Both HTTP clients are closed even after failed startup.
+  Shutdown failures remain observable using `account_service_shutdown_failed`;
+  cleanup cannot mask an earlier failure or skip the other client.
+- **All 74 account-service unit tests pass**, including the five new cases and
+  both shutdown-client failure branches. TypeScript compilation also passes.
+  The existing CI Python discovery includes the new tests automatically. This is
+  local lifecycle evidence, not proof of hosted connectivity or email delivery.
+
+### Free-host connection wait and regression checks — 2026-09-05
+
+- The full real local Auth/PostgREST/SMTP/browser integration rerun passes all
+  **17 checks** after the account-service lifecycle fix. It uses synthetic users
+  and local mail only; no hosted identity or real email was created.
+- A chronological deployment review found a mismatch between the approved
+  sleeping Free account host and the desktop's 15-second initial mutation timeout.
+  Simply increasing that timeout would spend part of the two-minute browser-proof
+  lifetime waiting for the host and could leave an uncertain email submission.
+- `accountService.ts` now waits up to 90 seconds for the fixed public account
+  `/healthz` response only on an explicit sign-in/My Account action, before taking
+  session ownership or creating proof. That read carries no email, token, API key
+  or project data; redirects and oversized/wrong-service responses are rejected.
+  It performs no idle keep-alive and no automatic retry. Failed readiness preserves
+  existing credentials/proof and gives a localized retry action without sending
+  the mutation. Sign-out during browser preparation prevents the later submission.
+- `extension.ts` shows concise English/Hebrew connection progress for both entry
+  points. Existing short mutation timeouts, refresh ownership, proof expiry and
+  one-use callback behavior remain unchanged. Actual Free-host startup and native
+  UI acceptance remain hosted gates; the local tests do not prove Render routing
+  or cold-start response behavior.
+- Four new compiled-client regression tests cover ordering, complete proof lifetime
+  after readiness, bounded anonymous request options, malformed/error/timeout
+  responses, no retry or email on failure, sign-out during waiting, and absence
+  of background wakeup calls. Existing sign-in/browser flow tests also pass.
+- Full `npm test`: **343 passed, 2 optional skips, 345 total**, including **103
+  managed-service Python tests** and **14 isolated Windows publisher cases**.
+  `npm run check:embedding-edge` confirms generated artifacts match their sources;
+  all **24 offline Deno Edge tests** pass. The account-service unit suite remains
+  **74 passed** from the preceding lifecycle run. No Docker operation, hosted
+  deployment, credential change, release artifact, commit or push was performed.
+
+### OAuth client inventory and owner handoff — 2026-09-05
+
+- Native browser inspection recovered. Both the accessibility tree and screenshot
+  now show an unfiltered **No OAuth apps found** list, with **New OAuth App**
+  enabled. This resolves the earlier uncertainty: enabling OAuth Server did not
+  also register the EditorLM Account confidential client.
+- Opened **Create a new OAuth app** without entering values or submitting it.
+  The observed form has Name, optional Logo, Redirect URIs, **Public Client**
+  (off) and **HTTP Basic Auth header (client_secret_basic)** selected by default.
+  The deployment instructions now use these actual labels. The owner must keep
+  Public Client off, enter the fixed account-server redirect, create the app and
+  retain its one-time secret privately. No key or secret was read or generated.
+- The computer-use skill requires the security-setting handoff. Server rollout,
+  credential placement and the final Windows release remain incomplete. This
+  inspection changes the next owner action, not the prior local test results.
+
+### Owner-reported OAuth completion and Render handoff — 2026-09-05
+
+- The owner reported completing OAuth client creation. No client ID or secret
+  was requested, read or copied. Current deployment notes now record this owner
+  confirmation; saved client settings and hosted authentication are not yet
+  independently verified. Do not create a duplicate client.
+- The separate account host still needs its restricted database login and private
+  credential placement. Before pushing, inspect the existing managed service's
+  automatic-deployment setting; do not resync its Blueprint or change its plan.
+- Browser-specific navigation timed out. Native navigation opened a clean tab,
+  but the subsequent Render capture was rejected by the safety check because the
+  target still appeared to be New Tab and could expose unrelated browser metadata.
+  No further capture was attempted. The next handoff is for the owner to open the
+  Render dashboard and authorize inspection of that page. No hosted setting,
+  release artifact, commit or push changed in this turn; code tests were not rerun
+  for these documentation-only updates.
+
+### Managed-service automatic deployment disabled — 2026-09-05
+
+- The service dashboard showed **After CI Checks Pass**. With the owner's
+  specific approval, changed only Auto-Deploy to **Off** and saved it. The
+  read-only control then showed **Off**, and the owner's subsequent screenshot
+  confirmed that value after reload. The service still displayed **Live** at
+  revision `d7355ab`; no deployment, suspension or plan change was requested.
+- Opened the existing Blueprint's Settings page without clicking Manual sync.
+  Its separate **Auto Sync** control is present, but the accessibility output
+  omits the selected value. Screenshot capture failed, including recovery, with
+  `window crop is outside captured monitor`. Requested the owner's screenshot
+  of that control; its state remains unknown. Do not push or sync the stale
+  Blueprint until this independent trigger and configuration drift are resolved.
+- Updated the current rollout notes. No code, credentials, build artifacts,
+  commit or push changed; code tests were not rerun for documentation updates.
+
+### Blueprint automatic synchronization disabled — 2026-09-05
+
+- The owner's screenshot established **Auto Sync = Yes**. After separate explicit
+  approval, native computer-use recovered and changed only that control to **No**
+  on Blueprint `exs-dach2d2jnfac73ci291g`. Saved the change and reloaded the page;
+  the read-only control still shows **No**, and the header shows **Sync paused**.
+- This resolves the unknown Blueprint trigger from the preceding inspection.
+  Together with the confirmed service Auto-Deploy **Off**, both automatic triggers
+  are disabled. Did not click Manual sync, deploy, disconnect, or change plan,
+  credentials, branch or Blueprint path. The checked-in Free/checks-passed YAML
+  remains unreconciled and must not be manually synchronized in its current state.
+- Updated the rollout notes and evidence only. No release, commit or push was
+  produced; code tests were not rerun for these documentation-only updates.
+
+### Account-host source prerequisite and refreshed checks — 2026-09-05
+
+- A read-only GitHub API check succeeded for repository variables and returned
+  `total_count=0`. The repository deployment-enable variable is absent, so the
+  new managed-service deployment job's explicit `== 'true'` gate is not enabled.
+  No GitHub setting or credential was changed. Both Render automatic triggers
+  remain recorded as disabled by the preceding verified owner-approved changes.
+- GitHub main is `7115c1f52401c6b1ee4fa786a9982ab6cc314caa`; its account-service
+  source path is absent. Local HEAD is still `5e73851`, with the Accounts work
+  uncommitted. The separate Render Blueprint cannot build the new service from
+  main until this source is pushed. Proposed a source-only checkpoint before
+  hosted setup; final Windows packaging remains after the rollout checks.
+- Re-ran TypeScript compilation, **56 account/client/deployment/security/outage
+  tests**, and **74 account-service Python tests**: all passed. These are local
+  results, not hosted authentication or email-delivery evidence. Restricted
+  database credentials and account-service secret placement remain unprovisioned.
+- No Docker operation, hosted database change, credential generation, new Render
+  service, installation artifact, commit or push occurred during this preflight.

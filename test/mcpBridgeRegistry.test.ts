@@ -8,6 +8,7 @@ import test from "node:test";
 
 import type { AccountAllowanceSnapshot } from "../src/embedding/models.js";
 import { LocalExtensionBridgeClient } from "../src/mcp/bridgeClient.js";
+import { EmbeddingBridgeError } from "../src/embedding/embeddingService.js";
 
 test("MCP bridge registry routes concurrent VS Code windows to their own workspaces", async () => {
   const temporary = await mkdtemp(join(tmpdir(), "editorlm-bridges-"));
@@ -54,6 +55,8 @@ async function startFakeBridge(
   allowanceTokens: number,
   id: string,
   createdAt = new Date().toISOString(),
+  behavior: "reply" | "close" | "error" = "reply",
+  observed?: () => void,
 ): Promise<{ dispose(): Promise<void> }> {
   const secret = `${id}-secret`;
   const pipeName = localPipeName(`${id}-${randomBytes(6).toString("hex")}`, registry);
@@ -68,6 +71,9 @@ async function startFakeBridge(
         socket.end(`${JSON.stringify({ ok: false, error: { code: "bridge_unauthorized", message: "Wrong secret" } })}\n`);
         return;
       }
+      observed?.();
+      if (behavior === "close") { socket.end(); return; }
+      if (behavior === "error") { socket.end(`${JSON.stringify({ ok: false, error: { code: "extension_unavailable", message: "Synthetic extension failure." } })}\n`); return; }
       socket.end(`${JSON.stringify({ ok: true, result: allowanceSnapshot(allowanceTokens) })}\n`);
     });
   });
@@ -84,6 +90,29 @@ async function startFakeBridge(
     },
   };
 }
+
+test("a lost or rejected reply never repeats managed reads or embedding in another matching window", { timeout: 5000 }, async () => {
+  for (const behavior of ["close", "error"] as const) {
+    const temporary = await mkdtemp(join(tmpdir(), "editorlm-bridge-reply-"));
+    const registry = join(temporary, "registry"), workspace = join(temporary, "project");
+    await mkdir(registry);
+    let fallbackCalls = 0, firstCalls = 0;
+    const fallback = await startFakeBridge(registry, workspace, 1, "fallback", "2026-09-05T00:00:00Z", "reply", () => { fallbackCalls++; });
+    const first = await startFakeBridge(registry, workspace, 2, "first", "2026-09-05T01:00:00Z", behavior, () => { firstCalls++; });
+    try {
+      const client = new LocalExtensionBridgeClient(registry);
+      for (const action of [
+        () => client.getSkill(workspace, { name: "editorlm-draft", requestId: "f596d54d-b970-4cbc-91de-2cc43e3672ff", clientVersion: "1.4.3" }),
+        () => client.embed(workspace, { requestId: "f596d54d-b970-4cbc-91de-2cc43e3672ff", chunks: ["synthetic"] }),
+      ]) await assert.rejects(action(), error => error instanceof EmbeddingBridgeError && error.code === "extension_unavailable");
+      assert.equal(firstCalls, 2);
+      assert.equal(fallbackCalls, 0);
+    } finally {
+      await first.dispose(); await fallback.dispose();
+      await rm(temporary, { recursive: true, force: true });
+    }
+  }
+});
 
 async function writeDescriptor(registry: string, id: string, workspaceRoot: string, pipeName: string, secret: string, createdAt: string): Promise<string> {
   const descriptorPath = join(registry, `bridge-${id}.json`);

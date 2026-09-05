@@ -1,15 +1,21 @@
+import { managedReadSignal } from "./managedReadDeadline.js";
+
 /** Production credentials may only leave for these product-owned origins.
  * Tests may inject a transport, but workspace settings cannot opt out. */
-export function trustedServiceUrl(value: string, kind: "account" | "skills", injectedTransport = false): URL {
+export function trustedServiceUrl(value: string, kind: "account" | "skills" | "account-web", injectedTransport = false): URL {
   const url = new URL(value);
-  const expected = kind === "account" ? "https://kggaqypblwbpttlovtns.supabase.co" : "https://skills.editorlm.com";
+  const expected = kind === "account" ? "https://kggaqypblwbpttlovtns.supabase.co"
+    : kind === "account-web" ? "https://app.editorlm.com" : "https://skills.editorlm.com";
   if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash || url.pathname !== "/"
     || (!injectedTransport && url.origin !== expected)) throw Error("editorlm_service_origin_invalid");
   return url;
 }
 
 export function transportOptions(timeoutMs = 120_000): Pick<RequestInit, "redirect" | "signal"> {
-  return { redirect: "error", signal: AbortSignal.timeout(timeoutMs) };
+  const operation = managedReadSignal();
+  operation?.throwIfAborted();
+  const request = AbortSignal.timeout(timeoutMs);
+  return { redirect: "error", signal: operation ? AbortSignal.any([operation, request]) : request };
 }
 
 export async function boundedJson(response: Response, limit = 1024 * 1024): Promise<unknown> {

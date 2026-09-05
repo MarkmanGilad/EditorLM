@@ -17,11 +17,11 @@ class FakeBridge implements EmbeddingBridge {
     model: "text-embedding-3-large", pricingVersion: "test-v1", inputMicrousdPerMillionTokens: 130_000,
   };
   async accountSnapshot(): Promise<AccountAllowanceSnapshot> { return this.snapshot; }
-  async embed(_root: string, request: { requestId: string; chunks: string[]; recoveryOfRequestId?: string }): Promise<{ embeddings: number[][]; usage: { totalTokens: number } }> {
+  async embed(_root: string, request: { requestId: string; chunks: string[]; recoveryOfRequestId?: string }): Promise<{ embeddings: number[][]; usage: { totalTokens: number | null; basis: "measured" | "unknown"; chargedTokens: number } }> {
     this.calls.push(request);
     return {
       embeddings: request.chunks.map((text) => text.toLowerCase().includes("alpha") ? [1, 0] : [0, 1]),
-      usage: { totalTokens: request.chunks.length * 10 },
+      usage: { totalTokens: request.chunks.length * 10, basis: "measured", chargedTokens: request.recoveryOfRequestId ? 0 : request.chunks.length * 10 },
     };
   }
 }
@@ -79,6 +79,26 @@ test("Stage 8 quote is local, execution is quote-bound, unchanged vectors are re
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("local checkpoints preserve unknown usage without inventing a zero measurement", async () => {
+  const root = await createProject();
+  const bridge = new FakeBridge();
+  bridge.embed = async (_root, request) => ({ embeddings: request.chunks.map(() => [1, 0]), usage: { totalTokens: null, basis: "unknown", chargedTokens: 0 } });
+  const service = new EditorLmEmbeddingService(root, bridge);
+  try {
+    await service.projectStatus();
+    const quote = await service.quoteEmbedding();
+    const result = await service.embedSources(quote.quoteId);
+    assert.equal(result.totalTokens, null);
+    assert.equal(result.chargedTokens, 0);
+    const store = new EmbeddingIndexStore(root);
+    try {
+      assert.equal(store.loadJobBatch(quote.quoteId, 0)?.usageBasis, "unknown");
+      assert.equal(store.completedJobSummary(quote.quoteId).actualTokens, null);
+      assert.equal(store.allVectors().length, 2);
+    } finally { store.close(); }
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 test("a corpus-map mention alone does not qualify an incomplete source for embedding", async () => {
@@ -413,13 +433,15 @@ test("Stage 8 checkpoints each successful batch before a later local interruptio
     const firstRequestId = bridge.calls[0]?.requestId;
     const interruptedStore = new EmbeddingIndexStore(root);
     try {
-      assert.equal(interruptedStore.counts().chunks, 32);
+      assert.equal(interruptedStore.counts().chunks, bridge.calls[0]!.chunks.length);
+      assert.ok(bridge.calls[0]!.chunks.length <= 8);
     } finally {
       interruptedStore.close();
     }
 
     const completed = await service.embedSources(quote.quoteId);
     assert.equal(completed.embeddedChunks, quote.changedChunkCount);
+    assert.ok(bridge.calls.every(call => call.chunks.length <= 8 && call.chunks.reduce((sum, text) => sum + text.length, 0) <= 24_000));
     assert.equal(bridge.calls.filter((call) => call.requestId === firstRequestId).length, 1, "the durable first batch is not submitted again");
     const completedStore = new EmbeddingIndexStore(root);
     try {

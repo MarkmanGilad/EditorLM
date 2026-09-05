@@ -3,13 +3,15 @@ import { randomBytes } from "node:crypto";
 import type { SourceInventory } from "../sources/sourceDiscovery.js";
 import type { BasicProcessingSummary } from "../sources/basicProcessing.js";
 import type { EditorLmAccountState } from "../gateway/accountService.js";
-export type PanelAction = "open-setup" | "open-welcome" | "start-sign-in" | "sign-out";
+import type { EditorLmAccountDisplay } from "../gateway/accountSnapshot.js";
+export type PanelAction = "open-setup" | "open-welcome" | "start-sign-in" | "sign-out" | "my-account" | "refresh-account";
 
 export interface EditorLmPanelState {
   initialized: boolean;
   usageConsentAccepted?: boolean;
   accountState?: EditorLmAccountState;
   accountStatusError?: string;
+  accountDisplay?: EditorLmAccountDisplay;
   signInEmail?: string;
   primaryAction?: PanelAction;
   sourceInventory?: SourceInventory;
@@ -21,6 +23,9 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
   const usageConsentAccepted = state.usageConsentAccepted ?? true;
   const accountState = state.accountState ?? "active";
   const setupAllowed = accountState === "active";
+  const snapshotExpiry = state.accountDisplay?.snapshot && !state.accountDisplay.stale
+    ? Date.parse(state.accountDisplay.snapshot.expiresAt) : NaN;
+  const refreshDelay = Number.isFinite(snapshotExpiry) ? Math.max(1, Math.min(300_001, snapshotExpiry - Date.now() + 1)) : undefined;
   const action = !usageConsentAccepted
     ? '<button class="primary" data-command="open-welcome">Review Usage Terms</button>'
     : state.primaryAction && setupAllowed
@@ -48,20 +53,30 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
     code { color: var(--vscode-textPreformat-foreground); font-family: var(--vscode-editor-font-family); }
     button { background: var(--vscode-button-background); border: 0; border-radius: 3px; color: var(--vscode-button-foreground); cursor: pointer; font: inherit; padding: 8px 10px; text-align: left; width: 100%; }
     button:hover { background: var(--vscode-button-hoverBackground); }
+    .account-balance { border-top: 1px solid var(--vscode-widget-border); margin: 12px 0; padding-top: 12px; }
+    .account-balance p { margin: 5px 0; }
+    .account-balance strong { font-size: 22px; overflow-wrap: anywhere; }
+    .account-balance details, .account-options { font-size: 12px; margin: 10px 0; }
+    summary { cursor: pointer; padding: 4px 0; }
+    .account-options button { margin-top: 8px; }
+    .account-time { font-size: 11px; color: var(--vscode-descriptionForeground); }
+    :focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 3px; }
   </style>
 </head>
 <body>
   <main>
     <p class="status">Project: ${state.initialized ? "initialized" : "not initialized"}</p>
     ${getAccountStatusHtml(accountState, state.accountStatusError)}
-    ${accountState === "active" ? '<button data-command="sign-out">Sign Out or Change Account</button>' : ""}
     ${state.signInEmail ? `<div class="notice"><p><strong>Check your email to finish registration.</strong></p><p>EditorLM sent a confirmation link to <code>${escapeHtml(state.signInEmail)}</code>.</p><p>Open the email, click the link, and allow the browser to return to VS Code. Keep VS Code open. If it does not arrive, check Spam or Junk.</p></div>` : ""}
     ${action}
     ${state.initialized && usageConsentAccepted ? '<div class="agent-direction">Ask the agent how to continue</div>' : ""}
+    ${getAccountBalanceHtml(state.accountDisplay)}
+    ${!["signed-out", "unconfigured"].includes(accountState) ? '<button data-command="my-account">My Account</button><details class="account-options"><summary>Account options</summary><button data-command="refresh-account">Refresh balance</button><button data-command="sign-out">Sign Out or Change Account</button></details>' : ""}
     ${state.initialized && state.sourceInventory ? getSourceInventoryHtml(state.sourceInventory, state.basicProcessing) : ""}
   </main>
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
+    ${refreshDelay === undefined ? "" : `setTimeout(() => vscode.postMessage({ command: 'refresh-account' }), ${refreshDelay});`}
     document.querySelectorAll('button[data-command]').forEach((button) => {
       button.addEventListener('click', () => vscode.postMessage({ command: button.dataset.command, language: button.dataset.language }));
     });
@@ -76,8 +91,16 @@ function getAccountStatusHtml(accountState: EditorLmAccountState, statusError?: 
   }
   const message = accountState === "unconfigured"
     ? "EditorLM account service is not configured."
-    : accountState === "pending"
-      ? "Your EditorLM account is waiting for a beta invitation."
+    : accountState === "invited"
+      ? "Your account is awaiting activation. Contact the beta owner."
+      : accountState === "suspended"
+        ? "Your account is paused. Your tokens and local files are kept. Open My Account or contact the beta owner."
+      : accountState === "closing"
+        ? "Your account is closing. New service work is disabled. Open My Account to check its progress."
+      : accountState === "deleted"
+        ? "Your account is closed. Your local project files are unchanged."
+      : accountState === "missing"
+        ? "You are signed in, but your EditorLM account record was not found. Retry, or contact the beta owner."
       : accountState === "unavailable"
         ? `EditorLM could not verify your account status.${statusError ? ` ${accountStatusDetail(statusError)}` : ""}`
         : "Sign in to your EditorLM account.";
@@ -87,15 +110,34 @@ function getAccountStatusHtml(accountState: EditorLmAccountState, statusError?: 
 function accountStatusDetail(error: string): string {
   if (error === "editorlm_account_refresh_busy") return "Another VS Code window is refreshing it; wait briefly and retry.";
   if (error === "editorlm_account_refresh_timeout") return "The refresh timed out; check the connection and retry.";
-  return error;
+  if (error === "editorlm_account_configuration_invalid" || error === "editorlm_account_response_invalid") return "Please retry. If this continues, contact the beta owner.";
+  return "Check your connection and retry.";
 }
 
 function getAccountAction(accountState: EditorLmAccountState, signInEmail?: string): string {
-  if (accountState !== "signed-out" && accountState !== "unavailable") return "";
-  const label = accountState === "unavailable"
-    ? "Sign In Again to EditorLM"
-    : signInEmail ? "Send Another Registration Email" : "Register or Sign In to EditorLM";
+  if (accountState === "unavailable" || accountState === "missing") return '<button class="primary" data-command="refresh-account">Retry connection</button>';
+  if (accountState !== "signed-out") return "";
+  const label = signInEmail ? "Send Another Registration Email" : "Register or Sign In to EditorLM";
   return `<button class="primary" data-command="start-sign-in">${label}</button>`;
+}
+
+function getAccountBalanceHtml(display?: EditorLmAccountDisplay): string {
+  if (!display || display.state === "signed-out" || display.state === "unconfigured") return "";
+  const snapshot = display.snapshot;
+  if (!snapshot) return '<p class="account-time">Embedding balance unavailable. Open My Account or retry.</p>';
+  const available = snapshot.allowanceTokens - snapshot.usedTokens - snapshot.reservedTokens;
+  const updated = escapeHtml(new Date(snapshot.fetchedAt).toLocaleString());
+  return `<section class="account-balance" aria-label="Embedding tokens">
+    ${display.stale ? '<p class="warning">Last known balance — not refreshed.</p>' : ""}
+    <p>Available embedding tokens</p><strong>${available.toLocaleString("en-US")}</strong>
+    <details><summary>Balance details</summary>
+      <p>Used: ${snapshot.usedTokens.toLocaleString("en-US")}</p>
+      <p>Reserved for work in progress: ${snapshot.reservedTokens.toLocaleString("en-US")}</p>
+      <p class="account-time">Updated: ${updated}</p>
+    </details>
+    ${display.stale ? `<p class="account-time">Last updated: ${updated}</p>` : ""}
+    ${!display.stale && display.state === "active" && available === 0 ? '<p class="notice">No embedding tokens available. Open My Account to request more. Running out of tokens does not disable managed skills.</p>' : ""}
+  </section>`;
 }
 
 function getActionButton(action: PanelAction): string {

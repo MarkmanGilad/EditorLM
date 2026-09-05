@@ -1,5 +1,5 @@
 export const embeddingModel = "text-embedding-3-large";
-export const embeddingIndexSchemaVersion = 4;
+export const embeddingIndexSchemaVersion = 5;
 
 export interface PageSpan {
   pageNumber: number;
@@ -41,21 +41,10 @@ export interface EmbeddingChunk {
   pageEnd?: number;
   pages?: number[];
   pageSpans?: PageSpan[];
-  estimatedTokens: number;
+  inputTokens: number;
 }
 
-export interface AccountAllowanceSnapshot {
-  schemaVersion: 1;
-  fetchedAt: string;
-  expiresAt: string;
-  accountStatus: "active" | "pending";
-  allowanceTokens: number;
-  usedTokens: number;
-  reservedTokens: number;
-  model: string;
-  pricingVersion: string;
-  inputMicrousdPerMillionTokens?: number;
-}
+export type AccountAllowanceSnapshot = import("../gateway/accountSnapshot.js").EditorLmAllowanceSnapshot;
 
 export interface EmbeddingQuote {
   quoteId: string;
@@ -66,7 +55,7 @@ export interface EmbeddingQuote {
   chunkCount: number;
   changedChunkCount: number;
   reusedChunkCount: number;
-  estimatedTokens: number;
+  inputTokens: number;
   allowanceRemainingBefore: number;
   allowanceRemainingAfterMaximum: number;
   model: string;

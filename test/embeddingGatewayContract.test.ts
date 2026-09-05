@@ -3,7 +3,7 @@ import test from "node:test";
 
 import {
   EditorLmEmbeddingGatewayError,
-  estimateEmbeddingReservationTokens,
+  countEmbeddingInputTokens,
   parseEmbeddingRequest,
 } from "../src/gateway/embeddingContract.js";
 
@@ -16,10 +16,10 @@ test("Stage 7 accepts only the fixed embedding model and chunk-only request shap
 
   assert.equal(request.model, "text-embedding-3-large");
   assert.equal(request.chunks.length, 2);
-  assert.ok(request.estimatedTokens > 0);
+  assert.ok(request.inputTokens > 0);
 });
 
-test("Stage 7 reserves tokenizer-counted multilingual tokens with bounded padding", () => {
+test("reserves exact multilingual input tokens without padding", () => {
   const chunks = ["English text", "טקסט בעברית"];
   const request = parseEmbeddingRequest({
     requestId: "f596d54d-b970-4cbc-91de-2cc43e3672ff",
@@ -27,13 +27,13 @@ test("Stage 7 reserves tokenizer-counted multilingual tokens with bounded paddin
     chunks,
   });
 
-  assert.equal(request.estimatedTokens, estimateEmbeddingReservationTokens(chunks));
-  assert.ok(request.estimatedTokens < chunks.reduce((total, chunk) => total + new TextEncoder().encode(chunk).byteLength, 0));
+  assert.equal(request.inputTokens, countEmbeddingInputTokens(chunks));
+  assert.ok(request.inputTokens < chunks.reduce((total, chunk) => total + new TextEncoder().encode(chunk).byteLength, 0));
 });
 
-test("Stage 7 adds bounded reservation padding for very short embedding inputs", () => {
-  assert.ok(estimateEmbeddingReservationTokens(["a"]) >= 9);
-  assert.ok(estimateEmbeddingReservationTokens(["a", "ב"]) > estimateEmbeddingReservationTokens(["a"]));
+test("one-token input reserves exactly one token", () => {
+  assert.equal(countEmbeddingInputTokens(["a"]), 1);
+  assert.ok(countEmbeddingInputTokens(["a", "ב"]) > countEmbeddingInputTokens(["a"]));
 });
 
 test("Stage 7 rejects source identifiers, paths, arbitrary models, and unsafe batches", () => {

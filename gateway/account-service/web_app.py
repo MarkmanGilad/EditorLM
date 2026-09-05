@@ -1,0 +1,228 @@
+"""Server-rendered sign-in completion; no public signup form or browser tokens."""
+from __future__ import annotations
+
+import html
+from contextlib import asynccontextmanager
+from pathlib import Path
+from urllib.parse import parse_qs
+
+from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from pydantic import BaseModel, ConfigDict, Field
+
+from auth_provider import AuthFault
+from account_routes import register_account_routes
+from admin_routes import register_admin_routes
+from closure_routes import register_closure_routes
+from browser_handoff import BrowserHandoff
+from browser_routes import register_browser_routes
+from browser_sessions import BrowserSessions
+from email_signin import EmailSignIn, SignInFault
+
+COOKIE = "__Secure-editorlm-completion"
+SECURITY_HEADERS = {
+    "Cache-Control": "no-store", "Pragma": "no-cache", "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
+    "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src data:; form-action 'self' vscode:; base-uri 'none'; frame-ancestors 'none'",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+}
+
+
+class SafeRequests:
+    def __init__(self, app, origin: str):
+        self.app, self.origin = app, origin
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        started = False
+
+        async def safe_send(message):
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+                message["headers"] = list(message.get("headers", [])) + [(k.lower().encode(), v.encode()) for k, v in SECURITY_HEADERS.items()]
+            await send(message)
+
+        if scope["method"] in {"POST", "PUT", "PATCH", "DELETE"}:
+            headers = dict(scope["headers"])
+            origin = headers.get(b"origin")
+            if origin is not None and origin != self.origin.encode():
+                return await JSONResponse({"error": "request_not_allowed"}, 403)(scope, receive, safe_send)
+            body = bytearray()
+            while True:
+                message = await receive()
+                if message["type"] == "http.disconnect":
+                    return
+                body.extend(message.get("body", b""))
+                if len(body) > 8192:
+                    return await JSONResponse({"error": "request_too_large"}, 413)(scope, receive, safe_send)
+                if not message.get("more_body", False):
+                    break
+            first = True
+
+            async def replay_receive():
+                nonlocal first
+                if first:
+                    first = False
+                    return {"type": "http.request", "body": bytes(body), "more_body": False}
+                return await receive()
+            actual_receive = replay_receive
+        else:
+            actual_receive = receive
+        try:
+            await self.app(scope, actual_receive, safe_send)
+        except Exception:
+            # Database/transport failures must not produce traceback logs with
+            # request values. No generic exception text is sent or retained.
+            if started:
+                raise RuntimeError("account_service_request_failed") from None
+            await JSONResponse({"error": "account_service_unavailable"}, 503)(scope, actual_receive, safe_send)
+
+
+class StartSignIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    email: str = Field(min_length=3, max_length=254)
+    state: str = Field(pattern=r"^[a-f0-9]{64}$")
+    challenge: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
+    locale: str = Field(default="en", pattern=r"^(en|he)$")
+
+
+class RedeemSignIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    state: str = Field(pattern=r"^[a-f0-9]{64}$")
+    code: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
+    verifier: str = Field(pattern=r"^[A-Za-z0-9_-]{43,128}$")
+
+
+def page(title: str, message: str, *, locale="en", form: str = "", status=200) -> HTMLResponse:
+    language, direction = ("he", "rtl") if locale == "he" else ("en", "ltr")
+    content = f"""<!doctype html><html lang="{language}" dir="{direction}"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{html.escape(title)} · EditorLM</title><link rel="stylesheet" href="/assets/account.css"></head>
+<body><main><div class="brand">EditorLM</div><h1>{html.escape(title)}</h1>
+<p>{html.escape(message)}</p>{form}</main></body></html>"""
+    return HTMLResponse(content, status_code=status)
+
+
+def expired_page() -> HTMLResponse:
+    return page("Open EditorLM to try again", "This sign-in link is no longer available. Request a new email from EditorLM.", status=410)
+
+
+def create_app(flow: EmailSignIn, web_origin: str, gateway=None) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app):
+        normal_exit = False
+        try:
+            try:
+                await run_in_threadpool(flow.store.verify_authority)
+            except Exception:
+                # ASGI startup errors bypass request middleware and are logged
+                # by the host. Never expose raw database/connection diagnostics.
+                raise RuntimeError("account_service_startup_failed") from None
+            yield
+            normal_exit = True
+        finally:
+            cleanup_failed = False
+            for client in (flow.provider, gateway):
+                if client is not None:
+                    try:
+                        client.close()
+                    except Exception:
+                        cleanup_failed = True
+            # Attempt both closes, including after failed startup. Cleanup must
+            # neither mask the primary failure nor expose client diagnostics.
+            if cleanup_failed and normal_exit:
+                raise RuntimeError("account_service_shutdown_failed") from None
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app.add_middleware(SafeRequests, origin=web_origin)
+    sessions = BrowserSessions(flow.store, flow.provider, clock=flow.clock)
+    handoff = BrowserHandoff(flow.store, flow.provider, sessions, web_origin, clock=flow.clock)
+    register_browser_routes(app, handoff, sessions, web_origin, page)
+    register_account_routes(app, sessions, gateway, web_origin, page)
+    register_admin_routes(app, sessions, gateway, web_origin, page)
+    register_closure_routes(app, sessions, gateway, web_origin, page)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request, error):
+        # FastAPI's normal validation response includes submitted values.
+        return JSONResponse({"error": "sign_in_request_invalid"}, 400)
+
+    @app.exception_handler(SignInFault)
+    async def sign_in_fault(request, error):
+        if error.code == "sign_in_rate_limited":
+            return JSONResponse({"error": error.code}, 429, headers={"Retry-After": "60"})
+        status = 503 if error.code == "sign_in_unavailable" else 400 if error.code == "sign_in_request_invalid" else 410
+        return JSONResponse({"error": error.code}, status)
+
+    @app.exception_handler(AuthFault)
+    async def auth_fault(request, error):
+        # A failed/uncertain consumed exchange requires a new sign-in, not replay.
+        return JSONResponse({"error": "sign_in_restart_required"}, 410)
+
+    @app.get("/healthz")
+    def health():
+        return {"status": "ok", "service": "editorlm-account"}
+
+    @app.get("/assets/account.css")
+    def stylesheet():
+        return Response(Path(__file__).with_name("account.css").read_text(encoding="utf8"), media_type="text/css")
+
+    @app.post("/api/sign-in/start")
+    def start(body: StartSignIn):
+        flow.start(body.email, body.state, body.challenge, body.locale)
+        return {"status": "email_requested"}
+
+    @app.get("/auth/complete")
+    def complete(request: Request):
+        values = request.query_params
+        if set(values) != {"state", "code"} or len(values.getlist("state")) != 1 or len(values.getlist("code")) != 1:
+            return expired_page()
+        try:
+            view = flow.complete(values["state"], values["code"])
+        except SignInFault:
+            return expired_page()
+        response = RedirectResponse("/auth/complete/view", 303)
+        response.set_cookie(COOKIE, view, max_age=300, secure=True, httponly=True, samesite="lax", path="/auth")
+        return response
+
+    @app.get("/auth/complete/view")
+    def view(request: Request):
+        try:
+            current = flow.view(request.cookies.get(COOKIE, ""))
+        except SignInFault:
+            return expired_page()
+        hebrew = current["locale"] == "he"
+        if current["complete"]:
+            return page("התחברת בהצלחה" if hebrew else "You’re signed in",
+                        "חזור ל־EditorLM כדי להמשיך." if hebrew else "Return to EditorLM to continue.", locale=current["locale"])
+        title = "המשך ב־EditorLM" if hebrew else "Continue in EditorLM"
+        message = "פתח את EditorLM שבו ביקשת להתחבר. ההתחברות תושלם שם." if hebrew else "Open the EditorLM window where you requested this email. Sign-in will finish there."
+        button = "פתיחת EditorLM" if hebrew else "Open EditorLM"
+        form = f'<form method="post" action="/auth/complete/open"><input type="hidden" name="csrf" value="{html.escape(current["csrf"], quote=True)}"><button type="submit">{button}</button></form>'
+        return page(title, message, locale=current["locale"], form=form)
+
+    @app.post("/auth/complete/open")
+    async def open_desktop(request: Request):
+        if request.headers.get("origin") != web_origin or request.headers.get("content-type", "").split(";", 1)[0] != "application/x-www-form-urlencoded":
+            return JSONResponse({"error": "request_not_allowed"}, 403)
+        try:
+            fields = parse_qs((await request.body()).decode("ascii"), strict_parsing=True, max_num_fields=2)
+            if set(fields) != {"csrf"} or len(fields["csrf"]) != 1:
+                raise ValueError()
+            url = await run_in_threadpool(flow.open_desktop, request.cookies.get(COOKIE, ""), fields["csrf"][0])
+        except (ValueError, UnicodeError, SignInFault):
+            return expired_page()
+        return RedirectResponse(url, 303)
+
+    @app.post("/api/sign-in/redeem")
+    def redeem(body: RedeemSignIn):
+        session = flow.redeem(body.state, body.code, body.verifier)
+        return {"accessToken": session.access_token, "refreshToken": session.refresh_token,
+                "expiresIn": session.expires_in, "userId": session.user_id}
+
+    return app

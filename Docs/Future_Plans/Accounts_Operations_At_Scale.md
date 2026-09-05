@@ -20,7 +20,7 @@ The first beta is distributed by the owner sending installer links to named user
 | Per-account daily usage aggregates and retained reporting windows | Trend and per-account analysis over a labelled retention window | Provider usage, model and rate are still captured durably per dispatch in A1. Aggregation is a later read over that data. |
 | Durable rejection accounting and skill attempt/authorization/delivery telemetry | Counts rejections and skill calls at their trusted boundary, outside transactions that roll back | Diagnostic rather than protective. The rate-limit counters remain unsuitable as a historical source, which is why this needs real work when it is done. |
 
-**Kept in A6 for the beta:** the absorbed-cost thresholds and their alerts, the provider-spend circuit breaker with its pause and resume procedure, the grant kill switch, and the durable per-dispatch capture of provider usage, model and rate. These protect money and cannot be reconstructed after the fact.
+**Kept in A6 for the beta:** anomaly alerts, audited manual provider pause/resume, the grant kill switch, and durable per-dispatch capture of usage, model and rate. **Owner decision, 2026-09-05: no daily or weekly cap.** Optional automatic spend caps remain available but disabled (`NULL`); users exhaust their token balance and receive more only by manual grant. Enabling future caps requires an explicit owner decision.
 
 ## Deferred from A2 — repeat-grant prevention
 
@@ -62,12 +62,12 @@ The administrator page itself is built for the beta: account lookup, credit gran
 | Scheduled purge jobs for usage aggregates, audit records, closed notification records and expired redemption identifiers | Automatic deletion at each record's own expiry, measured from its own starting event | The approved retention policy stands unchanged and is executed as a documented manual procedure. At beta scale the number of records is small and the owner performs it. |
 | Cleanup freshness alerting | Alerts when the last successful cleanup is more than 26 hours old | Not applicable without a scheduled job. |
 | Restore-replay procedure | Reapplies deletions after a restore, before service resumes | Required from the first restore of a database holding other people's data. Until then the database is rebuilt from the baseline schema. |
-| Expiry-boundary test suite | Leap-year and UTC boundary cases, no retention reset on lookup, key-rotation continuity | Written together with the automation. The eligibility check still enforces expiry at read time in the beta. |
+| Automated cleanup and redemption-key test suite | Scheduler/restore replay and future redemption-key rotation continuity | Current manual retention already has real PostgreSQL UTC/leap-year, expiry, legal-hold and idempotency checks. Scheduler-specific and not-yet-built redemption tests accompany those deferred features. |
 
 **Kept in A5 for the beta:** confirmed deletion with its warning and separate credit-cancellation confirmation, the atomic closure adjustment and its preconditions (all work reconciled, no entitlement hold and no outstanding recovery request), removal of email and display name on deletion, and the rule that account deletion never touches local project files.
 
 ## What must not be deferred with these
 
 - Retention promises made to users are unaffected. Deferring the automation defers *how* deletion happens, never *whether* it happens or when it is due.
-- The absorbed-cost budget, circuit breaker and kill switch stay in the beta. They are the controls that stop an unbounded provider bill.
+- Manual pause, the grant kill switch and anomaly alerts stay in the beta. Daily/weekly spend caps are optional and disabled; do not reinstate the superseded 5 USD weekly default when implementing the deferred operations features.
 - Per-dispatch capture of provider usage, model and price version stays in the beta. Aggregation can be added later over retained rows; usage that was never captured cannot.

@@ -1,0 +1,246 @@
+# Accounts — Beta operating controls
+
+## Status and authority
+
+- Applies to the fresh baseline through `008_direct_alerts.sql`, not the historical
+  migration chain. Local test evidence is in [Execution Evidence](04_Execution_Evidence.md).
+- The owner-executed fresh database replacement is verified; signup/grants/checkout
+  remain disabled. Hosted account/Edge service rollout and activation are pending.
+  See [Fresh Database Deployment](07_Fresh_Database_Deployment.md).
+- Use an authorized database-operator connection. Runtime roles, including the
+  account web service and embedding worker, cannot execute these private actions.
+- The operator's `actor_id` must be an active, verified EditorLM administrator.
+  This is separate from the Supabase project/organization administrator.
+- Use a fresh UUID for each new action; keep it for retries of that exact action.
+  Reusing an ID with different settings or a different reason is rejected.
+- Examples below use `psql` variables set to inspected values. Never place
+  passwords, sender keys, user documents or identifying reasons in these scripts.
+
+## Approved beta settings
+
+Owner decision, 2026-09-05:
+
+- Eligible verified signup: 2,000,000 embedding tokens.
+- No daily or weekly token/spend cap. No time-based refill or credit expiry.
+- An exhausted user requests more; the owner makes a manual grant in Admin.
+- Codex/Claude subscriptions remain separate and are paid directly by users.
+- Checkout remains disabled. Payment and company billing are future work.
+- The optional spend caps remain implemented for future use, disabled as `NULL`.
+- Anomaly alerts do not pause usage or remove credit. The operator can pause
+  provider calls during an incident; already-dispatched work still settles.
+
+Inspect the non-secret state:
+
+```sql
+select signup_enabled, grants_enabled, checkout_enabled, provider_paused,
+       pause_reason, signup_grant_tokens, provider_daily_limit_microusd,
+       absorbed_weekly_limit_microusd, recovery_alert_basis_points
+from public.embedding_service_config where singleton;
+```
+
+The two limit columns must be `NULL` in this beta. A missing budget is not an
+error or a reason to block signup. Signup and grants still require the separately
+approved release activation; their fresh-baseline defaults are disabled.
+
+## First EditorLM administrator
+
+Only after the owner's new account is active and verified, inspect its new UUID
+and explicitly assign the role:
+
+```sql
+select editorlm_private.bootstrap_editorlm_admin(
+  :'account_id'::uuid, :'action_id'::uuid, :'reason');
+```
+
+This action does not create or activate an account. The fresh deployment must
+arrange the owner's initial verified account through its reviewed signup or
+invitation step first. There is no automatic role based on email or user metadata.
+Assignment and its audit commit together; a second first-administrator assignment
+is rejected. Never reuse the UUID of a deleted test Auth user.
+
+## Configure and pause
+
+Keep both caps disabled, without changing signup, grants or an existing pause:
+
+```sql
+select editorlm_private.configure_editorlm_operations(
+  :'actor_id'::uuid, :'action_id'::uuid,
+  '{"provider_daily_limit_microusd":null,"absorbed_weekly_limit_microusd":null}',
+  :'reason');
+```
+
+For an actual incident, pause new provider dispatch:
+
+```sql
+select editorlm_private.configure_editorlm_operations(
+  :'actor_id'::uuid, :'action_id'::uuid, '{"provider_paused":true}', :'reason');
+```
+
+The same action supports separate `signup_enabled` and `grants_enabled` booleans.
+Changes do not alter balances. `checkout_enabled:true` is rejected until the paid
+lifecycle exists. Changing `provider_paused` to false is deliberately not accepted
+here: use the explicit resume action below.
+
+Positive integer microdollar values can enable the optional spend caps in a future
+owner-approved configuration. Daily cost covers the current UTC day; absorbed
+cost covers the rolling seven days. Both conservatively include estimated pending
+dispatch cost, even from a previous day. Concurrent dispatch checks serialize.
+At or above an enabled limit, new dispatch pauses and an incident records the
+measured/estimated basis. No such automatic cap is enabled for this beta.
+
+## Resume
+
+Review the incident and pending work, then use a **new** action ID:
+
+```sql
+select editorlm_private.resume_editorlm_provider(
+  :'actor_id'::uuid, :'action_id'::uuid, :'reason');
+```
+
+An explicitly enabled cap still exceeded by current exposure prevents resume.
+With both caps disabled, no numeric budget is required. Disabling a cap alone
+does not resume service. Retrying an older successful resume returns its receipt
+without undoing a later pause. Minimal configuration/resume receipts survive
+annual audit cleanup for the service lifetime.
+
+## Anomalies, not quotas
+
+- Uncharged recovery above 2% of charged tokens alerts at account and aggregate
+  level for the UTC day. Exactly 2% does not alert.
+- Positive recovery with no charged tokens that day also alerts; there is no
+  division-by-zero fallback that would hide it.
+- Unknown provider usage remains unknown, uncharged, and explicitly estimated
+  for cost/recovery exposure. Do not present the estimate as measured tokens.
+- Above-reservation usage and malformed provider results retain their separate
+  incidents. Investigate and reconcile rather than silently changing a balance.
+- Review ownership and retention follow [Manual Retention](05_Manual_Retention.md).
+- Direct email delivery remains a deployment gate. Incident rows are not proof
+  that a message reached the owner. Notification outbox, digest and scheduling
+  remain deferred; an email failure must not undo a completed settlement.
+
+### Implemented direct embedding-incident email
+
+- The embedding gateway claims only incidents linked to that verified request.
+  One message contains its related account/aggregate events, using allowlisted
+  codes, UUIDs, timestamps and numeric metrics. No source text, prompts, vectors,
+  request fingerprints, arbitrary exception messages or caller-selected recipient.
+- Resend receives one bounded HTTPS attempt after accounting has committed.
+  `EdgeRuntime.waitUntil` retains it without delaying the embedding response;
+  this is not a persistent queue or automatic retry service.
+- Concurrent claims cannot send the same incident twice. A stable Resend
+  idempotency key identifies the attempt. Rejected/uncertain sends remain visible
+  in `mail_status` / `mail_error_code`; a killed background process can leave
+  `attempting`, which the operator must review. No silent automatic resend.
+- `accepted` means only provider acceptance, not inbox delivery. `notified_at`
+  remains unset without separate delivery evidence; the incident stays unresolved.
+- A private UTC counter allows at most 20 embedding-alert emails/day, protecting
+  part of Resend Free's shared sending capacity. Other senders still use that
+  same provider quota. Suppression is visible on the incident and in sanitized
+  logs. **This email allowance does not limit tokens or pause embedding.**
+- Inspect failed, unknown, suppressed or long-running attempts through the
+  authorized database operator connection. Do not delete an uncertain provider
+  hold or alter accounting to clear an email warning.
+- Required Edge secrets/settings: `EDITORLM_ALERT_RESEND_KEY` (sending-only key
+  restricted to the verified domain), `EDITORLM_ALERT_FROM`,
+  `EDITORLM_ALERT_RECIPIENT`, and `EDITORLM_ALERT_REPLY_TO`. Mailboxes are bare
+  addresses; the adapter supplies the fixed EditorLM display name. Never put
+  these credentials in the extension, account-web process or repository.
+- This path covers durable embedding usage/recovery/spend/uncertain-dispatch
+  incidents. Wider managed-service/rate-limit alerts and real delivery acceptance
+  still require operational rollout evidence; do not call all A6 alerts complete.
+
+## Email service — SMTP saved; delivery test pending
+
+The owner approved **Resend Free** on 2026-09-05. Its published allowance is 3,000
+emails per month, with a 100-email daily limit. These are the email provider's
+limits, not EditorLM embedding limits. Sign-in and alerts share that allowance;
+separate credentials do not create independent quotas. See the [current limits](https://resend.com/docs/knowledge-base/account-quotas-and-limits)
+and [Supabase SMTP setup](https://resend.com/docs/send-with-supabase-smtp).
+
+Before testing with friends:
+
+1. Completed: the owner created the free account; `notify.editorlm.com` is verified.
+2. Completed: the three approved DNS records were added, preserving existing mail routing.
+3. Configure the verified sender, support reply address and server-only credentials.
+4. Use Resend SMTP for Supabase Auth and its HTTPS API for direct server alerts.
+   Do not give the account-web process a Supabase service-role key.
+5. Keep tracking disabled on authentication mail. Verify templates, failed-send
+   behaviour and inbox delivery. Bound alert traffic so it cannot consume the
+   whole sign-in allowance; do not claim the single free account isolates quotas.
+6. Record a real sign-in and a synthetic, non-customer incident delivery. No
+   automatic paid upgrade; exceeding the free allowance requires an owner decision.
+
+The owner created Resend and approved adding `notify.editorlm.com` and its three
+DNS records on 2026-09-05. Cloudflare now contains the exact DKIM TXT and
+`send.notify` SPF TXT / MX records supplied by Resend, with Auto TTL and MX
+priority 10. The pre-existing `skills.editorlm.com` CNAME is unchanged. No root
+MX, root DMARC, receiving setup or automatic Cloudflare permission was changed.
+Resend's chosen region is Tokyo (`ap-northeast-1`). The domain and all three
+required DNS records showed **Verified** in Resend on 2026-09-05.
+
+With the owner's approval, Supabase SMTP was configured with sender
+`signin@notify.editorlm.com`, name `EditorLM`, host `smtp.resend.com`, port `465`
+and username `resend`. The existing 60-second per-user email interval was kept.
+The owner entered the Resend API key directly and confirmed a successful save.
+Prefer a separate sending-only key scoped to `notify.editorlm.com` for Supabase;
+never paste the key in chat or store it in this repository.
+
+After the owner's confirmation, a reload showed SMTP enabled, the expected host,
+port and sender name, and a disabled Save changes button. The owner's screenshot
+also showed the correct sender address and `resend` username. No key value was
+requested or inspected. The earlier precaution against reloading an unsaved form
+is resolved; this does not by itself prove delivery or API-key validity.
+
+Alert keys and real inbox delivery remain pending.
+The direct alert adapter is tested locally, not deployed. Do not distribute the
+new account flow before the remaining checks pass.
+
+## Account-service hosting — Free approved; not provisioned
+
+The account service can use Render's native Python runtime; it needs no local
+Docker installation. The existing managed-skill service remains separate, with
+its current configuration untouched. The owner approved Render Free for the new
+account service on 2026-09-05. No paid account-service plan or upgrade is approved.
+
+Render's [Free service limits](https://render.com/docs/free) include sleeping
+after 15 idle minutes and about a minute to wake, with 750 running hours shared
+by Free services in one workspace. Exhausting those hours suspends its Free web
+services for the rest of the month. Free hosting therefore needs an explicit
+beta usability/capacity decision, not an assumption that each service gets its
+own allowance. Live dashboard inspection found the existing managed service on
+`0.5c-512mb`, not Free. The shared-hours warning applies if other Free services
+are present; do not downgrade the existing service based on the stale `free`
+value in its original `render.yaml`. Do not add keep-alive traffic to evade the
+platform's idle policy.
+
+The desktop now allows a 90-second public `/healthz` connection wait only when
+the user explicitly starts sign-in or opens My Account. It sends no email, token,
+key or project data in that read, and creates the expiring sign-in/browser proof
+only after the expected account-service response arrives. Session locks are not
+held during the wait; sign-out remains available. Both entry points show concise
+English/Hebrew connection progress. Background status checks do not wake the host.
+An unavailable, invalid or timed-out response gives a retry action without
+repeating a mutation, sending email or clearing existing credentials. The normal
+mutation timeouts and one-use proof lifetimes are unchanged. Local ordering and
+failure tests pass; a real cold-start round trip on Render Free is still part of
+hosted/Windows acceptance, not proved by these simulated responses.
+
+The [native FastAPI deployment guide](https://render.com/docs/deploy-fastapi)
+supports the existing Python app. Use root `gateway/account-service`, build
+`python -m pip install -r requirements.txt`, start `python serve.py`, and health
+path `/healthz`. The launcher reads Render's `PORT` (default 10000), disables
+request/access logging and forwarded-header trust, and starts the production
+configuration factory. It does not create secrets or run database changes.
+Keep session state in the restricted Supabase
+web store, not Render's ephemeral filesystem. Supabase sends sign-in SMTP;
+server alerts use Resend HTTPS, so the account service does not need outbound
+SMTP ports. No paid hosting upgrade or new service has been applied.
+
+Use the independent `render-accounts.yaml` Blueprint after its source is pushed
+and the fresh database, restricted database login and OAuth credentials are ready.
+It declares only the new Free native-Python service, with deploys manually gated
+during initial cutover and all credentials supplied through Render's secret
+fields. `.python-version` selects the tested Python 3.12 series, using Render's
+latest corresponding patch rather than its unrelated default runtime. The
+existing managed-service Blueprint must not be resynced to create this service.
+Domain verification/DNS and smoke tests remain separate rollout steps.

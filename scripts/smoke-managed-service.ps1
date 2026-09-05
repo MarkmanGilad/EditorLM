@@ -1,65 +1,34 @@
 param(
-    [Parameter(Mandatory = $true)]
-    [ValidatePattern('^https://')]
-    [string]$ServiceUrl,
+    [ValidateSet('https://skills.editorlm.com', 'https://skills.editorlm.com/')]
+    [string]$ServiceUrl = 'https://skills.editorlm.com',
     [Parameter(Mandatory = $true)]
     [ValidatePattern('^\d+\.\d+\.\d+$')]
-    [string]$MedicalCapabilityVersion
+    [string]$MedicalCapabilityVersion,
+    [string]$PythonPath = 'python'
 )
 
 $ErrorActionPreference = "Stop"
-$ServiceUrl = $ServiceUrl.TrimEnd('/')
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
-$package = Get-Content -Raw (Join-Path $repositoryRoot 'package.json') | ConvertFrom-Json
-$clientVersion = [string]$package.version
-$secureToken = Read-Host "EditorLM test-account access token" -AsSecureString
-$tokenPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureToken)
+$pythonCommand = Get-Command -Name $PythonPath -CommandType Application -ErrorAction Stop
+$smokeScript = Join-Path $repositoryRoot 'gateway/skill-service/smoke_service.py'
+& $pythonCommand.Source -c 'import sys; import httpx; assert sys.version_info >= (3, 10)'
+if ($LASTEXITCODE -ne 0) { throw 'Use an existing Python 3.10+ runtime with the managed-service dependencies. Nothing was installed.' }
+
+$secureToken = $null
+$tokenPointer = [IntPtr]::Zero
+$accessToken = $null
 try {
+    $secureToken = Read-Host 'EditorLM test-account access token (hidden)' -AsSecureString
+    $tokenPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureToken)
     $accessToken = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($tokenPointer)
-    $health = Invoke-RestMethod -Method Get -Uri "$ServiceUrl/healthz"
-    if ($health.status -ne "ok") { throw "Managed-service health check failed." }
-
-    $workflowRequestId = [guid]::NewGuid().ToString()
-    $headers = @{
-        Authorization = "Bearer $accessToken"
-        "X-EditorLM-Client-Version" = $clientVersion
-        "X-Client-Request-Id" = $workflowRequestId
-        "Cache-Control" = "no-store"
-    }
-    $workflow = Invoke-RestMethod -Method Post -Uri "$ServiceUrl/v1/project-workflow/get" -Headers $headers -ContentType "application/json" -Body '{}'
-    if ($workflow.requestId -ne $workflowRequestId -or -not $workflow.body) { throw "Managed workflow smoke response is invalid." }
-    $sha = [Security.Cryptography.SHA256]::Create()
-    try {
-        $digest = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($workflow.body))).Replace("-", "").ToLowerInvariant()
-    } finally {
-        $sha.Dispose()
-    }
-    if ($digest -ne $workflow.sha256) { throw "Managed workflow smoke digest does not match." }
-
-    $skillRequestId = [guid]::NewGuid().ToString()
-    $headers["X-Client-Request-Id"] = $skillRequestId
-    $skill = Invoke-RestMethod -Method Post -Uri "$ServiceUrl/v1/skills/get" -Headers $headers -ContentType "application/json" -Body '{"name":"editorlm-project-subject"}'
-    if ($skill.requestId -ne $skillRequestId -or -not $skill.body) { throw "Managed skill smoke response is invalid." }
-    $sha = [Security.Cryptography.SHA256]::Create()
-    try {
-        $digest = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($skill.body))).Replace("-", "").ToLowerInvariant()
-    } finally {
-        $sha.Dispose()
-    }
-    if ($digest -ne $skill.sha256) { throw "Managed skill smoke digest does not match." }
-
-    $scheduleRequestId = [guid]::NewGuid().ToString()
-    $headers["X-Client-Request-Id"] = $scheduleRequestId
-    $headers["X-EditorLM-Capability-Version"] = $MedicalCapabilityVersion
-    $schedule = Invoke-RestMethod -Method Post -Uri "$ServiceUrl/v1/impairment-schedule/lookup" -Headers $headers -ContentType "application/json" -Body '{"query":"סוכרת","limit":1,"view":"structured"}'
-    if ($schedule.requestId -ne $scheduleRequestId -or -not $schedule.structuredInterpretation.results) {
-        throw "Impairment-schedule smoke response is invalid."
-    }
+    # Private process pipe only: never an argument, environment variable or file.
+    # The checker pins the production origin and refuses all HTTP redirects.
+    $accessToken | & $pythonCommand.Source $smokeScript --service-url $ServiceUrl --medical-capability-version $MedicalCapabilityVersion --token-stdin
+    if ($LASTEXITCODE -ne 0) { throw 'Managed-service smoke failed. Do not mark the deployment verified.' }
 } finally {
     if ($tokenPointer -ne [IntPtr]::Zero) {
         [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($tokenPointer)
     }
     $accessToken = $null
+    if ($null -ne $secureToken) { $secureToken.Dispose() }
 }
-
-Write-Host "Managed-service health, authenticated workflow and skill loading, payload digests, and schedule lookup all passed."

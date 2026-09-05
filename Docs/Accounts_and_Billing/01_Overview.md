@@ -2,7 +2,8 @@
 
 ## Status and authority
 
-- Status: planned; implementation has not started under this roadmap.
+- Status: implementation in progress from 2026-09-05. The owner-executed database replacement is verified; account/Edge/managed-service rollout, activation and the new Windows release are not complete. [Execution evidence](04_Execution_Evidence.md) separates local tests from hosted results.
+- Latest owner scope, 2026-09-05: deliver Track A as a free Windows beta for friends/company testers, with 2M embedding tokens and manual replenishment. **No daily or weekly cap**; optional server spend caps stay disabled. Users pay Codex/Claude directly. Track B implementation and charging are deferred to a later release; its commercial choices do not block this beta. Exact token display needs no priced-credit conversion.
 - Product decisions: [Accounts, Self-Signup, and Billing Plan](00_Accounts_Signup_and_Billing_Plan.md). That document remains authoritative for policy; do not duplicate or silently revise it here.
 - The same document now includes the [existing account/gateway contract](00_Accounts_Signup_and_Billing_Plan.md#existing-account-and-gateway-contract). Stage 7 remains historical implementation evidence, not a parallel account plan.
 - This directory defines execution order, dependencies, verification and rollout. It is separate from `Docs/Implementation/` and does not renumber the original project stages.
@@ -11,17 +12,17 @@
   - **A4** rebuilds panel and account surfaces inside the extension, which Stage 21 is also reworking, and the signup entry point sits inside the onboarding sequence Stage 21 changes. A4 waits until Stage 21's setup and installation UI has settled.
   - **A7** builds VSIX and installer artifacts. Stage 21 targets release 1.4.0. Reconcile the two release trains before A7 packaging; do not run competing version streams.
   - **A0, A0H, A1, A2, A3, A5 and A6** are database, Edge Function and separate-web-service work with no shared schema or surface. Stage 21's database work is the capability tables, verified separately. These stages do not depend on Stage 21 and may be scheduled on their own merits.
-- **Sequencing decided by the owner on 2026-09-04:** Stage 21 is in construction and completes before this track starts. The narrowing above stays as the technical record in case that sequencing changes; it is not a licence to interleave the two.
+- **Sequencing updated by the owner on 2026-09-05:** implement this complete track against the corrected Stage 21 source, then produce one coordinated Windows release. The disposable database may be rebuilt from a consolidated baseline. The older sequencing notes below are dependency context, not a reason to pause implementation.
   - Because Stage 21 lands first, A0's baseline inventory runs against the **post-Stage-21** codebase, not today's. Stage 21 changes project initialization, MCP registration, the skill store and the core/package split, so an inventory taken before it would be re-verified anyway.
-  - **A0H is the exception and should not wait.** Stage 21's own P0 and P7 verification requires a new-account entitlement check, and [Release Readiness](../Operations/Release_Readiness.md) records that broken new-account provisioning blocks every evaluation depending on a newly registered account. The repair is a database trigger with no packaging surface, so it can proceed during Stage 21 and unblocks Stage 21's acceptance rather than competing with it.
+  - **A0H's interim repair is already implemented.** Capability migration `202609040001` provisions missing skill rows on account activation and preserves explicitly disabled rows. The consolidated baseline still needs verified-signup and fresh-account tests; do not describe the original missing-row defect as uncorrected.
 - **Target of this track: a Windows-only public beta.** Owner decision, 2026-09-04. Stages 21 and 22 complete Windows-only, and the deliverable at the end of A7 is a beta that Windows users install, register for themselves and use. The macOS OCR runtime and the macOS Word route stay in [Stage 23](../Implementation/23_macOS_Feature_Parity.md).
-  - Stage 23 blocks **general availability**, not this beta. Its parity decision is scoped accordingly: EditorLM is offered to Windows users only until Stage 23 is accepted, and the offer says so. The Stage 23 document still states parity before "release" without this distinction and should be updated to match.
+  - Stage 23 blocks a **macOS support claim**, not this Windows beta. Its current document already records the owner-approved deferral; no additional Mac work or test machine is required for this rollout.
   - No document, installer, store listing or UI text may claim macOS OCR or macOS Word support, or offer a macOS download, before Stage 23's gates pass. A Windows-only beta is stated as such at the point of download and at signup.
   - Consequence for A7: the pilot and the beta both run on Windows, and platform checks cover Windows. macOS enters at Stage 23 with its own installer verification.
   - Accepted cost: Stage 21's P5 builds the runtime manifest and both installers without the macOS entry, and Stage 23 reopens those same files. Reviewing whether that manifest stays extensible is deferred to the Stage 21 review, which happens after that stage is finished.
 - Narrowing the recorded dependency is not a scheduling instruction. With a single implementer, running A1 alongside Stage 21 splits attention and risks a mixed worktree; sequencing remains an owner decision made per stage. The register states what is technically blocked, not what is convenient.
 - [Stage 14 — Production Deployment and Operations](14_Production_Deployment_and_Operations.md) moved into this track on 2026-09-04. It carries product distribution, signing and notarization, the update channel, monitoring, incident response and support ownership alongside the account and email work. Those are not billing tasks and must be scheduled explicitly rather than absorbed into Track A.
-- **Current scale, 2026-09-04:** pre-distribution. One account exists, the owner's; nothing is installed elsewhere and the database is disposable. A1 therefore rebuilds one consolidated baseline schema instead of migrating, and the first release has no compatibility window. See the current-scale section in the [policy document](00_Accounts_Signup_and_Billing_Plan.md#current-scale--recorded-2026-09-04). Migration and compatibility obligations begin at the first distributed installer; verify that nothing has been distributed before relying on this.
+- **Current scale, updated 2026-09-05:** pre-distribution. The owner removed the old Auth identity and executed the approved fresh baseline replacement; the verified cutover has zero accounts. Do not repeat that reset. The owner will register anew after coordinated setup. Migration and compatibility obligations begin with the first distributed installer; the earlier one-account inventory is historical context, not a remaining migration task.
 - Existing behaviour and production configuration must be verified, not inferred from this roadmap.
 - Creating or approving the roadmap does not authorize production migration, purchases, credential changes or public activation.
 
@@ -29,28 +30,29 @@
 
 | Stage | Outcome | Depends on | Status |
 | --- | --- | --- | --- |
-| A0 | Baseline, risk inventory and implementation contracts | None | Not started |
-| A0H | Isolated beta skill-provisioning repair, if confirmed | A0 finding; separate implementation/deployment approval | Not started |
-| A1 | Baseline schema, ledger and reconciliation | A0 accounting contract | Not started |
-| A2 | Verified signup, grant eligibility and skill provisioning | A1 | Not started |
-| A3 | Secure sign-in, completion page and transactional email | A0 Auth feasibility | Not started |
-| A4 | Account page, balance and protected admin operations | A1–A3; Stage 21 setup/installation UI settled | Not started |
-| A5 | Confirmed closure and approved retention, manual purge | A1, A2, A4 | Not started |
-| A6 | Spend controls, alerts and deployment pipeline | A1–A5 | Not started |
+| A0 | Baseline, risk inventory and implementation contracts | None | Writer inventory, exact hosted cutover inventory, reproducible baseline and local Auth contracts verified; current hosted rollout checks remain |
+| A0H | Isolated beta skill-provisioning repair, if confirmed | A0 finding | Superseded by existing capability provisioning |
+| A1 | Baseline schema, ledger and reconciliation | A0 accounting contract | Local accounting/atomic-installation tests pass; owner-executed hosted replacement verified against exact receipts, release hashes and beta defaults; hosted runtime integration pending |
+| A2 | Verified signup, grant eligibility and skill provisioning | A1 | Local real Auth/PostgREST signup, eligibility and exactly-once grant checks pass; fresh hosted signup and activation pending |
+| A3 | Secure sign-in, completion page and transactional email | A0 Auth feasibility | Email and browser-bound handoffs tested locally; hosted/native checks pending |
+| A4 | Account page, balance and protected admin operations | A1–A3; Stage 21 setup/installation UI settled | Desktop states/stale balances and usage history tested locally; account/admin/MFA use real Auth/PostgREST; hosted/native acceptance pending |
+| A5 | Confirmed closure and approved retention, manual purge | A1, A2, A4 | Closure, legal holds, audit-safe retention, expired web-state cleanup and isolated backup/restore tested locally; operator runbook added; hosted run and backup arrangement pending |
+| A6 | Optional spend controls, alerts and deployment pipeline | A1–A5 | Beta controls, direct alerts, managed-read outages, exact-release smoke, publisher safeguards and opt-in Render deployment/rollback workflow tested locally; SMTP saved; CI activation/configuration, installed-host/hosted checks and real delivery pending |
 | A7 | Compatibility release, pilot and free-signup activation | A0–A6 accepted; Stage 21 release train reconciled | Not started |
-| B0 | Approved payment/commercial contracts | Track A; owner decisions | Deferred |
-| B1 | Checkout, payment inbox and exactly-once credit posting | B0, A1, A4, A6 | Deferred |
-| B2 | Subscription lifecycle and payment reconciliation | B1 | Deferred |
-| B3 | Paid pilot and activation | B0–B2 accepted | Deferred |
+| B0 | Approved payment/commercial contracts | Track A; owner decisions | Deferred by owner; not a free-beta gate |
+| B1 | Checkout, payment inbox and exactly-once credit posting | B0, A1, A4, A6 | Deferred to paid release |
+| B2 | Subscription lifecycle and payment reconciliation | B1 | Deferred to paid release |
+| B3 | Paid pilot and activation | B0–B2 accepted | Deferred; separate real-payment approval required |
 
 - [Track A — Free Signup and Credit Management](02_Free_Signup_and_Credits.md): detailed implementation stages.
 - [Track B — Payments](03_Payments.md): separate gated payment work; it does not block free-signup development.
+- [Fresh Database Deployment](07_Fresh_Database_Deployment.md): reproducible offline handoff and tested old-beta replacement. Hosted receipts, preserved releases and beta defaults are verified; service deployment and activation remain pending.
 - [Operations at Scale](../Future_Plans/Accounts_Operations_At_Scale.md): dashboard, digest, notification outbox, heartbeat monitoring, aggregation and retention automation, deferred on 2026-09-04 because the beta is distributed to individually chosen users. Implement when the beta widens, payments begin, or direct inspection stops being possible.
 - [Stage 14 — Production Deployment and Operations](14_Production_Deployment_and_Operations.md): distribution, monitoring and support-ownership work inherited from the implementation stages. Its items were assigned to owning stages on 2026-09-04; see the assignment table in that document. A0 verifies the already-deployed gateway and the skill-service origin default rather than rebuilding them, and macOS signing/notarization stays with Stage 23.
 - A3 can progress independently of A1/A2 once its A0 contract is validated. Production activation still requires the complete Track A gate.
 - Only A4 and A7 carry a Stage 21 prerequisite; no other stage in this track does.
 - The dependency column gives entry prerequisites. A3 final integration acceptance additionally requires A2 accounts; it cannot be signed off independently of A2. Detailed stage prerequisites govern; update this register in the same change whenever they change.
-- A0H does not wait for the ledger. Confirm actual affected beta users before declaring an outage; keep the repair limited to provisioning missing skill rows without enabling suspended or deliberately disabled accounts. Track communication to affected users with the incident owner.
+- A0H's provisioning repair already exists. Fresh-baseline tests preserve disabled rows and separate skill access from embedding credit; deployment evidence remains part of A7.
 
 ## What the Windows beta additionally requires
 
@@ -66,7 +68,7 @@ Stage 21 followed by this track produces a beta a Windows user can install, regi
 | Working new-account provisioning | A0H | **Functional.** Without it a newly self-registered user receives no managed skills at all and cannot work. It also blocks every evaluation that needs a new account. |
 
 - Beta scope is settled by distribution rather than by a signup gate: the installer link is the control. Self-signup removes per-user provisioning work; it does not widen who receives the software. Revisit only if links are forwarded beyond the intended recipients, in which case a domain allowlist or invite code is the next control.
-- Beta operating reality: each account receives the free grant and nothing more until Track B. Exhausted users request credit and an administrator grants it manually, so support load is proportional to uptake. The spend circuit breaker and grant kill switch are the controls for that.
+- Beta operating reality: each account receives the free grant; exhausted users request more and an administrator replenishes it manually. No daily/weekly allowance or spend cap is imposed. Manual provider pause, anomaly alerts and the grant kill switch remain available; automatic spend caps are optional and disabled.
 
 ## Stage completion protocol
 
@@ -108,15 +110,25 @@ Append one record per stage here when work begins; until then the register's sta
 
 | Gate | Must be resolved before |
 | --- | --- |
-| Actual 2M uplift scope and deployed migration inventory | Any production balance migration |
-| Reservation floor confirmation | A1 acceptance; retain measured/estimated/unknown distinctions. Reservation policy, absorbed-cost budget and missing-usage charging are settled in the policy document. The remaining check is mechanical: one real provider response confirming whether a fixed per-request floor is needed |
-| Display-unit ratio, currently proposed in the policy | Shipping credit-unit UI in A4; keep internal token accounting unchanged |
-| Supported Auth exchange, MFA assurance and privileged Auth-admin adapter | A3/A4 integration acceptance |
+| Coordinated runtime rollout after the verified fresh cutover | First owner signup; no old-account uplift or legacy migration remains |
+| Reservation floor confirmation | A1 acceptance; retain measured/estimated/unknown distinctions. Reservation policy, disabled beta caps and missing-usage charging are settled in the policy document. The remaining check is mechanical: one real provider response confirming whether a fixed per-request floor is needed |
+| Hosted Auth/OAuth configuration and real Windows round trip | A3/A4 acceptance; local PKCE/Basic OAuth/MFA pass. OAuth Server is saved with dynamic registration off; the owner reports creating the confidential client. Its saved configuration, server credential placement and hosted round trip remain unverified. Automated privileged Auth administration is deferred; the explicit operator cleanup step remains |
 | Backup expiry and retention disclosure | A5 acceptance; retention periods themselves are settled (one year free, seven years paid, with legal hold) |
-| SMTP sender, supported scheduling, numeric alert/spend limits and incident recipient | A6 acceptance and A7 pilot |
+| SMTP sender, direct alert delivery and incident recipient | A6 acceptance and A7 pilot; daily/weekly caps are disabled by owner decision, not an outstanding budget choice |
 | Pricing, payment-provider fit, financial retention and refund/lifecycle rules | B0 acceptance; no real charges beforehand |
 
-## First execution step
+## Current deployment step
 
-Start A0 with repository inspection and an isolated baseline test run. Production inspection uses separately authorized read access. Do not begin by applying the existing broad allowance-uplift migration.
-- Never replay the unconditional 1M migration against an existing or restored account database. An empty isolated migration-test database may apply historical migrations in order; that is not permission to reset real balances.
+The owner reports completing OAuth client creation. Next provision the restricted
+database login and independent account-service hosting, place credentials privately,
+then apply the approved domain/redirect configuration and verify the hosted flow.
+Exact token display is settled for the free beta; a priced-credit ratio is not a
+current blocker. Public signup/grants stay off until the coordinated pilot gate.
+Do not rerun the database reset or historical allowance migrations. The existing
+managed service still serves the older health/catalog contract; initial coordinated
+deployment must precede acceptance of the new opt-in automated rollback controller.
+The owner-approved service Auto-Deploy change is saved as **Off** and confirmed
+by the owner's post-reload screenshot. Blueprint Auto Sync was separately approved,
+saved as **No** and verified after reload with **Sync paused**. Both automatic
+triggers are disabled; the stale `render.yaml` still needs reconciliation before
+any later approved Blueprint sync or deployment-controller activation.
