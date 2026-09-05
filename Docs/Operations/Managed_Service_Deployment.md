@@ -16,10 +16,17 @@ The 2026-09-05 dashboard observation shows the existing service already uses
 Do not resync that Blueprint during the Accounts rollout without reconciling it.
 The separately approved Free account service uses `render-accounts.yaml`; the
 owner's screenshot shows it Live at `ddd1c6e`, and its public Render-hostname
-health check passes. Its custom-domain DNS/HTTPS and account-flow checks remain
-pending. This split leaves the existing managed service unchanged.
+health check passes. The owner-approved custom-domain CNAME and certificate-checked
+HTTPS health response now pass against public DNS and this machine's ordinary
+resolver. The owner configured the HTTPS Site URL/general
+redirect and reports removing the old VS Code redirect. Account-flow checks remain
+pending. Owner screenshots also confirm the account Blueprint's Auto Sync **No /
+Sync paused** and service Auto-Deploy **Off**. After refreshing the domain row,
+the owner reports **Verified**; no Blueprint sync was required for that check.
+This split leaves the existing managed
+service unchanged.
 
-Later on 2026-09-05, the owner approved changing only this service's Auto-Deploy
+Later on 2026-09-05, the owner approved changing only the existing managed service's Auto-Deploy
 from **After CI Checks Pass** to **Off**. The saved value was observed, and the
 owner's post-reload screenshot confirms **Off**. The service remained **Live** at
 the displayed `d7355ab` revision. The owner's next screenshot showed Blueprint
@@ -172,7 +179,8 @@ Before enabling the job:
    is **Off** and Blueprint Auto Sync is **No**, verified on 2026-09-05; recheck
    both before activation and keep competing automatic triggers disabled.
    The adapter compares an expected plan but never upgrades, downgrades or resyncs
-   it. The checked-in Free/checks-passed configuration is still unreconciled.
+   it. The checked-in historical Free plan is still unreconciled; its automatic
+   deployment trigger is already off.
 4. Confirm the previous release passes the full authenticated check, its Git
    objects are available, and Render still retains its rollback build. Old
    incompatible releases require a separately approved coordinated bootstrap;

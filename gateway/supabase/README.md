@@ -2,41 +2,72 @@
 
 This folder contains the deployment material for the hosted EditorLM account, embedding gateway, and skill-service entitlement checks. It stores only account, invitation, allowance, entitlement, rate-limit, and aggregate request-usage metadata. Source documents, source paths, chunks, summaries, vectors, and Codex data remain local.
 
-## Deployment order
+## Current Accounts rollout
 
-1. Apply migrations in lexical order in the Supabase SQL Editor.
-2. Add beta invitations through the Supabase SQL Editor before a user signs in:
+The owner-executed fresh baseline replacement is verified. **Do not rerun the
+reset or apply the historical migration chain to this database.** Follow
+[Fresh Accounts Database Deployment](../../Docs/Accounts_and_Billing/07_Fresh_Database_Deployment.md)
+for its receipts and exact Auth configuration, and
+[Beta Operating Controls](../../Docs/Accounts_and_Billing/06_Beta_Operations.md)
+for independent activation, administrator bootstrap and alerts.
 
-   ```sql
-   insert into public.editorlm_invites (email)
-   values ('user@example.com');
-   ```
+The beta grants 2M embedding tokens to an eligible verified signup after approved
+activation. Replenishment is manual; daily/weekly caps and paid checkout stay off.
+Do not restore the old direct VS Code email callback or use historical allowance
+updates to provision a new account.
 
-   New beta invitations receive the default free allowance of 2,000,000 embedding tokens.
+Before an explicitly approved `embedding-gateway` deployment:
 
-3. Configure a passwordless email redirect URI for the EditorLM VS Code extension.
-4. Set `OPENAI_API_KEY` only as an Edge Function secret. Never place it in this repository or the extension.
-5. Deploy `embedding-gateway`. From the repository root, use a short-lived scoped Supabase access token with **Edge Functions: Read-write** permission for this project only:
+1. Verify the installed baseline and current disabled activation flags. Do not
+   change schema or balances as part of a function upload.
+2. Run `npm.cmd run check:embedding-edge` from the repository root. Generated
+   tokenizer modules must match their canonical sources; no runtime downloads
+   or local Docker are required by the Edge implementation.
+3. Check required Edge configuration **names/presence only**. Preserve existing
+   provider credentials; never expose values in command arguments, chat or logs.
+4. Use an already approved CLI/authentication method and reviewed version for
+   the function-only deployment. Its work directory is `gateway` (the parent of
+   `supabase/`) and the target is the inspected EditorLM project. API-based
+   deployment avoids local Docker. This README does not authorize installation,
+   new credentials, a deployment or signup activation.
+5. Coordinate the matching managed service and Windows client. Keep signup and
+   grants disabled until the pilot gates pass. Test real mail, account/admin
+   actions, exact skill/package access and a separately approved small embedding
+   request before claiming the new release ready.
 
-   ```powershell
-   $env:SUPABASE_ACCESS_TOKEN = "PASTE_TOKEN_HERE"
-   npx.cmd --yes supabase@latest --workdir gateway functions deploy embedding-gateway --project-ref YOUR_PROJECT_REF --use-api
-   Remove-Item Env:SUPABASE_ACCESS_TOKEN
-   ```
+### Edge-only configuration
 
-   `--workdir` must point to the folder that contains `supabase/` (`gateway`), not to `gateway/supabase`.
+| Setting | Purpose |
+| --- | --- |
+| `OPENAI_API_KEY` | Existing server-side embedding provider key. Preserve it; never ship it to clients. |
+| `EDITORLM_INPUT_HMAC_ACTIVE_KEY` | Identifier of the active input-fingerprint key. |
+| `EDITORLM_INPUT_HMAC_KEYS` | JSON object mapping key identifiers to independent random 32-byte keys encoded as 64 hexadecimal characters. Keep previous required entries for retry/recovery; never reuse account-session keys. |
+| `EDITORLM_ALERT_RESEND_KEY` | Sending-only Resend credential for direct incident alerts. |
+| `EDITORLM_ALERT_FROM`, `EDITORLM_ALERT_RECIPIENT`, `EDITORLM_ALERT_REPLY_TO` | Approved bare sender, incident-owner and reply addresses. |
 
-6. Apply `202609030001_editorlm_skill_entitlement.sql`, deploy the separate Python service described in `gateway/skill-service/README.md`, and provision its HTTPS origin as `editorlm.skillServiceUrl` in the extension release. The service uses the caller's Supabase bearer token; it must not receive a service-role key.
+The hosted Edge runtime supplies Supabase URL and its supported public/service
+credentials. The handler verifies the caller with the public credential before
+using its Edge-only worker authority. Never copy `SUPABASE_SERVICE_ROLE_KEY` to
+either Render service or the extension. The account host's
+`EDITORLM_ACCOUNT_*` keyring is a separate configuration with a different format.
 
-The `202608210001_editorlm_gateway_hardening.sql`, `202608220001_editorlm_embedding_recovery.sql`, and `202608220002_editorlm_embedding_policy.sql` migrations change the RPCs consumed by the Edge Function. Apply them in order before deploying the matching function revision, and complete the migration/function update in one maintenance window. Until all are deployed and tested, do not connect real source chunks.
-
-The beta allowance is measured in embedding input tokens. The gateway reserves a conservative UTF-8 byte upper bound plus eight tokens of bounded padding per input chunk, settles actual provider usage only within that reservation, rejects duplicate in-flight calls, permits a released request ID only after a fresh reservation, and limits each account to 30 authenticated embedding attempts per minute. These are server-controlled cost protections, not a customer API key or payment record.
-
-A completed request whose vectors were lost locally permits at most one linked recovery UUID. That recovery is recorded as EditorLM-funded, does not reserve or settle against the user's allowance, and stores no source identifier, path, text, vector, query, or project metadata. Server-controlled model/pricing metadata is returned with the account snapshot so quotes do not hard-code provider pricing in the extension.
+Input is normalized and counted with the pinned tokenizer shared with the
+desktop; the server never trusts a caller-supplied token count. The baseline
+owns reservation padding, atomic accounting and settlement policy. Missing or
+anomalous provider usage is not fabricated. Retry/recovery matching uses an
+account-scoped keyed fingerprint, not stored source text. One linked recovery is
+EditorLM-funded; source files, paths, text, vectors and project artifacts remain
+outside the database. The 30-attempts/minute rate limit is separate from token
+balances and is not a daily or weekly allowance.
 
 ## Gateway database tests
 
-After starting the local Supabase stack and applying all migrations, run `npx.cmd --yes supabase@latest test db --workdir gateway`. The pgTAP test under `supabase/tests/` executes the reservation, release, retry, duplicate, settlement-cap, and rate-limit functions against PostgreSQL rather than inspecting SQL text.
+Use the existing isolated PostgreSQL/Auth test runtimes with
+`npm.cmd run test:accounts-db`, `npm.cmd run test:accounts-reset`, and
+`npm.cmd run test:accounts-auth`. These suites exercise the fresh baseline,
+atomic accounting/replacement, real Auth/PostgREST and restricted authorities.
+They must never target production. Historical migration tests are not the
+Accounts acceptance suite, and no local Docker is needed for this rollout.
 
 A separate opt-in Node integration test makes two concurrent reservation RPC calls. Run it only against an active disposable test account after explicitly setting `EDITORLM_TEST_SUPABASE_URL`, `EDITORLM_TEST_SUPABASE_PUBLISHABLE_KEY`, and `EDITORLM_TEST_ACCESS_TOKEN`; ordinary `npm test` skips this external test when those values are absent. The test never calls the embedding provider and releases its temporary reservations.
 

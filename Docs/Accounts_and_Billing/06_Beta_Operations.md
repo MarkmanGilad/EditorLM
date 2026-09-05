@@ -203,8 +203,10 @@ its current configuration untouched. The owner approved Render Free for the new
 account service on 2026-09-05 and subsequently deployed the independent Blueprint.
 The owner-supplied service screenshot shows Python 3, Free and Live at `ddd1c6e`.
 The public Render-hostname `/healthz` check returns HTTP 200 with the expected
-account-service identity. Custom-domain DNS/HTTPS, Auth sign-in and native Windows
-acceptance are not yet verified. No paid account-service plan or upgrade is approved.
+account-service identity. The approved custom-domain CNAME and HTTPS health check
+now pass using public DNS and this machine's ordinary DNS/HTTPS path.
+Auth sign-in and native Windows acceptance are not yet verified. No paid
+account-service plan or upgrade is approved.
 
 Render's [Free service limits](https://render.com/docs/free) include sleeping
 after 15 idle minutes and about a minute to wake, with 750 running hours shared
@@ -247,11 +249,39 @@ during initial cutover and all credentials supplied through Render's secret
 fields. `.python-version` selects the tested Python 3.12 series, using Render's
 latest corresponding patch rather than its unrelated default runtime. The
 existing managed-service Blueprint must not be resynced to create this service.
-Public DNS checks after deployment returned name-not-found for `app.editorlm.com`.
 Adding the domain in Render did not create the required external DNS record.
-Approve and add that record separately, verify HTTPS, then update the Auth URLs.
-The new Blueprint's Auto Sync and service Auto-Deploy must also be checked and
-kept disabled with operator approval before further source rollout.
+With the owner's approval, Cloudflare now contains the `app` CNAME pointing to
+`editorlm-account-service.onrender.com`, DNS only, Auto TTL. The four existing
+records and all paid plans are unchanged. Public resolvers `1.1.1.1` and `8.8.8.8`
+return the expected CNAME; canonical-host HTTPS `/healthz` returns HTTP 200 with
+the expected identity using the public DNS address and normal TLS validation.
+The local resolver now returns the expected CNAME and an ordinary HTTPS health
+request also passes; no system DNS settings were changed. The owner's screenshot
+confirms the saved Site URL
+`https://app.editorlm.com` and exact general redirect
+`https://app.editorlm.com/auth/complete`. The owner subsequently confirmed
+removing the old general VS Code callback. The confidential OAuth client's
+separate redirect remains unchanged; real sign-in is still unverified.
+Owner screenshots confirm the new Blueprint's Auto Sync **No / Sync paused**
+and the account service's Auto-Deploy **Off**. Keep both disabled during the
+coordinated rollout. After refreshing only the domain row, the owner reports
+**Verified**. The earlier waiting status is resolved; no Manual sync or deployment
+was needed. Real Auth/email and account operations remain unverified.
+
+### Embedding Edge configuration before rollout
+
+The updated handler requires `EDITORLM_INPUT_HMAC_ACTIVE_KEY` and
+`EDITORLM_INPUT_HMAC_KEYS` in addition to its existing provider/runtime settings.
+These protect retry/recovery input matching and are unrelated to the account
+service's encryption keyring. The latter cannot be substituted: Edge expects a
+JSON map of identifiers to independent 32-byte keys encoded as 64 hexadecimal
+characters. Inventory existing setting names first; do not read values, overwrite
+an existing keyring or generate replacement keys to guess at configuration.
+Preparation and private placement require their own scoped owner approval.
+
+Direct alert settings are listed above and in the corrected
+[Supabase deployment entry point](../../gateway/supabase/README.md).
+Their hosted configuration and a real alert delivery are not yet verified.
 
 ### Private account-service credential setup
 

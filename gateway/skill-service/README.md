@@ -1,12 +1,18 @@
 # EditorLM Managed Service
 
-## Unreleased capability endpoints
+## Capability endpoints and current rollout
+
+The Accounts baseline, including capability authorization and the five signed
+1.4.0 publications, has been installed and verified. Do not replay historical
+migrations or reset it. Runtime rollout and authenticated acceptance are tracked
+in [Managed Service Deployment](../../Docs/Operations/Managed_Service_Deployment.md)
+and [Accounts execution evidence](../../Docs/Accounts_and_Billing/04_Execution_Evidence.md).
 
 Both medical skills and `/v1/impairment-schedule/lookup` require `X-EditorLM-Capability-Version` containing the exact installed release of `medical.il-disability`, in addition to base entitlement. Each request checks the release authorization RPC before loading protected content. Missing selection returns `409 capability_selection_required`; revoked releases are denied. All clients follow this contract: the application has no shipped legacy users and no compatibility exception is provided.
 
 The working tree adds `GET /v1/capabilities/catalog` and `POST /v1/capabilities/authorize`. Both require the existing bearer token, client-version header and request UUID, and preserve base skill entitlement checks. Catalog query filters are `category`, `os`, `arch` and `locale`; signed envelopes retain all translations. Authorization accepts only `{releases: [{id, version}]}` and never project content or activation state.
 
-These routes depend on the unexecuted `202609040001_editorlm_capabilities.sql` migration. They are not deployed. Catalog transport checks do not establish signature validity: publication must verify signatures, and the client independently verifies them. No releases/keys are published by the migration.
+These routes depend on the capability contracts now included in the verified fresh baseline. The matching new runtime still needs coordinated deployment and authenticated checks. Catalog transport checks do not establish signature validity: publication must verify signatures, and the client independently verifies them. Do not re-sign or republish preserved immutable releases during runtime deployment.
 
 `POST /v1/capabilities/resolve` accepts `{releases: [{id, version?}], os, arch}` and returns exact dependency-ordered envelopes and declared asset URLs. `GET /v1/capabilities/assets/{id}/{version}/{path}` rechecks eligibility and reads only declared, size/hash-verified files beneath `EDITORLM_CAPABILITY_ASSET_ROOT/<id>/<version>/`. The Dockerfile provisions verified `capability-releases/` as root-owned read-only image storage at `/app/capability-releases`; no paid persistent disk is required. Stage releases with `scripts/stage-capability-assets.cjs` before building. The prepared 1.4.0 image has passed local offline checks, but is not yet deployed. Paths and URLs cannot be supplied as installation commands. Run HTTP tests with the existing service requirements and pgTAP tests against a disposable migrated database before deployment. For Node test integration, set `EDITORLM_TEST_SERVICE_PYTHON` to the isolated interpreter's absolute path.
 
@@ -44,13 +50,13 @@ Set these server-only environment variables:
 - `SUPABASE_PUBLISHABLE_KEY`: the public project key used with the user's bearer
   token. Never configure a service-role key here.
 
-Apply `gateway/supabase/migrations/202609030001_editorlm_skill_entitlement.sql`
-before starting the service. It creates the entitlement and rate-limit RPC used
-for every request.
+The entitlement and rate-limit RPCs are included in the verified fresh baseline.
+Do not apply the old standalone entitlement migration to the installed Accounts
+database. For a different empty test database, use the reviewed fresh assembler.
 
 Build and run the container from this directory. Terminate TLS at the deployment
 platform, disable request and response body logging at every proxy, and expose
-only the three documented `/v1/` endpoints plus `/healthz`. The supplied container disables
+only the documented `/v1/` endpoints plus `/healthz`. The supplied container disables
 Uvicorn access logs and runs as a non-root user. Raw schedule queries and
 returned provision data must never be retained in logs.
 

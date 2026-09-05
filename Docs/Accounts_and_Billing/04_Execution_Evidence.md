@@ -1410,3 +1410,112 @@ Do not mark the overall goal complete from a subset of this register.
   live setting is not independently verified yet.
 - No database reset, credential rotation, paid-plan change, signup/grant
   activation, old-service deployment or installation build was performed.
+
+### Public signed-out deployment checks; DNS approval — 2026-09-05
+
+- The owner approved only the new `app.editorlm.com` CNAME targeting
+  `editorlm-account-service.onrender.com`, DNS only, preserving existing records
+  and paid plans. Browser automation timed out, and the native fallback was
+  rejected because capture could expose the current Render credential page.
+  Stopped browser actions; the owner must open Cloudflare's DNS Records page.
+  No DNS record was created or changed.
+- Compared five unauthenticated HTTPS GET responses on the public Render host
+  with the deployed route contracts: `/account` and `/admin` return 401 with
+  their EditorLM next-action pages; `/auth/complete` without a proof returns 410;
+  `/docs` returns 404; `/assets/account.css` returns 200 with stylesheet content.
+  All five include `no-store`, `no-referrer`, frame denial and the expected CSP,
+  and none issues a cookie. Requests used no credentials, cookies or form data.
+- These checks verify signed-out routing and response protections only. They do
+  not establish canonical-domain HTTPS, OAuth credentials, email delivery,
+  authenticated account/admin behaviour or Windows acceptance. No runtime code,
+  production configuration, release artifact, commit or push changed.
+
+### Approved account-domain DNS creation and HTTPS check — 2026-09-05
+
+- The owner opened Cloudflare's `editorlm.com` DNS Records page. Its unfiltered
+  table contained four records and no `app` conflict. Added only the approved
+  CNAME `app` → `editorlm-account-service.onrender.com`, DNS only, Auto TTL.
+  A stale accessibility reading initially caused the save to be rejected;
+  refreshed the form and confirmed DNS only in both text and screenshot before
+  saving. The resulting five-record table shows the new record and all four
+  original records unchanged. No website-root, mail, credential or plan settings
+  were altered.
+- Independent queries to public resolvers `1.1.1.1` and `8.8.8.8` both return the
+  expected CNAME. This computer's default resolver still returns the old
+  name-not-found result, which also prevents its ordinary HTTPS request.
+- Resolved the public A record and used that address only for a single curl
+  request to `https://app.editorlm.com/healthz`. Normal SNI/hostname and TLS
+  certificate validation remained enabled; no insecure option, hosts-file edit,
+  cache flush or DNS-setting change was used. The response was HTTP 200 with
+  `{"status":"ok","service":"editorlm-account"}`. This verifies the canonical
+  endpoint over HTTPS, not a successful connection through the local resolver.
+- Next configure the exact Supabase Auth URLs with the owner and perform hosted
+  sign-in after local DNS catches up. New-Blueprint automatic-trigger checks,
+  coordinated runtime activation, email, account/admin and Windows acceptance
+  remain separate gates. No release artifact, commit or push was produced.
+
+### Owner-updated general Auth URLs — 2026-09-05
+
+- The owner changed Supabase Site URL to `https://app.editorlm.com` and added
+  `https://app.editorlm.com/auth/complete` to general Redirect URLs. The supplied
+  screenshot shows both exact values and disabled Site URL Save changes.
+  The owner subsequently confirmed deleting only the obsolete general
+  `vscode://editorlm.editorlm/auth-callback` entry. That final deletion is
+  owner-reported; no authenticated dashboard was re-inspected by the agent.
+- The OAuth client's separate `/auth/browser-complete` redirect and confidential
+  credentials were not changed. No wildcard, signup/grant activation, new user,
+  email request, credential rotation or database reset occurred in this step.
+- A fresh ordinary request from this machine still fails DNS resolution for
+  `app.editorlm.com`; the preceding successful public-resolver/certificate-checked
+  health evidence remains distinct. Do not bypass certificate validation or
+  change system DNS to claim a successful normal Windows round trip.
+- Next inspect and disable the new account Blueprint's automatic triggers with
+  the owner's approval before pushing or rolling out more source. Hosted sign-in,
+  email, coordinated managed/Edge activation and Windows packaging remain pending.
+
+### Account-host automatic triggers confirmed; normal DNS recovered — 2026-09-05
+
+- The owner's Blueprint screenshot confirms `editorlm-accounts`, branch `main`,
+  path `render-accounts.yaml`, Auto Sync **No**, and **Sync paused**. The
+  **Disconnect Blueprint** button remains available; pausing synchronization
+  did not require disconnecting the Blueprint. No disconnect was requested.
+- The subsequent account-service Settings screenshot confirms
+  `editorlm-account-service`, start command `python serve.py`, and Auto-Deploy
+  **Off**. This resolves both automatic-trigger checks for the new account host;
+  the old managed-service controls were verified separately earlier.
+- The same screenshot shows `app.editorlm.com` with **Waiting for DNS** and
+  certificate **Waiting for Verification**. A fresh independent lookup through
+  this machine's ordinary resolver now returns the correct CNAME, and ordinary
+  HTTPS `/healthz` returns HTTP 200 with the expected account-service identity.
+  No address override, cache flush, certificate bypass or local DNS change was
+  used. The earlier local name-resolution failure is resolved.
+- Refresh only the domain-row verification status to reconcile Render's display;
+  do not click Manual sync or deploy. Successful public health and disabled
+  triggers do not establish OAuth, email, signup/grants, ledger/admin or Windows
+  acceptance. No credentials, runtime code, release artifacts, commit or push
+  changed while recording these results.
+
+### Render domain verified; deployment-entry corrections — 2026-09-05
+
+- The owner reports **Verified** after refreshing the account-domain row. This
+  resolves its earlier waiting status; ordinary HTTPS health had already passed
+  independently. No additional certificate/dashboard status is inferred from
+  that brief report, and no Blueprint sync or runtime deployment was requested.
+- Preflight found that the Supabase README still instructed replaying historical
+  migrations, adding old-style invitations and using a direct VS Code callback.
+  The managed-service README also described its baseline dependencies as
+  unexecuted standalone migrations. Corrected both entry points to the verified
+  fresh baseline and coordinated runtime rollout; indexed their current roles.
+  No SQL, balance, credential or application code was changed.
+- The old Edge README omitted the updated handler's required input-fingerprint
+  HMAC settings and still described the retired byte-counting contract. It now
+  documents exact counting, the separate hex-encoded Edge keyring, direct-alert
+  configuration and isolated Accounts acceptance tests. Hosted HMAC/alert setting
+  presence remains unverified: inventory names first and obtain scoped approval
+  for any new key preparation or placement. Never reuse the account-session keys.
+- These corrections do not establish a successful provider call, Auth exchange,
+  email delivery, signup/grant activation or Windows release. The next setup
+  step is the Edge configuration inventory, before an approved runtime rollout.
+- Validation: `git diff --check` and `npm run check:embedding-edge` pass. The
+  generated tokenizer artifacts match the canonical source. No installation
+  artifact, commit, push or production runtime change was made in this step.

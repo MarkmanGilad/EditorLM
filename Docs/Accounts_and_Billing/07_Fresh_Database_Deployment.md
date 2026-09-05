@@ -185,9 +185,16 @@ TypeScript compilation passed. These tests remain separate from hosted evidence.
 
 ### Supabase account-web configuration
 
-The owner's 2026-09-05 screenshots show the existing Site URL and sole general
-redirect entry still equal `vscode://editorlm.editorlm/auth-callback`. Initial
-read-only inspection found OAuth Server disabled and no apps. The owner then
+The initial 2026-09-05 screenshots showed the old Site URL and sole general
+redirect `vscode://editorlm.editorlm/auth-callback`. After the new account host
+and certificate-checked HTTPS endpoint were verified, the owner changed Site URL
+to `https://app.editorlm.com` and added the exact general redirect
+`https://app.editorlm.com/auth/complete`; a screenshot confirms both saved values.
+The owner then confirmed removing the obsolete general VS Code redirect. This
+removal is owner-reported, not independently re-inspected. No distributed older
+client requires that entry. Signup/grants remain subject to the activation gate.
+
+Initial read-only inspection found OAuth Server disabled and no apps. The owner then
 enabled it; a subsequent screenshot confirms **enabled**, **Save changes disabled**
 and **dynamic registration off**, with authorization path `/oauth/consent`.
 No setting or key was changed by the agent. A recovered read-only inspection
@@ -216,15 +223,15 @@ Required configuration for the owner-created **Confidential** client **EditorLM 
 - The service requests `email profile`, not `openid`. No JWT signing-key change
   is required for the chosen flow. Dynamic OAuth registration stays disabled.
 
-After account hosting is ready, set Site URL to `https://app.editorlm.com`, keep
-the OAuth authorization path `/oauth/consent`, and add the exact general Auth
-redirect `https://app.editorlm.com/auth/complete`. The adapter adds its generated
+Keep Site URL `https://app.editorlm.com`, OAuth authorization path `/oauth/consent`,
+and the exact general Auth redirect `https://app.editorlm.com/auth/complete`.
+The adapter adds its generated
 state query parameter; the real GoTrue test covers its preservation on the Site
 URL's host. Verify this full email PKCE callback again in the hosted pilot.
 The OAuth client redirect above is a separate exact registration. Do not add a
 broad wildcard domain or path.
-Remove the obsolete general VS Code callback when the coordinated replacement
-is deployed; no older distributed client requires it.
+The obsolete general VS Code callback has been removed by the owner during
+pre-distribution setup; do not re-add it to work around a failed new-flow test.
 
 The fixed OAuth URLs are validated and consumed by the server-side, desktop-
 approved browser handoff. EditorLM is not exposing a general third-party OAuth
@@ -241,8 +248,13 @@ enable signup. Complete those separately with the approved permissions and
 exactly one 2M grant, Windows/browser return paths, optional-package access,
 manual replenishment, real email delivery and a small approved embedding call.
 
-Latest independent public checks, 2026-09-05: `app.editorlm.com` does not resolve
-from this machine, and the managed service still returns the older health contract
+Latest independent public checks, 2026-09-05: both tested public DNS resolvers
+return the approved account-service CNAME, and canonical-host HTTPS health passes
+with ordinary certificate validation. This machine's default resolver now returns
+the expected CNAME and an ordinary HTTPS health request also passes, without an
+address override. The owner refreshed the Render domain row and reports
+**Verified**. The managed service's last check
+still returned the older health contract
 `catalogVersion: "21"` with dataset `1.0.0`. The current checker expects
 `skillCatalogRevision` and the exact committed catalog. It must not accept that
 old response as the new release; an initial approved coordinated deployment is

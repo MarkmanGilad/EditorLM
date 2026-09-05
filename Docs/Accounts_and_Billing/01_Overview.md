@@ -132,11 +132,23 @@ An independent GET to `https://editorlm-account-service.onrender.com/healthz`
 returned HTTP 200 with the expected account-service identity. The deployed startup
 path checks restricted database authority before serving requests, so this proves
 startup passed, not that OAuth sign-in or account operations work end to end.
-Public DNS checks found no A or CNAME record for `app.editorlm.com`; the custom
-domain added in Render is not yet reachable. Obtain approval for its DNS record
-and verify HTTPS before changing Auth URLs or attempting the hosted account flow.
-Do not resync the existing Blueprint. The new Blueprint's separate Auto Sync
-still needs to be disabled with approval; verify its service Auto-Deploy too.
+With the owner's approval, added the `app` CNAME pointing to
+`editorlm-account-service.onrender.com`, DNS only, Auto TTL. Cloudflare shows the
+saved record and the four existing records unchanged. Both public DNS resolvers
+checked return the expected CNAME. HTTPS `/healthz` returns HTTP 200 with the
+expected identity and normal certificate validation. The local resolver now also
+returns the expected CNAME, and an ordinary HTTPS request passes without an
+address override. No local DNS settings or certificate checks were changed.
+The owner's screenshot confirms
+Site URL `https://app.editorlm.com` and the exact HTTPS `/auth/complete` general
+redirect saved. The owner then confirmed removing the obsolete general VS Code
+callback. Hosted sign-in remains unverified; do not treat URL setup as activation.
+The new account Blueprint now shows Auto Sync **No** and **Sync paused**, and
+the account service shows Auto-Deploy **Off**, confirmed by owner screenshots.
+The owner refreshed the domain row and reports **Verified**, resolving its
+previous waiting status. Ordinary HTTPS health passed independently; this is
+not an OAuth or signup acceptance result. No Blueprint sync or plan change was
+needed for domain verification.
 
 The owner reports completing OAuth client creation. The approved database-password
 and server-key bundle is generated and DPAPI-verified in private LocalAppData
@@ -145,8 +157,11 @@ storage. The owner ran the complete restricted-login script and returned
 the password. The owner supplied the actual Session pooler hostname to the helper
 and pasted its restricted TLS connection value privately. The new host passed its
 database-authority startup gate; the owner's chosen OAuth secret still requires
-a real sign-in check. Next finish approved DNS/redirect configuration and verify
-the hosted flow. Do not reveal, regenerate or rotate credentials to diagnose it.
+a real sign-in check. Before coordinated runtime rollout, inventory the Edge
+input-fingerprint keyring and direct-alert settings by name/presence only; their
+hosted configuration has not been verified. Do not reuse account-session keys.
+Then complete the separately approved runtime rollout and hosted-flow checks.
+Do not reveal, regenerate or rotate credentials to diagnose it.
 Exact token display is settled for the free beta; a priced-credit ratio is not a
 current blocker. Public signup/grants stay off until the coordinated pilot gate.
 Do not rerun the database reset or historical allowance migrations. The existing
