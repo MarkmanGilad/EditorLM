@@ -77,9 +77,12 @@ service dependencies are installed.
 
 ## Automated deployment and skill updates
 
-The repository root `render.yaml` defines the Render service, and the GitHub
-workflow `.github/workflows/skill-service.yml` gates automatic deployment on
-tests and a production-container build. For the one-time setup, custom-domain
+The repository root `render.yaml` disables Render's direct automatic deployments.
+Its historical `free` plan must be reconciled with the approved existing live
+plan before any Blueprint sync. The GitHub workflow
+`.github/workflows/skill-service.yml` has a separate, disabled-by-default deployment
+controller gated on tests, a production-container build and operator activation.
+For the one-time setup, custom-domain
 step, smoke test, rollback, and the VS Code task that versions, validates,
 commits, and pushes wording-only skill updates, follow
-`Docs/Managed_Service_Deployment.md`.
+`Docs/Operations/Managed_Service_Deployment.md`.

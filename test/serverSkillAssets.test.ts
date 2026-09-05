@@ -86,11 +86,13 @@ test("the extension package excludes server-only skill bodies", async () => {
   await assert.rejects(access(join("resources", "project-shell", "skills", "defaults")));
 });
 
-test("managed service deployment is health-gated and limited to its monorepo subtree", async () => {
+test("managed service Blueprint keeps direct auto-deployment disabled and its subtree isolated", async () => {
   const blueprint = await readFile("render.yaml", "utf8");
   assert.match(blueprint, /^\s*rootDir: gateway\/skill-service$/m);
   assert.match(blueprint, /^\s*healthCheckPath: \/healthz$/m);
-  assert.match(blueprint, /^\s*autoDeployTrigger: checksPass$/m);
+  assert.match(blueprint, /^\s*autoDeployTrigger: off$/m);
+  assert.equal(blueprint.match(/^\s*autoDeployTrigger:/gm)?.length, 1);
+  assert.doesNotMatch(blueprint, /^\s*autoDeploy:/m, "No competing legacy trigger");
   assert.match(blueprint, /^\s*plan: free$/m);
   assert.match(blueprint, /SUPABASE_URL[\s\S]*sync: false/);
   assert.match(blueprint, /SUPABASE_PUBLISHABLE_KEY[\s\S]*sync: false/);

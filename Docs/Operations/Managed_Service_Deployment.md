@@ -3,8 +3,8 @@
 ## Chosen path
 
 EditorLM's protected skill and impairment-schedule service remains the existing
-Docker service on Render. `render.yaml` describes the original checks-passed
-automatic deployment path. `.github/workflows/skill-service.yml` now also contains
+Docker service on Render. `render.yaml` now keeps Render's direct automatic
+deployment trigger off. `.github/workflows/skill-service.yml` contains
 a locally tested, **disabled-by-default** deployment controller with authenticated
 verification and rollback. These must not be enabled as competing controllers.
 No live deployment or configuration change was made while adding this code.
@@ -23,8 +23,10 @@ owner's post-reload screenshot confirms **Off**. The service remained **Live** a
 the displayed `d7355ab` revision. The owner's next screenshot showed Blueprint
 **Auto Sync = Yes**. With separate approval, changed it to **No** and saved;
 after reload the dashboard shows **No** and **Sync paused**. Both automatic
-triggers are now disabled. No Manual sync or deployment was started. Reconcile
-the checked-in YAML before any later approved sync or controller activation.
+triggers are now disabled. The checked-in trigger also matches **Off**, with a
+regression check against reintroducing a competing legacy trigger. No Manual sync
+or deployment was started. The YAML's historical plan still needs reconciliation
+before any later approved sync or controller activation.
 
 ## One-time deployment
 

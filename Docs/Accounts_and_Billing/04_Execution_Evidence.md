@@ -1354,3 +1354,22 @@ Do not mark the overall goal complete from a subset of this register.
   Render form. The independent Blueprint is not deployed, DNS remains pending,
   and signup/grants are not activated. No production mutation was performed by
   the agent while recording this result.
+
+### Managed Blueprint automatic-trigger drift corrected — 2026-09-05
+
+- `render.yaml` still declared `checksPass`, although the owner had explicitly
+  disabled Render's direct Auto-Deploy and Blueprint Auto Sync. Changed the
+  checked-in trigger to `off` so a later approved sync cannot silently re-enable
+  that competing deployment path. A regression check requires one disabled
+  trigger and rejects a legacy `autoDeploy` setting.
+- Preserved the historical compute-plan value and marked it clearly as requiring
+  reconciliation with the approved live plan before any sync. No upgrade,
+  downgrade, Blueprint sync, credential change or production deployment occurred.
+  Updated the deployment guidance and corrected its moved documentation link.
+- `npm run compile` passed. The three focused managed-trigger, opt-in-controller
+  and separate-account-host contract tests passed; `git diff --check` passed.
+  These are source checks, not hosted acceptance or a new installation release.
+- The owner's latest screenshot shows the existing `editorlm-managed-service`,
+  not the independent account setup form. Directed the owner back to the New
+  Blueprint tab; no account keys belong in that existing service. Private Render
+  credential placement and the coordinated hosted rollout remain pending.

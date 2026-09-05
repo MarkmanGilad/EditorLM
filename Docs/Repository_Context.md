@@ -77,7 +77,7 @@ The owner started the Accounts and Billing implementation on 2026-09-05. The cur
 | [Stage 12 — Evaluation, Privacy, and Packaging](Operations/12_Evaluation_Privacy_and_Packaging.md) | The detailed evaluation procedures behind the release gate. |
 | [Windows Installer](Operations/Windows_Installer.md) | Windows setup, owned-registration cleanup/retry, offline publication, DPAPI production key, and password-encrypted portable backup/recovery tooling with local password entry. |
 | [macOS Installer](Operations/macOS_Installer.md) | The unsigned macOS beta bundle and its activation flow. |
-| [Managed Service Deployment](Operations/Managed_Service_Deployment.md) | Exact-release smoke and locally tested, opt-in Render deployment/rollback workflow, with protected CI configuration and operator recovery; activation, live Blueprint drift and hosted acceptance remain gates. |
+| [Managed Service Deployment](Operations/Managed_Service_Deployment.md) | Exact-release smoke and opt-in Render deployment/rollback workflow; direct auto-deployment is disabled in the Blueprint. Protected CI activation, reconciliation of the historical compute plan and hosted acceptance remain gates. |
 
 ## Accounts and Billing
 

@@ -148,5 +148,6 @@ deployment must precede acceptance of the new opt-in automated rollback controll
 The owner-approved service Auto-Deploy change is saved as **Off** and confirmed
 by the owner's post-reload screenshot. Blueprint Auto Sync was separately approved,
 saved as **No** and verified after reload with **Sync paused**. Both automatic
-triggers are disabled; the stale `render.yaml` still needs reconciliation before
+triggers are disabled, and the checked-in `render.yaml` now also keeps its direct
+automatic trigger off. Its historical plan still needs reconciliation before
 any later approved Blueprint sync or deployment-controller activation.
