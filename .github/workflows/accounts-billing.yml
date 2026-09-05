@@ -136,9 +136,15 @@ jobs:
           set -euo pipefail
           test_pg_bin="$(pg_config --bindir)"
           test_pg_data="$RUNNER_TEMP/editorlm-accounts-pg"
+          test_pg_log="$RUNNER_TEMP/editorlm-accounts-pg.log"
           "$test_pg_bin/initdb" -D "$test_pg_data" -U postgres -A trust --no-locale --encoding=UTF8
-          trap '"$test_pg_bin/pg_ctl" -D "$test_pg_data" -m fast -w stop' EXIT
-          "$test_pg_bin/pg_ctl" -D "$test_pg_data" -l "$RUNNER_TEMP/editorlm-accounts-pg.log" -o "-h 127.0.0.1 -p 55439" -w start
+          trap 'if "$test_pg_bin/pg_ctl" -D "$test_pg_data" status >/dev/null 2>&1; then "$test_pg_bin/pg_ctl" -D "$test_pg_data" -m fast -w stop; fi' EXIT
+          # Do not require write access to the packaged system socket directory.
+          # Test clients use loopback TCP; keep sockets inside our private cluster.
+          if ! "$test_pg_bin/pg_ctl" -D "$test_pg_data" -l "$test_pg_log" -o "-h 127.0.0.1 -p 55439 -k '$test_pg_data'" -w start; then
+            tail -n 80 "$test_pg_log"
+            exit 1
+          fi
           EDITORLM_TEST_PSQL="$test_pg_bin/psql" npm run test:accounts-db
           EDITORLM_TEST_PSQL="$test_pg_bin/psql" npm run test:accounts-reset
           EDITORLM_TEST_PSQL="$test_pg_bin/psql" EDITORLM_TEST_AUTH_BIN="$RUNNER_TEMP/editorlm-test-auth" EDITORLM_TEST_POSTGREST="$RUNNER_TEMP/editorlm-postgrest/postgrest" EDITORLM_TEST_PYTHON="$(command -v python)" npm run test:accounts-auth

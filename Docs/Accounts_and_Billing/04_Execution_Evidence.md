@@ -1234,3 +1234,25 @@ Do not mark the overall goal complete from a subset of this register.
   database credentials and account-service secret placement remain unprovisioned.
 - No Docker operation, hosted database change, credential generation, new Render
   service, installation artifact, commit or push occurred during this preflight.
+
+### Source checkpoint published; CI database startup correction — 2026-09-05
+
+- With owner approval, committed and pushed the source checkpoint as
+  `e1c6e9c8bd8c612ad4f2e35e7d6c639661921b0f` on `main`. The worktree was clean
+  and local/remote main matched. This resolves the source prerequisite above;
+  no new installer or production deployment was performed.
+- [Skill service CI](https://github.com/MarkmanGilad/EditorLM/actions/runs/33978895216)
+  passed its service tests, production container build on GitHub, and Windows
+  wording-publisher tests. The deployment job was skipped by its disabled gate.
+- [Accounts CI](https://github.com/MarkmanGilad/EditorLM/actions/runs/33978895200)
+  passed Python, client, offline Edge, compilation and reproducible-handoff
+  checks, but its PostgreSQL process failed to start before any database suite
+  ran. The original workflow did not emit the server log, so the exact startup
+  error is unavailable; do not describe the database suites as passing in CI.
+- Corrected the runner setup to put Unix sockets in its private temporary
+  cluster rather than rely on the packaged system directory, print the local
+  server log on startup failure, and stop only a running owned cluster during
+  cleanup. Loopback binding, disposable databases, and all three database/reset/
+  real-Auth suites remain unchanged. The Linux CI rerun is the acceptance gate.
+- Local validation: the extracted Bash block passed `bash -n`; all five
+  deployment-contract checks passed. No application or schema code changed.
