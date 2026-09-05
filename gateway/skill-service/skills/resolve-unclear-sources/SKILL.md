@@ -25,3 +25,11 @@ description: Cloud-managed workflow for presenting unresolved source pages and r
 2. Load `editorlm-corpus` before refreshing records.
 3. Do not embed until required text resolves.
 4. If skipped: keep unembedded and label later work partial.
+
+## 4. Hand off
+
+- Ask for the exact clearer page or transcription listed in `work/UNREADABLE_PAGES.md`.
+- After receiving it, resume approved processing, summaries, corpus updates and embedding before replying.
+- Do not ask separately whether to embed.
+- When the relevant scope is ready, recommend Evidence Review.
+- If the user skips a page, keep the scope partial. Do not repeat the request or claim completion.

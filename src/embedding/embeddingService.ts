@@ -17,7 +17,7 @@ export interface EmbeddingBridge {
 }
 
 export class EmbeddingBridgeError extends Error {
-  constructor(readonly code: string, message: string) {
+  constructor(readonly code: string, message: string, readonly publicMessage = true) {
     super(message);
     this.name = "EmbeddingBridgeError";
   }

@@ -44,3 +44,11 @@ description: Cloud-managed workflow for preparing or revising source-grounded ad
 2. Keep user documents under `work/` and internal records under `.editorlm/`.
 3. Ask approval for an agent-chosen annex/page list; do not ask for a complete user list.
 4. For Hebrew DOCX, use Finalize and its Hebrew reference.
+
+## 6. Hand off
+
+- For a partial section, ask the user to review it before continuing, unless all-at-once work was requested.
+- For a complete argument, recommend Review and Verify before Finalize.
+- If blocked, ask for the exact missing evidence, case detail, or annex approval.
+- Label explicitly requested partial work. Do not claim it is ready for submission.
+- After final delivery, ask review of the named output before submission.

@@ -1,5 +1,178 @@
 # EditorLM Implementation Log
 
+## 2026-09-05 — Windows 1.4.3 test-candidate build
+
+- User approved release files, commit and push for testing; advanced `package.json`
+  and `package-lock.json` from 1.4.2 to 1.4.3.
+- Built matching VSIX and EXE with `npm run package:release`. All 298 runnable Node
+  tests passed in one permitted run, including Windows DPAPI; two optional
+  live-database/Word tests were skipped. All 48 Python service tests passed using
+  the existing `.test-runtime` interpreter.
+- Verified VSIX exclusions, isolated extension loading and tokenizer/WASM execution.
+  Windows PowerShell parsing and Inno Setup compilation passed. The standard
+  packaging warning about an absent license file remains; no license was invented.
+- Rebuilt service schedule metadata without a diff and checked Python compilation.
+- Kept the published signed 1.4.0 capability packages unchanged; these remain
+  separate from the client patch version. No Mac package or local installation.
+- The live service returned catalog 21, while source contains catalog 25. A
+  read-only REST check returned `PGRST202` for the required
+  `authorize_capability_transport_request` function. Requested separate approval
+  for migration `202609040002`; hold the auto-deploying main push until it is
+  applied and verified. No database mutation or server deployment in this build.
+- Updated the plan, completion register, installer guide, release-readiness record
+  and repository index to distinguish built files from live-test readiness.
+
+| Local artifact | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `release/editorlm-1.4.3.vsix` | 19,610,134 | `f8a2faf5a500794ff123a8ae43a342538d8c7d349d81065145829e9cbe6295f7` |
+| `release/EditorLM-Setup-1.4.3.exe` | 19,402,255 | `ad7190a5222f157c83e2609e8bd245a556d879630618e74eeec629e504082339` |
+
+## 2026-09-05 — Managed-skill next-action audit, source only
+
+- Audited all 14 catalogued skills against the project workflow and host guide.
+- Added short bullet instructions for each stopping point.
+- Strengthened the shared rule in the workflow and generated `AGENTS.md`/`CLAUDE.md` guide.
+- Kept automatic processing continuations automatic; preserved approvals, partial status and explicit pauses.
+- Versioned all changed skills, catalog 25 and workflow 1.0.4. No deployment or client release.
+
+Manual handoff review (instruction audit, not an independent model execution):
+
+| Skill | User handoff / continuation |
+| --- | --- |
+| Project Subject | Review subject; after approval, approve the exact processing scope. |
+| Source Processing | Continue approved work and embedding; otherwise request the missing page or a new scope approval. |
+| Resolve Unclear Sources | Supply the named clearer page/transcription; then resume approved processing automatically. |
+| Embedding | Return to the calling action; direct requests report readiness or the supported recovery action. |
+| Corpus | Return to the calling action; direct requests identify the next unfinished workflow action. |
+| Evidence Review | Resolve one blocking gap, or recommend planning. |
+| Plan | Review/approve the plan, then draft. |
+| Draft | Review the current section, or recommend Review and Verify for a complete draft. |
+| Review | Approve corrections, supply missing evidence, or choose final output. |
+| Finalize | Review the named output; disclose missing visual checks. |
+| Research | Address one remaining evidence need or return to the requested document work. |
+| Evidence Packet | Approve the exact page list or review the completed PDF. |
+| Medical Classification | Review the impairment summary, or continue an already-approved argument. |
+| Medical Argument | Review a partial section or verify the complete argument before finalization. |
+
+All 14 catalogued skills pass the skill validator. An initial directory-based scan
+encountered an uncatalogued directory without `SKILL.md`; validation was rerun against
+the actual manifest. All 48 Python service tests pass, including exact full-body,
+version and digest checks for every skill. Compile passes; Node tests: 298 passed,
+2 optional skips (300 total), including the permitted isolated DPAPI rerun after its
+sandbox-only failure. These checks verify delivery and structure, not a guarantee
+that an agent always follows the handoff rule. Live agent checks remain pending.
+
+## 2026-09-05 — Simplified installation UI for non-technical users, source only
+
+Reworked setup labels and layout without changing installation authorization: three
+clearly named language roles, one included English/Hebrew scan-language line, optional
+additional scan languages behind a disclosure, account-labelled assistant cards and
+explicitly optional specialist add-ons. Confirmation hides the choice form; visible
+consent, package names, project folder and readable download amount are separated from
+expandable exact IDs/versions/bytes. Assistant-download size is explicitly additional.
+Progress/failure shows the current action, with technical recovery effects collapsed.
+Retry applies the saved operation; editable checkboxes are not misleadingly shown on
+that screen. Added Done, retained the all-selected-host readiness gate and simplified
+email registration/resend/pending-access screens. Windows trust guidance is conditional
+and sentence-case. Corrected the stale documentation about opening Codex automatically.
+
+With user approval, fetched the Playwright CLI into the npm cache; no app dependency
+or package-lock change was needed. `scripts/preview-setup.cjs` serves only a loopback
+preview using simulated messages and local catalog metadata. Inspected English,
+Hebrew RTL at 390px, confirmation, connection/completion, failure and email screenshots;
+verified no horizontal overflow at 390px and Tab focus on the first language control.
+Browser inspection caught a footer overlapping lower cards; removed sticky positioning.
+Preview artifacts are ignored by Git and excluded from VSIX. No real installer,
+native sign-in or account/service mutation was run. Native high-contrast and complete
+keyboard/screen-reader evaluation remain release gates.
+
+Compile passes. Full suite reports 297 Node passes, 2 skips and only the sandboxed
+DPAPI permission failure; isolated permitted DPAPI test passes: 298/300 passed total.
+All 47 Python service tests pass using the existing test interpreter. Updated the
+focused UI and welcome assertions, including pending access, and reran them after
+the final edits. No version bump, release build, deployment, commit or push.
+
+## 2026-09-05 — Chronological installation/registration dry run, source only
+
+Fixed the new review comment: waiting for the cross-window refresh lock no longer
+consumes the HTTP request's 12-second budget. Added compiled-account-service
+simulations for delayed lock acquisition, sibling rotation, bounded contention,
+request failure/release and the complete signed-out/email/callback/pending/active/
+outage/recovery/sign-out sequence. All HTTP and secret-storage boundaries are fixtures.
+
+The chronological review found a separate clean-install blocker: Windows bootstrap
+still required `openai.chatgpt` even though agent selection follows account setup.
+Removed that requirement; an executable simulation extracts the actual PowerShell
+verification loop with the parser and checks no-agent, single-agent, dual-agent and
+missing-base-extension inventories without executing the installer. Expanded published
+core/provider setup tests across all three host selections through restart, connection
+gating, completion and idempotent resume. Corrected the installer's documentation link
+and stale Codex/reset wording in the operational overview.
+
+The active plan now has a chronological evidence/boundary table; the completed comment
+was removed and its fix incorporated. It separately records the additional installer
+correction. Compilation passes. Full suite: 295 Node passed, 2 skipped and only the
+sandbox DPAPI permission failure; isolated permitted DPAPI rerun passes, giving
+296 passed of 298 total. All 47 Python service tests pass without skips with the
+existing `.test-runtime` interpreter. Initial added setup assertions expected the
+wrong error name; corrected them to the actual connection-required contract, without
+changing that production gate. No release, deployment, live email, native installation,
+version change, commit or push was performed.
+
+## 2026-09-05 — Current-plan review and additional corrections, source only
+
+Removed superseded review notes after checking their claims. The obsolete recovery
+code has no executable or test references; the active registration-busy code now keeps
+its identity and safe guidance across the bridge. Documented that entitlement withdrawal
+does not change local activation: a tool may stay advertised even after reload, but
+its server call is denied; explicit disable removes it from the next tool list.
+
+Additional fixes cover timeout during refresh-response body consumption, a consistent
+12-second refresh default, no interpolation of raw refresh-server errors, symlink and
+junction checks for receipt/backup cleanup, and preservation of invalid registration
+ownership data instead of advice to delete it blindly. Tests cover stalled success/error
+bodies, redirected backup cleanup, public error propagation and entitlement withdrawal/
+restoration without local deletion. The active plan incorporates the resulting behaviour
+and ends with the requested list of additional corrections.
+
+Verification: compilation succeeded; **293 Node tests passed and 2 optional tests were
+skipped (295 total)**, counting the isolated DPAPI rerun with Windows permission.
+**All 47 Python service tests passed without skips** using the existing `.test-runtime`
+interpreter. Earlier default-interpreter runs reported `OK (skipped=21)` and therefore
+did not support the earlier claim that all 47 passed; this run closes that verification
+gap. No release build, deployment, version bump, commit or push was performed.
+
+## 2026-09-05 — Final capability correction-diff review, source only
+
+Reviewed the reorganized Stage 21 plan and its remaining comments against the current
+implementation. Corrected receipt-controlled backup deletion and moved managed asset
+state under `.editorlm/state/`; closed owner-publication, shared-journal and stale
+recovery-guard races; serialized account refresh across VS Code windows; preserved
+curated EditorLM recovery guidance while redacting arbitrary exceptions; and made
+runtime pruning best-effort during ordinary multi-window contention.
+
+Core managed skill delivery now relies on the base skill entitlement rather than an
+exact core-release authorization. Missing owned core declarations fail before envelope
+retirement. Dropped optional capabilities are returned to the agent with repair
+guidance, provider-pending limitations are documented, router-collision messages point
+to the visible user-skill folder, and provider aliases are hidden when the matching VS
+Code extension is absent. Capability status also reports enabled and retained versions
+with their declared asset footprint. The schema-1 inventory migration was deliberately
+omitted because the product has not been distributed and old projects are out of scope.
+
+The final comment pass limits refresh-token network calls to 12 seconds while the
+machine-wide refresh lock is held, localizes refresh contention and timeout, and
+surfaces an actionable reset instruction for an invalid pre-release registration
+inventory without adding legacy migration code. It also records the installed-package
+behaviour when optional entitlement is withdrawn. Stage 21 itself was reduced to the
+current implemented design and remaining release work; review comments and completed
+correction tables now live only in history rather than in the active plan.
+
+Compile and the full Windows suite passed: **290 Node tests passed, 2 optional tests
+skipped (292 total), and 47/47 Python tests passed**. The restricted run denied the
+DPAPI fixture; its isolated rerun passed with local Windows permission. No version
+bump, release build, installation, signing, deployment, commit or push was performed.
+
 ## 2026-09-05 — Project-independent capability choices, source only
 
 Moved the initial language, agent and optional-capability choices ahead of project

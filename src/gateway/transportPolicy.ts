@@ -8,8 +8,8 @@ export function trustedServiceUrl(value: string, kind: "account" | "skills", inj
   return url;
 }
 
-export function transportOptions(): Pick<RequestInit, "redirect" | "signal"> {
-  return { redirect: "error", signal: AbortSignal.timeout(120_000) };
+export function transportOptions(timeoutMs = 120_000): Pick<RequestInit, "redirect" | "signal"> {
+  return { redirect: "error", signal: AbortSignal.timeout(timeoutMs) };
 }
 
 export async function boundedJson(response: Response, limit = 1024 * 1024): Promise<unknown> {

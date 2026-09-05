@@ -53,6 +53,12 @@ import { isUserSkillPath, syncUserSkillEnvelopes } from "./project/userSkills.js
 let activeWelcomePanel: vscode.WebviewPanel | undefined;
 
 export function activate(context: vscode.ExtensionContext): void {
+  const refreshHostAvailability = () => Promise.all([
+    vscode.commands.executeCommand("setContext", "editorlm.codexAvailable", Boolean(vscode.extensions.getExtension(codexExtensionId))),
+    vscode.commands.executeCommand("setContext", "editorlm.claudeAvailable", Boolean(vscode.extensions.getExtension("anthropic.claude-code"))),
+  ]);
+  void refreshHostAvailability();
+  context.subscriptions.push(vscode.extensions.onDidChange(() => void refreshHostAvailability()));
   const pdfViewerProvider = new EditorLmPdfViewerProvider(context);
   context.subscriptions.push(pdfViewerProvider.register());
   void suppressMicrosoftWelcome();
@@ -81,7 +87,12 @@ export function activate(context: vscode.ExtensionContext): void {
     if (projectCapabilities.hosts.includes("claude-code") && vscode.extensions.getExtension("anthropic.claude-code")) {
       await applyClaudeMcpRegistration(context, bridge.registryPath, root.fsPath);
     }
-    await pruneUnreferencedMcpRuntimes(context);
+    try { await pruneUnreferencedMcpRuntimes(context); }
+    catch (error) {
+      // Runtime pruning is maintenance only. Another window may legitimately hold
+      // the inventory lock; registrations and the current runtime remain usable.
+      if (!(error instanceof Error) || error.message !== "editorlm_registration_busy") throw error;
+    }
     if (codexChanged && vscode.extensions.getExtension(codexExtensionId)?.isActive) {
       await reloadCodexForChangedMcpRegistration();
     }

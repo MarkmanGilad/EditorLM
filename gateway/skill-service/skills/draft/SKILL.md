@@ -9,7 +9,8 @@ description: Cloud-managed workflow for writing, revising, expanding, or restruc
 
 1. Read `work/EVIDENCE_GAPS.md`; use Evidence Review if absent unless explicitly skipped.
 2. If no plan exists: note the recommendation; create `work/PLAN.md` only for an ordinary direct draft request.
-3. Read one chosen example from `sources/examples/` only after user selection.
+3. If a new plan needs approval, ask for its review before drafting.
+4. Read one chosen example from `sources/examples/` only after user selection.
 
 ## 2. Draft
 
@@ -24,4 +25,7 @@ description: Cloud-managed workflow for writing, revising, expanding, or restruc
 
 1. Ground every material claim in an original with a direct precise link.
 2. Mark uncertainty; never invent citations, quotations, pages, links, or references.
-3. Report and open the file, then recommend Draft or Review.
+3. Report and open the file.
+4. For a partial draft, ask review of the current section before the next section.
+5. For a complete draft, recommend Review and Verify.
+6. Honor approved all-at-once work; do not add section-by-section pauses.

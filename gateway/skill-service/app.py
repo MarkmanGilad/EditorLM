@@ -242,6 +242,9 @@ async def authorize_project_context(authorization: str, payload: ProjectContextR
         if capability.id in ids:
             raise HTTPException(400, "invalid_request")
         ids.add(capability.id)
+        if capability.id == "editorlm.core":
+            accepted.append(capability.model_dump())
+            continue
         try:
             await authorize_capability(authorization, capability.id, capability.version)
             accepted.append(capability.model_dump())

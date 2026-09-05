@@ -2,7 +2,7 @@
   "name": "editorlm",
   "displayName": "EditorLM",
   "description": "A source-grounded document-development environment for VS Code.",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "publisher": "editorlm",
   "author": "Gilad Markman",
   "private": true,
@@ -82,6 +82,26 @@
         "title": "EditorLM: Simplify Project Structure"
       }
     ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "editorlm.enableCodexTools",
+          "when": "editorlm.codexAvailable"
+        },
+        {
+          "command": "editorlm.disableCodexTools",
+          "when": "editorlm.codexAvailable"
+        },
+        {
+          "command": "editorlm.enableClaudeTools",
+          "when": "editorlm.claudeAvailable"
+        },
+        {
+          "command": "editorlm.disableClaudeTools",
+          "when": "editorlm.claudeAvailable"
+        }
+      ]
+    },
     "viewsContainers": {
       "activitybar": [
         {

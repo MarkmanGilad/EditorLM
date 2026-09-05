@@ -271,12 +271,15 @@ test("managed skills preserve the OCR triage, later visual-review, and finalizat
 
 test("Stage 8 packaging includes explicit enable/remove commands without adding panel workflow controls", async () => {
   const manifest = JSON.parse(await readFile("package.json", "utf8")) as {
-    contributes?: { commands?: Array<{ command?: string }> };
+    contributes?: { commands?: Array<{ command?: string }>; menus?: { commandPalette?: Array<{ command?: string; when?: string }> } };
     scripts?: Record<string, string>;
   };
   const commands = manifest.contributes?.commands?.map((entry) => entry.command) ?? [];
   assert.ok(commands.includes("editorlm.enableCodexTools"));
   assert.ok(commands.includes("editorlm.disableCodexTools"));
+  const palette = manifest.contributes?.menus?.commandPalette ?? [];
+  assert.ok(palette.some(item => item.command === "editorlm.enableCodexTools" && item.when === "editorlm.codexAvailable"));
+  assert.ok(palette.some(item => item.command === "editorlm.enableClaudeTools" && item.when === "editorlm.claudeAvailable"));
   assert.equal(manifest.scripts?.["vscode:uninstall"], "node ./out/src/integrations/uninstall.js");
   const panel = await readFile("src/ui/panel.ts", "utf8");
   assert.doesNotMatch(panel, /enableCodexTools|quote_embedding|embed_sources|semantic_search_sources/);

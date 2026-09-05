@@ -52,11 +52,47 @@ test("committed managed assets prune rollback records and backups", async () => 
   try {
     await installOwnedAsset(root, "asset", Buffer.from("old"), { packageId: "test", version: "1.0.0", sha256: sha("old") });
     await installOwnedAsset(root, "asset", Buffer.from("new"), { packageId: "test", version: "2.0.0", sha256: sha("new") }, false, operation);
-    assert.equal((await fs.readdir(join(root, ".editorlm-asset-backups"))).length, 1);
+    assert.equal((await fs.readdir(join(root, ".editorlm", "state", "asset-backups"))).length, 1);
     await commitOwnedAssets(root, operation);
-    const receipt = JSON.parse(await fs.readFile(join(root, ".editorlm-asset-receipts.json"), "utf8"));
+    const receipt = JSON.parse(await fs.readFile(join(root, ".editorlm", "state", "asset-receipts.json"), "utf8"));
     assert.equal(receipt.transactions, undefined);
-    await assert.rejects(fs.access(join(root, ".editorlm-asset-backups")));
+    await assert.rejects(fs.access(join(root, ".editorlm", "state", "asset-backups")));
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("managed asset cleanup refuses a backup path outside its owned state directory", async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), "editorlm-asset-path-"));
+  const operation = "c".repeat(64);
+  const victim = join(root, "user-file.txt");
+  try {
+    await fs.writeFile(victim, "keep");
+    await installOwnedAsset(root, "asset", Buffer.from("old"), { packageId: "test", version: "1.0.0", sha256: sha("old") });
+    await installOwnedAsset(root, "asset", Buffer.from("new"), { packageId: "test", version: "2.0.0", sha256: sha("new") }, false, operation);
+    const receiptPath = join(root, ".editorlm", "state", "asset-receipts.json");
+    const receipt = JSON.parse(await fs.readFile(receiptPath, "utf8"));
+    receipt.transactions[operation][0].backup = victim;
+    await fs.writeFile(receiptPath, JSON.stringify(receipt));
+    await assert.rejects(commitOwnedAssets(root, operation), /capability_asset_path_invalid/);
+    assert.equal(await fs.readFile(victim, "utf8"), "keep");
+    await fs.writeFile(join(root, "asset"), "old");
+    await assert.rejects(rollbackOwnedAssets(root, operation), /capability_asset_path_invalid/);
+    assert.equal(await fs.readFile(victim, "utf8"), "keep");
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("asset cleanup refuses a backup directory redirected outside the owned root", async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), "editorlm-backup-junction-"));
+  const operation = "d".repeat(64);
+  try {
+    await installOwnedAsset(root, "asset", Buffer.from("old"), { packageId: "test", version: "1.0.0", sha256: sha("old") });
+    await installOwnedAsset(root, "asset", Buffer.from("new"), { packageId: "test", version: "2.0.0", sha256: sha("new") }, false, operation);
+    const backups = join(root, ".editorlm", "state", "asset-backups");
+    const moved = join(root, "user-backups");
+    await fs.rename(backups, moved);
+    await fs.symlink(moved, backups, process.platform === "win32" ? "junction" : "dir");
+    await assert.rejects(commitOwnedAssets(root, operation), /capability_asset_path_invalid/);
+    assert.equal((await fs.readdir(moved)).length, 1);
+    await fs.unlink(backups);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
@@ -65,9 +101,10 @@ test("asset publication resumes after bytes were written but the receipt was not
   const owner = { packageId: "ocr.fr", version: "1.0.0", sha256: sha("French") };
   try {
     await fs.writeFile(join(root, "fra.traineddata"), "French");
-    await fs.writeFile(join(root, ".editorlm-asset-receipts.json"), JSON.stringify({ schemaVersion: 1, assets: {}, pending: { "fra.traineddata": { beforeHash: null, next: owner } } }));
+    await fs.mkdir(join(root, ".editorlm", "state"), { recursive: true });
+    await fs.writeFile(join(root, ".editorlm", "state", "asset-receipts.json"), JSON.stringify({ schemaVersion: 1, assets: {}, pending: { "fra.traineddata": { beforeHash: null, next: owner } } }));
     await installOwnedAsset(root, "fra.traineddata", Buffer.from("French"), owner);
-    const receipt = JSON.parse(await fs.readFile(join(root, ".editorlm-asset-receipts.json"), "utf8"));
+    const receipt = JSON.parse(await fs.readFile(join(root, ".editorlm", "state", "asset-receipts.json"), "utf8"));
     assert.deepEqual(receipt.assets["fra.traineddata"], owner);
     assert.deepEqual(receipt.pending, {});
   } finally { await fs.rm(root, { recursive: true, force: true }); }

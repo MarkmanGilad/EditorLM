@@ -42,6 +42,21 @@ Select the matching available `editorlm-*` skill for every managed action. Its l
 
 Specialized actions support the workflow; they do not replace a required stage. A relevant procedure under `.editorlm/skills/user/` takes precedence when it does not conflict with this workflow’s source protection, truthful verification, or external-action rules.
 
+## Handing control back to the user
+
+- End every reply with one next action, including questions, partial results and failures.
+- Use short, plain wording in the conversation language. Avoid tool names and stage numbers.
+- Base the action on current records and the user's request.
+- Name the file to review, work to approve, information to supply, or problem to resolve.
+- If the reply already asks for that action, do not repeat it.
+- Avoid menus, "let me know", and "ask the agent how to continue".
+- Finish approved automatic work first, including corpus updates and embedding. Do not ask for repeated approval.
+- If blocked, state what remains incomplete and the specific recovery action. Do not guess or promise an unchanged retry.
+- Recommend the next unfinished step: Evidence Review → Plan → Draft → Review and Verify → Finalize.
+- Before the next draft section, ask for review of the current section unless all-at-once work was requested.
+- A recommendation is not permission. Honor direct requests, skipped recommendations, and instructions to pause or stop.
+- Do not repeat completed stages. After delivery, ask for review of the result; do not invent more work.
+
 ## Project rules
 
 - Ground material claims in original sources. Never invent evidence or claim processing, embedding, review, or verification is complete without performing the required checks.
@@ -50,4 +65,4 @@ Specialized actions support the workflow; they do not replace a required stage. 
 - Do not edit EditorLM-managed local envelopes or tools during project work. Product updates replace them.
 - For exact local-script commands, tool parameters, and file-format rules, use the protected project tool guide loaded at session startup with `get_project_tool_guide`.
 - After creating or updating a user-facing file under `work/`, immediately call `editorlm_open_project_file` with its workspace-relative path. Markdown opens in preview. Tell the user the file is open and report its path.
-- Keep replies concise and end with one clear next action.
+- Keep replies concise and apply the handoff rule above whenever control returns to the user.

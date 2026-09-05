@@ -1,8 +1,15 @@
 import * as vscode from "vscode";
+import * as fs from "node:fs/promises";
+import { join } from "node:path";
 import { trustedServiceUrl, transportOptions, boundedJson } from "./transportPolicy.js";
 import { SignInState } from "./signInState.js";
+import { accountRefreshResponse } from "./accountRefreshTransport.js";
+import { editorLmApplicationDataRoot } from "../core/usageConsent.js";
+import { acquireOwnedFileLock } from "../shared/ownedFileLock.js";
 
 const sessionSecretKey = "editorlm.accountSession";
+const refreshContentionTimeoutMs = 15_000;
+const refreshRequestTimeoutMs = 12_000;
 
 export type EditorLmAccountState = "unconfigured" | "signed-out" | "active" | "pending" | "unavailable";
 
@@ -196,30 +203,53 @@ export class EditorLmAccountService {
       if (!current) throw new Error("EditorLM sign-in expired. Sign in again to continue.");
       // Another caller may already have rotated the one-time refresh token.
       if (current.refreshToken !== session.refreshToken) return current;
-      return this.performRefresh(current);
+      return this.refreshAcrossWindows(current);
     });
     this.refreshQueue = refresh.catch(() => {});
     return refresh;
   }
 
-  private async performRefresh(session: AccountSession): Promise<AccountSession> {
+  private async refreshAcrossWindows(session: AccountSession): Promise<AccountSession> {
+    const stateRoot = join(editorLmApplicationDataRoot(), "EditorLM", "state");
+    await fs.mkdir(stateRoot, { recursive: true });
+    const lockPath = join(stateRoot, "account-refresh.lock");
+    const deadline = Date.now() + refreshContentionTimeoutMs;
+    while (true) {
+      const current = await this.readSession();
+      if (!current) throw new Error("EditorLM sign-in expired. Sign in again to continue.");
+      if (current.refreshToken !== session.refreshToken) return current;
+      try {
+        const lock = await acquireOwnedFileLock(lockPath, "account-refresh");
+        try {
+          const lockedCurrent = await this.readSession();
+          if (!lockedCurrent) throw new Error("EditorLM sign-in expired. Sign in again to continue.");
+          if (lockedCurrent.refreshToken !== session.refreshToken) return lockedCurrent;
+          // Contention limits waiting for ownership, not the subsequent request.
+          return await this.performRefresh(lockedCurrent, refreshRequestTimeoutMs);
+        } finally { await lock.release(); }
+      } catch (error) {
+        if (!(error instanceof Error) || error.message !== "editorlm_registration_busy") throw error;
+        if (Date.now() >= deadline) throw new Error("editorlm_account_refresh_busy");
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+    }
+  }
+
+  private async performRefresh(session: AccountSession, timeoutMs = refreshRequestTimeoutMs): Promise<AccountSession> {
     const configuration = requireGatewayConfiguration();
-    const response = await fetch(`${configuration.url}/auth/v1/token?grant_type=refresh_token`, {
-      method: "POST", ...transportOptions(),
-      headers: { apikey: configuration.publishableKey, "Content-Type": "application/json" },
-      body: JSON.stringify({ refresh_token: session.refreshToken }),
-    });
+    const { response, values: payload } = await accountRefreshResponse(
+      `${configuration.url}/auth/v1/token?grant_type=refresh_token`,
+      { apikey: configuration.publishableKey, "Content-Type": "application/json" },
+      JSON.stringify({ refresh_token: session.refreshToken }), timeoutMs);
     if (!response.ok) {
-      const detail = await boundedJson(response).catch(() => ({})) as { msg?: unknown; message?: unknown };
-      const message = typeof detail.msg === "string" ? detail.msg : typeof detail.message === "string" ? detail.message : "unknown error";
       if (response.status === 400 || response.status === 401) {
         const current = await this.readSession();
         if (current?.refreshToken === session.refreshToken) await this.secrets.delete(sessionSecretKey);
         throw new Error("EditorLM sign-in expired. Sign in again to continue.");
       }
-      throw new Error(`EditorLM could not renew the sign-in session (${response.status}: ${message}).`);
+      throw new Error(`EditorLM could not renew the sign-in session (${response.status}). Retry later.`);
     }
-    const values = await boundedJson(response) as { access_token?: unknown; refresh_token?: unknown; expires_in?: unknown };
+    const values = payload as { access_token?: unknown; refresh_token?: unknown; expires_in?: unknown };
     const accessToken = typeof values.access_token === "string" ? values.access_token : undefined;
     const refreshToken = typeof values.refresh_token === "string" ? values.refresh_token : undefined;
     const expiresIn = Number(values.expires_in);

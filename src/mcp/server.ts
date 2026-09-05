@@ -215,14 +215,16 @@ async function callTool(call: ToolCall): Promise<unknown> {
           clientVersion: editorLmClientVersion,
           requestId: randomUUID(),
         });
+        const dropped = workflow.droppedCapabilities ?? [];
         return {
-          content: [{ type: "text", text: workflow.body }],
+          content: [{ type: "text", text: bodyWithDroppedCapabilityNotice(workflow.body, dropped) }],
           structuredContent: {
             version: workflow.version,
             minimumClientVersion: workflow.minimumClientVersion,
             sha256: workflow.sha256,
             expiresAt: workflow.expiresAt,
             requestId: workflow.requestId,
+            droppedCapabilities: dropped,
           },
         };
       }
@@ -232,14 +234,16 @@ async function callTool(call: ToolCall): Promise<unknown> {
           clientVersion: editorLmClientVersion,
           requestId: randomUUID(),
         });
+        const dropped = guide.droppedCapabilities ?? [];
         return {
-          content: [{ type: "text", text: guide.body }],
+          content: [{ type: "text", text: bodyWithDroppedCapabilityNotice(guide.body, dropped) }],
           structuredContent: {
             version: guide.version,
             minimumClientVersion: guide.minimumClientVersion,
             sha256: guide.sha256,
             expiresAt: guide.expiresAt,
             requestId: guide.requestId,
+            droppedCapabilities: dropped,
           },
         };
       }
@@ -269,6 +273,12 @@ async function callTool(call: ToolCall): Promise<unknown> {
     const failure = publicError(error, "tool_error");
     return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: failure.code, message: failure.message }) }] };
   }
+}
+
+function bodyWithDroppedCapabilityNotice(body: string, dropped: { id: string; version: string; reason: string }[]): string {
+  if (!dropped.length) return body;
+  const packages = dropped.map(item => `${item.id}@${item.version} (${item.reason})`).join(", ");
+  return `EditorLM did not load these optional capabilities: ${packages}. Open EditorLM: Manage Capabilities to review access or run Repair.\n\n${body}`;
 }
 
 const tools = [

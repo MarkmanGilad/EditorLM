@@ -17,7 +17,7 @@ import { readProjectSettings } from "../core/projectSettings.js";
 import { readProjectCapabilities, writeProjectCapabilities, type AgentHost } from "../capabilities/projectState.js";
 import { createHash, randomUUID } from "node:crypto";
 import { CapabilityContractError, type CapabilityRelease } from "../capabilities/contracts.js";
-import { capabilityMessage, capabilityEffectMessage, hostConsentText } from "../ui/capabilityMessages.js";
+import { capabilityMessage, capabilityEffectMessage, hostConsentText, setupConfirmationText } from "../ui/capabilityMessages.js";
 import { verifyOcrLanguage } from "./ocrReadiness.js";
 import { trackRegistration, removeTrackedRegistration } from "./registrationInventory.js";
 import { readAgentReadiness } from "../core/agentReadiness.js";
@@ -139,7 +139,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
   if ((roots?.length ?? 0) > 1 || roots?.length === 1 && roots[0].uri.scheme !== "file") throw new Error(capabilityMessage("capability_local_folder_required", context.globalState.get<string>("editorlm.interfaceLocale", "en")));
   const project = roots?.[0]?.uri.fsPath;
   if (activeCapabilityPanel) { activeCapabilityPanel.reveal(vscode.ViewColumn.Active); return; }
-  const panel = vscode.window.createWebviewPanel("editorlm.capabilities", "EditorLM · Setup & capabilities", vscode.ViewColumn.Active, { enableScripts: true });
+  const panel = vscode.window.createWebviewPanel("editorlm.capabilities", "EditorLM · Setup", vscode.ViewColumn.Active, { enableScripts: true });
   activeCapabilityPanel = panel;
   let catalog: CapabilityRelease[] = [];
   let operationId = project ? context.workspaceState.get<string>("editorlm.capabilityOperation") : undefined;
@@ -158,7 +158,8 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         const hosts = await service.hostStatus(id);
         const effects = [...new Set(current.externalEffects ?? [])].map(effect => capabilityEffectMessage(effect, locale));
         void panel.webview.postMessage({ state: current.state,
-          error: current.error ? [capabilityMessage(current.error, locale), ...effects].join("\n") : undefined, hosts });
+          error: current.error ? capabilityMessage(current.error, locale) : undefined,
+          details: current.error ? effects.join("\n") : undefined, hosts });
         // Readiness can change after a native sign-in while this page stays open.
         if ((["completed", "cancelled"].includes(current.state) || current.state === "failed" && !hosts.some(host => host.pending)) && timer) { clearInterval(timer); timer = undefined; }
       } catch (error) { status(capabilityMessage(error, locale)); if (timer) clearInterval(timer); timer = undefined; }
@@ -196,6 +197,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
   panel.onDidDispose(() => { disposed = true; if (activeCapabilityPanel === panel) activeCapabilityPanel = undefined; if (timer) clearInterval(timer); confirmation?.resolve(false); setupService?.setSetupConfirmation(undefined); });
   panel.webview.onDidReceiveMessage(async message => {
     try {
+      if (message.action === "close") { panel.dispose(); return; }
       if (message.action === "ready") {
         if (operationId && project) observe(await capabilityService(context, account, project, registry), operationId);
         return;
@@ -284,9 +286,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
           const accepted = await new Promise<boolean>(resolve => {
             confirmation?.resolve(false);
             confirmation = { id: randomUUID(), resolve };
-            const summary = plan.releases.map(release => `${release.locales[locale]?.title ?? release.locales[release.defaultLocale].title} · ${release.version}`).join("\n")
-              + `\n${locale === "he" ? "הורדה" : "Download"}: ${plan.totalBytes.toLocaleString()} bytes\n${locale === "he" ? "פרויקט" : "Project"}: ${project}\n${hostConsentText(missing, locale)}`;
-            void panel.webview.postMessage({ confirmationId: confirmation.id, summary });
+            void panel.webview.postMessage({ confirmationId: confirmation.id, ...setupConfirmationText(plan, project, missing, locale) });
           });
           if (!accepted || await accountSubject() !== approvedSubject) return false;
           if (missing.length) await acceptHostConsent(missing);

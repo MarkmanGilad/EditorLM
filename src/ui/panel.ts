@@ -79,9 +79,15 @@ function getAccountStatusHtml(accountState: EditorLmAccountState, statusError?: 
     : accountState === "pending"
       ? "Your EditorLM account is waiting for a beta invitation."
       : accountState === "unavailable"
-        ? `EditorLM could not verify your account status.${statusError ? ` ${statusError}` : ""}`
+        ? `EditorLM could not verify your account status.${statusError ? ` ${accountStatusDetail(statusError)}` : ""}`
         : "Sign in to your EditorLM account.";
   return `<p class="warning"><strong>EditorLM account</strong><br>${escapeHtml(message)}</p>`;
+}
+
+function accountStatusDetail(error: string): string {
+  if (error === "editorlm_account_refresh_busy") return "Another VS Code window is refreshing it; wait briefly and retry.";
+  if (error === "editorlm_account_refresh_timeout") return "The refresh timed out; check the connection and retry.";
+  return error;
 }
 
 function getAccountAction(accountState: EditorLmAccountState, signInEmail?: string): string {

@@ -579,6 +579,20 @@ test("managed project guidance comes from packaged assets while project settings
   }
 });
 
+test("managed refresh refuses a missing core skill declaration instead of retiring core envelopes", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-core-declaration-"));
+  try {
+    await initializeProject(root, { conversation: "English", artifact: "English" });
+    const state = await readProjectCapabilities(root);
+    delete state.enabled["editorlm.core"].skills;
+    await writeProjectCapabilities(root, state);
+    const envelope = join(root, ".agents", "skills", "editorlm-draft", "SKILL.md");
+    const before = await readFile(envelope, "utf8");
+    await assert.rejects(restoreEditorLmWorkflowDefaults(root), /capability_state_repair_required/);
+    assert.equal(await readFile(envelope, "utf8"), before);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("existing projects migrate once to the packaged router without mixing legacy guidance", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-router-migration-"));
   try {
@@ -1849,8 +1863,8 @@ test("the canonical Windows installer opens one setup window and installs the ad
   assert.match(installerDefinition, /Allow EditorLM local tools/);
   assert.match(installerDefinition, /VS Code will open one EditorLM window and show live setup progress/);
   assert.match(installerDefinition, /If that window shows Restricted Mode, click Restricted Mode, choose Trust/);
-  assert.match(installer, /ACTION REQUIRED: APPROVE RESTRICTED MODE/);
-  assert.match(installer, /SETUP WILL NOT CONTINUE UNTIL YOU APPROVE TRUST/);
+  assert.match(installer, /If VS Code asks for permission/);
+  assert.match(installer, /Approve only if you trust this EditorLM setup folder/);
   assert.doesNotMatch(installer, /[^\x00-\x7F]/);
   assert.doesNotMatch(installerDefinition, /SingleWindowPrototype|Install-EditorLM-SingleWindow/);
   const postInstallBody = installerDefinition.slice(installerDefinition.indexOf("procedure CurStepChanged"));
@@ -2022,30 +2036,32 @@ test("the welcome page handles setup without explaining the later workflow", () 
   assert.doesNotMatch(needsConsent, /Register or Sign In to EditorLM/);
 
   const signedOut = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "signed-out" });
-  assert.match(signedOut, /Register your EditorLM account/);
-  assert.match(signedOut, /data-command="editorlm-sign-in">Register or Sign In to EditorLM/);
-  assert.match(signedOut, /Wait for the EditorLM email to arrive/);
-  assert.match(signedOut, /click its confirmation link/);
-  assert.match(signedOut, /check Spam or Junk/);
-  assert.match(signedOut, /Your selected agent may request sign-in/);
+  assert.match(signedOut, /Sign in to get started/);
+  assert.match(signedOut, /data-command="editorlm-sign-in">Sign in or create an account/);
+  assert.match(signedOut, /No password to remember/);
+  assert.doesNotMatch(signedOut, /native|initialize|semantic|connection approval/);
   assert.doesNotMatch(signedOut, /Open or Create Project Folder/);
 
   const emailSent = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "signed-out", signInEmail: "writer@example.com" });
-  assert.match(emailSent, /Check your email to finish registration/);
+  assert.match(emailSent, /Check your email/);
   assert.match(emailSent, /writer@example\.com/);
   assert.match(emailSent, /Open the email and click its confirmation link/);
   assert.match(emailSent, /allow the browser to return you to VS Code/i);
-  assert.match(emailSent, /Send Another Registration Email/);
+  assert.match(emailSent, /<details><summary>Email hasn’t arrived\?/);
+  assert.match(emailSent, /Send another email/);
+  const pending = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "pending", signInEmail: "writer@example.com" });
+  assert.match(pending, /Your account is awaiting access/);
+  assert.doesNotMatch(pending, /Check your email|data-command="editorlm-sign-in"/);
 
   const noFolder = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "active" });
-  assert.match(noFolder, /Choose languages and agents/);
-  assert.match(noFolder, /data-command="open-setup">Choose Languages and Agents/);
-  assert.match(noFolder, /select the project folder next/);
+  assert.match(noFolder, /Let’s set up your project/);
+  assert.match(noFolder, /data-command="open-setup">Continue setup/);
+  assert.match(noFolder, /then a folder for your documents/);
   assert.doesNotMatch(noFolder, /Set Up EditorLM Project/);
 
   const needsSetup = getWelcomeHtml({ workspaceOpen: true, initialized: false, accountState: "active" });
   assert.match(needsSetup, /Set up this folder/);
-  assert.match(needsSetup, /data-command="open-setup">Choose Languages and Agents/);
+  assert.match(needsSetup, /data-command="open-setup">Continue setup/);
   assert.doesNotMatch(needsSetup, /Open or Create Project Folder/);
 
 

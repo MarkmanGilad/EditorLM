@@ -23,6 +23,7 @@ const maxPageImageBytes = 10_000_000;
 const sourceOcrTimeoutMs = 15 * 60_000;
 
 export class ManagedToolError extends Error {
+  readonly publicMessage = true;
   constructor(readonly code: string, message: string) {
     super(message);
     this.name = "ManagedToolError";

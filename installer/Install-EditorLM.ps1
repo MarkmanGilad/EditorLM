@@ -4,7 +4,7 @@ param(
   [string]$LogPath = ""
 )
 
-# Canonical Windows installer. See Docs/Implementation/Windows_Installer.md.
+# Canonical Windows installer. See Docs/Operations/Windows_Installer.md.
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
@@ -69,12 +69,12 @@ function Find-BootstrapPython {
 function Set-WelcomeContent([string[]]$CompletedSteps, [string]$CurrentStep, [string[]]$PendingSteps) {
   $lines = @("# Setting up EditorLM", "")
   if ($CurrentStep) {
-    $lines += "# ACTION REQUIRED: APPROVE RESTRICTED MODE"
+    $lines += "## If VS Code asks for permission"
     $lines += ""
-    $lines += "> If VS Code shows **Restricted Mode**, click **Restricted Mode** in the status bar, choose **Trust** for this window/workspace, and confirm."
-    $lines += "> **SETUP WILL NOT CONTINUE UNTIL YOU APPROVE TRUST.**"
+    $lines += "> If you see **Restricted Mode**, click it and review the **Trust** prompt. Approve only if you trust this EditorLM setup folder."
+    $lines += "> EditorLM needs this approval before it can open."
   } else {
-    $lines += "EditorLM is ready for setup. Choose at least one agent in EditorLM, then sign in using that agent's own panel."
+    $lines += "Installation is complete. Continue in the EditorLM welcome page."
   }
   $lines += ""
   foreach ($step in $CompletedSteps) {
@@ -699,7 +699,8 @@ try {
     throw "Could not verify the extensions installed in the EditorLM profile."
   }
   $installedExtensions = $listResult.Output
-  foreach ($requiredExtension in @("openai.chatgpt", "silurus.office-open-xml-viewer", "pdconsec.vscode-print", "editorlm.editorlm")) {
+  # Agent extensions are chosen and verified later by capability setup.
+  foreach ($requiredExtension in @("silurus.office-open-xml-viewer", "pdconsec.vscode-print", "editorlm.editorlm")) {
     if ($requiredExtension -notin $installedExtensions) {
       throw "Required extension '$requiredExtension' was not verified in the EditorLM profile."
     }

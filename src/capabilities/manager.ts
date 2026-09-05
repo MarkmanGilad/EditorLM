@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join, sep } from "node:path";
 import { CapabilityContractError, isCapabilityId, requireContract, type CapabilityRelease } from "./contracts.js";
 import { stageCapabilityRelease } from "./download.js";
@@ -8,6 +8,7 @@ import { cacheRelease, commitInstalledState, readInstalledState, repairCachedRel
 import type { EditorLmProjectSettings } from "../core/projectSettings.js";
 import type { AgentHost } from "./projectState.js";
 import { atomicReplace } from "../shared/atomicReplace.js";
+import { acquireOwnedFileLock } from "../shared/ownedFileLock.js";
 
 export interface CapabilitySetupSelection {
   hosts: AgentHost[];
@@ -41,6 +42,8 @@ export interface CapabilityInstallHandler {
   rollback?(operationId: string): Promise<void>;
   commit?(operationId: string): Promise<void>;
 }
+
+const OWNERLESS_LOCK_GRACE_MS = 2_000;
 
 /** Profile-local orchestration. Not exposed to agents directly: confirmation must
  * be supplied by the trusted onboarding/extension UI, never request JSON. */
@@ -137,11 +140,7 @@ export class CapabilityManager {
     // Serialize inspection/removal across recovery callers. Without this guard,
     // two callers can both read a dead owner and the second can delete the first
     // caller's newly acquired installation lock.
-    try { await mkdir(recoveryLock); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "EEXIST") requireContract(false, "capability_recovery_busy");
-      throw error;
-    }
+    const recovery = await acquireOwnedFileLock(recoveryLock, `capability-recovery:${operationId}`);
     try {
       try {
         const owner = JSON.parse(await readFile(join(lock, "owner.json"), "utf8"));
@@ -154,11 +153,18 @@ export class CapabilityManager {
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
         // mkdir may have succeeded immediately before a crash that prevented
-        // owner.json publication. The recovery guard makes reclaiming this
-        // ownerless directory safe against another recovery caller.
-        await rm(lock, { recursive: true, force: true });
+        // owner.json publication. A fresh directory can still belong to a live
+        // publisher in that small gap, so only reclaim an older ownerless lock.
+        const lockStat = await stat(lock).catch(statError => {
+          if ((statError as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+          throw statError;
+        });
+        if (lockStat) {
+          requireContract(Date.now() - lockStat.mtimeMs >= OWNERLESS_LOCK_GRACE_MS, "capability_installation_busy");
+          await rm(lock, { recursive: true });
+        }
       }
-    } finally { await rm(recoveryLock, { recursive: true }); }
+    } finally { await recovery.release(); }
     if (pending?.length) {
       const retryKey = digest({ operationId, pending: [...pending].sort() });
       const retry = await this.install(pending.map(host => ({ id: `provider.${host}` })), retryKey, undefined, undefined, operationId);
@@ -183,7 +189,7 @@ export class CapabilityManager {
     try { await mkdir(lock); }
     catch (error) { if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new CapabilityContractError("capability_installation_busy"); throw error; }
     try {
-      await writeFile(join(lock, "owner.json"), JSON.stringify({ pid: process.pid, operationId }), { flag: "wx" });
+      await writeFile(join(lock, "owner.json"), JSON.stringify({ pid: process.pid, operationId }), { flag: "wx", mode: 0o600 });
       const operation = await this.status(operationId);
       const state = await readInstalledState(this.options.root);
       const profile = state.profiles[digestString(this.options.scope)];
@@ -351,8 +357,9 @@ export class CapabilityManager {
       }
       if (!locked && (error as NodeJS.ErrnoException).code === "EEXIST") {
         const owner = JSON.parse(await readFile(join(lock, "owner.json"), "utf8").catch(() => "{}"));
-        // A concurrent resume of this exact operation must not overwrite its journal.
-        if (owner.operationId === operation.operationId) return;
+        // A concurrent execution of this operation, or a publisher still in the
+        // mkdir-to-owner publication gap, must not overwrite the shared journal.
+        if (owner.operationId === operation.operationId || typeof owner.operationId !== "string") return;
       }
       if (operation.state === "applying") {
         for (const handler of new Set(this.options.handlers.values())) {
@@ -362,7 +369,7 @@ export class CapabilityManager {
       }
       operation.state = "failed";
       const safeErrors = new Set(["provider_installation_pending", "capability_skill_collision", "capability_skill_declaration_mismatch", "managed_skill_manifest_missing", "claude_router_collision", "codex_router_collision", "codex_mcp_ownership_conflict", "node_runtime_integrity_invalid", "mcp_runtime_incomplete",
-        "claude_mcp_registration_collision", "claude_mcp_recovery_conflict", "claude_mcp_concurrent_edit", "claude_mcp_unsafe_file", "claude_mcp_receipt_invalid", "codex_mcp_recovery_conflict", "codex_mcp_concurrent_edit", "codex_mcp_receipt_invalid", "editorlm_registration_busy"]);
+        "claude_mcp_registration_collision", "claude_mcp_recovery_conflict", "claude_mcp_concurrent_edit", "claude_mcp_unsafe_file", "claude_mcp_receipt_invalid", "codex_mcp_recovery_conflict", "codex_mcp_concurrent_edit", "codex_mcp_receipt_invalid", "editorlm_registration_busy", "registration_inventory_invalid"]);
       operation.error = error instanceof Error && safeErrors.has(error.message) ? error.message : error instanceof CapabilityContractError ? error.code
         : (error as NodeJS.ErrnoException).code === "EEXIST" && !locked ? "capability_installation_busy" : "capability_installation_failed";
       // Handler effects are retained in the journal; never claim external rollback.

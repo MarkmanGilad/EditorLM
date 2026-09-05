@@ -114,7 +114,9 @@ export class CapabilityService {
       if (release.components.some(component => component.type === "managed-skills" && component.config?.skills?.some(skill => skill.name === name))) owners.push(release);
     }
     requireContract(owners.length === 1, owners.length ? "capability_skill_collision" : "capability_skill_not_enabled");
-    await this.options.gateway.authorize(owners);
+    // Core skill access is governed by the base managed-skill entitlement on the
+    // service. Optional owners still require current exact-release authorization.
+    if (owners[0].id !== "editorlm.core") await this.options.gateway.authorize(owners);
     return { id: owners[0].id, version: owners[0].version };
   }
 
@@ -203,7 +205,24 @@ export class CapabilityService {
     const action = request.action;
     if (action === "status") {
       if (request.operation_id !== undefined) return this.manager.status(String(request.operation_id));
-      return { project: await readProjectCapabilities(this.options.project), installed: await this.installed() };
+      const project = await readProjectCapabilities(this.options.project);
+      const installed = await this.installed();
+      const enabled = new Set(Object.entries(project.enabled).map(([id, value]) => `${id}@${value.version}`));
+      const footprint = installed.map(release => ({
+        id: release.id,
+        version: release.version,
+        enabled: enabled.has(`${release.id}@${release.version}`),
+        declaredAssetBytes: release.assets.reduce((total, asset) => total + asset.size, 0),
+      }));
+      return {
+        project,
+        installed,
+        storage: {
+          declaredAssetBytes: footprint.reduce((total, release) => total + release.declaredAssetBytes, 0),
+          retainedDeclaredAssetBytes: footprint.filter(release => !release.enabled).reduce((total, release) => total + release.declaredAssetBytes, 0),
+          releases: footprint,
+        },
+      };
     }
     if (action === "resume") return this.manager.resume(String(request.operation_id));
     if (action === "catalog") return this.options.gateway.catalog();

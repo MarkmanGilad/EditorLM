@@ -1,4 +1,5 @@
 from pathlib import Path
+import hashlib
 import unittest
 
 from skill_store import SkillStore
@@ -8,6 +9,16 @@ class SkillStoreTests(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(__file__).resolve().parent
         self.store = SkillStore(self.root)
+
+    def test_every_skill_delivers_its_complete_current_instructions(self) -> None:
+        # Check the actual served payload, not a phrase-matching proxy for agent behavior.
+        for name, record in self.store.manifest["skills"].items():
+            with self.subTest(skill=name):
+                original = (self.root / "skills" / record["directory"] / "SKILL.md").read_bytes().decode("utf-8")
+                loaded = self.store.load(name)
+                self.assertEqual(loaded.body.count(original), 1)
+                self.assertEqual(loaded.version, record["version"])
+                self.assertEqual(loaded.sha256, hashlib.sha256(loaded.body.encode("utf-8")).hexdigest())
 
     def test_complete_skill_preserves_original_files_and_wraps_security(self) -> None:
         loaded = self.store.load("editorlm-source-processing")

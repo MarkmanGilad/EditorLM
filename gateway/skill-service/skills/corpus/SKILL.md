@@ -23,3 +23,10 @@ description: Cloud-managed workflow for maintaining the source-to-artifact corpu
 
 1. Add `editorlm_source_processing: complete` only when every in-scope source is complete.
 2. Otherwise leave the corpus-wide marker absent.
+
+## 4. Hand off
+
+- If called by another skill, return to it. Do not ask the user to approve a map update.
+- Finish already-approved processing and embedding before replying.
+- For a direct corpus request, report readiness and recommend the next unfinished workflow action.
+- If blocked, name the exact source or missing information needed. Do not claim the corpus is complete.

@@ -7,7 +7,7 @@ import { runInNewContext } from "node:vm";
 import { loadCapabilitySetupModel, readCapabilitySetupDefaults } from "../src/capabilities/setupDefaults.js";
 import type { CapabilityRelease } from "../src/capabilities/contracts.js";
 import { capabilitySetupHtml } from "../src/ui/capabilitySetup.js";
-import { capabilityMessage, hostConsentText } from "../src/ui/capabilityMessages.js";
+import { capabilityMessage, hostConsentText, setupConfirmationText } from "../src/ui/capabilityMessages.js";
 
 // Execute the real webview script against a minimal DOM. No VS Code, downloads
 // or browser installation; these assertions cover behavior, not visual layout.
@@ -22,7 +22,7 @@ function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unk
     append(...items: unknown[]) { this.children.push(...items); }
   }
   const elements = new Map<string, Element>();
-  for (const id of ["interface", "conversation", "artifact", "install", "confirm", "cancel", "retry", "verify", "resume", "choices", "confirmation", "summary", "status", "host-status"]) elements.set(id, new Element(id));
+  for (const id of ["interface", "conversation", "artifact", "install", "confirm", "cancel", "retry", "verify", "resume", "choices", "confirmation", "summary", "status", "host-status", "done", "selection-hint", "setup-note", "progress", "connection-help", "technical-details", "technical-section", "diagnostics", "diagnostic-section"]) elements.set(id, new Element(id));
   const inputs = ["provider.codex", "provider.claude-code"].map(value => { const el = new Element(); el.value = value; el.type = "checkbox"; return el; });
   const listeners: Record<string, (event: any) => void> = {};
   const messages: any[] = [];
@@ -46,8 +46,8 @@ function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unk
 
 test("pre-project onboarding keeps the full choices and continues to folder selection", () => {
   const page = render({ revision: "pre-project:account", preProject: true, ids: ["provider.codex"] });
-  assert.match(page.html, /Continue to project folder/);
-  assert.match(page.html, /before any package is downloaded/);
+  assert.match(page.html, /Next, choose a folder for your project/);
+  assert.match(page.html, /Nothing is downloaded until you confirm/);
   assert.equal(page.inputs[0].checked, true);
   page.submit();
   assert.equal(page.messages.at(-1).action, "chooseProject");
@@ -55,6 +55,52 @@ test("pre-project onboarding keeps the full choices and continues to folder sele
   assert.equal(page.elements.get("install")!.disabled, true);
   page.receive({ resumeChoices: true });
   assert.equal(page.elements.get("install")!.disabled, false);
+});
+
+test("setup shows one stage at a time, keeps consent visible and hides technical detail", () => {
+  const page = render({ revision: "r", ids: ["provider.codex"] });
+  page.submit();
+  page.receive({ confirmationId: "approval", summary: "Codex\nI agree to connect EditorLM tools", details: "provider.codex · 1.4.0" });
+  assert.equal(page.elements.get("choices")!.hidden, true);
+  assert.equal(page.elements.get("install")!.hidden, true);
+  assert.match(page.elements.get("summary")!.textContent, /I agree/);
+  assert.match(page.elements.get("technical-details")!.textContent, /1.4.0/);
+  assert.match(page.html, /<details id="technical-section" hidden>/);
+  page.elements.get("cancel")!.onclick!();
+  assert.equal(page.messages.at(-1).accepted, false);
+  page.receive({ state: "cancelled" });
+  assert.equal(page.elements.get("choices")!.hidden, false);
+  assert.equal(page.elements.get("install")!.hidden, false);
+  assert.equal(page.inputs[0].checked, true);
+  for (const state of ["downloading", "verifying", "applying", "awaiting_host_reload", "completed"]) {
+    page.receive({ state });
+    assert.equal(page.elements.get("choices")!.hidden, true);
+    assert.equal(page.elements.get("confirmation")!.hidden, true);
+    assert.equal(page.elements.get("verify")!.hidden, state !== "awaiting_host_reload");
+    assert.equal(page.elements.get("done")!.hidden, state !== "completed");
+  }
+  page.elements.get("done")!.onclick!();
+  assert.equal(page.messages.at(-1).action, "close");
+  page.receive({ state: "failed", error: "Please try again", details: "Local backup retained" });
+  assert.equal(page.elements.get("choices")!.hidden, true, "Retry applies the saved transaction, not edited checkboxes");
+  assert.equal(page.elements.get("status")!.textContent, "Please try again");
+  assert.equal(page.elements.get("diagnostics")!.textContent, "Local backup retained");
+  page.receive({ state: "unexpected-internal-state" });
+  assert.equal(page.elements.get("status")!.textContent, "Working…");
+});
+
+test("confirmation separates package identities from consent and reports assistant download uncertainty", () => {
+  const release: CapabilityRelease = { schemaVersion: 1, keyId: "fixture", id: "provider.codex", version: "1.4.0", category: "provider", minimumClientVersion: "1.4.0", defaultLocale: "en", locales: { en: { title: "Codex", description: "Assistant" } }, targets: [], dependencies: [], components: [], assets: [] };
+  for (const locale of ["en", "he"]) {
+    const result = setupConfirmationText({ releases: [release], totalBytes: 2_639_926 }, "C:/My project", ["codex"], locale);
+    assert.match(result.summary, /Codex/);
+    assert.match(result.summary, /ChatGPT/);
+    assert.match(result.summary, /C:\/My project/);
+    assert.match(result.summary, /2.6 MB/);
+    assert.doesNotMatch(result.summary, /provider.codex|1\.4\.0|Claude/);
+    assert.match(result.details, /provider.codex · 1.4.0/);
+  }
+  assert.match(setupConfirmationText({ releases: [release], totalBytes: 0 }, "project", [], "en").summary, /additional data/);
 });
 
 test("wizard preserves same-revision drafts but canonical state wins after install or account change", () => {

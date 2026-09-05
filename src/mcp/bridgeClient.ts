@@ -122,7 +122,7 @@ export class LocalExtensionBridgeClient implements EmbeddingBridge {
       });
       socket.on("error", (error) => { clearTimeout(timer); reject(error); });
     }).catch((error) => {
-      throw new EmbeddingBridgeError("extension_unavailable", error instanceof Error ? error.message : "EditorLM extension bridge is unavailable.");
+      throw new EmbeddingBridgeError("extension_unavailable", error instanceof Error ? error.message : "EditorLM extension bridge is unavailable.", false);
     });
     if (!response.ok) {
       throw new EmbeddingBridgeError(response.error?.code ?? "bridge_error", response.error?.message ?? "EditorLM extension bridge rejected the request.");

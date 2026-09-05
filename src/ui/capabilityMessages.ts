@@ -1,4 +1,5 @@
 import type { AgentHost } from "../capabilities/projectState.js";
+import { capabilityLabel, type CapabilityRelease } from "../capabilities/contracts.js";
 
 const messages: Record<string, [string, string]> = {
   client_update_required: ["Update EditorLM before installing this package.", "יש לעדכן את EditorLM לפני התקנת החבילה."],
@@ -18,17 +19,17 @@ const messages: Record<string, [string, string]> = {
   capability_provider_required: ["Select at least one supported agent.", "יש לבחור לפחות סוכן נתמך אחד."],
   capability_ready_provider_required: ["Connect another agent before removing this one.", "יש לחבר סוכן אחר לפני הסרת הסוכן הזה."],
   capability_agent_connection_required: ["Sign in to the selected agents and approve their EditorLM connection, then check again.", "יש להתחבר לסוכנים שנבחרו, לאשר את חיבור EditorLM ולבדוק שוב."],
-  provider_installation_pending: ["An agent installation is pending. Reload VS Code and retry. A configured agent has been retained; you can deselect the pending agent once another is connected.", "התקנת סוכן ממתינה. יש לטעון מחדש את VS Code ולנסות שוב. סוכן שהוגדר נשמר; ניתן לבטל את בחירת הסוכן הממתין לאחר שסוכן אחר מחובר."],
-  capability_installation_failed: ["Installation failed. Retry, or review the EditorLM diagnostics if it fails again.", "ההתקנה נכשלה. נסה שוב; אם התקלה חוזרת, בדוק את האבחון של EditorLM."],
-  capability_catalog_unavailable: ["Catalog unavailable. Retry; your unchanged draft selections are preserved.", "קטלוג התוספות אינו זמין. נסה שוב; בחירות הטיוטה שלא השתנו נשמרות."],
+  provider_installation_pending: ["An assistant needs another installation step. Reload VS Code, then choose Try again. Your other assistant is kept if already installed.", "התקנת אחד הסוכנים טרם הושלמה. יש לטעון מחדש את VS Code ולבחור ״נסה שוב״. סוכן אחר שכבר הותקן יישמר."],
+  capability_installation_failed: ["We couldn’t finish the installation. Try again. If it keeps failing, contact EditorLM support.", "לא הצלחנו להשלים את ההתקנה. נסה שוב. אם התקלה חוזרת, פנה לתמיכת EditorLM."],
+  capability_catalog_unavailable: ["We couldn’t load the available options. Check your internet connection and try again. Your choices are saved.", "לא הצלחנו לטעון את האפשרויות. בדוק את החיבור לאינטרנט ונסה שוב. הבחירות שלך נשמרו."],
   capability_no_operation: ["There is no saved installation to resume. Review an installation first.", "אין התקנה שמורה להמשך. יש לסקור התקנה תחילה."],
   capability_not_ready: ["Install the selected packages first, then check connections.", "יש להתקין תחילה את החבילות שנבחרו ואז לבדוק חיבורים."],
   capability_request_invalid: ["Refresh the catalog and select available packages.", "יש לרענן את הקטלוג ולבחור חבילות זמינות."],
   capability_project_changed: ["The project setup changed. Reopen setup to read its current state.", "הגדרת הפרויקט השתנתה. יש לפתוח מחדש את ההגדרה כדי לקרוא את המצב העדכני."],
   capability_installation_busy: ["Another installation is running. Wait for it to finish.", "התקנה אחרת פועלת. יש להמתין לסיומה."],
   capability_skill_collision: ["A skill name conflicts with another package. Review the conflict before retrying.", "שם סקיל מתנגש בחבילה אחרת. יש לבדוק את ההתנגשות לפני ניסיון נוסף."],
-  claude_router_collision: ["A user-owned CLAUDE.md conflicts with setup. Preserve it and resolve the conflict before retrying.", "קובץ CLAUDE.md של המשתמש מתנגש בהגדרה. יש לשמור עליו ולפתור את ההתנגשות לפני ניסיון נוסף."],
-  codex_router_collision: ["A user-owned AGENTS.md conflicts with setup. Preserve it and resolve the conflict before retrying.", "קובץ AGENTS.md של המשתמש מתנגש בהגדרה. יש לשמור עליו ולפתור את ההתנגשות לפני ניסיון נוסף."],
+  claude_router_collision: ["CLAUDE.md contains user changes. Move reusable instructions into .editorlm/skills/user/ or restore the managed file, then retry.", "הקובץ CLAUDE.md כולל שינויי משתמש. יש להעביר הוראות לשימוש חוזר אל ‎.editorlm/skills/user/‎ או לשחזר את הקובץ המנוהל, ואז לנסות שוב."],
+  codex_router_collision: ["AGENTS.md contains user changes. Move reusable instructions into .editorlm/skills/user/ or restore the managed file, then retry.", "הקובץ AGENTS.md כולל שינויי משתמש. יש להעביר הוראות לשימוש חוזר אל ‎.editorlm/skills/user/‎ או לשחזר את הקובץ המנוהל, ואז לנסות שוב."],
   capability_skill_declaration_mismatch: ["The signed core skill declaration does not match the bundled envelopes. Update or repair EditorLM.", "הצהרת סקילי הליבה החתומה אינה תואמת למעטפות המצורפות. יש לעדכן או לתקן את EditorLM."],
   managed_skill_manifest_missing: ["Managed skill ownership data is missing. Run Repair before changing packages.", "נתוני הבעלות על הסקילים המנוהלים חסרים. יש להפעיל תיקון לפני שינוי חבילות."],
   capability_project_not_configured: ["This folder is not configured for EditorLM. Open setup.", "תיקייה זו אינה מוגדרת ל־EditorLM. יש לפתוח את ההגדרה."],
@@ -43,6 +44,9 @@ const messages: Record<string, [string, string]> = {
   codex_mcp_concurrent_edit: ["The Codex configuration changed during setup. Review it and retry.", "תצורת Codex השתנתה במהלך ההגדרה. יש לבדוק אותה ולנסות שוב."],
   codex_mcp_receipt_invalid: ["Codex registration ownership data is damaged. Review the local registration state before repair.", "נתוני הבעלות על רישום Codex פגומים. יש לבדוק את מצב הרישום המקומי לפני תיקון."],
   editorlm_registration_busy: ["Another EditorLM registration change is running. Wait, or use repair after a crashed process.", "מתבצע שינוי אחר ברישום EditorLM. יש להמתין, או להשתמש בתיקון לאחר קריסת תהליך."],
+  editorlm_account_refresh_busy: ["Another VS Code window is refreshing the EditorLM account. Wait briefly and retry.", "חלון אחר של VS Code מרענן את חשבון EditorLM. יש להמתין מעט ולנסות שוב."],
+  editorlm_account_refresh_timeout: ["EditorLM account refresh timed out. Check the connection and retry.", "תם הזמן שהוקצב לרענון חשבון EditorLM. יש לבדוק את החיבור ולנסות שוב."],
+  registration_inventory_invalid: ["EditorLM registration ownership data is invalid. Preserve it and contact support before resetting registrations.", "נתוני הבעלות על רישומי EditorLM אינם תקינים. יש לשמור אותם ולפנות לתמיכה לפני איפוס הרישומים."],
   capability_done: ["Selected agent connections observed. Project is ready; ask the agent how to continue.", "חיבורי הסוכנים שנבחרו נבדקו. הפרויקט מוכן; שאל את הסוכן כיצד להמשיך."],
 };
 
@@ -67,8 +71,20 @@ export function capabilityEffectMessage(effect: string, locale: string): string 
 
 export function hostConsentText(hosts: AgentHost[], locale: string): string {
   return hosts.map(host => host === "codex"
-    ? locale === "he" ? "Codex משתמש בחשבון ChatGPT שלי ובמגבלות התוכנית שלי. אני מאשר את חיבור כלי EditorLM ל-Codex; אישורי האמון המקוריים עדיין נדרשים."
-      : "Codex uses my ChatGPT account and its plan limits. I approve connecting EditorLM tools to Codex; native trust approval still applies."
-    : locale === "he" ? "Claude Code משתמש בחשבון Claude שלי ובמגבלות התוכנית שלי. אני מאשר את חיבור כלי EditorLM ל-Claude Code ב-VS Code; אישורי האמון המקוריים עדיין נדרשים."
-      : "Claude Code uses my Claude account and its plan limits. I approve connecting EditorLM tools to Claude Code in VS Code; native trust approval still applies.").join("\n");
+    ? locale === "he" ? "אני מאשר לחבר את כלי EditorLM ל־Codex. הוא משתמש בחשבון ChatGPT שלי ובמגבלות התוכנית שלי, ויבקש גם אישור חיבור משלו."
+      : "I agree to connect EditorLM tools to Codex. It uses my ChatGPT account and plan limits, and will also ask for its own connection approval."
+    : locale === "he" ? "אני מאשר לחבר את כלי EditorLM ל־Claude Code ב־VS Code. הוא משתמש בחשבון Claude שלי ובמגבלות התוכנית שלי, ויבקש גם אישור חיבור משלו."
+      : "I agree to connect EditorLM tools to Claude Code in VS Code. It uses my Claude account and plan limits, and will also ask for its own connection approval.").join("\n\n");
+}
+
+/** Keep consent visible; exact versions and byte counts are optional detail. */
+export function setupConfirmationText(plan: { releases: CapabilityRelease[]; totalBytes: number }, project: string, hosts: AgentHost[], locale: string): { summary: string; details: string } {
+  const he = locale === "he";
+  const titles = plan.releases.map(release => capabilityLabel(release, locale).title);
+  const size = plan.totalBytes === 0 ? (he ? "אין הורדה של קבצי חבילות" : "No package files to download")
+    : `${(plan.totalBytes / 1_000_000).toLocaleString(he ? "he-IL" : "en-US", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} MB`;
+  return {
+    summary: `${titles.map(title => `• ${title}`).join("\n")}\n\n${he ? "תיקיית הפרויקט" : "Project folder"}: ${project}\n${he ? "קבצי החבילות" : "Package download"}: ${size}\n${he ? "הורדת סוכן, אם נדרשת, עשויה להיות גדולה יותר." : "An assistant download, if needed, may use additional data."}${hosts.length ? `\n\n${hostConsentText(hosts, locale)}` : ""}`,
+    details: plan.releases.map(release => `${release.id} · ${release.version}`).join("\n") + `\n${plan.totalBytes.toLocaleString(he ? "he-IL" : "en-US")} bytes`,
+  };
 }

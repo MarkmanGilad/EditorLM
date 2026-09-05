@@ -21,7 +21,7 @@ export function getWelcomeHtml(state: WelcomeState): string {
   const usageConsentAccepted = state.usageConsentAccepted ?? true;
   const accountReady = state.accountState === "active";
   const accountAction = state.accountState === "signed-out" || state.accountState === "unavailable"
-    ? `<button class="primary" data-command="editorlm-sign-in">${state.signInEmail ? "Send Another Registration Email" : "Register or Sign In to EditorLM"}</button>`
+    ? `<button class="primary" data-command="editorlm-sign-in">${state.signInEmail ? "Send another email" : "Sign in or create an account"}</button>`
     : state.accountState === "pending"
       ? '<p class="status">Signed in. Your EditorLM beta invitation is still required.</p>'
       : accountReady
@@ -29,28 +29,27 @@ export function getWelcomeHtml(state: WelcomeState): string {
         : '<p class="status">EditorLM account service is unavailable.</p>';
   const currentStep = !usageConsentAccepted
     ? `<h2>Before you continue</h2>
-      <p>Confirm both EditorLM usage conditions. You will choose your agent and review its account and connection permissions during setup. This does not authorize a future token purchase or an extension download.</p>
+      <p>Please accept both conditions. You’ll choose your AI assistant later. This does not approve a purchase or an assistant download.</p>
       <label class="consent"><input id="local-tools-consent" type="checkbox"> Allow EditorLM's local tools, including embedding and semantic search, for my projects. Native agent trust controls still apply.</label>
       <label class="consent"><input id="editorlm-token-consent" type="checkbox"> Embeddings and semantic search consume EditorLM tokens; any applicable token charges are paid to EditorLM under my EditorLM plan.</label>
       <div class="buttons"><button class="primary" data-command="accept-usage-consent" disabled>Accept and Continue</button></div>`
     : !accountReady
-    ? state.signInEmail
-      ? `<h2>Check your email to finish registration</h2>
-        <div class="notice"><p>EditorLM sent a registration link to <code>${escapeHtml(state.signInEmail)}</code>.</p>
-        <ol class="steps"><li>Wait for the EditorLM email to arrive.</li><li>Open the email and click its confirmation link.</li><li>Allow the browser to return you to VS Code. Keep this window open until EditorLM confirms that the account is registered.</li></ol>
-        <p>If the message does not arrive, check Spam or Junk, verify the address, then send another registration email.</p></div>
-        <div class="buttons">${accountAction}</div>`
-      : `<h2>Register your EditorLM account</h2>
-        <p>Registration uses a secure email confirmation link:</p>
-        <ol class="steps"><li>Click <strong>Register or Sign In to EditorLM</strong> and enter your email address.</li><li>Wait for the EditorLM email to arrive.</li><li>Open the email and click its confirmation link.</li><li>Allow the browser to return you to VS Code to complete registration.</li></ol>
-        <p class="status">Keep VS Code open. If the email does not arrive, check Spam or Junk before requesting another link.</p>
-        <div class="buttons">${accountAction}</div>`
+    ? state.accountState === "pending"
+      ? '<h2>Your account is awaiting access</h2><p>You’re signed in. Contact EditorLM support to activate your invitation.</p>'
+      : state.accountState === "unavailable" || state.accountState === "unconfigured"
+        ? `<h2>We couldn’t connect to EditorLM</h2><p>Check your internet connection. If this continues, contact EditorLM support.</p><div class="buttons">${accountAction}</div>`
+        : state.signInEmail
+          ? `<h2>Check your email</h2>
+            <div class="notice"><p>We sent a sign-in link to <strong>${escapeHtml(state.signInEmail)}</strong>.</p>
+            <p>Open the email and click its confirmation link. Allow the browser to return you to VS Code.</p></div>
+            <p class="status">Keep this window open.</p><details><summary>Email hasn’t arrived?</summary><p>Check Spam or Junk and make sure the address is correct.</p><div class="buttons">${accountAction}</div></details>`
+          : `<h2>Sign in to get started</h2><p>Enter your email and we’ll send you a sign-in link. No password to remember.</p><div class="buttons">${accountAction}</div>`
     : !state.workspaceOpen
-      ? `<h2>Choose languages and agents</h2><p>Choose at least one agent and any optional capabilities. You will select the project folder next.</p>
-        <div class="buttons"><button class="primary" data-command="open-setup">Choose Languages and Agents</button></div>`
+      ? `<h2>Let’s set up your project</h2><p>Choose your languages and AI assistant, then a folder for your documents.</p>
+        <div class="buttons"><button class="primary" data-command="open-setup">Continue setup</button></div>`
       : !state.initialized
-        ? `<h2>Set up this folder</h2><p>Create the local EditorLM environment and register files already present under <code>sources/</code>.</p>
-          <div class="buttons"><button class="primary" data-command="open-setup">Choose Languages and Agents</button></div>`
+        ? `<h2>Set up this folder</h2><p>Choose your languages and AI assistant for this project.</p>
+          <div class="buttons"><button class="primary" data-command="open-setup">Continue setup</button></div>`
         : '<div class="agent-direction">Ask the agent how to continue</div>';
   return `<!DOCTYPE html>
 <html lang="en">
@@ -59,7 +58,7 @@ export function getWelcomeHtml(state: WelcomeState): string {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
   <style nonce="${nonce}">
-    body { color: var(--vscode-foreground); font-family: var(--vscode-font-family); margin: 0; }
+    body { color: var(--vscode-foreground,#e7e7e7); background:var(--vscode-editor-background,#181818); font-family: var(--vscode-font-family,system-ui); margin: 0; }
     main { max-width: 680px; margin: 0 auto; padding: 48px 32px 72px; }
     h1 { font-size: 32px; margin: 0 0 8px; }
     h2 { font-size: 20px; margin: 28px 0 12px; }
@@ -70,6 +69,9 @@ export function getWelcomeHtml(state: WelcomeState): string {
     .steps { font-size: 15px; line-height: 1.6; padding-left: 24px; }
     .consent { display: block; font-size: 14px; line-height: 1.45; margin: 12px 0; }
     .status { color: var(--vscode-descriptionForeground); }
+    details { margin-top: 24px; } summary { cursor: pointer; color: var(--vscode-textLink-foreground,#70baff); padding: 8px 0; }
+    strong { overflow-wrap:anywhere; } :focus-visible { outline:2px solid var(--vscode-focusBorder,#70baff); outline-offset:3px; }
+    @media(max-width:520px) { main { padding:28px 18px; } h1 { font-size:27px; } }
     .success { color: var(--vscode-testing-iconPassed); font-weight: 600; }
     .agent-direction { background: var(--vscode-button-background); border-radius: 8px; color: var(--vscode-button-foreground); font-size: 34px; font-weight: 800; line-height: 1.2; margin-top: 34px; padding: 28px; text-align: center; }
     code { color: var(--vscode-textPreformat-foreground); }
@@ -83,8 +85,7 @@ export function getWelcomeHtml(state: WelcomeState): string {
 <body>
   <main>
     <h1>Welcome to EditorLM</h1>
-    <p class="lead">Register the account, initialize the folder, and register local source files.</p>
-    <p class="status">Your selected agent may request sign-in and connection approval in its own panel.</p>
+    <p class="lead">Write with confidence, using your own documents.</p>
     ${currentStep}
   </main>
   <script nonce="${nonce}">

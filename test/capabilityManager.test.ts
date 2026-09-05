@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile, mkdir, readFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile, mkdir, readFile, utimes } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { readInstalledState } from "../src/capabilities/state.js";
 import { tmpdir } from "node:os";
@@ -44,6 +44,27 @@ test("concurrent recovery never steals a live replacement lock or repeats effect
     await writeFile(join(lock, "owner.json"), marker);
     await assert.rejects(new CapabilityManager(options).resume(operation.operationId), /installation_busy/);
     assert.equal(await readFile(join(lock, "owner.json"), "utf8"), marker);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("resume refuses a fresh ownerless installation lock and reclaims it only after the publication grace period", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-ownerless-recovery-"));
+  const options = { root, scope: "account", confirm: async () => true,
+    gateway: { resolve: async () => ({ releases: [release], totalBytes: 0 }), authorize: async () => {}, asset: async () => new Response() },
+    handlers: new Map([["managed-data@1", { validate: async () => {}, apply: async () => ({}) }]]) };
+  try {
+    const initial = new CapabilityManager({ ...options, confirm: async () => false });
+    const operation = await initial.install([{ id: release.id }], "ownerless-recovery");
+    const cancelled = await initial.settled(operation.operationId);
+    await writeFile(join(root, "transactions", `${operation.operationId}.json`), JSON.stringify({ ...cancelled, state: "downloading" }));
+    const lock = join(root, "installation.lock");
+    await mkdir(lock);
+    await assert.rejects(new CapabilityManager(options).resume(operation.operationId), /installation_busy/);
+    const old = new Date(Date.now() - 5_000);
+    await utimes(lock, old, old);
+    const recovered = new CapabilityManager(options);
+    await recovered.resume(operation.operationId);
+    assert.equal((await recovered.settled(operation.operationId)).state, "completed");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

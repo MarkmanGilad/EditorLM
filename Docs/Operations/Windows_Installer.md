@@ -1,18 +1,23 @@
 # Windows Installer
 
-**Source-only update after 1.4.2:** Windows bootstrap now records host-neutral
+**Windows test candidate 1.4.3, built 2026-09-05:** Windows bootstrap now records host-neutral
 schema-3 consent; chosen-host account/tool consent is requested in setup. The
-round-two recovery/UI fixes are not included in the existing EXE/VSIX. No new
-installer was compiled or run; code review is the next gate.
+recovery/UI fixes are included in the matching EXE/VSIX under `release/`. The
+installer was compiled but not run. The 2026-09-05 chronological dry run corrected a
+bootstrap check that still required Codex before agent selection. The actual
+PowerShell verification loop now passes with only the base extensions, and still
+rejects a missing base extension. Native installation remains a release gate.
 
-## Current test candidate — 1.4.2
+## Current test candidate — 1.4.3
 
-`release/EditorLM-Setup-1.4.2.exe` contains the corrected core-skill setup, included
-English/Hebrew OCR display, immediate Hebrew setup translation, contextual buttons
-and inline installation confirmation. It continues using the signed 1.4.0 capability
+`release/EditorLM-Setup-1.4.3.exe` contains the corrected core-skill setup, included
+English/Hebrew OCR display, Hebrew setup translation, simplified choices and buttons,
+expandable technical details and inline installation confirmation. It continues using the signed 1.4.0 capability
 releases; no package re-signing is necessary for this client correction. The VSIX
-passed stronger exclusion checks and isolated loading. Native setup is still under
-user evaluation; do not claim full readiness from packaging alone.
+passed exclusion checks and isolated loading. All 298 runnable Node tests and 48
+Python service tests passed; two optional tests were skipped. Full installation
+testing requires the pending `202609040002` database migration and CI-gated server
+deployment. Do not claim full readiness from packaging alone.
 
 ## Unreleased modular installer update — 2026-09-04
 
@@ -47,10 +52,10 @@ Publication tooling is offline: `build-capability-packages.cjs`, `build-ocr-lang
 
 1. The Inno Setup wrapper requires the user to accept both usage acknowledgements and writes that consent before extension activation.
 2. PowerShell resolves or installs VS Code. On a clean install it opens the one visible `EditorLM` profile window needed to create the profile; on an update it delays that one window until the extensions are installed.
-3. The installer provisions the private Python and OCR runtimes and force-installs the required Codex, Office, Print, and EditorLM extensions while updating the progress document.
+3. The installer provisions the private runtimes and force-installs the required Office, Print, and EditorLM extensions while updating the progress document. It neither installs nor requires Codex or Claude at this stage; capability setup installs and verifies the agent(s) selected after account sign-in.
 4. Before installing the EditorLM VSIX, it writes a fresh UUID-bearing activation-request file in the user's temporary directory. It does not dispatch a VS Code URL or launch another window.
-5. If VS Code presents Restricted Mode, the English progress document inside the visible VS Code window uses a large **ACTION REQUIRED: APPROVE RESTRICTED MODE** heading and states that setup cannot continue until the user clicks Restricted Mode, chooses Trust for the window/workspace, and confirms. The Inno screen repeats the instruction and the installer waits up to ten minutes for this user action.
-6. EditorLM then reads the request in the already-open window, opens the account UI and Codex sidebar, writes an exclusive nonce-bound receipt, and lets PowerShell verify and remove it.
+5. If VS Code presents Restricted Mode, the English progress document explains how to review the Trust prompt and approve only the trusted EditorLM setup folder. It states plainly that EditorLM needs this approval before opening; it does not use an unconditional all-caps warning. The installer waits up to ten minutes for this user action.
+6. EditorLM reads the request in the already-open window, opens the welcome/account page, writes an exclusive nonce-bound receipt, and lets PowerShell verify and remove it. It does not open a Codex sidebar before the user chooses an assistant. Account and capability setup then show one current action at a time; exact package versions and diagnostics are expandable details, while consent stays visible. See the current Stage 21 plan for the local UI-preview command and verification boundaries.
 7. First-run onboarding continues with explicit email-registration instructions: enter the address, wait for the EditorLM email, click its confirmation link, and let the browser return to VS Code. The page repeats these steps after sending and advises checking Spam/Junk. It then provides guidance to complete Codex's own **Next** and **Sign In** flow when requested, project-folder selection, and separate English/Hebrew choices for conversation and artifact language. A selected project folder is explicitly opened and associated with the `EditorLM` profile even if VS Code previously associated that folder with its default profile.
 
 At successful completion, EditorLM closes the generated `WELCOME.md` and any non-dirty Welcome/walkthrough tabs opened by VS Code or supporting extensions. If the locally stored EditorLM account session is already active, it also closes the redundant `EditorLM Setup` editor and leaves setup available in the EditorLM sidebar. If the account is not active, `EditorLM Setup` remains open for registration.

@@ -22,3 +22,10 @@ description: Cloud-managed workflow for answering questions from processed sourc
 1. Ask approval for focused web search or download.
 2. Save candidates under `work/retrieved/<site>/`; they are not evidence.
 3. Move an approved original to `sources/retrieved/<site>/`, then wait for registration and processing.
+
+## 4. Hand off
+
+- If the answer is incomplete, recommend one source, processing approval, clarification, or focused search approval.
+- Do not ask again for research already approved within the same scope.
+- If supporting document work, return to its next unfinished action.
+- If the requested answer is complete, ask for review of the findings. Do not invent more research.

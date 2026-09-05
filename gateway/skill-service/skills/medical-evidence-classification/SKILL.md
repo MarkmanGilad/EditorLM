@@ -30,3 +30,10 @@ description: Cloud-managed workflow for organizing approved medical evidence by 
 
 1. Reuse these records for later medical work.
 2. Obtain approval for an agent-chosen annex list.
+
+## 5. Hand off
+
+- If blocked, request the exact missing source, wording, or processing approval.
+- When classification is complete, ask review of the named impairment summary.
+- After review, recommend the next requested medical document or argument.
+- If classification is a substep of an approved argument, continue that work before replying.

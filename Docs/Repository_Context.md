@@ -20,7 +20,7 @@ Reorganized on 2026-09-04. Stage numbers are permanent identifiers: a stage keep
 
 ## Sequencing
 
-Current position: Stages 1–10, 13, 18, 19 and 20 are delivered; the managed service is deployed. [Stage 21 — Capability Packages and Agent Selection](Implementation/21_Capability_Packages_and_Agent_Selection.md) is in progress: contract/signature, server resolution/download and initial asynchronous manager modules are tested. P0–P2 remain partial and P3–P7 are open. When Stage 21 is delivered, work moves to [Stage 22 — Accounts and Billing](Implementation/22_Accounts_and_Billing.md), which is a pointer to the [Accounts and Billing](Accounts_and_Billing/01_Overview.md) track. New implementation work outside that track takes the next free stage number in `Docs/Implementation/`.
+Current position: Stages 1–10, 13, 18, 19 and 20 are delivered; the managed service is deployed. [Stage 21 — Capability Packages and Agent Selection](Implementation/21_Capability_Packages_and_Agent_Selection.md) is code-complete and packaged as Windows test candidate 1.4.3, but not release-verified: the pending database migration requires separate approval before pushing the context-aware service update and testing the corrected client. Installed-host evaluation on Windows follows coordinated deployment. When those gates close, work moves to [Stage 22 — Accounts and Billing](Implementation/22_Accounts_and_Billing.md), which is a pointer to the [Accounts and Billing](Accounts_and_Billing/01_Overview.md) track. New implementation work outside that track takes the next free stage number in `Docs/Implementation/`.
 
 The single exception to that order is Accounts and Billing task A0H, the repair of missing skill-entitlement provisioning, which fixes a live defect and does not wait for Stage 21.
 
@@ -66,7 +66,7 @@ The single exception to that order is Accounts and Billing task A0H, the repair 
 | [18 — Word HTML Finalization](Implementation/18_Word_HTML_Finalization.md) | Delivered and in regular use on Windows; the macOS Word path is committed in Stage 23. |
 | [19 — Server Impairment Schedule and On-Demand Law Text](Implementation/19_Server_Impairment_Schedule_and_On_Demand_Law_Text.md) | Delivered in 1.3.1 and deployed. |
 | [20 — Managed Local Operations through MCP](Implementation/20_MCP_Managed_Local_Operations.md) | Delivered. |
-| [21 — Capability Packages and Agent Selection](Implementation/21_Capability_Packages_and_Agent_Selection.md) | **1.4.2 source corrections; no new release.** Review rounds two through thirteen are corrected and tracked by topic: 278 Node passed, 2 skipped; 46 Python service tests passed. Existing binaries and deployed services predate the latest changes. Coordinated database/service/client deployment, native sign-in, visible custom skills, project-independent onboarding and Windows evaluation remain; Mac deferred. Independent body signatures remain a recorded design decision. |
+| [21 — Capability Packages and Agent Selection](Implementation/21_Capability_Packages_and_Agent_Selection.md) | **Code complete in 1.4.2 source; no corrected release yet.** Includes chronological simulations, simplified setup, local browser checks, agent-neutral bootstrap and next-action handoffs in all 14 managed skills. 298 Node passed, 2 skipped; all 48 Python service tests passed without skips. Coordinated database/service/client deployment and installed-host Windows evaluation remain; Mac is deferred. |
 | [Implementation Log](Implementation/ImplementationLog.md) | Implemented work, deferrals and verification results, including unreleased Stage 21 foundations on 2026-09-04. Releases 1.3.1–1.3.21 remain unlogged. |
 
 ## Operations
@@ -113,6 +113,7 @@ Delivered-then-superseded plans and dated audits. Read-only history; never imple
 | [OCR Accuracy Upgrade Plan](Archive/OCR_Accuracy_Upgrade_Plan.md) | Implemented in 1.1.3; current behaviour is in Stage 10. |
 | [Managed Skills and MCP Migration Audit, 2026-09-03](Archive/Managed_Skills_MCP_Migration_Audit_2026-09-03.md) | A dated audit; findings are resolved or carried in the completion register. |
 | [Code and Guidance Review](Archive/Code_and_Guidance_Review.md) | A dated review snapshot after 1.2.1. |
+| [Stage 21 Capability Packages review history, 2026-09-04](Archive/21_Capability_Packages_review_history_2026-09-04.md) | [Stage 21's concise current contract and status](Implementation/21_Capability_Packages_and_Agent_Selection.md). |
 
 ## Maintaining this index
 

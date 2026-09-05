@@ -57,9 +57,9 @@ procedure InitializeWizard();
 begin
   UsageConsentPage := CreateInputOptionPage(wpWelcome,
     'Before installing EditorLM',
-    'Confirm both usage conditions',
+    'Please accept both conditions to continue',
     '{#SetupInstruction}' + #13#10 + #13#10 +
-    'Choose your agent and approve its account and connection permissions later in setup. These acknowledgements do not authorize an agent download or a future token purchase.',
+    'You will choose your AI assistant later. These conditions do not approve an assistant download or a future token purchase.',
     False, False);
   UsageConsentPage.Add('Allow EditorLM local tools, including embedding and semantic search, for my projects. Native agent trust controls still apply.');
   UsageConsentPage.Add('Embeddings and semantic search consume EditorLM tokens; any applicable token charges are paid to EditorLM under my EditorLM plan.');

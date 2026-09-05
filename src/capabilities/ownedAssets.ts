@@ -24,6 +24,15 @@ interface AssetOwner { packageId: string; version: string; sha256: string }
 interface AssetChange { path: string; before?: AssetOwner; beforeHash: string | null; after: AssetOwner; backup?: string }
 interface Receipt { schemaVersion: 1; assets: Record<string, AssetOwner>; pending?: Record<string, { beforeHash: string | null; next: AssetOwner }>; transactions?: Record<string, AssetChange[]> }
 const hash = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");
+const receiptRelativePath = ".editorlm/state/asset-receipts.json";
+const backupRelativeDirectory = ".editorlm/state/asset-backups";
+
+async function requireOwnedBackupPath(root: string, backup: string): Promise<{ name: string; path: string }> {
+  const name = backup.split(/[\\/]/).pop() ?? "";
+  const expected = join(root, ...backupRelativeDirectory.split("/"), name);
+  requireContract(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(name) && backup === expected, "capability_asset_path_invalid");
+  return { name, path: await safeAssetTarget(root, `${backupRelativeDirectory}/${name}`) };
+}
 
 /** Receipt-owned updates only. Explicit repair archives modified owned bytes;
  * unowned files are never adopted, overwritten, or deleted. */
@@ -32,7 +41,7 @@ export async function installOwnedAsset(root: string, relative: string, bytes: B
   requireContract(operationId === undefined || /^[a-f0-9]{64}$/.test(operationId), "capability_operation_invalid");
   requireContract(hash(bytes) === owner.sha256, "capability_assets_invalid");
   const target = await safeAssetTarget(root, relative);
-  const receiptPath = await safeAssetTarget(root, ".editorlm-asset-receipts.json");
+  const receiptPath = await safeAssetTarget(root, receiptRelativePath);
   let receipt: Receipt = { schemaVersion: 1, assets: {} };
   try { receipt = JSON.parse(await fs.readFile(receiptPath, "utf8")); }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
@@ -54,7 +63,7 @@ export async function installOwnedAsset(root: string, relative: string, bytes: B
   }
   let backup: string | undefined;
   if (prior && hash(prior) !== owner.sha256) {
-    backup = await safeAssetTarget(root, `.editorlm-asset-backups/${randomUUID()}`);
+    backup = await safeAssetTarget(root, `${backupRelativeDirectory}/${randomUUID()}`);
     await fs.copyFile(target, backup, 1); // COPYFILE_EXCL; archive before replacing anything.
   }
   // Binary-safe atomic publication, with no live-file truncation.
@@ -82,7 +91,7 @@ export async function installOwnedAsset(root: string, relative: string, bytes: B
 }
 
 export async function rollbackOwnedAssets(root: string, operationId: string): Promise<void> {
-  const receiptPath = join(root, ".editorlm-asset-receipts.json");
+  const receiptPath = await safeAssetTarget(root, receiptRelativePath);
   const text = await fs.readFile(receiptPath, "utf8").catch(error => { if (error.code === "ENOENT") return undefined; throw error; });
   if (!text) return;
   const receipt: Receipt = JSON.parse(text);
@@ -96,9 +105,8 @@ export async function rollbackOwnedAssets(root: string, operationId: string): Pr
     if (currentHash !== change.beforeHash) {
       if (change.backup) {
         // Backups must be this module's direct, generated files in the same root.
-        const name = change.backup.split(/[\\/]/).pop()!;
-        requireContract(/^[a-f0-9-]{36}$/.test(name) && change.backup === join(root, ".editorlm-asset-backups", name), "capability_asset_path_invalid");
-        const backup = await safeAssetTarget(root, `.editorlm-asset-backups/${name}`);
+        const { name } = await requireOwnedBackupPath(root, change.backup);
+        const backup = await safeAssetTarget(root, `${backupRelativeDirectory}/${name}`);
         const bytes = await fs.readFile(backup);
         requireContract(hash(bytes) === change.beforeHash, "capability_asset_rollback_conflict");
         const temporary = `${target}.${randomUUID()}.tmp`;
@@ -113,7 +121,7 @@ export async function rollbackOwnedAssets(root: string, operationId: string): Pr
     else delete receipt.assets[change.path];
     if (receipt.pending) delete receipt.pending[change.path];
     receipt.transactions![operationId].pop();
-    if (change.backup) await fs.rm(change.backup, { force: true });
+    if (change.backup) await fs.rm((await requireOwnedBackupPath(root, change.backup)).path, { force: true });
     await atomicReplace(receiptPath, JSON.stringify(receipt));
   }
   if (receipt.transactions) {
@@ -125,16 +133,18 @@ export async function rollbackOwnedAssets(root: string, operationId: string): Pr
 
 /** Commit has already been recorded by the manager; rollback bytes are no longer needed. */
 export async function commitOwnedAssets(root: string, operationId: string): Promise<void> {
-  const receiptPath = join(root, ".editorlm-asset-receipts.json");
+  const receiptPath = await safeAssetTarget(root, receiptRelativePath);
   const text = await fs.readFile(receiptPath, "utf8").catch(error => { if (error.code === "ENOENT") return undefined; throw error; });
   if (!text) return;
   const receipt: Receipt = JSON.parse(text);
   requireContract(receipt.schemaVersion === 1 && receipt.assets, "capability_asset_receipt_invalid");
-  for (const change of receipt.transactions?.[operationId] ?? []) if (change.backup) await fs.rm(change.backup, { force: true });
+  for (const change of receipt.transactions?.[operationId] ?? []) {
+    if (change.backup) await fs.rm((await requireOwnedBackupPath(root, change.backup)).path, { force: true });
+  }
   if (receipt.transactions) {
     delete receipt.transactions[operationId];
     if (!Object.keys(receipt.transactions).length) delete receipt.transactions;
   }
   await atomicReplace(receiptPath, JSON.stringify(receipt));
-  await fs.rmdir(join(root, ".editorlm-asset-backups")).catch(error => { if (!["ENOENT", "ENOTEMPTY"].includes(error.code)) throw error; });
+  await fs.rmdir(join(root, ...backupRelativeDirectory.split("/"))).catch(error => { if (!["ENOENT", "ENOTEMPTY"].includes(error.code)) throw error; });
 }

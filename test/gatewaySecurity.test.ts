@@ -112,6 +112,11 @@ test("account refresh is serialized and compare-and-set guarded in source", asyn
   const source = await readFile("src/gateway/accountService.ts", "utf8");
   assert.match(source, /private refreshQueue: Promise<unknown>/);
   assert.match(source, /this\.refreshQueue\.then\(async \(\) =>/);
+  assert.match(source, /account-refresh\.lock/);
+  assert.match(source, /refreshRequestTimeoutMs = 12_000/);
+  assert.match(source, /accountRefreshResponse\(/);
+  assert.match(source, /editorlm_account_refresh_busy/);
+  assert.match(source, /lockedCurrent\.refreshToken !== session\.refreshToken/);
   assert.match(source, /current\?\.refreshToken === session\.refreshToken/);
   assert.match(source, /current\.refreshToken !== session\.refreshToken/);
   assert.match(source, /Number\.isFinite\(session\.expiresAt\)/);

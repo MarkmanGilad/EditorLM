@@ -366,8 +366,8 @@ async function notifyAllowanceLevel(context: vscode.ExtensionContext, level: All
   }
 }
 
-function codedError(code: string, message: string): Error & { code: string } {
-  return Object.assign(new Error(message), { code });
+function codedError(code: string, message: string): Error & { code: string; publicMessage: true } {
+  return Object.assign(new Error(message), { code, publicMessage: true as const });
 }
 
 function bridgeError(error: unknown): { code: string; message: string } {

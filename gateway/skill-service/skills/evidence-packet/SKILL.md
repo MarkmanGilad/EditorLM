@@ -23,3 +23,10 @@ description: Cloud-managed workflow for creating a verified PDF packet from a us
 1. Preserve originals.
 2. Disclose omissions or uncertainty.
 3. For medical material, distinguish facts from context; never infer a diagnosis.
+
+## 4. Hand off
+
+- If the page list needs approval, ask approval for that exact list.
+- After building, open the PDF and report its name and folder.
+- Ask the user to review the packet before sharing.
+- If blocked, name the missing page decision or supported recovery action. Do not suggest an unchanged retry.

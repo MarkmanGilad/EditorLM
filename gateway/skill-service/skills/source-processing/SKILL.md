@@ -50,9 +50,12 @@ For scanned sources, source language is independent of conversation/output langu
 ## 4. Respond
 
 1. After successful embedding, report that processing and embedding are complete and state whether local retrieval is ready.
-2. If a relevant registered source remains unprocessed, end with `Next: process <exact source path>.`
-3. Otherwise end with `Next: Review Evidence Gaps.`
-4. On tool failure: state the failure, state whether originals changed, and give the exact recovery action.
+2. Continue the remaining approved scope without another approval.
+3. For a useful source outside that scope, ask approval to process its exact path.
+4. When the relevant scope is ready, recommend reviewing evidence gaps in the conversation language.
+5. On failure, state what failed, whether originals changed, and the exact recovery action.
+6. For unresolved pages, use Resolve Unclear Sources. Ask for the exact clearer page or transcription.
+7. Do not claim completion while processing or embedding is pending or failed.
 
 ## 5. Recover a completed source
 

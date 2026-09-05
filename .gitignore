@@ -4,6 +4,10 @@ node_modules/
 .test-supabase/
 .pnpm-store/
 
+# Local browser UI review artifacts
+.playwright-cli/
+output/playwright/
+
 # TypeScript build output and local extension packages
 out/
 release/

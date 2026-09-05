@@ -1,6 +1,6 @@
 const publicMessages: Record<string, string> = {
-  internal_error: "EditorLM could not complete the request. Review the local diagnostics and retry.",
-  tool_error: "The EditorLM tool request failed. Review the local diagnostics and retry.",
+  internal_error: "EditorLM could not complete the request. Retry, and contact support if the problem continues.",
+  tool_error: "The EditorLM tool request failed. Retry, and contact support if the problem continues.",
   bridge_error: "EditorLM local tools are unavailable. Reopen VS Code and retry.",
   bridge_unauthorized: "EditorLM refused an unauthenticated local-tool request.",
   workspace_mismatch: "This EditorLM connection belongs to a different project.",
@@ -11,13 +11,24 @@ const publicMessages: Record<string, string> = {
   capability_state_repair_required: "The project capability state is damaged or inconsistent. Open setup and run Repair.",
   usage_consent_required: "Complete the EditorLM installation acknowledgements before using this tool.",
   invalid_tool_request: "The EditorLM tool arguments are invalid.",
+  editorlm_registration_busy: "Another EditorLM registration change is running. Wait briefly and retry.",
+  editorlm_account_refresh_busy: "Another VS Code window is refreshing the EditorLM account. Wait briefly and retry.",
+  editorlm_account_refresh_timeout: "EditorLM account refresh timed out. Check the connection and retry.",
+  registration_inventory_invalid: "EditorLM registration ownership data is invalid. Preserve it and contact support before resetting registrations.",
+  capability_entitlement_required: "Your account no longer has access to this package. Review access in EditorLM: Manage Capabilities; retained files have not been deleted.",
 };
 
-/** Return only an allow-listed message. Arbitrary exception text and local paths stay local. */
+/** Return curated EditorLM guidance while keeping arbitrary exception text and local paths private. */
 export function publicError(error: unknown, fallbackCode: string): { code: string; message: string } {
   const candidate = typeof error === "object" && error !== null && "code" in error && typeof error.code === "string"
     ? error.code
-    : fallbackCode;
+    : error instanceof Error && Object.hasOwn(publicMessages, error.message) ? error.message : fallbackCode;
   const code = /^[a-z][a-z0-9_]{2,79}$/.test(candidate) ? candidate : fallbackCode;
-  return { code, message: publicMessages[code] ?? publicMessages[fallbackCode] ?? publicMessages.internal_error };
+  const authored = typeof error === "object" && error !== null && "publicMessage" in error && error.publicMessage === true &&
+    "message" in error && typeof error.message === "string" && error.message.length > 0 && error.message.length <= 1_000 &&
+    !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(error.message);
+  return {
+    code,
+    message: publicMessages[code] ?? (authored ? error.message : `EditorLM request failed (${code}).`),
+  };
 }

@@ -73,6 +73,7 @@ async function replaceManagedSkillsWithEnvelopes(projectRoot: string, layoutVers
     .sort((left, right) => left.name.localeCompare(right.name));
   const declaredCore = new Set((capabilities.enabled["editorlm.core"]?.skills ?? []).map(skill => skill.name));
   const bundledCore = new Set(allSourceEntries.map(entry => `editorlm-${entry.name}`));
+  if (!declaredCore.size && previous?.skills.some(skill => skill.packageId === "editorlm.core")) throw new Error("capability_state_repair_required");
   if (declaredCore.size && (declaredCore.size !== bundledCore.size || [...declaredCore].some(name => !bundledCore.has(name)))) throw new Error("capability_skill_declaration_mismatch");
   const sourceEntries = declaredCore.size ? allSourceEntries : [];
   const next: Array<ManagedSkillEnvelopeRecord & { content: string; absolutePath: string }> = [];

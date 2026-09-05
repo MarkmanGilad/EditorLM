@@ -1,16 +1,30 @@
 # EditorLM Implementation Stages
 
-**Latest source-only correction (2026-09-05):** plan review rounds two through thirteen
-are implemented and tracked by topic, including account/transport security, installation
-transactions, explicit project/host state, OCR integrity, safe MCP errors and dual-host
-runtime reconciliation. The clean-folder capability setup blocker is fixed and
-covered without an implicit agent selection. The canonical user-skill folder is
-now visible in Explorer and synchronizes separate owned discovery stubs for Codex
-and Claude Code. Language, agent and optional-capability choices now precede project
-folder selection and resume safely in the selected folder. Compile/full Windows
-suite passed: 285 Node passed, 2 skipped (287 total); 46 Python service tests passed.
-No new release; existing 1.4.2 artifacts predate these changes. Native Windows evaluation remains open; Mac is
-deferred. Coordinated context-aware service/client deployment and native sign-in
+**Windows test candidate 1.4.3 (2026-09-05):** capability review corrections are
+implemented and tracked by topic, including
+account/transport security, installation transactions, explicit project/host state,
+OCR integrity, safe MCP errors and dual-host runtime reconciliation. Managed asset
+backups are path-confined under `.editorlm/state/`; lock and refresh races recover
+safely; core managed content no longer depends on an exact core-release authorization;
+and dropped optional capability context is visible to the agent. The clean-folder
+capability setup blocker is fixed and covered without an implicit agent selection.
+The canonical user-skill folder is visible in Explorer and synchronizes separate owned
+discovery stubs for Codex and Claude Code. Language, agent and optional-capability
+choices precede project folder selection and resume safely in the selected folder.
+Cross-window account refresh now uses a full 12-second request bound after lock
+acquisition and actionable contention/timeout messages; invalid pre-release registration
+state fails closed with preservation/support guidance rather than legacy migration code.
+Chronological registration/setup simulations pass, and Windows bootstrap no longer
+requires Codex before agent selection. Setup now uses plain-language choices, inline
+consent and expandable technical details; local browser previews cover English/Hebrew
+and narrow screens. Compile and tests: 298 Node passed, 2 skipped
+(300 total, including Windows DPAPI in the full release run); all 48 Python service
+tests passed without skips. Native/live release gates remain.
+Matching 1.4.3 VSIX and Windows EXE files are built and package-verified. Native Windows evaluation remains open; Mac is
+deferred. A read-only production check confirms the required capability-transport RPC
+is missing; separate approval for migration `202609040002` is pending. Hold the
+main-branch push that triggers deployment until the migration is applied and verified.
+Coordinated context-aware service/client deployment and native sign-in
 evaluation are still required; independent body signatures require a separate
 decision under track 13's accepted trust model. This supersedes older status below.
 
@@ -68,7 +82,7 @@ Verified against the 1.3.21 working tree and the live managed service on 2026-09
 | [18 — Word HTML Finalization](18_Word_HTML_Finalization.md) | — | Delivered on Windows and in regular use | The macOS real-Word path is committed work in [Stage 23](23_macOS_Feature_Parity.md). Until it lands, macOS DOCX finalization uses the Pandoc fallback. |
 | [19 — Server Impairment Schedule and On-Demand Law Text](19_Server_Impairment_Schedule_and_On_Demand_Law_Text.md) | 1.3.1 | Delivered **and deployed** | Installed authenticated parity, latency, migration, rollback, and failure-mode evaluation. |
 | [20 — Managed Local Operations through MCP](20_MCP_Managed_Local_Operations.md) | — | Delivered | Its own completion criterion is met: the protected tool guide contains no direct `.editorlm/tools/` invocation. Installed-VSIX acceptance evidence is not recorded anywhere. |
-| [21 — Capability Packages and Agent Selection](21_Capability_Packages_and_Agent_Selection.md) | 1.4.2 source | **Code complete; not release-verified** | Review corrections, project-independent choices, clean-folder setup and visible user skills with separate Codex/Claude discovery stubs are implemented in source. 284 Node passed, 2 skipped; 46 Python service tests passed. Existing binaries and deployed service predate the latest changes; coordinated deployment and native host/OCR/lifecycle evaluation remain. Mac deferred. |
+| [21 — Capability Packages and Agent Selection](21_Capability_Packages_and_Agent_Selection.md) | 1.4.2 source | **Code complete; not release-verified** | Includes chronological simulations, simplified setup, agent-neutral bootstrap and clear handoffs in all 14 managed skills. 298 Node passed, 2 skipped; all 48 Python service tests passed without skips. Existing binaries and deployed service predate the latest changes; coordinated deployment and native host/OCR/lifecycle evaluation remain. Mac deferred. |
 | [22 — Accounts and Billing](22_Accounts_and_Billing.md) | — | **Planned; follows Stage 21** | A pointer only. Its specifications and execution order live in [`Docs/Accounts_and_Billing/`](../Accounts_and_Billing/01_Overview.md). Task A0H is the one part that does not wait for Stage 21. |
 | [23 — macOS Feature Parity](23_macOS_Feature_Parity.md) | — | **Deferred by user; not release-blocking** | No Mac test machine is available. Native OCR and Word automation remain future work; current release scope is Windows. |
 

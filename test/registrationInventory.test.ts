@@ -35,6 +35,16 @@ test("registration locks recover dead owners but never steal a live lock", async
     await recovered.release();
     await fs.writeFile(target, JSON.stringify({ pid: process.pid, operation: "live" }));
     await assert.rejects(acquireOwnedFileLock(target, "test"), /editorlm_registration_busy/);
+    await fs.writeFile(`${target}.recovery`, JSON.stringify({ pid: 2147483647, operation: "dead-guard", createdAt: new Date(0).toISOString() }));
+    await fs.writeFile(target, JSON.stringify({ pid: 2147483647, operation: "dead", createdAt: new Date(0).toISOString() }));
+    const recoveredGuard = await acquireOwnedFileLock(target, "test-guard");
+    await recoveredGuard.release();
+    await fs.writeFile(target, "");
+    await assert.rejects(acquireOwnedFileLock(target, "fresh-ownerless"), /editorlm_registration_busy/);
+    const old = new Date(Date.now() - 3_000);
+    await fs.utimes(target, old, old);
+    const recoveredOwnerless = await acquireOwnedFileLock(target, "stale-ownerless");
+    await recoveredOwnerless.release();
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 

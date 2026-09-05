@@ -6,6 +6,8 @@ out/src/impairmentSchedule/**
 resources/project-shell/skills/stubs/medical-*/**
 .test-runtime/**
 .test-supabase/**
+.playwright-cli/**
+output/playwright/**
 AGENTS.md
 CLAUDE.md
 .gitignore

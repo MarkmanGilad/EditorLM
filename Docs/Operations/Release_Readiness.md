@@ -1,18 +1,26 @@
 # Release Readiness
 
-## Source-only corrections after the 1.4.2 build
+## Current Windows test candidate — 1.4.3, 2026-09-05
 
-Review rounds two through thirteen are corrected and tracked by topic, ready
-for code review. Windows checks: 278 Node passed, 2 skipped (280 total), 46 Python service tests
-passed. No release was built or installed; the existing 1.4.2 binaries do not
-contain these changes. Native-host/visual evaluations and the remaining planned
-features are still open. Do not distribute another candidate before code review.
-The context-aware service, database migration and client must be deployed together;
-clients below 1.4.0 are intentionally unsupported. Verify state-query preservation in the account
-redirect allowlist and real email sign-in before distribution. Independent managed
-body signatures remain a separate decision, not an implemented security claim.
+The user approved packaging the reviewed corrections for local testing. Matching
+VSIX and EXE files are built in `release/`. The complete release run passed 298
+Node tests, with 2 optional tests skipped (300 total), and all 48 Python service
+tests. Package exclusion checks, isolated extension loading, tokenizer/WASM
+execution, Windows PowerShell parsing and Inno Setup compilation passed. Hashes
+are recorded in the implementation log. No installer was run in this release task.
 
-## Current correction candidate — 1.4.2
+**Live testing is blocked by coordinated deployment.** The public service still
+reports catalog 21 (local catalog 25), and a read-only REST check reports
+`PGRST202` for `authorize_capability_transport_request`. Migration `202609040002`
+requires separate approval and verification before the main-branch push triggers
+the CI-gated Render update. No production database change was made by packaging.
+Clients below 1.4.0 are intentionally unsupported. Verify state-query preservation
+in the account redirect allowlist and real email sign-in before distribution.
+Native host, French OCR, accessibility and uninstall checks remain open; macOS is
+deferred. Independent managed body signatures remain a separate decision, not an
+implemented security claim. Older candidate entries below are historical.
+
+## Historical correction candidate — 1.4.2
 
 The user-trial duplicate core-skill failure and the plan's three code-level review
 findings are corrected. Final automated result: 256 Node passed, 2 skipped (258 total),
@@ -48,12 +56,13 @@ This document replaces the evaluation half of the former Stage 15 tracker, which
 
 ## Current gate status
 
-**2026-09-04 scope correction:** the user deferred macOS because no test machine is available. Current distribution targets Windows x64; any Mac parity requirements below apply to a future Mac release, not to this Windows release. Capability installation remains unreleased pending approved signing keys, service/catalog publication and native Windows agent/OCR/uninstall evaluation. Automated evidence: 245 Node tests, 41 Python service tests and 5 Python bootstrap tests passed; two Node tests skipped. No native install or live publication was performed in this continuation.
-
-As of 2026-09-04, none of the consolidated evaluations below are recorded as run. The managed skill and
-impairment-schedule service is deployed and healthy, so the evaluations for Stages 13 and 19 are now
-executable rather than blocked. Account provisioning for new accounts is broken (see the known open defect
-in the completion register), which blocks any evaluation that depends on a newly registered account.
+Current distribution targets Windows x64. The user deferred macOS because no test
+machine is available; Mac requirements below are future gates, not Windows gates.
+The production signing key, five immutable 1.4.0 capability packages and first
+capability migration are already published/applied. That migration repaired
+managed-skill entitlement provisioning. Remaining live prerequisites are the
+second migration, updated service, real sign-in and installed-host evaluations
+listed above; the local test results do not close these gates.
 
 ## Consolidated release evaluations
 

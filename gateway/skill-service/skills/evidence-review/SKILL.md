@@ -20,6 +20,7 @@ description: Cloud-managed workflow for identifying supported, missing, or uncer
 ## 3. Complete
 
 1. Keep every gap concise: needed evidence, linked support, and next action.
-2. Offer: add a source, process one, supply transcription, or authorize focused web research.
+2. For a blocking gap, recommend one action: add a source, approve processing, supply text, or approve focused research.
 3. Do not plan or draft until resolved or explicitly skipped; record the skip.
-4. Continue to Plan when resolved or skipped.
+4. When gaps are resolved or explicitly skipped, recommend Plan. Create it only when requested.
+5. End with the chosen gap action or planning recommendation, not a list of possible stages.

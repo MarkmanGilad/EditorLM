@@ -37,6 +37,15 @@ class ManagedContextTests(unittest.TestCase):
                 self.assertEqual(denied.json()["context"]["capabilities"], [])
                 self.assertEqual(denied.json()["droppedCapabilities"], [{"id": "medical.il-disability", "version": "1.4.0", "reason": "capability_release_revoked"}])
 
+    def test_core_context_uses_base_skill_entitlement_without_release_authorization(self):
+        with patch("app.authorize_skill_request", new=AsyncMock()), patch("capability_routes.rpc", new=AsyncMock(return_value="capability_release_revoked")) as rpc:
+            result = self.client.post("/v1/project-workflow/get", headers=self.headers, json={
+                "host": "codex", "capabilities": [{"id": "editorlm.core", "version": "1.4.0"}],
+            })
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(result.json()["context"]["capabilities"], [{"id": "editorlm.core", "version": "1.4.0"}])
+            rpc.assert_not_called()
+
     def test_future_optional_skill_uses_manifest_owner_not_name_prefix(self):
         record = {"directory": "draft", "version": "1.0.0", "capability": "expertise.test"}
         with patch.dict(store.manifest["skills"], {"editorlm-custom-report": record}), patch("app.authorize_skill_request", new=AsyncMock()):
