@@ -50,7 +50,7 @@ function createProtectedKey(directory, keyId) {
     return { id: keyId, publicKey: record.publicKey };
   } finally { bytes.fill(0); }
 }
-module.exports = { createProtectedKey, loadProtectedKey };
+module.exports = { createProtectedKey, loadProtectedKey, windowsProtection };
 if (require.main === module) {
   try {
     if (process.argv.length !== 4) throw Error("Usage: node scripts/protected-signing-key.cjs NEW_EXTERNAL_DIRECTORY KEY_ID");

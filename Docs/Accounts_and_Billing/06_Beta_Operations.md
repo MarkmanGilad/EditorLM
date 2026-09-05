@@ -244,3 +244,57 @@ fields. `.python-version` selects the tested Python 3.12 series, using Render's
 latest corresponding patch rather than its unrelated default runtime. The
 existing managed-service Blueprint must not be resynced to create this service.
 Domain verification/DNS and smoke tests remain separate rollout steps.
+
+### Private account-service credential setup
+
+The operator helper `scripts/account-service-setup.cjs` prepares the restricted
+database login password, session-encryption keyring and rate-limit key. It makes
+no network or database calls. Only its explicit `prepare` command creates values;
+it refuses an existing directory, repository paths and linked directories.
+The values are stored outside Git in a CurrentUser-only ACL directory, encrypted
+with Windows CurrentUser DPAPI and verified by decrypting the saved file. This
+is machine/user-bound storage, not a portable backup; do not delete it or rotate
+the keyring to repair a failed deployment. Portable backup is a separate task.
+
+The owner-approved beta bundle is at
+`%LOCALAPPDATA%\EditorLM\account-service\beta-20260905\account-service.dpapi.json`.
+Use `scripts/Account-Service-Setup.cmd` in a command window on the same Windows
+account. The interactive menu copies one chosen value without printing it;
+it refuses captured/noninteractive execution. Paste only into the intended
+Supabase/Render dashboard, then press Enter in the helper to clear the clipboard.
+Ctrl+C also attempts cleanup; force-closing the window can leave clipboard data.
+The clipboard transfer requests exclusion from Windows history and cloud sync
+using [Microsoft's registered formats](https://learn.microsoft.com/en-us/windows/win32/dataxchg/clipboard-formats#cloud-clipboard-and-clipboard-history-formats).
+Other clipboard-reading apps are not prevented; never share screenshots after
+pasting credentials.
+
+1. Choose **1** and paste the entire generated SQL into the **EditorLM** Supabase
+   SQL Editor. Run it as the operator in one execution. It checks the baseline
+   receipt, rejects an existing login and creates only
+   `editorlm_account_web_login`, inheriting `editorlm_account_web`. Postflight
+   rejects extra role memberships, Auth/business privileges and schema creation;
+   failure rolls back the new role. No schema, data, grant flags or existing
+   password is reset. Expect only `restricted_login_created` and the role name.
+   The SQL contains a [PostgreSQL SCRAM verifier](https://www.postgresql.org/docs/17/sql-createrole.html),
+   not the raw password or encryption keys. Do not publish the SQL or its history.
+2. Choose **2–4** to fill the matching Render active-key, encryption-keyring and
+   rate-key fields. Use the existing Supabase publishable key and the owner's
+   confidential OAuth client ID/secret for their separate fields; never use an
+   admin, service-role or `postgres` credential in the account host.
+3. For **5**, read the hostname under Supabase **Connect → Session pooler** and
+   enter only that hostname into the helper. It constructs the restricted
+   `<role>.<project-ref>` username and a TLS URL on port **5432**. No hostname is
+   guessed, and port 6543/transaction mode is rejected. The
+   [session pooler](https://supabase.com/docs/guides/database/connecting-to-postgres)
+   supports IPv4 hosting and session-level prepared statements.
+4. Review the independent account Blueprint before approved deployment. After
+   creation, turn its **Auto Sync** off and verify the service's **Auto-Deploy**
+   is off. Secret entry, service creation, DNS, hosted health/Auth and Windows
+   acceptance remain distinct checks; a locally decrypted bundle proves none
+   of those completed.
+
+The helper and templates are operator source, excluded from the VSIX. Real
+Auth/PostgreSQL tests execute the generated SQL with only its fixed role name
+replaced by a random fixture name, test unsafe-grant rollback and replay refusal,
+and exercise the resulting login with the production authority checker. Tests
+use disposable keys and no production bundle.

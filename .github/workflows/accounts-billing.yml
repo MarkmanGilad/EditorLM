@@ -22,6 +22,11 @@ on:
       - "test/account*"
       - "scripts/*embedding*"
       - "scripts/test-accounts-*.cjs"
+      - "scripts/account-service-*"
+      - "scripts/account-setup-clipboard.ps1"
+      - "scripts/Account-Service-Setup.cmd"
+      - "scripts/protected-signing-key.cjs"
+      - "scripts/windows-key-protection.ps1"
       - "scripts/prepare-accounts-baseline.cjs"
       - "scripts/prepare-accounts-beta-reset.cjs"
       - "scripts/accounts-deployment-inventory.sql"
@@ -56,6 +61,11 @@ on:
       - "test/account*"
       - "scripts/*embedding*"
       - "scripts/test-accounts-*.cjs"
+      - "scripts/account-service-*"
+      - "scripts/account-setup-clipboard.ps1"
+      - "scripts/Account-Service-Setup.cmd"
+      - "scripts/protected-signing-key.cjs"
+      - "scripts/windows-key-protection.ps1"
       - "scripts/prepare-accounts-baseline.cjs"
       - "scripts/prepare-accounts-beta-reset.cjs"
       - "scripts/accounts-deployment-inventory.sql"
@@ -79,6 +89,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  windows-setup-secrets:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - run: npm ci
+      - run: npm run compile
+      - name: Disposable encrypted setup and signing fixtures, no production secrets
+        run: node --test out/test/accountSetup.test.js out/test/protectedSigningKey.test.js
   contracts-and-database:
     runs-on: ubuntu-24.04
     steps:

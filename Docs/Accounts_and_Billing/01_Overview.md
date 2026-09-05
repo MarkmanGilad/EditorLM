@@ -124,11 +124,18 @@ The Accounts source checkpoint is published. The corrected runner setup at
 including the real PostgreSQL and Auth suites; the preceding source checkpoint
 also passed managed-service CI. These checks do not prove hosted readiness.
 Read-only Render inspection still shows only `editorlm-managed-service`.
-The independent account Blueprint is not created; its repository-connection
-step awaits explicit owner approval. Do not resync the existing Blueprint.
+The owner-approved repository connection succeeded. The unsaved new Blueprint
+form is named `editorlm-accounts`, uses `main` and `render-accounts.yaml`, and
+previews only the new account service plus its domain. Its eight credential
+fields are empty; no Blueprint deployment or service creation has occurred.
+Do not resync the existing Blueprint. After creating the new Blueprint, also
+disable its separate Auto Sync control; service Auto-Deploy Off is not enough.
 
-The owner reports completing OAuth client creation. Next provision the restricted
-database login and independent account-service hosting, place credentials privately,
+The owner reports completing OAuth client creation. The approved database-password
+and server-key bundle is generated and DPAPI-verified in private LocalAppData
+storage. The restricted-login SQL is prepared, not executed in production.
+Next have the owner run that SQL using the private setup helper, provision the
+independent account-service hosting, and place credentials privately,
 then apply the approved domain/redirect configuration and verify the hosted flow.
 Exact token display is settled for the free beta; a priced-credit ratio is not a
 current blocker. Public signup/grants stay off until the coordinated pilot gate.

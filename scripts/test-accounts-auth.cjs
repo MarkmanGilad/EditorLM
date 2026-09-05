@@ -10,6 +10,7 @@ const net = require('node:net');
 const { once } = require('node:events');
 const { setTimeout: delay } = require('node:timers/promises');
 const { prepareBaseline } = require('./prepare-accounts-baseline.cjs');
+const { newPayload, loginSql } = require('./account-service-setup.cjs');
 const root = resolve(__dirname, '..');
 const binary = process.env.EDITORLM_TEST_AUTH_BIN || join(root, '.test-runtime/auth-tools/auth.exe');
 const psql = process.env.EDITORLM_TEST_PSQL || join(root, '.test-postgres/pgsql/bin/psql.exe');
@@ -176,9 +177,23 @@ async function main() {
   assert.ok(healthy, 'local Auth healthy within 45 seconds');
   // Real Auth-owned schema and verification trigger, not the SQL test's users fixture.
   await sql('grant usage on schema auth to anon, authenticated, service_role;');
-  await sql((await prepareBaseline(root)).sql);
-  await sql(`create role ${webRole} login inherit in role editorlm_account_web`, 'postgres');
-  webRoleCreated = true;
+  const baseline = await prepareBaseline(root);
+  await sql(baseline.sql);
+  await check('operator login handoff checks the baseline, rolls back unsafe grants and refuses overwrite', async () => {
+    const payload = newPayload(baseline.manifest.sourceSha256);
+    // Only change the fixed production role name to a random disposable fixture.
+    const statement = loginSql(payload).replaceAll('editorlm_account_web_login', webRole);
+    await assert.rejects(sql(statement.replaceAll(baseline.manifest.sourceSha256, '0'.repeat(64))), /account_setup_baseline_mismatch/);
+    await sql('grant select on auth.users to editorlm_account_web');
+    try { await assert.rejects(sql(statement), /account_setup_permissions_unsafe_rolled_back/); }
+    finally { await sql('revoke select on auth.users from editorlm_account_web'); }
+    assert.equal(await sql(`select count(*) from pg_roles where rolname='${webRole}'`), '0');
+    await sql(statement);
+    webRoleCreated = true;
+    assert.equal(await sql(`select rolpassword='${payload.databaseVerifier}' from pg_authid where rolname='${webRole}'`), 't');
+    await assert.rejects(sql(statement), /account_setup_login_already_exists_no_change/);
+    assert.equal(await sql(`select rolpassword='${payload.databaseVerifier}' from pg_authid where rolname='${webRole}'`), 't');
+  });
   await check('account-service startup rejects direct Auth reads, business privileges and latent role escalation', async () => {
     const probe = () => new Promise((accept, reject) => {
       const proc = spawn(python, ['live_auth_probe.py'], { cwd: join(root, 'gateway/account-service'),

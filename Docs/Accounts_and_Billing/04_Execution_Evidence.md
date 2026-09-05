@@ -1277,3 +1277,60 @@ Do not mark the overall goal complete from a subset of this register.
   decision is whether to connect that repository for the separate account host;
   restricted database login and private credential placement remain subsequent
   prerequisites. Production data and existing hosting were unchanged.
+
+### Account repository connection approved; setup form prepared — 2026-09-05
+
+- The owner explicitly approved the pending repository connection. Native
+  computer-use clicked **Connect** for `MarkmanGilad/EditorLM` and reached the
+  new Blueprint form. This resolves the repository-approval handoff above; it
+  does not mean a Blueprint or service has been deployed.
+- The form initially previewed the default `render.yaml`, including unwanted
+  changes to the existing service. Did not submit it. Selected
+  `render-accounts.yaml` on `main` and entered Blueprint name
+  `editorlm-accounts`. The refreshed preview now contains only creation of
+  `editorlm-account-service` and addition of `app.editorlm.com` to that new
+  service. All eight required environment-value fields remain empty.
+- The form warns that Blueprint file updates will synchronize automatically.
+  After approved initial creation, disable and verify this new Blueprint's
+  separate Auto Sync control, as well as its declared service Auto-Deploy Off.
+  The existing managed-service Blueprint and service settings were not changed.
+- Did not click **Deploy Blueprint**, generate or transmit secrets, create a
+  database login, change DNS, run a database reset, or build installation files.
+  Next prepare the restricted login and server keys with owner approval, then
+  have the owner place credentials privately before the deployment gate.
+
+### Approved private credential preparation — 2026-09-05
+
+- The owner approved preparing the restricted login and generating server keys.
+  Added an operator-only helper and command-window menu, reusing the existing
+  Windows DPAPI/CurrentUser-only directory helper. No network operation is
+  implemented in this helper. It never prints secret values and refuses captured
+  menu execution, existing targets, Git directories and linked paths.
+- Generated the real 256-bit database password, independent 256-bit session key
+  and 256-bit rate key in
+  `%LOCALAPPDATA%\EditorLM\account-service\beta-20260905\account-service.dpapi.json`.
+  Verified decryption of the persisted bundle under the Windows owner's identity.
+  The sandbox cannot read that private owner-only bundle; the owner-context check
+  succeeded. No plaintext file, chat output, repository secret or clipboard
+  transfer was produced. This DPAPI file is not a portable backup.
+- Prepared the owner-executed restricted-login SQL with an exact baseline-receipt
+  guard and SCRAM verifier rather than the raw password. It creates only the new
+  `editorlm_account_web_login` membership, refuses password replacement and
+  rolls back unsafe inherited permissions. The actual hosted SQL has **not**
+  been executed; server credential placement and deployment remain pending.
+- Tests: compilation passed; seven focused setup/signing checks passed, including
+  real Windows DPAPI persistence, tampering, overwrite and junction rejection.
+  The real local Auth/PostgreSQL suite now passes **18 checks**, using the generated
+  SQL for its disposable login and the production authority checker afterward.
+  It verifies baseline mismatch, unsafe-grant rollback, verifier storage and
+  replay refusal. Full `npm test`: **351 total, 349 passed, 2 optional skips,
+  0 failures**, including 103 managed-service and 14 Windows publisher checks.
+  The clipboard helper passed PowerShell syntax validation; no live clipboard
+  test or hosted password-authentication claim is made.
+- Added a Windows setup-secret CI job and path coverage for the operator helper.
+  The operational handoff documents owner-only copy/paste, session-pooler TLS,
+  clipboard cleanup/history opt-out and independent Blueprint Auto Sync disabling.
+  No Docker, database reset, deployment or installation artifact was produced.
+  Next: the owner opens `scripts/Account-Service-Setup.cmd`, chooses **1**, runs
+  the whole copied SQL in the EditorLM Supabase SQL Editor and reports its
+  non-secret result. Do not ask for the password, verifier or encryption keys.
