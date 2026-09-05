@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 
 import type { EditorLmAccountState } from "../gateway/accountService.js";
+import { getSignInFormHtml, getSignInFormScript, signInFormStyles, type SignInFormState } from "./signInForm.js";
 
 export interface WelcomeState {
   workspaceOpen: boolean;
@@ -8,6 +9,8 @@ export interface WelcomeState {
   accountState: EditorLmAccountState;
   usageConsentAccepted?: boolean;
   signInEmail?: string;
+  signInForm?: SignInFormState;
+  interfaceLocale?: string;
 }
 
 export const welcomeStartupDelayMs = 750;
@@ -21,7 +24,7 @@ export function getWelcomeHtml(state: WelcomeState): string {
   const usageConsentAccepted = state.usageConsentAccepted ?? true;
   const accountReady = state.accountState === "active";
   const accountAction = state.accountState === "signed-out"
-    ? `<button class="primary" data-command="editorlm-sign-in">${state.signInEmail ? "Send another email" : "Sign in or create an account"}</button>`
+    ? getSignInFormHtml("editorlm-sign-in", { sentEmail: state.signInEmail, ...state.signInForm }, state.interfaceLocale)
     : state.accountState === "unavailable" || state.accountState === "missing"
       ? '<button class="primary" data-command="refresh-account">Retry connection</button>'
       : accountReady
@@ -46,8 +49,8 @@ export function getWelcomeHtml(state: WelcomeState): string {
           ? `<h2>Check your email</h2>
             <div class="notice"><p>We sent a sign-in link to <strong>${escapeHtml(state.signInEmail)}</strong>.</p>
             <p>Open the email and click its confirmation link. Allow the browser to return you to VS Code.</p></div>
-            <p class="status">Keep this window open.</p><details><summary>Email hasn’t arrived?</summary><p>Check Spam or Junk and make sure the address is correct.</p><div class="buttons">${accountAction}</div></details>`
-          : `<h2>Sign in to get started</h2><p>Enter your email and we’ll send you a sign-in link. No password to remember.</p><div class="buttons">${accountAction}</div>`
+            <p class="status">Keep this window open.</p><details${state.signInForm?.busy || state.signInForm?.error ? " open" : ""}><summary>Email hasn’t arrived?</summary><p>Check Spam or Junk and make sure the address is correct.</p>${accountAction}</details>`
+          : `<h2>Sign in to get started</h2><p>Enter your email and we’ll send you a sign-in link. No password to remember.</p>${accountAction}`
     : !state.workspaceOpen
       ? `<h2>Let’s set up your project</h2><p>Choose your languages and AI assistant, then a folder for your documents.</p>
         <div class="buttons"><button class="primary" data-command="open-setup">Continue setup</button></div>`
@@ -60,7 +63,7 @@ export function getWelcomeHtml(state: WelcomeState): string {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; form-action 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
   <style nonce="${nonce}">
     body { color: var(--vscode-foreground,#e7e7e7); background:var(--vscode-editor-background,#181818); font-family: var(--vscode-font-family,system-ui); margin: 0; }
     main { max-width: 680px; margin: 0 auto; padding: 48px 32px 72px; }
@@ -84,6 +87,7 @@ export function getWelcomeHtml(state: WelcomeState): string {
     button.primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
     button.primary:hover { background: var(--vscode-button-hoverBackground); }
     button:disabled { cursor: default; opacity: .55; }
+    ${signInFormStyles}
   </style>
 </head>
 <body>
@@ -94,6 +98,7 @@ export function getWelcomeHtml(state: WelcomeState): string {
   </main>
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
+    ${getSignInFormScript(state.interfaceLocale)}
     const localToolsConsent = document.getElementById('local-tools-consent');
     const tokenConsent = document.getElementById('editorlm-token-consent');
     const consentButton = document.querySelector('button[data-command="accept-usage-consent"]');

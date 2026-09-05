@@ -1,16 +1,18 @@
 # Release Readiness
 
-## Current Accounts owner-test candidate — 2.0.0, 2026-09-05
+## Current Accounts owner-test candidate — 2.0.1, 2026-09-06
 
-Tester handoff: [2.0.0 beta release notes](Release_2.0.0.md).
+Tester handoff: [2.0.1 registration update](Release_2.0.1.md).
 
 Windows VSIX and EXE are built and checked in `release/`. The release pipeline
-passed 354 Node tests (2 optional skips), 103 managed-service Python tests and
-14 isolated Windows publisher checks. Actual package exclusion, isolated loading,
+passed 362 Node tests (2 optional skips), including the managed-service Python
+suite and isolated Windows publisher checks. Actual package exclusion, isolated loading,
 tokenizer/WASM, Windows PowerShell parsing and Inno compilation passed. The owner
-requested major version **2.0.0**; published capability packages remain unchanged
-at 1.4.0 and resolve successfully for the new client. The EXE is unsigned and has
-not been run; older local release files were deleted at the owner's request.
+requested major baseline **2.0.0**; patch **2.0.1** moves email entry into the
+registration page and panel. Eight new regression tests and an isolated Chrome
+preview cover validation, progress, retry, RTL, narrow layout and duplicate sends.
+Published capability packages remain unchanged at 1.4.0. The EXE is unsigned and
+has not been run. Only the latest client pair belongs in the active release folder.
 
 The fresh Accounts baseline, account host,
 embedding Edge version 13 and managed service catalog 25 are deployed. The owner
@@ -19,13 +21,17 @@ is off, with no daily/weekly caps. No database reset or historical migration
 replay is required. See [execution evidence](../Accounts_and_Billing/04_Execution_Evidence.md).
 
 The owner received the first email in Junk, then encountered a Chromium
-form-origin failure returning to EditorLM. Its server-only header correction
-passes local browser/integration checks and awaits approved deployment; no new
-installer is needed. Completed sign-in, OAuth, the hosted grant and
-authenticated embedding have not yet passed an end-to-end test. An email is
-requested by desktop Sign in, not by opening the account website. Packaging
-alone does not establish installed-host or public-release acceptance. Mac and
-payments remain deferred; the automatic deployment controller remains disabled.
+form-origin failure returning to EditorLM. Its server-only header correction is
+Live at `8e558d0`; HTTPS health and the corrected header are independently verified.
+The owner reached one verified hosted account and one 2M grant, then explicitly
+requested closing the test account and removing its Auth identity. Its unused
+grant was cancelled through the ledger; closure history is retained, not purged.
+Zero Auth users/open accounts remain, so the owner can register again using a new
+link. Complete installed-client sign-in, OAuth, admin/MFA and authenticated
+embedding still need end-to-end testing. An email is requested inside EditorLM,
+not by opening the account website. Local Playwright checks and packaging do not
+establish installed-host or public-release acceptance. Mac and payments remain
+deferred; the automatic deployment controller remains disabled.
 
 ## Historical Windows test candidate — 1.4.3, 2026-09-05
 

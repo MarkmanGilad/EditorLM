@@ -2,7 +2,7 @@
 
 ## Status and authority
 
-- Status: implementation in progress from 2026-09-05. The fresh database and all three service deployments are verified. The owner subsequently approved and completed first beta signup/2M-grant activation; checkout remains off with no daily/weekly caps. The owner received the first email in Junk, then hit a Chromium form-origin failure. Its server-only header correction passes browser and local integration checks and awaits approved deployment; the 2.0.0 installer is unchanged. Real hosted Auth/embedding/admin acceptance and remaining Windows installed-host checks are pending. [Execution evidence](04_Execution_Evidence.md) separates these checks from end-to-end results.
+- Status: implementation in progress, updated 2026-09-06. All three service deployments are verified. Signup and the 2M grant are enabled; checkout and optional daily/weekly caps remain off. The owner received mail in Junk and reached a verified account with exactly one grant. The Chromium form-origin correction is deployed at `8e558d0`; live health and `strict-origin` headers are verified. At the owner's request, that test identity was subsequently closed and removed from Auth, with its unused credit cancelled through the ledger. Client patch 2.0.1 moves email entry, progress and retry errors into the registration page and panel. Fresh hosted signup/native callback, OAuth, embedding and admin acceptance remain pending. [Execution evidence](04_Execution_Evidence.md) distinguishes these outcomes from end-to-end acceptance.
 - Latest owner scope, 2026-09-05: deliver Track A as a free Windows beta for friends/company testers, with 2M embedding tokens and manual replenishment. **No daily or weekly cap**; optional server spend caps stay disabled. Users pay Codex/Claude directly. Track B implementation and charging are deferred to a later release; its commercial choices do not block this beta. Exact token display needs no priced-credit conversion.
 - Product decisions: [Accounts, Self-Signup, and Billing Plan](00_Accounts_Signup_and_Billing_Plan.md). That document remains authoritative for policy; do not duplicate or silently revise it here.
 - The same document now includes the [existing account/gateway contract](00_Accounts_Signup_and_Billing_Plan.md#existing-account-and-gateway-contract). Stage 7 remains historical implementation evidence, not a parallel account plan.
@@ -22,7 +22,7 @@
   - Accepted cost: Stage 21's P5 builds the runtime manifest and both installers without the macOS entry, and Stage 23 reopens those same files. Reviewing whether that manifest stays extensible is deferred to the Stage 21 review, which happens after that stage is finished.
 - Narrowing the recorded dependency is not a scheduling instruction. With a single implementer, running A1 alongside Stage 21 splits attention and risks a mixed worktree; sequencing remains an owner decision made per stage. The register states what is technically blocked, not what is convenient.
 - [Stage 14 — Production Deployment and Operations](14_Production_Deployment_and_Operations.md) moved into this track on 2026-09-04. It carries product distribution, signing and notarization, the update channel, monitoring, incident response and support ownership alongside the account and email work. Those are not billing tasks and must be scheduled explicitly rather than absorbed into Track A.
-- **Current scale, updated 2026-09-05:** pre-distribution. The owner removed the old Auth identity and executed the approved fresh baseline replacement; the verified cutover has zero accounts. Do not repeat that reset. The owner will register anew after coordinated setup. Migration and compatibility obligations begin with the first distributed installer; the earlier one-account inventory is historical context, not a remaining migration task.
+- **Current scale, updated 2026-09-06:** pre-distribution owner testing. Following the specifically approved test-account closure, there are zero Auth users and zero open accounts. One closed account and its grant/cancellation ledger remain under retention; this was not a schema reset or history purge. The owner can register anew with the same email. Do not repeat the earlier baseline reset. The 2.0.0 client baseline and subsequent patches must remain compatible with the deployed services.
 - Existing behaviour and production configuration must be verified, not inferred from this roadmap.
 - Creating or approving the roadmap does not authorize production migration, purchases, credential changes or public activation.
 
@@ -33,12 +33,12 @@
 | A0 | Baseline, risk inventory and implementation contracts | None | Writer inventory, exact hosted cutover inventory, reproducible baseline and local Auth contracts verified; current hosted rollout checks remain |
 | A0H | Isolated beta skill-provisioning repair, if confirmed | A0 finding | Superseded by existing capability provisioning |
 | A1 | Baseline schema, ledger and reconciliation | A0 accounting contract | Local accounting/atomic-installation tests pass; owner-executed hosted replacement verified against exact receipts, release hashes and beta defaults; hosted runtime integration pending |
-| A2 | Verified signup, grant eligibility and skill provisioning | A1 | Local real Auth/PostgREST signup, eligibility and exactly-once grant checks pass; initial hosted activation complete, fresh hosted signup pending |
-| A3 | Secure sign-in, completion page and transactional email | A0 Auth feasibility | Email and browser-bound handoffs tested locally; hosted/native checks pending |
+| A2 | Verified signup, grant eligibility and skill provisioning | A1 | Local Auth/PostgREST checks pass; one hosted verified owner signup and 2M grant observed before approved closure; repeat signup/native acceptance pending |
+| A3 | Secure sign-in, completion page and transactional email | A0 Auth feasibility | Email received; Chromium correction deployed; inline desktop email form tested locally; fresh hosted/native completion pending |
 | A4 | Account page, balance and protected admin operations | A1–A3; Stage 21 setup/installation UI settled | Desktop states/stale balances and usage history tested locally; account/admin/MFA use real Auth/PostgREST; hosted/native acceptance pending |
 | A5 | Confirmed closure and approved retention, manual purge | A1, A2, A4 | Closure, legal holds, audit-safe retention, expired web-state cleanup and isolated backup/restore tested locally; operator runbook added; hosted run and backup arrangement pending |
 | A6 | Optional spend controls, alerts and deployment pipeline | A1–A5 | Beta controls, direct alerts, managed-read outages, exact-release smoke, publisher safeguards and opt-in Render deployment/rollback workflow tested locally; SMTP saved; CI activation/configuration, installed-host/hosted checks and real delivery pending |
-| A7 | Compatibility release, pilot and free-signup activation | A0–A6 accepted; Stage 21 release train reconciled | Owner-approved initial signup/grants enabled; major release 2.0.0 VSIX/EXE built and package-verified. Pilot preparation is not full stage acceptance; hosted/native checks remain |
+| A7 | Compatibility release, pilot and free-signup activation | A0–A6 accepted; Stage 21 release train reconciled | Initial signup/grants enabled; 2.0.0 major baseline followed by 2.0.1 inline-registration patch. Packaging evidence is separate from hosted/native pilot acceptance |
 | B0 | Approved payment/commercial contracts | Track A; owner decisions | Deferred by owner; not a free-beta gate |
 | B1 | Checkout, payment inbox and exactly-once credit posting | B0, A1, A4, A6 | Deferred to paid release |
 | B2 | Subscription lifecycle and payment reconciliation | B1 | Deferred to paid release |
@@ -117,7 +117,14 @@ Append one record per stage here when work begins; until then the register's sta
 | SMTP sender, direct alert delivery and incident recipient | A6 acceptance and A7 pilot; daily/weekly caps are disabled by owner decision, not an outstanding budget choice |
 | Pricing, payment-provider fit, financial retention and refund/lifecycle rules | B0 acceptance; no real charges beforehand |
 
-## Current deployment step
+## Deployment record and next acceptance step
+
+Latest, 2026-09-06: the account host is Live at `8e558d0`, with its Chromium
+form-origin fix independently checked over HTTPS. No further service deployment
+is required for the 2.0.1 client-only email form. Install the new client and repeat
+owner registration with a fresh email link; assign admin only to the newly
+verified identity. Earlier bootstrap details below are historical configuration
+evidence, not steps to repeat.
 
 The Accounts source and private setup helper are published at `45080f5`.
 [Accounts CI](https://github.com/MarkmanGilad/EditorLM/actions/runs/33981217048)

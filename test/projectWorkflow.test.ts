@@ -2039,7 +2039,9 @@ test("the welcome page handles setup without explaining the later workflow", () 
 
   const signedOut = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "signed-out" });
   assert.match(signedOut, /Sign in to get started/);
-  assert.match(signedOut, /data-command="editorlm-sign-in">Sign in or create an account/);
+  assert.match(signedOut, /data-sign-in-command="editorlm-sign-in"/);
+  assert.match(signedOut, /type="email"/);
+  assert.match(signedOut, /Send sign-in link/);
   assert.match(signedOut, /No password to remember/);
   assert.doesNotMatch(signedOut, /native|initialize|semantic|connection approval/);
   assert.doesNotMatch(signedOut, /Open or Create Project Folder/);
@@ -2102,7 +2104,7 @@ test("the EditorLM panel offers capability choices before a project folder", () 
 
 test("starting setup routes to capability onboarding", async () => {
   const source = await readFile("src/extension.ts", "utf8");
-  const setup = source.slice(source.indexOf("async startSetup()"), source.indexOf("async startSignIn()"));
+  const setup = source.slice(source.indexOf("async startSetup()"), source.indexOf("async startSignIn("));
   assert.match(setup, /editorlm\.manageCapabilities/);
 });
 
@@ -2164,7 +2166,7 @@ test("the EditorLM panel explains how to complete email registration", () => {
   assert.match(html, /click the link/);
   assert.match(html, /return to VS Code/);
   assert.match(html, /check Spam or Junk/);
-  assert.match(html, /Send Another Registration Email/);
+  assert.match(html, /Send another email/);
 });
 
 test("the panel leaves language selection to the capability wizard", () => {
@@ -2213,12 +2215,12 @@ test("the welcome command does not call an unsupported VS Code close-welcome com
   assert.match(extensionSource, /createWebviewPanel/);
   assert.match(extensionSource, /executeCommand\("workbench\.action\.openView", "editorlm\.home"\)/);
   assert.match(extensionSource, /view\.show\(true\)/);
-  assert.match(extensionSource, /refreshWelcomePanel\(accountService\)/);
+  assert.match(extensionSource, /refreshWelcomePanel\(accountService, provider\)/);
 });
 
 test("language setup uses the dedicated capability view", async () => {
   const source = await readFile("src/extension.ts", "utf8");
-  const setup = source.slice(source.indexOf("async startSetup()"), source.indexOf("async startSignIn()"));
+  const setup = source.slice(source.indexOf("async startSetup()"), source.indexOf("async startSignIn("));
   assert.match(setup, /editorlm\.manageCapabilities/);
 });
 

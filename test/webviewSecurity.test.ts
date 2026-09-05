@@ -5,7 +5,7 @@ import { getEditorLmPanelHtml } from "../src/ui/panel.js";
 import { getWelcomeHtml } from "../src/ui/welcome.js";
 
 function assertStrictInlinePolicy(html: string): string {
-  const policy = /<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-([^']+)'; script-src 'nonce-\1';">/.exec(html);
+  const policy = /<meta http-equiv="Content-Security-Policy" content="default-src 'none'; form-action 'none'; style-src 'nonce-([^']+)'; script-src 'nonce-\1';">/.exec(html);
   assert.ok(policy, "webview must use one nonce for its strict style and script policy");
   const nonce = policy[1]!;
   assert.ok(html.includes(`<style nonce="${nonce}">`));

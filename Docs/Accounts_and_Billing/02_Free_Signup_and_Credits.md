@@ -101,8 +101,16 @@ of an existing same-user browser session. Explicit desktop sign-in/My Account
 actions now allow a bounded public connection wait before creating expiring proof,
 with concise progress in English/Hebrew; background account checks do not keep the
 Free host awake. Existing short mutation deadlines and proof lifetimes remain.
-Hosted configuration, real Free-host cold-start behaviour, actual email/native
-Windows round trips and remaining UI states are not complete. See
+The 2.0.1 client places a labelled email input directly on both the welcome page
+and signed-out panel. Enter submits; progress, validation and retry errors stay
+inline. Host-side validation and duplicate protection preserve the consent/account
+gate. Unfinished typing survives background refresh in memory only; sign-out or
+successful connection clears it. The VS Code top input and request notifications
+are removed. English/Hebrew form states and narrow layout are checked locally.
+Hosted mail receipt and one verified 2M grant were observed before the approved
+owner test-account closure. The Chromium origin correction is now deployed.
+Fresh native Windows registration, real Free-host cold-start behaviour and
+authenticated browser handoff still require owner acceptance. See
 [execution evidence](04_Execution_Evidence.md#authentication-and-completion--verified-locally).
 
 **Depends on:** A0 validated Auth contract; use A2 accounts for final integration tests.
@@ -116,6 +124,7 @@ Windows round trips and remaining UI states are not complete. See
 5. Own cross-window refresh coordination in `src/gateway/accountService.ts` and its shared host mechanism: serialize rotation, re-read credentials after acquiring ownership and prevent a stale failure from deleting newer credentials. A per-window mutex alone is insufficient.
 6. Own the Stage 14 email and completion-page items: production SMTP provider, sender domain, SPF/DKIM/DMARC and delivery monitoring, prepared here and applied under separate approval; and the production-domain completion page with its visible **Open EditorLM** action. Record the minimum supported extension version and upgrade path as the supported-version policy.
 7. Remove the shipped token-bearing URI callback rather than deprecating it; nothing in the field depends on it. Record the first distributed version as the baseline minimum supported version, so that every release after the first distribution carries a real compatibility window instead of inheriting an assumption that none is needed.
+8. Keep registration email entry and request feedback inside the page where the user starts signup, with safe resend and no separate VS Code input popup. Do not store the address in project files or send mail directly from the webview.
 
 **Tests:** interception/replay, 60-second handoff expiry, 15-minute pending state, concurrent refresh, closed app, wrong profile, separate browser, stale link, SMTP failure and enumeration resistance. Inspect logs for credential leakage.
 

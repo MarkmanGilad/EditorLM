@@ -73,8 +73,9 @@ The owner started the Accounts and Billing implementation on 2026-09-05. The cur
 
 | Document | Purpose |
 | --- | --- |
-| [Release Readiness](Operations/Release_Readiness.md) | Current 2.0.0 Windows owner-test files, verified packaging/services and remaining hosted/native acceptance gates; historical candidates are labeled separately. |
+| [Release Readiness](Operations/Release_Readiness.md) | Current 2.0.1 Windows owner-test update, verified packaging/services and remaining hosted/native acceptance gates; historical candidates are labeled separately. |
 | [2.0.0 Windows beta release notes](Operations/Release_2.0.0.md) | Short tester handoff: changes, free tokens, installation/email steps, unsigned status, privacy and support; live acceptance remains explicit. |
+| [2.0.1 registration update](Operations/Release_2.0.1.md) | Inline email form, fresh signup after the approved owner test reset, unsigned installer and remaining acceptance checks. |
 | [Stage 12 — Evaluation, Privacy, and Packaging](Operations/12_Evaluation_Privacy_and_Packaging.md) | The detailed evaluation procedures behind the release gate. |
 | [Windows Installer](Operations/Windows_Installer.md) | Windows setup, owned-registration cleanup/retry, offline publication, DPAPI production key, and password-encrypted portable backup/recovery tooling with local password entry. |
 | [macOS Installer](Operations/macOS_Installer.md) | The unsigned macOS beta bundle and its activation flow. |

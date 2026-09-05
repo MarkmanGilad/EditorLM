@@ -1742,3 +1742,73 @@ Do not mark the overall goal complete from a subset of this register.
   approval was requested for updating only the existing account host; no database,
   secret, hosting-plan or managed/embedding-service changes are needed. After the
   approved deployment, inspect the live header and retry with a fresh owner email.
+
+### Live correction and approved owner test reset — 2026-09-06
+
+- Account-only correction `8e558d020d59a1f6547e79c104b1fc804533a598` passed
+  [Accounts CI 33990959419](https://github.com/MarkmanGilad/EditorLM/actions/runs/33990959419).
+  Approved Render deployment `dep-dae81m7qj5pc73ak3pb0` became Live after 54.1s.
+  Independent HTTPS `/healthz` returned 200, `service=editorlm-account`,
+  `Referrer-Policy: strict-origin` and `Cache-Control: no-store`. The managed
+  service, Edge function, secrets, plans, DNS and deployment triggers were unchanged.
+- A read-only inspection found one verified, active owner test account with one
+  2M signup grant, zero usage/reservations/embedding requests and no admin role,
+  payments, legal holds or incidents. This proves the hosted grant, not the native
+  callback or authenticated account/embedding/admin acceptance flow.
+- The owner explicitly confirmed deleting this test account and its unused 2M.
+  A rollback-only rehearsal checked the exact identity and closure invariants.
+  The operator then posted an idempotent -2M cancellation using the existing
+  private ledger writer, recorded confirmed closure and disabled its skill access.
+  The supported Auth Admin API deleted only the verified target identity; no
+  credential was displayed or persisted by the operation. No fake administrator
+  role, schema reset, direct ledger rewrite or broad user deletion was used.
+- Independent postflight at **2026-09-05 21:01:24 UTC**: zero Auth users/open
+  accounts/admins, zero old account web records, old ledger net zero and
+  `auth_cleanup_pending=false`. One closed account and its two ledger entries
+  remain for the approved one-year retention. The same email can register as a
+  new identity; old confirmation links must not be reused. Local projects and
+  hosting-administration accounts were untouched.
+- Five signed packages remain. Signup/grants are true with 2M per eligible signup;
+  checkout is false and both optional caps are NULL. Admin bootstrap awaits the
+  new verified identity. Do not rerun closure, reset or first-activation scripts.
+
+### Inline registration form — client 2.0.1, 2026-09-06
+
+- Replaced the VS Code top email popup with a shared labelled form in welcome
+  and panel surfaces. Request progress, invalid-address feedback, failure and
+  retry guidance are inline; the existing successful callback notification is
+  retained. Enter submits, duplicate submissions are blocked in browser and host,
+  and success is shown only after the service confirms the email request.
+- Host checks consent and signed-out state, validates untrusted email values and
+  escapes rendered state. The webview only posts messages; CSP forbids form
+  navigation and direct network calls. English/Hebrew form text, RTL labels and
+  LTR address input are included. Unsubmitted text is memory-only, survives
+  background rendering and is cleared on sign-out/connection; late results cannot
+  restore a reset form. Transport details are not exposed in error messages.
+- Eight focused regressions cover these contracts, including simulated Enter,
+  duplicate prevention, partial typing, safe errors and reset races. The focused
+  form/workflow/CSP run passed **101 tests**. Chrome local preview uses actual
+  compiled renderers and a synthetic `postMessage` receiver; no real email is sent.
+  Invalid input remains inline, valid input sends one command, and the 320px
+  Hebrew sidebar fits without horizontal scrolling. Sent/retry guidance is
+  checked separately from real service delivery. Playwright was used only for
+  isolated local UI verification, not to operate the owner's current browser.
+- Final `npm run package:release`: **362 Node passed, 0 failed, 2 optional
+  skipped** (364 total), including the managed Python suite and isolated Windows
+  publisher checks. The VSIX has **565 entries**; isolated extension loading and
+  tokenizer/WASM execution passed. Inno compilation and Windows PowerShell parse
+  checks passed; the EXE product version is **2.0.1**, Authenticode **NotSigned**.
+  Existing missing-root-license and JS-bundling warnings remain nonfatal and are
+  not presented as resolved licensing/performance findings.
+- New files and SHA-256:
+  - `release/editorlm-2.0.1.vsix` — 19,625,494 bytes;
+    `0fcd83bfddba9ac21d5df2b033149605d8f05217cba936496c9b21d0d0fad546`.
+  - `release/EditorLM-Setup-2.0.1.exe` — 19,471,001 bytes;
+    `44dcba18e10c9c2b9a626b1602809dfbe199123a41dcdf26a874750c65d25f63`.
+- This is a new patch version, not an overwrite of 2.0.0. Installed-host acceptance
+  remains the owner's next check, followed by a fresh link and admin bootstrap.
+- The old 2.0.0 VSIX was moved to ignored local
+  `.test-runtime/release-archive/2.0.0/`, retaining recovery outside `release/`.
+  Its EXE is still locked by the running old installer; no installer process was
+  stopped. Archive that exact EXE only after the owner closes it. The five signed
+  capability publications and new 2.0.1 pair are untouched.

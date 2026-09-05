@@ -4,7 +4,8 @@ import type { SourceInventory } from "../sources/sourceDiscovery.js";
 import type { BasicProcessingSummary } from "../sources/basicProcessing.js";
 import type { EditorLmAccountState } from "../gateway/accountService.js";
 import type { EditorLmAccountDisplay } from "../gateway/accountSnapshot.js";
-export type PanelAction = "open-setup" | "open-welcome" | "start-sign-in" | "sign-out" | "my-account" | "refresh-account";
+import { getSignInFormHtml, getSignInFormScript, signInFormStyles, type SignInFormState } from "./signInForm.js";
+export type PanelAction = "open-setup" | "open-welcome" | "start-sign-in" | "sign-in-email-changed" | "sign-out" | "my-account" | "refresh-account";
 
 export interface EditorLmPanelState {
   initialized: boolean;
@@ -13,6 +14,8 @@ export interface EditorLmPanelState {
   accountStatusError?: string;
   accountDisplay?: EditorLmAccountDisplay;
   signInEmail?: string;
+  signInForm?: SignInFormState;
+  interfaceLocale?: string;
   primaryAction?: PanelAction;
   sourceInventory?: SourceInventory;
   basicProcessing?: BasicProcessingSummary;
@@ -30,13 +33,13 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
     ? '<button class="primary" data-command="open-welcome">Review Usage Terms</button>'
     : state.primaryAction && setupAllowed
       ? getActionButton(state.primaryAction)
-      : getAccountAction(accountState, state.signInEmail);
+      : getAccountAction(accountState, { sentEmail: state.signInEmail, ...state.signInForm }, state.interfaceLocale);
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; form-action 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
   <style nonce="${nonce}">
     body { color: var(--vscode-foreground); font-family: var(--vscode-font-family); margin: 0; }
     main { padding: 14px; }
@@ -61,6 +64,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
     .account-options button { margin-top: 8px; }
     .account-time { font-size: 11px; color: var(--vscode-descriptionForeground); }
     :focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 3px; }
+    ${signInFormStyles}
   </style>
 </head>
 <body>
@@ -76,6 +80,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
   </main>
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
+    ${getSignInFormScript(state.interfaceLocale)}
     ${refreshDelay === undefined ? "" : `setTimeout(() => vscode.postMessage({ command: 'refresh-account' }), ${refreshDelay});`}
     document.querySelectorAll('button[data-command]').forEach((button) => {
       button.addEventListener('click', () => vscode.postMessage({ command: button.dataset.command, language: button.dataset.language }));
@@ -114,11 +119,10 @@ function accountStatusDetail(error: string): string {
   return "Check your connection and retry.";
 }
 
-function getAccountAction(accountState: EditorLmAccountState, signInEmail?: string): string {
+function getAccountAction(accountState: EditorLmAccountState, signInForm: SignInFormState, locale?: string): string {
   if (accountState === "unavailable" || accountState === "missing") return '<button class="primary" data-command="refresh-account">Retry connection</button>';
   if (accountState !== "signed-out") return "";
-  const label = signInEmail ? "Send Another Registration Email" : "Register or Sign In to EditorLM";
-  return `<button class="primary" data-command="start-sign-in">${label}</button>`;
+  return getSignInFormHtml("start-sign-in", signInForm, locale);
 }
 
 function getAccountBalanceHtml(display?: EditorLmAccountDisplay): string {
