@@ -92,7 +92,7 @@ class BrowserWebTests(unittest.TestCase):
         self.assertEqual(view.text.count('class="button"'), 1)
         self.assertIn('src="/assets/browser-handoff.js"', view.text)
         self.assertNotIn("unsafe-inline", view.headers["content-security-policy"])
-        self.assertEqual(view.headers["referrer-policy"], "no-referrer")
+        self.assertEqual(view.headers["referrer-policy"], "strict-origin")
         self.assertEqual(view.headers["cache-control"], "no-store")
         self.assertEqual(self.client.get("/assets/browser-handoff.js").status_code, 200)
 

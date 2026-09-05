@@ -18,8 +18,10 @@ approved first signup and its 2,000,000-token grant; both are enabled. Checkout
 is off, with no daily/weekly caps. No database reset or historical migration
 replay is required. See [execution evidence](../Accounts_and_Billing/04_Execution_Evidence.md).
 
-The next acceptance check is owner email sign-in from the new Windows client,
-then verified administrator setup. SMTP delivery, OAuth, the hosted grant and
+The owner received the first email in Junk, then encountered a Chromium
+form-origin failure returning to EditorLM. Its server-only header correction
+passes local browser/integration checks and awaits approved deployment; no new
+installer is needed. Completed sign-in, OAuth, the hosted grant and
 authenticated embedding have not yet passed an end-to-end test. An email is
 requested by desktop Sign in, not by opening the account website. Packaging
 alone does not establish installed-host or public-release acceptance. Mac and

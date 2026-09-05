@@ -70,8 +70,27 @@ class WebTests(unittest.TestCase):
         response = self.client.post("/api/sign-in/start", content="x" * 8193)
         self.assertEqual(response.status_code, 413)
         self.assertEqual(response.headers["cache-control"], "no-store")
-        self.assertEqual(response.headers["referrer-policy"], "no-referrer")
+        self.assertEqual(response.headers["referrer-policy"], "strict-origin")
         self.assertIn("frame-ancestors 'none'", response.headers["content-security-policy"])
+
+    def test_completion_form_preserves_origin_without_accepting_opaque_or_foreign_origins(self):
+        self.start()
+        self.client.get("/auth/complete", params={"state": self.state, "code": "test-provider-code"})
+        view = self.client.get("/auth/complete/view")
+        # A real Chromium form POST under no-referrer sends Origin: null.
+        # Keep origin-only referrers, never full callback URLs, and do NOT fix
+        # that browser failure by accepting null/missing/cross-origin requests.
+        self.assertEqual(view.headers["referrer-policy"], "strict-origin")
+        csrf = re.search('name="csrf" value="([^"]+)"', view.text)[1]
+        for origin in (None, "null", "https://attacker.invalid", "http://app.editorlm.com"):
+            with self.subTest(origin=origin):
+                headers = {} if origin is None else {"origin": origin}
+                rejected = self.client.post("/auth/complete/open", data={"csrf": csrf}, headers=headers)
+                self.assertEqual(rejected.status_code, 403)
+        # Rejected submissions have not consumed the valid flow.
+        opened = self.client.post("/auth/complete/open", data={"csrf": csrf}, headers={"origin": self.origin})
+        self.assertEqual(opened.status_code, 303)
+        self.assertTrue(opened.headers["location"].startswith("vscode://editorlm.editorlm/auth-callback?"))
 
     def test_duplicate_or_unsolicited_callback_shows_recovery_not_success(self):
         response = self.client.get("/auth/complete?state=a&state=b&code=private-code")

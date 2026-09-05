@@ -1712,3 +1712,33 @@ Do not mark the overall goal complete from a subset of this register.
   grant/embedding/top-up, the approved pilot observation window and production
   backup/retention arrangements. The installer is ready for owner testing; local
   tests and health checks do not claim those live acceptance outcomes.
+
+### Owner sign-in finding: Chromium form origin — 2026-09-05
+
+- The owner initiated real signup. The read-only 20:35:06 UTC snapshot showed one
+  owner Auth identity, one unverified account and one email request; no verified
+  identity, administrator or ledger grant existed yet. The owner found the email
+  in Junk, confirming actual receipt, then supplied the `/auth/complete/open`
+  failure `request_not_allowed`. Receipt is proven; completed sign-in is not.
+- Reproduced the exact HTTP 403 in isolated headless Chrome 152 using the real
+  account-service `SafeRequests` middleware and rendered form helper, with only
+  synthetic local data. Under the deployed `Referrer-Policy: no-referrer`, Chrome
+  sends `Origin: null` on the ordinary form POST; both the middleware and form
+  handler correctly reject it. Earlier HTTP integration tests manually supplied
+  Origin and therefore missed this browser-generated-header incompatibility.
+- Changed the server response policy to `strict-origin`. The repeated real
+  browser form succeeds: Origin is the exact local origin, while Referer contains
+  only that origin, not `/fixture?private=synthetic-secret`. No null/missing/foreign
+  Origin exemption was added. CSRF, secure cookies, no-store and CSP are unchanged.
+  The shared fix also covers browser-account/admin forms using the same policy.
+- Added regression coverage for the completion policy and rejection of null,
+  missing, foreign and downgraded origins even with a valid CSRF token. A subsequent
+  exact-origin submission still succeeds, proving rejected attempts did not consume
+  the flow. Updated both security-header expectations. **75 account-service tests
+  pass**, and **19 real isolated Auth/SMTP/PostgREST checks pass**. No production
+  email was resent or live token/link/cookie read by the browser reproduction.
+- Server-only correction: retain the verified **2.0.0** EXE/VSIX unchanged. The
+  live public health response still has `no-referrer` before deployment. Explicit
+  approval was requested for updating only the existing account host; no database,
+  secret, hosting-plan or managed/embedding-service changes are needed. After the
+  approved deployment, inspect the live header and retry with a fresh owner email.
