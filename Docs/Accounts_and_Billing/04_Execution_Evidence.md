@@ -1369,7 +1369,12 @@ Do not mark the overall goal complete from a subset of this register.
 - `npm run compile` passed. The three focused managed-trigger, opt-in-controller
   and separate-account-host contract tests passed; `git diff --check` passed.
   These are source checks, not hosted acceptance or a new installation release.
-- The owner's latest screenshot shows the existing `editorlm-managed-service`,
-  not the independent account setup form. Directed the owner back to the New
-  Blueprint tab; no account keys belong in that existing service. Private Render
-  credential placement and the coordinated hosted rollout remain pending.
+- Pushed the correction as `edc6952622112899380ecb825cd94f0ab6114e52`.
+  [Skill service CI 33982234371](https://github.com/MarkmanGilad/EditorLM/actions/runs/33982234371)
+  completed successfully: service tests/container build and Windows publisher
+  passed; the production deployment job was skipped. No local Docker was used.
+- The owner initially showed the existing `editorlm-managed-service`, not the
+  independent account setup form. Guided the owner to New Blueprint; the latest
+  screenshot now shows its repository selector with `MarkmanGilad/EditorLM` and
+  **Connect**. No account keys belong in the existing managed service. Private
+  Render credential placement and the coordinated hosted rollout remain pending.
