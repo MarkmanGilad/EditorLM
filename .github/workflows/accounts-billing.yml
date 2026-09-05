@@ -25,6 +25,7 @@ on:
       - "scripts/account-service-*"
       - "scripts/account-setup-clipboard.ps1"
       - "scripts/Account-Service-Setup.cmd"
+      - "scripts/Embedding-Key-Setup.cmd"
       - "scripts/protected-signing-key.cjs"
       - "scripts/windows-key-protection.ps1"
       - "scripts/prepare-accounts-baseline.cjs"
@@ -64,6 +65,7 @@ on:
       - "scripts/account-service-*"
       - "scripts/account-setup-clipboard.ps1"
       - "scripts/Account-Service-Setup.cmd"
+      - "scripts/Embedding-Key-Setup.cmd"
       - "scripts/protected-signing-key.cjs"
       - "scripts/windows-key-protection.ps1"
       - "scripts/prepare-accounts-baseline.cjs"
@@ -99,7 +101,7 @@ jobs:
       - run: npm ci
       - run: npm run compile
       - name: Disposable encrypted setup and signing fixtures, no production secrets
-        run: node --test out/test/accountSetup.test.js out/test/protectedSigningKey.test.js
+        run: node --test out/test/accountSetup.test.js out/test/embeddingKeySetup.test.js out/test/protectedSigningKey.test.js
   contracts-and-database:
     runs-on: ubuntu-24.04
     steps:

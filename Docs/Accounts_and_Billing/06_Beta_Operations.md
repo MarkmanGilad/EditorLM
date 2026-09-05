@@ -149,6 +149,22 @@ annual audit cleanup for the service lifetime.
   incidents. Wider managed-service/rate-limit alerts and real delivery acceptance
   still require operational rollout evidence; do not call all A6 alerts complete.
 
+The owner approved the direct-alert configuration on 2026-09-05:
+
+| Edge setting | Approved value |
+| --- | --- |
+| `EDITORLM_ALERT_FROM` | `alerts@notify.editorlm.com` |
+| `EDITORLM_ALERT_RECIPIENT` | `gilad@markman.co.il` |
+| `EDITORLM_ALERT_REPLY_TO` | `gilad@markman.co.il` |
+| `EDITORLM_ALERT_RESEND_KEY` | A separate sending-only Resend key restricted to `notify.editorlm.com`; never recorded here. |
+
+Create the separate key with the owner and place it directly into Supabase Edge
+Secrets, leaving the existing Auth SMTP key/settings untouched. Resend's
+[creation instructions](https://resend.com/docs/create-an-api-key) support
+**Sending access** and restriction to one domain; the value is shown only once.
+This is approved configuration, not a claim that the key or settings are saved
+or that an alert has been delivered. Do not add another sending domain or alter DNS.
+
 ## Email service — SMTP saved; delivery test pending
 
 The owner approved **Resend Free** on 2026-09-05. Its published allowance is 3,000
@@ -279,9 +295,33 @@ characters. Inventory existing setting names first; do not read values, overwrit
 an existing keyring or generate replacement keys to guess at configuration.
 Preparation and private placement require their own scoped owner approval.
 
+The owner's unfiltered Edge Secrets screenshot on 2026-09-05 shows only the
+existing `OPENAI_API_KEY` custom secret; both HMAC settings and the direct-alert
+settings are absent. The owner approved preparing the new HMAC settings privately.
+`scripts/embedding-key-setup.cjs` now provides first-key preparation, verification
+and owner-operated clipboard transfer, using the existing Windows DPAPI and
+clipboard primitives without loading the account bundle. It refuses existing
+directories, Git workspaces and linked paths; it is not a rotation tool.
+
+The new verified bundle is at
+`%LOCALAPPDATA%\EditorLM\embedding-security\beta-20260905\embedding-input-keys.dpapi.json`.
+It is protected for this Windows user and is not a portable backup. Do not
+regenerate or delete it to repeat a copy. `scripts/Embedding-Key-Setup.cmd` opens
+the owner-run menu: **1** copies `EDITORLM_INPUT_HMAC_ACTIVE_KEY` (`input-v1`, a
+nonsecret identifier); **2** copies the entire JSON for `EDITORLM_INPUT_HMAC_KEYS`.
+Paste only into the matching Supabase Value field, then press Enter in the helper
+to clear the clipboard. The menu refuses captured/noninteractive execution and
+never prints the key. The clipboard limitations documented below also apply.
+The helper is excluded from the VSIX with the other operator scripts. After
+local preparation, the owner separately confirmed saving `EDITORLM_INPUT_HMAC_ACTIVE_KEY`
+with identifier `input-v1`, then the complete JSON for `EDITORLM_INPUT_HMAC_KEYS`
+through the private clipboard handoff. Hosted placement is owner-reported;
+values were not inspected and runtime use remains unverified. No existing
+OpenAI or account key was changed. The agent did not write Supabase settings.
+
 Direct alert settings are listed above and in the corrected
 [Supabase deployment entry point](../../gateway/supabase/README.md).
-Their hosted configuration and a real alert delivery are not yet verified.
+Their creation and a real alert delivery remain pending separate setup.
 
 ### Private account-service credential setup
 

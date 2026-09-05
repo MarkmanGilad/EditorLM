@@ -176,7 +176,8 @@ async function menu(directory) {
   }
 }
 
-module.exports = { scramVerifier, newPayload, validate, prepareSetup, loadSetup, loginSql, setting };
+// Shared filesystem/clipboard primitives do not load or create an account bundle.
+module.exports = { scramVerifier, newPayload, validate, prepareSetup, loadSetup, loginSql, setting, externalPath, privateClipboard };
 if (require.main === module) (async () => {
   const [mode, directory] = process.argv.slice(2);
   if (process.argv.length !== 4 || !directory) throw Error(FAULT);

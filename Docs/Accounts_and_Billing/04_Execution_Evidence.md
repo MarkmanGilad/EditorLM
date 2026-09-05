@@ -1519,3 +1519,36 @@ Do not mark the overall goal complete from a subset of this register.
 - Validation: `git diff --check` and `npm run check:embedding-edge` pass. The
   generated tokenizer artifacts match the canonical source. No installation
   artifact, commit, push or production runtime change was made in this step.
+
+### Approved first embedding input key — 2026-09-05
+
+- The owner supplied an unfiltered Edge Secrets screenshot showing only
+  `OPENAI_API_KEY` under custom secrets. Both input HMAC settings and direct-alert
+  settings are absent. No existing secret value was read or altered.
+- The owner approved generating a new independent input key locally and preparing
+  its two Supabase settings. Added a first-key-only Windows helper and clipboard
+  menu; persisted the bundle outside Git with CurrentUser DPAPI and restricted
+  directory ACLs. Saved-file decryption and a separate check both returned
+  `verified: true`. Output contained only path, project reference, key identifier
+  and verification status. No key or account/provider credential was printed.
+- Compilation and all 10 account/embedding setup tests pass. The Windows tests
+  exercised real DPAPI, reload, tamper rejection, no-overwrite, Git/junction
+  refusal, exact hex-key JSON and redacted CLI errors. Sandboxed ACL operations
+  were unavailable; the same disposable tests passed with approved Windows-user
+  access. The Windows CI job now includes this setup suite. The shared clipboard
+  helper was reused; no live clipboard or Supabase write was performed.
+- The preceding documentation checkpoint `023e50e` was pushed; both its Accounts
+  and managed-service CI runs passed, with production deployment skipped. This
+  new helper is not a release or proof of hosted key configuration.
+- The owner then confirmed two separate successful saves: the active identifier
+  `input-v1`, followed by the full HMAC JSON copied privately with menu option 2.
+  This records owner-reported placement only; no hosted secret was inspected and
+  no embedding request has yet verified the configuration. Direct-alert setup
+  and coordinated runtime/Windows acceptance remain pending.
+- Final focused regression run also includes protected signing-key tests:
+  **11 passed, 0 failed**. No production bundle is read by these fixtures.
+- The owner approved alert mail from `alerts@notify.editorlm.com`, with recipient
+  and reply-to `gilad@markman.co.il`, and a separate domain-restricted sending-only
+  Resend key. Official key-creation documentation confirms the permission/domain
+  controls. Key creation/private placement and actual delivery remain pending;
+  the existing Supabase Auth SMTP setup is unchanged.

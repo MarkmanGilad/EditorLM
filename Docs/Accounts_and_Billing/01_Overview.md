@@ -157,9 +157,13 @@ storage. The owner ran the complete restricted-login script and returned
 the password. The owner supplied the actual Session pooler hostname to the helper
 and pasted its restricted TLS connection value privately. The new host passed its
 database-authority startup gate; the owner's chosen OAuth secret still requires
-a real sign-in check. Before coordinated runtime rollout, inventory the Edge
-input-fingerprint keyring and direct-alert settings by name/presence only; their
-hosted configuration has not been verified. Do not reuse account-session keys.
+a real sign-in check. The owner's initial Edge Secrets screenshot showed only the
+existing OpenAI custom secret; input-fingerprint and direct-alert settings were absent.
+With approval, a separate first input-fingerprint key was prepared and its saved
+Windows-encrypted bundle verified. The owner subsequently confirmed saving both
+HMAC settings in Supabase. Values were not inspected; correct runtime use remains
+unverified. Existing OpenAI and account-session keys were not read, reused or
+changed. Direct-alert configuration remains pending.
 Then complete the separately approved runtime rollout and hosted-flow checks.
 Do not reveal, regenerate or rotate credentials to diagnose it.
 Exact token display is settled for the free beta; a priced-credit ratio is not a
