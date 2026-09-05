@@ -2,7 +2,7 @@
 
 ## Status and authority
 
-- Status: implementation in progress from 2026-09-05. The owner-executed database replacement is verified; account/Edge/managed-service rollout, activation and the new Windows release are not complete. [Execution evidence](04_Execution_Evidence.md) separates local tests from hosted results.
+- Status: implementation in progress from 2026-09-05. The fresh database is verified and the account, Edge and managed services are deployed. Public health, exact Edge runtime files and unauthenticated denial checks pass. Signup/grants remain disabled; real Auth/email/embedding/admin acceptance and the new Windows release remain pending. [Execution evidence](04_Execution_Evidence.md) separates these checks from end-to-end results.
 - Latest owner scope, 2026-09-05: deliver Track A as a free Windows beta for friends/company testers, with 2M embedding tokens and manual replenishment. **No daily or weekly cap**; optional server spend caps stay disabled. Users pay Codex/Claude directly. Track B implementation and charging are deferred to a later release; its commercial choices do not block this beta. Exact token display needs no priced-credit conversion.
 - Product decisions: [Accounts, Self-Signup, and Billing Plan](00_Accounts_Signup_and_Billing_Plan.md). That document remains authoritative for policy; do not duplicate or silently revise it here.
 - The same document now includes the [existing account/gateway contract](00_Accounts_Signup_and_Billing_Plan.md#existing-account-and-gateway-contract). Stage 7 remains historical implementation evidence, not a parallel account plan.
@@ -163,14 +163,23 @@ With approval, a separate first input-fingerprint key was prepared and its saved
 Windows-encrypted bundle verified. The owner subsequently confirmed saving both
 HMAC settings in Supabase. Values were not inspected; correct runtime use remains
 unverified. Existing OpenAI and account-session keys were not read, reused or
-changed. Direct-alert configuration remains pending.
-Then complete the separately approved runtime rollout and hosted-flow checks.
+changed. The owner also confirmed creating the separate restricted Resend alert
+key, saving it in Edge Secrets, and saving the approved sender/recipient/reply-to
+settings. Hosted values were not read; real alert delivery remains unverified.
+The owner then approved deployment-tool installation and the coordinated Edge/
+managed-service update. Required secret names are independently present; values
+were not read. Edge version 13 is active with JWT verification preserved and all
+six deployed runtime files matching the reviewed source. Render deployment
+`dep-dae7asou01pc73dct2h0` is Live at `558c1a4`; public health reports the expected
+skill catalog revision `25` and dataset `1.0.0`. Both services reject unauthenticated
+requests with HTTP 401. The account host remains healthy at its prior deployment.
+Real authenticated flow and delivery tests are the next gate, not completed evidence.
 Do not reveal, regenerate or rotate credentials to diagnose it.
 Exact token display is settled for the free beta; a priced-credit ratio is not a
 current blocker. Public signup/grants stay off until the coordinated pilot gate.
 Do not rerun the database reset or historical allowance migrations. The existing
-managed service still serves the older health/catalog contract; initial coordinated
-deployment must precede acceptance of the new opt-in automated rollback controller.
+managed service now serves the reviewed contract after the approved one-time
+bootstrap; the opt-in automated rollback controller remains disabled and unaccepted.
 The owner-approved service Auto-Deploy change is saved as **Off** and confirmed
 by the owner's post-reload screenshot. Blueprint Auto Sync was separately approved,
 saved as **No** and verified after reload with **Sync paused**. Both automatic

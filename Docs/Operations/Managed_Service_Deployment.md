@@ -39,6 +39,22 @@ before any later approved sync or controller activation.
 
 ## One-time deployment
 
+### Approved Accounts runtime bootstrap (2026-09-05)
+
+After explicit owner approval, manual exact-commit deployment
+`dep-dae7asou01pc73dct2h0` succeeded on the existing managed service at
+`558c1a4be20a295b89371204b9b484329c4c2ff4`. Public health matches catalog revision
+`25` and dataset `1.0.0`; unauthenticated skill requests are denied with HTTP 401.
+The matching Supabase Edge function is active at version 13, JWT verification
+unchanged, with its API-downloaded runtime files matching reviewed local hashes.
+
+No hosting-plan, environment, Blueprint or automatic-trigger change was made;
+the automatic controller remains disabled. This replaces the older live runtime
+described above but does not establish authenticated smoke, mail, embedding or
+Windows release acceptance. Signup/grants/checkout remain disabled. See the
+[execution record](../Accounts_and_Billing/04_Execution_Evidence.md) for exact
+preflight/postflight evidence and the remaining separately approved pilot gate.
+
 ### Capability release 1.4.0 preparation (2026-09-04)
 
 Five production-key-signed releases are prepared under `release/capabilities-1.4.0/`:

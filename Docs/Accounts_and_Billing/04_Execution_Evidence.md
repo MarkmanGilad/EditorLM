@@ -1552,3 +1552,67 @@ Do not mark the overall goal complete from a subset of this register.
   Resend key. Official key-creation documentation confirms the permission/domain
   controls. Key creation/private placement and actual delivery remain pending;
   the existing Supabase Auth SMTP setup is unchanged.
+
+### Alert settings saved by the owner — 2026-09-05
+
+- The owner reported creating `EditorLM Alerts` following the sending-only,
+  `notify.editorlm.com`-restricted instructions. The owner then separately
+  confirmed saving `EDITORLM_ALERT_RESEND_KEY` and the approved three address
+  settings in Supabase Edge Secrets. No API key, screenshot of the new key,
+  clipboard content or hosted secret value was read by the agent.
+- The latest helper checkpoint `558c1a4` is pushed. Its Accounts CI run
+  [33987726311](https://github.com/MarkmanGilad/EditorLM/actions/runs/33987726311)
+  passed both Windows setup-secrets and contracts/database jobs. No service
+  deployment occurred in that workflow.
+- Key placement is owner-reported; no real alert, provider request or hosted
+  Auth exchange has yet verified the configuration. The next gate is explicit
+  coordinated Edge/managed-service rollout approval, preserving the installed
+  database, existing plans and disabled signup/grant/checkout flags. The Supabase
+  CLI is not currently available on PATH. No tool installation, service upload,
+  database reset or Windows release was performed in this step.
+
+### Approved Edge and managed-service bootstrap — 2026-09-05
+
+- The owner approved installing the deployment tool and updating the existing
+  embedding and skills services, preserving database/hosting plans and keeping
+  signup off. Installed official Supabase CLI `2.116.0` into ignored
+  `.test-runtime/supabase-cli-2.116.0/`; verified Windows AMD64 archive SHA-256
+  `d88832770615c915e1782af99ba6475afcfdc026f939214940f7eea9aaa2341e` before use.
+  No system PATH or local Docker change. Saved CLI authentication already worked;
+  credential storage was not inspected and no new credential was created.
+- Name-only inventory independently confirms `OPENAI_API_KEY`, both input HMAC
+  settings and all four direct-alert settings. Values were neither printed nor
+  changed. An initial all-false result came from an incorrect PowerShell array
+  unwrap; the corrected root-array parser verified presence. It was not a service
+  configuration failure and no replacement secrets were generated.
+- Fresh read-only preflight and post-upload reads match baseline receipt
+  `c9cc3290a82636ba2d5d518616ac3a89b9f86156add2c64aa820027088ea617a`:
+  zero Auth users/accounts, five signed releases, 2,000,000 signup tokens,
+  signup/grants/checkout false, provider pause false, and both optional caps NULL.
+  No application-data/schema write or reset SQL was run.
+- `npm run check:embedding-edge` passes. API-downloaded deployed version 12 source
+  is preserved in `.test-runtime/embedding-deployed-v12-20260905/`. Uploaded only
+  `embedding-gateway` with `--use-api`, explicit project and `gateway` workdir:
+  same function ID `3bb6c6f7-192c-48e6-b425-f7bd28b4b241`, version **13**, **ACTIVE**,
+  `verify_jwt=true`. No prune, JWT bypass or deployment of another function.
+- Downloaded version 13 into a separate verification directory. All six runtime
+  files match local SHA-256 values exactly, with no unexpected runtime files.
+  The API bundle appropriately excludes unimported tests and build metadata;
+  comparison of every repository file was narrowed to the actual imported set.
+- Render manual exact-commit deployment **dep-dae7asou01pc73dct2h0** succeeded and
+  is **Live** at **558c1a4be20a295b89371204b9b484329c4c2ff4** (31 seconds).
+  Target remained the existing `srv-dach3sifngtc73dfthc0`, Docker, `0.5c-512mb`;
+  no Blueprint sync, plan, environment, automatic trigger or account-host change.
+  Managed source is unchanged from `023e50e`, whose managed-service CI passed;
+  the newer helper checkpoint's Accounts CI also passed. No duplicate deployment
+  was started during observation.
+- Ordinary certificate-checked HTTPS managed health returns HTTP 200 with
+  `skillCatalogRevision=25`, `datasetVersion=1.0.0`, matching reviewed manifests.
+  Account health remains HTTP 200 with `service=editorlm-account`. Unauthenticated
+  POST checks return HTTP 401 for both embedding and managed-skill routes; no
+  project data, authenticated provider request or acceptance email was sent.
+- Runtime bootstrap is complete, not beta acceptance. Signup/grants activation
+  needs separate approval, followed by owner registration, OAuth/email, exact-once
+  2M grant, administrator/MFA, manual top-up, approved small embedding/alert tests
+  and Windows packaging/installed-host acceptance. Automated deployment controller
+  remains disabled; no new VSIX or installer was created.

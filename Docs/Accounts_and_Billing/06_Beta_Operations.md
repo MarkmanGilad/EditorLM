@@ -5,7 +5,8 @@
 - Applies to the fresh baseline through `008_direct_alerts.sql`, not the historical
   migration chain. Local test evidence is in [Execution Evidence](04_Execution_Evidence.md).
 - The owner-executed fresh database replacement is verified; signup/grants/checkout
-  remain disabled. Hosted account/Edge service rollout and activation are pending.
+  remain disabled. Account, Edge and managed services are deployed; authenticated
+  acceptance and separately approved signup/grant activation remain pending.
   See [Fresh Database Deployment](07_Fresh_Database_Deployment.md).
 - Use an authorized database-operator connection. Runtime roles, including the
   account web service and embedding worker, cannot execute these private actions.
@@ -162,8 +163,12 @@ Create the separate key with the owner and place it directly into Supabase Edge
 Secrets, leaving the existing Auth SMTP key/settings untouched. Resend's
 [creation instructions](https://resend.com/docs/create-an-api-key) support
 **Sending access** and restriction to one domain; the value is shown only once.
-This is approved configuration, not a claim that the key or settings are saved
-or that an alert has been delivered. Do not add another sending domain or alter DNS.
+The owner subsequently reported creating the key, saving it as
+`EDITORLM_ALERT_RESEND_KEY` in Supabase Edge Secrets, and saving all three approved
+address settings. A later CLI name-only inventory independently confirms all four
+names are present. Secret values were not read, and an alert has not yet been
+delivered in the acceptance test. No existing Auth SMTP
+key/settings were changed. Do not add another sending domain or alter DNS.
 
 ## Email service — SMTP saved; delivery test pending
 
@@ -284,7 +289,7 @@ coordinated rollout. After refreshing only the domain row, the owner reports
 **Verified**. The earlier waiting status is resolved; no Manual sync or deployment
 was needed. Real Auth/email and account operations remain unverified.
 
-### Embedding Edge configuration before rollout
+### Embedding Edge configuration and deployed runtime
 
 The updated handler requires `EDITORLM_INPUT_HMAC_ACTIVE_KEY` and
 `EDITORLM_INPUT_HMAC_KEYS` in addition to its existing provider/runtime settings.
@@ -315,13 +320,30 @@ never prints the key. The clipboard limitations documented below also apply.
 The helper is excluded from the VSIX with the other operator scripts. After
 local preparation, the owner separately confirmed saving `EDITORLM_INPUT_HMAC_ACTIVE_KEY`
 with identifier `input-v1`, then the complete JSON for `EDITORLM_INPUT_HMAC_KEYS`
-through the private clipboard handoff. Hosted placement is owner-reported;
-values were not inspected and runtime use remains unverified. No existing
+through the private clipboard handoff. A later CLI name-only inventory confirms
+both settings and the existing provider key are present; values were not inspected
+and authenticated runtime use remains unverified. No existing
 OpenAI or account key was changed. The agent did not write Supabase settings.
 
 Direct alert settings are listed above and in the corrected
 [Supabase deployment entry point](../../gateway/supabase/README.md).
-Their creation and a real alert delivery remain pending separate setup.
+All four setting names are independently present. Their runtime use and a real
+alert delivery remain pending the acceptance test.
+
+With explicit deployment approval, Supabase CLI `2.116.0` was installed into
+ignored `.test-runtime/supabase-cli-2.116.0/`, after verifying the official archive
+SHA-256. Existing saved CLI authentication worked; no new login or credential was
+requested. API-only deployment of `embedding-gateway` produced active version 13
+with `verify_jwt=true`; no local Docker, schema operation or secret update was used.
+API-downloaded runtime files exactly match the six imported local files. The prior
+version 12 source is retained separately under ignored `.test-runtime/`; this is
+source preservation, not an approved or verified rollback procedure.
+
+The matching managed service is Live at `558c1a4` and catalog revision `25` on its
+unchanged hosting plan. Public health and unauthenticated HTTP 401 checks pass.
+Post-deployment database reads confirm the baseline receipt, five signed releases,
+zero users/accounts, 2M signup setting, disabled signup/grants/checkout and both
+optional caps `NULL`. These checks do not test OAuth, mail or provider settlement.
 
 ### Private account-service credential setup
 
