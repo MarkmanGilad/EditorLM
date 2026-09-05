@@ -119,10 +119,11 @@ Append one record per stage here when work begins; until then the register's sta
 
 ## Current deployment step
 
-The Accounts source checkpoint is published. The corrected runner setup at
-`9e95f50` passes [Accounts CI](https://github.com/MarkmanGilad/EditorLM/actions/runs/33979371818),
-including the real PostgreSQL and Auth suites; the preceding source checkpoint
-also passed managed-service CI. These checks do not prove hosted readiness.
+The Accounts source and private setup helper are published at `45080f5`.
+[Accounts CI](https://github.com/MarkmanGilad/EditorLM/actions/runs/33981217048)
+passes both the real PostgreSQL/Auth suites and the Windows encrypted-setup job;
+the preceding managed-service source also passed its CI. These checks do not
+prove hosted readiness.
 Read-only Render inspection still shows only `editorlm-managed-service`.
 The owner-approved repository connection succeeded. The unsaved new Blueprint
 form is named `editorlm-accounts`, uses `main` and `render-accounts.yaml`, and
@@ -133,9 +134,11 @@ disable its separate Auto Sync control; service Auto-Deploy Off is not enough.
 
 The owner reports completing OAuth client creation. The approved database-password
 and server-key bundle is generated and DPAPI-verified in private LocalAppData
-storage. The restricted-login SQL is prepared, not executed in production.
-Next have the owner run that SQL using the private setup helper, provision the
-independent account-service hosting, and place credentials privately,
+storage. The owner ran the complete restricted-login script and returned
+`restricted_login_created,editorlm_account_web_login`. Do not rerun it or reset
+the password. A real connection using that login is still unverified.
+Next place the account credentials privately in Render and provision the
+independent account-service hosting,
 then apply the approved domain/redirect configuration and verify the hosted flow.
 Exact token display is settled for the free beta; a priced-credit ratio is not a
 current blocker. Public signup/grants stay off until the coordinated pilot gate.

@@ -1334,3 +1334,23 @@ Do not mark the overall goal complete from a subset of this register.
   Next: the owner opens `scripts/Account-Service-Setup.cmd`, chooses **1**, runs
   the whole copied SQL in the EditorLM Supabase SQL Editor and reports its
   non-secret result. Do not ask for the password, verifier or encryption keys.
+
+### Owner-reported restricted login created; setup CI passed — 2026-09-05
+
+- The owner returned `status=restricted_login_created` and
+  `role=editorlm_account_web_login` after running the full generated SQL in
+  Supabase. This is the owner-supplied creation/postflight receipt, not proof of
+  a hosted password connection or account-service deployment. Do not run the
+  creation script again or replace the existing password.
+- The initial clipboard paste went back into the local helper rather than the
+  browser SQL Editor; the owner corrected the destination. No SQL or credential
+  material is retained here. Subsequent steps explicitly name Render as the
+  destination and request only completion/status, never secret screenshots.
+- [Accounts CI 33981217048](https://github.com/MarkmanGilad/EditorLM/actions/runs/33981217048)
+  completed successfully for `45080f52b34074ddcadb420075666f4b42152d07`.
+  Both `contracts-and-database` and `windows-setup-secrets` passed. The repository
+  was clean at this inspection; these receipt updates are documentation only.
+- Next: owner-only placement of the eight account-host settings in the unsaved
+  Render form. The independent Blueprint is not deployed, DNS remains pending,
+  and signup/grants are not activated. No production mutation was performed by
+  the agent while recording this result.
