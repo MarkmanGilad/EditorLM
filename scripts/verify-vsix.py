@@ -1,5 +1,6 @@
 """Load the actual VSIX in isolation, without development node_modules."""
 import pathlib
+import fnmatch
 import subprocess
 import sys
 import tempfile
@@ -8,9 +9,20 @@ import zipfile
 
 with tempfile.TemporaryDirectory(prefix="editorlm-vsix-check-") as directory:
     with zipfile.ZipFile(sys.argv[1]) as package:
-        forbidden = [name for name in package.namelist() if name.startswith(("extension/.agents/", "extension/.claude/", "extension/resources/Law/", "extension/out/src/impairmentSchedule/", "extension/resources/project-shell/skills/stubs/medical-")) or "editorlm-medical-" in name]
+        forbidden_prefixes = (
+            "extension/.agents/", "extension/.claude/", "extension/resources/Law/",
+            "extension/out/src/impairmentSchedule/",
+            "extension/resources/project-shell/skills/stubs/medical-",
+            "extension/supabase/", "extension/gateway/", "extension/scripts/",
+            "extension/.test-runtime/", "extension/.test-supabase/",
+            "extension/.test-postgres/", "extension/.github/",
+        )
+        forbidden = [name for name in package.namelist()
+                     if name.startswith(forbidden_prefixes)
+                     or "editorlm-medical-" in name
+                     or fnmatch.fnmatchcase(name, "extension/render*.yaml")]
         if forbidden:
-            raise SystemExit("Core VSIX contains optional medical assets: " + forbidden[0])
+            raise SystemExit("Core VSIX contains optional medical or development-only assets: " + forbidden[0])
         package.extractall(directory)
     root = pathlib.Path(directory) / "extension"
     subprocess.run([

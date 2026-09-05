@@ -1,6 +1,29 @@
 # Release Readiness
 
-## Current Windows test candidate — 1.4.3, 2026-09-05
+## Current Accounts owner-test candidate — 2.0.0, 2026-09-05
+
+Windows VSIX and EXE are built and checked in `release/`. The release pipeline
+passed 354 Node tests (2 optional skips), 103 managed-service Python tests and
+14 isolated Windows publisher checks. Actual package exclusion, isolated loading,
+tokenizer/WASM, Windows PowerShell parsing and Inno compilation passed. The owner
+requested major version **2.0.0**; published capability packages remain unchanged
+at 1.4.0 and resolve successfully for the new client. The EXE is unsigned and has
+not been run; older local release files were deleted at the owner's request.
+
+The fresh Accounts baseline, account host,
+embedding Edge version 13 and managed service catalog 25 are deployed. The owner
+approved first signup and its 2,000,000-token grant; both are enabled. Checkout
+is off, with no daily/weekly caps. No database reset or historical migration
+replay is required. See [execution evidence](../Accounts_and_Billing/04_Execution_Evidence.md).
+
+The next acceptance check is owner email sign-in from the new Windows client,
+then verified administrator setup. SMTP delivery, OAuth, the hosted grant and
+authenticated embedding have not yet passed an end-to-end test. An email is
+requested by desktop Sign in, not by opening the account website. Packaging
+alone does not establish installed-host or public-release acceptance. Mac and
+payments remain deferred; the automatic deployment controller remains disabled.
+
+## Historical Windows test candidate — 1.4.3, 2026-09-05
 
 The user approved packaging the reviewed corrections for local testing. Matching
 VSIX and EXE files are built in `release/`. The complete release run passed 298
@@ -9,11 +32,12 @@ tests. Package exclusion checks, isolated extension loading, tokenizer/WASM
 execution, Windows PowerShell parsing and Inno Setup compilation passed. Hashes
 are recorded in the implementation log. No installer was run in this release task.
 
-**Live testing is blocked by coordinated deployment.** The public service still
-reports catalog 21 (local catalog 25), and a read-only REST check reports
+**Blocker at that historical checkpoint, now resolved:** the public service
+reported catalog 21 (local catalog 25), and a read-only REST check reported
 `PGRST202` for `authorize_capability_transport_request`. Migration `202609040002`
-requires separate approval and verification before the main-branch push triggers
-the CI-gated Render update. No production database change was made by packaging.
+had required separate approval. The subsequent verified fresh baseline and
+coordinated deployment supersede this migration instruction; do not replay it.
+No production database change was made by that packaging step.
 Clients below 1.4.0 are intentionally unsupported. Verify state-query preservation
 in the account redirect allowlist and real email sign-in before distribution.
 Native host, French OCR, accessibility and uninstall checks remain open; macOS is
@@ -58,11 +82,11 @@ This document replaces the evaluation half of the former Stage 15 tracker, which
 
 Current distribution targets Windows x64. The user deferred macOS because no test
 machine is available; Mac requirements below are future gates, not Windows gates.
-The production signing key, five immutable 1.4.0 capability packages and first
-capability migration are already published/applied. That migration repaired
-managed-skill entitlement provisioning. Remaining live prerequisites are the
-second migration, updated service, real sign-in and installed-host evaluations
-listed above; the local test results do not close these gates.
+The capability signing key and five immutable 1.4.0 packages remain in place.
+The verified fresh Accounts baseline includes capability transport authorization
+and provisioning. All three services are deployed. Real sign-in and the hosted
+account/embedding/admin and installed-host evaluations above remain open; local
+test results do not close these gates.
 
 ## Consolidated release evaluations
 
@@ -76,23 +100,29 @@ These checks validate finished implementation; they are not additional user-faci
 6. Verify current VSIX-only setup, upgrade, uninstall, MCP cleanup, privacy, allowance, lost-response, and representative performance behavior. Run the canonical single-window Windows installer through fresh-install, existing-profile, runtime-only, controlled-failure (including useful-log and pre-log failure messages), prominent in-window Restricted Mode approval, EditorLM email send/receipt/link/callback registration (including Spam/Junk and resend guidance), Codex sign-in guidance, folder selection, automatic EditorLM-panel opening/focus, English/Hebrew selection, project creation from a folder without `.vscode/`, and existing-project upgrade cases. Confirm no startup mutation or registry error occurs in an uninitialized folder, no Command Prompt or Windows Terminal window appears or remains, and the English-only PowerShell payload parses under Windows PowerShell 5.1.
 7. Run the unsigned single-window macOS installer on a clean Apple-silicon Mac and later an Intel Mac, covering activation receipt routing, checklist refresh, exactly one intended window, update/failure behavior, complete onboarding, and permissions. Complete [Stage 23 — macOS Feature Parity](../Implementation/23_macOS_Feature_Parity.md) as part of this gate: the provisioned native OCR runtime and the Word automation path must both pass on a clean Mac. macOS parity is a committed release requirement, not an optional extension.
 
-8. Execute the gateway database suites against a real database before any further gateway migration is deployed: `gateway/supabase/tests/embedding_gateway_hardening.sql` (pgTAP — reservation lifecycle, duplicate rejection, settlement cap, the 30-per-minute limit) and `test/gatewayDatabaseIntegration.test.ts` (two concurrent RPC calls with one request ID, proving the row-lock fix). Both read as correct but have never been run: this workspace has no local Postgres and the Node test is gated on `EDITORLM_TEST_SUPABASE_*`. Run them with `supabase test db` locally or against the hosted project.
+8. Keep the current Accounts contract covered by `npm run test:accounts-db` and
+   `npm run test:accounts-auth`: real isolated PostgreSQL, Auth, SMTP and PostgREST,
+   without Docker. The latest runs passed 81 database and 19 Auth checks, including
+   first activation, concurrent accounting and exactly-once grants. Historical
+   allowance-contract tests are not an instruction to replay old migrations or
+   test destructive fixtures against production. Hosted authenticated checks are
+   separate and remain pending.
 
 ## Work intentionally outside the closed beta
 
 - Stage 11 authenticated retrieval from third-party sites.
-- Stage 13 hosted deployment and behavioral/security evaluation.
-- Stage 19 hosted impairment-schedule lookup and optional local law-text extraction; all schedule JSON is server-only.
+- Broader public-service security/performance evaluation beyond the owner pilot.
 - Encrypted evidence-PDF input and generated evidence-packet index pages.
 - Payment collection, subscriptions, Stripe, taxes, and paid top-ups. Access, credit
   accounting, and payment are now planned in
   [Accounts, Self-Signup, and Billing Plan](../Accounts_and_Billing/00_Accounts_Signup_and_Billing_Plan.md);
-  its Phase A (free self-signup with a credit ledger and manual grants) is intended to
-  replace invite-only access before the beta widens, and its Phase B remains outside the
-  closed beta.
+  its Phase A free-signup and manual-credit implementation is now entering owner
+  acceptance; Phase B remains outside the closed beta.
 - Automatic translation of managed default skills into arbitrary selected conversation languages.
 - Standalone Code - OSS application.
-- Production signing, notarization, custom SMTP, observability, formal support, and public distribution operations.
+- Windows installer code signing, Mac notarization, formal support and broader
+  public distribution operations. Custom SMTP and basic operational controls
+  are configured for this beta, with actual email/alert delivery still to verify.
 
 ## Not gates — housekeeping
 

@@ -1616,3 +1616,74 @@ Do not mark the overall goal complete from a subset of this register.
   2M grant, administrator/MFA, manual top-up, approved small embedding/alert tests
   and Windows packaging/installed-host acceptance. Automated deployment controller
   remains disabled; no new VSIX or installer was created.
+
+### Approved first beta signup activation — 2026-09-05
+
+- Added `scripts/accounts-enable-beta-signup.sql` for the first-use dependency:
+  normal operational configuration needs an administrator, while the first
+  administrator must register before assignment. This is an operator-only script,
+  not a new runtime endpoint. It pins the verified baseline, serializes with Auth,
+  requires empty account state and the expected settings/five publications, then
+  changes only signup/grants and writes an existing service-lifetime receipt.
+  A replay cannot undo a later kill switch, even after audit-log retention.
+- Real isolated PostgreSQL: **81 passed**. Includes unauthorized/changed-state
+  rejection, rollback on audit failure, concurrent first activation and replay
+  after a later kill switch. Real local Auth/SMTP/PostgREST: **19 passed**, now
+  using the actual activation script before signup and exact-once grant checks.
+  Account Python: **74 passed**. Edge handler Deno: **24 passed**. No local Docker,
+  external email or production provider call was used by these test fixtures.
+- After the owner's explicit approval, the whole script was executed once using
+  the linked CLI against `kggaqypblwbpttlovtns`. Exact file SHA-256:
+  `6e65475bb03ac9b96b092cd2b0e98527634b5d9792f03a1b012e59e74335766f`.
+  Result `beta_signup_enabled`: signup/grants true, signup tokens **2,000,000**,
+  checkout false. Independent postflight found one `beta-first-signup:v1`
+  service-lifetime receipt, zero users/accounts/admins/ledger entries, five
+  preserved signed packages, provider pause false and both optional caps NULL.
+  No schema reset, account creation, role assignment or direct credit occurred.
+- Owner designated `gilad@markman.co.il` as administrator. Assignment awaits a
+  verified new Auth UUID and explicit audited bootstrap. On the subsequent
+  "no email" check, the account web store had zero sign-in requests and Auth had
+  zero users, including the owner. No encrypted records, tokens or links were
+  read. Enabling signup or opening the website does not itself request mail;
+  the owner must start Sign in from the new Windows client. Actual delivery,
+  hosted grant, OAuth, admin/MFA and embedding acceptance remain unverified.
+
+### Windows major-release owner-test files — 2.0.0, 2026-09-05
+
+- The owner requested major version **2.0.0**. Both package manifests and the
+  installer consume that version. The five signed capability 1.4.0 publications
+  are deliberately unchanged; signature verification plus dependency resolution
+  confirms all five are compatible with client 2.0.0 on Windows x64.
+- Package inspection caught root Supabase CLI cache and the account deployment
+  Blueprint in intermediate 1.4.4. Excluded `supabase/**` and `render*.yaml`,
+  ignored root CLI cache in Git, and strengthened actual-archive validation.
+  A regression runs the verifier against eleven synthetic forbidden archive
+  entries and confirms refusal before loading. No server code or development
+  metadata remains in the final package. Intermediate 1.4.5 also passed before
+  the owner's major-version decision; neither intermediate is the deliverable.
+- Final `npm run package:release`: **354 Node passed, 0 failed, 2 optional
+  skipped** (356 total), **103 managed Python passed**, **14 isolated Windows
+  publisher checks passed**. The existing test virtual environment supplies
+  service dependencies. Three sandbox DPAPI/ACL failures were rerun successfully
+  under approved normal Windows-user permissions; security checks were not
+  weakened and production key material was not read by fixtures.
+- Final VSIX contains **564 entries**; package.json and VSIX manifest both read
+  **2.0.0**. Isolated extension loading and tokenizer/WASM execution passed.
+  Windows PowerShell parsing and Inno compilation succeeded; the EXE product
+  version trims to **2.0.0**. Authenticode status is **NotSigned**, not a signed
+  installer claim. The earlier missing-root-license and JS-bundling warnings
+  remain nonfatal packaging warnings, not resolved licensing/performance claims.
+- Final local files and SHA-256:
+  - `release/editorlm-2.0.0.vsix` — 19,622,761 bytes;
+    `87fbd3aa7de075c2d93a84a4865c0f519a9042bb01956620c31b698baed825d0`.
+  - `release/EditorLM-Setup-2.0.0.exe` — 19,435,268 bytes;
+    `924570bb8b66121ab6addd6f42640d7f23e6dc61d705149deb5f4a175de73893`.
+- At the owner's request, deleted the seven old local release files: VSIX/EXE
+  pairs 1.4.3, 1.4.4 and 1.4.5, plus the 1.4.3 build log. Exact paths were checked
+  inside `release/`, after the final files passed. This was direct deletion, not
+  recycling or archiving. Only the final 2.0.0 pair remains; no GitHub release,
+  server publication or signed capability was removed.
+- Public HTTPS health recheck: account `ok`, managed `ok`, catalog **25**, dataset
+  **1.0.0**. No runtime redeployment follows this version-only/package fix. Actual
+  installer execution, email/OAuth, admin/MFA, hosted grant and embedding still
+  require the owner pilot. The automatic deployment controller remains disabled.

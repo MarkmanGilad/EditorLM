@@ -241,6 +241,13 @@ beta; this does not guarantee future pricing or stability. See the
 
 ### Rollout verification
 
+Update, 2026-09-05: all three services are deployed, and the owner separately
+approved first signup/2M-grant activation. The tested operator-only
+`scripts/accounts-enable-beta-signup.sql` ran successfully and its permanent
+receipt was verified. Do not replay it or the reset. Checkout and daily/weekly
+caps stay off; first verified signup/admin and hosted/native acceptance remain.
+See [Beta Operations](06_Beta_Operations.md#first-beta-activation--completed-once).
+
 The database artifact does not configure SMTP, create an OAuth client, install
 server credentials, deploy account/skill/Edge services, bootstrap the owner or
 enable signup. Complete those separately with the approved permissions and
@@ -253,12 +260,11 @@ return the approved account-service CNAME, and canonical-host HTTPS health passe
 with ordinary certificate validation. This machine's default resolver now returns
 the expected CNAME and an ordinary HTTPS health request also passes, without an
 address override. The owner refreshed the Render domain row and reports
-**Verified**. The managed service's last check
-still returned the older health contract
-`catalogVersion: "21"` with dataset `1.0.0`. The current checker expects
-`skillCatalogRevision` and the exact committed catalog. It must not accept that
-old response as the new release; an initial approved coordinated deployment is
-still required before enabling the new automatic controller.
+**Verified**. The later owner-approved managed deployment is Live at `558c1a4`;
+health now returns the expected `skillCatalogRevision: "25"` and dataset `1.0.0`.
+Edge version 13 is active with JWT verification preserved. The automated
+controller remains disabled pending its own authenticated acceptance and setup;
+successful public health is not proof of that acceptance.
 
 Do not distribute the Accounts installer or mark the goal ready from local SQL
 tests alone. Backup/restore arrangements must be settled before the first

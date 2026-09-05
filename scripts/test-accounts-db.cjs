@@ -227,8 +227,61 @@ async function main() {
       process.stdout.write(`PASS ${assertions} real PostgreSQL deployment/inventory checks.\n`);
       return;
     }
-    await sql(`update public.embedding_service_config set signup_enabled = true, grants_enabled = true;
-      insert into auth.users values ('${userA}', 'billing-a@example.invalid', null), ('${userB}', 'billing-b@example.invalid', now()), ('${admin}', 'billing-admin@example.invalid', now());`);
+    const activateBeta = readFileSync(join(root, 'scripts/accounts-enable-beta-signup.sql'), 'utf8');
+    const activationBody = activateBeta.slice(activateBeta.indexOf('do $first_beta_activation$'), activateBeta.indexOf('\ncommit;'));
+    const activationKey = 'beta-first-signup:v1';
+    await check('first beta activation is pinned, operator-only and refuses changed state without writes', async () => {
+      assert.ok(activateBeta.includes(baseline.manifest.sourceSha256), 'Activation must pin the reviewed baseline');
+      for (const role of ['anon', 'authenticated', 'service_role', 'editorlm_account_web']) {
+        await assert.rejects(asRole(role, admin, activationBody), /beta_activation_operator_required/);
+      }
+      for (const [change, expected] of [
+        ["update editorlm_private.baseline_installation set source_sha256=repeat('0',64)", /beta_activation_baseline_mismatch/],
+        ['update public.embedding_service_config set signup_enabled=true', /beta_activation_settings_changed/],
+        ['update public.embedding_service_config set grants_enabled=true', /beta_activation_settings_changed/],
+        ['update public.embedding_service_config set checkout_enabled=true', /beta_activation_settings_changed/],
+        ['update public.embedding_service_config set provider_paused=true', /beta_activation_settings_changed/],
+        ['update public.embedding_service_config set signup_grant_tokens=1', /beta_activation_settings_changed/],
+        ['update public.embedding_service_config set provider_daily_limit_microusd=1', /beta_activation_settings_changed/],
+        ['update public.embedding_service_config set absorbed_weekly_limit_microusd=1', /beta_activation_settings_changed/],
+        [`insert into auth.users values ('${userA}', 'first-use@example.invalid', null)`, /beta_activation_requires_empty_accounts/],
+        ["insert into public.editorlm_invites(email,allowance_tokens) values('invite@example.invalid',1)", /beta_activation_requires_empty_accounts/],
+        ["update public.capability_releases set status='revoked', revoked_at=now() where capability_id='ocr.fra'", /beta_activation_publications_changed/],
+      ]) {
+        await assert.rejects(sql(`begin; ${change}; ${activationBody}\nrollback;`), expected);
+        assert.equal(await sql('select signup_enabled or grants_enabled from public.embedding_service_config'), 'f');
+        assert.equal(await sql(`select count(*) from editorlm_private.admin_operation_receipts where operation_key='${activationKey}'`), '0');
+      }
+    });
+    await check('failed activation audit rolls back flags and leaves no partial receipt', async () => {
+      await sql("create function public.reject_activation_audit() returns trigger language plpgsql as $$ begin raise exception 'test_activation_audit_failure'; end $$; create trigger reject_activation before insert on public.editorlm_admin_audit for each row execute function public.reject_activation_audit();");
+      try { await assert.rejects(sql(activateBeta), /test_activation_audit_failure/); }
+      finally { await sql('drop trigger reject_activation on public.editorlm_admin_audit; drop function public.reject_activation_audit();'); }
+      assert.equal(await sql('select signup_enabled or grants_enabled from public.embedding_service_config'), 'f');
+      assert.equal(await sql(`select count(*) from editorlm_private.admin_operation_receipts where operation_key='${activationKey}'`), '0');
+    });
+    await check('concurrent first activation commits once and preserves configuration and signed releases', async () => {
+      const configBefore = await sql("select to_jsonb(c)-array['signup_enabled','grants_enabled','updated_at'] from public.embedding_service_config c");
+      const releasesBefore = await sql('select jsonb_agg(to_jsonb(r) order by capability_id,version) from public.capability_releases r');
+      const outcomes = await Promise.allSettled([sql(activateBeta), sql(activateBeta)]);
+      assert.equal(outcomes.filter(item => item.status === 'fulfilled').length, 1);
+      assert.match(outcomes.find(item => item.status === 'rejected').reason.message, /beta_activation_already_recorded_no_change/);
+      assert.equal(await sql('select signup_enabled and grants_enabled from public.embedding_service_config'), 't');
+      assert.equal(await sql("select to_jsonb(c)-array['signup_enabled','grants_enabled','updated_at'] from public.embedding_service_config c"), configBefore);
+      assert.equal(await sql('select jsonb_agg(to_jsonb(r) order by capability_id,version) from public.capability_releases r'), releasesBefore);
+      assert.equal(await sql(`select count(*) from editorlm_private.admin_operation_receipts where operation_key='${activationKey}' and service_lifetime`), '1');
+      assert.equal(await sql('select count(*) from public.credit_ledger'), '0');
+      assert.equal(await sql('select count(*) from auth.users'), '0');
+      assert.equal(await sql('select count(*) from public.editorlm_admins'), '0');
+    });
+    await check('activation replay cannot undo a later kill switch even after its audit log is gone', async () => {
+      await sql(`update public.embedding_service_config set signup_enabled=false,grants_enabled=false; delete from public.editorlm_admin_audit where operation_key='${activationKey}'`);
+      await assert.rejects(sql(activateBeta), /beta_activation_already_recorded_no_change/);
+      assert.equal(await sql('select signup_enabled or grants_enabled from public.embedding_service_config'), 'f');
+      // Test-fixture continuation only, never an operator instruction.
+      await sql('update public.embedding_service_config set signup_enabled=true,grants_enabled=true');
+    });
+    await sql(`insert into auth.users values ('${userA}', 'billing-a@example.invalid', null), ('${userB}', 'billing-b@example.invalid', now()), ('${admin}', 'billing-admin@example.invalid', now());`);
     await check('first administrator is an explicit, verified, operator-only and audited assignment', async () => {
       const bootstrap = `select editorlm_private.bootstrap_editorlm_admin('${admin}', '${req(990)}', 'First operator')`;
       assert.equal(await sql('select count(*) from public.editorlm_admins'), '0');

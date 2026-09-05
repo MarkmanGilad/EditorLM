@@ -51,7 +51,9 @@ unchanged, with its API-downloaded runtime files matching reviewed local hashes.
 No hosting-plan, environment, Blueprint or automatic-trigger change was made;
 the automatic controller remains disabled. This replaces the older live runtime
 described above but does not establish authenticated smoke, mail, embedding or
-Windows release acceptance. Signup/grants/checkout remain disabled. See the
+Windows release acceptance. The owner later separately approved first beta
+signup/2M-grant activation; its audited receipt is verified and checkout remains
+disabled. See the
 [execution record](../Accounts_and_Billing/04_Execution_Evidence.md) for exact
 preflight/postflight evidence and the remaining separately approved pilot gate.
 

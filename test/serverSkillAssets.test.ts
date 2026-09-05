@@ -78,12 +78,40 @@ test("managed refresh preserves unrelated native skills and rejects an edited ma
 test("the extension package excludes server-only skill bodies", async () => {
   const ignore = await readFile(".vscodeignore", "utf8");
   assert.match(ignore, /^gateway\/\*\*$/m);
+  assert.match(ignore, /^supabase\/\*\*$/m);
+  assert.match(ignore, /^render\*\.yaml$/m);
   await access(join("gateway", "skill-service", "skills", "source-processing", "SKILL.md"));
   await access(join("gateway", "skill-service", "law", "statute_dict.json"));
   for (const name of await readdir(join("resources", "Law"))) {
     assert.equal(name.endsWith(".json"), false, `${name} must not remain in packaged local law resources`);
   }
   await assert.rejects(access(join("resources", "project-shell", "skills", "defaults")));
+});
+
+test("actual VSIX verifier rejects deployment metadata and optional assets before loading", async () => {
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn(process.env.EDITORLM_TEST_SERVICE_PYTHON ?? "python", ["-c", `
+import pathlib, subprocess, sys, tempfile, zipfile
+verifier = str(pathlib.Path("scripts/verify-vsix.py").resolve())
+for entry in (
+    "extension/supabase/.temp/project-ref", "extension/render.yaml",
+    "extension/render-accounts.yaml", "extension/gateway/account-service/app.py",
+    "extension/scripts/private-setup.sql", "extension/.test-runtime/fixture.json",
+    "extension/.test-supabase/config.toml", "extension/.test-postgres/data/file",
+    "extension/.github/workflows/deploy.yml", "extension/.agents/skills/SKILL.md",
+    "extension/resources/Law/statute_dict.json",
+):
+    with tempfile.TemporaryDirectory(prefix="editorlm-vsix-rejection-") as directory:
+        archive = pathlib.Path(directory) / "fixture.vsix"
+        with zipfile.ZipFile(archive, "w") as package:
+            package.writestr(entry, "synthetic fixture")
+        result = subprocess.run([sys.executable, verifier, str(archive)], capture_output=True, text=True)
+        assert result.returncode != 0, entry
+        assert "Core VSIX contains" in result.stderr and entry in result.stderr, result.stderr
+`], { stdio: "inherit", windowsHide: true });
+    child.once("error", reject);
+    child.once("exit", code => code === 0 ? resolve() : reject(new Error(`VSIX rejection tests exited with ${code}.`)));
+  });
 });
 
 test("managed service Blueprint keeps direct auto-deployment disabled and its subtree isolated", async () => {

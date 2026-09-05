@@ -2,7 +2,7 @@
 
 ## Status and authority
 
-- Status: implementation in progress from 2026-09-05. The fresh database is verified and the account, Edge and managed services are deployed. Public health, exact Edge runtime files and unauthenticated denial checks pass. Signup/grants remain disabled; real Auth/email/embedding/admin acceptance and the new Windows release remain pending. [Execution evidence](04_Execution_Evidence.md) separates these checks from end-to-end results.
+- Status: implementation in progress from 2026-09-05. The fresh database and all three service deployments are verified. The owner subsequently approved and completed first beta signup/2M-grant activation; checkout remains off with no daily/weekly caps. Real hosted Auth/email/embedding/admin acceptance and Windows installed-host checks remain pending. [Execution evidence](04_Execution_Evidence.md) separates these checks from end-to-end results.
 - Latest owner scope, 2026-09-05: deliver Track A as a free Windows beta for friends/company testers, with 2M embedding tokens and manual replenishment. **No daily or weekly cap**; optional server spend caps stay disabled. Users pay Codex/Claude directly. Track B implementation and charging are deferred to a later release; its commercial choices do not block this beta. Exact token display needs no priced-credit conversion.
 - Product decisions: [Accounts, Self-Signup, and Billing Plan](00_Accounts_Signup_and_Billing_Plan.md). That document remains authoritative for policy; do not duplicate or silently revise it here.
 - The same document now includes the [existing account/gateway contract](00_Accounts_Signup_and_Billing_Plan.md#existing-account-and-gateway-contract). Stage 7 remains historical implementation evidence, not a parallel account plan.
@@ -10,7 +10,7 @@
 - This track is [Stage 22](../Implementation/22_Accounts_and_Billing.md) in the implementation sequence; that file is a pointer and holds no specifications.
 - **Entry point, narrowed on 2026-09-04.** [Stage 21 — Capability Packages and Agent Selection](../Implementation/21_Capability_Packages_and_Agent_Selection.md) does not block this whole track. It couples to it in three specific places, and only those stages wait:
   - **A4** rebuilds panel and account surfaces inside the extension, which Stage 21 is also reworking, and the signup entry point sits inside the onboarding sequence Stage 21 changes. A4 waits until Stage 21's setup and installation UI has settled.
-  - **A7** builds VSIX and installer artifacts. Stage 21 targets release 1.4.0. Reconcile the two release trains before A7 packaging; do not run competing version streams.
+  - **A7** builds VSIX and installer artifacts. The owner reconciled Stage 21 and Accounts into major client release **2.0.0**. Existing signed capability packages retain their independent 1.4.0 versions; do not run competing client release streams.
   - **A0, A0H, A1, A2, A3, A5 and A6** are database, Edge Function and separate-web-service work with no shared schema or surface. Stage 21's database work is the capability tables, verified separately. These stages do not depend on Stage 21 and may be scheduled on their own merits.
 - **Sequencing updated by the owner on 2026-09-05:** implement this complete track against the corrected Stage 21 source, then produce one coordinated Windows release. The disposable database may be rebuilt from a consolidated baseline. The older sequencing notes below are dependency context, not a reason to pause implementation.
   - Because Stage 21 lands first, A0's baseline inventory runs against the **post-Stage-21** codebase, not today's. Stage 21 changes project initialization, MCP registration, the skill store and the core/package split, so an inventory taken before it would be re-verified anyway.
@@ -33,12 +33,12 @@
 | A0 | Baseline, risk inventory and implementation contracts | None | Writer inventory, exact hosted cutover inventory, reproducible baseline and local Auth contracts verified; current hosted rollout checks remain |
 | A0H | Isolated beta skill-provisioning repair, if confirmed | A0 finding | Superseded by existing capability provisioning |
 | A1 | Baseline schema, ledger and reconciliation | A0 accounting contract | Local accounting/atomic-installation tests pass; owner-executed hosted replacement verified against exact receipts, release hashes and beta defaults; hosted runtime integration pending |
-| A2 | Verified signup, grant eligibility and skill provisioning | A1 | Local real Auth/PostgREST signup, eligibility and exactly-once grant checks pass; fresh hosted signup and activation pending |
+| A2 | Verified signup, grant eligibility and skill provisioning | A1 | Local real Auth/PostgREST signup, eligibility and exactly-once grant checks pass; initial hosted activation complete, fresh hosted signup pending |
 | A3 | Secure sign-in, completion page and transactional email | A0 Auth feasibility | Email and browser-bound handoffs tested locally; hosted/native checks pending |
 | A4 | Account page, balance and protected admin operations | A1–A3; Stage 21 setup/installation UI settled | Desktop states/stale balances and usage history tested locally; account/admin/MFA use real Auth/PostgREST; hosted/native acceptance pending |
 | A5 | Confirmed closure and approved retention, manual purge | A1, A2, A4 | Closure, legal holds, audit-safe retention, expired web-state cleanup and isolated backup/restore tested locally; operator runbook added; hosted run and backup arrangement pending |
 | A6 | Optional spend controls, alerts and deployment pipeline | A1–A5 | Beta controls, direct alerts, managed-read outages, exact-release smoke, publisher safeguards and opt-in Render deployment/rollback workflow tested locally; SMTP saved; CI activation/configuration, installed-host/hosted checks and real delivery pending |
-| A7 | Compatibility release, pilot and free-signup activation | A0–A6 accepted; Stage 21 release train reconciled | Not started |
+| A7 | Compatibility release, pilot and free-signup activation | A0–A6 accepted; Stage 21 release train reconciled | Owner-approved initial signup/grants enabled; major release 2.0.0 VSIX/EXE built and package-verified. Pilot preparation is not full stage acceptance; hosted/native checks remain |
 | B0 | Approved payment/commercial contracts | Track A; owner decisions | Deferred by owner; not a free-beta gate |
 | B1 | Checkout, payment inbox and exactly-once credit posting | B0, A1, A4, A6 | Deferred to paid release |
 | B2 | Subscription lifecycle and payment reconciliation | B1 | Deferred to paid release |
@@ -46,7 +46,7 @@
 
 - [Track A — Free Signup and Credit Management](02_Free_Signup_and_Credits.md): detailed implementation stages.
 - [Track B — Payments](03_Payments.md): separate gated payment work; it does not block free-signup development.
-- [Fresh Database Deployment](07_Fresh_Database_Deployment.md): reproducible offline handoff and tested old-beta replacement. Hosted receipts, preserved releases and beta defaults are verified; service deployment and activation remain pending.
+- [Fresh Database Deployment](07_Fresh_Database_Deployment.md): reproducible offline handoff and tested old-beta replacement. Hosted receipts, preserved releases, service deployments and approved first signup activation are verified; authenticated/native acceptance remains pending.
 - [Operations at Scale](../Future_Plans/Accounts_Operations_At_Scale.md): dashboard, digest, notification outbox, heartbeat monitoring, aggregation and retention automation, deferred on 2026-09-04 because the beta is distributed to individually chosen users. Implement when the beta widens, payments begin, or direct inspection stops being possible.
 - [Stage 14 — Production Deployment and Operations](14_Production_Deployment_and_Operations.md): distribution, monitoring and support-ownership work inherited from the implementation stages. Its items were assigned to owning stages on 2026-09-04; see the assignment table in that document. A0 verifies the already-deployed gateway and the skill-service origin default rather than rebuilding them, and macOS signing/notarization stays with Stage 23.
 - A3 can progress independently of A1/A2 once its A0 contract is validated. Production activation still requires the complete Track A gate.
@@ -110,7 +110,7 @@ Append one record per stage here when work begins; until then the register's sta
 
 | Gate | Must be resolved before |
 | --- | --- |
-| Coordinated runtime rollout after the verified fresh cutover | First owner signup; no old-account uplift or legacy migration remains |
+| Owner's first verified signup and administrator bootstrap | Before authenticated pilot checks; services and initial signup flags are deployed, but no owner account or role is inferred from the supplied email |
 | Reservation floor confirmation | A1 acceptance; retain measured/estimated/unknown distinctions. Reservation policy, disabled beta caps and missing-usage charging are settled in the policy document. The remaining check is mechanical: one real provider response confirming whether a fixed per-request floor is needed |
 | Hosted Auth/OAuth configuration and real Windows round trip | A3/A4 acceptance; local PKCE/Basic OAuth/MFA pass. OAuth Server is saved with dynamic registration off; the owner reports creating the confidential client. Its saved configuration, server credential placement and hosted round trip remain unverified. Automated privileged Auth administration is deferred; the explicit operator cleanup step remains |
 | Backup expiry and retention disclosure | A5 acceptance; retention periods themselves are settled (one year free, seven years paid, with legal hold) |
@@ -176,7 +176,11 @@ requests with HTTP 401. The account host remains healthy at its prior deployment
 Real authenticated flow and delivery tests are the next gate, not completed evidence.
 Do not reveal, regenerate or rotate credentials to diagnose it.
 Exact token display is settled for the free beta; a priced-credit ratio is not a
-current blocker. Public signup/grants stay off until the coordinated pilot gate.
+current blocker. After the owner approved first signup activation, the tested
+operator-only script enabled signup/grants and recorded its service-lifetime
+receipt. Checkout and optional caps remain off. The owner designated
+`gilad@markman.co.il` as administrator; explicit assignment awaits a verified new
+account. This is owner-pilot preparation, not completed public-release acceptance.
 Do not rerun the database reset or historical allowance migrations. The existing
 managed service now serves the reviewed contract after the approved one-time
 bootstrap; the opt-in automated rollback controller remains disabled and unaccepted.

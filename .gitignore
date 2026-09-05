@@ -22,3 +22,4 @@ __pycache__/
 
 # Supabase CLI's local project-link cache
 gateway/supabase/.temp/
+supabase/.temp/

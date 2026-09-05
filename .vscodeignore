@@ -13,7 +13,8 @@ AGENTS.md
 CLAUDE.md
 .gitignore
 .github/**
-render.yaml
+render*.yaml
+supabase/**
 Docs/**
 gateway/**
 node_modules/**

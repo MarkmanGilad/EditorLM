@@ -4,9 +4,10 @@
 
 - Applies to the fresh baseline through `008_direct_alerts.sql`, not the historical
   migration chain. Local test evidence is in [Execution Evidence](04_Execution_Evidence.md).
-- The owner-executed fresh database replacement is verified; signup/grants/checkout
-  remain disabled. Account, Edge and managed services are deployed; authenticated
-  acceptance and separately approved signup/grant activation remain pending.
+- The fresh database replacement and all three service deployments are verified.
+  On 2026-09-05 the owner approved first beta activation: signup and the 2M-token
+  grant are now enabled; checkout remains disabled. Hosted authenticated
+  acceptance and the owner's verified administrator assignment remain pending.
   See [Fresh Database Deployment](07_Fresh_Database_Deployment.md).
 - Use an authorized database-operator connection. Runtime roles, including the
   account web service and embedding worker, cannot execute these private actions.
@@ -41,7 +42,34 @@ from public.embedding_service_config where singleton;
 
 The two limit columns must be `NULL` in this beta. A missing budget is not an
 error or a reason to block signup. Signup and grants still require the separately
-approved release activation; their fresh-baseline defaults are disabled.
+approved release activation; their fresh-baseline defaults are disabled. The
+owner approved and completed this first activation on 2026-09-05.
+
+## First beta activation — completed once
+
+`scripts/accounts-enable-beta-signup.sql` closes the initial administrator setup
+gap: the normal configuration function requires an active administrator, but the
+first account must be able to register before that administrator exists. The
+operator script is a separately approved first-use action, not a new runtime API.
+It pins the verified baseline, requires an empty account database and the expected
+disabled flags/2M grant/no caps/five published packages, and rejects runtime roles.
+It atomically enables only signup/grants and records an existing service-lifetime
+audit receipt. It does not create an administrator or directly credit an account.
+The verified email trigger still decides eligibility and posts the grant once.
+
+The owner-approved production execution returned `beta_signup_enabled`.
+Postflight confirms one `beta-first-signup:v1` receipt, both flags true, checkout
+false, both caps NULL and all five releases preserved. No users or credit entries
+existed then. **Do not rerun this script:** any recorded execution is rejected,
+even after later disabling signup/grants or purging its audit log. Inspect state
+after an uncertain response; use normal audited configuration after bootstrap.
+No database reset, schema update or hosting change is part of this operation.
+
+The owner designated `gilad@markman.co.il` as the first administrator. Complete
+email verification, inspect the new UUID and then use the explicit assignment
+below. An email address alone never grants administrator privileges. Signup starts
+inside the new EditorLM Windows client, not from the account website's root URL;
+opening that URL or enabling flags does not send an email.
 
 ## First EditorLM administrator
 
@@ -341,9 +369,9 @@ source preservation, not an approved or verified rollback procedure.
 
 The matching managed service is Live at `558c1a4` and catalog revision `25` on its
 unchanged hosting plan. Public health and unauthenticated HTTP 401 checks pass.
-Post-deployment database reads confirm the baseline receipt, five signed releases,
-zero users/accounts, 2M signup setting, disabled signup/grants/checkout and both
-optional caps `NULL`. These checks do not test OAuth, mail or provider settlement.
+Post-deployment reads initially confirmed disabled signup/grants/checkout and both
+optional caps `NULL`. The later separately approved first activation above enabled
+signup/grants only. These checks do not test OAuth, mail or provider settlement.
 
 ### Private account-service credential setup
 

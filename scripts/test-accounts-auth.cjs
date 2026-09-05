@@ -3,7 +3,7 @@
 // our isolated upstream build omits only the Unix SO_REUSEPORT listener option.
 const assert = require('node:assert/strict');
 const { createHash, createHmac, randomBytes, randomUUID } = require('node:crypto');
-const { existsSync } = require('node:fs');
+const { existsSync, readFileSync } = require('node:fs');
 const { resolve, join, dirname } = require('node:path');
 const { spawn } = require('node:child_process');
 const net = require('node:net');
@@ -225,7 +225,11 @@ async function main() {
       assert.equal(await probe(), 0, 'restoring exact web-store authority permits startup');
     }
   });
-  await sql('update public.embedding_service_config set signup_enabled=true, grants_enabled=true');
+  await check('reviewed first activation opens signup without an existing administrator', async () => {
+    await sql(readFileSync(join(root, 'scripts/accounts-enable-beta-signup.sql'), 'utf8'));
+    assert.equal(await sql('select signup_enabled and grants_enabled and not checkout_enabled from public.embedding_service_config'), 't');
+    assert.equal(await sql('select count(*) from public.editorlm_admins'), '0');
+  });
   await sql(`create role ${restRole} login noinherit in role anon, authenticated, service_role`, 'postgres');
   restRoleCreated = true;
   const restPort = await freePort(), restBase = `http://127.0.0.1:${restPort}`;

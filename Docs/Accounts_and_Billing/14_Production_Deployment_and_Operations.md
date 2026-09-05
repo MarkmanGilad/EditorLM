@@ -2,7 +2,7 @@
 
 > **Moved on 2026-09-04** from `Docs/Implementation/` into the Accounts and Billing track, keeping stage number 14. It covers both account/email operations and product distribution, signing, monitoring, and support ownership; the distribution half must not be lost inside the billing work. Execution order is set by the [Accounts and Billing roadmap](01_Overview.md).
 
-**Status, updated 2026-09-05:** **Partially implemented.** The fresh hosted database replacement is verified. The older managed service and Edge runtime still need coordinated rollout with the new account service and Windows client. Managed-read outage handling, direct alerts, exact-release smoke and opt-in deployment/rollback automation pass local tests; the controller remains disabled and hosted acceptance is pending. The remaining work is tracked in the [Accounts and Billing roadmap](01_Overview.md) and [Release Readiness](../Operations/Release_Readiness.md).
+**Status, updated 2026-09-05:** **Partially implemented.** The fresh hosted database and account/managed/Edge service deployments are verified. The owner approved first beta signup and 2M-grant activation; checkout and daily/weekly caps remain off. Managed-read outage handling, direct alerts, exact-release smoke and opt-in deployment/rollback automation pass local tests; the controller remains disabled and hosted/native acceptance is pending. The remaining work is tracked in the [Accounts and Billing roadmap](01_Overview.md) and [Release Readiness](../Operations/Release_Readiness.md).
 
 ## Goal
 
