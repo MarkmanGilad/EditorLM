@@ -57,6 +57,33 @@ class WebTests(unittest.TestCase):
         self.assertIn("פתיחת EditorLM", view.text)
         self.assertEqual(view.text.count("<button"), 1)
 
+    def test_desktop_callback_returns_to_the_originating_window(self):
+        callback = "vscode://editorlm.editorlm/auth-callback?windowId=7"
+        response = self.client.post("/api/sign-in/start", json={"email": "owner@example.invalid", "state": self.state,
+            "challenge": pkce_challenge(self.verifier), "callback_uri": callback})
+        self.assertEqual(response.status_code, 200)
+        self.client.get("/auth/complete", params={"state": self.state, "code": "test-provider-code"})
+        view = self.client.get("/auth/complete/view")
+        csrf = re.search('name="csrf" value="([^"]+)"', view.text)[1]
+        opened = self.client.post("/auth/complete/open", data={"csrf": csrf}, headers={"origin": self.origin})
+        self.assertEqual(opened.status_code, 303)
+        self.assertTrue(opened.headers["location"].startswith(callback + "&state="))
+        params = parse_qs(urlsplit(opened.headers["location"]).query)
+        self.assertEqual(params["windowId"], ["7"])
+        self.assertEqual(self.client.post("/api/sign-in/redeem", json={"state": self.state,
+            "code": params["code"][0], "verifier": self.verifier}).status_code, 200)
+
+    def test_window_routing_cannot_become_an_open_redirect(self):
+        base = "vscode://editorlm.editorlm/auth-callback"
+        for callback in ["https://attacker.invalid", "vscode://other.extension/auth-callback?windowId=7",
+                         base, base + "?windowId=0", base + "?windowId=2147483648", base + "?windowId=07",
+                         base + "?windowId=7&windowId=8", base + "?windowId=7#fragment", base + "?windowId=7&next=evil", 7]:
+            with self.subTest(callback=callback):
+                response = self.client.post("/api/sign-in/start", json={"email": "owner@example.invalid", "state": self.state,
+                    "challenge": pkce_challenge(self.verifier), "callback_uri": callback})
+                self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.provider.sent, [])
+
     def test_error_responses_never_echo_credentials_or_enable_cross_origin_posts(self):
         response = self.client.post("/api/sign-in/redeem", json={"state": "secret-to-not-echo", "code": "private-code", "verifier": "private-verifier"})
         self.assertEqual(response.status_code, 400)

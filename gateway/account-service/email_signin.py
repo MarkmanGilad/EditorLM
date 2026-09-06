@@ -28,11 +28,15 @@ class EmailSignIn:
             raise ValueError("sign_in_rate_key_invalid")
         self.store, self.provider, self.rate_key, self.clock = store, provider, rate_key, clock
 
-    def start(self, email: str, state: str, challenge: str, locale: str = "en") -> None:
+    def start(self, email: str, state: str, challenge: str, locale: str = "en", callback_uri: str | None = None) -> None:
         if (not _matches(state, r"[a-f0-9]{64}") or not _matches(challenge, r"[A-Za-z0-9_-]{43}")
                 or not _matches(email, r"[^\s@<>\x00-\x1f]{1,64}@[^\s@<>\x00-\x1f]{1,189}")
                 or len(email) > 254 or locale not in {"en", "he"}):
             raise SignInFault("sign_in_request_invalid")
+        if callback_uri is not None:
+            match = re.fullmatch(r"vscode://editorlm\.editorlm/auth-callback\?windowId=([1-9][0-9]{0,9})", callback_uri) if isinstance(callback_uri, str) else None
+            if not match or int(match[1]) > 2147483647:
+                raise SignInFault("sign_in_request_invalid")
         email = email.casefold()
         now = self.clock()
         rate_id = hmac.new(self.rate_key, b"email:" + email.encode(), hashlib.sha256).hexdigest()
@@ -44,7 +48,8 @@ class EmailSignIn:
             allowed = global_allowed and email_allowed
             if allowed:
                 tx.put("email_signin", record_id(state), {"state": state, "challenge": challenge,
-                       "email": email, "locale": locale, "expires": now + 900, "phase": "sent"}, now + 900, replace=False)
+                       "email": email, "locale": locale, "callback_uri": callback_uri,
+                       "expires": now + 900, "phase": "sent"}, now + 900, replace=False)
         if not allowed:
             # This describes request frequency, never account existence. Do not
             # claim a new email was sent when the rate limiter withheld it.
@@ -103,7 +108,11 @@ class EmailSignIn:
             flow["handoff"] = record_id(handoff)
             tx.put("desktop_handoff", record_id(handoff), {"state": state}, min(self.clock() + 60, flow["code_expires"]), replace=False)
             tx.put("email_signin", record_id(state), flow, flow["expires"])
-        return "vscode://editorlm.editorlm/auth-callback?" + urlencode({"state": state, "code": handoff})
+        callback_uri = flow.get("callback_uri")
+        # Only the pinned, validated VS Code URI is retained. Never accept an
+        # HTTP redirect, another extension, extra query fields or a fragment.
+        base = callback_uri + "&" if callback_uri else "vscode://editorlm.editorlm/auth-callback?"
+        return base + urlencode({"state": state, "code": handoff})
 
     def redeem(self, state: str, handoff: str, verifier: str) -> AuthSession:
         if (not _matches(state, r"[a-f0-9]{64}") or not _matches(handoff, r"[A-Za-z0-9_-]{43}")

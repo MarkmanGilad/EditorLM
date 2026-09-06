@@ -92,6 +92,7 @@ class StartSignIn(BaseModel):
     state: str = Field(pattern=r"^[a-f0-9]{64}$")
     challenge: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
     locale: str = Field(default="en", pattern=r"^(en|he)$")
+    callback_uri: str | None = Field(default=None, max_length=180)
 
 
 class RedeemSignIn(BaseModel):
@@ -177,7 +178,7 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None) -> FastAPI:
 
     @app.post("/api/sign-in/start")
     def start(body: StartSignIn):
-        flow.start(body.email, body.state, body.challenge, body.locale)
+        flow.start(body.email, body.state, body.challenge, body.locale, body.callback_uri)
         return {"status": "email_requested"}
 
     @app.get("/auth/complete")
