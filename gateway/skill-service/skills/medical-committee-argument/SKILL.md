@@ -7,10 +7,10 @@ description: Cloud-managed workflow for preparing or revising source-grounded ad
 
 ## 1. Prepare
 
-1. Use Medical Evidence Classification first.
+1. First complete both Medical Evidence Classification steps: organize the entire approved scope, then summarize each impairment. Reuse existing records if complete and current.
 2. Load `editorlm-corpus`.
 3. Read `CORPUS_MAP.md`, `MEDICAL_REFERENCES_BY_IMPAIRMENT.md`, and `IMPAIRMENT_SUMMARY.md`.
-4. Before drafting, verify that each impairment has a distinct candidate schedule path, a complete `Relevant documents` list in both medical records, and a summary reflecting all listed documents. Return to classification for any omitted document, new impairment, or provision.
+4. Before drafting, verify that each impairment has a distinct candidate schedule path, a complete `Relevant documents` list in the references record, and a summary reflecting all listed documents in the summary record. For any omitted document, new impairment, or provision, return to classification and update references before the summary.
 5. Do not duplicate the map or timeline.
 6. Create a partial argument only on explicit request.
 
@@ -40,7 +40,7 @@ description: Cloud-managed workflow for preparing or revising source-grounded ad
 
 ## 5. Update and deliver
 
-1. Update impairment references and summary before the argument or annex.
+1. Before the argument or annex, update the evidence organization first, then the affected impairment summaries. Do not rewrite unchanged sections or duplicate the references lists in the summary or argument.
 2. Keep user documents under `work/` and internal records under `.editorlm/`.
 3. Ask approval for an agent-chosen annex/page list; do not ask for a complete user list.
 4. For Hebrew DOCX, use Finalize and its Hebrew reference.

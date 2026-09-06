@@ -20,11 +20,17 @@ description: Cloud-managed workflow for organizing approved medical evidence by 
 
 ## 3. Record
 
-1. For every impairment, record its candidate schedule path and identify **all** processed documents that materially support, contradict, qualify, or clarify it; do not select a representative document only.
-2. Update `MEDICAL_REFERENCES_BY_IMPAIRMENT.md` with a complete `Relevant documents` list for that impairment. Include every document once, with its original link and all material exact locations; one document may appear under multiple impairments.
-3. Add a concise factual digest from each listed document. Keep supporting, contrary, and uncertain facts separate and date-ordered.
-4. Update `IMPAIRMENT_SUMMARY.md` only after the references layer is complete. Under each impairment, repeat the complete `Relevant documents` list and synthesize the documented, contrary, and missing material from all of those digests.
-5. Do not diagnose, select a percentage, or infer unmet criteria.
+### A. Organize the evidence
+
+1. Review the entire approved processed scope. In `MEDICAL_REFERENCES_BY_IMPAIRMENT.md`, record each impairment's candidate schedule path and **all** documents materially supporting, contradicting, qualifying, or clarifying it, not representative documents only.
+2. Keep a complete, chronological `Relevant documents` list: date, document identity, original link, all material exact locations, and a concise factual digest. Distinguish supporting, contrary, and uncertain facts. List each document once per impairment; it may belong to multiple impairments.
+3. When the same document occurs more than once, explicitly mark the duplication and link every copy. Summarize it once per impairment; copies are not independent evidence. Similar documents are not necessarily duplicates: explain material differences and preserve each version's unique information.
+
+### B. Summarize each impairment
+
+4. Only after checking that organization covers the entire approved scope, read all evidence entries and digests assigned to each impairment and summarize **one impairment at a time** in `IMPAIRMENT_SUMMARY.md`. Revisit original locations for missing material details, contradictions, or unclear meaning.
+5. Write a detailed, integrated account of the documented condition, course over time, tests, treatments and response, documented function, contrary or qualifying evidence, uncertainty, and gaps. Include exact supporting references, but do not copy the complete document list or chronology; link the corresponding references section instead.
+6. Do not diagnose, select a percentage, or infer unmet criteria. Do not skip organization or merge it with summary writing. Both steps may run consecutively without interim approval. Reuse complete, current organization rather than recreating it; the existing explicit-request exception for a labeled partial result remains.
 
 ## 4. Reuse
 
