@@ -41,6 +41,7 @@ import {
 } from "../src/sources/basicProcessing.js";
 import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "../src/ui/welcome.js";
 import { getEditorLmPanelHtml } from "../src/ui/panel.js";
+import { ManagedToolService } from "../src/tools/managedToolService.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -1493,6 +1494,71 @@ test("Stage 10 routes individual scanned pages through OCR or agent vision in on
     assert.deepEqual(queue.items[0].reasons, ["agent-vision-transcription"]);
     const log = await readFile(environment.FAKE_TESSERACT_LOG!, "utf8");
     assert.equal((log.match(/ txt tsv$/gm) ?? []).length, 2, "the unchanged OCR page is reused after routing discovery");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("explicit vision selection queues selectable pages and completed reviews remain readable through MCP", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-selectable-vision-"));
+  try {
+    await initializeProject(root, { conversation: "English", artifact: "English" });
+    const selectable = join(root, "selectable.pdf");
+    const blank = join(root, "blank.pdf");
+    const source = "sources/mixed.pdf";
+    const sourcePath = join(root, source);
+    await writeFile(selectable, buildSelectablePdf("Selectable evidence may contain reversed letters despite sufficient text length."));
+    await writeFile(blank, buildSelectablePdf(""));
+    await execFileAsync("python", ["-c", [
+      "from pypdf import PdfReader, PdfWriter", "import sys", "w=PdfWriter()",
+      "[w.add_page(p) for name in [sys.argv[1],sys.argv[1],sys.argv[2]] for p in PdfReader(name).pages]",
+      "f=open(sys.argv[3],'wb'); w.write(f); f.close()",
+    ].join(";"), selectable, blank, sourcePath]);
+    const original = await readFile(sourcePath);
+    const environment = await fakeOcrEnvironment(root, true);
+    await runOcrSource(root, source, false, environment);
+    const registryPath = join(root, ".editorlm", "state", "source-registry.json");
+    let registry = JSON.parse(await readFile(registryPath, "utf8"));
+    const pending = registry.sources[source].ocrPending;
+    const artifact = join(root, ...pending.reviewQueuePath.split("/").slice(0, -2));
+    const rawFirst = await readFile(join(artifact, "ocr/raw/page-0001.txt"), "utf8");
+    const rawSecond = await readFile(join(artifact, "ocr/raw/page-0002.txt"), "utf8");
+    const correctionPath = join(root, pending.correctionsPath);
+    const priorReview = `${JSON.stringify({ itemId: "page-0003", status: "corrected", reviewedText: "Previously reviewed page." })}\n`;
+    await writeFile(correctionPath, priorReview);
+    await runOcrSource(root, source, true, environment);
+
+    // A later, explicit request must override usable extraction on only page 2.
+    await runOcrSource(root, source, false, environment, false, "2");
+    const manifest = JSON.parse(await readFile(join(artifact, "ocr/manifest.json"), "utf8"));
+    assert.deepEqual(manifest.pages.map((page: any) => page.mode), ["selectable", "agent-vision", "ocr"]);
+    await access(join(root, manifest.pages[1].imagePath));
+    assert.equal(await readFile(join(artifact, "ocr/raw/page-0001.txt"), "utf8"), rawFirst);
+    assert.equal(await readFile(join(artifact, "ocr/raw/page-0002.txt"), "utf8"), rawSecond);
+    assert.equal(await readFile(correctionPath, "utf8"), priorReview);
+    const service = new ManagedToolService(root, async () => undefined);
+    const queued = await service.getSourceReviewQueue(source) as { items: Array<{ page: number }> };
+    assert.deepEqual(queued.items.map(item => item.page), [2]);
+    await assert.rejects(runOcrSource(root, source, true, environment), /review is incomplete/);
+    await writeFile(correctionPath, priorReview + `${JSON.stringify({ itemId: "page-0002", status: "unresolved", note: "Some letters remain unclear", reviewedText: "Verified readable portion." })}\n`);
+    await runOcrSource(root, source, true, environment);
+    registry = JSON.parse(await readFile(registryPath, "utf8"));
+    const processed = registry.sources[source].lastProcessed;
+    assert.equal(registry.sources[source].ocrPending, undefined);
+    assert.equal(processed.ocrReviewStatus, "complete-with-limitations");
+    assert.ok(processed.ocrManifestPath);
+    const expected = { source, items: [{ itemId: "page-0002", page: 2, note: "Some letters remain unclear", hasReviewedText: true }] };
+    assert.deepEqual(await service.getSourceUnresolvedPages(source), expected);
+    // The real Python location map must also work with a pre-fix registry.
+    delete processed.ocrManifestPath;
+    await writeFile(registryPath, JSON.stringify(registry));
+    assert.deepEqual(await service.getSourceUnresolvedPages(source), expected);
+    const canonical = await readFile(join(root, processed.parsedTextPath), "utf8");
+    assert.match(canonical, /Previously reviewed page/);
+    assert.match(canonical, /Verified readable portion/);
+    assert.deepEqual(await readFile(sourcePath), original);
+    const log = await readFile(environment.FAKE_TESSERACT_LOG!, "utf8");
+    assert.equal((log.match(/ txt tsv$/gm) ?? []).length, 1, "unselected OCR is reused, not processed again");
   } finally {
     await rm(root, { recursive: true, force: true });
   }

@@ -31,6 +31,15 @@ class SkillStoreTests(unittest.TestCase):
         self.assertTrue(loaded.body.rstrip().endswith(protection))
         self.assertEqual(len(loaded.sha256), 64)
 
+    def test_handwriting_instructions_reach_existing_workflows_without_new_local_envelopes(self) -> None:
+        handwriting = (self.root / "skills" / "handwriting-transcription" / "SKILL.md").read_bytes().decode("utf-8")
+        for name in ("editorlm-source-processing", "editorlm-review", "editorlm-resolve-unclear-sources"):
+            with self.subTest(skill=name):
+                payload = self.store.load(name)
+                self.assertEqual(payload.body.count(handwriting), 1)
+                self.assertEqual(self.store.capability_for(name), "editorlm.core")
+        self.assertEqual(self.store.load("editorlm-handwriting-transcription").body.count(handwriting), 1)
+
     def test_unknown_and_traversal_names_are_not_disclosed(self) -> None:
         for name in ("editorlm-unknown", "../../private", "source-processing"):
             with self.assertRaises(KeyError):
@@ -38,7 +47,7 @@ class SkillStoreTests(unittest.TestCase):
 
     def test_declared_cross_skill_reference_is_included_in_complete_payload(self) -> None:
         loaded = self.store.load("editorlm-draft")
-        reference = (self.root / "skills" / "finalize" / "references" / "hebrew-html.md").read_text(encoding="utf-8")
+        reference = (self.root / "skills" / "finalize" / "references" / "hebrew-html.md").read_bytes().decode("utf-8")
         self.assertIn("Included instructional reference: ../finalize/references/hebrew-html.md", loaded.body)
         self.assertIn(reference, loaded.body)
 

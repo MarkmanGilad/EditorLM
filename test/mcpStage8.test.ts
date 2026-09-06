@@ -252,6 +252,58 @@ test("MCP refuses extraction that would overwrite verified canonical OCR state",
   }
 });
 
+test("completed OCR reads legacy location-map pointers without changing saved reviews", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-legacy-ocr-"));
+  const source = "sources/scan.pdf";
+  const artifact = ".editorlm/processed/scan";
+  const ocrRoot = join(root, artifact, "ocr");
+  try {
+    await mkdir(join(root, ".editorlm", "state"), { recursive: true });
+    await mkdir(ocrRoot, { recursive: true });
+    const registryPath = join(root, ".editorlm", "state", "source-registry.json");
+    const registry = JSON.stringify({ sources: { [source]: { lastProcessed: {
+      locationMapPath: `${artifact}/location-map.json`, ocrReviewStatus: "complete-with-limitations", ocrUnresolvedCount: 1,
+    } } } });
+    const corrections = `${JSON.stringify({ itemId: "page-0002", status: "unresolved", note: "Reversed text", reviewedText: "Readable portion" })}\n`;
+    await writeFile(registryPath, registry);
+    const mapPath = join(root, artifact, "location-map.json");
+    await writeFile(mapPath, JSON.stringify({ sourcePath: source, ocrManifestPath: `${artifact}/ocr/manifest.json` }));
+    await writeFile(join(ocrRoot, "manifest.json"), JSON.stringify({ sourcePath: source, pages: [{ page: 2, imagePath: `${artifact}/ocr/page.png` }] }));
+    await writeFile(join(ocrRoot, "page.png"), Buffer.from([137, 80, 78, 71]));
+    await writeFile(join(ocrRoot, "review-queue.json"), JSON.stringify({ items: [{ id: "page-0002" }] }));
+    await writeFile(join(ocrRoot, "corrections.jsonl"), corrections);
+    const service = new ManagedToolService(root, async () => undefined);
+    assert.deepEqual(await service.getSourceUnresolvedPages(source), {
+      source, items: [{ itemId: "page-0002", page: 2, note: "Reversed text", hasReviewedText: true }],
+    });
+    assert.deepEqual(await service.getSourceReviewQueue(source), { items: [] });
+    assert.equal((await service.getRenderedPage(source, 2)).imageBase64, "iVBORw==");
+    assert.equal(await readFile(registryPath, "utf8"), registry);
+    assert.equal(await readFile(join(ocrRoot, "corrections.jsonl"), "utf8"), corrections);
+
+    // Pending review state takes precedence over a damaged historical map.
+    await writeFile(mapPath, "{broken");
+    await writeFile(registryPath, JSON.stringify({ sources: { [source]: {
+      ocrPending: { reviewQueuePath: `${artifact}/ocr/review-queue.json` },
+      lastProcessed: { locationMapPath: `${artifact}/location-map.json` },
+    } } }));
+    assert.equal((await service.getSourceUnresolvedPages(source)).items.length, 1);
+    await writeFile(registryPath, registry);
+    const rejectsState = () => assert.rejects(service.getSourceUnresolvedPages(source), (error: any) => error.code === "invalid_ocr_state");
+    await writeFile(mapPath, JSON.stringify({ sourcePath: "sources/other.pdf", ocrManifestPath: `${artifact}/ocr/manifest.json` }));
+    await rejectsState();
+    await writeFile(mapPath, JSON.stringify({ sourcePath: source, ocrManifestPath: ".editorlm/processed/../../outside.json" }));
+    await rejectsState();
+    await writeFile(mapPath, JSON.stringify({ sourcePath: source, ocrManifestPath: `${artifact}/ocr/manifest.json` }));
+    await writeFile(join(ocrRoot, "manifest.json"), JSON.stringify({ sourcePath: "sources/other.pdf" }));
+    await rejectsState();
+    await writeFile(mapPath, JSON.stringify({ sourcePath: source, entries: [] }));
+    await assert.rejects(service.getSourceUnresolvedPages(source), (error: any) => error.code === "ocr_not_started");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("managed skills preserve the OCR triage, later visual-review, and finalization contracts", async () => {
   const sourceProcessing = await readFile("gateway/skill-service/skills/source-processing/SKILL.md", "utf8");
   const visualSources = await readFile("gateway/skill-service/skills/source-processing/references/visual-sources.md", "utf8");

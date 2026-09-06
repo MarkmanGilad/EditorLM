@@ -459,7 +459,9 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
         number for number, selected_text in page_inputs
         if not (suffix == ".pdf" and selectable_is_usable(selected_text))
     }
-    vision_pages = requested_vision_pages & non_selectable_pages
+    # Explicit page selection also covers selectable text that needs visual checking.
+    # Whole-source vision mode still preserves usable selectable pages by default.
+    vision_pages = requested_vision_pages if agent_vision_pages else requested_vision_pages & non_selectable_pages
     ocr_pages = non_selectable_pages - vision_pages
     if ocr_pages:
         command, tessdata, ocr_engine_version, ocr_runtime_signature = verify_runtime(selected_languages)
@@ -516,7 +518,7 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
     }
     for page_number, selected_text in page_inputs:
         paths = page_paths(project_root, ocr_root, page_number)
-        mode = "selectable" if suffix == ".pdf" and selectable_is_usable(selected_text) else ("agent-vision" if page_number in vision_pages else "ocr")
+        mode = "agent-vision" if page_number in vision_pages else ("selectable" if suffix == ".pdf" and selectable_is_usable(selected_text) else "ocr")
         old_page = previous.get(page_number)
         if reusable_page(old_page, mode, paths):
             page_record = old_page
@@ -536,7 +538,7 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
                 image.save(paths["image"], format="PNG")
             if mode == "agent-vision":
                 paths["rawText"].parent.mkdir(parents=True, exist_ok=True)
-                paths["rawText"].write_text("", encoding="utf-8")
+                paths["rawText"].write_text(selected_text.strip() + "\n" if selected_text.strip() else "", encoding="utf-8")
                 page_record = {
                     "page": page_number, "mode": mode, "rotationApplied": 0,
                     "imagePath": relative_artifact(project_root, paths["image"]),
@@ -770,6 +772,7 @@ def complete_review(project_root, relative_path, original, registry):
             "structuralUnitCount": len(entries),
             "parsedTextPath": relative_artifact(project_root, parsed_path),
             "locationMapPath": relative_artifact(project_root, map_path),
+            "ocrManifestPath": relative_artifact(project_root, ocr_root / "manifest.json"),
             "ocrEngineVersion": manifest["engineVersion"],
             "ocrRuntimeSignature": manifest["runtimeSignature"],
             "ocrLanguages": manifest["languages"],

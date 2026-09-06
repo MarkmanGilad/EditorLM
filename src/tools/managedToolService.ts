@@ -308,9 +308,19 @@ export class ManagedToolService {
   }
 
   private async ocrRoot(source: string): Promise<string> {
-    const registry = await readJson<{ sources?: Record<string, { ocrPending?: { reviewQueuePath?: string }; lastProcessed?: { ocrManifestPath?: string } }> }>(path.join(this.projectRoot, ".editorlm", "state", "source-registry.json"), {});
+    const registry = await readJson<{ sources?: Record<string, { ocrPending?: { reviewQueuePath?: string }; lastProcessed?: { ocrManifestPath?: string; locationMapPath?: string } }> }>(path.join(this.projectRoot, ".editorlm", "state", "source-registry.json"), {});
     const record = registry.sources?.[source];
-    const statePath = record?.ocrPending?.reviewQueuePath ?? record?.lastProcessed?.ocrManifestPath;
+    let statePath = record?.ocrPending?.reviewQueuePath ?? record?.lastProcessed?.ocrManifestPath;
+    // Completed reviews from earlier versions retain the manifest in the location map.
+    if (!statePath && record?.lastProcessed?.locationMapPath) {
+      const locationMap = await readJson<{ sourcePath?: string; ocrManifestPath?: string }>(this.projectManagedPath(record.lastProcessed.locationMapPath), {});
+      if (locationMap.ocrManifestPath) {
+        if (locationMap.sourcePath !== source) throw new ManagedToolError("invalid_ocr_state", "OCR location map belongs to another source.");
+        statePath = locationMap.ocrManifestPath;
+        const manifest = await readJson<{ sourcePath?: string }>(this.projectManagedPath(statePath), {});
+        if (manifest.sourcePath !== source) throw new ManagedToolError("invalid_ocr_state", "OCR manifest does not match this source.");
+      }
+    }
     if (!statePath) throw new ManagedToolError("ocr_not_started", "OCR review has not been prepared for this source.");
     const absolute = this.projectManagedPath(statePath);
     return path.dirname(absolute);

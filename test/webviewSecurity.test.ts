@@ -11,7 +11,9 @@ function assertStrictInlinePolicy(html: string): string {
   assert.ok(html.includes(`<style nonce="${nonce}">`));
   assert.ok(html.includes(`<script nonce="${nonce}">`));
   assert.equal((html.match(/<style\b/g) ?? []).length, 1);
-  assert.equal((html.match(/<script\b/g) ?? []).length, 1);
+  const scripts = html.match(/<script\b[^>]*>/g) ?? [];
+  assert.ok(scripts.length > 0);
+  for (const script of scripts) assert.equal(script, `<script nonce="${nonce}">`, "every inline script must use the authorized nonce without external sources");
   assert.doesNotMatch(html, /\son(?:click|change)=/i);
   return nonce;
 }

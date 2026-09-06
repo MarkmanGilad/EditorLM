@@ -11,6 +11,8 @@ description: Cloud-managed workflow for reviewing a draft against registered ori
 2. Check reasoning, structure, completeness, clarity, consistency, claims, and citations.
 3. Verify every material item against originals with direct precise links.
 
+When verification requires reading unresolved handwriting, follow the complete Handwriting Transcription skill included with these instructions. Return any remaining source gaps to `editorlm-resolve-unclear-sources` for its general user-completion procedure; do not create a separate handwriting correction document.
+
 ## 2. Record
 
 1. Classify: **verified**, **verified with qualification**, **unsupported**, or **not verifiable from available sources**.

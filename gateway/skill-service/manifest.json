@@ -1,5 +1,5 @@
 {
-  "skillCatalogRevision": "27",
+  "skillCatalogRevision": "28",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
     "version": "1.0.4",
@@ -45,6 +45,11 @@
       "directory": "finalize",
       "version": "1.0.6"
     },
+    "editorlm-handwriting-transcription": {
+      "capability": "editorlm.core",
+      "directory": "handwriting-transcription",
+      "version": "1.0.0"
+    },
     "editorlm-medical-committee-argument": {
       "capability": "medical.il-disability",
       "directory": "medical-committee-argument",
@@ -75,17 +80,20 @@
     "editorlm-resolve-unclear-sources": {
       "capability": "editorlm.core",
       "directory": "resolve-unclear-sources",
-      "version": "1.0.5"
+      "version": "1.0.6",
+      "includedReferences": ["../handwriting-transcription/SKILL.md"]
     },
     "editorlm-review": {
       "capability": "editorlm.core",
       "directory": "review",
-      "version": "1.0.2"
+      "version": "1.0.3",
+      "includedReferences": ["../handwriting-transcription/SKILL.md"]
     },
     "editorlm-source-processing": {
       "capability": "editorlm.core",
       "directory": "source-processing",
-      "version": "1.0.16"
+      "version": "1.0.17",
+      "includedReferences": ["../handwriting-transcription/SKILL.md"]
     }
   }
 }

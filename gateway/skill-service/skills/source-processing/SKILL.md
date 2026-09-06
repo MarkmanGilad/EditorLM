@@ -27,11 +27,13 @@ These are optional capabilities, not part of every project. Check capability sta
 
 For scanned sources, source language is independent of conversation/output language. Use the source-only `languages` override on `editorlm_start_source_ocr` when needed, such as `["fra"]` for French. If data is missing, offer `editorlm_add_ocr_language` with the catalog locale and a stable idempotency key, then wait for native approval and terminal status. Never pass an approval flag, download directly, change Hebrew defaults, or expand processing scope. A French output request alone does not require French OCR. Older clients without capability tools require an EditorLM update.
 
-1. Use EditorLM MCP tools only.
+1. Use EditorLM MCP tools for managed processing and review records. For handwriting close-ups only, the included Handwriting Transcription skill permits local rendering and cropping with already-installed tools; keep derivatives under `.editorlm/tmp/` and never edit canonical text or review records directly.
 2. Choose one route per source:
    - Text, Office, HTML, spreadsheet, or selectable-text PDF: [Convertible sources](references/convertible-sources.md)
    - Image or scanned PDF: [Visual sources](references/visual-sources.md)
 3. Process one scanned source at a time.
+
+For handwritten text, follow the complete Handwriting Transcription skill included with these instructions before leaving a passage unresolved. This also applies to handwritten additions in otherwise printed or selectable-text documents.
 
 ## 3. Complete
 
@@ -54,7 +56,7 @@ For scanned sources, source language is independent of conversation/output langu
 3. For a useful source outside that scope, ask approval to process its exact path.
 4. When the relevant scope is ready, recommend reviewing evidence gaps in the conversation language.
 5. On failure, state what failed, whether originals changed, and the exact recovery action.
-6. For unresolved pages, use Resolve Unclear Sources. Ask for the exact clearer page or transcription.
+6. For unresolved pages, use `editorlm-resolve-unclear-sources` to prepare the editable completion document with recovered text, marked gaps, and original-page links; ask the user to fill only what is missing.
 7. Do not claim completion while processing or embedding is pending or failed.
 
 ## 5. Recover a completed source
