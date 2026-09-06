@@ -6,7 +6,7 @@ import type { EditorLmAccountState } from "../gateway/accountService.js";
 import type { EditorLmAccountDisplay } from "../gateway/accountSnapshot.js";
 import { getSignInFormHtml, getSignInFormScript, signInFormStyles, type SignInFormState } from "./signInForm.js";
 import { missingAccountMessage } from "./signOut.js";
-export type PanelAction = "open-setup" | "open-welcome" | "start-sign-in" | "sign-in-email-changed" | "sign-out" | "my-account" | "refresh-account";
+export type PanelAction = "open-setup" | "open-welcome" | "start-sign-in" | "sign-in-email-changed" | "sign-out" | "my-account" | "refresh-account" | "account-menu";
 
 export interface EditorLmPanelState {
   initialized: boolean;
@@ -70,8 +70,6 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
     .footer-actions button { width: auto; display: inline-flex; align-items: center; gap: 7px; background: transparent; color: var(--vscode-foreground); }
     .footer-actions button:hover { background: var(--vscode-toolbar-hoverBackground); }
     .footer-actions svg { width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.7; }
-    #account-menu { border: 1px solid var(--vscode-widget-border); padding: 8px; border-radius: 4px; margin-bottom: 8px; }
-    #account-menu button + button { margin-top: 8px; }
     [hidden] { display: none !important; }
     .account-time { font-size: 11px; color: var(--vscode-descriptionForeground); }
     :focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 3px; }
@@ -88,10 +86,9 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
     ${getAccountBalanceHtml(state.accountDisplay, he)}
     ${state.initialized && state.sourceInventory ? getSourceInventoryHtml(state.sourceInventory, state.basicProcessing, he) : ""}
     <footer class="panel-footer">
-      ${!["signed-out", "unconfigured"].includes(accountState) ? `<div id="account-menu" hidden aria-label="${t("Account options", "אפשרויות החשבון")}"><button data-command="my-account">${t("My Account", "החשבון שלי")}</button><button data-command="refresh-account">${t("Refresh balance", "רענן יתרה")}</button><button data-command="sign-out">${t("Sign out or change account", "התנתק או החלף חשבון")}</button></div>` : ""}
       <div class="footer-actions">
         ${state.initialized && usageConsentAccepted && setupAllowed ? `<button data-command="open-setup" title="${t("Settings", "הגדרות")}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 3 1-2h4l1 2 3 2 2 .5 2 3-1 2v3l1 2-2 3-2 .5-3 2-1 2h-4l-1-2-3-2-2-.5-2-3 1-2v-3l-1-2 2-3 2-.5Z" transform="translate(1 1) scale(.9)"/><circle cx="12" cy="12" r="3.5"/></svg>${t("Settings", "הגדרות")}</button>` : ""}
-        ${!["signed-out", "unconfigured"].includes(accountState) ? `<button id="account-toggle" aria-expanded="false" aria-controls="account-menu" title="${t("Account", "חשבון")}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 22v-3a8 8 0 0 1 16 0v3"/></svg>${t("Account", "חשבון")}</button>` : ""}
+        ${!["signed-out", "unconfigured"].includes(accountState) ? `<button type="button" data-command="account-menu" title="${t("Account options", "אפשרויות החשבון")}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 22v-3a8 8 0 0 1 16 0v3"/></svg>${t("Account", "חשבון")}</button>` : ""}
       </div>
     </footer>
   </main>
@@ -100,23 +97,6 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
     // Host refreshes replace this document; persist only disclosure preferences,
     // never account data or credentials, through the webview's native state API.
     const disclosureState = vscode.getState()?.disclosures || {};
-    document.querySelectorAll('#account-toggle').forEach((toggle) => {
-      const menu = document.getElementById('account-menu');
-      const show = (open) => { menu.hidden = !open; toggle.setAttribute('aria-expanded', String(open)); };
-      show(disclosureState['account-menu'] === true);
-      toggle.addEventListener('click', () => {
-        const open = menu.hidden;
-        show(open);
-        disclosureState['account-menu'] = open;
-        vscode.setState({ disclosures: disclosureState });
-      });
-      menu.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape') {
-          show(false); disclosureState['account-menu'] = false;
-          vscode.setState({ disclosures: disclosureState }); toggle.focus();
-        }
-      });
-    });
     document.querySelectorAll('details[data-disclosure]').forEach((details) => {
       details.open = disclosureState[details.dataset.disclosure] === true;
       details.addEventListener('toggle', () => {

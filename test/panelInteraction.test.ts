@@ -4,25 +4,25 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { getEditorLmPanelHtml } from "../src/ui/panel.js";
 
-test("sign-out button sends exactly one command in English and Hebrew panels", () => {
+test("account button sends exactly one native-menu command in English and Hebrew panels", () => {
   for (const locale of ["en", "he"]) {
     let click!: () => void;
     const messages: any[] = [];
-    const button = { dataset: { command: "sign-out" }, addEventListener: (event: string, callback: () => void) => {
+    const button = { dataset: { command: "account-menu" }, addEventListener: (event: string, callback: () => void) => {
       assert.equal(event, "click"); click = callback;
     } };
     const html = getEditorLmPanelHtml({ initialized: true, accountState: "active", interfaceLocale: locale });
-    assert.match(html, /data-command="sign-out"/);
+    assert.match(html, /data-command="account-menu"/);
     runInNewContext(html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)![1], {
       acquireVsCodeApi: () => ({ getState: () => undefined, postMessage: (value: unknown) => messages.push(value) }),
       document: { querySelectorAll: (selector: string) => selector === "button[data-command]" ? [button] : [] },
     });
     click();
     assert.equal(messages.length, 1);
-    assert.equal(messages[0].command, "sign-out");
+    assert.equal(messages[0].command, "account-menu");
     const signedOut = getEditorLmPanelHtml({ initialized: true, accountState: "signed-out", interfaceLocale: locale });
     assert.match(signedOut, /data-sign-in-command="start-sign-in"/);
-    assert.doesNotMatch(signedOut, /data-command="sign-out"/);
+    assert.doesNotMatch(signedOut, /data-command="account-menu"/);
   }
 });
 

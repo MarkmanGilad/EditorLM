@@ -556,6 +556,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   private readonly signInForm: SignInFormController;
   private renderRevision = 0;
   private lastRenderState: string | undefined;
+  private accountMenuOpen = false;
   constructor(
     private readonly accountService: EditorLmAccountService,
     private readonly onStateChanged: () => void = () => {},
@@ -593,12 +594,37 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     this.clearSignInForm();
   }
 
+  private async openAccountMenu(): Promise<void> {
+    if (this.accountMenuOpen) return;
+    this.accountMenuOpen = true;
+    const he = this.interfaceLocale() === "he";
+    let action: string | undefined;
+    try {
+      // Native UI stays open across webview rerenders. Opening it needs no account/server read.
+      const selected = await vscode.window.showQuickPick([
+        { label: he ? "החשבון שלי" : "My Account", action: "my-account" },
+        { label: he ? "רענן יתרה" : "Refresh balance", action: "refresh-account" },
+        { label: he ? "התנתק או החלף חשבון" : "Sign out or change account", action: "sign-out" },
+      ], { title: he ? "EditorLM — חשבון" : "EditorLM — Account",
+        placeHolder: he ? "בחר פעולה בחשבון" : "Choose an account action", ignoreFocusOut: true });
+      action = selected?.action;
+    } finally { this.accountMenuOpen = false; }
+    // The picker is closed now. A slow browser-link request must not block opening it again.
+    if (action === "my-account") await vscode.commands.executeCommand("editorlm.myAccount");
+    else if (action === "sign-out") await vscode.commands.executeCommand("editorlm.signOut");
+    else if (action === "refresh-account") this.refresh();
+  }
+
   resolveWebviewView(view: vscode.WebviewView): void {
     this.view = view;
     this.lastRenderState = undefined;
     view.show(true);
     view.webview.options = { enableScripts: true };
     view.webview.onDidReceiveMessage(async (message: { command?: PanelAction; language?: string; email?: unknown }) => {
+      if (message.command === "account-menu") {
+        await this.openAccountMenu();
+        return;
+      }
       if (message.command === "sign-in-email-changed") {
         this.editSignInEmail(message.email);
         return;

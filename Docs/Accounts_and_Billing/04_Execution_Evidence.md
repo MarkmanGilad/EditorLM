@@ -2397,3 +2397,33 @@ Do not mark the overall goal complete from a subset of this register.
 - The superseded 2.0.12 VSIX was removed and can be rebuilt from commit 8d8ad04.
   Its EXE remains because Windows reported it in use; cleanup is pending release
   of that file. No process was interrupted. capabilities-1.4.0 was preserved.
+
+## 2026-09-06 — 2.0.15 manual-test candidate: native Account menu
+
+- The owner clarified that the unresponsive control is Account beside the avatar,
+  not My Account's browser-link request. The old menu lived inside the regenerated
+  webview. Code inspection shows background account reads change snapshot times
+  and can replace that document; the exact native click failure was not reproduced
+  because the owner requested no tests.
+- Replaced only that inline toggle/menu with the normal webview command dispatcher
+  and a native VS Code selection menu. Opening the menu performs no account or
+  network read. Its three choices reuse My Account, Refresh balance and Sign out
+  actions. Cancellation performs no action. A duplicate-open guard lasts only while
+  the menu is visible, not while a selected browser/account request runs.
+- The native menu is independent of webview layout and refresh; it does not close
+  on focus loss. Settings, balance display, MCP checks, server/session code and
+  the preceding sidebar completion fix are unchanged.
+- An intermediate 2.0.14 package was superseded before handoff to keep the menu
+  available while a browser-link request is pending. Package version was incremented
+  again per the local VSIX rule. Affected existing test expectations were updated
+  but not run. Only compilation and packaging were performed; native click, menu
+  persistence, cancellation and all three actions still need manual acceptance.
+- TypeScript compilation, VSIX packaging and Inno compilation succeeded. SHA-256:
+  `EditorLM-Setup-2.0.15.exe` (19,435,541 bytes)
+  `090b257ebba25be820b8da39e0e22ccbb3dcc61237ffbc553b6c6dcecf71f817`;
+  `editorlm-2.0.15.vsix` (19,643,006 bytes)
+  `2ae0f55d8fa15d159d69db47a98d1a2446bce21acf5b2e69a796b078b108d667`.
+- Superseded 2.0.13 and intermediate 2.0.14 pairs were removed. The 2.0.13
+  source remains in d15ccf1; 2.0.14 was an unhanded-off intermediate build of this
+  change. The 2.0.12 EXE remains locked and was left untouched. Capability packages,
+  live installations and server/sync settings were preserved. Local commit only.

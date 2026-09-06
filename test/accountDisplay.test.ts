@@ -109,7 +109,7 @@ test("missing accounts direct users to sidebar sign-out and fresh sign-in, not o
       assert.match(html, /lang="en" dir="ltr"/);
       assert.doesNotMatch(html, /contact the beta owner|פנה למנהל הבטא|Retry connection|נסה להתחבר שוב|Embedding balance unavailable/);
     }
-    assert.match(panel, /data-command="sign-out"/);
+    assert.match(panel, /data-command="account-menu"/);
     assert.doesNotMatch(welcome, /data-command="sign-out"|data-command="refresh-account"/);
   }
 });
@@ -130,7 +130,7 @@ test("absent accounts differ from missing configuration, invalid data and a legi
   const html = getEditorLmPanelHtml({ initialized: true, accountState: "active", accountDisplay: display });
   assert.match(html, /No embedding tokens available/);
   assert.match(html, /Running out of tokens does not disable managed skills/);
-  assert.match(html, /data-command="my-account"/);
+  assert.match(html, /data-command="account-menu"/);
   assert.match(html, /Ask the agent how to continue/);
 });
 
@@ -143,7 +143,7 @@ test("panel and welcome distinguish paused, closing and closed accounts without 
       assert.doesNotMatch(html, /beta invitation|data-command="open-setup"/);
       if (status !== "invited") assert.match(html, new RegExp(status === "suspended" ? "paused" : status === "closing" ? "closing" : "closed"));
     }
-    assert.match(panel, /data-command="my-account"/);
+    assert.match(panel, /data-command="account-menu"/);
     assert.match(panel, /Account options/);
   }
   const welcome = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "unavailable" });
