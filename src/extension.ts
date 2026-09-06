@@ -44,6 +44,7 @@ import { gettingStartedHtml } from "./ui/gettingStarted.js";
 import { accountPageHtml } from "./ui/accountPage.js";
 import { SignInFormController } from "./ui/signInForm.js";
 import { closeMicrosoftWelcomeTabs, isMicrosoftWelcomeTab, suppressMicrosoftWelcome } from "./ui/microsoftWelcome.js";
+import { configureEditorLmCopilotDefault } from "./ui/copilotDefault.js";
 import { EditorLmAccountService, type EditorLmAccountState } from "./gateway/accountService.js";
 import { EditorLmEmbeddingGatewayClient } from "./gateway/embeddingGatewayClient.js";
 import { startEditorLmBridge } from "./integrations/editorLmBridge.js";
@@ -72,6 +73,14 @@ export function activate(context: vscode.ExtensionContext): void {
   const pdfViewerProvider = new EditorLmPdfViewerProvider(context);
   context.subscriptions.push(pdfViewerProvider.register());
   void suppressMicrosoftWelcome();
+  if (context.globalStorageUri.scheme === "file") {
+    const chat = vscode.workspace.getConfiguration("chat");
+    void configureEditorLmCopilotDefault(context.globalStorageUri.fsPath, {
+      globalValue: chat.inspect<boolean>("disableAIFeatures")?.globalValue,
+      applyToAllProfiles: vscode.workspace.getConfiguration("workbench.settings").get("applyToAllProfiles", []),
+      update: () => chat.update("disableAIFeatures", true, vscode.ConfigurationTarget.Global),
+    });
+  }
   const closeWelcomeTimer = setTimeout(() => void closeMicrosoftWelcomeTabs(), 250);
   context.subscriptions.push(
     vscode.window.tabGroups.onDidChangeTabs(() => void closeMicrosoftWelcomeTabs()),

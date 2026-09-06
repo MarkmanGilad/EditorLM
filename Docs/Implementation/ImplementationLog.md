@@ -1,5 +1,31 @@
 # EditorLM Implementation Log
 
+## 2026-09-06 — Optional excluded folder and profile-scoped Copilot default
+
+- Removed `sources/excluded` from the automatic project-folder list. New project
+  initialization and restore leave `sources/` empty; a manually created excluded
+  folder and its files are preserved. Its existing processing/index exclusion is
+  unchanged. Getting Started labels it optional and says to create it only when
+  needed, alongside starter/examples/templates.
+- On extension activation, set `chat.disableAIFeatures=true` only when the current
+  file-based VS Code profile is identified as EditorLM and has independent
+  settings. Default/other profiles, inherited settings, the apply-to-all-profiles
+  list, unknown profile metadata and explicit existing true/false choices are
+  preserved. No assistant extension is uninstalled; no sidebar-wide close command
+  is issued. This uses VS Code's Copilot setting, not EditorLM's MCP configuration.
+- Focused verification passed 103 project-layout/workflow/help/Copilot tests.
+  This is isolated local verification; no owner profile was changed and native
+  installed-host visual acceptance is still pending.
+- Release 2.0.18: `npm run package:release` completed successfully, including
+  its test/build gates, isolated VSIX extension-module and tokenizer/WASM checks,
+  and Inno Setup compilation. No live installation or server deployment was run.
+  Superseded 2.0.17 installer binaries were removed after verification; the
+  independently versioned capabilities package was preserved.
+  - EXE: 19,446,132 bytes; SHA-256
+    `0d31d2ca29dd68d4d43ded41a30a61ef1ce6aee7df33c3fd566bf5388b66fcba`.
+  - VSIX: 19,652,186 bytes; SHA-256
+    `49776fd894c769460b9406fde61056d13c5bcd80ee3515b9ab4ea178d30f35f5`.
+
 ## 2026-09-06 — Existing-project sign-in opens the general guide
 
 - After an active sign-in with usage consent in an initialized project, replace

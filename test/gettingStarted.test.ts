@@ -31,6 +31,7 @@ test("Help dispatches one command and the localized guide closes without other a
       assert.ok(html.includes(`<code>${folder}</code>`), folder);
     }
     assert.doesNotMatch(html, /https?:\/\//);
+    assert.match(html, locale === "he" ? /צור את excluded, starter, examples ו־templates רק אם אתה צריך/ : /Create excluded, starter, examples and templates only if you need/);
     const close = { onclick: () => {} };
     runInNewContext(html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)![1], {
       acquireVsCodeApi: () => api, document: { getElementById: () => close },

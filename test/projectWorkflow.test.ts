@@ -401,7 +401,6 @@ test("setup creates a compact project layout with all internal folders under .ed
     "sources",
     "work",
     ".editorlm",
-    "sources/excluded",
     ".editorlm/knowledge/corpus",
     ".editorlm/processed",
     "user Skills",
@@ -412,6 +411,22 @@ test("setup creates a compact project layout with all internal folders under .ed
     ".agents/skills",
     ".vscode",
   ]);
+});
+
+test("optional excluded folder is never created by initialization or restore and user contents survive", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-optional-excluded-"));
+  try {
+    await initializeProject(root, { conversation: "English", artifact: "English" });
+    assert.deepEqual(await readdir(join(root, "sources")), []);
+    await restoreEditorLmWorkflowDefaults(root);
+    assert.deepEqual(await readdir(join(root, "sources")), []);
+    await mkdir(join(root, "sources", "excluded"));
+    const original = join(root, "sources", "excluded", "user.txt");
+    await writeFile(original, "User-managed excluded document");
+    await restoreEditorLmWorkflowDefaults(root);
+    await initializeProject(root, { conversation: "English", artifact: "English" });
+    assert.equal(await readFile(original, "utf8"), "User-managed excluded document");
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 test("core setup never provisions law; upgrades retain existing law copies", async () => {
@@ -781,6 +796,7 @@ test("reserved source-material paths are rejected by direct processing tools", a
     assert.deepEqual(await processBasicSourcePath(root, "sources/starter/original.txt"), []);
     await assert.rejects(runSourceExtractor(root, "sources/starter/original.txt"), /Reserved source-material path is not evidence/);
     await assert.rejects(runOcrSource(root, "sources/starter/original.txt"), /Reserved source-material path is not evidence/);
+    await mkdir(join(root, "sources", "excluded"));
     await writeFile(join(root, "sources", "excluded", "original.txt"), "User-excluded document\n", "utf8");
     assert.deepEqual(await processBasicSourcePath(root, "sources/excluded/original.txt"), []);
     await assert.rejects(runSourceExtractor(root, "sources/excluded/original.txt"), /Reserved source-material path is not evidence/);
@@ -2353,7 +2369,7 @@ test("initialization creates the approved local project shell from packaged Mark
     await initializeProject(root, { conversation: "Hebrew", artifact: "English" });
 
     await Promise.all(defaultProjectFolders.map((folder) => stat(join(root, folder))));
-    for (const optionalFolder of ["base", "examples", "templates", "draft", "deliverables"]) {
+    for (const optionalFolder of ["base", "examples", "templates", "draft", "deliverables", "sources/excluded", "sources/starter", "sources/examples", "sources/templates"]) {
       await assert.rejects(stat(join(root, optionalFolder)));
     }
 
