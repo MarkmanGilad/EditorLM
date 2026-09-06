@@ -2,6 +2,14 @@
 
 ## Current owner-test correction — 2.0.5, 2026-09-06
 
+**Additional browser feedback change (not deployed):** Open EditorLM now has a
+tested server-page enhancement that explains continuing setup inside VS Code
+after submit and leaves an explicit retry button. It preserves the existing
+POST/303 callback and does not claim success from a click. The account-service
+suite passed 78 tests and the browser-script behavior test passed. Manual account
+service publication and native visual acceptance remain pending; no new client
+installer is required for that change.
+
 Owner testing found a stuck Back to choices button, mixed English/Hebrew UI,
 an unwanted main-page logout button, an awkward prefilled folder path, and a
 second apparent freeze after native agent installation. Read-only inspection of

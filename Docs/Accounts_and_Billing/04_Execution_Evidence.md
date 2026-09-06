@@ -2062,3 +2062,28 @@ Do not mark the overall goal complete from a subset of this register.
 - Remaining owner checks: post-fix visual language/layout, cancellation and
   review-again, native same-window folder selection and restored choices,
   complete selected-package/agent connection flow, and logout/account switching.
+
+### Browser-to-desktop handoff feedback — 2026-09-06, deployment pending
+
+- Owner screenshot shows the browser's Open EditorLM page remaining unchanged
+  after the click. Added same-origin, CSP-compatible progressive enhancement to
+  the ordinary completion form. On submit it replaces the heading/message with
+  **Continue setup in VS Code**, explains the browser permission prompt and
+  original-window continuation, and relabels the button **Open EditorLM again**.
+  English and Hebrew are supported. It does not claim desktop launch or sign-in
+  success merely from a click and does not forcibly close the tab.
+- The existing CSRF/origin-protected POST and window-routed 303 callback are
+  unchanged. There is no JavaScript token access, additional request, automatic
+  retry or navigation interception. Without JavaScript the original flow still
+  works. A server-confirmed completed view explicitly says to continue setup in
+  VS Code and that the tab may be closed.
+- Verification: **78 account-service Python tests passed**, TypeScript compile
+  passed, and the new executed-JavaScript test passed for English/Hebrew submit
+  feedback, accessible status, unchanged form submission and explicit retry.
+  Existing account tests still verify callback window routing, redemption,
+  CSRF/origin rejection, expiry and security headers. Native browser/external-app
+  visual acceptance remains open.
+- **Not deployed.** Manual Render account-service publication is needed before
+  this browser change is visible. No installer update/version bump is needed;
+  the 2.0.5 client artifacts are unchanged. Deployment/sync settings, account data,
+  live installer processes and capabilities-1.4.0 were not changed.

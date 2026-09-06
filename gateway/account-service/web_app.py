@@ -176,6 +176,10 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None) -> FastAPI:
     def stylesheet():
         return Response(Path(__file__).with_name("account.css").read_text(encoding="utf8"), media_type="text/css")
 
+    @app.get("/assets/desktop-handoff.js")
+    def desktop_handoff_script():
+        return Response(Path(__file__).with_name("desktop-handoff.js").read_text(encoding="utf8"), media_type="application/javascript")
+
     @app.post("/api/sign-in/start")
     def start(body: StartSignIn):
         flow.start(body.email, body.state, body.challenge, body.locale, body.callback_uri)
@@ -203,11 +207,21 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None) -> FastAPI:
         hebrew = current["locale"] == "he"
         if current["complete"]:
             return page("התחברת בהצלחה" if hebrew else "You’re signed in",
-                        "חזור ל־EditorLM כדי להמשיך." if hebrew else "Return to EditorLM to continue.", locale=current["locale"])
+                        "המשך בהתקנה בתוך VS Code. אפשר לסגור את הלשונית הזו." if hebrew else "Continue setup in VS Code. You can close this tab.", locale=current["locale"])
         title = "המשך ב־EditorLM" if hebrew else "Continue in EditorLM"
         message = "פתח את EditorLM שבו ביקשת להתחבר. ההתחברות תושלם שם." if hebrew else "Open the EditorLM window where you requested this email. Sign-in will finish there."
         button = "פתיחת EditorLM" if hebrew else "Open EditorLM"
-        form = f'<form method="post" action="/auth/complete/open"><input type="hidden" name="csrf" value="{html.escape(current["csrf"], quote=True)}"><button type="submit">{button}</button></form>'
+        next_title = "המשך בהתקנה בתוך VS Code" if hebrew else "Continue setup in VS Code"
+        next_message = ("אם הדפדפן מבקש אישור לפתיחת VS Code, אשר אותו. השלם את ההתחברות בחלון EditorLM שממנו ביקשת את המייל. לאחר מכן אפשר לסגור את הלשונית הזו. אם החלון לא נפתח, נסה שוב בכפתור למטה."
+                        if hebrew else "If your browser asks to open VS Code, allow it. Finish signing in in the EditorLM window where you requested this email. You can close this tab afterward. If the window did not open, try the button below again.")
+        retry = "פתיחת EditorLM שוב" if hebrew else "Open EditorLM again"
+        form = (f'<form id="desktop-handoff" method="post" action="/auth/complete/open" '
+                f'data-next-title="{html.escape(next_title, quote=True)}" '
+                f'data-next-message="{html.escape(next_message, quote=True)}" '
+                f'data-retry-label="{html.escape(retry, quote=True)}">'
+                f'<input type="hidden" name="csrf" value="{html.escape(current["csrf"], quote=True)}">'
+                f'<button type="submit">{button}</button></form>'
+                '<script src="/assets/desktop-handoff.js" defer></script>')
         return page(title, message, locale=current["locale"], form=form)
 
     @app.post("/auth/complete/open")

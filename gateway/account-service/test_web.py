@@ -23,8 +23,8 @@ class WebTests(unittest.TestCase):
     def tearDown(self):
         self.client.__exit__(None, None, None)
 
-    def start(self, locale="en"):
-        response = self.client.post("/api/sign-in/start", json={"email": "owner@example.invalid", "state": self.state,
+    def start(self, locale="en", email="owner@example.invalid"):
+        response = self.client.post("/api/sign-in/start", json={"email": email, "state": self.state,
                                     "challenge": pkce_challenge(self.verifier), "locale": locale})
         self.assertEqual(response.status_code, 200)
 
@@ -56,6 +56,26 @@ class WebTests(unittest.TestCase):
         self.assertIn('lang="he" dir="rtl"', view.text)
         self.assertIn("פתיחת EditorLM", view.text)
         self.assertEqual(view.text.count("<button"), 1)
+
+    def test_desktop_handoff_has_localized_next_step_without_premature_success(self):
+        for locale in ("en", "he"):
+            with self.subTest(locale=locale):
+                self.state = secrets.token_hex(32)
+                self.start(locale, email=f"owner-{locale}@example.invalid")
+                self.client.get("/auth/complete", params={"state": self.state, "code": "test-provider-code"})
+                view = self.client.get("/auth/complete/view")
+                self.assertIn('src="/assets/desktop-handoff.js" defer', view.text)
+                self.assertIn('method="post" action="/auth/complete/open"', view.text)
+                self.assertIn('data-next-title="' + ("המשך בהתקנה בתוך VS Code" if locale == "he" else "Continue setup in VS Code"), view.text)
+                self.assertIn("פתיחת EditorLM שוב" if locale == "he" else "Open EditorLM again", view.text)
+                self.assertNotIn("You’re signed in", view.text)
+                self.assertNotIn("התחברת בהצלחה", view.text)
+                self.assertNotIn("test-provider-code", view.text)
+                self.assertIn("script-src 'self'", view.headers["content-security-policy"])
+        script = self.client.get("/assets/desktop-handoff.js")
+        self.assertEqual(script.status_code, 200)
+        self.assertIn("application/javascript", script.headers["content-type"])
+        self.assertEqual(script.headers["cache-control"], "no-store")
 
     def test_desktop_callback_returns_to_the_originating_window(self):
         callback = "vscode://editorlm.editorlm/auth-callback?windowId=7"
