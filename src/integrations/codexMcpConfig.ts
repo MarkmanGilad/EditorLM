@@ -15,6 +15,23 @@ const legacyTools = [
   "get_project_workflow", "get_project_tool_guide", "get_skill",
 ];
 
+/** Trusted VS Code storage locations, never paths supplied by project content. */
+export function legacyEditorLmBridgeRegistryPaths(globalStoragePath: string): string[] {
+  const paths = /^[A-Za-z]:[\\/]/.test(globalStoragePath) ? path.win32 : path.posix;
+  if (!paths.isAbsolute(globalStoragePath)) return [];
+  const storage = paths.resolve(globalStoragePath);
+  const equalName = (value: string, expected: string) => paths === path.win32 ? value.toLowerCase() === expected.toLowerCase() : value === expected;
+  if (!equalName(paths.basename(storage), "editorlm.editorlm")
+    || !equalName(paths.basename(paths.dirname(storage)), "globalStorage")) return [];
+  const roots = [paths.join(storage, "mcp-bridges")];
+  const profileRoot = paths.dirname(paths.dirname(storage));
+  if (equalName(paths.basename(paths.dirname(profileRoot)), "profiles")) {
+    // New EditorLM profiles can inherit the old default profile's registration.
+    roots.push(paths.join(paths.dirname(paths.dirname(profileRoot)), "globalStorage", "editorlm.editorlm", "mcp-bridges"));
+  }
+  return roots;
+}
+
 /** Recognize only our complete historical template in this installation's storage. */
 export function isLegacyEditorLmMcpSection(section: string, registryPath: string): boolean {
   try {

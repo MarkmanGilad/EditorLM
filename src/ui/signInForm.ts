@@ -14,10 +14,13 @@ export function isSignInEmail(value: unknown): value is string {
 export class SignInFormController {
   private current: SignInFormState = {};
   private revision = 0;
+  private viewRevision = 0;
   constructor(private readonly send: (email: string) => Promise<void>,
     private readonly changed: () => void, private readonly locale: () => string = () => "en") {}
 
   get state(): SignInFormState { return { ...this.current }; }
+  get renderRevision(): number { return this.viewRevision; }
+  private notifyChanged(): void { this.viewRevision++; this.changed(); }
 
   // Retain unfinished typing through background view refreshes without rerendering
   // on each keystroke or persisting the address to disk.
@@ -28,19 +31,19 @@ export class SignInFormController {
     }
   }
 
-  reset(): void { this.revision++; this.current = {}; this.changed(); }
+  reset(): void { this.revision++; this.current = {}; this.notifyChanged(); }
 
   async submit(value: unknown): Promise<void> {
     if (this.current.busy) return;
     const he = this.locale() === "he";
     if (!isSignInEmail(value)) {
       this.current.error = he ? "יש להזין כתובת מייל תקינה." : "Enter a valid email address.";
-      this.changed();
+      this.notifyChanged();
       return;
     }
     const email = value.trim(), revision = ++this.revision;
     this.current = { ...this.current, email, busy: true, error: undefined };
-    this.changed();
+    this.notifyChanged();
     try {
       await this.send(email);
       if (revision === this.revision) this.current.sentEmail = email;
@@ -53,7 +56,7 @@ export class SignInFormController {
         : he ? "לא הצלחנו לאשר את השליחה. בדוק את הדואר לפני ניסיון נוסף."
           : "We couldn’t confirm sending. Check your inbox before trying again.";
     } finally {
-      if (revision === this.revision) { this.current.busy = false; this.changed(); }
+      if (revision === this.revision) { this.current.busy = false; this.notifyChanged(); }
     }
   }
 }

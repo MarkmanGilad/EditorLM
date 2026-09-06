@@ -4,7 +4,7 @@ import * as fs from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { updateOwnedCodexRegistration, ownedCodexSection } from "../src/integrations/codexMcpOwnership.js";
-import { editorLmMcpTools, isLegacyEditorLmMcpSection } from "../src/integrations/codexMcpConfig.js";
+import { editorLmMcpTools, isLegacyEditorLmMcpSection, legacyEditorLmBridgeRegistryPaths } from "../src/integrations/codexMcpConfig.js";
 
 function legacySection(registry: string, server = join(registry, "..", "mcp-runtime", "mcp", "server.js")): string {
   const tools: string[] = editorLmMcpTools.filter(tool => !["editorlm_manage_capabilities", "editorlm_add_ocr_language"].includes(tool));
@@ -12,6 +12,66 @@ function legacySection(registry: string, server = join(registry, "..", "mcp-runt
   return `[mcp_servers.editorlm]\ncommand = ${JSON.stringify(process.execPath)}\nargs = ${JSON.stringify([server, "--bridge-registry", registry])}\nstartup_timeout_sec = 30\n`
     + tools.map(tool => `\n[mcp_servers.editorlm.tools.${tool}]\napproval_mode = "approve"\n`).join("");
 }
+
+test("pre-receipt VS Code storage migrates to the different application-wide bridge directory", async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), "editorlm-cross-storage-migration-"));
+  const config = join(root, "config.toml");
+  const legacyRegistry = join(root, "Roaming", "Code", "User", "globalStorage", "editorlm.editorlm", "mcp-bridges");
+  const registryPath = join(root, "Local", "EditorLM", "mcp-bridges");
+  const original = '[mcp_servers.other]\ncommand = "other"\n\n' + legacySection(legacyRegistry);
+  const next = { ...registration, registryPath, legacyRegistryPaths: [legacyRegistry],
+    serverPath: join(root, "Local", "EditorLM", "mcp-runtimes", "new", "mcp", "server.js") };
+  try {
+    await fs.writeFile(config, original);
+    assert.equal(isLegacyEditorLmMcpSection(ownedCodexSection(original), registryPath), false,
+      "The actual legacy and destination paths differ; do not collapse them in this regression");
+    assert.equal(await updateOwnedCodexRegistration(config, "new-profile/project", next), true);
+    const migrated = await fs.readFile(config, "utf8");
+    assert.ok(migrated.includes(JSON.stringify(registryPath)));
+    assert.ok(!migrated.includes(JSON.stringify(legacyRegistry)));
+    assert.match(migrated, /mcp_servers.other/);
+    assert.equal(await updateOwnedCodexRegistration(config, "new-profile/project", next), false, "Retry is idempotent");
+    const backups = (await fs.readdir(root)).filter(name => name.includes("legacy-backup"));
+    assert.equal(backups.length, 1);
+    assert.equal(await fs.readFile(join(root, backups[0]), "utf8"), original);
+    assert.equal(Object.keys(JSON.parse(await fs.readFile(`${config}.editorlm-receipt.json`, "utf8")).owners).length, 2);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("legacy locations come only from the VS Code extension storage layout", () => {
+  assert.deepEqual(legacyEditorLmBridgeRegistryPaths("C:\\Users\\test\\AppData\\Roaming\\Code\\User\\profiles\\abc\\globalStorage\\editorlm.editorlm"), [
+    "C:\\Users\\test\\AppData\\Roaming\\Code\\User\\profiles\\abc\\globalStorage\\editorlm.editorlm\\mcp-bridges",
+    "C:\\Users\\test\\AppData\\Roaming\\Code\\User\\globalStorage\\editorlm.editorlm\\mcp-bridges",
+  ]);
+  assert.deepEqual(legacyEditorLmBridgeRegistryPaths("/user-data/User/globalStorage/editorlm.editorlm"), ["/user-data/User/globalStorage/editorlm.editorlm/mcp-bridges"]);
+  assert.deepEqual(legacyEditorLmBridgeRegistryPaths("/user-data/User/profiles/abc/globalStorage/editorlm.editorlm"), [
+    "/user-data/User/profiles/abc/globalStorage/editorlm.editorlm/mcp-bridges", "/user-data/User/globalStorage/editorlm.editorlm/mcp-bridges",
+  ]);
+  for (const invalid of ["relative/globalStorage/editorlm.editorlm", "/data/sources/editorlm.editorlm", "/data/globalStorage/other.extension"]) {
+    assert.deepEqual(legacyEditorLmBridgeRegistryPaths(invalid), []);
+  }
+});
+
+test("cross-storage migration still rejects foreign paths, changed policy and mismatched receipts", async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), "editorlm-cross-storage-refusal-"));
+  const config = join(root, "config.toml"), legacyRegistry = join(root, "old", "mcp-bridges");
+  const next = { ...registration, registryPath: join(root, "new", "mcp-bridges"), legacyRegistryPaths: [legacyRegistry] };
+  try {
+    for (const content of [legacySection(join(root, "foreign", "mcp-bridges")), legacySection(legacyRegistry).replace('"approve"', '"deny"')]) {
+      await fs.writeFile(config, content);
+      await assert.rejects(updateOwnedCodexRegistration(config, "new", next), /ownership_conflict/);
+      assert.equal(await fs.readFile(config, "utf8"), content);
+    }
+    const original = legacySection(legacyRegistry);
+    await fs.writeFile(config, original);
+    const receipt = JSON.stringify({ schemaVersion: 1, owners: {}, ownedHash: "0".repeat(64) });
+    await fs.writeFile(`${config}.editorlm-receipt.json`, receipt);
+    await assert.rejects(updateOwnedCodexRegistration(config, "new", next), /ownership_conflict/);
+    assert.equal(await fs.readFile(config, "utf8"), original);
+    assert.equal(await fs.readFile(`${config}.editorlm-receipt.json`, "utf8"), receipt);
+    assert.equal((await fs.readdir(root)).some(name => name.includes("legacy-backup")), false);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
 
 test("known pre-receipt installation migrates with a byte-for-byte backup and retained legacy users", async () => {
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm-legacy-migration-"));

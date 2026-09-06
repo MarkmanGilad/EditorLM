@@ -4,7 +4,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 
 import { hasUsageConsent, missingHostConsent } from "../core/usageConsent.js";
-import { hasCompleteEditorLmMcpRegistration, hasEditorLmMcpSection } from "./codexMcpConfig.js";
+import { hasCompleteEditorLmMcpRegistration, hasEditorLmMcpSection, legacyEditorLmBridgeRegistryPaths } from "./codexMcpConfig.js";
 import { updateOwnedCodexRegistration } from "./codexMcpOwnership.js";
 import { trackRegistration, removeTrackedRegistration } from "./registrationInventory.js";
 import { readProjectCapabilities } from "../capabilities/projectState.js";
@@ -53,6 +53,7 @@ async function registerEditorLmMcp(context: vscode.ExtensionContext, registryPat
   const owner = JSON.stringify([context.globalStorageUri.fsPath, project]);
   const changed = await trackRegistration({ host: "codex", owner, extensionPath: context.extensionPath, project, configPath }, () => updateOwnedCodexRegistration(configPath, owner, {
     command: nodeCommand, serverPath: runtimeServer, registryPath, medical: Boolean(state.enabled["medical.il-disability"]),
+    legacyRegistryPaths: legacyEditorLmBridgeRegistryPaths(context.globalStorageUri.fsPath),
   }));
   const verified = await fs.readFile(configPath, "utf8");
   if (!hasCompleteEditorLmMcpRegistration(verified, nodeCommand, runtimeServer, registryPath, verified.includes("[mcp_servers.editorlm.tools.search_impairment_schedule]"))) {

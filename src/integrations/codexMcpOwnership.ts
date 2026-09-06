@@ -38,7 +38,7 @@ function withoutMedicalPermission(content: string): string {
 
 /** A shared registration is owned by leases, never by whichever project opens last. */
 export async function updateOwnedCodexRegistration(configPath: string, owner: string,
-  registration?: { command: string; serverPath: string; registryPath: string; medical: boolean }): Promise<boolean> {
+  registration?: { command: string; serverPath: string; registryPath: string; medical: boolean; legacyRegistryPaths?: readonly string[] }): Promise<boolean> {
   await fs.mkdir(dirname(configPath), { recursive: true });
   if ((await fs.lstat(dirname(configPath))).isSymbolicLink()) throw new Error("codex_mcp_unsafe_path");
   const lockPath = `${configPath}.editorlm.lock`;
@@ -62,7 +62,8 @@ export async function updateOwnedCodexRegistration(configPath: string, owner: st
     // back must retire that intent without touching anyone else's configuration.
     if (!registration && !receipt.owners[key]) return false;
     if (!encoded && registration && !/\[[^\]\n]*["']editorlm["']/.test(current)
-      && isLegacyEditorLmMcpSection(existing, registration.registryPath)) {
+      && [registration.registryPath, ...(registration.legacyRegistryPaths ?? [])]
+        .some(legacyRegistry => isLegacyEditorLmMcpSection(existing, legacyRegistry))) {
       // Preserve the original bytes before first adoption. A deterministic,
       // exclusive backup makes interrupted migration safely repeatable.
       const backup = `${configPath}.editorlm-legacy-backup-${hash(current)}`;

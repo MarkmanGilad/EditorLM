@@ -57,6 +57,7 @@ import { createSignOutAction } from "./ui/signOut.js";
 
 let activeWelcomePanel: vscode.WebviewPanel | undefined;
 let welcomeRenderRevision = 0;
+const welcomeRenderStates = new WeakMap<vscode.WebviewPanel, string>();
 
 export function activate(context: vscode.ExtensionContext): void {
   const refreshHostAvailability = () => Promise.all([
@@ -531,7 +532,7 @@ async function refreshWelcomePanel(accountService: EditorLmAccountService, provi
   const accountState = await accountService.state();
   const usageConsentAccepted = await hasUsageConsent();
   if (activeWelcomePanel !== panel || revision !== welcomeRenderRevision) return;
-  panel.webview.html = getWelcomeHtml({
+  const state: Parameters<typeof getWelcomeHtml>[0] = {
     workspaceOpen: Boolean(root),
     initialized,
     accountState,
@@ -539,7 +540,15 @@ async function refreshWelcomePanel(accountService: EditorLmAccountService, provi
     signInEmail: provider.signInFormState.sentEmail,
     signInForm: provider.signInFormState,
     interfaceLocale: provider.locale,
-  });
+  };
+  // Typing is local DOM state. Background refreshes must not replace the form
+  // (and its focus/caret) just because its draft address changed. The controller
+  // advances its render revision for submission, feedback and reset, not edits.
+  const signature = JSON.stringify({ ...state, signInEmail: undefined, signInForm: undefined,
+    signInFormRevision: provider.signInFormRevision });
+  if (welcomeRenderStates.get(panel) === signature) return;
+  welcomeRenderStates.set(panel, signature);
+  panel.webview.html = getWelcomeHtml(state);
 }
 
 class EditorLmPanelProvider implements vscode.WebviewViewProvider {
@@ -561,6 +570,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   }
 
   get signInFormState() { return this.signInForm.state; }
+  get signInFormRevision() { return this.signInForm.renderRevision; }
   get locale(): string { return this.interfaceLocale(); }
   clearSignInForm(): void { this.signInForm.reset(); }
   editSignInEmail(email: unknown): void { this.signInForm.edit(email); }
@@ -661,7 +671,8 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       sourceInventory,
       basicProcessing,
     };
-    const signature = JSON.stringify(state);
+    const signature = JSON.stringify({ ...state, signInEmail: undefined, signInForm: undefined,
+      signInFormRevision: this.signInForm.renderRevision });
     if (signature === this.lastRenderState) return;
     this.lastRenderState = signature;
     view.webview.html = getEditorLmPanelHtml(state);

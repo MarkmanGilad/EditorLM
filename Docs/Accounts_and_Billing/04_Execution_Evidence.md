@@ -2260,3 +2260,40 @@ Do not mark the overall goal complete from a subset of this register.
   their source remains in Git for rebuilding. Preserved capabilities-1.4.0 and
   existing Sandbox snapshots. No live account, profile, MCP configuration,
   installation, deployment or automatic sync settings were changed.
+
+## 2026-09-06 — 2.0.10 manual-test candidate: two narrowly scoped fixes
+
+- Read-only inspection of the installed 2.0.9 recognition code confirmed the
+  repeated MCP conflict: the same live legacy section was recognized with its
+  old VS Code globalStorage registry path, but rejected with the actual new
+  LocalAppData/EditorLM registry path. No ownership receipt existed. The earlier
+  migration test incorrectly kept the source and destination registry identical.
+- Added a regression with distinct Roaming/Code and Local/EditorLM locations and
+  observed `codex_mcp_ownership_conflict` before changing production code. The
+  registration caller now supplies legacy locations derived only from VS Code's
+  trusted extension storage path, including the default-profile location for a
+  named profile. Recognition still requires the entire exact historical template;
+  edited policies, foreign paths and mismatched receipts remain protected.
+- The owner separately confirmed loss of focus before typing in the email field.
+  Welcome rendering previously replaced the webview HTML on unchanged background
+  refreshes. It now deduplicates per-panel render state and uses an explicit form
+  render revision: draft edits do not replace input DOM; submission, feedback and
+  sign-out/reset still render. The sidebar uses the same draft distinction.
+- Before the owner's request to defer further tests, 19 focused tests passed,
+  including the compiled registration entry point with both default/named-profile
+  storage and a compiled welcome-refresh regression before/between keystrokes.
+  Live config was not repaired or modified. Native verification is still pending.
+- At the owner's explicit request, 2.0.10 uses compilation and packaging only:
+  no new full-suite run or post-package execution test. Manual acceptance should
+  first verify uninterrupted email entry, then Codex registration and one retry.
+  No unrelated UI, prerequisite, account, server or sync behavior is changed.
+- Compilation, VSIX packaging and Inno Setup build completed. As requested, the
+  automated suite and isolated post-package execution verifier were not rerun.
+  This candidate is for manual testing, not a claim that native setup is fixed.
+- SHA-256: `EditorLM-Setup-2.0.10.exe` (19,487,877 bytes)
+  `5f6abf65c2758b182fd605d1116c5c15d8c58a4defaa23914e82b93ff8aa9ff4`;
+  `editorlm-2.0.10.vsix` (19,638,349 bytes)
+  `6c09a8d98b799413cb20f16a732f78b17acb39944c3046235672796bd50b793f`.
+- Superseded 2.0.9 EXE/VSIX files were removed after successful packaging;
+  source commit a0f4688 permits rebuilding them. capabilities-1.4.0 and all live
+  accounts, installations, configuration and Sandbox snapshots were preserved.
