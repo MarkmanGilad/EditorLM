@@ -64,6 +64,14 @@ test("settings Close dismisses the page without submitting choices or completing
   }
 });
 
+test("reinstall label is localized while keeping the existing repair action", () => {
+  for (const locale of ["he", "en"]) {
+    const html = capabilitySetupHtml([], "", locale, { maintenance: true });
+    assert.ok(html.includes(`data-action="repair">${locale === "he" ? "התקנה מחדש" : "Reinstall"}</button>`));
+    assert.doesNotMatch(html, /Repair selected|תקן נבחרים/);
+  }
+});
+
 test("pre-project onboarding explains the folder inline before any explicit folder action", () => {
   const page = render({ revision: "pre-project:account", preProject: true, ids: ["provider.codex"] });
   assert.match(page.html, /Next: choose a project folder/);
