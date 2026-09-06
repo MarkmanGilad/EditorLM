@@ -2297,3 +2297,40 @@ Do not mark the overall goal complete from a subset of this register.
 - Superseded 2.0.9 EXE/VSIX files were removed after successful packaging;
   source commit a0f4688 permits rebuilding them. capabilities-1.4.0 and all live
   accounts, installations, configuration and Sandbox snapshots were preserved.
+
+## 2026-09-06 — 2.0.11 manual-test candidate: connection step only
+
+- The owner reported a transient English result after Check connection while
+  both assistant accounts were signed in. The observer posted the generic state
+  every 1.5 seconds, overwriting the button handler's result. The verification
+  result now remains part of that state's updates, names missing hosts, and is
+  cleared only by another check, actual readiness, or a state transition.
+- Read-only local inspection found neither host readiness record for the current
+  2.0.10 test project. Code inspection established that readiness was recorded
+  only after successful get_skill. A native MCP tools/list request already asks
+  the authenticated, workspace-bound bridge for project capabilities, but that
+  connection was not recorded. This confused workflow-skill loading with setup
+  connectivity. Discovery now records readiness only for a selected host with
+  an installed provider operation and accepted usage consent; secret validation,
+  workspace matching and trust checks still precede the record.
+- Instructions now explicitly say to reload the same VS Code window once to
+  load changed tool configuration, open the selected assistant panels, approve
+  EditorLM if prompted, and check connection. No new sign-out, account login or
+  installation is presented as the remedy for an already signed-in user.
+- Added two focused regressions for authenticated discovery and persistent
+  verification feedback. They have NOT been run: the owner's deferred-test
+  direction is preserved. This release uses compilation and packaging only.
+  Native checks must confirm both hosts connect without loading a workflow skill,
+  missing-host errors remain visible, and Check connection can complete setup.
+- Changes are limited to this connection step, its wording, tests and release
+  metadata. No account, project content, live MCP configuration, provider session,
+  server, sync settings or unrelated installer behavior was changed.
+- Compilation completed and the VSIX/Windows installer artifacts were produced.
+  Automated regression execution and native acceptance remain deferred; artifact
+  creation is not evidence that the end-to-end installation now succeeds.
+- SHA-256: `EditorLM-Setup-2.0.11.exe` (19,487,977 bytes)
+  `b29c4d9073d15421ec70f60879950528e7b2a8d0564aaee2c86e14b42eccfa3d`;
+  `editorlm-2.0.11.vsix` (19,639,028 bytes)
+  `7af974f4ac5bddecdbed97990581963a742bcc955e2586029f9432537bfea75b`.
+- Superseded 2.0.10 EXE/VSIX artifacts were removed; commit f0de2fb retains their
+  rebuildable source. capabilities-1.4.0 and existing Sandbox snapshots remain.

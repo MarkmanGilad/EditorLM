@@ -177,6 +177,8 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
   let observation = 0;
   let setupService: CapabilityService | undefined;
   let disposed = false;
+  let verificationError: string | undefined;
+  let checkingConnection = false;
   let confirmation: { id: string; resolve: (accepted: boolean) => void } | undefined;
   const status = (text: string) => { void panel.webview.postMessage({ status: text }); };
   function observe(service: CapabilityService, id: string) {
@@ -184,16 +186,17 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
     const generation = ++observation;
     let polling = false;
     const update = async () => {
-      if (polling || disposed || generation !== observation) return;
+      if (polling || checkingConnection || disposed || generation !== observation) return;
       polling = true;
       try {
         const current = await readSetupProgress(service, id);
-        if (disposed || generation !== observation) return;
+        if (checkingConnection || disposed || generation !== observation) return;
         const hosts = current.hosts;
+        if (current.state !== "awaiting_host_reload" || hosts.length > 0 && hosts.every(host => host.ready && !host.pending)) verificationError = undefined;
         const effects = [...new Set(current.externalEffects ?? [])].map(effect => capabilityEffectMessage(effect, locale));
         void panel.webview.postMessage({ state: current.state,
           canResume: !operationStartedHere && ["awaiting_confirmation", "downloading", "verifying", "applying"].includes(current.state),
-          error: current.error ? capabilityMessage(current.error, locale) : undefined,
+          error: current.error ? capabilityMessage(current.error, locale) : verificationError,
           details: [...effects, ...(current.hostError ? [capabilityMessage(current.hostError, locale)] : [])].join("\n"), hosts });
         // Readiness can change after a native sign-in while this page stays open.
         if ((["completed", "cancelled"].includes(current.state) || current.state === "failed" && !hosts.some(host => host.pending)) && timer) { clearInterval(timer); timer = undefined; }
@@ -330,7 +333,17 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         if (!project) throw new Error("capability_local_folder_required");
         if (!operationId) throw new Error("capability_not_ready");
         const service = await capabilityService(context, account, project, registry);
-        await service.completeSetup(operationId);
+        busy = true;
+        checkingConnection = true;
+        try {
+          await service.completeSetup(operationId);
+          verificationError = undefined;
+        } catch (error) {
+          const hosts = await service.hostStatus(operationId).catch(() => []);
+          const missing = hosts.filter(host => !host.ready || host.pending).map(host => host.host === "codex" ? "Codex" : "Claude Code");
+          verificationError = capabilityMessage(error, locale)
+            + (missing.length ? ` Not yet verified: ${missing.join(", ")}.` : "");
+        } finally { checkingConnection = false; busy = false; }
         observe(service, operationId);
         return;
       }

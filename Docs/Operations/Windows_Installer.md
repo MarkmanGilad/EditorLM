@@ -310,6 +310,16 @@ is included in 2.0.9; native installation acceptance remains required.
 
 Codex sign-in is instructional rather than an authentication-state gate because no supported status API is used.
 
+The 2.0.11 manual-test candidate verifies tool connectivity through the native
+MCP client's authenticated project-capabilities discovery request, bound to the
+selected host and installed provider operation. It does not require a workflow
+skill to run before installation can finish. After changed agent configuration,
+the setup page instructs the user to reload the same VS Code window once, open
+the assistant panels and approve EditorLM if prompted. Check connection results
+remain visible through background polling and identify unverified assistants.
+This is not a check of the provider's account-login status. Native acceptance and
+the newly added regressions are deferred under the owner's manual-test request.
+
 ## Safety and failure behavior
 
 - The installer does not disable Workspace Trust. EditorLM declares only its own Restricted Mode support.
