@@ -65,18 +65,32 @@ def set_session_cookie(response: Response, cookie: str) -> None:
 
 
 def register_browser_routes(app, handoff, sessions, origin: str, page):
-    def unavailable(locale="en", *, status=410):
-        he = locale == "he"
-        return page("פתח שוב דרך EditorLM" if he else "Open again from EditorLM",
-                    "בחר ׳החשבון שלי׳ ב־EditorLM כדי לנסות שוב." if he else "Choose My Account in EditorLM to try again.",
-                    locale=locale, status=status)
+    def unavailable(locale="en", *, status=410, code="browser_link_expired"):
+        # Troubleshooting stays in English and exposes only fixed public codes.
+        reasons = {
+            "browser_link_expired": ("Account link expired or already used", "This account link is no longer valid."),
+            "browser_link_cancelled": ("Browser connection cancelled", "The browser connection was not approved."),
+            "account_service_unavailable": ("Account service temporarily unavailable", "EditorLM could not complete the account request. Wait a minute before trying again."),
+            "browser_sign_in_required": ("Reconnect this browser", "The browser's previous account session is no longer valid. Your EditorLM desktop sign-in is separate."),
+            "browser_auth_required": ("Account authorization required", "EditorLM could not authorize this account request."),
+            "browser_rate_limited": ("Too many account requests", "Wait a minute before trying again."),
+            "request_not_allowed": ("Account request rejected", "The request failed a browser security check."),
+        }
+        title, reason = reasons.get(code, ("Account request could not finish", "The account request could not be completed."))
+        public_code = code if code in reasons else "browser_request_failed"
+        response = page(title, reason + " No confirmation is pending in VS Code for this page. "
+                        "Choose My Account from the Account page in EditorLM to create a new request; do not refresh this old link.",
+                        locale="en", status=status, form=f'<p role="status">Error: {public_code}</p>')
+        if status in {429, 503}:
+            response.headers["Retry-After"] = "60"
+        return response
 
     @app.exception_handler(BrowserFault)
     async def browser_fault(request, error):
         status = {"request_not_allowed": 403, "browser_auth_required": 401, "browser_sign_in_required": 401,
                   "account_service_unavailable": 503, "browser_rate_limited": 429}.get(error.code, 410)
         if request.url.path.startswith(("/auth/", "/account", "/admin")) and request.url.path != "/auth/browser/status":
-            return unavailable(status=status)
+            return unavailable(status=status, code=error.code)
         headers = {"Retry-After": "60"} if status == 429 else None
         return JSONResponse({"error": error.code}, status, headers=headers)
 
@@ -117,7 +131,8 @@ def register_browser_routes(app, handoff, sessions, origin: str, page):
         current = handoff.view(request.cookies.get(CANDIDATE_COOKIE, ""))
         he = current["locale"] == "he"
         if current["phase"] in {"cancelled", "failed"}:
-            return unavailable(current["locale"])
+            return unavailable(current["locale"], status=503 if current["phase"] == "failed" else 410,
+                               code="account_service_unavailable" if current["phase"] == "failed" else "browser_link_cancelled")
         url = "vscode://editorlm.editorlm/account-browser-callback?" + urlencode({"state": current["state"], "code": current["code"]})
         button = "אישור ב־EditorLM" if he else "Confirm in EditorLM"
         title = "חיבור הדפדפן" if he else "Connect this browser"

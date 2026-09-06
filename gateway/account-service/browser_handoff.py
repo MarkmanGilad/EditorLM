@@ -52,7 +52,10 @@ class BrowserHandoff:
             try:
                 existing = self.sessions.read(existing_cookie)
             except BrowserFault as error:
-                if error.code != "browser_sign_in_required":
+                # Session reuse is an optimization, not authority for the new
+                # desktop-proven request. A stale/unavailable browser session
+                # must fall back to number matching, never block it or bypass it.
+                if error.code not in {"browser_sign_in_required", "account_service_unavailable"}:
                     raise
         with self.store.transaction() as tx:
             flow = tx.get("browser_flow", record_id(state))

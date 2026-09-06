@@ -172,6 +172,23 @@ class BrowserTests(unittest.TestCase):
             self.flow.confirm("desktop-access", self.state, code, self.verifier, approved=True)
         self.assertEqual(self.provider.issued, 0)
 
+    def test_unavailable_old_browser_session_does_not_block_fresh_desktop_handoff(self):
+        cookie = self.session_cookie()
+        self.now += 3600
+        ticket = self.start()
+        self.provider.fail_refresh = "authentication_unavailable"
+        bound = self.flow.bind(self.state, ticket, cookie)
+        self.assertFalse(bound["existing"])
+        candidate = self.flow.view(bound["cookie"])
+        self.assertRegex(candidate["number"], r"^[0-9]{6}$")
+        self.assertEqual(self.provider.issued, 0)
+        self.assertIsNotNone(self.stored(cookie), "Do not revoke the old session on a transient failure")
+        with self.assertRaises(BrowserFault):
+            self.flow.finish(bound["cookie"], candidate["csrf"])
+        self.flow.confirm("desktop-access", self.state, candidate["code"], self.verifier, approved=True)
+        self.assertEqual(self.flow.finish(bound["cookie"], candidate["csrf"])["target"], "/account")
+        self.assertEqual(self.provider.issued, 1)
+
     def test_existing_same_user_browser_reuses_session_and_consumes_link(self):
         cookie = self.session_cookie()
         ticket = self.start()

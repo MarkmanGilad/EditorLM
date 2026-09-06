@@ -6,6 +6,7 @@ from urllib.parse import parse_qs, urlsplit
 from fastapi.testclient import TestClient
 
 from auth_provider import pkce_challenge
+from browser_sessions import BrowserFault
 from browser_routes import SESSION_COOKIE
 from email_signin import EmailSignIn
 from test_auth import MemoryStore
@@ -86,6 +87,18 @@ class BrowserWebTests(unittest.TestCase):
         self.client.cookies.clear()
         self.assertEqual(self.client.post("/auth/browser/finish", headers={"origin": self.origin}, data={"csrf": self.csrf}).status_code, 410)
 
+    def test_old_cookie_refresh_failure_still_displays_new_matching_number(self):
+        self.bind()
+        self.client.post("/api/browser/confirm", headers=self.headers, json={**self.proof, "approved": True})
+        self.client.post("/auth/browser/finish", headers={"origin": self.origin}, data={"csrf": self.csrf})
+        self.now += 3600
+        self.state = secrets.token_hex(32)
+        self.provider.fail_refresh = "authentication_unavailable"
+        page = self.bind()
+        self.assertRegex(page.text, r'class="match-number" dir="ltr">[0-9]{6}</div>')
+        self.assertEqual(self.provider.issued, 1, "No new session before desktop approval")
+        self.assertEqual(self.client.post("/auth/browser/finish", headers={"origin": self.origin}, data={"csrf": self.csrf}).status_code, 410)
+
     def test_hebrew_page_one_action_no_third_party_script_or_inline_code(self):
         view = self.bind("he")
         self.assertIn('lang="he" dir="rtl"', view.text)
@@ -106,6 +119,28 @@ class BrowserWebTests(unittest.TestCase):
         self.assertEqual(self.provider.issued, 0)
         self.now += 90
         self.assertEqual(self.client.get("/auth/browser/status").status_code, 410)
+
+    def test_browser_errors_distinguish_expiry_service_and_auth_without_secrets(self):
+        for code, status, title in [
+            ("browser_link_expired", 410, "Account link expired or already used"),
+            ("account_service_unavailable", 503, "Account service temporarily unavailable"),
+            ("browser_sign_in_required", 401, "Reconnect this browser"),
+            ("request_not_allowed", 403, "Account request rejected"),
+            ("browser_rate_limited", 429, "Too many account requests"),
+        ]:
+            def fail(code=code):
+                raise BrowserFault(code)
+            self.client.app.add_api_route("/account/fixture-" + code, fail, methods=["GET"])
+            result = self.client.get("/account/fixture-" + code)
+            self.assertEqual(result.status_code, status)
+            self.assertIn(title, result.text)
+            self.assertIn("No confirmation is pending in VS Code", result.text)
+            self.assertIn("Error: " + code, result.text)
+            self.assertNotIn("browser-refresh", result.text)
+            self.assertNotIn("desktop-access", result.text)
+            self.assertEqual(result.headers["cache-control"], "no-store")
+            if status in {429, 503}:
+                self.assertEqual(result.headers["Retry-After"], "60")
 
 
 if __name__ == "__main__":
