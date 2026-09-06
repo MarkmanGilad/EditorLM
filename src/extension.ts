@@ -342,10 +342,12 @@ async function handlePendingInstallerActivation(
     const accountState = await accountService.state();
     if (accountState !== "active") {
       await openWelcome(accountService, provider);
+    } else {
+      await openWelcomeIfNeeded(accountService, provider);
     }
-    await closeInstallerTabs(accountState);
+    await closeInstallerTabs();
     await new Promise((resolve) => setTimeout(resolve, 1_000));
-    await closeInstallerTabs(accountState);
+    await closeInstallerTabs();
     await writeInstallerActivationReceipt(installerActivation);
     await removePendingInstallerActivationRequest();
   } catch (error) {
@@ -435,7 +437,7 @@ async function testEmbeddingGateway(accountService: EditorLmAccountService): Pro
   }
 }
 
-async function closeInstallerTabs(accountState: EditorLmAccountState): Promise<void> {
+async function closeInstallerTabs(): Promise<void> {
   const installerWelcomePath = path.join(editorLmApplicationDataRoot(), "EditorLM", "WELCOME.md");
   const tabs = vscode.window.tabGroups.all
     .flatMap((group) => group.tabs)
@@ -448,9 +450,8 @@ async function closeInstallerTabs(accountState: EditorLmAccountState): Promise<v
   if (tabs.length > 0) {
     await vscode.window.tabGroups.close(tabs, true);
   }
-  if (accountState === "active") {
-    activeWelcomePanel?.dispose();
-  }
+  // Account sign-in is not project setup completion. Never dispose an EditorLM
+  // setup panel here: it may have opened while the delayed cleanup was waiting.
 }
 
 async function openWelcomeIfNeeded(accountService: EditorLmAccountService, provider: EditorLmPanelProvider): Promise<void> {

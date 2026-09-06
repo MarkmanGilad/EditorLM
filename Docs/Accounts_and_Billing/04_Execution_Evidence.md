@@ -2223,3 +2223,40 @@ Do not mark the overall goal complete from a subset of this register.
 - Removed only superseded 2.0.7 EXE/VSIX files after the replacement pair passed
   packaging verification. Prior source remains in Git for rebuilding; existing
   Sandbox snapshots were not changed. All capabilities-1.4.0 files remain.
+
+## 2026-09-06 — Setup page disappears after signed-in installer activation
+
+- The owner observed the setup/language entry page briefly appear and close in
+  2.0.8, leaving an active account but no initialized project. The activation
+  cleanup disposed `activeWelcomePanel` whenever the account was active, both
+  immediately and again after one second. The independent startup welcome timer
+  could open that page between those cleanup passes.
+- Removed product-panel disposal from installer cleanup. It now closes only
+  generated non-dirty installer Markdown and Microsoft welcome tabs. Signed-in
+  activation explicitly opens the welcome page when setup remains necessary.
+- Compilation and 94 focused tests passed: 93 project-workflow tests and one
+  executable cleanup regression against the compiled function. The latter
+  preserves an existing setup panel, a language panel opened between cleanup
+  passes, dirty content and unrelated documents. No live installation was
+  changed. This correction is source-only, pending the next versioned release;
+  the existing 2.0.8 installer has not been overwritten.
+
+## 2026-09-06 — Release 2.0.9 for setup-page retention
+
+- Packaged the owner's requested correction: installer completion no longer
+  disposes the EditorLM setup page for a signed-in account, including the delayed
+  second cleanup. Signed-in activation still opens setup for an unfinished
+  project. Existing 2.0.8 live-progress, direct LibreOffice MSI and safe MCP retry
+  changes are retained.
+- `npm run package:release` passed 403 tests, zero failures and two optional skips
+  (405 total), plus isolated VSIX loading/tokenizer/WASM verification and Inno
+  Setup compilation. Native installation and visible setup-page acceptance remain
+  for the user's next test; the installer was not launched by this release action.
+- SHA-256: `EditorLM-Setup-2.0.9.exe` (19,487,487 bytes)
+  `ba666090a4a5753334da2818dff80cc79e5a83b6ed9ae707f3e5dc924429c3d8`;
+  `editorlm-2.0.9.vsix` (19,637,764 bytes)
+  `4f957888875bc219a57dc24c808ff2cb03f539e1248ad63cf50b7213d1fac5c2`.
+- Removed only superseded 2.0.8 EXE/VSIX installers after replacement verification;
+  their source remains in Git for rebuilding. Preserved capabilities-1.4.0 and
+  existing Sandbox snapshots. No live account, profile, MCP configuration,
+  installation, deployment or automatic sync settings were changed.

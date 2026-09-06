@@ -300,7 +300,13 @@ Publication tooling is offline: `build-capability-packages.cjs`, `build-ocr-lang
 6. EditorLM reads the request in the already-open window, opens the welcome/account page, writes an exclusive nonce-bound receipt, and lets PowerShell verify and remove it. It does not open a Codex sidebar before the user chooses an assistant. Account and capability setup then show one current action at a time; exact package versions and diagnostics are expandable details, while consent stays visible. See the current Stage 21 plan for the local UI-preview command and verification boundaries.
 7. First-run onboarding continues with explicit email-registration instructions: enter the address, wait for the EditorLM email, click its confirmation link, and let the browser return to VS Code. The page repeats these steps after sending and advises checking Spam/Junk. It then provides guidance to complete Codex's own **Next** and **Sign In** flow when requested, project-folder selection, and separate English/Hebrew choices for conversation and artifact language. A selected project folder is explicitly opened and associated with the `EditorLM` profile even if VS Code previously associated that folder with its default profile.
 
-At successful completion, EditorLM closes the generated `WELCOME.md` and any non-dirty Welcome/walkthrough tabs opened by VS Code or supporting extensions. If the locally stored EditorLM account session is already active, it also closes the redundant `EditorLM Setup` editor and leaves setup available in the EditorLM sidebar. If the account is not active, `EditorLM Setup` remains open for registration.
+At successful completion, EditorLM closes only the generated `WELCOME.md` and
+non-dirty Microsoft Welcome/walkthrough tabs. It never disposes an EditorLM setup
+panel during installer cleanup, including the delayed second cleanup pass.
+Account sign-in does not imply project setup completion: a signed-in account with
+no initialized project still receives the setup page. This corrects the 2.0.8
+behavior where that page could briefly appear and then disappear. The correction
+is included in 2.0.9; native installation acceptance remains required.
 
 Codex sign-in is instructional rather than an authentication-state gate because no supported status API is used.
 

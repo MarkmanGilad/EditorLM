@@ -1901,9 +1901,13 @@ test("the canonical Windows installer verifies activation and keeps Workspace Tr
   assert.doesNotMatch(installer, /security\.workspace\.trust\.enabled/);
   assert.match(extension, /readPendingInstallerActivationRequest\(\)/);
   assert.match(extension, /removePendingInstallerActivationRequest\(\)/);
-  assert.match(extension, /closeInstallerTabs\(accountState\)/);
+  assert.match(extension, /closeInstallerTabs\(\)/);
   assert.match(extension, /accountState !== "active"/);
-  assert.match(extension, /activeWelcomePanel\?\.dispose\(\)/);
+  const cleanup = extension.slice(extension.indexOf("async function closeInstallerTabs("), extension.indexOf("async function openWelcomeIfNeeded("));
+  assert.doesNotMatch(cleanup, /\.dispose\(|activeWelcomePanel|closeCapabilitySetup\(/);
+  assert.match(cleanup, /if \(tab\.isDirty\) return false/);
+  const activation = extension.slice(extension.indexOf("async function handlePendingInstallerActivation("), extension.indexOf("async function reloadCodexForChangedMcpRegistration("));
+  assert.match(activation, /else\s*\{\s*await openWelcomeIfNeeded\(accountService, provider\)/);
   assert.match(extension, /"EditorLM", "WELCOME\.md"/);
   assert.match(microsoftWelcome, /tab\.label === "Welcome"/);
   assert.match(extension, /writeInstallerActivationReceipt\(installerActivation\)/);
