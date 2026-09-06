@@ -1,6 +1,21 @@
 # Release Readiness
 
-## Current owner-test release — 2.0.6, 2026-09-06
+## Current owner-test release — 2.0.7, 2026-09-06
+
+After the owner-confirmed reset, the installed client retained a shared VS Code
+SecretStorage session even after profile deletion. The missing-account message
+now directs the user to the sidebar sign-out/change-account action and then fresh
+email sign-in. Both surfaces use the same English error guidance, preserve local
+files, and no longer recommend contacting the beta owner or retrying the stale
+connection. Logout remains sidebar-only. Other account/network states are unchanged.
+The correction is packaged in the 2.0.7 Windows EXE/VSIX. Compilation and the full
+suite passed: 388 tests, zero failures, two optional skips (390 total). Isolated
+VSIX loading/tokenizer checks and Inno compilation passed. The installer was not
+launched; native acceptance remains pending. Superseded 2.0.6 installers were
+removed after verification; capabilities-1.4.0 was preserved. No deployment, sync,
+account, profile or live MCP configuration was changed for this release.
+
+## Historical owner-test release — 2.0.6, 2026-09-06
 
 These changes are packaged in the verified 2.0.6 Windows EXE/VSIX pair, but were
 not installed or launched by this release task:

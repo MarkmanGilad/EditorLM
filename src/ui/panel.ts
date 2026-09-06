@@ -5,6 +5,7 @@ import type { BasicProcessingSummary } from "../sources/basicProcessing.js";
 import type { EditorLmAccountState } from "../gateway/accountService.js";
 import type { EditorLmAccountDisplay } from "../gateway/accountSnapshot.js";
 import { getSignInFormHtml, getSignInFormScript, signInFormStyles, type SignInFormState } from "./signInForm.js";
+import { missingAccountMessage } from "./signOut.js";
 export type PanelAction = "open-setup" | "open-welcome" | "start-sign-in" | "sign-in-email-changed" | "sign-out" | "my-account" | "refresh-account";
 
 export interface EditorLmPanelState {
@@ -119,11 +120,11 @@ function getAccountStatusHtml(accountState: EditorLmAccountState, statusError?: 
       : accountState === "deleted"
         ? t("Your account is closed. Your local project files are unchanged.", "החשבון סגור. קובצי הפרויקט המקומיים לא שונו.")
       : accountState === "missing"
-        ? t("You are signed in, but your EditorLM account record was not found. Retry, or contact the beta owner.", "התחברת, אך רישום החשבון לא נמצא. נסה שוב או פנה למנהל הבטא.")
+        ? missingAccountMessage
       : accountState === "unavailable"
         ? `${t("EditorLM could not verify your account status.", "EditorLM לא הצליח לבדוק את מצב החשבון.")}${statusError ? ` ${accountStatusDetail(statusError, he)}` : ""}`
         : t("Sign in to your EditorLM account.", "התחבר לחשבון EditorLM שלך.");
-  return `<p class="warning"><strong>${t("EditorLM account", "חשבון EditorLM")}</strong><br>${escapeHtml(message)}</p>`;
+  return `<p class="warning"${accountState === "missing" ? ' lang="en" dir="ltr"' : ""}><strong>${t("EditorLM account", "חשבון EditorLM")}</strong><br>${escapeHtml(message)}</p>`;
 }
 
 function accountStatusDetail(error: string, he: boolean): string {
@@ -135,14 +136,14 @@ function accountStatusDetail(error: string, he: boolean): string {
 }
 
 function getAccountAction(accountState: EditorLmAccountState, signInForm: SignInFormState, locale?: string): string {
-  if (accountState === "unavailable" || accountState === "missing") return `<button class="primary" data-command="refresh-account">${locale === "he" ? "נסה להתחבר שוב" : "Retry connection"}</button>`;
+  if (accountState === "unavailable") return `<button class="primary" data-command="refresh-account">${locale === "he" ? "נסה להתחבר שוב" : "Retry connection"}</button>`;
   if (accountState !== "signed-out") return "";
   return getSignInFormHtml("start-sign-in", signInForm, locale);
 }
 
 function getAccountBalanceHtml(display?: EditorLmAccountDisplay, he = false): string {
   const t = (en: string, hebrew: string) => he ? hebrew : en;
-  if (!display || display.state === "signed-out" || display.state === "unconfigured") return "";
+  if (!display || display.state === "signed-out" || display.state === "unconfigured" || display.state === "missing") return "";
   const snapshot = display.snapshot;
   if (!snapshot) return `<p class="account-time">${t("Embedding balance unavailable. Open My Account or retry.", "יתרת טוקני ההטמעה אינה זמינה. פתח את החשבון שלי או נסה שוב.")}</p>`;
   const available = snapshot.allowanceTokens - snapshot.usedTokens - snapshot.reservedTokens;

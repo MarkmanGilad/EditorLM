@@ -1,6 +1,15 @@
 # Windows Installer
 
-## Current owner-test release — 2.0.6, 2026-09-06
+## Current owner-test release — 2.0.7, 2026-09-06
+
+Use `release/EditorLM-Setup-2.0.7.exe` (matching `editorlm-2.0.7.vsix`). A saved
+sign-in pointing to a missing account now instructs sidebar sign-out followed by
+fresh email sign-in, not owner contact or repeated connection retries. Deleting
+a VS Code profile alone does not clear the shared SecretStorage session. The
+release passed 388 tests and package checks; native acceptance remains open.
+It was not installed by this task. Prior release caveats below still apply.
+
+## Historical owner-test release — 2.0.6, 2026-09-06
 
 The verified Windows installer is `release/EditorLM-Setup-2.0.6.exe`; its matching
 VSIX is the only client VSIX retained in `release/`. Independently versioned

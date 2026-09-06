@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 
 import type { EditorLmAccountState } from "../gateway/accountService.js";
 import { getSignInFormHtml, getSignInFormScript, signInFormStyles, type SignInFormState } from "./signInForm.js";
+import { missingAccountMessage } from "./signOut.js";
 
 export interface WelcomeState {
   workspaceOpen: boolean;
@@ -27,7 +28,7 @@ export function getWelcomeHtml(state: WelcomeState): string {
   const accountReady = state.accountState === "active";
   const accountAction = state.accountState === "signed-out"
     ? getSignInFormHtml("editorlm-sign-in", { sentEmail: state.signInEmail, ...state.signInForm }, state.interfaceLocale)
-    : state.accountState === "unavailable" || state.accountState === "missing"
+    : state.accountState === "unavailable"
       ? `<button class="primary" data-command="refresh-account">${t("Retry connection", "נסה להתחבר שוב")}</button>`
       : accountReady
         ? `<p class="success">${t("EditorLM account registered.", "חשבון EditorLM רשום.")}</p>`
@@ -44,7 +45,7 @@ export function getWelcomeHtml(state: WelcomeState): string {
       : state.accountState === "suspended" || state.accountState === "closing" || state.accountState === "deleted"
         ? `<h2>${state.accountState === "suspended" ? t("Your account is paused", "החשבון מושהה") : state.accountState === "closing" ? t("Your account is closing", "החשבון בתהליך סגירה") : t("Your account is closed", "החשבון סגור")}</h2><p>${t("Your local files are unchanged. Open My Account to check the account status.", "הקבצים המקומיים לא שונו. פתח את החשבון שלי לבדיקת מצב החשבון.")}</p><div class="buttons"><button class="primary" data-command="my-account">${t("My Account", "החשבון שלי")}</button></div>`
       : state.accountState === "missing"
-        ? `<h2>${t("Your account needs attention", "החשבון דורש בדיקה")}</h2><p>${t("You’re signed in, but the EditorLM account record was not found. Retry, or contact the beta owner.", "התחברת, אך רישום החשבון לא נמצא. נסה שוב או פנה למנהל הבטא.")}</p><div class="buttons">${accountAction}</div>`
+        ? `<section lang="en" dir="ltr"><h2>Sign out and sign in again</h2><p>${missingAccountMessage}</p></section>`
       : state.accountState === "unavailable" || state.accountState === "unconfigured"
         ? `<h2>${t("We couldn’t connect to EditorLM", "לא הצלחנו להתחבר ל־EditorLM")}</h2><p>${t("Check your internet connection. If this continues, contact EditorLM support.", "בדוק את החיבור לאינטרנט. אם התקלה נמשכת, פנה לתמיכת EditorLM.")}</p><div class="buttons">${accountAction}</div>`
         : state.signInEmail

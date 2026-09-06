@@ -98,6 +98,22 @@ test("sign-out, account switching and stale in-flight responses cannot expose an
   assert.equal(out.snapshot, undefined);
 });
 
+test("missing accounts direct users to sidebar sign-out and fresh sign-in, not owner contact or connection retry", () => {
+  for (const interfaceLocale of ["en", "he"]) {
+    const panel = getEditorLmPanelHtml({ initialized: false, accountState: "missing", interfaceLocale,
+      accountDisplay: { state: "missing", stale: false } });
+    const welcome = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "missing", interfaceLocale });
+    for (const html of [panel, welcome]) {
+      assert.match(html, /use the sign-out\/change-account button, then sign in again with your email/);
+      assert.match(html, /Your local project files will not be deleted/);
+      assert.match(html, /lang="en" dir="ltr"/);
+      assert.doesNotMatch(html, /contact the beta owner|פנה למנהל הבטא|Retry connection|נסה להתחבר שוב|Embedding balance unavailable/);
+    }
+    assert.match(panel, /data-command="sign-out"/);
+    assert.doesNotMatch(welcome, /data-command="sign-out"|data-command="refresh-account"/);
+  }
+});
+
 test("absent accounts differ from missing configuration, invalid data and a legitimate zero balance", async () => {
   const { account, state } = await fixture();
   state.fetch = async () => Response.json({ message: "account_not_found" }, { status: 400 });

@@ -2121,3 +2121,22 @@ Do not mark the overall goal complete from a subset of this register.
   repair (separate approval), and manual publication of the existing browser
   feedback enhancement. No deployment/sync change, live MCP mutation, local
   profile deletion or project initialization was performed by this release task.
+
+## 2026-09-06 — Missing-account guidance release 2.0.7
+
+- Packaged the owner's requested recovery wording: both sidebar and welcome
+  direct a stale saved sign-in to sidebar sign-out/change-account, then email
+  sign-in. Removed the misleading owner-contact and primary connection-retry
+  guidance for this state. Error guidance stays English in both interface locales;
+  logout remains sidebar-only and local project files are preserved.
+- `npm run package:release` passed 388 tests, zero failures, two optional skips
+  (390 total), plus isolated VSIX loading/tokenizer/WASM verification and Inno
+  compilation. The unsigned installer was not launched. Native acceptance and
+  the previously recorded MCP/server-deployment gaps remain open.
+- SHA-256: `EditorLM-Setup-2.0.7.exe` (19,481,230 bytes)
+  `a7972c3a3e1549f5629300a4426b38305b533d4e3aaf9254a3d8b9a3e3798d14`;
+  `editorlm-2.0.7.vsix` (19,635,607 bytes)
+  `f87a7e3a574df6e4d3d4f323a1d2a3422f378d965f3552e7d78747a89a5ad45d`.
+- Removed only superseded 2.0.6 EXE/VSIX artifacts after verification; their
+  source remains in Git. Preserved capabilities-1.4.0. No account, profile, live
+  MCP configuration, deployment or automatic sync changes were made.

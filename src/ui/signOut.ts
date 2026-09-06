@@ -1,3 +1,5 @@
+export const missingAccountMessage = "The account linked to your saved sign-in could not be found. In the EditorLM panel, use the sign-out/change-account button, then sign in again with your email. Your local project files will not be deleted.";
+
 interface SignOutActions {
   signOut(): Promise<void>;
   resetViews(): Promise<void>;
