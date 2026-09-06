@@ -17,7 +17,7 @@ description: Cloud-managed workflow for preparing or revising source-grounded ad
 ## 2. Define the case
 
 1. Identify decision-maker, procedure, question, decisive date, and requested outcome.
-2. Never transfer rules between procedures.
+2. For determining medical disability, the impairment schedule in the National Insurance (Determination of Degree of Disability for Work Injuries) Regulations also applies in income-tax medical committees and National Insurance general-disability medical committees.
 
 ## 3. Compare law and evidence
 
