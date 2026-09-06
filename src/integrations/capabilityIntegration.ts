@@ -1,7 +1,8 @@
 import * as vscode from "vscode";
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
-import { homedir } from "node:os";
+import { getInterfaceLocale, setInterfaceLocale } from "../ui/interfaceLocale.js";
+import { readSetupProgress } from "../capabilities/setupProgress.js";
 import { CapabilityService } from "../capabilities/service.js";
 import { readBuildTrust } from "../capabilities/trust.js";
 import { CapabilityGatewayClient } from "../gateway/capabilityGatewayClient.js";
@@ -24,7 +25,7 @@ import { trackRegistration, removeTrackedRegistration } from "./registrationInve
 import { readAgentReadiness } from "../core/agentReadiness.js";
 import { accessTokenSubject } from "../gateway/accountIdentity.js";
 import { loadCapabilitySetupModel } from "../capabilities/setupDefaults.js";
-import { createPendingCapabilitySetup, readPendingCapabilitySetup, type PendingCapabilitySetup } from "../capabilities/setupDraft.js";
+import { createPendingCapabilitySetup, readPendingCapabilitySetup, pendingSetupMatchesProject, type PendingCapabilitySetup } from "../capabilities/setupDraft.js";
 
 const services = new Map<string, CapabilityService>();
 const pendingSetupKey = "editorlm.pendingCapabilitySetup";
@@ -56,7 +57,23 @@ export async function hasPendingCapabilitySetup(context: vscode.ExtensionContext
   const stored = context.globalState.get(pendingSetupKey);
   const draft = readPendingCapabilitySetup(stored, subject);
   if (stored !== undefined && !draft) await context.globalState.update(pendingSetupKey, undefined);
-  return Boolean(draft);
+  return Boolean(draft && pendingSetupMatchesProject(draft, vscode.workspace.workspaceFolders?.[0]?.uri.fsPath));
+}
+
+/** Reopen unfinished setup after a VS Code/provider reload; never install automatically. */
+export async function hasIncompleteCapabilitySetup(context: vscode.ExtensionContext, account: EditorLmAccountService, registry: string): Promise<boolean> {
+  const project = vscode.workspace.workspaceFolders?.[0]?.uri;
+  const id = context.workspaceState.get<string>("editorlm.capabilityOperation");
+  if (!id || project?.scheme !== "file" || await account.state() !== "active") return false;
+  const service = await capabilityService(context, account, project.fsPath, registry);
+  try {
+    const operation = await service.dispatch({ action: "status", operation_id: id }) as { state: string };
+    return !["completed", "cancelled"].includes(operation.state);
+  } catch (error) {
+    // A workspace's last operation may belong to the previous account.
+    if (error instanceof Error && error.message === "capability_operation_scope_mismatch") return false;
+    throw error;
+  }
 }
 
 export async function capabilityService(context: vscode.ExtensionContext, account: EditorLmAccountService, project: string, registry: string): Promise<CapabilityService> {
@@ -76,7 +93,7 @@ export async function capabilityService(context: vscode.ExtensionContext, accoun
       await verifyOcrLanguage(join(runtime, ...(process.platform === "win32" ? ["tesseract.exe"] : ["bin", "tesseract"])), join(runtime, "tessdata"), language);
     },
     confirm: async plan => {
-      const locale = context.globalState.get<string>("editorlm.interfaceLocale", "en");
+      const locale = getInterfaceLocale();
       const hosts = plan.releases.flatMap(release => release.components.flatMap(component => component.type === "provider" && component.config?.host ? [component.config.host] : []));
       const missing = await missingHostConsent(hosts);
       const label = locale === "he" ? "התקן ואשר" : "Install and approve";
@@ -88,7 +105,7 @@ export async function capabilityService(context: vscode.ExtensionContext, accoun
       return true;
     },
     confirmChange: async (action, ids) => {
-      const he = context.globalState.get<string>("editorlm.interfaceLocale", "en") === "he";
+      const he = getInterfaceLocale() === "he";
       const label = he ? "אשר" : "Confirm";
       const choice = await vscode.window.showWarningMessage(`${he ? "השבת יכולות" : "Disable capabilities"}: ${ids.join(", ")}\n${he ? "פרויקט" : "Project"}: ${project}\n${he ? "קבצים מקוריים וחבילות שמורות יישארו במחשב." : "Original files and cached packages are retained."}`, { modal: true }, label);
       const current = accessTokenSubject(await account.getActiveAccessToken());
@@ -139,11 +156,11 @@ async function fsReadOptional(target: string): Promise<string | undefined> {
   catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined; throw error; }
 }
 
-export async function openCapabilitySetup(context: vscode.ExtensionContext, account: EditorLmAccountService, registry: string, chooseProject?: (folderPath: unknown) => Promise<boolean>, reusePanel?: vscode.WebviewPanel): Promise<void> {
-  if (await account.state() !== "active") throw new Error(capabilityMessage("capability_account_unavailable", context.globalState.get<string>("editorlm.interfaceLocale", "en")));
-  if (!vscode.workspace.isTrusted || !await hasUsageConsent()) throw new Error(capabilityMessage("capability_consent_required", context.globalState.get<string>("editorlm.interfaceLocale", "en")));
+export async function openCapabilitySetup(context: vscode.ExtensionContext, account: EditorLmAccountService, registry: string, chooseProject?: (beforeOpen: (project: string) => Promise<void>) => Promise<boolean>, reusePanel?: vscode.WebviewPanel): Promise<void> {
+  if (await account.state() !== "active") throw new Error(capabilityMessage("capability_account_unavailable", getInterfaceLocale()));
+  if (!vscode.workspace.isTrusted || !await hasUsageConsent()) throw new Error(capabilityMessage("capability_consent_required", getInterfaceLocale()));
   const roots = vscode.workspace.workspaceFolders;
-  if ((roots?.length ?? 0) > 1 || roots?.length === 1 && roots[0].uri.scheme !== "file") throw new Error(capabilityMessage("capability_local_folder_required", context.globalState.get<string>("editorlm.interfaceLocale", "en")));
+  if ((roots?.length ?? 0) > 1 || roots?.length === 1 && roots[0].uri.scheme !== "file") throw new Error(capabilityMessage("capability_local_folder_required", getInterfaceLocale()));
   const project = roots?.[0]?.uri.fsPath;
   if (revealCapabilitySetup()) { reusePanel?.dispose(); return; }
   const panel = reusePanel ?? vscode.window.createWebviewPanel("editorlm.capabilities", "EditorLM · Setup", vscode.ViewColumn.Active, { enableScripts: true });
@@ -153,24 +170,37 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
   let operationId = project ? context.workspaceState.get<string>("editorlm.capabilityOperation") : undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
   let busy = false;
-  let locale: "en" | "he" = context.globalState.get<string>("editorlm.interfaceLocale", "en") === "he" ? "he" : "en";
+  let locale = getInterfaceLocale();
+  let firstRefresh = true;
+  let operationStartedHere = false;
+  let observation = 0;
   let setupService: CapabilityService | undefined;
   let disposed = false;
   let confirmation: { id: string; resolve: (accepted: boolean) => void } | undefined;
   const status = (text: string) => { void panel.webview.postMessage({ status: text }); };
   function observe(service: CapabilityService, id: string) {
     if (timer) clearInterval(timer);
+    const generation = ++observation;
+    let polling = false;
     const update = async () => {
+      if (polling || disposed || generation !== observation) return;
+      polling = true;
       try {
-        const current = await service.dispatch({ action: "status", operation_id: id }) as { state: string; error?: string; externalEffects?: string[] };
-        const hosts = await service.hostStatus(id);
+        const current = await readSetupProgress(service, id);
+        if (disposed || generation !== observation) return;
+        const hosts = current.hosts;
         const effects = [...new Set(current.externalEffects ?? [])].map(effect => capabilityEffectMessage(effect, locale));
         void panel.webview.postMessage({ state: current.state,
+          canResume: !operationStartedHere && ["awaiting_confirmation", "downloading", "verifying", "applying"].includes(current.state),
           error: current.error ? capabilityMessage(current.error, locale) : undefined,
-          details: current.error ? effects.join("\n") : undefined, hosts });
+          details: [...effects, ...(current.hostError ? [capabilityMessage(current.hostError, locale)] : [])].join("\n"), hosts });
         // Readiness can change after a native sign-in while this page stays open.
         if ((["completed", "cancelled"].includes(current.state) || current.state === "failed" && !hosts.some(host => host.pending)) && timer) { clearInterval(timer); timer = undefined; }
-      } catch (error) { status(capabilityMessage(error, locale)); if (timer) clearInterval(timer); timer = undefined; }
+      } catch (error) {
+        if (!disposed && generation === observation) status(capabilityMessage(error, locale));
+        // A transient status failure must not strand disabled confirmation buttons.
+        // Keep observing the same transaction until it reports a terminal state.
+      } finally { polling = false; }
     };
     timer = setInterval(() => { void update(); }, 1500);
     void update();
@@ -180,13 +210,16 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
     let defaults: Parameters<typeof capabilitySetupHtml>[3] = { preProject: !project };
     try {
       const subject = accessTokenSubject(await account.getActiveAccessToken());
-      const draft = readPendingCapabilitySetup(context.globalState.get(pendingSetupKey), subject);
+      const storedDraft = readPendingCapabilitySetup(context.globalState.get(pendingSetupKey), subject);
+      const draft = storedDraft && pendingSetupMatchesProject(storedDraft, project) ? storedDraft : undefined;
+      if (firstRefresh && project && draft) { locale = draft.locale; setInterfaceLocale(locale); }
+      firstRefresh = false;
+      panel.title = locale === "he" ? "EditorLM · הגדרה" : "EditorLM · Setup";
       if (!project) {
         if (reloadCatalog) catalog = await (await capabilityGateway(context, account, subject)).catalog();
         if (!catalog.some(release => release.category === "provider")) throw new CapabilityContractError("capability_catalog_unavailable");
         defaults = { ids: draft?.ids ?? [], conversation: draft?.conversation, artifact: draft?.artifact,
-          maintenance: false, revision: createHash("sha256").update(`pre-project:${subject}`).digest("hex"), preProject: true,
-          projectFolder: join(homedir(), "Documents", "EditorLM", locale === "he" ? "הפרויקט שלי" : "My Project") };
+          maintenance: false, revision: createHash("sha256").update(`pre-project:${subject}`).digest("hex"), preProject: true };
       } else {
         const service = await capabilityService(context, account, project, registry);
         const model = await loadCapabilitySetupModel(project, subject, async () => reloadCatalog
@@ -207,11 +240,6 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
   panel.webview.onDidReceiveMessage(async message => {
     try {
       if (message.action === "close") { panel.dispose(); return; }
-      if (message.action === "signOut") {
-        if (busy || confirmation) return;
-        await vscode.commands.executeCommand("editorlm.signOut");
-        return;
-      }
       if (message.action === "ready") {
         if (operationId && project) observe(await capabilityService(context, account, project, registry), operationId);
         return;
@@ -223,7 +251,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
       if (message.action === "locale") {
         if (confirmation) return;
         locale = message.locale === "he" ? "he" : "en";
-        await context.globalState.update("editorlm.interfaceLocale", locale);
+        setInterfaceLocale(locale);
         await refresh(locale, false);
         return;
       }
@@ -240,9 +268,13 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         const hosts: AgentHost[] = [...new Set<string>(message.hosts)].map(id => id === "provider.codex" ? "codex" : "claude-code");
         const draft: PendingCapabilitySetup = createPendingCapabilitySetup({ accountSubject: subject, locale,
           ids: [...new Set<string>(message.ids)], hosts, conversation: message.conversation, artifact: message.artifact });
-        await context.globalState.update(pendingSetupKey, draft);
         if (disposed) return;
-        if (!await chooseProject(message.projectFolder)) void panel.webview.postMessage({ resumeChoices: true });
+        if (!await chooseProject(async targetProject => {
+          if (disposed || accessTokenSubject(await account.getActiveAccessToken()) !== subject) throw Error("capability_account_changed");
+          await context.globalState.update(pendingSetupKey, createPendingCapabilitySetup({ ...draft, targetProject }));
+        })) {
+          void panel.webview.postMessage({ resumeChoices: true });
+        }
         }
         catch (error) { void panel.webview.postMessage({ folderError: capabilityMessage(error, locale) }); }
         finally { busy = false; }
@@ -258,6 +290,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
             action: message.action, ids: message.ids, idempotency_key: randomUUID(),
           }) as { operationId: string };
           operationId = operation.operationId;
+          operationStartedHere = true;
           await context.workspaceState.update("editorlm.capabilityOperation", operationId);
           observe(service, operationId);
         } finally { busy = false; }
@@ -318,6 +351,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
           hosts, settings: { conversation: projectLanguage(message.conversation), artifact: projectLanguage(message.artifact), ocrLanguages: setupOcrLanguages(currentSettings?.ocrLanguages, languages) },
         }, randomUUID());
         operationId = operation.operationId;
+        operationStartedHere = true;
         await context.globalState.update(pendingSetupKey, undefined);
         await context.workspaceState.update("editorlm.capabilityOperation", operationId);
         void panel.webview.postMessage({ state: operation.state });

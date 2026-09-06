@@ -33,10 +33,17 @@ async function load(root: string): Promise<Inventory> {
     const file = join(root, "inventory.json");
     const stat = await fs.lstat(file);
     if (!stat.isFile() || stat.isSymbolicLink()) throw Error("registration_inventory_unsafe");
-    const value = JSON.parse(await fs.readFile(file, "utf8")) as Inventory;
-    if (value?.schemaVersion !== 2 || !value.entries || typeof value.entries !== "object" || Array.isArray(value.entries)) throw Error("registration_inventory_invalid");
-    for (const [id, entry] of Object.entries(value.entries)) { validate(entry); if (identity(entry) !== id) throw Error("registration_inventory_invalid"); }
-    return value;
+    const value = JSON.parse(await fs.readFile(file, "utf8")) as { schemaVersion: number; entries: Record<string, RegistrationEntry> };
+    if (![1, 2].includes(value?.schemaVersion) || !value.entries || typeof value.entries !== "object" || Array.isArray(value.entries)) throw Error("registration_inventory_invalid");
+    // 1.4.0 stored the same ownership identities without installationId. Validate
+    // every legacy entry before deriving the added field. Reads stay read-only;
+    // the next successful inventory save persists v2 without dropping any lease.
+    for (const [id, entry] of Object.entries(value.entries)) {
+      validate(entry, value.schemaVersion === 2);
+      if (identity(entry) !== id) throw Error("registration_inventory_invalid");
+    }
+    return { schemaVersion: 2, entries: Object.fromEntries(Object.entries(value.entries).map(([id, entry]) =>
+      [id, value.schemaVersion === 1 ? { ...entry, installationId: installationId(root, entry.extensionPath) } : entry])) };
   } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return { schemaVersion: 2, entries: {} }; throw error; }
 }
 async function locked<T>(root: string, action: (state: Inventory) => Promise<T>): Promise<T> {

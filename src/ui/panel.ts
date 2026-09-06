@@ -22,6 +22,8 @@ export interface EditorLmPanelState {
 }
 
 export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
+  const he = state.interfaceLocale === "he";
+  const t = (en: string, hebrew: string) => he ? hebrew : en;
   const nonce = randomBytes(16).toString("base64");
   const usageConsentAccepted = state.usageConsentAccepted ?? true;
   const accountState = state.accountState ?? "active";
@@ -30,12 +32,12 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
     ? Date.parse(state.accountDisplay.snapshot.expiresAt) : NaN;
   const refreshDelay = Number.isFinite(snapshotExpiry) ? Math.max(1, Math.min(300_001, snapshotExpiry - Date.now() + 1)) : undefined;
   const action = !usageConsentAccepted
-    ? '<button class="primary" data-command="open-welcome">Review Usage Terms</button>'
+    ? `<button class="primary" data-command="open-welcome">${t("Review Usage Terms", "עיון בתנאי השימוש")}</button>`
     : state.primaryAction && setupAllowed
-      ? getActionButton(state.primaryAction)
+      ? getActionButton(state.primaryAction, he)
       : getAccountAction(accountState, { sentEmail: state.signInEmail, ...state.signInForm }, state.interfaceLocale);
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${he ? "he" : "en"}" dir="${he ? "rtl" : "ltr"}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -54,7 +56,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
     .metric span { color: var(--vscode-descriptionForeground); }
     .metric strong { font-size: 15px; }
     code { color: var(--vscode-textPreformat-foreground); font-family: var(--vscode-editor-font-family); }
-    button { background: var(--vscode-button-background); border: 0; border-radius: 3px; color: var(--vscode-button-foreground); cursor: pointer; font: inherit; padding: 8px 10px; text-align: left; width: 100%; }
+    button { background: var(--vscode-button-background); border: 0; border-radius: 3px; color: var(--vscode-button-foreground); cursor: pointer; font: inherit; padding: 8px 10px; text-align: start; width: 100%; }
     button:hover { background: var(--vscode-button-hoverBackground); }
     .account-balance { border-top: 1px solid var(--vscode-widget-border); margin: 12px 0; padding-top: 12px; }
     .account-balance p { margin: 5px 0; }
@@ -69,14 +71,14 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
 </head>
 <body>
   <main>
-    <p class="status">Project: ${state.initialized ? "initialized" : "not initialized"}</p>
-    ${getAccountStatusHtml(accountState, state.accountStatusError)}
-    ${state.signInEmail ? `<div class="notice"><p><strong>Check your email to finish registration.</strong></p><p>EditorLM sent a confirmation link to <code>${escapeHtml(state.signInEmail)}</code>.</p><p>Open the email, click the link, and allow the browser to return to VS Code. Keep VS Code open. If it does not arrive, check Spam or Junk.</p></div>` : ""}
+    <p class="status">${t("Project", "פרויקט")}: ${state.initialized ? t("initialized", "מוגדר") : t("not initialized", "טרם הוגדר")}</p>
+    ${getAccountStatusHtml(accountState, state.accountStatusError, he)}
+    ${state.signInEmail ? `<div class="notice"><p><strong>${t("Check your email to finish registration.", "בדוק את הדואר להשלמת ההרשמה.")}</strong></p><p>${t("EditorLM sent a confirmation link to", "EditorLM שלח קישור אישור לכתובת")} <code dir="ltr">${escapeHtml(state.signInEmail)}</code>.</p><p>${t("Open the email, click the link, and allow the browser to return to VS Code. Keep VS Code open. If it does not arrive, check Spam or Junk.", "פתח את ההודעה, לחץ על הקישור ואפשר לדפדפן לחזור ל־VS Code. השאר את VS Code פתוח. אם ההודעה לא הגיעה, בדוק בדואר הזבל.")}</p></div>` : ""}
     ${action}
-    ${state.initialized && usageConsentAccepted ? '<div class="agent-direction">Ask the agent how to continue</div>' : ""}
-    ${getAccountBalanceHtml(state.accountDisplay)}
-    ${!["signed-out", "unconfigured"].includes(accountState) ? `<button data-command="my-account">My Account</button><p><button data-command="sign-out">${state.interfaceLocale === "he" ? "התנתק או החלף חשבון" : "Sign out or change account"}</button></p><details class="account-options"><summary>Account options</summary><button data-command="refresh-account">Refresh balance</button></details>` : ""}
-    ${state.initialized && state.sourceInventory ? getSourceInventoryHtml(state.sourceInventory, state.basicProcessing) : ""}
+    ${state.initialized && usageConsentAccepted ? `<div class="agent-direction">${t("Ask the agent how to continue", "שאל את הסוכן כיצד להמשיך")}</div>` : ""}
+    ${getAccountBalanceHtml(state.accountDisplay, he)}
+    ${!["signed-out", "unconfigured"].includes(accountState) ? `<button data-command="my-account">${t("My Account", "החשבון שלי")}</button><p><button data-command="sign-out">${t("Sign out or change account", "התנתק או החלף חשבון")}</button></p><details class="account-options"><summary>${t("Account options", "אפשרויות החשבון")}</summary><button data-command="refresh-account">${t("Refresh balance", "רענן יתרה")}</button></details>` : ""}
+    ${state.initialized && state.sourceInventory ? getSourceInventoryHtml(state.sourceInventory, state.basicProcessing, he) : ""}
   </main>
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
@@ -90,83 +92,88 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
 </html>`;
 }
 
-function getAccountStatusHtml(accountState: EditorLmAccountState, statusError?: string): string {
+function getAccountStatusHtml(accountState: EditorLmAccountState, statusError?: string, he = false): string {
+  const t = (en: string, hebrew: string) => he ? hebrew : en;
   if (accountState === "active") {
-    return '<p class="status account-active">EditorLM account: registered</p>';
+    return `<p class="status account-active">${t("EditorLM account: registered", "חשבון EditorLM: רשום")}</p>`;
   }
   const message = accountState === "unconfigured"
-    ? "EditorLM account service is not configured."
+    ? t("EditorLM account service is not configured.", "שירות חשבון EditorLM אינו מוגדר.")
     : accountState === "invited"
-      ? "Your account is awaiting activation. Contact the beta owner."
+      ? t("Your account is awaiting activation. Contact the beta owner.", "החשבון ממתין להפעלה. פנה למנהל הבטא.")
       : accountState === "suspended"
-        ? "Your account is paused. Your tokens and local files are kept. Open My Account or contact the beta owner."
+        ? t("Your account is paused. Your tokens and local files are kept. Open My Account or contact the beta owner.", "החשבון מושהה. הטוקנים והקבצים המקומיים נשמרו. פתח את החשבון שלי או פנה למנהל הבטא.")
       : accountState === "closing"
-        ? "Your account is closing. New service work is disabled. Open My Account to check its progress."
+        ? t("Your account is closing. New service work is disabled. Open My Account to check its progress.", "החשבון בתהליך סגירה. פעולות שירות חדשות מושבתות. פתח את החשבון שלי לבדיקת ההתקדמות.")
       : accountState === "deleted"
-        ? "Your account is closed. Your local project files are unchanged."
+        ? t("Your account is closed. Your local project files are unchanged.", "החשבון סגור. קובצי הפרויקט המקומיים לא שונו.")
       : accountState === "missing"
-        ? "You are signed in, but your EditorLM account record was not found. Retry, or contact the beta owner."
+        ? t("You are signed in, but your EditorLM account record was not found. Retry, or contact the beta owner.", "התחברת, אך רישום החשבון לא נמצא. נסה שוב או פנה למנהל הבטא.")
       : accountState === "unavailable"
-        ? `EditorLM could not verify your account status.${statusError ? ` ${accountStatusDetail(statusError)}` : ""}`
-        : "Sign in to your EditorLM account.";
-  return `<p class="warning"><strong>EditorLM account</strong><br>${escapeHtml(message)}</p>`;
+        ? `${t("EditorLM could not verify your account status.", "EditorLM לא הצליח לבדוק את מצב החשבון.")}${statusError ? ` ${accountStatusDetail(statusError, he)}` : ""}`
+        : t("Sign in to your EditorLM account.", "התחבר לחשבון EditorLM שלך.");
+  return `<p class="warning"><strong>${t("EditorLM account", "חשבון EditorLM")}</strong><br>${escapeHtml(message)}</p>`;
 }
 
-function accountStatusDetail(error: string): string {
-  if (error === "editorlm_account_refresh_busy") return "Another VS Code window is refreshing it; wait briefly and retry.";
-  if (error === "editorlm_account_refresh_timeout") return "The refresh timed out; check the connection and retry.";
-  if (error === "editorlm_account_configuration_invalid" || error === "editorlm_account_response_invalid") return "Please retry. If this continues, contact the beta owner.";
-  return "Check your connection and retry.";
+function accountStatusDetail(error: string, he: boolean): string {
+  const t = (en: string, hebrew: string) => he ? hebrew : en;
+  if (error === "editorlm_account_refresh_busy") return t("Another VS Code window is refreshing it; wait briefly and retry.", "חלון אחר של VS Code מרענן את החשבון. המתן מעט ונסה שוב.");
+  if (error === "editorlm_account_refresh_timeout") return t("The refresh timed out; check the connection and retry.", "תם הזמן לרענון. בדוק את החיבור ונסה שוב.");
+  if (error === "editorlm_account_configuration_invalid" || error === "editorlm_account_response_invalid") return t("Please retry. If this continues, contact the beta owner.", "נסה שוב. אם התקלה נמשכת, פנה למנהל הבטא.");
+  return t("Check your connection and retry.", "בדוק את החיבור ונסה שוב.");
 }
 
 function getAccountAction(accountState: EditorLmAccountState, signInForm: SignInFormState, locale?: string): string {
-  if (accountState === "unavailable" || accountState === "missing") return '<button class="primary" data-command="refresh-account">Retry connection</button>';
+  if (accountState === "unavailable" || accountState === "missing") return `<button class="primary" data-command="refresh-account">${locale === "he" ? "נסה להתחבר שוב" : "Retry connection"}</button>`;
   if (accountState !== "signed-out") return "";
   return getSignInFormHtml("start-sign-in", signInForm, locale);
 }
 
-function getAccountBalanceHtml(display?: EditorLmAccountDisplay): string {
+function getAccountBalanceHtml(display?: EditorLmAccountDisplay, he = false): string {
+  const t = (en: string, hebrew: string) => he ? hebrew : en;
   if (!display || display.state === "signed-out" || display.state === "unconfigured") return "";
   const snapshot = display.snapshot;
-  if (!snapshot) return '<p class="account-time">Embedding balance unavailable. Open My Account or retry.</p>';
+  if (!snapshot) return `<p class="account-time">${t("Embedding balance unavailable. Open My Account or retry.", "יתרת טוקני ההטמעה אינה זמינה. פתח את החשבון שלי או נסה שוב.")}</p>`;
   const available = snapshot.allowanceTokens - snapshot.usedTokens - snapshot.reservedTokens;
-  const updated = escapeHtml(new Date(snapshot.fetchedAt).toLocaleString());
-  return `<section class="account-balance" aria-label="Embedding tokens">
-    ${display.stale ? '<p class="warning">Last known balance — not refreshed.</p>' : ""}
-    <p>Available embedding tokens</p><strong>${available.toLocaleString("en-US")}</strong>
-    <details><summary>Balance details</summary>
-      <p>Used: ${snapshot.usedTokens.toLocaleString("en-US")}</p>
-      <p>Reserved for work in progress: ${snapshot.reservedTokens.toLocaleString("en-US")}</p>
-      <p class="account-time">Updated: ${updated}</p>
+  const updated = escapeHtml(new Date(snapshot.fetchedAt).toLocaleString(he ? "he-IL" : "en-US"));
+  return `<section class="account-balance" aria-label="${t("Embedding tokens", "טוקני הטמעה")}">
+    ${display.stale ? `<p class="warning">${t("Last known balance — not refreshed.", "היתרה האחרונה הידועה — לא רועננה.")}</p>` : ""}
+    <p>${t("Available embedding tokens", "טוקני הטמעה זמינים")}</p><strong>${available.toLocaleString("en-US")}</strong>
+    <details><summary>${t("Balance details", "פירוט היתרה")}</summary>
+      <p>${t("Used", "נוצלו")}: ${snapshot.usedTokens.toLocaleString("en-US")}</p>
+      <p>${t("Reserved for work in progress", "שמורים לעבודה בתהליך")}: ${snapshot.reservedTokens.toLocaleString("en-US")}</p>
+      <p class="account-time">${t("Updated", "עודכן")}: ${updated}</p>
     </details>
-    ${display.stale ? `<p class="account-time">Last updated: ${updated}</p>` : ""}
-    ${!display.stale && display.state === "active" && available === 0 ? '<p class="notice">No embedding tokens available. Open My Account to request more. Running out of tokens does not disable managed skills.</p>' : ""}
+    ${display.stale ? `<p class="account-time">${t("Last updated", "עדכון אחרון")}: ${updated}</p>` : ""}
+    ${!display.stale && display.state === "active" && available === 0 ? `<p class="notice">${t("No embedding tokens available. Open My Account to request more. Running out of tokens does not disable managed skills.", "אין טוקני הטמעה זמינים. פתח את החשבון שלי לבקשת תוספת. הסקילים המנוהלים נשארים זמינים גם ללא יתרת טוקנים.")}</p>` : ""}
   </section>`;
 }
 
-function getActionButton(action: PanelAction): string {
-  if (action === "open-welcome") return '<button class="primary" data-command="open-welcome">Review Usage Terms</button>';
+function getActionButton(action: PanelAction, he: boolean): string {
+  if (action === "open-welcome") return `<button class="primary" data-command="open-welcome">${he ? "עיון בתנאי השימוש" : "Review Usage Terms"}</button>`;
   return action === "open-setup"
-    ? '<button class="primary" data-command="open-setup">Choose Languages and Agents</button>'
+    ? `<button class="primary" data-command="open-setup">${he ? "בחירת שפות וסוכנים" : "Choose Languages and Agents"}</button>`
     : "";
 }
 
 function getSourceInventoryHtml(
   inventory: SourceInventory,
   basicProcessing?: BasicProcessingSummary,
+  he = false,
 ): string {
+  const t = (en: string, hebrew: string) => he ? hebrew : en;
   const registered = basicProcessing?.registered ?? 0;
   const pending = basicProcessing?.pendingRegistration ?? inventory.unprocessed.length;
   const failed = basicProcessing?.failed ?? 0;
   return `<section class="metrics">
-    <p class="status">File registration</p>
-    ${getMetric("Source files", inventory.unprocessed.length)}
-    ${getMetric("Registered", registered)}
-    ${getMetric("Pending registration", pending)}
-    ${getMetric("Registration failures", failed)}
-    ${getMetric("Unsupported files", inventory.unsupported.length)}
-    ${getMetric("Possible files outside <code>sources</code>", inventory.needsPlacementReview.length)}
-    ${getMetric("Excluded files", inventory.excludedCount)}
+    <p class="status">${t("File registration", "רישום קבצים")}</p>
+    ${getMetric(t("Source files", "קובצי מקור"), inventory.unprocessed.length)}
+    ${getMetric(t("Registered", "רשומים"), registered)}
+    ${getMetric(t("Pending registration", "ממתינים לרישום"), pending)}
+    ${getMetric(t("Registration failures", "כשלים ברישום"), failed)}
+    ${getMetric(t("Unsupported files", "קבצים לא נתמכים"), inventory.unsupported.length)}
+    ${getMetric(t("Possible files outside <code>sources</code>", "קבצים לבדיקה מחוץ ל־<code>sources</code>"), inventory.needsPlacementReview.length)}
+    ${getMetric(t("Excluded files", "קבצים מוחרגים"), inventory.excludedCount)}
   </section>`;
 }
 

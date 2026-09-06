@@ -2235,7 +2235,9 @@ test("language setup uses the dedicated capability view", async () => {
 test("registration does not inherit a saved setup language", async () => {
   const source = await readFile("src/extension.ts", "utf8");
   const provider = source.slice(source.indexOf("const provider: EditorLmPanelProvider"), source.indexOf("context.subscriptions.push(accountService"));
-  assert.doesNotMatch(provider, /globalState|interfaceLocale/);
+  assert.doesNotMatch(provider, /globalState/);
+  assert.match(provider, /getInterfaceLocale/);
+  assert.match(source, /getWorkspaceRoot\(\) \? context.workspaceState.get\(interfaceLocaleKey\) : "en"/);
   assert.match(source, /private readonly interfaceLocale: \(\) => string = \(\) => "en"/);
 });
 
@@ -2292,8 +2294,10 @@ test("folder opening explicitly pins the selected folder to the EditorLM profile
     extensionSource.indexOf("async function openEditorLmProjectFolder"),
     extensionSource.indexOf("async function", extensionSource.indexOf("async function openEditorLmProjectFolder") + 1),
   );
-  assert.doesNotMatch(openFolderHelper, /showOpenDialog/);
-  assert.match(openFolderHelper, /prepareSetupFolder\(folderPath, protectedPaths, homedir\(\)\)/);
+  assert.match(openFolderHelper, /showOpenDialog/);
+  assert.match(openFolderHelper, /canSelectFiles: false, canSelectFolders: true, canSelectMany: false/);
+  assert.match(openFolderHelper, /if \(!selected\?\.length\) return false/);
+  assert.match(openFolderHelper, /prepareSetupFolder\(folderPath, protectedPaths, homedir\(\), true\)/);
   assert.match(openFolderHelper, /getEditorLmOpenFolderCommand\(folder\)/);
   assert.match(openFolderHelper, /executeCommand\(request\.command, request\.folder, request\.options\)/);
   assert.doesNotMatch(extensionSource, /executeCommand\("vscode\.openFolder", undefined, false\)/);

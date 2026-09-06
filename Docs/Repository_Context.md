@@ -73,11 +73,11 @@ The owner started the Accounts and Billing implementation on 2026-09-05. The cur
 
 | Document | Purpose |
 | --- | --- |
-| [Release Readiness](Operations/Release_Readiness.md) | 2.0.4 Windows owner-test callback serialization correction; 2.0.3 sidebar/English screenshots, recorded account-server deployment and remaining hosted/native acceptance gates; historical candidates are labeled separately. |
+| [Release Readiness](Operations/Release_Readiness.md) | 2.0.5 owner-test fixes for setup progress/cancellation, legacy registration compatibility, shared English-default UI and native same-window folder selection; deployment evidence and remaining native acceptance gates. |
 | [2.0.0 Windows beta release notes](Operations/Release_2.0.0.md) | Short tester handoff: changes, free tokens, installation/email steps, unsigned status, privacy and support; live acceptance remains explicit. |
 | [2.0.1 registration update](Operations/Release_2.0.1.md) | Inline email form, fresh signup after the approved owner test reset, unsigned installer and remaining acceptance checks. |
 | [Stage 12 — Evaluation, Privacy, and Packaging](Operations/12_Evaluation_Privacy_and_Packaging.md) | The detailed evaluation procedures behind the release gate. |
-| [Windows Installer](Operations/Windows_Installer.md) | Windows setup, single-window/inline-folder corrections, visible logout, guarded owner-only beta reset, owned-registration cleanup/retry, offline publication and protected signing-key backup/recovery. |
+| [Windows Installer](Operations/Windows_Installer.md) | Windows setup, native same-window folder chooser, English-default shared UI, sidebar-only logout, legacy ownership migration, guarded owner-only beta reset, cleanup/retry, offline publication and protected signing-key backup/recovery. |
 | [macOS Installer](Operations/macOS_Installer.md) | The unsigned macOS beta bundle and its activation flow. |
 | [Managed Service Deployment](Operations/Managed_Service_Deployment.md) | Exact-release smoke and opt-in Render deployment/rollback workflow; direct auto-deployment is disabled in the Blueprint. Protected CI activation, reconciliation of the historical compute plan and hosted acceptance remain gates. |
 

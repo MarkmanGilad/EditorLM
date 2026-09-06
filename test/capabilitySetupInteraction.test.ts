@@ -6,8 +6,10 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { loadCapabilitySetupModel, readCapabilitySetupDefaults } from "../src/capabilities/setupDefaults.js";
 import type { CapabilityRelease } from "../src/capabilities/contracts.js";
+import { readSetupProgress } from "../src/capabilities/setupProgress.js";
 import { capabilitySetupHtml } from "../src/ui/capabilitySetup.js";
 import { capabilityMessage, hostConsentText, setupConfirmationText } from "../src/ui/capabilityMessages.js";
+import { CapabilityManager } from "../src/capabilities/manager.js";
 
 // Execute the real webview script against a minimal DOM. No VS Code, downloads
 // or browser installation; these assertions cover behavior, not visual layout.
@@ -22,7 +24,7 @@ function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unk
     append(...items: unknown[]) { this.children.push(...items); }
   }
   const elements = new Map<string, Element>();
-  for (const id of ["project-folder-step", "project-folder-title", "project-folder", "folder-error", "open-project", "folder-back", "sign-out"]) elements.set(id, new Element(id));
+  for (const id of ["project-folder-step", "project-folder-title", "folder-error", "open-project", "folder-back"]) elements.set(id, new Element(id));
   elements.get("project-folder-step")!.hidden = true;
   for (const id of ["interface", "conversation", "artifact", "install", "confirm", "cancel", "retry", "verify", "resume", "choices", "confirmation", "summary", "status", "host-status", "done", "selection-hint", "setup-note", "progress", "connection-help", "technical-details", "technical-section", "diagnostics", "diagnostic-section"]) elements.set(id, new Element(id));
   const inputs = ["provider.codex", "provider.claude-code"].map(value => { const el = new Element(); el.value = value; el.type = "checkbox"; return el; });
@@ -47,8 +49,8 @@ function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unk
 }
 
 test("pre-project onboarding explains the folder inline before any explicit folder action", () => {
-  const page = render({ revision: "pre-project:account", preProject: true, ids: ["provider.codex"], projectFolder: "C:/Documents/My Project" });
-  assert.match(page.html, /Next: name your project folder here/);
+  const page = render({ revision: "pre-project:account", preProject: true, ids: ["provider.codex"] });
+  assert.match(page.html, /Next: choose a project folder/);
   assert.match(page.html, /Nothing is downloaded until you confirm/);
   assert.equal(page.inputs[0].checked, true);
   page.submit();
@@ -60,35 +62,30 @@ test("pre-project onboarding explains the folder inline before any explicit fold
   page.submit();
   page.elements.get("open-project")!.onclick!();
   assert.equal(page.messages.at(-1).action, "chooseProject");
-  assert.equal(page.messages.at(-1).projectFolder, "C:/Documents/My Project");
+  assert.equal(page.messages.at(-1).projectFolder, undefined);
   assert.deepEqual(Array.from(page.messages.at(-1).hosts), ["provider.codex"]);
   assert.equal(page.elements.get("install")!.disabled, true);
-  assert.equal(page.elements.get("sign-out")!.disabled, true);
   const count = page.messages.length;
   page.elements.get("open-project")!.onclick!();
   assert.equal(page.messages.length, count);
   page.receive({ folderError: "Choose an empty folder" });
   assert.equal(page.elements.get("folder-error")!.textContent, "Choose an empty folder");
   assert.equal(page.elements.get("open-project")!.disabled, false);
-  assert.equal(page.elements.get("sign-out")!.disabled, false);
-  page.elements.get("project-folder")!.value = "C:/Documents/Another Project";
-  page.submit(); // Enter from the folder field follows the same explicit action.
-  assert.equal(page.messages.at(-1).projectFolder, "C:/Documents/Another Project");
+  page.elements.get("open-project")!.onclick!();
+  assert.equal(page.messages.at(-1).action, "chooseProject");
   page.receive({ resumeChoices: true });
   assert.equal(page.elements.get("install")!.disabled, false);
   assert.equal(page.elements.get("project-folder-step")!.hidden, true);
 });
 
-test("folder input and logout are localized, and an empty path does not leave setup", () => {
+test("folder selection is localized and logout is absent from the setup page", () => {
   for (const locale of ["en", "he"]) {
     const page = render({ revision: "pre-project", preProject: true, ids: ["provider.codex"] }, undefined, locale);
     page.submit();
     page.elements.get("open-project")!.onclick!();
-    assert.ok(page.elements.get("folder-error")!.textContent);
-    assert.equal(page.messages.some(message => message.action === "chooseProject"), false);
-    assert.match(page.html, locale === "he" ? /התנתק או החלף חשבון/ : /Sign out/);
-    page.elements.get("sign-out")!.onclick!();
-    assert.equal(page.messages.at(-1).action, "signOut");
+    assert.equal(page.messages.at(-1).action, "chooseProject");
+    assert.doesNotMatch(page.html, /id="project-folder"|sign-out|signOut/);
+    assert.match(page.html, locale === "he" ? /בחר תיקיית פרויקט/ : /Choose project folder/);
   }
 });
 
@@ -122,6 +119,72 @@ test("setup shows one stage at a time, keeps consent visible and hides technical
   assert.equal(page.elements.get("diagnostics")!.textContent, "Local backup retained");
   page.receive({ state: "unexpected-internal-state" });
   assert.equal(page.elements.get("status")!.textContent, "Working…");
+});
+
+test("real transaction cancellation reaches the webview before any project or host state exists", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-cancel-progress-"));
+  const page = render({ revision: "r", ids: ["provider.codex"] });
+  let decide!: (value: boolean) => void;
+  let show!: () => void;
+  const shown = new Promise<void>(resolve => { show = resolve; });
+  let effects = 0, hostReads = 0;
+  const manager = new CapabilityManager({ root, scope: "fixture", handlers: new Map(),
+    gateway: { resolve: async () => ({ releases: [], totalBytes: 0 }), authorize: async () => {}, asset: async () => { effects++; return new Response(); } },
+    confirm: async () => new Promise<boolean>(resolve => { decide = resolve; page.receive({ confirmationId: "first", summary: "Review" }); show(); }),
+  });
+  const service = { dispatch: async (request: Record<string, unknown>) => manager.status(String(request.operation_id)),
+    hostStatus: async () => { hostReads++; throw Error("capability_project_not_configured"); } };
+  try {
+    page.submit();
+    const operation = await manager.install([{ id: "provider.codex" }], "cancel-fixture");
+    await shown;
+    page.receive(await readSetupProgress(service, operation.operationId));
+    assert.equal(page.elements.get("confirmation")!.hidden, false);
+    page.elements.get("cancel")!.onclick!();
+    decide(page.messages.at(-1).accepted);
+    await manager.settled(operation.operationId);
+    page.receive(await readSetupProgress(service, operation.operationId));
+    assert.equal(hostReads, 0);
+    assert.equal(effects, 0);
+    assert.equal(page.elements.get("choices")!.hidden, false);
+    assert.equal(page.elements.get("install")!.disabled, false);
+    page.submit();
+    page.receive({ confirmationId: "second", summary: "Review again" });
+    assert.equal(page.elements.get("confirm")!.disabled, false);
+    assert.equal(page.elements.get("cancel")!.disabled, false);
+    page.elements.get("confirm")!.onclick!();
+    assert.equal(page.messages.at(-1).confirmationId, "second");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("progress and terminal failures leave confirmation even when host diagnostics are unavailable", async () => {
+  const page = render({ revision: "r", ids: ["provider.codex"] });
+  page.submit();
+  page.receive({ confirmationId: "install", summary: "Approve" });
+  page.elements.get("confirm")!.onclick!();
+  let state = "awaiting_confirmation", hostReads = 0;
+  const service = { dispatch: async () => ({ state, ...(state === "failed" ? { error: "registration_inventory_invalid" } : {}) }),
+    hostStatus: async () => { hostReads++; throw Error("capability_state_repair_required"); } };
+  for (state of ["downloading", "verifying", "applying", "awaiting_host_reload", "failed"]) {
+    const progress = await readSetupProgress(service, "operation");
+    page.receive({ ...progress, error: progress.error ? capabilityMessage(progress.error, "en") : undefined });
+    assert.equal(page.elements.get("confirmation")!.hidden, true);
+    assert.equal(page.elements.get("progress")!.hidden, false);
+    assert.equal(page.elements.get("verify")!.hidden, state !== "awaiting_host_reload");
+  }
+  assert.equal(hostReads, 2);
+  assert.equal(page.elements.get("resume")!.hidden, false);
+  assert.match(page.elements.get("status")!.textContent, /ownership data is invalid/);
+});
+
+test("an interrupted operation offers explicit resume after VS Code reload", () => {
+  const page = render({ revision: "r", ids: ["provider.codex"] });
+  for (const state of ["awaiting_confirmation", "downloading", "verifying", "applying"]) {
+    page.receive({ state, canResume: true });
+    assert.equal(page.elements.get("resume")!.hidden, false);
+    assert.equal(page.elements.get("resume")!.disabled, false);
+    assert.match(page.elements.get("status")!.textContent, /Setup was interrupted/);
+  }
 });
 
 test("confirmation separates package identities from consent and reports assistant download uncertainty", () => {

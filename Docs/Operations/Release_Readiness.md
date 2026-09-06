@@ -1,6 +1,48 @@
 # Release Readiness
 
-## Current owner-test correction — 2.0.4, 2026-09-06
+## Current owner-test correction — 2.0.5, 2026-09-06
+
+Owner testing found a stuck Back to choices button, mixed English/Hebrew UI,
+an unwanted main-page logout button, an awkward prefilled folder path, and a
+second apparent freeze after native agent installation. Read-only inspection of
+the local installation journal confirmed one cancelled operation and a later
+failed operation with `registration_inventory_invalid`. The local ownership
+inventory is valid legacy schema 1 from 1.4.0, not corrupt account data.
+
+The client now:
+
+- Observes transaction progress independently of optional host diagnostics.
+  Cancellation returns to editable choices, and install failures show safe errors
+  and retry instead of leaving the disabled approval screen visible.
+- Reads validated schema-1 ownership entries without changing host configuration;
+  the next inventory save adds schema-2 installation identities and keeps every
+  old entry. Invalid entries still fail closed. No live inventory was changed
+  during diagnosis/testing.
+- Starts new setup in English, ignores the legacy global language, and shares an
+  explicit interface choice across the wizard, sidebar and welcome page. A
+  workspace-local choice survives reload; a folder handoff preserves languages
+  and packages only for the selected folder/account. Chat/document choices stay
+  separate from interface language.
+- Keeps sign-out/change-account only in the sidebar. The separate folder step
+  opens VS Code's native folder chooser for an existing folder or a new folder
+  created there; `forceReuseWindow: true` keeps the selected EditorLM profile in
+  the same window. No default My Project folder or full-path input remains.
+- Reopens unfinished setup after reload and offers explicit resume. It does not
+  automatically install/retry packages on startup.
+
+Release verification passed: **379 Node tests, zero failures, two optional skips**
+(381 total), including **103 managed-service Python tests**. VSIX isolation,
+tokenizer/WASM checks and Inno compilation passed. The 2.0.5 EXE/VSIX pair is
+in `release/` and has not been launched. The old 2.0.4 VSIX was deleted; the 2.0.4
+EXE is still locked by its running installer and must be removed only after that
+installer closes. It was not terminated. Artifact hashes and results are in the
+execution evidence. Native post-fix acceptance remains **open**, including
+same-window folder selection, visual language/layout checks, full selected-agent
+installation/connection, cancellation/retry and logout/account switching. VS Code
+and provider-owned dialogs follow their own language settings. No deployment or
+automatic sync setting changed; capabilities-1.4.0 remains in use.
+
+## Historical owner-test correction — 2.0.4, 2026-09-06
 
 The owner's 2.0.3 screenshot confirms the EditorLM sidebar is selected and both
 registration surfaces use English. Email submission instead displayed the generic

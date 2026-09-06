@@ -1,8 +1,8 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 
-/** Only a deliberately submitted, empty local folder can become a new project. */
-export async function prepareSetupFolder(value: unknown, protectedPaths: string[], home: string): Promise<string> {
+/** Validate a deliberate folder selection; never change existing contents. */
+export async function prepareSetupFolder(value: unknown, protectedPaths: string[], home: string, existingSelection = false): Promise<string> {
   if (typeof value !== "string" || !value.trim() || value.length > 1024 || /[\x00-\x1f]/.test(value)) throw Error("project_folder_invalid");
   const target = path.resolve(value.trim());
   if (!path.isAbsolute(value.trim()) || /^[\\/]{2}/.test(value.trim())) throw Error("project_folder_invalid");
@@ -29,6 +29,10 @@ export async function prepareSetupFolder(value: unknown, protectedPaths: string[
       if (parent === ancestor) throw Error("project_folder_invalid");
       ancestor = parent;
     }
+  }
+  if (existingSelection) {
+    if (!(await fs.stat(target)).isDirectory()) throw Error("project_folder_invalid");
+    return target;
   }
   try { if ((await fs.readdir(target)).length) throw Error("project_folder_not_empty"); }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }

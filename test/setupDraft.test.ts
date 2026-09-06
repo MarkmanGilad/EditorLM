@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createPendingCapabilitySetup, readPendingCapabilitySetup } from "../src/capabilities/setupDraft.js";
+import { createPendingCapabilitySetup, readPendingCapabilitySetup, pendingSetupMatchesProject } from "../src/capabilities/setupDraft.js";
+import { resolve } from "node:path";
 
 test("pre-project capability choices are account-bound, validated and expire", () => {
   const draft = createPendingCapabilitySetup({ accountSubject: "account-1", locale: "he",
@@ -13,4 +14,17 @@ test("pre-project capability choices are account-bound, validated and expire", (
   assert.throws(() => createPendingCapabilitySetup({ accountSubject: "account-1", locale: "en",
     ids: ["provider.codex"], hosts: ["claude-code"], conversation: "English", artifact: "English" }, 1_000),
   (error: any) => error.code === "capability_provider_required");
+});
+
+test("folder handoff keeps languages and agents bound to the selected folder, not another window", () => {
+  const project = resolve("test-selected-folder");
+  const draft = createPendingCapabilitySetup({ accountSubject: "account-1", locale: "he", targetProject: project,
+    ids: ["provider.codex", "provider.claude-code"], hosts: ["codex", "claude-code"], conversation: "Hebrew", artifact: "French" }, 1_000);
+  const reloaded = readPendingCapabilitySetup(JSON.parse(JSON.stringify(draft)), "account-1", 2_000)!;
+  assert.deepEqual(reloaded, draft);
+  assert.equal(pendingSetupMatchesProject(reloaded, project), true);
+  assert.equal(pendingSetupMatchesProject(reloaded, resolve("unrelated-window")), false);
+  assert.equal(pendingSetupMatchesProject(reloaded, undefined), false);
+  if (process.platform === "win32") assert.equal(pendingSetupMatchesProject(reloaded, project.toUpperCase()), true);
+  assert.equal(readPendingCapabilitySetup({ ...draft, targetProject: "relative" }, "account-1", 2_000), undefined);
 });

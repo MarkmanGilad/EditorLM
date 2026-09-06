@@ -16,6 +16,9 @@ test("explicit project folder creation accepts only empty local, non-protected l
     assert.equal(await prepareSetupFolder(target, [protectedRoot], home), target);
     await writeFile(join(target, "keep.txt"), "user content");
     await assert.rejects(prepareSetupFolder(target, [protectedRoot], home), /not_empty/);
+    assert.equal(await prepareSetupFolder(target, [protectedRoot], home, true), target);
+    assert.deepEqual(await readdir(target), ["keep.txt"], "Native selection preserves existing files");
+    await assert.rejects(prepareSetupFolder(join(target, "not-created"), [protectedRoot], home, true), /ENOENT/);
     for (const value of [undefined, "", "relative/path", "\\\\server\\share", "//server/share", `${target}\n`]) {
       await assert.rejects(prepareSetupFolder(value, [protectedRoot], home), /invalid/);
     }

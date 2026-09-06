@@ -20,46 +20,48 @@ export function shouldShowWelcome(state: WelcomeState): boolean {
 }
 
 export function getWelcomeHtml(state: WelcomeState): string {
+  const he = state.interfaceLocale === "he";
+  const t = (en: string, hebrew: string) => he ? hebrew : en;
   const nonce = randomBytes(16).toString("base64");
   const usageConsentAccepted = state.usageConsentAccepted ?? true;
   const accountReady = state.accountState === "active";
   const accountAction = state.accountState === "signed-out"
     ? getSignInFormHtml("editorlm-sign-in", { sentEmail: state.signInEmail, ...state.signInForm }, state.interfaceLocale)
     : state.accountState === "unavailable" || state.accountState === "missing"
-      ? '<button class="primary" data-command="refresh-account">Retry connection</button>'
+      ? `<button class="primary" data-command="refresh-account">${t("Retry connection", "נסה להתחבר שוב")}</button>`
       : accountReady
-        ? '<p class="success">EditorLM account registered.</p>'
-        : '<p class="status">EditorLM account service is unavailable.</p>';
+        ? `<p class="success">${t("EditorLM account registered.", "חשבון EditorLM רשום.")}</p>`
+        : `<p class="status">${t("EditorLM account service is unavailable.", "שירות חשבון EditorLM אינו זמין.")}</p>`;
   const currentStep = !usageConsentAccepted
-    ? `<h2>Before you continue</h2>
-      <p>Please accept both conditions. You’ll choose your AI assistant later. This does not approve a purchase or an assistant download.</p>
-      <label class="consent"><input id="local-tools-consent" type="checkbox"> Allow EditorLM's local tools, including embedding and semantic search, for my projects. Native agent trust controls still apply.</label>
-      <label class="consent"><input id="editorlm-token-consent" type="checkbox"> Embedding and semantic search use my EditorLM token allowance. This beta includes 2,000,000 tokens; I can request more from the beta owner. Codex or Claude subscriptions are paid separately to their providers.</label>
-      <div class="buttons"><button class="primary" data-command="accept-usage-consent" disabled>Accept and Continue</button></div>`
+    ? `<h2>${t("Before you continue", "לפני שממשיכים")}</h2>
+      <p>${t("Please accept both conditions. You’ll choose your AI assistant later. This does not approve a purchase or an assistant download.", "יש לאשר את שני התנאים. בחירת סוכן ה־AI תיעשה בהמשך. אישור זה אינו מאשר רכישה או הורדת סוכן.")}</p>
+      <label class="consent"><input id="local-tools-consent" type="checkbox"> ${t("Allow EditorLM's local tools, including embedding and semantic search, for my projects. Native agent trust controls still apply.", "אני מאשר שימוש בכלים המקומיים של EditorLM, כולל הטמעה וחיפוש סמנטי, בפרויקטים שלי. בקרות האמון של הסוכן עדיין חלות.")}</label>
+      <label class="consent"><input id="editorlm-token-consent" type="checkbox"> ${t("Embedding and semantic search use my EditorLM token allowance. This beta includes 2,000,000 tokens; I can request more from the beta owner. Codex or Claude subscriptions are paid separately to their providers.", "הטמעה וחיפוש סמנטי משתמשים במכסת הטוקנים שלי ב־EditorLM. הבטא כוללת 2,000,000 טוקנים; אפשר לבקש תוספת ממנהל הבטא. מנויי Codex או Claude משולמים בנפרד לספקים שלהם.")}</label>
+      <div class="buttons"><button class="primary" data-command="accept-usage-consent" disabled>${t("Accept and Continue", "אשר והמשך")}</button></div>`
     : !accountReady
     ? state.accountState === "invited"
-      ? '<h2>Your account is awaiting access</h2><p>You’re signed in. Contact the beta owner to activate your account.</p>'
+      ? `<h2>${t("Your account is awaiting access", "החשבון ממתין לאישור גישה")}</h2><p>${t("You’re signed in. Contact the beta owner to activate your account.", "התחברת. פנה למנהל הבטא להפעלת החשבון.")}</p>`
       : state.accountState === "suspended" || state.accountState === "closing" || state.accountState === "deleted"
-        ? `<h2>${state.accountState === "suspended" ? "Your account is paused" : state.accountState === "closing" ? "Your account is closing" : "Your account is closed"}</h2><p>Your local files are unchanged. Open My Account to check the account status.</p><div class="buttons"><button class="primary" data-command="my-account">My Account</button></div>`
+        ? `<h2>${state.accountState === "suspended" ? t("Your account is paused", "החשבון מושהה") : state.accountState === "closing" ? t("Your account is closing", "החשבון בתהליך סגירה") : t("Your account is closed", "החשבון סגור")}</h2><p>${t("Your local files are unchanged. Open My Account to check the account status.", "הקבצים המקומיים לא שונו. פתח את החשבון שלי לבדיקת מצב החשבון.")}</p><div class="buttons"><button class="primary" data-command="my-account">${t("My Account", "החשבון שלי")}</button></div>`
       : state.accountState === "missing"
-        ? `<h2>Your account needs attention</h2><p>You’re signed in, but the EditorLM account record was not found. Retry, or contact the beta owner.</p><div class="buttons">${accountAction}</div>`
+        ? `<h2>${t("Your account needs attention", "החשבון דורש בדיקה")}</h2><p>${t("You’re signed in, but the EditorLM account record was not found. Retry, or contact the beta owner.", "התחברת, אך רישום החשבון לא נמצא. נסה שוב או פנה למנהל הבטא.")}</p><div class="buttons">${accountAction}</div>`
       : state.accountState === "unavailable" || state.accountState === "unconfigured"
-        ? `<h2>We couldn’t connect to EditorLM</h2><p>Check your internet connection. If this continues, contact EditorLM support.</p><div class="buttons">${accountAction}</div>`
+        ? `<h2>${t("We couldn’t connect to EditorLM", "לא הצלחנו להתחבר ל־EditorLM")}</h2><p>${t("Check your internet connection. If this continues, contact EditorLM support.", "בדוק את החיבור לאינטרנט. אם התקלה נמשכת, פנה לתמיכת EditorLM.")}</p><div class="buttons">${accountAction}</div>`
         : state.signInEmail
-          ? `<h2>Check your email</h2>
-            <div class="notice"><p>We sent a sign-in link to <strong>${escapeHtml(state.signInEmail)}</strong>.</p>
-            <p>Open the email and click its confirmation link. Allow the browser to return you to VS Code.</p></div>
-            <p class="status">Keep this window open.</p><details${state.signInForm?.busy || state.signInForm?.error ? " open" : ""}><summary>Email hasn’t arrived?</summary><p>Check Spam or Junk and make sure the address is correct.</p>${accountAction}</details>`
-          : `<h2>Sign in to get started</h2><p>Enter your email and we’ll send you a sign-in link. No password to remember.</p>${accountAction}`
+          ? `<h2>${t("Check your email", "בדוק את הדואר שלך")}</h2>
+            <div class="notice"><p>${t("We sent a sign-in link to", "שלחנו קישור התחברות לכתובת")} <strong dir="ltr">${escapeHtml(state.signInEmail)}</strong>.</p>
+            <p>${t("Open the email and click its confirmation link. Allow the browser to return you to VS Code.", "פתח את ההודעה ולחץ על קישור האישור. אפשר לדפדפן להחזיר אותך ל־VS Code.")}</p></div>
+            <p class="status">${t("Keep this window open.", "השאר את החלון הזה פתוח.")}</p><details${state.signInForm?.busy || state.signInForm?.error ? " open" : ""}><summary>${t("Email hasn’t arrived?", "ההודעה לא הגיעה?")}</summary><p>${t("Check Spam or Junk and make sure the address is correct.", "בדוק בדואר הזבל וודא שהכתובת נכונה.")}</p>${accountAction}</details>`
+          : `<h2>${t("Sign in to get started", "התחבר כדי להתחיל")}</h2><p>${t("Enter your email and we’ll send you a sign-in link. No password to remember.", "הזן כתובת מייל ונשלח לך קישור התחברות. אין צורך לזכור סיסמה.")}</p>${accountAction}`
     : !state.workspaceOpen
-      ? `<h2>Let’s set up your project</h2><p>Choose your languages and AI assistant, then a folder for your documents.</p>
-        <div class="buttons"><button class="primary" data-command="open-setup">Continue setup</button></div>`
+      ? `<h2>${t("Let’s set up your project", "נגדיר את הפרויקט שלך")}</h2><p>${t("Choose your languages and AI assistant, then a folder for your documents.", "בחר שפות וסוכן AI, ולאחר מכן תיקייה למסמכים שלך.")}</p>
+        <div class="buttons"><button class="primary" data-command="open-setup">${t("Continue setup", "המשך הגדרה")}</button></div>`
       : !state.initialized
-        ? `<h2>Set up this folder</h2><p>Choose your languages and AI assistant for this project.</p>
-          <div class="buttons"><button class="primary" data-command="open-setup">Continue setup</button></div>`
-        : '<div class="agent-direction">Ask the agent how to continue</div>';
+        ? `<h2>${t("Set up this folder", "הגדרת התיקייה הזו")}</h2><p>${t("Choose your languages and AI assistant for this project.", "בחר שפות וסוכן AI לפרויקט הזה.")}</p>
+          <div class="buttons"><button class="primary" data-command="open-setup">${t("Continue setup", "המשך הגדרה")}</button></div>`
+        : `<div class="agent-direction">${t("Ask the agent how to continue", "שאל את הסוכן כיצד להמשיך")}</div>`;
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${he ? "he" : "en"}" dir="${he ? "rtl" : "ltr"}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -92,10 +94,9 @@ export function getWelcomeHtml(state: WelcomeState): string {
 </head>
 <body>
   <main>
-    <h1>Welcome to EditorLM</h1>
-    <p class="lead">Write with confidence, using your own documents.</p>
+    <h1>${t("Welcome to EditorLM", "ברוכים הבאים ל־EditorLM")}</h1>
+    <p class="lead">${t("Write with confidence, using your own documents.", "כתוב בביטחון, על בסיס המסמכים שלך.")}</p>
     ${currentStep}
-    ${!["signed-out", "unconfigured"].includes(state.accountState) ? `<p><button data-command="sign-out">${state.interfaceLocale === "he" ? "התנתק או החלף חשבון" : "Sign out or change account"}</button></p>` : ""}
   </main>
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();

@@ -1,6 +1,34 @@
 # Windows Installer
 
-## Email submission correction — 2.0.4, 2026-09-06
+## Current setup corrections — 2.0.5, 2026-09-06
+
+The owner now requests the normal VS Code folder chooser, superseding the 2.0.2
+inline full-path field below. After choosing languages and agents, Continue shows
+a separate explanation. **Choose project folder…** opens the native chooser;
+select an existing folder or create one there. The selected folder is validated,
+the account-bound choices are saved, and `vscode.openFolder` uses
+`forceReuseWindow: true` with the EditorLM profile. Cancel leaves choices editable.
+Selection itself does not install a shell or alter existing files. Test only in
+a dedicated test folder, never the development repository.
+
+English is the initial interface default, irrespective of legacy global settings.
+An explicit interface choice updates both setup and sidebar and survives the
+folder reload. The welcome/setup pages no longer have logout buttons; use the
+sidebar's account-switch action. Native VS Code/provider dialogs retain their own
+language settings, independent of EditorLM's interface selector.
+
+Progress no longer depends on reading a not-yet-initialized project's host state.
+Back to choices returns to the form, and a failed operation exposes retry. A valid
+1.4.0 ownership inventory is upgraded additively on its next save, preserving old
+registrations rather than rejecting schema 1. Unfinished setup reopens after a
+reload, with explicit resume rather than an automatic package operation.
+
+The account server remains at the previously verified `b306231` deployment. No
+account deletion, provider login, live inventory migration, automatic deployment
+or sync change was made while preparing this update. The owner performs native
+acceptance; see [Release Readiness](Release_Readiness.md).
+
+## Historical email submission correction — 2.0.4, 2026-09-06
 
 The owner confirmed the 2.0.3 sidebar and English labels by screenshot. Email
 submission failed locally: the default VS Code URI serializer escaped the `=` in

@@ -2008,3 +2008,57 @@ Do not mark the overall goal complete from a subset of this register.
     `ee07be74c84ea7e281c66b194ceb43d0163a5623b932670b9d22aa457dd5358c`.
   The installer was not launched. Exactly the superseded 2.0.3 VSIX and EXE were
   removed after verification, without a new backup. `capabilities-1.4.0` remains.
+
+### 2.0.5 owner setup corrections — 2026-09-06
+
+- Owner screenshots show registered account state and a 2,000,000-token balance.
+  They report Back to choices freezing, unexpected Hebrew defaults, mixed
+  languages, unwanted main-page logout, an awkward full-path folder field, and
+  a second apparent freeze following agent extension installation. Registration
+  is visibly active; exact original-window email return remains unverified.
+- Read only safe local transaction fields and the registration inventory's
+  schema/entry structure. The 09:16 transaction is `cancelled`; the 09:25
+  transaction is `failed` with `registration_inventory_invalid`. The local
+  inventory has the valid schema-1 format written by 1.4.0. No token/credential
+  values were read, and no live inventory or project was changed.
+- Progress polling formerly called `hostStatus` before reporting any operation
+  state. The uninitialized-project error stopped its timer, stranding disabled
+  approval buttons even as the operation cancelled or installed packages. Host
+  diagnostics now run only at connection/terminal stages, and their failures do
+  not suppress transaction state. Poll generations discard stale responses;
+  transient status failures do not stop observation. Tests execute the real
+  transaction manager's cancellation and the real webview script, plus failure,
+  repeated confirmation, connection and reload/resume paths.
+- Legacy inventory reads validate every entry and identity before deriving the
+  schema-2 installation ID. Listing does not rewrite the file. A subsequent save
+  retains all old leases; invalid identities/paths still fail closed. Isolated
+  tests verify preservation of existing configuration and invalid legacy data.
+- New setup begins in English rather than inheriting a global preference.
+  The selected interface language is shared with the sidebar/welcome and saved
+  per workspace. Folder handoffs are account-, time- and target-folder-bound;
+  Windows path casing does not lose selections. Interface, chat and document
+  language remain independent. Sign-out is now sidebar-only.
+- Replaced the prefilled full-path field with a separate explanation and native
+  VS Code folder chooser. Existing files remain in place; new folders can be
+  created through that dialog. The host saves choices before invoking
+  `vscode.openFolder` with `forceReuseWindow: true` and the EditorLM profile.
+  Selecting/cancelling itself installs nothing. Unfinished setup reopens after
+  reload and offers explicit retry, never an automatic package installation.
+- `npm run package:release` passed **379 Node tests, zero failures, two optional
+  skips (381 total)**, including **103 managed-service Python tests**. VSIX
+  exclusion/isolation and tokenizer/WASM execution checks, PowerShell parsing
+  and Inno compilation passed using the existing local test/runtime tools.
+  - `release/editorlm-2.0.5.vsix`: **19,633,943 bytes**; SHA-256
+    `73db950978e7454821ba0e27cd74a2efca00380a8d807a6ae1fa9c184d22da8a`.
+  - `release/EditorLM-Setup-2.0.5.exe`: **19,479,507 bytes**, product version
+    `2.0.5`; SHA-256
+    `a94d26056879c5623c80697a3c145a05403ba0fa8d2aa8e62a1e2dee25fb5443`.
+- The new installer was not launched. Removed the superseded 2.0.4 VSIX without
+  a backup after verification. Removing its EXE failed because the old 2.0.4
+  installer processes are still running; they were not terminated. **Pending:
+  close that installer, then remove only its old EXE.** `capabilities-1.4.0` is
+  preserved. No Render deployment/sync settings, account records, provider login
+  or native installed extensions were changed by this development run.
+- Remaining owner checks: post-fix visual language/layout, cancellation and
+  review-again, native same-window folder selection and restored choices,
+  complete selected-package/agent connection flow, and logout/account switching.

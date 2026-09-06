@@ -2,7 +2,7 @@ import type { AgentHost } from "../capabilities/projectState.js";
 import { capabilityLabel, type CapabilityRelease } from "../capabilities/contracts.js";
 
 const messages: Record<string, [string, string]> = {
-  project_folder_invalid: ["Enter the full path to a local folder.", "יש להזין נתיב מלא לתיקייה מקומית."],
+  project_folder_invalid: ["Choose a local project folder.", "יש לבחור תיקיית פרויקט מקומית."],
   project_folder_protected: ["Choose a separate folder for this project, outside application and system folders.", "בחר תיקייה נפרדת לפרויקט, מחוץ לתיקיות המערכת והאפליקציה."],
   project_folder_not_empty: ["This folder already contains files. Choose a new or empty folder for this test.", "בתיקייה הזו כבר יש קבצים. בחר תיקייה חדשה או ריקה לפרויקט."],
   client_update_required: ["Update EditorLM before installing this package.", "יש לעדכן את EditorLM לפני התקנת החבילה."],
@@ -87,7 +87,7 @@ export function setupConfirmationText(plan: { releases: CapabilityRelease[]; tot
   const size = plan.totalBytes === 0 ? (he ? "אין הורדה של קבצי חבילות" : "No package files to download")
     : `${(plan.totalBytes / 1_000_000).toLocaleString(he ? "he-IL" : "en-US", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} MB`;
   return {
-    summary: `${titles.map(title => `• ${title}`).join("\n")}\n\n${he ? "תיקיית הפרויקט" : "Project folder"}: ${project}\n${he ? "קבצי החבילות" : "Package download"}: ${size}\n${he ? "הורדת סוכן, אם נדרשת, עשויה להיות גדולה יותר." : "An assistant download, if needed, may use additional data."}${hosts.length ? `\n\n${hostConsentText(hosts, locale)}` : ""}`,
-    details: plan.releases.map(release => `${release.id} · ${release.version}`).join("\n") + `\n${plan.totalBytes.toLocaleString(he ? "he-IL" : "en-US")} bytes`,
+    summary: `${titles.map(title => `• ${title}`).join("\n")}\n\n${he ? "תיקיית הפרויקט" : "Project folder"}: \u2066${project}\u2069\n${he ? "קבצי החבילות" : "Package download"}: ${size}\n${he ? "הורדת סוכן, אם נדרשת, עשויה להיות גדולה יותר." : "An assistant download, if needed, may use additional data."}${hosts.length ? `\n\n${hostConsentText(hosts, locale)}` : ""}`,
+    details: plan.releases.map(release => `${release.id} · ${release.version}`).join("\n") + `\n${plan.totalBytes.toLocaleString(he ? "he-IL" : "en-US")} ${he ? "בתים" : "bytes"}`,
   };
 }

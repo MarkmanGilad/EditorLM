@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import * as vscode from "vscode";
 
 import { getEditorLmOpenFolderCommand } from "./core/editorLmProfile.js";
+import { getInterfaceLocale, setInterfaceLocale, onInterfaceLocaleChanged, interfaceLocaleKey } from "./ui/interfaceLocale.js";
 import { prepareSetupFolder } from "./project/setupFolder.js";
 import { getPrimaryInitializationAction } from "./core/projectWorkflow.js";
 import { isReservedSourceMaterialPath, readProjectLayoutVersion } from "./core/projectLayout.js";
@@ -45,7 +46,7 @@ import { EditorLmAccountService, type EditorLmAccountState } from "./gateway/acc
 import { EditorLmEmbeddingGatewayClient } from "./gateway/embeddingGatewayClient.js";
 import { startEditorLmBridge } from "./integrations/editorLmBridge.js";
 import { applyInstallationMcpRegistration } from "./integrations/codexMcpRegistration.js";
-import { openCapabilitySetup, closeCapabilitySetup, revealCapabilitySetup, capabilityService, applyClaudeMcpRegistration, hasPendingCapabilitySetup } from "./integrations/capabilityIntegration.js";
+import { openCapabilitySetup, closeCapabilitySetup, revealCapabilitySetup, capabilityService, applyClaudeMcpRegistration, hasPendingCapabilitySetup, hasIncompleteCapabilitySetup } from "./integrations/capabilityIntegration.js";
 import { readProjectCapabilitiesOptional } from "./capabilities/projectState.js";
 import { pruneUnreferencedMcpRuntimes } from "./integrations/mcpRuntime.js";
 import { resolvePdfPageTarget } from "./integrations/pdfPageNavigation.js";
@@ -104,13 +105,18 @@ export function activate(context: vscode.ExtensionContext): void {
   void mcpRegistrationPromise.catch((error) => {
     void vscode.window.showWarningMessage(`EditorLM local tools are unavailable: ${error instanceof Error ? error.message : String(error)}`);
   });
-  // Registration precedes language selection. Do not inherit a previous setup's
-  // saved locale into this English welcome page or its email request/feedback.
-  const provider: EditorLmPanelProvider = new EditorLmPanelProvider(accountService, () => void refreshWelcomePanel(accountService, provider));
+  // Only this workspace's explicit choice may survive reload, never a global
+  // preference from an unrelated project. New windows begin in English.
+  setInterfaceLocale(getWorkspaceRoot() ? context.workspaceState.get(interfaceLocaleKey) : "en");
+  const provider: EditorLmPanelProvider = new EditorLmPanelProvider(accountService, () => void refreshWelcomePanel(accountService, provider), getInterfaceLocale);
+  context.subscriptions.push(onInterfaceLocaleChanged(() => {
+    if (getWorkspaceRoot()) void context.workspaceState.update(interfaceLocaleKey, getInterfaceLocale());
+    provider.refresh();
+  }));
   context.subscriptions.push(accountService, accountService.onDidChangeAccount(() => provider.refresh()));
   void handlePendingInstallerActivation(accountService, provider, mcpRegistrationPromise);
   context.subscriptions.push(vscode.commands.registerCommand("editorlm.myAccount", async () => {
-    const locale = context.globalState.get<string>("editorlm.interfaceLocale", "en");
+    const locale = getInterfaceLocale();
     try {
       const url = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification,
         title: locale === "he" ? "מתחבר ל־EditorLM. הפעולה עשויה להימשך כדקה." : "Connecting to EditorLM. This may take a minute." },
@@ -128,7 +134,7 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       }
       if (uri.path === "/account-browser-callback") {
-        const he = context.globalState.get<string>("editorlm.interfaceLocale", "en") === "he";
+        const he = getInterfaceLocale() === "he";
         try {
           const approved = await accountService.completeBrowserLink(uri, async details => {
             const yes = details.locale === "he" ? "כן, זה המספר" : "Yes, it matches";
@@ -180,11 +186,11 @@ export function activate(context: vscode.ExtensionContext): void {
         if (!capabilities) return;
         const result = await syncUserSkillEnvelopes(root.fsPath, capabilities.hosts);
         if (result.ignored.length) {
-          const he = context.globalState.get<string>("editorlm.interfaceLocale", "en") === "he";
+          const he = getInterfaceLocale() === "he";
           void vscode.window.showWarningMessage(`${he ? "EditorLM שמר סקיל אישי שאינו מוכן לגילוי על ידי הסוכן" : "EditorLM preserved a user skill that is not ready for agent discovery"}: ${result.ignored[0]}`);
         }
       }).catch(() => {
-        const he = context.globalState.get<string>("editorlm.interfaceLocale", "en") === "he";
+        const he = getInterfaceLocale() === "he";
         void vscode.window.showWarningMessage(he ? "EditorLM לא הצליח לרענן את גילוי הסקילים האישיים. בדוק את הסקיל ושמור אותו שוב." : "EditorLM could not refresh user-skill discovery. Check the user skill and retry by saving it again.");
       });
     }, 300);
@@ -244,10 +250,11 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("editorlm.signOut", async () => {
       await accountService.signOut();
       closeCapabilitySetup();
+      setInterfaceLocale("en");
       await context.globalState.update("editorlm.pendingCapabilitySetup", undefined);
       provider.accountSignedOut();
       await openWelcome(accountService, provider);
-      void vscode.window.showInformationMessage(context.globalState.get<string>("editorlm.interfaceLocale", "en") === "he"
+      void vscode.window.showInformationMessage(getInterfaceLocale() === "he"
         ? "התנתקת מ־EditorLM. אפשר להתחבר עם כתובת מייל אחרת. הפרויקטים נשמרו."
         : "Signed out of EditorLM. You can sign in with another email. Local projects were kept.");
     }),
@@ -297,12 +304,13 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const welcomeTimer = setTimeout(() => {
     void (async () => {
-      if (getWorkspaceRoot() && await hasPendingCapabilitySetup(context, accountService)) {
+      if (getWorkspaceRoot() && (await hasPendingCapabilitySetup(context, accountService)
+        || await hasIncompleteCapabilitySetup(context, accountService, (await bridgePromise).registryPath))) {
         await openCapabilitySetup(context, accountService, (await bridgePromise).registryPath, openEditorLmProjectFolder);
         return;
       }
       await openWelcomeIfNeeded(accountService, provider);
-    })().catch(error => void vscode.window.showErrorMessage(capabilityMessage(error, context.globalState.get<string>("editorlm.interfaceLocale", "en"))));
+    })().catch(error => void vscode.window.showErrorMessage(capabilityMessage(error, getInterfaceLocale())));
   }, welcomeStartupDelayMs);
   context.subscriptions.push(new vscode.Disposable(() => clearTimeout(welcomeTimer)));
   context.subscriptions.push(new vscode.Disposable(() => {
@@ -646,12 +654,22 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   }
 }
 
-async function openEditorLmProjectFolder(folderPath: unknown): Promise<boolean> {
+async function openEditorLmProjectFolder(beforeOpen: (project: string) => Promise<void>): Promise<boolean> {
+  const he = getInterfaceLocale() === "he";
+  const selected = await vscode.window.showOpenDialog({
+    canSelectFiles: false, canSelectFolders: true, canSelectMany: false,
+    title: he ? "בחר תיקיית פרויקט קיימת או צור תיקייה חדשה" : "Choose an existing project folder or create a new folder",
+    openLabel: he ? "פתח תיקיית פרויקט" : "Open project folder",
+  });
+  if (!selected?.length) return false;
+  if (selected[0].scheme !== "file") throw Error("project_folder_invalid");
+  const folderPath = selected[0].fsPath;
   const protectedPaths = [path.join(editorLmApplicationDataRoot(), "EditorLM"),
     path.resolve(__dirname, "../.."), path.join(homedir(), ".vscode"),
     ...[process.env.SystemRoot, process.env.ProgramFiles, process.env["ProgramFiles(x86)"]].filter((value): value is string => Boolean(value))];
-  const folder = vscode.Uri.file(await prepareSetupFolder(folderPath, protectedPaths, homedir()));
+  const folder = vscode.Uri.file(await prepareSetupFolder(folderPath, protectedPaths, homedir(), true));
   const request = getEditorLmOpenFolderCommand(folder);
+  await beforeOpen(folder.fsPath);
   await vscode.commands.executeCommand(request.command, request.folder, request.options);
   return true;
 }

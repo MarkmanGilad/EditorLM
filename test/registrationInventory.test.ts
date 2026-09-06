@@ -4,12 +4,42 @@ import * as fs from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
-import { cleanupInstallation, trackRegistration, type RegistrationEntry } from "../src/integrations/registrationInventory.js";
+import { cleanupInstallation, trackRegistration, listTrackedRegistrations, type RegistrationEntry } from "../src/integrations/registrationInventory.js";
 import { updateOwnedCodexRegistration } from "../src/integrations/codexMcpOwnership.js";
 import { persistClaudeMcpRegistration } from "../src/integrations/claudeMcpRegistration.js";
 import { claudeMcpRegistration } from "../src/integrations/claudeMcpConfig.js";
 import { recordAgentReadiness, readAgentReadiness } from "../src/core/agentReadiness.js";
 import { acquireOwnedFileLock } from "../src/shared/ownedFileLock.js";
+
+test("1.4.0 inventory can be read and upgraded without losing old registrations or touching their files", async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), "editorlm-legacy-inventory-"));
+  try {
+    const entry = { host: "codex", owner: "old-owner", extensionPath: join(root, "editorlm.editorlm-1.4.0"), project: join(root, "old-project"), configPath: join(root, "old-config.toml") };
+    const id = createHash("sha256").update(JSON.stringify([entry.host, entry.owner])).digest("hex");
+    const file = join(root, "inventory.json");
+    const legacy = JSON.stringify({ schemaVersion: 1, entries: { [id]: entry } });
+    await fs.writeFile(file, legacy);
+    await fs.writeFile(entry.configPath, "keep unrelated and owned settings");
+    const loaded = await listTrackedRegistrations(root);
+    assert.deepEqual(loaded.map(({ installationId, ...value }) => value), [entry]);
+    assert.match(loaded[0].installationId!, /^[a-f0-9]{64}$/);
+    assert.equal(await fs.readFile(file, "utf8"), legacy, "Listing never rewrites the legacy file");
+    let applied = false;
+    await trackRegistration({ host: "claude-code", owner: "new-owner", extensionPath: join(root, "editorlm.editorlm-2.0.5"), project: join(root, "new-project") }, async () => { applied = true; }, root);
+    assert.equal(applied, true);
+    const saved = JSON.parse(await fs.readFile(file, "utf8"));
+    assert.equal(saved.schemaVersion, 2);
+    assert.equal(Object.keys(saved.entries).length, 2);
+    assert.deepEqual(saved.entries[id], loaded[0]);
+    assert.equal(await fs.readFile(entry.configPath, "utf8"), "keep unrelated and owned settings");
+    for (const entries of [{ wrongIdentity: entry }, { [id]: { ...entry, project: "relative" } }]) {
+      const invalid = JSON.stringify({ schemaVersion: 1, entries });
+      await fs.writeFile(file, invalid);
+      await assert.rejects(listTrackedRegistrations(root), /registration_inventory_invalid/);
+      assert.equal(await fs.readFile(file, "utf8"), invalid);
+    }
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
 
 test("concurrent host readiness observations retain both hosts independently", async () => {
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm-readiness-"));
