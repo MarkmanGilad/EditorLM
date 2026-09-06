@@ -100,6 +100,17 @@ test("welcome and panel put a labelled email form beside the primary action", ()
   assert.match(retry, /value="retry@example.com"/);
 });
 
+test("both sign-in surfaces reserve a feedback line before any message appears", () => {
+  for (const interfaceLocale of ["en", "he"]) {
+    for (const html of [getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "signed-out", interfaceLocale }),
+      getEditorLmPanelHtml({ initialized: false, accountState: "signed-out", interfaceLocale })]) {
+      assert.match(html, /class="sign-in-feedback"><\/p>/);
+      assert.match(html, /\.sign-in-feedback\s*\{[^}]*line-height:1\.5;[^}]*min-height:1\.5em;[^}]*margin:8px 0;/);
+      assert.doesNotMatch(html, /\.sign-in-feedback:empty\s*\{[^}]*(?:display:none|height:0)/);
+    }
+  }
+});
+
 test("form submission handles Enter, validation and immediate duplicate prevention without navigation", () => {
   let submit!: (event: {preventDefault(): void}) => void, focused = false, prevented = 0;
   let input!: () => void;

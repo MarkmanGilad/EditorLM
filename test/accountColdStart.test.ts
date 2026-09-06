@@ -16,7 +16,7 @@ async function fixture(health: (init: RequestInit) => Promise<Response>) {
   const transport = realRequire("./transportPolicy.js");
   runInNewContext(await readFile(filename, "utf8"), { exports, Error, Date, URL, setTimeout,
     require: (name: string) => name === "vscode"
-      ? { workspace: { getConfiguration: () => ({ get: (key: string) => key === "supabaseUrl"
+      ? { Uri: { parse: (value: string) => value }, env: { asExternalUri: async (value: string) => `${value}?windowId=7` }, workspace: { getConfiguration: () => ({ get: (key: string) => key === "supabaseUrl"
         ? "https://kggaqypblwbpttlovtns.supabase.co" : "fixture-public" }) } }
       : name === "node:fs/promises" ? { mkdir: async () => {} }
       : name === "../core/usageConsent.js" ? { editorLmApplicationDataRoot: () => "unused-fixture" }

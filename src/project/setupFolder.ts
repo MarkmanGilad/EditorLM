@@ -1,0 +1,37 @@
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
+
+/** Only a deliberately submitted, empty local folder can become a new project. */
+export async function prepareSetupFolder(value: unknown, protectedPaths: string[], home: string): Promise<string> {
+  if (typeof value !== "string" || !value.trim() || value.length > 1024 || /[\x00-\x1f]/.test(value)) throw Error("project_folder_invalid");
+  const target = path.resolve(value.trim());
+  if (!path.isAbsolute(value.trim()) || /^[\\/]{2}/.test(value.trim())) throw Error("project_folder_invalid");
+  const inside = (base: string, candidate: string) => {
+    const relative = path.relative(base, candidate);
+    return relative === "" || !relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative);
+  };
+  const forbidden = (candidate: string) => candidate === path.parse(candidate).root
+    || inside(candidate, path.resolve(home))
+    || protectedPaths.some(base => inside(path.resolve(base), candidate) || inside(candidate, path.resolve(base)));
+  if (forbidden(target)) throw Error("project_folder_protected");
+  let ancestor = target;
+  while (true) {
+    try {
+      const stat = await fs.lstat(ancestor);
+      if (stat.isSymbolicLink() || !stat.isDirectory()) throw Error("project_folder_invalid");
+      const real = await fs.realpath(ancestor);
+      const resolved = path.resolve(real, path.relative(ancestor, target));
+      if (forbidden(resolved)) throw Error("project_folder_protected");
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      const parent = path.dirname(ancestor);
+      if (parent === ancestor) throw Error("project_folder_invalid");
+      ancestor = parent;
+    }
+  }
+  try { if ((await fs.readdir(target)).length) throw Error("project_folder_not_empty"); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+  await fs.mkdir(target, { recursive: true });
+  return target;
+}

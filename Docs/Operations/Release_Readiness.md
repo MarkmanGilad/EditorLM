@@ -1,6 +1,28 @@
 # Release Readiness
 
-## Current Accounts owner-test candidate — 2.0.1, 2026-09-06
+## Current Accounts owner-test candidate — 2.0.2, 2026-09-06
+
+The new EXE/VSIX pair is built and verified under `release/`; obsolete 2.0.0 and
+2.0.1 installers were deleted. Current signed capability packages remain 1.4.0.
+This update routes email return to the originating VS Code window, reuses the
+setup tab, opens the EditorLM sidebar at activation, replaces the folder picker
+with an explained inline step, and exposes **Sign out or change account**.
+
+Verification: 370 Node passed, two optional skips; 103 managed-service Python and
+77 account-service Python tests passed. The real local Auth/SMTP/PostgreSQL suite
+passed 19 scenarios. Actual VSIX exclusion, isolated loading/tokenizer checks and
+Windows installer compilation passed. The EXE is unsigned and was not run.
+
+**Server-first gate:** account commit `934b86d` is pushed for deployment; live
+deployment is not yet verified. The new client sends a field rejected by the old
+strict server model, so do not begin installed-client registration until that
+server is Live and checked. Native same-window return, inline folder creation,
+immediate sidebar and account switching remain owner acceptance checks. No
+database, managed-service, embedding, account reset or hosting-setting changes
+belong to this patch. See [Windows installer](Windows_Installer.md) and
+[execution evidence](../Accounts_and_Billing/04_Execution_Evidence.md).
+
+## Historical Accounts owner-test candidate — 2.0.1, 2026-09-06
 
 Tester handoff: [2.0.1 registration update](Release_2.0.1.md).
 

@@ -117,7 +117,7 @@ test("account identity parsing fails closed and sign-out clears pending callback
   assert.equal(values.size, 1);
   await state.clear();
   assert.equal(values.size, 0);
-  assert.match(getEditorLmPanelHtml({ initialized: true, accountState: "active" }), /Sign Out or Change Account/);
+  assert.match(getEditorLmPanelHtml({ initialized: true, accountState: "active" }), /Sign out/);
 });
 
 test("account refresh is serialized and compare-and-set guarded in source", async () => {

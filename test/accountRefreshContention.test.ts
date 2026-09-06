@@ -51,7 +51,7 @@ test("chronological registration proceeds from signed-out through email, callbac
   let state = "", accountStatus = "invited", offline = false;
   const calls: string[] = [];
   runInNewContext(code, { exports, require: (name: string) => name === "vscode"
-    ? { workspace: { getConfiguration: () => ({ get: (key: string) => key === "supabaseUrl" ? "https://kggaqypblwbpttlovtns.supabase.co" : "fixture-public-key" }) } }
+    ? { Uri: { parse: (value: string) => value }, env: { asExternalUri: async (value: string) => `${value}?windowId=7` }, workspace: { getConfiguration: () => ({ get: (key: string) => key === "supabaseUrl" ? "https://kggaqypblwbpttlovtns.supabase.co" : "fixture-public-key" }) } }
     : name === "node:fs/promises" ? { mkdir: async () => {} }
     : name === "../core/usageConsent.js" ? { editorLmApplicationDataRoot: () => "unused-fixture-root" }
     : name === "../shared/ownedFileLock.js" ? { acquireOwnedFileLock: async () => ({ release: async () => {} }) }
@@ -63,6 +63,7 @@ test("chronological registration proceeds from signed-out through email, callbac
         const body = JSON.parse(init.body as string);
         assert.equal(body.email, "fixture@example.invalid");
         assert.equal(body.locale, "en");
+        assert.equal(body.callback_uri, "vscode://editorlm.editorlm/auth-callback?windowId=7");
         assert.match(body.challenge, /^[A-Za-z0-9_-]{43}$/);
         assert.equal(body.verifier, undefined);
         state = body.state;
@@ -112,7 +113,7 @@ test("sign-out and replacement sign-in share refresh ownership; failed or wrong-
     const refreshGate = new Promise<void>(resolve => { finishRefresh = resolve; });
     const exports: Record<string, any> = {};
     const requireMock = (name: string): unknown => {
-      if (name === "vscode") return { workspace: { getConfiguration: () => ({ get: (key: string) => key === "supabaseUrl" ? "https://kggaqypblwbpttlovtns.supabase.co" : "fixture-public" }) } };
+      if (name === "vscode") return { Uri: { parse: (value: string) => value }, env: { asExternalUri: async (value: string) => `${value}?windowId=7` }, workspace: { getConfiguration: () => ({ get: (key: string) => key === "supabaseUrl" ? "https://kggaqypblwbpttlovtns.supabase.co" : "fixture-public" }) } };
       if (name === "node:fs/promises") return { mkdir: async () => {} };
       if (name === "../core/usageConsent.js") return { editorLmApplicationDataRoot: () => "fixture" };
       if (name === "../shared/ownedFileLock.js") return { acquireOwnedFileLock: async () => {

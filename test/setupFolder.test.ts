@@ -1,0 +1,31 @@
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, parse } from "node:path";
+import test from "node:test";
+import { prepareSetupFolder } from "../src/project/setupFolder.js";
+
+test("explicit project folder creation accepts only empty local, non-protected locations", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-folder-test-"));
+  try {
+    const home = join(root, "home"), protectedRoot = join(home, "application");
+    await mkdir(protectedRoot, { recursive: true });
+    const target = join(home, "Documents", "My Project");
+    assert.equal(await prepareSetupFolder(target, [protectedRoot], home), target);
+    assert.deepEqual(await readdir(target), []);
+    assert.equal(await prepareSetupFolder(target, [protectedRoot], home), target);
+    await writeFile(join(target, "keep.txt"), "user content");
+    await assert.rejects(prepareSetupFolder(target, [protectedRoot], home), /not_empty/);
+    for (const value of [undefined, "", "relative/path", "\\\\server\\share", "//server/share", `${target}\n`]) {
+      await assert.rejects(prepareSetupFolder(value, [protectedRoot], home), /invalid/);
+    }
+    for (const value of [parse(root).root, root, home, protectedRoot, join(protectedRoot, "project")]) {
+      await assert.rejects(prepareSetupFolder(value, [protectedRoot], home), /protected/);
+    }
+    const linked = join(home, "alias");
+    await symlink(protectedRoot, linked, process.platform === "win32" ? "junction" : "dir");
+    await assert.rejects(prepareSetupFolder(join(linked, "new"), [protectedRoot], home), /invalid|protected/);
+    assert.deepEqual(await readdir(protectedRoot), []);
+    assert.deepEqual(await readdir(target), ["keep.txt"]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

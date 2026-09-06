@@ -107,6 +107,18 @@ inline. Host-side validation and duplicate protection preserve the consent/accou
 gate. Unfinished typing survives background refresh in memory only; sign-out or
 successful connection clears it. The VS Code top input and request notifications
 are removed. English/Hebrew form states and narrow layout are checked locally.
+The 2026-09-06 source correction reserves the feedback-line gap before sending.
+Each new email flow obtains the current VS Code window's callback through
+`env.asExternalUri`, keeps that exact allowlisted `windowId` URI in the encrypted
+flow, and returns to it with the one-time state/code. The window ID is routing,
+not authentication; PKCE, expiry, CSRF and one-use checks remain mandatory.
+Deploy the account service before packaging/installing this new client; the live
+2.0.1 client does not send the new field. Previously started flows are accepted by
+the new server without weakening the new-flow allowlist.
+Welcome, capability setup and the sidebar expose **Sign out or change account**.
+Logout clears local credentials, pending proofs, entered email and the setup draft;
+it preserves local projects and does not delete the hosted account or independently
+authenticated browser session. A different email may then sign in on this computer.
 Hosted mail receipt and one verified 2M grant were observed before the approved
 owner test-account closure. The Chromium origin correction is now deployed.
 Fresh native Windows registration, real Free-host cold-start behaviour and

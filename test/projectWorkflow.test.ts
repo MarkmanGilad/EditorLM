@@ -624,7 +624,7 @@ test("every project-initialization entry point enforces the active account gate"
   const initializer = await readFile("src/integrations/capabilityIntegration.ts", "utf8");
   assert.match(initializer, /await account\.state\(\) !== "active"/);
   assert.match(extension, /registerCommand\("editorlm.initializeProject", async \(\) => \{\s*await openCapabilitySetup/);
-  assert.match(extension, /registerCommand\("editorlm.manageCapabilities", async \(\) => openCapabilitySetup/);
+  assert.match(extension, /registerCommand\("editorlm.manageCapabilities", async \(reusePanel\?: vscode.WebviewPanel\) => openCapabilitySetup/);
   assert.doesNotMatch(extension, /await initializeProject\(/);
 });
 
@@ -2222,6 +2222,26 @@ test("language setup uses the dedicated capability view", async () => {
   const source = await readFile("src/extension.ts", "utf8");
   const setup = source.slice(source.indexOf("async startSetup()"), source.indexOf("async startSignIn("));
   assert.match(setup, /editorlm\.manageCapabilities/);
+  assert.match(setup, /const panel = activeWelcomePanel/);
+  assert.match(setup, /activeWelcomePanel = undefined/);
+  assert.match(setup, /"editorlm.manageCapabilities", panel/);
+  const capabilitySource = await readFile("src/integrations/capabilityIntegration.ts", "utf8");
+  assert.match(capabilitySource, /reusePanel \?\? vscode.window.createWebviewPanel/);
+  assert.match(source, /if \(revealCapabilitySetup\(\)\) return/);
+  assert.match(source, /if \(activeWelcomePanel !== panel\) return/);
+});
+
+test("no-folder startup opens EditorLM immediately and logout returns to registration without removing projects", async () => {
+  const source = await readFile("src/extension.ts", "utf8");
+  const registration = source.slice(source.indexOf('registerWebviewViewProvider("editorlm.home"'), source.indexOf("vscode.workspace.onDidChangeConfiguration"));
+  assert.match(registration, /if \(!getWorkspaceRoot\(\)\) void vscode.commands.executeCommand\("workbench.view.extension.editorlm-activitybar"\)/);
+  assert.doesNotMatch(registration, /await accountService|await .*catalog/);
+  const logout = source.slice(source.indexOf('registerCommand("editorlm.signOut"'), source.indexOf('registerCommand("editorlm.testEmbeddingGateway"'));
+  assert.match(logout, /await accountService.signOut\(\)/);
+  assert.match(logout, /closeCapabilitySetup\(\)/);
+  assert.match(logout, /pendingCapabilitySetup", undefined/);
+  assert.match(logout, /await openWelcome/);
+  assert.doesNotMatch(logout, /fs\.(rm|unlink)|removeProject|deleteAccount/);
 });
 
 test("startup upgrades ignore folders that are not initialized EditorLM projects", async () => {
@@ -2264,7 +2284,8 @@ test("folder opening explicitly pins the selected folder to the EditorLM profile
     extensionSource.indexOf("async function openEditorLmProjectFolder"),
     extensionSource.indexOf("async function", extensionSource.indexOf("async function openEditorLmProjectFolder") + 1),
   );
-  assert.match(openFolderHelper, /showOpenDialog/);
+  assert.doesNotMatch(openFolderHelper, /showOpenDialog/);
+  assert.match(openFolderHelper, /prepareSetupFolder\(folderPath, protectedPaths, homedir\(\)\)/);
   assert.match(openFolderHelper, /getEditorLmOpenFolderCommand\(folder\)/);
   assert.match(openFolderHelper, /executeCommand\(request\.command, request\.folder, request\.options\)/);
   assert.doesNotMatch(extensionSource, /executeCommand\("vscode\.openFolder", undefined, false\)/);

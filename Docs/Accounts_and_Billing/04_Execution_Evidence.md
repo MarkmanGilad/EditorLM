@@ -1812,3 +1812,128 @@ Do not mark the overall goal complete from a subset of this register.
   Its EXE is still locked by the running old installer; no installer process was
   stopped. Archive that exact EXE only after the owner closes it. The five signed
   capability publications and new 2.0.1 pair are untouched.
+
+### Registration-form spacing correction — 2026-09-06, source only
+
+- The shared welcome/sidebar form now reserves one feedback line even when empty,
+  keeping a visible gap between the email input and submit button. Longer messages
+  may expand normally; no placeholder text is announced to screen readers.
+- Added a regression for both surfaces in English/Hebrew. Compilation and all 124
+  focused form/account/workflow/webview tests passed. Local browser inspection
+  confirmed a 35.5px input-to-button gap and unchanged button position when a
+  one-line sending message appears; the Hebrew sidebar was also inspected.
+- This changes source code only. No release was built or installed, no email was
+  sent, and the existing 2.0.1 artifacts remain unchanged.
+
+### One-window setup, inline project folder and logout — 2026-09-06
+
+- New sign-in requests resolve the official VS Code external callback URI for
+  their originating window and send it to the account service. Both sides accept
+  only `vscode://editorlm.editorlm/auth-callback?windowId=<positive bounded integer>`.
+  The encrypted one-time email flow retains that URI and appends only state/code.
+  Foreign schemes/extensions, extra fields, duplicate IDs and fragments are
+  rejected. The local callback checks any retained window ID against its pending
+  flow; VS Code may consume that routing field. PKCE, state, expiry, CSRF and replay
+  checks are unchanged. No token or arbitrary return URL is put in the callback.
+- Continue transfers ownership of the existing welcome webview to capability
+  setup. Subsequent welcome requests reveal that setup instead of creating another
+  tab; the old welcome message handler no longer processes messages on it.
+- Continue from choices displays a separate inline folder step, with explanation,
+  default location, editable full path and explicit create/open action. No native
+  folder picker remains. New/empty local folders only; root, home ancestors,
+  application/system paths, nonempty folders and unsafe links are rejected. The
+  existing `forceReuseWindow: true`/EditorLM profile options are preserved. Creating
+  a directory does not install a shell or packages; the next approval still gates
+  those effects. Blank input, double submission, Enter, back and error retry are
+  covered without opening an actual user folder.
+- EditorLM opens its sidebar on no-folder activation and at the beginning of
+  installer activation, before waiting for remote account/registration work.
+  Visible English/Hebrew **Sign out or change account** controls in welcome,
+  capability setup and sidebar clear credentials, pending proofs, entered email
+  and setup draft, then show registration. Projects/packages and independent
+  authenticated browser sessions are preserved. Account switching is not account
+  deletion.
+- Final local suite: **370 Node passed, 0 failed, 2 optional skipped (372 total)**;
+  its managed-service Python sub-suite passed **103 tests**. The separate account
+  service passed **77 tests**, including an HTTP completion-to-window handoff and
+  malicious routing rejection. Initial full-suite attempts exposed sandbox DPAPI
+  access and the wrong Python interpreter, plus outdated source/copy assertions;
+  the final run used the existing `.test-runtime/Scripts/python.exe` environment
+  and permitted synthetic DPAPI tests, without relaxing product checks.
+- With explicit owner permission, Playwright CLI was installed through npm. An
+  isolated Chrome session rendered the actual compiled setup HTML at loopback,
+  using a synthetic message receiver: Continue produced no folder action; explicit
+  create produced exactly one `chooseProject` message; logout produced `signOut`.
+  Hebrew 900x850 and 360x800 and English 360x800 screenshots were inspected; no
+  horizontal overflow or browser errors appeared. Local images are under ignored
+  `output/playwright/`. No real email, sign-in or folder creation was performed by
+  browser automation. This does not prove native VS Code window routing.
+- Source-only handoff: **no release build, installation, deployment, commit or
+  push in this change**. The new account server must deploy before the new client,
+  since the old strict request model rejects the added field. Server-first rollout
+  can still serve 2.0.1 requests. The next native acceptance must start with a fresh
+  owner email and confirm same-window return, immediate sidebar, inline folder
+  creation and logout/sign-in with another email. Release packaging requires a new
+  patch version; existing 2.0.1 EXE/VSIX bytes are unchanged.
+
+### Repeatable owner reset — 2026-09-06
+
+- Added `scripts/reset-owner-test-account.cjs`, an operator-only helper excluded
+  from VSIX. Default is read-only preview. Rehearse/apply require the exact reviewed
+  account UUID and `--confirm-email gilad@markman.co.il`; project and email are pinned.
+  Tests cover argument/SQL-injection rejection, rollback-only rehearsal, stable
+  per-account action IDs, non-test/admin/usage/hold checks and retained history.
+- Owner directly requested deleting the new test registration. Read-only preview
+  identified **15589956-352a-452e-aaed-a041224f9c37**, verified/active with exactly
+  one unused 2M signup grant, no reservations/embedding requests, payments, admin
+  role, holds, incidents or redeemed invitations. A guarded rollback rehearsal
+  passed before apply; live state was locked and checked again on apply.
+- The existing ledger writer cancelled the unused 2M, the account was closed and
+  the supported Auth Admin API deleted only that UUID. Independent SQL postflight:
+  target and owner-email Auth counts **0**, ledger net **0**, account web records
+  **0**, `auth_cleanup_pending=false`, signed published packages **5**. Previous
+  closed test identities and retained accounting/audit records were not removed.
+  The registration deletion is permanent; retained audit history is not an account
+  backup. Local files and Supabase/Render management accounts were untouched.
+- Keys were captured only in memory and never printed or stored by the helper.
+  Uncertain API outcomes stop without an automatic deletion retry. The helper is
+  intentionally not suitable for paid customers, admins or accounts with usage.
+
+### Approved 2.0.2 packaging and account-server rollout — 2026-09-06
+
+- Owner approved updating the account server and preparing a Windows installer.
+  Version `2.0.2` was assigned before packaging. The callback-only server commit
+  `934b86d47883734b301a0166817ca4eedf8d994e` was committed and pushed first; the
+  remaining client/version/documentation changes stay in the release commit.
+  [Accounts and billing CI run 34014395916](https://github.com/MarkmanGilad/EditorLM/actions/runs/34014395916)
+  passed both Windows setup-secrets and contracts/database jobs for that exact
+  server commit before any deployment was attempted.
+  No account reset, production database, managed-service, embedding, DNS, secrets,
+  plan or deployment-trigger change was performed in this release task.
+- `npm run package:release` succeeded: **370 Node passed, 0 failed, 2 optional
+  skipped (372 total)**, including **103 managed-service Python tests**. Separate
+  account-server **77 tests** and the actual local Auth/SMTP/PostgreSQL **19
+  scenarios** passed. Tests used synthetic local identities and the existing test
+  runtime, without Docker or external mail. VSIX exclusion and isolated module/
+  tokenizer-WASM loading, Windows PowerShell parsing and Inno compilation passed.
+- Artifacts, checked directly after packaging:
+  - `release/editorlm-2.0.2.vsix`: **19,629,485 bytes**;
+    SHA-256 `4502b699b9e1fe247858757c6912d5f8393c8d1ae480471324b309dbe080b06b`.
+  - `release/EditorLM-Setup-2.0.2.exe`: **19,474,961 bytes**;
+    SHA-256 `0474fd24907a60b6c783a3cffea7bb1bd345b57ace641bdf5370f9c9e96b0a83`.
+  Packaged manifest and EXE product versions are `2.0.2`; Authenticode is
+  `NotSigned`. The EXE was not run and no native installation is claimed.
+- After verification, removed exactly `editorlm-2.0.1.vsix`,
+  `EditorLM-Setup-2.0.1.exe` and `EditorLM-Setup-2.0.0.exe` from `release/`.
+  An initial conservative reparse-point guard stopped without deleting anything;
+  inspection established ordinary Dropbox cloud placeholders with no link target,
+  and exact leaf-file deletion succeeded. No new backup was created. The active
+  folder now contains only the 2.0.2 pair and unchanged `capabilities-1.4.0`.
+  The owner requested this cleanup and a commit after every verified release;
+  both standing rules are recorded in the development guide.
+- **Deployment still pending at this checkpoint:** browser-plugin discovery timed
+  out; the native-browser fallback was stopped before reading an unrelated user
+  page. The owner was asked to open the account service in Render. No deployment
+  was triggered. Server-first rollout remains mandatory because the old request
+  model rejects `callback_uri`; new-client registration must wait for verified
+  deployment of `934b86d`. The new server remains compatible with 2.0.1 clients.

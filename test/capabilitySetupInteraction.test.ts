@@ -22,6 +22,8 @@ function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unk
     append(...items: unknown[]) { this.children.push(...items); }
   }
   const elements = new Map<string, Element>();
+  for (const id of ["project-folder-step", "project-folder-title", "project-folder", "folder-error", "open-project", "folder-back", "sign-out"]) elements.set(id, new Element(id));
+  elements.get("project-folder-step")!.hidden = true;
   for (const id of ["interface", "conversation", "artifact", "install", "confirm", "cancel", "retry", "verify", "resume", "choices", "confirmation", "summary", "status", "host-status", "done", "selection-hint", "setup-note", "progress", "connection-help", "technical-details", "technical-section", "diagnostics", "diagnostic-section"]) elements.set(id, new Element(id));
   const inputs = ["provider.codex", "provider.claude-code"].map(value => { const el = new Element(); el.value = value; el.type = "checkbox"; return el; });
   const listeners: Record<string, (event: any) => void> = {};
@@ -44,17 +46,50 @@ function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unk
     submit: () => listeners.submit({ preventDefault() {} }), receive: (data: unknown) => receive({ data }) };
 }
 
-test("pre-project onboarding keeps the full choices and continues to folder selection", () => {
-  const page = render({ revision: "pre-project:account", preProject: true, ids: ["provider.codex"] });
-  assert.match(page.html, /Next, choose a folder for your project/);
+test("pre-project onboarding explains the folder inline before any explicit folder action", () => {
+  const page = render({ revision: "pre-project:account", preProject: true, ids: ["provider.codex"], projectFolder: "C:/Documents/My Project" });
+  assert.match(page.html, /Next: name your project folder here/);
   assert.match(page.html, /Nothing is downloaded until you confirm/);
   assert.equal(page.inputs[0].checked, true);
   page.submit();
+  assert.equal(page.elements.get("project-folder-step")!.hidden, false);
+  assert.equal(page.elements.get("choices")!.hidden, true);
+  assert.equal(page.messages.some(message => message.action === "chooseProject"), false);
+  page.elements.get("folder-back")!.onclick!();
+  assert.equal(page.elements.get("choices")!.hidden, false);
+  page.submit();
+  page.elements.get("open-project")!.onclick!();
   assert.equal(page.messages.at(-1).action, "chooseProject");
+  assert.equal(page.messages.at(-1).projectFolder, "C:/Documents/My Project");
   assert.deepEqual(Array.from(page.messages.at(-1).hosts), ["provider.codex"]);
   assert.equal(page.elements.get("install")!.disabled, true);
+  assert.equal(page.elements.get("sign-out")!.disabled, true);
+  const count = page.messages.length;
+  page.elements.get("open-project")!.onclick!();
+  assert.equal(page.messages.length, count);
+  page.receive({ folderError: "Choose an empty folder" });
+  assert.equal(page.elements.get("folder-error")!.textContent, "Choose an empty folder");
+  assert.equal(page.elements.get("open-project")!.disabled, false);
+  assert.equal(page.elements.get("sign-out")!.disabled, false);
+  page.elements.get("project-folder")!.value = "C:/Documents/Another Project";
+  page.submit(); // Enter from the folder field follows the same explicit action.
+  assert.equal(page.messages.at(-1).projectFolder, "C:/Documents/Another Project");
   page.receive({ resumeChoices: true });
   assert.equal(page.elements.get("install")!.disabled, false);
+  assert.equal(page.elements.get("project-folder-step")!.hidden, true);
+});
+
+test("folder input and logout are localized, and an empty path does not leave setup", () => {
+  for (const locale of ["en", "he"]) {
+    const page = render({ revision: "pre-project", preProject: true, ids: ["provider.codex"] }, undefined, locale);
+    page.submit();
+    page.elements.get("open-project")!.onclick!();
+    assert.ok(page.elements.get("folder-error")!.textContent);
+    assert.equal(page.messages.some(message => message.action === "chooseProject"), false);
+    assert.match(page.html, locale === "he" ? /התנתק או החלף חשבון/ : /Sign out/);
+    page.elements.get("sign-out")!.onclick!();
+    assert.equal(page.messages.at(-1).action, "signOut");
+  }
 });
 
 test("setup shows one stage at a time, keeps consent visible and hides technical detail", () => {

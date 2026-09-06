@@ -1,9 +1,11 @@
 import * as fs from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import * as path from "node:path";
+import { homedir } from "node:os";
 import * as vscode from "vscode";
 
 import { getEditorLmOpenFolderCommand } from "./core/editorLmProfile.js";
+import { prepareSetupFolder } from "./project/setupFolder.js";
 import { getPrimaryInitializationAction } from "./core/projectWorkflow.js";
 import { isReservedSourceMaterialPath, readProjectLayoutVersion } from "./core/projectLayout.js";
 import { acceptUsageConsent, editorLmApplicationDataRoot, hasUsageConsent } from "./core/usageConsent.js";
@@ -43,7 +45,7 @@ import { EditorLmAccountService, type EditorLmAccountState } from "./gateway/acc
 import { EditorLmEmbeddingGatewayClient } from "./gateway/embeddingGatewayClient.js";
 import { startEditorLmBridge } from "./integrations/editorLmBridge.js";
 import { applyInstallationMcpRegistration } from "./integrations/codexMcpRegistration.js";
-import { openCapabilitySetup, capabilityService, applyClaudeMcpRegistration, hasPendingCapabilitySetup } from "./integrations/capabilityIntegration.js";
+import { openCapabilitySetup, closeCapabilitySetup, revealCapabilitySetup, capabilityService, applyClaudeMcpRegistration, hasPendingCapabilitySetup } from "./integrations/capabilityIntegration.js";
 import { readProjectCapabilitiesOptional } from "./capabilities/projectState.js";
 import { pruneUnreferencedMcpRuntimes } from "./integrations/mcpRuntime.js";
 import { resolvePdfPageTarget } from "./integrations/pdfPageNavigation.js";
@@ -188,6 +190,10 @@ export function activate(context: vscode.ExtensionContext): void {
   };
   context.subscriptions.push(new vscode.Disposable(() => { if (userSkillTimer) clearTimeout(userSkillTimer); }));
   context.subscriptions.push(vscode.window.registerWebviewViewProvider("editorlm.home", provider));
+  // Account/setup visibility must not wait for a remote account/catalog response.
+  if (!getWorkspaceRoot()) void vscode.commands.executeCommand("workbench.view.extension.editorlm-activitybar")
+    .then(() => vscode.commands.executeCommand("workbench.action.openView", "editorlm.home"))
+    .then(undefined, () => { /* The registered view remains available from the activity bar. */ });
   context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((event) => {
     const root = getWorkspaceRoot();
     if (root && event.affectsConfiguration("files.exclude", root)) {
@@ -232,13 +238,17 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("editorlm.initializeProject", async () => {
       await openCapabilitySetup(context, accountService, (await bridgePromise).registryPath, openEditorLmProjectFolder);
     }),
-    vscode.commands.registerCommand("editorlm.manageCapabilities", async () => openCapabilitySetup(context, accountService, (await bridgePromise).registryPath, openEditorLmProjectFolder)),
+    vscode.commands.registerCommand("editorlm.manageCapabilities", async (reusePanel?: vscode.WebviewPanel) => openCapabilitySetup(context, accountService, (await bridgePromise).registryPath, openEditorLmProjectFolder, reusePanel)),
     vscode.commands.registerCommand("editorlm.openWelcome", () => openWelcome(accountService, provider)),
     vscode.commands.registerCommand("editorlm.signOut", async () => {
       await accountService.signOut();
+      closeCapabilitySetup();
+      await context.globalState.update("editorlm.pendingCapabilitySetup", undefined);
       provider.accountSignedOut();
-      await refreshWelcomePanel(accountService, provider);
-      void vscode.window.showInformationMessage("Signed out of EditorLM. Local projects and installed capabilities were kept.");
+      await openWelcome(accountService, provider);
+      void vscode.window.showInformationMessage(context.globalState.get<string>("editorlm.interfaceLocale", "en") === "he"
+        ? "התנתקת מ־EditorLM. אפשר להתחבר עם כתובת מייל אחרת. הפרויקטים נשמרו."
+        : "Signed out of EditorLM. You can sign in with another email. Local projects were kept.");
     }),
     vscode.commands.registerCommand("editorlm.testEmbeddingGateway", () => testEmbeddingGateway(accountService)),
     ...(["codex", "claude-code"] as const).flatMap(host => (["enable", "disable"] as const).map(action =>
@@ -310,6 +320,8 @@ async function handlePendingInstallerActivation(
   try {
     const installerActivation = await readPendingInstallerActivationRequest();
     if (!installerActivation) return;
+    await vscode.commands.executeCommand("workbench.view.extension.editorlm-activitybar");
+    await vscode.commands.executeCommand("workbench.action.openView", "editorlm.home");
     await mcpRegistrationPromise;
     const accountState = await accountService.state();
     if (accountState !== "active") {
@@ -438,6 +450,7 @@ async function openWelcomeIfNeeded(accountService: EditorLmAccountService, provi
 }
 
 async function openWelcome(accountService: EditorLmAccountService, provider: EditorLmPanelProvider): Promise<void> {
+  if (revealCapabilitySetup()) return;
   if (activeWelcomePanel) {
     activeWelcomePanel.reveal(vscode.ViewColumn.Active);
     await refreshWelcomePanel(accountService, provider);
@@ -456,6 +469,7 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
   await refreshWelcomePanel(accountService, provider);
 
   panel.webview.onDidReceiveMessage(async (message: { command?: string; email?: unknown; localToolsAccepted?: boolean; editorLmTokenCostsAccepted?: boolean }) => {
+    if (activeWelcomePanel !== panel) return; // This tab may now belong to capability setup.
     switch (message.command) {
       case "sign-in-email-changed":
         provider.editSignInEmail(message.email);
@@ -482,6 +496,9 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
         break;
       case "open-setup":
         await provider.startSetup();
+        break;
+      case "sign-out":
+        await vscode.commands.executeCommand("editorlm.signOut");
         break;
     }
   });
@@ -531,7 +548,15 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   editSignInEmail(email: unknown): void { this.signInForm.edit(email); }
 
   async startSetup(): Promise<void> {
-    await vscode.commands.executeCommand("editorlm.manageCapabilities");
+    const panel = activeWelcomePanel;
+    activeWelcomePanel = undefined;
+    welcomeRenderRevision++;
+    try { await vscode.commands.executeCommand("editorlm.manageCapabilities", panel); }
+    catch (error) {
+      activeWelcomePanel = panel;
+      await refreshWelcomePanel(this.accountService, this);
+      throw error;
+    }
   }
 
   async startSignIn(email: unknown): Promise<void> { await this.signInForm.submit(email); }
@@ -620,17 +645,11 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   }
 }
 
-async function openEditorLmProjectFolder(): Promise<boolean> {
-  const selected = await vscode.window.showOpenDialog({
-    canSelectFiles: false,
-    canSelectFolders: true,
-    canSelectMany: false,
-    openLabel: "Open Project Folder",
-    title: "Open or Create EditorLM Project Folder",
-  });
-  const folder = selected?.[0];
-  if (!folder) return false;
-
+async function openEditorLmProjectFolder(folderPath: unknown): Promise<boolean> {
+  const protectedPaths = [path.join(editorLmApplicationDataRoot(), "EditorLM"),
+    path.resolve(__dirname, "../.."), path.join(homedir(), ".vscode"),
+    ...[process.env.SystemRoot, process.env.ProgramFiles, process.env["ProgramFiles(x86)"]].filter((value): value is string => Boolean(value))];
+  const folder = vscode.Uri.file(await prepareSetupFolder(folderPath, protectedPaths, homedir()));
   const request = getEditorLmOpenFolderCommand(folder);
   await vscode.commands.executeCommand(request.command, request.folder, request.options);
   return true;

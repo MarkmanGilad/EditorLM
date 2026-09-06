@@ -75,7 +75,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
     ${action}
     ${state.initialized && usageConsentAccepted ? '<div class="agent-direction">Ask the agent how to continue</div>' : ""}
     ${getAccountBalanceHtml(state.accountDisplay)}
-    ${!["signed-out", "unconfigured"].includes(accountState) ? '<button data-command="my-account">My Account</button><details class="account-options"><summary>Account options</summary><button data-command="refresh-account">Refresh balance</button><button data-command="sign-out">Sign Out or Change Account</button></details>' : ""}
+    ${!["signed-out", "unconfigured"].includes(accountState) ? `<button data-command="my-account">My Account</button><p><button data-command="sign-out">${state.interfaceLocale === "he" ? "התנתק או החלף חשבון" : "Sign out or change account"}</button></p><details class="account-options"><summary>Account options</summary><button data-command="refresh-account">Refresh balance</button></details>` : ""}
     ${state.initialized && state.sourceInventory ? getSourceInventoryHtml(state.sourceInventory, state.basicProcessing) : ""}
   </main>
   <script nonce="${nonce}">

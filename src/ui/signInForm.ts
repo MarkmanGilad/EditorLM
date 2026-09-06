@@ -74,8 +74,7 @@ export const signInFormStyles = `
   .sign-in-form input { box-sizing:border-box; width:100%; min-width:0; padding:11px 12px; font:inherit; color:var(--vscode-input-foreground,#eee); background:var(--vscode-input-background,#292929); border:1px solid var(--vscode-input-border,#777); border-radius:4px; }
   .sign-in-form button { width:100%; text-align:center; min-height:40px; }
   .sign-in-form button:disabled { opacity:.6; cursor:default; }
-  .sign-in-feedback { font-size:13px; line-height:1.5; margin:8px 0; overflow-wrap:anywhere; }
-  .sign-in-feedback:empty { display:none; }
+  .sign-in-feedback { font-size:13px; line-height:1.5; min-height:1.5em; margin:8px 0; overflow-wrap:anywhere; }
   .sign-in-error { color:var(--vscode-errorForeground,#ff9090); }
 `;
 

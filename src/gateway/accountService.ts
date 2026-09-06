@@ -3,6 +3,7 @@ import * as fs from "node:fs/promises";
 import { join } from "node:path";
 import { trustedServiceUrl, transportOptions, boundedJson } from "./transportPolicy.js";
 import { SignInState } from "./signInState.js";
+import { requireDesktopCallback } from "./desktopCallback.js";
 import { BrowserLinkState } from "./browserLinkState.js";
 import { accountRefreshResponse } from "./accountRefreshTransport.js";
 import { editorLmApplicationDataRoot } from "../core/usageConsent.js";
@@ -118,10 +119,12 @@ export class EditorLmAccountService {
 
   async startPasswordlessSignIn(email: string, locale = "en"): Promise<void> {
     requireGatewayConfiguration();
+    const callbackUri = requireDesktopCallback((await vscode.env.asExternalUri(
+      vscode.Uri.parse("vscode://editorlm.editorlm/auth-callback"))).toString());
     await this.waitForAccountWeb(locale);
     const waitMessage = locale === "he" ? "בדוק את הדוא״ל, או המתן דקה לפני בקשת קישור נוסף."
       : "Check your inbox, or wait one minute before requesting another email.";
-    const pending = await this.withSessionMutationLock(() => this.signInState.start()).catch(error => {
+    const pending = await this.withSessionMutationLock(() => this.signInState.start(callbackUri)).catch(error => {
       if (error instanceof Error && error.message === "editorlm_sign_in_resend_wait") throw new Error(waitMessage);
       throw error;
     });
@@ -129,7 +132,7 @@ export class EditorLmAccountService {
     const response = await fetch(`${origin}/api/sign-in/start`, {
       method: "POST", ...transportOptions(15_000),
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, ...pending, locale: locale === "he" ? "he" : "en" }),
+      body: JSON.stringify({ email, ...pending, callback_uri: callbackUri, locale: locale === "he" ? "he" : "en" }),
     });
     if (response.status === 429) throw new Error(locale === "he" ? "המתן דקה לפני בקשת דוא״ל נוסף."
       : "Wait one minute before requesting another sign-in email.");

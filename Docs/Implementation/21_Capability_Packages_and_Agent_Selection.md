@@ -2,6 +2,16 @@
 
 ## Status
 
+**Current, 2026-09-06:** Windows candidate **2.0.2** is packaged and verified, not
+installed in this release task. The inline-folder/single-window/logout corrections
+below are included. Obsolete 2.0.0/2.0.1 installers were deleted; signed capability
+packages remain current at 1.4.0. The account-server patch `934b86d` must be deployed
+and verified before the new client is tested. Current verification and hosted
+status are in [Release Readiness](../Operations/Release_Readiness.md) and the
+[Accounts execution record](../Accounts_and_Billing/04_Execution_Evidence.md).
+
+### Historical 1.4.3 rollout checkpoint
+
 **Windows test candidate 1.4.3 built on 2026-09-05.** The VSIX and EXE in `release/` contain the corrected capability model, both host adapters, the simplified setup wizard and the project handoff guide. Isolated VSIX loading and tokenizer/WASM execution pass; optional medical assets and complete server skill bodies are excluded. The updated managed skill bodies ship through the service, not the installer. Full installation testing is blocked until the coordinated server/database deployment below is complete.
 
 **Verification on Windows:** the 1.4.3 release build passes with 298 Node tests passing and 2 skipped (300 total), including Windows DPAPI, chronological account/setup, installer-inventory and simplified-UI simulations; all 48 Python service tests pass using `.test-runtime/Scripts/python.exe` without skips. All 14 managed skills pass frontmatter validation and complete-payload delivery checks. The optional live-database and installed-Word tests were not enabled. Local Chrome preview checks cover English, Hebrew RTL, narrow layout, confirmation, connection/completion, failure, email and basic keyboard focus; native VS Code/installer theme and accessibility evaluation remains a release gate.
@@ -85,6 +95,24 @@ Managed assets (`ownedAssets.ts`) are receipt-owned: receipts and per-operation 
 The operation's gateway session verifies the approving account subject on every token fetch and fails with `capability_account_changed` if the account changes mid-operation. Every user-visible code is mapped to English and Hebrew in `capabilityMessages.ts`; no raw exception text reaches the wizard.
 
 ## Setup flow
+
+**2026-09-06 correction (packaged in 2.0.2; server-first rollout pending):** Continue
+reuses the welcome editor tab and shows an explained inline project-folder step.
+It never launches the native folder picker. A proposed path is editable; only
+**Create and open this project folder** saves the draft, validates/creates a new
+or empty local folder and opens it with `forceReuseWindow: true` in the EditorLM
+profile. Application/system locations, roots/home ancestors, nonempty folders and
+unsafe linked destinations are rejected without overwriting files. Back preserves
+choices, and path errors stay inline. This adds the explicit folder action between
+Continue and Review and continue in the sequence below.
+
+No-folder activation opens the EditorLM sidebar immediately; installer activation
+also opens it before waiting for account/registration work. Welcome, setup and the
+sidebar expose **Sign out or change account**, clearing credentials, pending proofs
+and setup draft while preserving local projects. Email callbacks use the originating
+window's exact `env.asExternalUri` route with unchanged PKCE/state checks. Deploy
+the matching account-server change before releasing this client. Automated and
+local browser checks pass; actual native one-window acceptance remains pending.
 
 Extension activation identifies an initialized project by its explicit capability state and never invents a host; a missing state in an initialized shell is `capability_project_not_configured` and routes to setup. The welcome surface handles usage consent and passwordless account registration. Consent is schema 3: a host-neutral local-tools and token acknowledgement plus a per-host account acknowledgement recorded only for the hosts the user selects; Codex is not required.
 

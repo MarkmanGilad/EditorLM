@@ -1,5 +1,61 @@
 # Windows Installer
 
+## Current onboarding candidate — 2.0.2, 2026-09-06
+
+The **2.0.2** Windows EXE and VSIX are built and package-verified, but have not been
+installed in this release task. Do not start the new registration test until the
+matching account-server commit `934b86d` is deployed and verified. The old 2.0.0/
+2.0.1 installers were removed; independently versioned capability packages remain
+at 1.4.0 because they are still current. Historical candidate notes below are not
+the current release status. Deployment/test evidence is in
+[Accounts execution evidence](../Accounts_and_Billing/04_Execution_Evidence.md).
+
+- The installer opens one owned EditorLM window. Email return uses the originating
+  window's `env.asExternalUri` callback, and Continue reuses the welcome editor tab.
+- The EditorLM sidebar is opened immediately after registration on no-folder
+  startup, and before account/network/registration work during installer activation.
+  It cannot appear before the extension itself is installed and activated.
+- Continue opens an explained **inline** project-folder step, not Explorer.
+  Only **Create and open this project folder** creates/opens a validated empty
+  local folder; VS Code uses the same window. No project shell or package is
+  installed before the subsequent approval.
+- **Sign out or change account** is visible in welcome, setup and the sidebar.
+  It clears credentials/pending setup and returns to registration without deleting
+  projects. Hosted account deletion is a separate explicit action.
+- Deploy the matching account-server change before releasing the new client.
+  The real email-to-original-window and native installer round trip remain gates.
+
+The release run passed 370 Node tests, with two optional skips, and the included
+managed-service suite passed 103 tests. Separate account-server tests passed 77
+checks; the local real Auth/SMTP/PostgreSQL simulation passed 19 scenarios without
+Docker or external email. Isolated VSIX loading/tokenizer execution and Inno
+compilation passed. The EXE is unsigned. Superseded EXE/VSIX files are deleted only
+after the new pair is verified; each release ends with a source/version/evidence
+commit, excluding ignored binaries and private operator data.
+
+### Repeatable owner-only beta reset
+
+`scripts/reset-owner-test-account.cjs` is an operator test tool, excluded from VSIX.
+Run it with no arguments to preview only the owner email `gilad@markman.co.il` in
+the pinned EditorLM Supabase project. It uses the existing authenticated CLI under
+`.test-runtime/supabase-cli-2.116.0/`; it does not install tools or print credentials.
+
+After reviewing the exact current account UUID and obtaining deletion approval:
+
+```text
+node scripts/reset-owner-test-account.cjs --rehearse --account REVIEWED_UUID --confirm-email gilad@markman.co.il
+node scripts/reset-owner-test-account.cjs --apply --account REVIEWED_UUID --confirm-email gilad@markman.co.il
+```
+
+The rehearsal rolls back. Apply refuses any non-owner identity, paid/admin/used
+account, holds, incidents or nontrivial history; it cancels exactly the unused 2M
+signup grant through the existing ledger writer, retains closure/audit history,
+deletes only that Auth identity through the supported API, and verifies cleanup
+independently in SQL. An uncertain deletion stops without automatic retry: inspect
+the target Auth/closure state before an explicit recovery run. It neither deletes
+local files nor changes Supabase/Render management accounts or signed packages.
+This is not a general customer-account deletion or production retention tool.
+
 **Windows test candidate 1.4.3, built 2026-09-05:** Windows bootstrap now records host-neutral
 schema-3 consent; chosen-host account/tool consent is requested in setup. The
 recovery/UI fixes are included in the matching EXE/VSIX under `release/`. The
@@ -8,7 +64,7 @@ bootstrap check that still required Codex before agent selection. The actual
 PowerShell verification loop now passes with only the base extensions, and still
 rejects a missing base extension. Native installation remains a release gate.
 
-## Current test candidate — 1.4.3
+## Historical test candidate — 1.4.3
 
 `release/EditorLM-Setup-1.4.3.exe` contains the corrected core-skill setup, included
 English/Hebrew OCR display, Hebrew setup translation, simplified choices and buttons,

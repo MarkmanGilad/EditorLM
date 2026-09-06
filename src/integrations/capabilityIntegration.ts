@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
+import { homedir } from "node:os";
 import { CapabilityService } from "../capabilities/service.js";
 import { readBuildTrust } from "../capabilities/trust.js";
 import { CapabilityGatewayClient } from "../gateway/capabilityGatewayClient.js";
@@ -28,6 +29,12 @@ import { createPendingCapabilitySetup, readPendingCapabilitySetup, type PendingC
 const services = new Map<string, CapabilityService>();
 const pendingSetupKey = "editorlm.pendingCapabilitySetup";
 let activeCapabilityPanel: vscode.WebviewPanel | undefined;
+export function closeCapabilitySetup(): void { activeCapabilityPanel?.dispose(); }
+export function revealCapabilitySetup(): boolean {
+  if (!activeCapabilityPanel) return false;
+  activeCapabilityPanel.reveal(vscode.ViewColumn.Active);
+  return true;
+}
 
 async function capabilityGateway(context: vscode.ExtensionContext, account: EditorLmAccountService, subject: string): Promise<CapabilityGatewayClient> {
   const keys = await readBuildTrust(context.extensionPath);
@@ -132,14 +139,15 @@ async function fsReadOptional(target: string): Promise<string | undefined> {
   catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined; throw error; }
 }
 
-export async function openCapabilitySetup(context: vscode.ExtensionContext, account: EditorLmAccountService, registry: string, chooseProject?: () => Promise<boolean>): Promise<void> {
+export async function openCapabilitySetup(context: vscode.ExtensionContext, account: EditorLmAccountService, registry: string, chooseProject?: (folderPath: unknown) => Promise<boolean>, reusePanel?: vscode.WebviewPanel): Promise<void> {
   if (await account.state() !== "active") throw new Error(capabilityMessage("capability_account_unavailable", context.globalState.get<string>("editorlm.interfaceLocale", "en")));
   if (!vscode.workspace.isTrusted || !await hasUsageConsent()) throw new Error(capabilityMessage("capability_consent_required", context.globalState.get<string>("editorlm.interfaceLocale", "en")));
   const roots = vscode.workspace.workspaceFolders;
   if ((roots?.length ?? 0) > 1 || roots?.length === 1 && roots[0].uri.scheme !== "file") throw new Error(capabilityMessage("capability_local_folder_required", context.globalState.get<string>("editorlm.interfaceLocale", "en")));
   const project = roots?.[0]?.uri.fsPath;
-  if (activeCapabilityPanel) { activeCapabilityPanel.reveal(vscode.ViewColumn.Active); return; }
-  const panel = vscode.window.createWebviewPanel("editorlm.capabilities", "EditorLM · Setup", vscode.ViewColumn.Active, { enableScripts: true });
+  if (revealCapabilitySetup()) { reusePanel?.dispose(); return; }
+  const panel = reusePanel ?? vscode.window.createWebviewPanel("editorlm.capabilities", "EditorLM · Setup", vscode.ViewColumn.Active, { enableScripts: true });
+  panel.title = "EditorLM · Setup";
   activeCapabilityPanel = panel;
   let catalog: CapabilityRelease[] = [];
   let operationId = project ? context.workspaceState.get<string>("editorlm.capabilityOperation") : undefined;
@@ -177,7 +185,8 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         if (reloadCatalog) catalog = await (await capabilityGateway(context, account, subject)).catalog();
         if (!catalog.some(release => release.category === "provider")) throw new CapabilityContractError("capability_catalog_unavailable");
         defaults = { ids: draft?.ids ?? [], conversation: draft?.conversation, artifact: draft?.artifact,
-          maintenance: false, revision: createHash("sha256").update(`pre-project:${subject}`).digest("hex"), preProject: true };
+          maintenance: false, revision: createHash("sha256").update(`pre-project:${subject}`).digest("hex"), preProject: true,
+          projectFolder: join(homedir(), "Documents", "EditorLM", locale === "he" ? "הפרויקט שלי" : "My Project") };
       } else {
         const service = await capabilityService(context, account, project, registry);
         const model = await loadCapabilitySetupModel(project, subject, async () => reloadCatalog
@@ -198,6 +207,11 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
   panel.webview.onDidReceiveMessage(async message => {
     try {
       if (message.action === "close") { panel.dispose(); return; }
+      if (message.action === "signOut") {
+        if (busy || confirmation) return;
+        await vscode.commands.executeCommand("editorlm.signOut");
+        return;
+      }
       if (message.action === "ready") {
         if (operationId && project) observe(await capabilityService(context, account, project, registry), operationId);
         return;
@@ -216,6 +230,8 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
       if (message.action === "catalog") { if (!confirmation) await refresh(message.locale === "he" ? "he" : "en"); return; }
       if (busy) return;
       if (message.action === "chooseProject") {
+        busy = true;
+        try {
         if (project || !chooseProject) throw new Error("capability_local_folder_required");
         if (!Array.isArray(message.hosts) || !message.hosts.length || message.hosts.some((id: unknown) => id !== "provider.codex" && id !== "provider.claude-code")) throw new Error("capability_provider_required");
         if (!Array.isArray(message.ids) || !message.ids.every((id: unknown) => typeof id === "string" && catalog.some(release => release.id === id))) throw new Error("capability_request_invalid");
@@ -225,7 +241,11 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         const draft: PendingCapabilitySetup = createPendingCapabilitySetup({ accountSubject: subject, locale,
           ids: [...new Set<string>(message.ids)], hosts, conversation: message.conversation, artifact: message.artifact });
         await context.globalState.update(pendingSetupKey, draft);
-        if (!await chooseProject()) void panel.webview.postMessage({ resumeChoices: true });
+        if (disposed) return;
+        if (!await chooseProject(message.projectFolder)) void panel.webview.postMessage({ resumeChoices: true });
+        }
+        catch (error) { void panel.webview.postMessage({ folderError: capabilityMessage(error, locale) }); }
+        finally { busy = false; }
         return;
       }
       if (["resume", "repair", "update", "disable"].includes(message.action)) {

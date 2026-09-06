@@ -95,6 +95,7 @@ export function getWelcomeHtml(state: WelcomeState): string {
     <h1>Welcome to EditorLM</h1>
     <p class="lead">Write with confidence, using your own documents.</p>
     ${currentStep}
+    ${!["signed-out", "unconfigured"].includes(state.accountState) ? `<p><button data-command="sign-out">${state.interfaceLocale === "he" ? "התנתק או החלף חשבון" : "Sign out or change account"}</button></p>` : ""}
   </main>
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();

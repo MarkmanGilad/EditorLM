@@ -2,6 +2,9 @@ import type { AgentHost } from "../capabilities/projectState.js";
 import { capabilityLabel, type CapabilityRelease } from "../capabilities/contracts.js";
 
 const messages: Record<string, [string, string]> = {
+  project_folder_invalid: ["Enter the full path to a local folder.", "יש להזין נתיב מלא לתיקייה מקומית."],
+  project_folder_protected: ["Choose a separate folder for this project, outside application and system folders.", "בחר תיקייה נפרדת לפרויקט, מחוץ לתיקיות המערכת והאפליקציה."],
+  project_folder_not_empty: ["This folder already contains files. Choose a new or empty folder for this test.", "בתיקייה הזו כבר יש קבצים. בחר תיקייה חדשה או ריקה לפרויקט."],
   client_update_required: ["Update EditorLM before installing this package.", "יש לעדכן את EditorLM לפני התקנת החבילה."],
   capability_release_revoked: ["This package version was revoked. Refresh the catalog for an available version.", "גרסת החבילה בוטלה. יש לרענן את הקטלוג לבחירת גרסה זמינה."],
   capability_entitlement_required: ["Your account does not have access to this package.", "לחשבון שלך אין הרשאה לחבילה הזו."],
