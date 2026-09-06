@@ -4,6 +4,42 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { getEditorLmPanelHtml } from "../src/ui/panel.js";
 
+test("native Account menu localizes its choices and routes actions without account access on open", async () => {
+  const source = await readFile("out/src/extension.js", "utf8");
+  const start = source.indexOf("async openAccountMenu()");
+  const end = source.indexOf("resolveWebviewView(", start);
+  assert.ok(start >= 0 && end > start);
+  for (const locale of ["en", "he"]) {
+    for (const selected of [undefined, "my-account", "refresh-account", "sign-out"]) {
+      const commands: string[] = [];
+      let refreshed = 0;
+      let picks = 0;
+      const open = runInNewContext(`({ ${source.slice(start, end)} }).openAccountMenu`, {
+        vscode: {
+          window: { showQuickPick: async (items: { label: string; action: string }[], options: any) => {
+            picks++;
+            assert.deepEqual(Array.from(items, item => item.label), locale === "he"
+              ? ["החשבון שלי", "רענן יתרה", "התנתק או החלף חשבון"]
+              : ["My Account", "Refresh balance", "Sign out or change account"]);
+            assert.equal(options.title, locale === "he" ? "EditorLM — חשבון" : "EditorLM — Account");
+            assert.equal(options.ignoreFocusOut, true);
+            assert.equal(commands.length, 0);
+            assert.equal(refreshed, 0);
+            return items.find(item => item.action === selected);
+          } },
+          commands: { executeCommand: async (id: string) => { commands.push(id); } },
+        },
+      });
+      const provider = { accountMenuOpen: false, interfaceLocale: () => locale, refresh: () => { refreshed++; } };
+      await open.call(provider);
+      assert.equal(picks, 1);
+      assert.equal(provider.accountMenuOpen, false);
+      assert.deepEqual(commands, selected === "my-account" ? ["editorlm.myAccount"] : selected === "sign-out" ? ["editorlm.signOut"] : []);
+      assert.equal(refreshed, selected === "refresh-account" ? 1 : 0);
+    }
+  }
+});
+
 test("account button sends exactly one native-menu command in English and Hebrew panels", () => {
   for (const locale of ["en", "he"]) {
     let click!: () => void;

@@ -2467,3 +2467,38 @@ Do not mark the overall goal complete from a subset of this register.
 - Keep the preceding 2.0.15 EXE while full/native acceptance is incomplete; the
   superseded 2.0.15 VSIX can be rebuilt from 48c0471. The locked 2.0.12 EXE and
   independently versioned capabilities-1.4.0 are untouched. Local commit only.
+
+## 2026-09-06 — 2.0.16 test-only follow-up: all seven failures resolved
+
+- The owner authorized updating the three stale UI tests and diagnosing the test
+  environment while testing the application manually. No production source,
+  account, installation, server, package version or installer was changed.
+- Updated assertions to match the approved native Account menu and independent
+  local MCP setup checks. Configuration failures keep sign-in guidance hidden;
+  successful completion shows it without claiming the assistant account was
+  checked. Added execution coverage for native menu localization, cancellation,
+  My Account, balance refresh and sign-out routing. The test uses mock host actions
+  only and checks that opening the menu performs no account action.
+- The three Windows DPAPI tests passed unchanged when rerun outside the restricted
+  tool sandbox: 11/11 tests across accountSetup, embeddingKeySetup and
+  protectedSigningKey. They use generated temporary keys, never installed secrets.
+  This isolates the previous failures to the execution environment; no encryption
+  code or security policy was relaxed.
+- The existing `.test-runtime/Scripts/python.exe` already contains the pinned
+  httpx 0.28.1, fastapi 0.116.1 and uvicorn 0.35.0 dependencies. The previous default
+  Python lacked httpx. Selecting the existing environment through
+  `EDITORLM_TEST_SERVICE_PYTHON` ran all 103 Python service tests successfully,
+  with no skips or dependency installations.
+- Focused UI tests: 26 passed. Full `npm test`: **414 passed, 0 failed, 2 skipped
+  (416 total)**, including the 103-test Python subprocess and 14 isolated Windows
+  publisher scenarios. The two optional skips are deployed database integration
+  and installed-Word rendering; neither was enabled. No real deployment or push
+  was performed by the isolated publisher fixtures.
+- Reproduction from the repository in a normal authorized Windows user context:
+  set `$env:EDITORLM_TEST_SERVICE_PYTHON = (Resolve-Path -LiteralPath
+  '.test-runtime/Scripts/python.exe').Path`, then run `npm.cmd test`. The environment
+  override is scoped to that shell; no global Python or application setting changes.
+- The owner's manual acceptance is still pending. The 2.0.16 EXE hash remains
+  `8e5af43182097251bef79dcefa13bf0d4588a8f23e3abc76d08fb29952ab95d7`.
+  No replacement installer is required for these test-only changes. Local commit
+  only; the preceding installer files remain untouched during manual testing.

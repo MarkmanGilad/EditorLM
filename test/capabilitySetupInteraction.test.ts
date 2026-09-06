@@ -260,9 +260,13 @@ test("English diagnostics identify each agent and never infer its account login 
   assert.match(capabilityEffectMessage("managed-rollback-requires-repair", "he"), /Some setup changes may remain/);
   const page = render({ revision: "r" }, undefined, "he");
   page.receive({ state: "failed", error: fault, hosts: [{ host: "codex", ready: false, pending: false }] });
-  assert.match((page.elements.get("host-status")!.children[0] as any).textContent, /account sign-in is not checked here/);
+  assert.equal((page.elements.get("host-status")!.children[0] as any).textContent, "Codex — Local setup check has not passed — see the error above");
+  assert.equal(page.elements.get("connection-help")!.hidden, true, "Configuration errors must not suggest signing in to fix them");
+  page.receive({ state: "completed", hosts: [{ host: "codex", ready: true, pending: false }] });
+  assert.equal((page.elements.get("host-status")!.children[0] as any).textContent, "Codex — Local tools and MCP configuration verified");
   assert.equal(page.elements.get("connection-help")!.hidden, false);
-  assert.match(page.html, /פתח את הפאנל של כל סוכן/);
+  assert.match(page.html, /פתח את הפאנל של Codex או Claude Code/);
+  assert.match(page.html, /EditorLM אינו בודק את חשבון הסוכן/);
   assert.match(page.html, /אין צורך להתחבר שוב/);
 });
 
