@@ -221,14 +221,15 @@ test("a displayed balance refreshes on expiry without repeatedly polling an alre
     accountDisplay: { state: "active", snapshot, stale: false } });
   let timeout: (() => void) | undefined, delay = 0;
   const messages: unknown[] = [];
-  runInNewContext(html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)![1], {
+  runInNewContext([...html.matchAll(/<script nonce="[^"]+">([\s\S]*?)<\/script>/g)].map(match => match[1]).join("\n"), {
     acquireVsCodeApi: () => ({ getState: () => undefined, postMessage: (message: unknown) => { messages.push(JSON.parse(JSON.stringify(message))); } }),
     document: { querySelectorAll: () => [] },
+    window: { addEventListener() {} }, clearTimeout() {},
     setTimeout: (callback: () => void, milliseconds: number) => { timeout = callback; delay = milliseconds; },
   });
   assert.ok(delay > 290000 && delay <= 300001);
   timeout!();
-  assert.deepEqual(messages, [{ command: "refresh-account" }]);
+  assert.deepEqual(messages, [{ command: "panel-ready", documentId: 0 }, { command: "refresh-account" }]);
   assert.doesNotMatch(getEditorLmPanelHtml({ initialized: true, accountState: "unavailable",
     accountDisplay: { state: "unavailable", snapshot, stale: true } }), /setTimeout/);
 });

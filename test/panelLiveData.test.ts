@@ -1,0 +1,121 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import { runInNewContext } from "node:vm";
+import * as panel from "../src/ui/panel.js";
+import { parseAccountSnapshot } from "../src/gateway/accountSnapshot.js";
+
+function fixture(): panel.EditorLmPanelState {
+  return { initialized: true, interfaceLocale: "en", accountState: "active", usageConsentAccepted: true,
+    accountDisplay: { state: "active", stale: false, snapshot: parseAccountSnapshot([{
+      status: "active", allowance_tokens: 2000000, used_tokens: 100, reserved_tokens: 50,
+      model: "text-embedding-3-large", pricing_version: "fixture", input_microusd_per_million_tokens: 130000,
+    }]) }, sourceInventory: { unprocessed: [{ path: "sources/test.pdf" }], unsupported: [],
+      needsPlacementReview: [], excludedCount: 0 },
+    basicProcessing: { registered: 0, failed: 0, pendingRegistration: 1 } };
+}
+
+test("routine source/balance data changes keep the layout; real transitions still replace it", () => {
+  const state = fixture(), key = panel.getPanelLayoutKey(state, 0);
+  state.accountDisplay!.snapshot!.usedTokens = 500;
+  state.accountDisplay!.snapshot!.fetchedAt = new Date().toISOString();
+  state.basicProcessing!.registered = 1;
+  state.sourceInventory!.unprocessed.push({ path: "sources/another.pdf" });
+  assert.equal(panel.getPanelLayoutKey(state, 0), key);
+  for (const transition of [ { initialized: false }, { interfaceLocale: "he" },
+    { accountState: "signed-out" as const }, { usageConsentAccepted: false },
+    { sourceInventory: undefined }, { primaryAction: "open-setup" as const },
+    { accountDisplay: { ...state.accountDisplay!, stale: true } } ]) {
+    assert.notEqual(panel.getPanelLayoutKey({ ...state, ...transition }, 0), key);
+  }
+  assert.notEqual(panel.getPanelLayoutKey(state, 1), key, "Sign-in form transitions still render");
+  state.accountDisplay!.snapshot!.usedTokens = 1999950;
+  assert.notEqual(panel.getPanelLayoutKey(state, 0), key, "Empty-balance guidance must appear");
+});
+
+test("live text updates use current counters/localized labels without leaking source paths", () => {
+  const state = fixture();
+  assert.deepEqual(panel.getPanelData(state).metrics, ["1", "0", "1", "0", "0", "0", "0"]);
+  assert.equal(panel.getPanelData(state).texts.available, "1,999,850");
+  assert.equal(panel.getPanelData(state).texts.used, "Used: 100");
+  state.interfaceLocale = "he";
+  assert.equal(panel.getPanelData(state).texts.used, "נוצלו: 100");
+  assert.doesNotMatch(JSON.stringify(panel.getPanelData(state)), /sources\/test.pdf/);
+  state.accountDisplay!.stale = true;
+  assert.equal(panel.getPanelData(state).expiresAt, null);
+});
+
+test("webview patches only text, rejects old documents, and rearms one expiry timer", () => {
+  const state = fixture(), messages: any[] = [], timers = new Map<number, () => void>();
+  let receive!: (event: any) => void, timerId = 0;
+  const nodes = Object.keys(panel.getPanelData(state).texts).map(key => ({ dataset: { panelText: key }, textContent: "old" }));
+  const metrics = Array.from({ length: 7 }, () => ({ textContent: "old" }));
+  const script = [...panel.getEditorLmPanelHtml(state, 7).matchAll(/<script nonce="[^"]+">([\s\S]*?)<\/script>/g)][1][1];
+  runInNewContext(script, { vscode: { postMessage: (m: any) => messages.push(m) },
+    window: { addEventListener: (event: string, callback: any) => { assert.equal(event, "message"); receive = callback; } },
+    document: { querySelectorAll: (selector: string) => {
+      assert.ok(["[data-panel-text]", ".metrics .metric strong"].includes(selector), "Never touch buttons or disclosures");
+      return selector === "[data-panel-text]" ? nodes : metrics;
+    } }, setTimeout: (callback: () => void) => { timers.set(++timerId, callback); return timerId; },
+    clearTimeout: (id: number) => { timers.delete(id); } });
+  assert.equal(messages[0].command, "panel-ready");
+  assert.equal(messages[0].documentId, 7);
+  receive({ data: { type: "panel-data", documentId: 6, ...panel.getPanelData(state) } });
+  assert.equal(nodes[0].textContent, "old");
+  for (let i = 0; i < 20; i++) {
+    state.accountDisplay!.snapshot!.usedTokens = i;
+    receive({ data: { type: "panel-data", documentId: 7, ...panel.getPanelData(state) } });
+  }
+  assert.equal(nodes.find(n => n.dataset.panelText === "used")!.textContent, "Used: 19");
+  assert.equal(metrics[0].textContent, "1");
+  assert.equal(timers.size, 1);
+  [...timers.values()][0]();
+  assert.equal(messages.at(-1).command, "refresh-account");
+});
+
+test("provider posts live data without assigning html and recovers latest data on readiness", async () => {
+  const source = await readFile("out/src/extension.js", "utf8");
+  const start = source.indexOf("resolveWebviewView(view)"), end = source.indexOf("\n}\n", start);
+  assert.ok(start > 0 && end > start);
+  const state = fixture();
+  const provider = runInNewContext(`new (class { ${source.slice(start, end)} })()`, {
+    panel_js_1: panel, getInitializationSnapshot: async () => ({ initialized: state.initialized }),
+    usageConsent_js_1: { hasUsageConsent: async () => true }, getWorkspaceRoot: () => ({ fsPath: "fixture" }),
+    discoverSourceInventory: async () => state.sourceInventory,
+    basicProcessing_js_1: { getBasicProcessingSummary: async () => state.basicProcessing },
+    projectWorkflow_js_1: { getPrimaryInitializationAction: () => undefined },
+  });
+  Object.assign(provider, { renderRevision: 0, panelDocument: 0, signInForm: { state: {}, renderRevision: 0 },
+    accountService: { getDisplayState: async () => state.accountDisplay }, interfaceLocale: () => state.interfaceLocale,
+    refresh() {}, onStateChanged() {} });
+  let writes = 0, receive!: (m: any) => Promise<void>;
+  const messages: any[] = [];
+  const view = { show() {}, onDidChangeVisibility() {}, webview: {
+    set html(value: string) { assert.match(value, /<!DOCTYPE html>/); writes++; },
+    postMessage: (m: any) => { messages.push(m); return Promise.resolve(true); },
+    onDidReceiveMessage: (callback: any) => { receive = callback; } } };
+  provider.resolveWebviewView(view);
+  await provider.render();
+  assert.equal(writes, 1);
+  state.accountDisplay!.snapshot!.usedTokens = 400;
+  state.basicProcessing!.registered = 1;
+  await provider.render();
+  assert.equal(writes, 1);
+  assert.equal(messages.at(-1).texts.used, "Used: 400");
+  assert.equal(messages.at(-1).metrics[1], "1");
+  messages.length = 0;
+  await receive({ command: "panel-ready", documentId: 0 });
+  assert.equal(messages.length, 0);
+  await receive({ command: "panel-ready", documentId: 1 });
+  assert.equal(messages.at(-1).texts.used, "Used: 400");
+  state.interfaceLocale = "he";
+  await provider.render();
+  assert.equal(writes, 2);
+  messages.length = 0;
+  await receive({ command: "panel-ready", documentId: 1 });
+  assert.equal(messages.length, 0);
+  await receive({ command: "panel-ready", documentId: 2 });
+  assert.equal(messages.at(-1).texts.used, "נוצלו: 400");
+  await provider.render();
+  assert.equal(writes, 2, "Identical state still does not rerender");
+});

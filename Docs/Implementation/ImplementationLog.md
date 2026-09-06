@@ -1,5 +1,67 @@
 # EditorLM Implementation Log
 
+## 2026-09-06 — Release 2.0.23 (VSIX only)
+
+- Packaged the approved interface-language and sidebar live-refresh fixes below;
+  no additional product changes. Incremented package and lockfile to 2.0.23.
+- Compile, capability preflight, 70 focused tests, isolated packaged extension/
+  tokenizer/WASM loading and version/three changed-module byte parity passed.
+  Full regression and native installed acceptance remain separate.
+- VSIX size/hash recorded in Release Readiness. Superseded 2.0.22 VSIX retired;
+  last verified EXE 2.0.22 and capabilities-1.4.0 retained. No new EXE/Mac package,
+  active extension installation, project changes or remote push. Release source,
+  version and verification documentation committed locally per release policy.
+
+## 2026-09-06 — Preserve sidebar controls during live data refresh (development)
+
+- After owner approval, changed only sidebar presentation updates: routine
+  source counts, balance amounts and snapshot times now patch text through
+  webview messages instead of replacing the document. Buttons and Balance
+  details retain their DOM nodes, focus and disclosure state. Layout, locale,
+  sign-in and account-state transitions still use the existing full renderer.
+- Document identifiers reject stale updates; a ready handshake recovers the
+  latest counters if an update arrives while the document loads. Snapshot expiry
+  retains one rearmed timer; stale snapshots are not repeatedly polled.
+- No source-processing, usage calculation, account-service, settings action,
+  installer or managed-skill changes. Earlier approved locale fixes remain.
+- Verification: compile and 70 focused account/display/panel/locale/help/sign-in/
+  usage-history/setup tests passed, including four new live-update tests.
+  Isolated Chromium: nine English text/icon/edge clicks and three Hebrew clicks
+  succeeded with a data update between mouse-down and mouse-up. Balance details
+  opened under the same interleaving in both languages and stayed open through
+  subsequent updates. Enter/Space and DOM identity checks passed; English run
+  reported no page errors. These are fixture checks, not live VS Code acceptance.
+- Diagnostic server/browser closed and temporary harness removed. Source only:
+  no live installation, release packaging, commit or push in this change.
+
+## 2026-09-06 — Interface-language refresh and panel click diagnosis (development)
+
+- Audited English local Help, Settings, Account/usage, welcome/consent/sign-in
+  and sidebar copies across account states. Existing translations were present;
+  open Help and Account tabs retained their original language after a change.
+  They now update their content and tab titles on the existing locale event.
+  Welcome titles follow the same choice. Native language names in selectors
+  intentionally retain their own spelling. No browser authentication changes.
+- Account language replacement preserves its in-flight action lock, ignores old
+  email reads and handles action completion before the replacement document is
+  ready. Locale listeners detach when tabs close. No duplicate usage attachment,
+  remote action or new tab is triggered by changing language.
+- Separate read-only click diagnosis: all nine tested text/icon/edge clicks on
+  Help/Settings/Account succeeded in an isolated Chromium panel. Reloading the
+  document between mouse-down and mouse-up lost all three commands; Balance
+  details opened normally but not with that interleaving. This reproduces a
+  mechanism consistent with full webview replacement in the existing renderer,
+  not proof of the owner's live VS Code failure. An initial document.write
+  harness was invalidated by CSP; the final fresh-navigation run had no errors.
+  No click behavior, panel refresh policy or live installation changed.
+- Source only; packaging and native acceptance remain separate. Mac installer
+  work was paused at the owner's request without product changes.
+- Verification: compile and 67 focused tests passed (44 language/account/help/
+  sign-in/usage and 23 setup/connection/modular-project tests). Chromium confirmed
+  English headings and body text for Account, Help,
+  Settings and Welcome; language-option native names were excluded deliberately.
+  The diagnostic browser/server were closed; the active user project was untouched.
+
 ## 2026-09-06 — Release 2.0.22
 
 - Made Refresh usage use the normal filled primary-button style before hover,

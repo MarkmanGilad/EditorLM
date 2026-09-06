@@ -37,7 +37,7 @@ import {
   scheduleSourceReconciliation,
   type SourceReconciliationState,
 } from "./sources/sourceReconciliation.js";
-import { getEditorLmPanelHtml, type PanelAction } from "./ui/panel.js";
+import { getEditorLmPanelHtml, getPanelLayoutKey, getPanelData, type PanelAction } from "./ui/panel.js";
 import { capabilityMessage } from "./ui/capabilityMessages.js";
 import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/welcome.js";
 import { gettingStartedHtml } from "./ui/gettingStarted.js";
@@ -274,8 +274,13 @@ export function activate(context: vscode.ExtensionContext): void {
         vscode.ViewColumn.Active, { enableScripts: true });
       activeGettingStartedPanel = guide;
       guide.webview.html = gettingStartedHtml(locale);
+      const languageChanges = onInterfaceLocaleChanged(() => {
+        const currentLocale = getInterfaceLocale();
+        guide.title = currentLocale === "he" ? "EditorLM · תחילת העבודה" : "EditorLM · Getting Started";
+        guide.webview.html = gettingStartedHtml(currentLocale);
+      });
       guide.webview.onDidReceiveMessage(message => { if (message?.command === "close") guide.dispose(); });
-      guide.onDidDispose(() => { if (activeGettingStartedPanel === guide) activeGettingStartedPanel = undefined; });
+      guide.onDidDispose(() => { languageChanges.dispose(); if (activeGettingStartedPanel === guide) activeGettingStartedPanel = undefined; });
       context.subscriptions.push(guide);
     }),
     vscode.commands.registerCommand("editorlm.signOut", createSignOutAction({
@@ -587,6 +592,7 @@ async function refreshWelcomePanel(accountService: EditorLmAccountService, provi
     signInFormRevision: provider.signInFormRevision });
   if (welcomeRenderStates.get(panel) === signature) return;
   welcomeRenderStates.set(panel, signature);
+  panel.title = provider.locale === "he" ? "EditorLM · הגדרה" : "EditorLM · Setup";
   panel.webview.html = getWelcomeHtml(state);
 }
 
@@ -595,6 +601,9 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   private readonly signInForm: SignInFormController;
   private renderRevision = 0;
   private lastRenderState: string | undefined;
+  private lastPanelLayout: string | undefined;
+  private panelDocument = 0;
+  private pendingPanelData: ReturnType<typeof getPanelData> | undefined;
   private accountPage: vscode.WebviewPanel | undefined;
   constructor(
     private readonly accountService: EditorLmAccountService,
@@ -641,6 +650,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       he ? "EditorLM · חשבון" : "EditorLM · Account", vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
     this.accountPage = page;
     let busy = false, disposed = false;
+    let renderedActionPending = false;
     let emailRevision = 0;
     const updateEmail = async () => {
       const revision = ++emailRevision;
@@ -651,11 +661,23 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       void page.webview.postMessage({ type: "account-email" });
       void updateEmail();
     });
-    page.webview.html = accountPageHtml(he ? "he" : "en");
+    const renderAccountPage = () => {
+      const locale = this.interfaceLocale();
+      emailRevision++; // Ignore replies targeting the previous language document.
+      page.title = locale === "he" ? "EditorLM · חשבון" : "EditorLM · Account";
+      renderedActionPending = busy;
+      page.webview.html = accountPageHtml(locale, busy);
+    };
+    const languageChanges = onInterfaceLocaleChanged(renderAccountPage);
+    renderAccountPage();
     const usage = attachAccountUsage(page, getUsageWorkspaceRoot);
-    page.onDidDispose(() => { disposed = true; usage.dispose(); accountChanges.dispose(); if (this.accountPage === page) this.accountPage = undefined; });
+    page.onDidDispose(() => { disposed = true; languageChanges.dispose(); usage.dispose(); accountChanges.dispose(); if (this.accountPage === page) this.accountPage = undefined; });
     page.webview.onDidReceiveMessage(async message => {
-      if (message?.command === "account-page-ready") { await updateEmail(); return; }
+      if (message?.command === "account-page-ready") {
+        // A pending action may have finished while the new language document loaded.
+        if (renderedActionPending && !busy) void page.webview.postMessage({ type: "action-finished" });
+        await updateEmail(); return;
+      }
       if (message?.command === "close") { page.dispose(); return; }
       if (disposed || busy || !["my-account", "refresh-account", "sign-out"].includes(message?.command)) return;
       busy = true;
@@ -664,7 +686,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
         if (message.command === "my-account") await vscode.commands.executeCommand("editorlm.myAccount");
         else if (message.command === "sign-out") await vscode.commands.executeCommand("editorlm.signOut");
         else this.refresh();
-      } catch { error = "EditorLM could not complete the account action. Please try again."; }
+      } catch { error = this.interfaceLocale() === "he" ? "לא ניתן להשלים את הפעולה בחשבון. נסה שוב." : "EditorLM could not complete the account action. Please try again."; }
       finally {
         busy = false;
         if (!disposed) void page.webview.postMessage({ type: "action-finished", error });
@@ -675,9 +697,16 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   resolveWebviewView(view: vscode.WebviewView): void {
     this.view = view;
     this.lastRenderState = undefined;
+    this.lastPanelLayout = undefined;
+    this.pendingPanelData = undefined;
     view.show(true);
     view.webview.options = { enableScripts: true };
-    view.webview.onDidReceiveMessage(async (message: { command?: PanelAction; language?: string; email?: unknown }) => {
+    view.webview.onDidReceiveMessage(async (message: { command?: PanelAction | "panel-ready"; language?: string; email?: unknown; documentId?: number }) => {
+      if (message.command === "panel-ready") {
+        if (this.view === view && message.documentId === this.panelDocument && this.pendingPanelData)
+          void view.webview.postMessage({ type: "panel-data", documentId: this.panelDocument, ...this.pendingPanelData });
+        return;
+      }
       if (message.command === "help") {
         await vscode.commands.executeCommand("editorlm.gettingStarted");
         return;
@@ -762,7 +791,14 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       signInFormRevision: this.signInForm.renderRevision });
     if (signature === this.lastRenderState) return;
     this.lastRenderState = signature;
-    view.webview.html = getEditorLmPanelHtml(state);
+    const layout = getPanelLayoutKey(state, this.signInForm.renderRevision);
+    this.pendingPanelData = getPanelData(state);
+    if (layout === this.lastPanelLayout) {
+      void view.webview.postMessage({ type: "panel-data", documentId: this.panelDocument, ...this.pendingPanelData });
+      return;
+    }
+    this.lastPanelLayout = layout;
+    view.webview.html = getEditorLmPanelHtml(state, ++this.panelDocument);
   }
 }
 

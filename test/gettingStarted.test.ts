@@ -4,6 +4,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { gettingStartedHtml } from "../src/ui/gettingStarted.js";
 import { getEditorLmPanelHtml } from "../src/ui/panel.js";
+import * as interfaceLocale from "../src/ui/interfaceLocale.js";
 
 test("Help dispatches one command and the localized guide closes without other actions", () => {
   for (const locale of ["en", "he"]) {
@@ -49,7 +50,8 @@ test("guide command reuses an open tab and can reopen after disposal", async () 
   let open!: () => void;
   let reveals = 0;
   const panels: any[] = [];
-  const globals = { activeGettingStartedPanel: undefined, interfaceLocale_js_1: { getInterfaceLocale: () => "en" }, context: { subscriptions: [] },
+  interfaceLocale.setInterfaceLocale("en");
+  const globals = { activeGettingStartedPanel: undefined, interfaceLocale_js_1: interfaceLocale, context: { subscriptions: [] },
     gettingStarted_js_1: { gettingStartedHtml },
     vscode: { ViewColumn: { Active: 1 }, commands: { registerCommand: (_: string, cb: () => void) => { open = cb; } },
       window: { createWebviewPanel: () => {
@@ -61,9 +63,21 @@ test("guide command reuses an open tab and can reopen after disposal", async () 
   open(); open();
   assert.equal(panels.length, 1);
   assert.equal(reveals, 1);
+  interfaceLocale.setInterfaceLocale("he");
+  assert.match(panels[0].webview.html, /lang="he" dir="rtl"/);
+  assert.equal(panels[0].title, "EditorLM · תחילת העבודה");
+  interfaceLocale.setInterfaceLocale("en");
+  assert.match(panels[0].webview.html, /lang="en" dir="ltr"/);
+  assert.equal(panels[0].title, "EditorLM · Getting Started");
   panels[0].message({ command: "close" });
+  const closedHtml = panels[0].webview.html;
+  interfaceLocale.setInterfaceLocale("he");
+  assert.equal(panels[0].webview.html, closedHtml, "Closed guide detaches language listener");
   open();
   assert.equal(panels.length, 2);
+  assert.match(panels[1].webview.html, /lang="he"/);
+  panels[1].dispose();
+  interfaceLocale.setInterfaceLocale("en");
 });
 
 test("Done preserves the sidebar and opens the guide for initial setup only", async () => {

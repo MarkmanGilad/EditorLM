@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { accountUsageHtml, accountUsageScript } from "./accountUsage.js";
 
 /** Local action chooser; the signed-in email is supplied from the local session. */
-export function accountPageHtml(locale: string): string {
+export function accountPageHtml(locale: string, actionPending = false): string {
   const he = locale === "he";
   const t = (en: string, hebrew: string) => he ? hebrew : en;
   const nonce = randomBytes(16).toString("base64");
@@ -19,10 +19,10 @@ export function accountPageHtml(locale: string): string {
   #account-email{overflow-wrap:anywhere;font-weight:600}
   .usage-table{overflow-x:auto;margin-top:12px}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:start;padding:8px;border-bottom:1px solid var(--vscode-widget-border)}th{white-space:nowrap}summary{cursor:pointer;margin-top:14px}h2{font-size:20px}h3{font-size:16px}#usage-meta{overflow-wrap:anywhere}
   </style></head><body><main><header><p class="hint">EditorLM</p><h1>${t("Your account", "החשבון שלך")}</h1><p id="account-email" dir="ltr" aria-live="polite">${t("Loading account email…", "טוען את כתובת המייל…")}</p><p>${t("Choose what you would like to do.", "בחר מה ברצונך לעשות.")}</p></header>
-  ${actions.map(([command, label, description]) => `<section><button type="button" data-action="${command}">${label}</button><p class="hint">${description}</p></section>`).join("")}
-  <p id="status" role="status" aria-live="polite"></p>${accountUsageHtml(he)}<footer><button id="close" type="button" class="secondary">${t("Close", "סגור")}</button></footer></main>
+  ${actions.map(([command, label, description]) => `<section><button type="button" data-action="${command}"${actionPending ? " disabled" : ""}>${label}</button><p class="hint">${description}</p></section>`).join("")}
+  <p id="status" role="status" aria-live="polite">${actionPending ? t("Working… Follow any prompts in VS Code or your browser.", "הפעולה מתבצעת… עקוב אחר ההודעות ב־VS Code או בדפדפן.") : ""}</p>${accountUsageHtml(he)}<footer><button id="close" type="button" class="secondary">${t("Close", "סגור")}</button></footer></main>
   <script nonce="${nonce}">
-  const api=acquireVsCodeApi(),buttons=[...document.querySelectorAll('[data-action]')],status=document.getElementById('status');let busy=false;
+  const api=acquireVsCodeApi(),buttons=[...document.querySelectorAll('[data-action]')],status=document.getElementById('status');let busy=${actionPending};
   function pending(value){busy=value;for(const button of buttons)button.disabled=value;}
   for(const button of buttons)button.onclick=()=>{if(busy)return;pending(true);status.textContent=${JSON.stringify(t("Working… Follow any prompts in VS Code or your browser.", "הפעולה מתבצעת… עקוב אחר ההודעות ב־VS Code או בדפדפן."))};api.postMessage({command:button.dataset.action});};
   document.getElementById('close').onclick=()=>api.postMessage({command:'close'});

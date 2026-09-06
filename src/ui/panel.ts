@@ -22,7 +22,35 @@ export interface EditorLmPanelState {
   basicProcessing?: BasicProcessingSummary;
 }
 
-export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
+/** Only layout/account transitions replace the document; live counters do not. */
+export function getPanelLayoutKey(state: EditorLmPanelState, signInFormRevision: number): string {
+  const display = state.accountDisplay, snapshot = display?.snapshot;
+  return JSON.stringify({ ...state, signInEmail: undefined, signInForm: undefined, signInFormRevision,
+    sourceInventory: Boolean(state.sourceInventory), basicProcessing: undefined,
+    accountDisplay: display && { state: display.state, stale: display.stale, snapshot: Boolean(snapshot),
+      empty: snapshot ? snapshot.allowanceTokens - snapshot.usedTokens - snapshot.reservedTokens === 0 : false } });
+}
+
+export function getPanelData(state: EditorLmPanelState) {
+  const he = state.interfaceLocale === "he", display = state.accountDisplay, snapshot = display?.snapshot;
+  const texts: Record<string, string> = {};
+  if (snapshot) {
+    const updated = new Date(snapshot.fetchedAt).toLocaleString(he ? "he-IL" : "en-US");
+    texts.available = (snapshot.allowanceTokens - snapshot.usedTokens - snapshot.reservedTokens).toLocaleString("en-US");
+    texts.used = `${he ? "נוצלו" : "Used"}: ${snapshot.usedTokens.toLocaleString("en-US")}`;
+    texts.reserved = `${he ? "שמורים לעבודה בתהליך" : "Reserved for work in progress"}: ${snapshot.reservedTokens.toLocaleString("en-US")}`;
+    texts.updated = `${he ? "עודכן" : "Updated"}: ${updated}`;
+    texts.staleUpdated = `${he ? "עדכון אחרון" : "Last updated"}: ${updated}`;
+  }
+  const inventory = state.sourceInventory, processing = state.basicProcessing;
+  const metrics = inventory ? [inventory.unprocessed.length, processing?.registered ?? 0,
+    processing?.pendingRegistration ?? inventory.unprocessed.length, processing?.failed ?? 0,
+    inventory.unsupported.length, inventory.needsPlacementReview.length, inventory.excludedCount].map(String) : [];
+  const expiry = snapshot && !display?.stale ? Date.parse(snapshot.expiresAt) : NaN;
+  return { texts, metrics, expiresAt: Number.isFinite(expiry) ? expiry : null };
+}
+
+export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0): string {
   const he = state.interfaceLocale === "he";
   const t = (en: string, hebrew: string) => he ? hebrew : en;
   const nonce = randomBytes(16).toString("base64");
@@ -106,10 +134,24 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
       });
     });
     ${getSignInFormScript(state.interfaceLocale)}
-    ${refreshDelay === undefined ? "" : `setTimeout(() => vscode.postMessage({ command: 'refresh-account' }), ${refreshDelay});`}
     document.querySelectorAll('button[data-command]').forEach((button) => {
       button.addEventListener('click', () => vscode.postMessage({ command: button.dataset.command, language: button.dataset.language }));
     });
+  </script>
+  <script nonce="${nonce}">
+    // Patch text nodes only. Buttons, summaries, focus and disclosure state stay put.
+    ${refreshDelay === undefined ? "" : `let expiryTimer;function armExpiry(expiresAt){clearTimeout(expiryTimer);if(Number.isFinite(expiresAt))expiryTimer=setTimeout(()=>vscode.postMessage({command:'refresh-account'}),Math.max(1,Math.min(300001,expiresAt-Date.now()+1)));}armExpiry(${snapshotExpiry});`}
+    window.addEventListener('message', event => {
+      const data=event.data;if(data?.type!=='panel-data'||data.documentId!==${documentId})return;
+      document.querySelectorAll('[data-panel-text]').forEach(node=>{
+        const text=data.texts?.[node.dataset.panelText];if(typeof text==='string'&&node.textContent!==text)node.textContent=text;
+      });
+      document.querySelectorAll('.metrics .metric strong').forEach((node,index)=>{
+        const text=data.metrics?.[index];if(typeof text==='string'&&node.textContent!==text)node.textContent=text;
+      });
+      ${refreshDelay === undefined ? "" : "armExpiry(data.expiresAt);"}
+    });
+    vscode.postMessage({command:'panel-ready',documentId:${documentId}});
   </script>
 </body>
 </html>`;
@@ -161,13 +203,13 @@ function getAccountBalanceHtml(display?: EditorLmAccountDisplay, he = false): st
   const updated = escapeHtml(new Date(snapshot.fetchedAt).toLocaleString(he ? "he-IL" : "en-US"));
   return `<section class="account-balance" aria-label="${t("Embedding tokens", "טוקני הטמעה")}">
     ${display.stale ? `<p class="warning">${t("Last known balance — not refreshed.", "היתרה האחרונה הידועה — לא רועננה.")}</p>` : ""}
-    <p>${t("Available embedding tokens", "טוקני הטמעה זמינים")}</p><strong>${available.toLocaleString("en-US")}</strong>
+    <p>${t("Available embedding tokens", "טוקני הטמעה זמינים")}</p><strong data-panel-text="available">${available.toLocaleString("en-US")}</strong>
     <details data-disclosure="balance-details"><summary>${t("Balance details", "פירוט היתרה")}</summary>
-      <p>${t("Used", "נוצלו")}: ${snapshot.usedTokens.toLocaleString("en-US")}</p>
-      <p>${t("Reserved for work in progress", "שמורים לעבודה בתהליך")}: ${snapshot.reservedTokens.toLocaleString("en-US")}</p>
-      <p class="account-time">${t("Updated", "עודכן")}: ${updated}</p>
+      <p data-panel-text="used">${t("Used", "נוצלו")}: ${snapshot.usedTokens.toLocaleString("en-US")}</p>
+      <p data-panel-text="reserved">${t("Reserved for work in progress", "שמורים לעבודה בתהליך")}: ${snapshot.reservedTokens.toLocaleString("en-US")}</p>
+      <p class="account-time" data-panel-text="updated">${t("Updated", "עודכן")}: ${updated}</p>
     </details>
-    ${display.stale ? `<p class="account-time">${t("Last updated", "עדכון אחרון")}: ${updated}</p>` : ""}
+    ${display.stale ? `<p class="account-time" data-panel-text="staleUpdated">${t("Last updated", "עדכון אחרון")}: ${updated}</p>` : ""}
     ${!display.stale && display.state === "active" && available === 0 ? `<p class="notice">${t("No embedding tokens available. Open My Account to request more. Running out of tokens does not disable managed skills.", "אין טוקני הטמעה זמינים. פתח את החשבון שלי לבקשת תוספת. הסקילים המנוהלים נשארים זמינים גם ללא יתרת טוקנים.")}</p>` : ""}
   </section>`;
 }

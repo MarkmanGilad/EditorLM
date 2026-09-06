@@ -1,6 +1,27 @@
 # Release Readiness
 
-## Current owner-test release — 2.0.22, 2026-09-06
+## Current owner-test VSIX — 2.0.23, 2026-09-06
+
+Packaged and verified, not installed. Includes only the approved local UI fixes:
+open Account/Help pages follow interface-language changes, welcome tab titles
+follow the locale, and routine sidebar balance/count refreshes preserve controls,
+focus and disclosure state. Account action locking survives language changes.
+No processing, token calculation, account-service or installer behavior changes.
+
+Compile, capability preflight, 70 focused tests, isolated VSIX module/tokenizer/
+WASM loading, version verification and three changed-module byte-parity checks
+passed. Prior isolated Chromium pointer/keyboard checks passed in English and
+Hebrew. Full regression and native installed acceptance were not repeated.
+
+- `release/editorlm-2.0.23.vsix`: 19,674,385 bytes; SHA-256
+  `6855220fac246605ccfef5d75c04663b36e1e6cb0b0f2cfff0b76898d798ff92`.
+
+VSIX only: no new EXE or Mac installer requested. Retired the superseded 2.0.22
+VSIX after verification; kept the last verified EXE 2.0.22 (which does not include
+these fixes) and independent capabilities-1.4.0. Source/version/verification
+changes committed locally under the release policy; no push or live installation.
+
+## Historical owner-test release — 2.0.22, 2026-09-06
 
 Verified EXE/VSIX, not installed. The only new product change is the usage-refresh
 button's primary filled styling instead of theme-dependent secondary styling.

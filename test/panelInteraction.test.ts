@@ -3,6 +3,8 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { getEditorLmPanelHtml } from "../src/ui/panel.js";
+import * as interfaceLocale from "../src/ui/interfaceLocale.js";
+import { accountPageHtml } from "../src/ui/accountPage.js";
 
 test("Account page opens locally, reuses its tab and routes the existing actions", async () => {
   const source = await readFile("out/src/extension.js", "utf8");
@@ -15,6 +17,7 @@ test("Account page opens locally, reuses its tab and routes the existing actions
       const pages: any[] = [];
       let refreshed = 0, reveals = 0;
       const open = runInNewContext(`({ ${source.slice(start, end)} }).openAccountMenu`, {
+        interfaceLocale_js_1: interfaceLocale,
         accountPage_js_1: { accountPageHtml: (language: string) => { assert.equal(language, locale); return "account page"; } },
         usageService_js_1: { attachAccountUsage: () => ({ dispose() {} }) }, getUsageWorkspaceRoot: () => undefined,
         vscode: {
@@ -54,6 +57,7 @@ test("Account page opens locally, reuses its tab and routes the existing actions
       assert.equal(provider.accountPage, undefined);
       await open.call(provider);
       assert.equal(pages.length, 2);
+      pages[1].dispose();
     }
   }
 });
@@ -69,6 +73,7 @@ test("account page rejects stale email reads after account changes and closes cl
     postMessage: (value: unknown) => { messages.push(value); } },
     onDidDispose: (cb: () => void) => { disposePage = cb; } };
   const open = runInNewContext(`({ ${source.slice(start, end)} }).openAccountMenu`, {
+    interfaceLocale_js_1: interfaceLocale,
     accountPage_js_1: { accountPageHtml: () => "local account page" },
     usageService_js_1: { attachAccountUsage: () => ({ dispose() {} }) }, getUsageWorkspaceRoot: () => undefined,
     vscode: { ViewColumn: { Active: 1 }, window: { createWebviewPanel: () => page } },
@@ -94,6 +99,50 @@ test("account page rejects stale email reads after account changes and closes cl
   await Promise.resolve();
   assert.equal(messages.length, count);
   assert.equal(detached, true);
+});
+
+test("open account follows interface changes, preserves pending actions and detaches on close", async () => {
+  const source = await readFile("out/src/extension.js", "utf8");
+  const start = source.indexOf("async openAccountMenu()"), end = source.indexOf("resolveWebviewView(", start);
+  let receive!: (message: any) => Promise<void>, dispose!: () => void, finish!: () => void;
+  let commands = 0, creates = 0, usageAttachments = 0;
+  const messages: any[] = [];
+  const page = { title: "", webview: { html: "", onDidReceiveMessage: (cb: any) => { receive = cb; },
+    postMessage: (message: any) => { messages.push(message); } }, onDidDispose: (cb: any) => { dispose = cb; }, reveal() {} };
+  const open = runInNewContext(`({ ${source.slice(start, end)} }).openAccountMenu`, {
+    interfaceLocale_js_1: interfaceLocale, accountPage_js_1: { accountPageHtml },
+    usageService_js_1: { attachAccountUsage: () => { usageAttachments++; return { dispose() {} }; } }, getUsageWorkspaceRoot: () => undefined,
+    vscode: { ViewColumn: { Active: 1 }, window: { createWebviewPanel: () => { creates++; return page; } },
+      commands: { executeCommand: () => { commands++; return new Promise<void>(resolve => { finish = resolve; }); } } },
+  });
+  const provider = { accountPage: undefined, interfaceLocale: interfaceLocale.getInterfaceLocale,
+    accountService: { getSignedInEmail: async () => "user@example.com", onDidChangeAccount: () => ({ dispose() {} }) } };
+  interfaceLocale.setInterfaceLocale("he");
+  try {
+    await open.call(provider);
+    assert.match(page.webview.html, /<h1>החשבון שלך<\/h1>/);
+    const action = receive({ command: "my-account" });
+    interfaceLocale.setInterfaceLocale("en");
+    assert.match(page.webview.html, /<h1>Your account<\/h1>/);
+    assert.doesNotMatch(page.webview.html, /[\u0590-\u05ff]/);
+    assert.equal(page.title, "EditorLM · Account");
+    assert.match(page.webview.html, /data-action="my-account" disabled/);
+    await receive({ command: "my-account" });
+    assert.equal(commands, 1, "Language change cannot start another account action");
+    finish(); await action;
+    messages.length = 0;
+    await receive({ command: "account-page-ready" });
+    assert.equal(messages[0].type, "action-finished", "Completion before document readiness is recovered");
+    assert.equal(messages.at(-1).email, "user@example.com");
+    interfaceLocale.setInterfaceLocale("he");
+    assert.equal(page.title, "EditorLM · חשבון");
+    assert.doesNotMatch(page.webview.html, /data-action="my-account" disabled/);
+    await open.call(provider);
+    assert.equal(creates, 1); assert.equal(usageAttachments, 1);
+    const lastHtml = page.webview.html;
+    dispose(); interfaceLocale.setInterfaceLocale("en");
+    assert.equal(page.webview.html, lastHtml);
+  } finally { dispose?.(); interfaceLocale.setInterfaceLocale("en"); }
 });
 
 test("account button sends exactly one account-page command in English and Hebrew panels", () => {

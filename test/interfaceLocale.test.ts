@@ -5,6 +5,8 @@ import { getInterfaceLocale, setInterfaceLocale, onInterfaceLocaleChanged } from
 import { getEditorLmPanelHtml } from "../src/ui/panel.js";
 import { getWelcomeHtml } from "../src/ui/welcome.js";
 import { capabilitySetupHtml } from "../src/ui/capabilitySetup.js";
+import { accountPageHtml } from "../src/ui/accountPage.js";
+import { gettingStartedHtml } from "../src/ui/gettingStarted.js";
 
 test("new setup defaults to English and one explicit interface choice updates every surface", () => {
   setInterfaceLocale(undefined);
@@ -18,7 +20,10 @@ test("new setup defaults to English and one explicit interface choice updates ev
       const panel = getEditorLmPanelHtml(state);
       const welcome = getWelcomeHtml(state);
       const setup = capabilitySetupHtml([], "", getInterfaceLocale());
-      for (const html of [panel, welcome, setup]) assert.match(html, new RegExp(`lang="${locale}"`));
+      const account = accountPageHtml(getInterfaceLocale());
+      const help = gettingStartedHtml(getInterfaceLocale());
+      for (const html of [panel, welcome, setup, account, help]) assert.match(html, new RegExp(`lang="${locale}"`));
+      assert.match(account, locale === "he" ? /<h1>החשבון שלך<\/h1>/ : /<h1>Your account<\/h1>/);
       assert.match(panel, locale === "he" ? /הגדרות/ : /Settings/);
       assert.match(panel, /data-command="account-menu"/);
       assert.match(panel, locale === "he" ? /<\/svg>חשבון<\/button>/ : /<\/svg>Account<\/button>/);
@@ -33,6 +38,23 @@ test("new setup defaults to English and one explicit interface choice updates ev
     }
     assert.equal(changes, 2);
   } finally { subscription.dispose(); setInterfaceLocale("en"); }
+});
+
+test("English copies cover all local pages and account states without Hebrew interface text", () => {
+  const pages = [accountPageHtml("en"), accountPageHtml("en", true), gettingStartedHtml("en"),
+    capabilitySetupHtml([], "", "en", { maintenance: true }), capabilitySetupHtml([], "", "en", { preProject: true })];
+  for (const accountState of ["signed-out", "active", "missing", "unavailable", "unconfigured", "invited", "suspended", "closing", "deleted"] as const) {
+    for (const initialized of [false, true]) {
+      const state = { accountState, initialized, workspaceOpen: initialized, interfaceLocale: "en" };
+      pages.push(getWelcomeHtml(state), getEditorLmPanelHtml(state));
+    }
+  }
+  for (const html of pages) {
+    const visible = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, "").replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, "")
+      .replace(/<option value="Hebrew">עברית<\/option>/g, ""); // Language names intentionally use native spelling.
+    assert.doesNotMatch(visible, /[\u0590-\u05ff]/);
+    assert.match(html, /lang="en" dir="ltr"/);
+  }
 });
 
 test("legacy global language is never used and pending language is restored only after opening a folder", async () => {

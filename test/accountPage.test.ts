@@ -59,3 +59,21 @@ test("account page is localized, dispatches only explicit choices and keeps Clos
     assert.equal(status.textContent, "Try again");
   }
 });
+
+test("changing language during an account action keeps the new document busy until completion", () => {
+  for (const locale of ["en", "he"]) {
+    const html = accountPageHtml(locale, true), messages: any[] = [], listeners: any[] = [];
+    const button = { dataset: { action: "my-account" }, disabled: true, onclick() {} };
+    const close = { onclick() {} }, status = { textContent: "" }, email = { textContent: "" };
+    runInNewContext(html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)![1], {
+      acquireVsCodeApi: () => ({ postMessage: (message: any) => messages.push(message) }),
+      document: { querySelectorAll: () => [button], getElementById: (id: string) => id === "close" ? close : id === "account-email" ? email : status },
+      window: { addEventListener: (_: string, cb: any) => listeners.push(cb) },
+    });
+    button.onclick();
+    assert.deepEqual(messages.map(m => m.command), ["account-page-ready"]);
+    close.onclick(); assert.equal(messages.at(-1).command, "close");
+    for (const listener of listeners) listener({ data: { type: "action-finished" } });
+    button.onclick(); assert.equal(messages.at(-1).command, "my-account");
+  }
+});
