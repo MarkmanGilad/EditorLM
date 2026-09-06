@@ -1,5 +1,15 @@
 # Windows Installer
 
+## Email submission correction — 2.0.4, 2026-09-06
+
+The owner confirmed the 2.0.3 sidebar and English labels by screenshot. Email
+submission failed locally: the default VS Code URI serializer escaped the `=` in
+the returned window-routing query, and the strict callback validator rejected it
+before network access. Version 2.0.4 uses `toString(true)` for that callback only,
+retaining the fixed extension/path and numeric-window allowlist. No server update
+or account reset is needed. Build/native status is in
+[Release Readiness](Release_Readiness.md).
+
 ## Onboarding correction — 2.0.3, 2026-09-06
 
 Owner testing found that the delayed welcome path selected Explorer again after

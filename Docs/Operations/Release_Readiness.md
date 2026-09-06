@@ -1,6 +1,26 @@
 # Release Readiness
 
-## Current owner-test correction — 2.0.3, 2026-09-06
+## Current owner-test correction — 2.0.4, 2026-09-06
+
+The owner's 2.0.3 screenshot confirms the EditorLM sidebar is selected and both
+registration surfaces use English. Email submission instead displayed the generic
+uncertain-send error. Installed VS Code's URI serializer was reproduced locally:
+`toString()` encodes `windowId=7` as `windowId%3D7`, which the strict desktop callback
+validator rejects before the first HTTP request. The corrected client uses
+`toString(true)` while retaining the same exact callback allowlist. A regression
+test with VS Code-style serialization failed before the fix and passes afterward.
+Release verification passed: 372 Node tests, two optional skips, including 103
+managed-service Python tests; isolated VSIX exclusion/loading/tokenizer checks and
+Inno compilation passed. The 2.0.4 EXE/VSIX pair is in `release/`; the superseded
+2.0.3 pair was deleted after verification and capabilities-1.4.0 preserved. The
+new installer has not been run. No server update or account reset is needed.
+
+Native email delivery/verification, original-window return, Continue Setup, folder
+setup, selected-package installation and logout/account switching remain open.
+The server is still on the previously verified `b306231` deployment, and signed
+capability packages remain 1.4.0.
+
+## Historical owner-test correction — 2.0.3, 2026-09-06
 
 Owner testing of 2.0.2 showed the setup editor with Explorer selected and Hebrew
 email labels before language selection. The delayed welcome path reopened Explorer

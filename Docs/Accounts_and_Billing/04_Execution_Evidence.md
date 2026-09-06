@@ -1976,3 +1976,35 @@ Do not mark the overall goal complete from a subset of this register.
   superseded `editorlm-2.0.2.vsix` and `EditorLM-Setup-2.0.2.exe`; no backup was
   created. `release/capabilities-1.4.0` was preserved. No further server deployment,
   live signup, account deletion or provider operation was performed.
+
+### 2.0.3 owner screenshot and 2.0.4 email correction — 2026-09-06
+
+- Owner screenshot confirms the EditorLM sidebar selected alongside the setup
+  editor and English labels in both email forms. Their email attempt shows the
+  generic uncertain-send message; later onboarding steps remain untested.
+- Public `https://app.editorlm.com/healthz` returned HTTP 200 and the expected
+  account-service identity. Render application logs show successful startup of
+  the earlier `b306231` deployment; request logs are unavailable on this service.
+  No deployment, hosting-setting change, email retry or account reset was made.
+- Read the installed VS Code `a44adf7f53` URI implementation. Native URL routing
+  appends `windowId=<number>`; default `Uri.toString()` percent-encodes its `=`.
+  Executing that installation's pure URI formatting functions locally against a
+  synthetic fixed callback produced `?windowId%3D1`, rejected by EditorLM before
+  any email HTTP request. Its `toString(true)` produced `?windowId=1`, accepted by
+  the unchanged validator. No authentication values were read or printed.
+- A compiled account-service regression using a URI object with the native
+  serialization behavior failed with `editorlm_callback_routing_unavailable`
+  before the correction. Existing plain-string mocks had hidden the defect.
+  The 2.0.4 fix preserves separators with `toString(true)` and retains the exact
+  callback/window allowlist, PKCE and single-request behavior.
+- Release build passed **372 Node tests, 0 failures, 2 optional skips (374 total)**,
+  including **103 managed-service Python tests**, with the existing test runtime.
+  The new native-serialization regression now passes. VSIX exclusions, isolated
+  module/tokenizer-WASM loading, PowerShell parsing and Inno compilation passed.
+  - `release/editorlm-2.0.4.vsix`: **19,629,653 bytes**; SHA-256
+    `8c885555f473af9e5bc0c2931a422cb4aedb6f06b9f331bcaec81f5f064a59a5`.
+  - `release/EditorLM-Setup-2.0.4.exe`: **19,442,529 bytes**, product version
+    `2.0.4`; SHA-256
+    `ee07be74c84ea7e281c66b194ceb43d0163a5623b932670b9d22aa457dd5358c`.
+  The installer was not launched. Exactly the superseded 2.0.3 VSIX and EXE were
+  removed after verification, without a new backup. `capabilities-1.4.0` remains.

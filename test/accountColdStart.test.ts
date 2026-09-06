@@ -7,7 +7,7 @@ import test from "node:test";
 
 // Run the compiled product flow, holding only its first public HTTP response.
 // No real host, account, sleep, email, credentials or session files are used.
-async function fixture(health: (init: RequestInit) => Promise<Response>) {
+async function fixture(health: (init: RequestInit) => Promise<Response>, nativeUri = false) {
   const filename = join(__dirname, "../src/gateway/accountService.js");
   const realRequire = createRequire(filename), exports: Record<string, any> = {};
   const values = new Map<string, string>();
@@ -16,7 +16,9 @@ async function fixture(health: (init: RequestInit) => Promise<Response>) {
   const transport = realRequire("./transportPolicy.js");
   runInNewContext(await readFile(filename, "utf8"), { exports, Error, Date, URL, setTimeout,
     require: (name: string) => name === "vscode"
-      ? { Uri: { parse: (value: string) => value }, env: { asExternalUri: async (value: string) => `${value}?windowId=7` }, workspace: { getConfiguration: () => ({ get: (key: string) => key === "supabaseUrl"
+      ? { Uri: { parse: (value: string) => value }, env: { asExternalUri: async (value: string) => nativeUri
+        ? { toString: (skipEncoding = false) => `${value}?windowId${skipEncoding ? "=" : "%3D"}7` }
+        : `${value}?windowId=7` }, workspace: { getConfiguration: () => ({ get: (key: string) => key === "supabaseUrl"
         ? "https://kggaqypblwbpttlovtns.supabase.co" : "fixture-public" }) } }
       : name === "node:fs/promises" ? { mkdir: async () => {} }
       : name === "../core/usageConsent.js" ? { editorLmApplicationDataRoot: () => "unused-fixture" }
@@ -38,7 +40,11 @@ async function fixture(health: (init: RequestInit) => Promise<Response>) {
         return health(init);
       }
       assert.equal(init.method, "POST");
-      if (url === "https://app.editorlm.com/api/sign-in/start") return Response.json({ status: "email_requested" });
+      if (url === "https://app.editorlm.com/api/sign-in/start") {
+        const body = JSON.parse(String(init.body));
+        assert.equal(body.callback_uri, "vscode://editorlm.editorlm/auth-callback?windowId=7");
+        return Response.json({ status: "email_requested" });
+      }
       assert.equal(url, "https://app.editorlm.com/api/browser/start");
       const body = JSON.parse(String(init.body));
       return Response.json({ url: `https://app.editorlm.com/auth/browser?state=${body.state}&code=${"b".repeat(43)}` });
@@ -48,6 +54,16 @@ async function fixture(health: (init: RequestInit) => Promise<Response>) {
     delete: async (key: string) => { values.delete(key); } });
   return { service, values, calls, budgets };
 }
+
+test("native VS Code URI serialization preserves window routing before requesting email", async () => {
+  // VS Code Uri.toString() escapes '=' in its query. A plain-string mock hid
+  // the installed-client failure, which happened before the first HTTP request.
+  const f = await fixture(async () => Response.json({ status: "ok", service: "editorlm-account" }), true);
+  await f.service.startPasswordlessSignIn("fixture@example.invalid");
+  assert.deepEqual(f.calls, ["https://app.editorlm.com/healthz", "https://app.editorlm.com/api/sign-in/start"]);
+  assert.equal(JSON.parse(f.values.get("editorlm.pendingSignIn.v2")!).callbackUri,
+    "vscode://editorlm.editorlm/auth-callback?windowId=7");
+});
 
 test("cold account hosting gets a public wait before either expiring proof is created", async () => {
   for (const action of ["sign-in", "browser"] as const) {

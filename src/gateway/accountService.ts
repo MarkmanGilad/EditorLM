@@ -119,8 +119,10 @@ export class EditorLmAccountService {
 
   async startPasswordlessSignIn(email: string, locale = "en"): Promise<void> {
     requireGatewayConfiguration();
+    // Preserve query separators supplied by VS Code; the strict validator below
+    // still permits only our fixed callback and a single numeric window ID.
     const callbackUri = requireDesktopCallback((await vscode.env.asExternalUri(
-      vscode.Uri.parse("vscode://editorlm.editorlm/auth-callback"))).toString());
+      vscode.Uri.parse("vscode://editorlm.editorlm/auth-callback"))).toString(true));
     await this.waitForAccountWeb(locale);
     const waitMessage = locale === "he" ? "בדוק את הדוא״ל, או המתן דקה לפני בקשת קישור נוסף."
       : "Check your inbox, or wait one minute before requesting another email.";
