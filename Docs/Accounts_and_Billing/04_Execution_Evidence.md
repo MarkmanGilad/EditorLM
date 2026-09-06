@@ -2502,3 +2502,25 @@ Do not mark the overall goal complete from a subset of this register.
   `8e5af43182097251bef79dcefa13bf0d4588a8f23e3abc76d08fb29952ab95d7`.
   No replacement installer is required for these test-only changes. Local commit
   only; the preceding installer files remain untouched during manual testing.
+
+## 2026-09-06 — account action page replaces the native picker
+
+- At the owner's request, Account beside the avatar now opens an EditorLM account
+  tab instead of a Quick Pick at the top of VS Code. The localized page lists My
+  Account, Refresh balance and Sign out or change account, each with a brief
+  explanation, plus Close. My Account still opens the existing browser account
+  flow; this is not a replacement account portal.
+- Opening/revealing the page does not read account state or access the network.
+  Repeated Account clicks reuse the tab without rerendering it. Action buttons
+  show pending feedback and reject duplicates while a command is pending; Close
+  remains usable. Completion does not claim successful login or a fresh balance.
+  Confirmed sign-out closes the account tab through the existing reset-views hook.
+- Existing account, refresh, sign-out, browser-proof and server implementations
+  are unchanged. TypeScript compilation and 22 focused tests passed (accountPage,
+  panelInteraction, interfaceLocale, gatewaySecurity, gettingStarted, signOut).
+  Tests execute the actual page script and host method with mocked host actions;
+  native visual acceptance remains pending.
+- This source change, the preceding guide introduction and settings Close button
+  are not yet in a replacement installer. The owner can continue testing the
+  unchanged 2.0.16 binary. No build, installation, server deployment or push was
+  performed; changes are committed locally.

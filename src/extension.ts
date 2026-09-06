@@ -41,6 +41,7 @@ import { getEditorLmPanelHtml, type PanelAction } from "./ui/panel.js";
 import { capabilityMessage } from "./ui/capabilityMessages.js";
 import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/welcome.js";
 import { gettingStartedHtml } from "./ui/gettingStarted.js";
+import { accountPageHtml } from "./ui/accountPage.js";
 import { SignInFormController } from "./ui/signInForm.js";
 import { closeMicrosoftWelcomeTabs, isMicrosoftWelcomeTab, suppressMicrosoftWelcome } from "./ui/microsoftWelcome.js";
 import { EditorLmAccountService, type EditorLmAccountState } from "./gateway/accountService.js";
@@ -570,7 +571,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   private readonly signInForm: SignInFormController;
   private renderRevision = 0;
   private lastRenderState: string | undefined;
-  private accountMenuOpen = false;
+  private accountPage: vscode.WebviewPanel | undefined;
   constructor(
     private readonly accountService: EditorLmAccountService,
     private readonly onStateChanged: () => void = () => {},
@@ -606,27 +607,33 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
 
   accountSignedOut(): void {
     this.clearSignInForm();
+    this.accountPage?.dispose();
   }
 
   private async openAccountMenu(): Promise<void> {
-    if (this.accountMenuOpen) return;
-    this.accountMenuOpen = true;
+    if (this.accountPage) { this.accountPage.reveal(); return; }
     const he = this.interfaceLocale() === "he";
-    let action: string | undefined;
-    try {
-      // Native UI stays open across webview rerenders. Opening it needs no account/server read.
-      const selected = await vscode.window.showQuickPick([
-        { label: he ? "החשבון שלי" : "My Account", action: "my-account" },
-        { label: he ? "רענן יתרה" : "Refresh balance", action: "refresh-account" },
-        { label: he ? "התנתק או החלף חשבון" : "Sign out or change account", action: "sign-out" },
-      ], { title: he ? "EditorLM — חשבון" : "EditorLM — Account",
-        placeHolder: he ? "בחר פעולה בחשבון" : "Choose an account action", ignoreFocusOut: true });
-      action = selected?.action;
-    } finally { this.accountMenuOpen = false; }
-    // The picker is closed now. A slow browser-link request must not block opening it again.
-    if (action === "my-account") await vscode.commands.executeCommand("editorlm.myAccount");
-    else if (action === "sign-out") await vscode.commands.executeCommand("editorlm.signOut");
-    else if (action === "refresh-account") this.refresh();
+    const page = vscode.window.createWebviewPanel("editorlm.account",
+      he ? "EditorLM · חשבון" : "EditorLM · Account", vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
+    this.accountPage = page;
+    let busy = false, disposed = false;
+    page.webview.html = accountPageHtml(he ? "he" : "en");
+    page.onDidDispose(() => { disposed = true; if (this.accountPage === page) this.accountPage = undefined; });
+    page.webview.onDidReceiveMessage(async message => {
+      if (message?.command === "close") { page.dispose(); return; }
+      if (disposed || busy || !["my-account", "refresh-account", "sign-out"].includes(message?.command)) return;
+      busy = true;
+      let error: string | undefined;
+      try {
+        if (message.command === "my-account") await vscode.commands.executeCommand("editorlm.myAccount");
+        else if (message.command === "sign-out") await vscode.commands.executeCommand("editorlm.signOut");
+        else this.refresh();
+      } catch { error = "EditorLM could not complete the account action. Please try again."; }
+      finally {
+        busy = false;
+        if (!disposed) void page.webview.postMessage({ type: "action-finished", error });
+      }
+    });
   }
 
   resolveWebviewView(view: vscode.WebviewView): void {
