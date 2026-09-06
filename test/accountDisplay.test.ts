@@ -183,7 +183,7 @@ test("a displayed balance refreshes on expiry without repeatedly polling an alre
   let timeout: (() => void) | undefined, delay = 0;
   const messages: unknown[] = [];
   runInNewContext(html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)![1], {
-    acquireVsCodeApi: () => ({ postMessage: (message: unknown) => { messages.push(JSON.parse(JSON.stringify(message))); } }),
+    acquireVsCodeApi: () => ({ getState: () => undefined, postMessage: (message: unknown) => { messages.push(JSON.parse(JSON.stringify(message))); } }),
     document: { querySelectorAll: () => [] },
     setTimeout: (callback: () => void, milliseconds: number) => { timeout = callback; delay = milliseconds; },
   });

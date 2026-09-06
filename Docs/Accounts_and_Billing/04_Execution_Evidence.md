@@ -2087,3 +2087,37 @@ Do not mark the overall goal complete from a subset of this register.
   this browser change is visible. No installer update/version bump is needed;
   the 2.0.5 client artifacts are unchanged. Deployment/sync settings, account data,
   live installer processes and capabilities-1.4.0 were not changed.
+
+## 2026-09-06 — Client 2.0.6 release and owner-confirmed test-account reset
+
+- Built the requested Windows release with sidebar disclosure persistence,
+  post-install Languages and add-ons access, truthful named English provider
+  diagnostics, and visible sign-out progress/error handling. Duplicate sign-out
+  clicks share one operation. A failure after local sign-out is distinguished
+  from failure to clear the session. The owner's native sign-out failure has not
+  been reproduced; no claim of native acceptance is made.
+- `npm run package:release` passed 387 Node tests, zero failures and two optional
+  skips (389 total), including 103 passing managed-service Python checks. VSIX
+  isolated module loading/tokenizer/WASM checks and Inno compilation passed.
+  The unsigned installer was not launched. Old 2.0.5 EXE/VSIX files were removed
+  after verification; capabilities-1.4.0 was preserved.
+- Artifact SHA-256: EXE (19,482,136 bytes)
+  `7ce815c9b9569f132115a1485d6df11d7af9b0e993416592afc49f3b461ef8a9`;
+  VSIX (19,635,543 bytes)
+  `8d0e57f7abe1bafb7a4f37481edca433a48814108d727bae8fa7766e82cb0aa8`.
+- The owner requested account cancellation for a fresh test and then explicitly
+  confirmed deletion. The pinned owner-reset preview found one active account,
+  zero EditorLM admin memberships, no payment or embedding use, one unused 2M
+  signup grant and no reserved balance. The guarded rollback rehearsal passed.
+  Apply cancelled the unused grant and deleted only the reviewed Auth identity;
+  independent SQL verification returned zero matching Auth users, ledger net zero,
+  no pending Auth cleanup, no account web records and all five signed packages
+  still published. Closure/ledger/audit history was preserved, not erased.
+- After completion, the owner added that this was "the admin". Reported the
+  completed deletion immediately and requested clarification: the reviewed row
+  had no EditorLM admin role. No Supabase/Render management identity was touched.
+  Do not assign an admin role automatically on re-registration.
+- Remaining: native fresh-profile acceptance, missing Codex MCP ownership receipt
+  repair (separate approval), and manual publication of the existing browser
+  feedback enhancement. No deployment/sync change, live MCP mutation, local
+  profile deletion or project initialization was performed by this release task.

@@ -168,6 +168,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
   activeCapabilityPanel = panel;
   let catalog: CapabilityRelease[] = [];
   let operationId = project ? context.workspaceState.get<string>("editorlm.capabilityOperation") : undefined;
+  let operationInspected = false;
   let timer: ReturnType<typeof setInterval> | undefined;
   let busy = false;
   let locale = getInterfaceLocale();
@@ -222,6 +223,17 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
           maintenance: false, revision: createHash("sha256").update(`pre-project:${subject}`).digest("hex"), preProject: true };
       } else {
         const service = await capabilityService(context, account, project, registry);
+        if (operationId && !operationInspected) {
+          try {
+            const previous = await service.dispatch({ action: "status", operation_id: operationId }) as { state: string };
+            // Completed/cancelled operations must not hide editable settings.
+            if (["completed", "cancelled"].includes(previous.state)) operationId = undefined;
+          } catch (error) {
+            if (error instanceof Error && error.message === "capability_operation_scope_mismatch") operationId = undefined;
+            else throw error;
+          }
+          operationInspected = true;
+        }
         const model = await loadCapabilitySetupModel(project, subject, async () => reloadCatalog
           ? await service.dispatch({ action: "catalog" }) as CapabilityRelease[]
           : catalog);

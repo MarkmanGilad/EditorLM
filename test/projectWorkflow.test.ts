@@ -2247,10 +2247,12 @@ test("no-folder startup opens EditorLM immediately and logout returns to registr
   assert.match(registration, /if \(!getWorkspaceRoot\(\)\) void vscode.commands.executeCommand\("workbench.view.extension.editorlm-activitybar"\)/);
   assert.doesNotMatch(registration, /await accountService|await .*catalog/);
   const logout = source.slice(source.indexOf('registerCommand("editorlm.signOut"'), source.indexOf('registerCommand("editorlm.testEmbeddingGateway"'));
-  assert.match(logout, /await accountService.signOut\(\)/);
+  assert.match(logout, /createSignOutAction\(/);
+  assert.match(logout, /signOut: \(\) => accountService.signOut\(\)/);
   assert.match(logout, /closeCapabilitySetup\(\)/);
   assert.match(logout, /pendingCapabilitySetup", undefined/);
-  assert.match(logout, /await openWelcome/);
+  assert.match(logout, /openSignIn: \(\) => openWelcome/);
+  assert.match(logout, /withProgress/);
   assert.doesNotMatch(logout, /fs\.(rm|unlink)|removeProject|deleteAccount/);
 });
 

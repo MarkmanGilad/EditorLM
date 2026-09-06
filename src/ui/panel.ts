@@ -76,12 +76,23 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
     ${state.signInEmail ? `<div class="notice"><p><strong>${t("Check your email to finish registration.", "בדוק את הדואר להשלמת ההרשמה.")}</strong></p><p>${t("EditorLM sent a confirmation link to", "EditorLM שלח קישור אישור לכתובת")} <code dir="ltr">${escapeHtml(state.signInEmail)}</code>.</p><p>${t("Open the email, click the link, and allow the browser to return to VS Code. Keep VS Code open. If it does not arrive, check Spam or Junk.", "פתח את ההודעה, לחץ על הקישור ואפשר לדפדפן לחזור ל־VS Code. השאר את VS Code פתוח. אם ההודעה לא הגיעה, בדוק בדואר הזבל.")}</p></div>` : ""}
     ${action}
     ${state.initialized && usageConsentAccepted ? `<div class="agent-direction">${t("Ask the agent how to continue", "שאל את הסוכן כיצד להמשיך")}</div>` : ""}
+    ${state.initialized && usageConsentAccepted && setupAllowed ? `<p><button data-command="open-setup">${t("Languages and add-ons", "שפות ותוספים")}</button></p>` : ""}
     ${getAccountBalanceHtml(state.accountDisplay, he)}
-    ${!["signed-out", "unconfigured"].includes(accountState) ? `<button data-command="my-account">${t("My Account", "החשבון שלי")}</button><p><button data-command="sign-out">${t("Sign out or change account", "התנתק או החלף חשבון")}</button></p><details class="account-options"><summary>${t("Account options", "אפשרויות החשבון")}</summary><button data-command="refresh-account">${t("Refresh balance", "רענן יתרה")}</button></details>` : ""}
+    ${!["signed-out", "unconfigured"].includes(accountState) ? `<button data-command="my-account">${t("My Account", "החשבון שלי")}</button><p><button data-command="sign-out">${t("Sign out or change account", "התנתק או החלף חשבון")}</button></p><details class="account-options" data-disclosure="account-options"><summary>${t("Account options", "אפשרויות החשבון")}</summary><button data-command="refresh-account">${t("Refresh balance", "רענן יתרה")}</button></details>` : ""}
     ${state.initialized && state.sourceInventory ? getSourceInventoryHtml(state.sourceInventory, state.basicProcessing, he) : ""}
   </main>
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
+    // Host refreshes replace this document; persist only disclosure preferences,
+    // never account data or credentials, through the webview's native state API.
+    const disclosureState = vscode.getState()?.disclosures || {};
+    document.querySelectorAll('details[data-disclosure]').forEach((details) => {
+      details.open = disclosureState[details.dataset.disclosure] === true;
+      details.addEventListener('toggle', () => {
+        disclosureState[details.dataset.disclosure] = details.open;
+        vscode.setState({ disclosures: disclosureState });
+      });
+    });
     ${getSignInFormScript(state.interfaceLocale)}
     ${refreshDelay === undefined ? "" : `setTimeout(() => vscode.postMessage({ command: 'refresh-account' }), ${refreshDelay});`}
     document.querySelectorAll('button[data-command]').forEach((button) => {
@@ -139,7 +150,7 @@ function getAccountBalanceHtml(display?: EditorLmAccountDisplay, he = false): st
   return `<section class="account-balance" aria-label="${t("Embedding tokens", "טוקני הטמעה")}">
     ${display.stale ? `<p class="warning">${t("Last known balance — not refreshed.", "היתרה האחרונה הידועה — לא רועננה.")}</p>` : ""}
     <p>${t("Available embedding tokens", "טוקני הטמעה זמינים")}</p><strong>${available.toLocaleString("en-US")}</strong>
-    <details><summary>${t("Balance details", "פירוט היתרה")}</summary>
+    <details data-disclosure="balance-details"><summary>${t("Balance details", "פירוט היתרה")}</summary>
       <p>${t("Used", "נוצלו")}: ${snapshot.usedTokens.toLocaleString("en-US")}</p>
       <p>${t("Reserved for work in progress", "שמורים לעבודה בתהליך")}: ${snapshot.reservedTokens.toLocaleString("en-US")}</p>
       <p class="account-time">${t("Updated", "עודכן")}: ${updated}</p>

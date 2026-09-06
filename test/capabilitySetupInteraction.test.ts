@@ -8,7 +8,7 @@ import { loadCapabilitySetupModel, readCapabilitySetupDefaults } from "../src/ca
 import type { CapabilityRelease } from "../src/capabilities/contracts.js";
 import { readSetupProgress } from "../src/capabilities/setupProgress.js";
 import { capabilitySetupHtml } from "../src/ui/capabilitySetup.js";
-import { capabilityMessage, hostConsentText, setupConfirmationText } from "../src/ui/capabilityMessages.js";
+import { capabilityMessage, capabilityEffectMessage, hostConsentText, setupConfirmationText } from "../src/ui/capabilityMessages.js";
 import { CapabilityManager } from "../src/capabilities/manager.js";
 
 // Execute the real webview script against a minimal DOM. No VS Code, downloads
@@ -224,7 +224,7 @@ test("connection verification ignores draft checkboxes and pending-host deselect
   assert.equal(page.messages.at(-1).hosts, undefined);
   page.receive({ state: "failed", hosts: [{ host: "codex", ready: true, pending: false }, { host: "claude-code", ready: false, pending: true }] });
   const pending = page.elements.get("host-status")!.children[1] as any;
-  assert.match(pending.textContent, /Installation pending/);
+  assert.match(pending.textContent, /Extension installation\/configuration pending/);
   const remove = pending.children[1];
   remove.onclick();
   assert.equal(page.messages.at(-1).action, "deselectHost");
@@ -235,13 +235,35 @@ test("connection verification ignores draft checkboxes and pending-host deselect
 
 test("errors are localized safe messages and host consent never includes an unselected host", () => {
   assert.match(capabilityMessage("provider_installation_pending", "en"), /Reload VS Code/);
-  assert.match(capabilityMessage("provider_installation_pending", "he"), /לטעון מחדש/);
+  assert.match(capabilityMessage("provider_installation_pending", "he"), /Reload VS Code/);
   assert.doesNotMatch(capabilityMessage(Error("secret-token-sensitive-path"), "he"), /secret|token|path/);
   assert.match(hostConsentText(["claude-code"], "en"), /Claude account/);
   assert.doesNotMatch(hostConsentText(["claude-code"], "en"), /Codex|ChatGPT/);
   assert.match(hostConsentText(["codex"], "en"), /ChatGPT/);
   assert.doesNotMatch(hostConsentText(["codex"], "en"), /Claude/);
   assert.equal(hostConsentText([], "he"), "");
+});
+
+test("English diagnostics identify each agent and never infer its account login from tool readiness", () => {
+  const fault = capabilityMessage("codex_mcp_ownership_conflict", "he");
+  assert.match(fault, /^Codex:/);
+  assert.match(fault, /ownership record is missing or does not match/);
+  assert.match(fault, /not a Codex sign-in error/);
+  assert.doesNotMatch(fault, /[\u0590-\u05ff]/);
+  for (const [id, name] of [["codex", "Codex"], ["claude-code", "Claude Code"]]) {
+    for (const phase of ["installation-or-configuration-started;external-extension-may-be-retained", "configured-native-approval-pending"]) {
+      const text = capabilityEffectMessage(`provider:${id}:${phase}`, "he");
+      assert.ok(text.startsWith(`${name}:`));
+      assert.doesNotMatch(text, /[\u0590-\u05ff]/);
+    }
+  }
+  assert.match(capabilityEffectMessage("managed-rollback-requires-repair", "he"), /Some setup changes may remain/);
+  const page = render({ revision: "r" }, undefined, "he");
+  page.receive({ state: "failed", error: fault, hosts: [{ host: "codex", ready: false, pending: false }] });
+  assert.match((page.elements.get("host-status")!.children[0] as any).textContent, /account sign-in is not checked here/);
+  assert.equal(page.elements.get("connection-help")!.hidden, false);
+  assert.match(page.html, /פתח את הפאנל של כל סוכן/);
+  assert.match(page.html, /אין צורך להתחבר שוב/);
 });
 
 test("fresh setup loads its catalog while missing initialized or malformed state fails closed", async () => {

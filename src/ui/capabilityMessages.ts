@@ -37,7 +37,7 @@ const messages: Record<string, [string, string]> = {
   managed_skill_manifest_missing: ["Managed skill ownership data is missing. Run Repair before changing packages.", "נתוני הבעלות על הסקילים המנוהלים חסרים. יש להפעיל תיקון לפני שינוי חבילות."],
   capability_project_not_configured: ["This folder is not configured for EditorLM. Open setup.", "תיקייה זו אינה מוגדרת ל־EditorLM. יש לפתוח את ההגדרה."],
   capability_state_repair_required: ["The project and installed capability records do not match. Repair the selected capabilities before continuing.", "רישומי הפרויקט והיכולות המותקנות אינם תואמים. יש לתקן את היכולות שנבחרו לפני שממשיכים."],
-  codex_mcp_ownership_conflict: ["An existing Codex MCP entry is not owned by this installation. Review its ownership before retrying.", "רישום MCP קיים של Codex אינו שייך להתקנה הזו. יש לבדוק את הבעלות עליו לפני ניסיון נוסף."],
+  codex_mcp_ownership_conflict: ["Codex: EditorLM could not safely update its existing tool connection (MCP) in config.toml. Its ownership record is missing or does not match. Existing settings were preserved. This is not a Codex sign-in error. Ask EditorLM support to review the existing connection before retrying.", "רישום MCP קיים של Codex אינו שייך להתקנה הזו. יש לבדוק את הבעלות עליו לפני ניסיון נוסף."],
   claude_mcp_registration_collision: ["The project's .mcp.json contains a different EditorLM entry. Preserve it and resolve the collision before retrying.", "בקובץ .mcp.json של הפרויקט קיים רישום EditorLM אחר. יש לשמור עליו ולפתור את ההתנגשות לפני ניסיון נוסף."],
   claude_mcp_recovery_conflict: ["Claude registration changed during recovery. Review .mcp.json locally, then retry.", "רישום Claude השתנה במהלך השחזור. יש לבדוק מקומית את .mcp.json ואז לנסות שוב."],
   claude_mcp_concurrent_edit: ["The project's .mcp.json changed during setup. Review the file and retry.", "הקובץ .mcp.json השתנה במהלך ההגדרה. יש לבדוק אותו ולנסות שוב."],
@@ -57,19 +57,20 @@ const messages: Record<string, [string, string]> = {
 export function capabilityMessage(code: unknown, locale: string): string {
   const key = typeof code === "string" ? code : code instanceof Error ? code.message : "";
   const alias = ({ entitlement_required: "skill_entitlement_required", rate_limited: "skill_rate_limited", unauthenticated: "capability_account_unavailable" } as Record<string, string>)[key] ?? key;
-  return (messages[alias] ?? messages.capability_installation_failed)[locale === "he" ? 1 : 0];
+  // Installation errors are English even when the surrounding interface is Hebrew.
+  return (messages[alias] ?? messages.capability_installation_failed)[alias === "capability_done" && locale === "he" ? 1 : 0];
 }
 
-export function capabilityEffectMessage(effect: string, locale: string): string {
-  const he = locale === "he";
-  if (effect.startsWith("provider:") && effect.includes(":configured-native-approval-pending")) return he ? "הסוכן הוגדר; עדיין נדרש אישור חיבור מקורי." : "The agent was configured; native connection approval is still required.";
-  if (effect.startsWith("provider:") && effect.includes(":installation-or-configuration-started")) return he ? "התקנת הסוכן או הגדרתו התחילה וייתכן שההרחבה נשמרה." : "Agent installation or configuration started; its extension may have been retained.";
-  if (effect.startsWith("provider:") && effect.endsWith(":disabled-in-project")) return he ? "הסוכן הושבת בפרויקט בלבד." : "The agent was disabled only in this project.";
-  if (effect.startsWith("asset-backup:")) return he ? "נוצר גיבוי מקומי זמני לנכס מנוהל." : "A temporary local managed-asset backup was created.";
-  if (effect === "assets-and-installed-provider-extensions-retained") return he ? "נכסים והרחבות סוכן מותקנות נשמרו." : "Assets and installed agent extensions were retained.";
-  if (effect === "managed-rollback-requires-repair") return he ? "השחזור המקומי דורש פעולת תיקון." : "Local rollback requires repair.";
-  if (effect === "managed-asset-cleanup-pending") return he ? "ניקוי גיבוי מקומי יושלם בתיקון." : "Local backup cleanup remains pending for repair.";
-  return he ? "נרשמה השפעה מקומית נוספת; פרטים נשמרו ביומן המקומי." : "An additional local effect was recorded; details remain in the local journal.";
+export function capabilityEffectMessage(effect: string, _locale: string): string {
+  const host = effect.startsWith("provider:codex:") ? "Codex" : effect.startsWith("provider:claude-code:") ? "Claude Code" : undefined;
+  if (host && effect.includes(":configured-native-approval-pending")) return `${host}: EditorLM tool configuration was prepared. Connection verification was still pending at that stage.`;
+  if (host && effect.includes(":installation-or-configuration-started")) return `${host}: extension installation or tool configuration started. This does not confirm successful completion; the extension may remain installed after this failure.`;
+  if (host && effect.endsWith(":disabled-in-project")) return `${host}: EditorLM tools were disabled for this project only; the extension was not uninstalled.`;
+  if (effect.startsWith("asset-backup:")) return "EditorLM: a temporary local backup of managed files was created.";
+  if (effect === "assets-and-installed-provider-extensions-retained") return "EditorLM: local package files and installed agent extensions were kept.";
+  if (effect === "managed-rollback-requires-repair") return "EditorLM: automatic recovery could not finish. Some setup changes may remain. Preserve existing settings and ask EditorLM support to repair this installation.";
+  if (effect === "managed-asset-cleanup-pending") return "EditorLM: temporary backup cleanup remains pending for repair.";
+  return "EditorLM: an additional setup change was recorded in the local installation log.";
 }
 
 export function hostConsentText(hosts: AgentHost[], locale: string): string {

@@ -53,6 +53,7 @@ import { resolvePdfPageTarget } from "./integrations/pdfPageNavigation.js";
 import { EditorLmPdfViewerProvider, editorLmPdfViewType } from "./integrations/pdfViewer.js";
 import { executeProjectStructureMigration, planProjectStructureMigration } from "./project/projectStructureMigration.js";
 import { isUserSkillPath, syncUserSkillEnvelopes } from "./project/userSkills.js";
+import { createSignOutAction } from "./ui/signOut.js";
 
 let activeWelcomePanel: vscode.WebviewPanel | undefined;
 let welcomeRenderRevision = 0;
@@ -247,17 +248,23 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand("editorlm.manageCapabilities", async (reusePanel?: vscode.WebviewPanel) => openCapabilitySetup(context, accountService, (await bridgePromise).registryPath, openEditorLmProjectFolder, reusePanel)),
     vscode.commands.registerCommand("editorlm.openWelcome", () => openWelcome(accountService, provider)),
-    vscode.commands.registerCommand("editorlm.signOut", async () => {
-      await accountService.signOut();
-      closeCapabilitySetup();
-      setInterfaceLocale("en");
-      await context.globalState.update("editorlm.pendingCapabilitySetup", undefined);
-      provider.accountSignedOut();
-      await openWelcome(accountService, provider);
-      void vscode.window.showInformationMessage(getInterfaceLocale() === "he"
-        ? "התנתקת מ־EditorLM. אפשר להתחבר עם כתובת מייל אחרת. הפרויקטים נשמרו."
-        : "Signed out of EditorLM. You can sign in with another email. Local projects were kept.");
-    }),
+    vscode.commands.registerCommand("editorlm.signOut", createSignOutAction({
+      signOut: () => accountService.signOut(),
+      resetViews: async () => {
+        closeCapabilitySetup();
+        setInterfaceLocale("en");
+        provider.accountSignedOut();
+        await context.globalState.update("editorlm.pendingCapabilitySetup", undefined);
+      },
+      openSignIn: () => openWelcome(accountService, provider),
+      progress: async action => vscode.window.withProgress({
+        location: vscode.ProgressLocation.Notification,
+        title: "Signing out of EditorLM…",
+        cancellable: false,
+      }, action),
+      inform: message => { void vscode.window.showInformationMessage(message); },
+      warn: message => { void vscode.window.showWarningMessage(message); },
+    })),
     vscode.commands.registerCommand("editorlm.testEmbeddingGateway", () => testEmbeddingGateway(accountService)),
     ...(["codex", "claude-code"] as const).flatMap(host => (["enable", "disable"] as const).map(action =>
       vscode.commands.registerCommand(`editorlm.${action}${host === "codex" ? "Codex" : "Claude"}Tools`, async () => {
@@ -538,6 +545,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   private view: vscode.WebviewView | undefined;
   private readonly signInForm: SignInFormController;
   private renderRevision = 0;
+  private lastRenderState: string | undefined;
   constructor(
     private readonly accountService: EditorLmAccountService,
     private readonly onStateChanged: () => void = () => {},
@@ -576,6 +584,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
 
   resolveWebviewView(view: vscode.WebviewView): void {
     this.view = view;
+    this.lastRenderState = undefined;
     view.show(true);
     view.webview.options = { enableScripts: true };
     view.webview.onDidReceiveMessage(async (message: { command?: PanelAction; language?: string; email?: unknown }) => {
@@ -638,7 +647,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     const primaryAction = getPrimaryInitializationAction(snapshot);
 
     if (revision !== this.renderRevision || this.view !== view) return;
-    view.webview.html = getEditorLmPanelHtml({
+    const state: Parameters<typeof getEditorLmPanelHtml>[0] = {
       initialized: snapshot.initialized,
       usageConsentAccepted,
       accountState,
@@ -650,7 +659,11 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       primaryAction: root ? (primaryAction ? "open-setup" : undefined) : "open-setup",
       sourceInventory,
       basicProcessing,
-    });
+    };
+    const signature = JSON.stringify(state);
+    if (signature === this.lastRenderState) return;
+    this.lastRenderState = signature;
+    view.webview.html = getEditorLmPanelHtml(state);
   }
 }
 

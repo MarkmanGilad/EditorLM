@@ -1,6 +1,48 @@
 # Release Readiness
 
-## Current owner-test correction — 2.0.5, 2026-09-06
+## Current owner-test release — 2.0.6, 2026-09-06
+
+These changes are packaged in the verified 2.0.6 Windows EXE/VSIX pair, but were
+not installed or launched by this release task:
+
+Verification: TypeScript compilation and the full local regression suite passed
+(387 tests passed, zero failures, two optional skips; the managed-service check
+also passed all 103 Python tests). Native sign-out acceptance remains open.
+VSIX isolated loading/tokenizer checks and Inno compilation passed. Superseded
+2.0.5 installers were removed after verification; capabilities-1.4.0 was preserved.
+
+- Preserve balance/account disclosure state across sidebar refreshes and skip
+  identical panel renders. Keep Languages and add-ons available after initialization;
+  completed/cancelled setup history no longer hides the editable settings page.
+- Explain provider sign-in in each provider's own panel. Distinguish unverified
+  EditorLM tool connections from account sign-in; show named provider diagnostics
+  and installation failures in English for both interface languages.
+- Sign-out now has a visible progress notification, coalesces duplicate clicks,
+  reports lock contention/storage failures without exposing credentials, and
+  distinguishes successful local sign-out from failure to open the sign-in page.
+  Tests cover the actual sidebar script's English/Hebrew sign-out command and the
+  command coordinator's success, failure and retry paths.
+
+The owner's sign-out failure has **not been reproduced in the running application**.
+No matching sign-out error was found in the inspected VS Code extension logs;
+the previous command had no explicit progress/failure feedback. Native acceptance
+must separately verify the sidebar click and `EditorLM: Sign Out` command, then
+switch accounts through a fresh email form.
+
+The owner separately requested and confirmed deletion of the unused test account.
+Preview showed no EditorLM admin membership, paid history, embedding use or holds;
+the guarded rehearsal passed and apply independently verified Auth deletion,
+zero remaining credit balance and cleared account web records. Audit/closure
+history was retained. A subsequent owner message called this identity "the admin";
+clarification is pending because the pre-deletion EditorLM admin count was zero.
+No Supabase/Render management identity, local profile or project file was deleted.
+
+Read-only MCP diagnosis found an existing Codex EditorLM section without its
+ownership receipt. The installer correctly preserved that unverified connection.
+Repair remains pending explicit approval; do not delete or overwrite live MCP
+settings. The separately versioned capabilities-1.4.0 packages remain untouched.
+
+## Historical owner-test correction — 2.0.5, 2026-09-06
 
 **Additional browser feedback change (not deployed):** Open EditorLM now has a
 tested server-page enhancement that explains continuing setup inside VS Code

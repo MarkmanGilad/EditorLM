@@ -1,6 +1,23 @@
 # Windows Installer
 
-## Current setup corrections — 2.0.5, 2026-09-06
+## Current owner-test release — 2.0.6, 2026-09-06
+
+The verified Windows installer is `release/EditorLM-Setup-2.0.6.exe`; its matching
+VSIX is the only client VSIX retained in `release/`. Independently versioned
+capabilities-1.4.0 remains untouched. The new client preserves sidebar disclosure
+state, exposes Languages and add-ons after setup, names providers in English
+diagnostics, separates agent sign-in from MCP readiness and gives visible
+sign-out progress/failure feedback. It has not been installed by the release task.
+
+Deleting a VS Code profile does not guarantee removal of shared Codex MCP
+configuration or other retained runtime state. The diagnosed missing ownership
+receipt remains unresolved; do not overwrite that connection as part of a fresh
+test without separate approval. The browser continuation-text enhancement is
+still awaiting manual account-service deployment. Automatic deployment/sync
+settings were not changed. Current gates and account reset status are in
+[Release Readiness](Release_Readiness.md).
+
+## Historical setup corrections — 2.0.5, 2026-09-06
 
 The owner now requests the normal VS Code folder chooser, superseding the 2.0.2
 inline full-path field below. After choosing languages and agents, Continue shows
