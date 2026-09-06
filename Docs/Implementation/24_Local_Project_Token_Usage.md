@@ -1,6 +1,6 @@
 # Local Project Token Usage
 
-Status: packaged in verified Windows test candidate 2.0.20 on 2026-09-06; not installed.
+Status: verified Windows/VSIX candidate 2.0.21 on 2026-09-06; no live installation performed.
 
 Release 2.0.20 adds project-history prioritization and persistent project identity.
 The earlier 2.0.19 binaries do not contain these fixes.
@@ -37,8 +37,14 @@ account does not reset the project's usage history.
   a new UUID. A copied folder carrying the identity is the same logical project,
   not automatically an independent case; no cross-machine synchronization exists.
 - Agent logs do not natively carry this UUID. Import therefore uses hashed
-  directory/time windows tied to the identity; no pre-identity agent usage is
-  automatically assigned. Already imported legacy counts are preserved, explicitly
+  directory/time windows tied to the identity. Version 2.0.21 can extend the original
+  unchanged location window to the current folder's creation time when physical
+  directory identity matches and both PROJECT_MAP.md and the existing usage ledger
+  predate UUID creation, with consistent creation-time ordering. New initialization,
+  moves, restored directories, symlinks and ambiguous metadata do not qualify.
+  This narrow upgrade migration replays cursors transactionally without duplicating
+  imported events or changing the UUID. Other pre-identity usage is not assigned.
+  Already imported legacy counts are preserved, explicitly
   labelled as earlier path-only attribution, not retroactively verified. Embedding
   records stored inside the project's index/journal remain importable.
 - Moves and restored directory instances close their earlier location window at

@@ -1,5 +1,25 @@
 # EditorLM Implementation Log
 
+## 2026-09-06 — Release 2.0.21
+
+- Focused correction for existing projects whose usage UUID was created after
+  their work: safely eligible history starts at current folder creation, not the
+  later UUID timestamp. Guarded by unchanged physical identity, original location,
+  and pre-existing map/ledger creation-time ordering. No account, embedding,
+  source-processing or installer behavior changes.
+- Replays cursors inside the existing transaction; preserves UUID and existing
+  events, excludes earlier same-path history, and deduplicates repeated refreshes.
+- Compile and 60 focused tests passed, including the Windows file-tunneling
+  new-initialization regression, replay/deduplication, account/panel independence,
+  embedding and modular initialization. A read-only real-project eligibility
+  check selected 2026-09-06T15:06:27.283Z without updating its ledger or identity.
+- Built EXE/VSIX 2.0.21; compile, capability preflight and all 60 focused tests
+  passed again. Isolated VSIX module/tokenizer/WASM loading, changed-module byte
+  parity, version verification and Inno Setup compilation passed. Hashes recorded
+  in Release Readiness. Full regression not repeated; native acceptance pending.
+- Retired the verified 2.0.20 installer pair; preserved capabilities-1.4.0. No live
+  installation, project mutation or service deployment performed.
+
 ## 2026-09-06 — Release 2.0.20
 
 - Owner-authorized packaging, commit and push of the focused project-usage

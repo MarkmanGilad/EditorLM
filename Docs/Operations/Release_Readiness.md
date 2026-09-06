@@ -1,6 +1,28 @@
 # Release Readiness
 
-## Current owner-test release — 2.0.20, 2026-09-06
+## Current owner-test release — 2.0.21, 2026-09-06
+
+Packaged and verified; not installed by the development agent. Focused migration
+fix for existing-project usage: the original history window can start at current
+folder creation when unchanged physical identity and pre-UUID map/ledger creation
+times establish eligibility. Missing or ambiguous evidence leaves it unchanged.
+Cursor replay preserves existing measurements and deduplicates recovered history.
+Account, source processing, embedding and installer operations are unchanged.
+
+Compile, capability preflight, all 60 focused tests, isolated VSIX loading and
+tokenizer/WASM execution, version/two changed-module byte parity, and Inno Setup
+build passed. Full regression was not repeated for this focused patch; installed
+VS Code acceptance remains pending. The actual case was checked read-only only.
+
+- `release/editorlm-2.0.21.vsix`: 19,673,117 bytes; SHA-256
+  `6746cbf34a74e7fe8f79f760a401e72b59856119ca5886cb94272b8262319aa8`.
+- `release/EditorLM-Setup-2.0.21.exe`: 19,463,242 bytes; SHA-256
+  `eba2a75e4b86a37b38a9094a7ff8234ac7afcb372d7c1db9cbf520f4b3927214`.
+
+Superseded 2.0.20 installer pair retired after verification; capabilities-1.4.0
+preserved. No live extension installation, project mutation or server deployment.
+
+## Historical owner-test release — 2.0.20, 2026-09-06
 
 Windows EXE/VSIX packaged and verified, not installed. This focused release adds
 project-history prioritization and persistent local project identity. Reopening,

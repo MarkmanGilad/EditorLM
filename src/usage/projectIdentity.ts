@@ -44,6 +44,30 @@ export function observeLocation(locations: LocationWindow[], identity: ProjectId
   return true;
 }
 
+/** Upgrade an already initialized project, not a moved/restored or freshly initialized one.
+ * The UUID creation time is not the project creation time. Use the original folder's
+ * birth time only when the project map AND usage ledger predate the UUID in this instance.
+ */
+export function migrateLegacyHistoryStart(root: string, identity: ProjectIdentity, locations: LocationWindow[]): string | undefined {
+  const first = locations[0];
+  if (locations.length !== 1 || !first || first.until || first.from !== identity.createdAt
+    || first.root !== identity.origin || locationHash(root) !== identity.origin || first.directory !== identity.directory) return;
+  try {
+    const folder = fs.lstatSync(root), internal = fs.lstatSync(path.join(root, ".editorlm")), map = fs.lstatSync(path.join(root, ".editorlm", "PROJECT_MAP.md"));
+    const ledger = fs.lstatSync(path.join(root, ".editorlm", "usage.sqlite"));
+    if (!folder.isDirectory() || !internal.isDirectory() || !map.isFile() || !ledger.isFile()
+      || folder.isSymbolicLink() || internal.isSymbolicLink() || map.isSymbolicLink() || ledger.isSymbolicLink()
+      || hash(`${internal.dev}:${internal.ino}:${internal.birthtimeMs}`) !== identity.directory) return;
+    const birth = folder.birthtimeMs, internalBirth = internal.birthtimeMs, mapBirth = map.birthtimeMs, ledgerBirth = ledger.birthtimeMs, added = Date.parse(identity.createdAt);
+    // Missing, inconsistent or restored timestamps are not grounds for expanding attribution.
+    if (![birth, internalBirth, mapBirth, ledgerBirth].every(n => Number.isFinite(n) && n > 0)
+      || birth > internalBirth || internalBirth > mapBirth || mapBirth > ledgerBirth || ledgerBirth >= added || Math.ceil(birth) >= added) return;
+    const from = new Date(Math.ceil(birth)).toISOString();
+    first.from = from;
+    return from;
+  } catch { return; } // Keep the existing conservative boundary when evidence is unavailable.
+}
+
 /** Only hashed directory identifiers and observed time windows are used; no transcript content. */
 export function locationWindows(cwd: unknown, locations: LocationWindow[]): LocationWindow[] {
   if (typeof cwd !== "string" || !path.isAbsolute(cwd)) return [];

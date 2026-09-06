@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { hash, parseUsage, summarize, validTime, type ParserState, type UsageAgent, type UsageRecord, type UsageSummary } from "./usageRecords.js";
 import { prioritizeHistory } from "./usageHistory.js";
-import { ensureProjectIdentity, locationWindows, observeLocation, type LocationWindow } from "./projectIdentity.js";
+import { ensureProjectIdentity, locationWindows, migrateLegacyHistoryStart, observeLocation, type LocationWindow } from "./projectIdentity.js";
 
 export interface CollectOptions { projectRoot: string; codexRoots: string[]; claudeRoots: string[]; timeZone: string; maxBytes?: number }
 const MAX_LINE = 8 * 1024 * 1024;
@@ -46,7 +46,14 @@ export function collectUsage(options: CollectOptions): UsageSummary {
       const locations: LocationWindow[] = savedLocations ? JSON.parse(savedLocations.value) : [];
       const directory = fs.lstatSync(dir);
       const moved = observeLocation(locations, projectIdentity, root, new Date().toISOString(), hash(`${directory.dev}:${directory.ino}:${directory.birthtimeMs}`));
-      if (moved) db.exec("DELETE FROM cursors");
+      const restoredFrom = migrateLegacyHistoryStart(root, projectIdentity, locations);
+      // Reset offsets with the boundary in one transaction so previously skipped records
+      // are replayed once; existing event IDs still prevent duplicate measurements.
+      if (moved || restoredFrom) db.exec("DELETE FROM cursors");
+      if (restoredFrom) {
+        db.prepare("INSERT OR REPLACE INTO metadata VALUES('historyStartMigration',?)").run(JSON.stringify({ version: 1, projectId: projectIdentity.id, from: restoredFrom }));
+        db.prepare("INSERT OR IGNORE INTO notes VALUES(?)").run(`Existing-project upgrade: agent history is eligible from the current folder's creation time (${restoredFrom}), not the later project ID creation time.`);
+      }
       db.prepare("INSERT OR REPLACE INTO metadata VALUES('locations',?)").run(JSON.stringify(locations));
       db.exec("COMMIT");
     } catch (error) { db.exec("ROLLBACK"); throw error; }

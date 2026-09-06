@@ -7,7 +7,8 @@ import { DatabaseSync } from "node:sqlite";
 import { EventEmitter } from "node:events";
 import { runInNewContext } from "node:vm";
 import { collectUsage } from "../src/usage/usageCollector.js";
-import { ensureProjectIdentity, identityName, locationHash, locationWindows, observeLocation, type LocationWindow } from "../src/usage/projectIdentity.js";
+import { ensureProjectIdentity, identityName, locationHash, locationWindows, migrateLegacyHistoryStart, observeLocation, type LocationWindow } from "../src/usage/projectIdentity.js";
+import { hash, parseUsage } from "../src/usage/usageRecords.js";
 import { usageCacheKey } from "../src/usage/usageService.js";
 import { restoreEditorLmWorkflowDefaults } from "../src/project/projectInitializer.js";
 import { initializeTestProject as initializeProject } from "./projectFixture.js";
@@ -181,4 +182,72 @@ test("identity creation during first collection does not defeat worker coalescin
   assert.equal(workers.length, 1); assert.equal(second, first);
   workers[0].emit("message", { error: "fixture result" });
   assert.equal((await first).error, "fixture result");
+});
+
+test("2.0.20 upgrade recovers skipped Codex since folder creation, preserves Claude and resumes without duplicates", async t => {
+  const f = fixture(t), birth = fs.lstatSync(f.root).birthtimeMs;
+  fs.writeFileSync(path.join(f.root, ".editorlm", "usage.sqlite"), "");
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const identity = ensureProjectIdentity(f.root), time = new Date(Date.parse(identity.createdAt) - 1).toISOString();
+  const beforeFolder = new Date(Math.floor(birth) - 1000).toISOString();
+  const windows: LocationWindow[] = [{ root: identity.origin, directory: identity.directory, from: identity.createdAt, lastSeen: identity.createdAt }];
+  const codexDir = path.join(f.temp, "codex"); fs.mkdirSync(codexDir);
+  const codexFile = path.join(codexDir, "history.jsonl");
+  const counter = (timestamp: string, input: number, last: number) => ({ type: "event_msg", timestamp, payload: { type: "token_count", info: {
+    total_token_usage: { input_tokens: input, cached_input_tokens: 0, output_tokens: 0, total_tokens: input },
+    last_token_usage: { input_tokens: last, cached_input_tokens: 0, output_tokens: 0, total_tokens: last },
+  } } });
+  fs.writeFileSync(codexFile, jsonl({ type: "session_meta", payload: { cwd: f.root, id: "session" } },
+    { type: "turn_context", payload: { cwd: f.root, model: "codex-test" } }, counter(beforeFolder, 10, 10), counter(time, 30, 20)));
+  const existing = parseUsage(claude(f.root, "already-imported", time), "Claude", f.root, {}, () => {})!;
+  fs.writeFileSync(f.file, jsonl(claude(f.root, "previous-folder", beforeFolder), claude(f.root, "already-imported", time)));
+  // Reproduce the released ledger: Claude saved, Codex skipped and its cursor at EOF.
+  const db = new DatabaseSync(path.join(f.root, ".editorlm", "usage.sqlite"));
+  db.exec(`CREATE TABLE events(id TEXT PRIMARY KEY,agent TEXT,model TEXT,timestamp TEXT,input INTEGER,output INTEGER,cacheRead INTEGER,cacheWrite INTEGER,total INTEGER);
+    CREATE TABLE cursors(id TEXT PRIMARY KEY,offset INTEGER,identity TEXT,state TEXT);
+    CREATE TABLE notes(message TEXT PRIMARY KEY); CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT); PRAGMA user_version=1;`);
+  db.prepare("INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?)").run(existing.id, existing.agent, existing.model, existing.timestamp, existing.input, existing.output, existing.cacheRead, existing.cacheWrite, existing.total);
+  db.prepare("INSERT INTO metadata VALUES('projectId',?)").run(identity.id);
+  db.prepare("INSERT INTO metadata VALUES('locations',?)").run(JSON.stringify(windows));
+  const stat = fs.statSync(codexFile);
+  db.prepare("INSERT INTO cursors VALUES(?,?,?,?)").run(hash(codexFile), stat.size, `${stat.dev}:${stat.ino}:${stat.birthtimeMs}`, "{}"); db.close();
+  const originalIdentity = fs.readFileSync(path.join(f.root, ".editorlm", identityName)), originalLog = fs.readFileSync(codexFile);
+  const options = { ...f.options, codexRoots: [codexDir] };
+  const first = collectUsage({ ...options, maxBytes: 0 }); // Boundary persists even before a bounded import can run.
+  assert.equal(first.agentTotals.find(r => r.agent === "Claude")?.total, 100);
+  const result = collectUsage(options);
+  assert.equal(result.projectId, identity.id);
+  assert.equal(result.agentTotals.find(r => r.agent === "Codex")?.total, 20);
+  assert.equal(result.agentTotals.find(r => r.agent === "Claude")?.total, 100);
+  assert.deepEqual(collectUsage(options).totals, result.totals);
+  assert.deepEqual(fs.readFileSync(path.join(f.root, ".editorlm", identityName)), originalIdentity);
+  assert.deepEqual(fs.readFileSync(codexFile), originalLog);
+  const check = new DatabaseSync(path.join(f.root, ".editorlm", "usage.sqlite"), { readOnly: true });
+  const migration = JSON.parse((check.prepare("SELECT value FROM metadata WHERE key='historyStartMigration'").get() as { value: string }).value);
+  check.close();
+  assert.equal(migration.from, new Date(Math.ceil(birth)).toISOString());
+});
+
+test("legacy backfill is not applied to a moved, restored or already migrated location", async t => {
+  const f = fixture(t); fs.writeFileSync(path.join(f.root, ".editorlm", "usage.sqlite"), "");
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const identity = ensureProjectIdentity(f.root);
+  const initial = (): LocationWindow => ({ root: identity.origin, directory: identity.directory, from: identity.createdAt, lastSeen: identity.createdAt });
+  assert.equal(migrateLegacyHistoryStart(f.root, identity, [{ ...initial(), directory: "another-instance" }]), undefined);
+  assert.equal(migrateLegacyHistoryStart(f.root, identity, [{ ...initial(), until: identity.createdAt }, initial()]), undefined);
+  const eligible = [initial()];
+  assert.equal(migrateLegacyHistoryStart(f.root, identity, eligible), new Date(Math.ceil(fs.lstatSync(f.root).birthtimeMs)).toISOString());
+  assert.equal(migrateLegacyHistoryStart(f.root, identity, eligible), undefined);
+  const moved = path.join(f.temp, "moved"); fs.renameSync(f.root, moved);
+  assert.equal(migrateLegacyHistoryStart(moved, identity, [initial()]), undefined);
+});
+
+test("fresh initialization does not backdate the UUID to an older ordinary folder", async t => {
+  const f = fixture(t); fs.unlinkSync(path.join(f.root, ".editorlm", "PROJECT_MAP.md"));
+  await new Promise(resolve => setTimeout(resolve, 20));
+  await initializeProject(f.root);
+  const identity = ensureProjectIdentity(f.root);
+  const windows: LocationWindow[] = [{ root: identity.origin, directory: identity.directory, from: identity.createdAt, lastSeen: identity.createdAt }];
+  assert.equal(migrateLegacyHistoryStart(f.root, identity, windows), undefined);
+  assert.equal(windows[0].from, identity.createdAt);
 });
