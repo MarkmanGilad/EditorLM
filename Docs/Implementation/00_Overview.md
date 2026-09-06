@@ -37,8 +37,9 @@ a release-completion claim; Mac is deferred. See track 21 and the implementation
 ## Purpose
 
 Current additional development work: [Local Project Token Usage](24_Local_Project_Token_Usage.md)
-adds account-page token summaries and local-only collection. It is not yet packaged
-or installed; verification details are kept with that document and the implementation log.
+adds account-page token summaries and local-only collection. It is packaged in verified
+Windows test candidate 2.0.19, not installed; verification details are kept with that
+document and the implementation log.
 
 This folder holds the delivered implementation stages, the plan currently being executed, and the pointer to the next track. Each stage is a separate document so it can be reviewed, approved, implemented, and verified independently.
 

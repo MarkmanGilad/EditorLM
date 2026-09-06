@@ -1,6 +1,6 @@
 # Local Project Token Usage
 
-Status: implemented in development on 2026-09-06; not packaged or installed.
+Status: packaged in verified Windows test candidate 2.0.19 on 2026-09-06; not installed.
 
 ## Approved scope
 
@@ -72,8 +72,9 @@ sessions, model changes, timezone/day grouping, incomplete lines, bounded import
 durability after log deletion, data minimization, SQLite contention and read-only
 embedding access, concurrent query journaling, query recovery/cache hits, failed
 recording without failed search, text-only bilingual UI and account lifecycle.
-The focused account, embedding and project-usage suite passed before final review;
-the final verification result is recorded in the implementation log.
+The 60 focused account/embedding/usage tests passed. Release verification passed
+449 Node tests (zero failures, two optional skips) and all 103 Python managed-service
+tests, plus isolated VSIX loading and packaged usage-module byte parity checks.
 
 No running user project, account, installed extension or agent configuration was
 modified during development. Native installed-VS Code acceptance remains pending.

@@ -1,6 +1,33 @@
 # Release Readiness
 
-## Current owner-test release — 2.0.7, 2026-09-06
+## Current owner-test release — 2.0.19, 2026-09-06
+
+Windows EXE/VSIX packaged and verified, not installed. Adds local current-project
+token summaries to the Account page (agent, model, day, cache and totals), including
+source embedding and newly recorded semantic queries. No prices or cost estimates.
+The local signed-in email header is included. Prior approved 2.0.18 changes remain.
+
+Verification: TypeScript compilation; 449 Node tests passed, zero failures, two
+optional skips (451 total), including all 103 Python managed-service tests. The
+full suite ran serially using the existing `.test-runtime` Python interpreter and
+normal Windows DPAPI access. The isolated VSIX import/tokenizer checks, byte parity
+of packaged usage/worker/query-observation modules, and Inno Setup build passed.
+Native installed-VS Code visual/acceptance testing remains pending.
+
+- `release/editorlm-2.0.19.vsix`: 19,667,046 bytes; SHA-256
+  `0102da9715bac0a739dc155bbca3b93b4f9fadb9d6de3d069bf9a1446dca554c`.
+- `release/EditorLM-Setup-2.0.19.exe`: 19,460,401 bytes; SHA-256
+  `b24b03d6c1efcc49c9d8fa44276cd12cb465f73c9788d72d21177e08330e8b39`.
+
+Superseded 2.0.18 installers are retired after successful verification; the
+independently versioned `capabilities-1.4.0` package is preserved. No live project,
+installed extension, profile or account is changed by packaging. The owner requested
+the pending main-branch commits be pushed; this also includes earlier account-service
+and skill wording changes. Render auto-deploy is off in both Blueprints and the
+repository's `EDITORLM_MANAGED_DEPLOY_ENABLED` variable was absent at preflight.
+No manual server deployment is part of this release action.
+
+## Historical owner-test release — 2.0.7, 2026-09-06
 
 After the owner-confirmed reset, the installed client retained a shared VS Code
 SecretStorage session even after profile deletion. The missing-account message

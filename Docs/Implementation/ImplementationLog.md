@@ -1,5 +1,22 @@
 # EditorLM Implementation Log
 
+## 2026-09-06 — Release 2.0.19
+
+- Incremented package/lockfile versions and built the Windows installer/VSIX pair
+  from the approved local account-email and project-token-usage changes. No further
+  product behavior changes were made during packaging.
+- Compile and full serial release regression passed: **449 Node passed, 0 failed,
+  2 optional skips (451 total)**; all **103 Python managed-service tests passed**.
+  Used the existing `.test-runtime` interpreter; no dependency installation.
+- Capability-publication preflight, isolated VSIX module/tokenizer/WASM checks,
+  packaged usage-module byte parity and Inno Setup compilation passed. Used cached
+  vsce 3.9.2 offline. Native installation/visual acceptance remains pending.
+- Installer hashes and sizes are in [Release Readiness](../Operations/Release_Readiness.md).
+  Only the newest verified installer pair remains; `capabilities-1.4.0` is preserved.
+- Owner-authorized commit/push includes the 26 earlier unpushed approved commits;
+  repository main had no divergent remote commits at preflight. No manual server
+  deployment, account mutation, installed extension update or active-project changes.
+
 ## 2026-09-06 — Local project token usage (development only)
 
 - Added the Account page's independent current-project usage section: daily and
