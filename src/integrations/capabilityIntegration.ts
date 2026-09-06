@@ -284,6 +284,11 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
   panel.onDidDispose(() => { disposed = true; if (activeCapabilityPanel === panel) activeCapabilityPanel = undefined; if (timer) clearInterval(timer); confirmation?.resolve(false); setupService?.setSetupConfirmation(undefined); });
   panel.webview.onDidReceiveMessage(async message => {
     try {
+      if (message.action === "dismiss") {
+        panel.dispose(); // Same as closing the tab; not installation completion.
+        await revealEditorLmSidebar();
+        return;
+      }
       if (message.action === "close") {
         panel.dispose(); // Done closes only the setup tab, not the EditorLM sidebar.
         await revealEditorLmSidebar();

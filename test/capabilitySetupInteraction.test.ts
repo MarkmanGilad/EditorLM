@@ -24,6 +24,7 @@ function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unk
     append(...items: unknown[]) { this.children.push(...items); }
   }
   const elements = new Map<string, Element>();
+  elements.set("close-page", new Element("close-page"));
   for (const id of ["project-folder-step", "project-folder-title", "folder-error", "open-project", "folder-back"]) elements.set(id, new Element(id));
   elements.get("project-folder-step")!.hidden = true;
   for (const id of ["interface", "conversation", "artifact", "install", "confirm", "cancel", "retry", "verify", "resume", "choices", "confirmation", "summary", "status", "host-status", "done", "selection-hint", "setup-note", "progress", "connection-help", "technical-details", "technical-section", "diagnostics", "diagnostic-section"]) elements.set(id, new Element(id));
@@ -47,6 +48,21 @@ function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unk
   return { html, inputs, elements, messages, saved: () => stored, change: (id: string) => listeners.change({ target: elements.get(id) }),
     submit: () => listeners.submit({ preventDefault() {} }), receive: (data: unknown) => receive({ data }) };
 }
+
+test("settings Close dismisses the page without submitting choices or completing setup", () => {
+  for (const locale of ["he", "en"]) {
+    const page = render({ maintenance: true, revision: "settings", ids: ["provider.codex"] }, undefined, locale);
+    assert.ok(page.html.includes(`<button type="button" id="close-page" class="secondary">${locale === "he" ? "סגור" : "Close"}</button>`));
+    for (const state of [undefined, "awaiting_confirmation", "downloading", "applying", "failed", "completed"]) {
+      if (state) page.receive({ state });
+      const before = page.messages.length;
+      page.elements.get("close-page")!.onclick!();
+      assert.equal(page.messages.length, before + 1);
+      assert.deepEqual(Object.keys(page.messages.at(-1)), ["action"]);
+      assert.equal(page.messages.at(-1).action, "dismiss");
+    }
+  }
+});
 
 test("pre-project onboarding explains the folder inline before any explicit folder action", () => {
   const page = render({ revision: "pre-project:account", preProject: true, ids: ["provider.codex"] });

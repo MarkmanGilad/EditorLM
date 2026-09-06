@@ -81,3 +81,18 @@ test("Done preserves the sidebar and opens the guide for initial setup only", as
     assert.deepEqual(actions, ["close setup", "show sidebar", ...(showGuide ? ["editorlm.gettingStarted"] : [])]);
   }
 });
+
+test("dismissing settings closes only its tab and restores the sidebar without opening the guide", async () => {
+  const source = await readFile("out/src/integrations/capabilityIntegration.js", "utf8");
+  const start = source.indexOf('if (message.action === "dismiss")');
+  const end = source.indexOf('if (message.action === "close")', start);
+  assert.ok(start >= 0 && end > start);
+  const actions: string[] = [];
+  await runInNewContext(`(async () => { ${source.slice(start, end)} })()`, {
+    message: { action: "dismiss" }, showGettingStartedOnDone: true,
+    panel: { dispose: () => actions.push("close settings") },
+    revealEditorLmSidebar: async () => { actions.push("show sidebar"); },
+    vscode: { commands: { executeCommand: async (id: string) => { actions.push(id); } } },
+  });
+  assert.deepEqual(actions, ["close settings", "show sidebar"]);
+});
