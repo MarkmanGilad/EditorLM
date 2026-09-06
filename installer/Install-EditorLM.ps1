@@ -1,13 +1,23 @@
 [CmdletBinding()]
 param(
   [switch]$RuntimeOnly,
-  [string]$LogPath = ""
+  [string]$LogPath = "",
+  [string]$ProgressPath = "",
+  [switch]$Monitor
 )
 
 # Canonical Windows installer. See Docs/Operations/Windows_Installer.md.
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+# Avoid PowerShell 5.1's expensive console download-progress rendering. The
+# wizard reports actual downloaded bytes independently, without slowing I/O.
+$ProgressPreference = 'SilentlyContinue'
+. (Join-Path $PSScriptRoot 'Install-Progress.ps1')
+if ($Monitor) {
+  $monitorExitCode = Invoke-InstallerMonitor -InstallerScript $PSCommandPath -InstallLog $LogPath -RuntimeOnly:$RuntimeOnly
+  exit $monitorExitCode
+}
 
 if ($LogPath) {
   New-Item -ItemType Directory -Path (Split-Path -Parent $LogPath) -Force | Out-Null
@@ -31,6 +41,9 @@ $pandocUrl = "https://github.com/jgm/pandoc/releases/download/3.10.2/pandoc-3.10
 $pandocSha256 = "52487FAAA63F8CEF5363D5A771097DA001228D61C6F44F32ED41B27A98C0278C"
 $pandocRuntimeRoot = Join-Path $env:LOCALAPPDATA "EditorLM\runtime\pandoc-$pandocVersion"
 $pandocExecutable = Join-Path $pandocRuntimeRoot "pandoc.exe"
+$libreOfficeVersion = "26.8.0"
+$libreOfficeUrl = "https://download.documentfoundation.org/libreoffice/stable/$libreOfficeVersion/win/x86_64/LibreOffice_${libreOfficeVersion}_Win_x86-64.msi"
+$libreOfficeSha256 = "4AA6C6E1895F4055104EFFCB556BD3362D20C6AD707C149543304F395EF9DB95"
 $tesseractVersion = "5.5.3"
 $tesseractInstallerUrl = "https://github.com/tesseract-ocr/tesseract/releases/download/5.5.3/tesseract-ocr-w64-setup-5.5.3.20260724.exe"
 $tesseractInstallerSha256 = "BEE9E3434BD94FD65387D9BE28CD467A41F61B1275383B55B0F59A1331270AE4"
@@ -67,6 +80,7 @@ function Find-BootstrapPython {
 }
 
 function Set-WelcomeContent([string[]]$CompletedSteps, [string]$CurrentStep, [string[]]$PendingSteps) {
+  if ($CurrentStep) { Publish-InstallerStatus -Message $CurrentStep }
   $lines = @("# Setting up EditorLM", "")
   if ($CurrentStep) {
     $lines += "## If VS Code asks for permission"
@@ -105,6 +119,7 @@ function Set-WelcomeFailure([string]$FailedStep, [string]$ErrorMessage) {
 }
 
 function Install-EditorLmNodeRuntime {
+  Publish-InstallerStatus -Message 'Preparing and verifying the private Node runtime'
   & $runtimePython (Join-Path $PSScriptRoot "install-node-runtime.py") --manifest (Join-Path $PSScriptRoot "node-runtime-manifest.json") --runtime-root (Join-Path $env:LOCALAPPDATA "EditorLM\runtime\node")
   if ($LASTEXITCODE -ne 0) { throw "The verified private Node runtime could not be installed. Release metadata may be unavailable." }
 }
@@ -119,8 +134,8 @@ function Install-EditorLmPythonRuntime {
   }
 
   if (-not (Test-Path -LiteralPath $runtimePython -PathType Leaf) -and -not $bootstrapPython) {
-    Write-Host "Downloading the official Python $pythonVersion runtime..."
     $pythonSetupPath = Join-Path $env:TEMP "EditorLM-Python-$pythonVersion-amd64.exe"
+    Publish-InstallerStatus -Message "Downloading Python $pythonVersion" -DownloadPath $pythonSetupPath
     Invoke-WebRequest -UseBasicParsing -Uri $pythonInstallerUrl -OutFile $pythonSetupPath
 
     $signature = Get-AuthenticodeSignature -FilePath $pythonSetupPath
@@ -129,6 +144,7 @@ function Install-EditorLmPythonRuntime {
     }
 
     New-Item -ItemType Directory -Path (Split-Path -Parent $runtimeRoot) -Force | Out-Null
+    Publish-InstallerStatus -Message "Installing Python $pythonVersion"
     $pythonSetup = Start-Process -FilePath $pythonSetupPath -ArgumentList @(
       "/quiet",
       "InstallAllUsers=0",
@@ -153,7 +169,7 @@ function Install-EditorLmPythonRuntime {
     if (-not $bootstrapPython) {
       throw "Python $pythonVersion setup completed, but its interpreter could not be located."
     }
-    Write-Host "Creating EditorLM's isolated Python environment..."
+    Publish-InstallerStatus -Message "Creating EditorLM's isolated Python environment"
     if (Test-Path -LiteralPath $runtimeRoot) {
       Remove-Item -LiteralPath $runtimeRoot -Recurse -Force
     }
@@ -163,7 +179,7 @@ function Install-EditorLmPythonRuntime {
     }
   }
 
-  Write-Host "Installing EditorLM's pinned local extraction libraries..."
+  Publish-InstallerStatus -Message 'Installing local document-processing libraries (Python packages)'
   & $runtimePython -m pip install --disable-pip-version-check --no-warn-script-location --requirement $runtimeRequirements
   if ($LASTEXITCODE -ne 0) {
     throw "EditorLM's private Python package installation failed with exit code $LASTEXITCODE."
@@ -232,8 +248,8 @@ function Install-EditorLmOcrRuntime {
     return
   }
 
-  Write-Host "Downloading EditorLM's pinned local OCR runtime..."
   $ocrInstallerPath = Join-Path $env:TEMP "EditorLM-Tesseract-$tesseractVersion.exe"
+  Publish-InstallerStatus -Message "Downloading OCR runtime (Tesseract $tesseractVersion)" -DownloadPath $ocrInstallerPath
   try {
     Invoke-WebRequest -UseBasicParsing -Uri $tesseractInstallerUrl -OutFile $ocrInstallerPath
     if (-not (Test-EditorLmFileHash $ocrInstallerPath $tesseractInstallerSha256)) {
@@ -255,7 +271,7 @@ function Install-EditorLmOcrRuntime {
       Remove-Item -LiteralPath $resolvedRuntime -Recurse -Force
     }
 
-    Write-Host "Installing EditorLM's isolated Tesseract $tesseractVersion runtime..."
+    Publish-InstallerStatus -Message "Installing OCR runtime (Tesseract $tesseractVersion)"
     # This vendor package uses NSIS. /D must be the final, unquoted argument.
     $ocrSetup = Start-Process -FilePath $ocrInstallerPath -ArgumentList @(
       "/S",
@@ -264,7 +280,7 @@ function Install-EditorLmOcrRuntime {
     if ($ocrSetup.ExitCode -ne 0) {
       throw "EditorLM's OCR runtime setup ended with exit code $($ocrSetup.ExitCode)."
     }
-    Write-Host "Installing EditorLM's pinned English and Hebrew OCR language data..."
+    Publish-InstallerStatus -Message 'Installing English and Hebrew OCR language data'
     Install-EditorLmOcrLanguageData
     if (-not (Test-EditorLmOcrRuntime)) {
       throw "EditorLM's OCR runtime or its English/Hebrew language data could not be verified."
@@ -295,13 +311,37 @@ function Install-EditorLmPdfRenderer {
     Write-Host "EditorLM PDF renderer verified."
     return
   }
-  $winget = Get-Command "winget.exe" -ErrorAction SilentlyContinue
-  if (-not $winget) { throw "LibreOffice is required for EditorLM PDF finalization, but Windows Package Manager is unavailable." }
-  Write-Host "Installing LibreOffice for EditorLM PDF finalization..."
-  & $winget.Source install --exact --id TheDocumentFoundation.LibreOffice --silent --accept-package-agreements --accept-source-agreements
-  if ($LASTEXITCODE -ne 0 -or -not (Find-EditorLmPdfRenderer)) {
-    throw "LibreOffice installation did not provide the required soffice PDF renderer."
+  # Use TheDocumentFoundation.LibreOffice's official MSI directly. A clean
+  # Windows account/Sandbox need not have App Installer or winget registered.
+  $msiPath = Join-Path $env:TEMP "EditorLM-LibreOffice-$libreOfficeVersion.msi"
+  if (-not (Test-EditorLmFileHash $msiPath $libreOfficeSha256)) {
+    Publish-InstallerStatus -Message "Downloading LibreOffice $libreOfficeVersion for PDF export" -DownloadPath $msiPath
+    Invoke-WebRequest -UseBasicParsing -Uri $libreOfficeUrl -OutFile $msiPath
   }
+  if (-not (Test-EditorLmFileHash $msiPath $libreOfficeSha256)) {
+    throw "The downloaded LibreOffice installer failed its integrity check."
+  }
+  if ((Get-AuthenticodeSignature -FilePath $msiPath).Status -ne 'Valid') {
+    throw "The downloaded LibreOffice installer does not have a valid Windows signature."
+  }
+  $rendererLogDirectory = Join-Path $env:LOCALAPPDATA 'EditorLM\logs'
+  New-Item -ItemType Directory -Path $rendererLogDirectory -Force | Out-Null
+  $rendererLog = Join-Path $rendererLogDirectory "libreoffice-$libreOfficeVersion.log"
+  Publish-InstallerStatus -Message 'Installing LibreOffice for PDF export. Approve the Windows permission prompt if shown.' -ActivityPath $rendererLog
+  try {
+    $rendererSetup = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\msiexec.exe') -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ArgumentList (
+      '/i "' + $msiPath + '" /qn /norestart /L*v "' + $rendererLog + '" REGISTER_NO_MSO_TYPES=1 QUICKSTART=0 REBOOT=ReallySuppress'
+    )
+  } catch {
+    throw "LibreOffice installation could not start. Approve the Windows administrator permission prompt, then run EditorLM setup again."
+  }
+  if ($rendererSetup.ExitCode -notin @(0, 3010)) {
+    throw "LibreOffice installation failed (exit code $($rendererSetup.ExitCode)). See $rendererLog."
+  }
+  if (-not (Find-EditorLmPdfRenderer)) {
+    throw "LibreOffice installation finished, but its PDF renderer was not found. See $rendererLog."
+  }
+  if ($rendererSetup.ExitCode -eq 3010) { Write-Host 'LibreOffice reported that Windows may need a restart; setup will not restart Windows automatically.' }
   Write-Host "EditorLM PDF renderer verified."
 }
 
@@ -319,12 +359,13 @@ function Install-EditorLmPandocRuntime {
   $archivePath = Join-Path $env:TEMP "EditorLM-Pandoc-$pandocVersion.zip"
   $extractRoot = Join-Path $env:TEMP "EditorLM-Pandoc-$pandocVersion"
   try {
-    Write-Host "Downloading EditorLM's pinned Pandoc runtime..."
+    Publish-InstallerStatus -Message "Downloading Pandoc $pandocVersion" -DownloadPath $archivePath
     Invoke-WebRequest -UseBasicParsing -Uri $pandocUrl -OutFile $archivePath
     if (-not (Test-EditorLmFileHash $archivePath $pandocSha256)) {
       throw "The downloaded Pandoc runtime failed its integrity check."
     }
     if (Test-Path -LiteralPath $extractRoot) { Remove-Item -LiteralPath $extractRoot -Recurse -Force }
+    Publish-InstallerStatus -Message "Extracting and verifying Pandoc $pandocVersion"
     Expand-Archive -LiteralPath $archivePath -DestinationPath $extractRoot -Force
     $extractedRuntime = Join-Path $extractRoot "pandoc-$pandocVersion"
     $extractedExecutable = Join-Path $extractedRuntime "pandoc.exe"
@@ -496,7 +537,7 @@ function Invoke-VsCodeCliCapture([string]$CodeCommand, [string[]]$Arguments) {
 }
 
 function Install-ProfileExtension([string]$CodeCommand, [string]$Extension, [string]$DisplayName, [switch]$Force) {
-  Write-Host "Installing $DisplayName..."
+  Publish-InstallerStatus -Message "Installing VS Code extension: $DisplayName"
   $installArguments = @(
     "--profile", $editorLmProfile,
     "--install-extension", $Extension,
@@ -559,7 +600,7 @@ function Wait-EditorLmActivation {
   }
 
   try {
-    Write-Host "Waiting for the installed EditorLM extension in the open window..."
+    Publish-InstallerStatus -Message 'Waiting for EditorLM to open in VS Code; check Restricted Mode / Trust' -Waiting
     $activationDeadline = [DateTime]::UtcNow.AddMinutes(10)
     while ([DateTime]::UtcNow -lt $activationDeadline) {
       if (Test-Path -LiteralPath $activationReceiptPath -PathType Leaf) {
@@ -628,8 +669,8 @@ try {
 
   $codeCommand = Find-CodeCommand
   if (-not $codeCommand) {
-    Write-Host "VS Code was not found. Downloading the official Windows x64 User Installer..."
     $setupPath = Join-Path $env:TEMP "EditorLM-VSCodeUserSetup.exe"
+    Publish-InstallerStatus -Message 'VS Code was not found. Downloading the official Windows installer' -DownloadPath $setupPath
 
     Invoke-WebRequest -UseBasicParsing -Uri $vsCodeUserInstallerUrl -OutFile $setupPath
     $signature = Get-AuthenticodeSignature -FilePath $setupPath
@@ -637,6 +678,7 @@ try {
       throw "The downloaded VS Code installer does not have a valid Windows signature."
     }
 
+    Publish-InstallerStatus -Message 'Installing VS Code'
     $setup = Start-Process -FilePath $setupPath -ArgumentList "/VERYSILENT", "/MERGETASKS=!runcode" -Wait -PassThru
     if ($setup.ExitCode -ne 0) {
       throw "VS Code setup ended with exit code $($setup.ExitCode)."
@@ -694,6 +736,7 @@ try {
   Install-ProfileExtension $codeCommand $vsixFiles[0].FullName "EditorLM from $($vsixFiles[0].Name)" -Force
 
   $currentStepName = "Verifying the installed extensions"
+  Publish-InstallerStatus -Message $currentStepName
   $listResult = Invoke-VsCodeCliCapture $codeCommand @("--profile", $editorLmProfile, "--list-extensions")
   if ($listResult.ExitCode -ne 0) {
     throw "Could not verify the extensions installed in the EditorLM profile."

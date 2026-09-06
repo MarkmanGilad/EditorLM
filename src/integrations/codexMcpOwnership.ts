@@ -1,7 +1,7 @@
 import * as fs from "node:fs/promises";
 import { dirname } from "node:path";
 import { createHash } from "node:crypto";
-import { addEditorLmMcpSection, removeEditorLmMcpSection } from "./codexMcpConfig.js";
+import { addEditorLmMcpSection, removeEditorLmMcpSection, isLegacyEditorLmMcpSection } from "./codexMcpConfig.js";
 import { atomicReplace } from "../shared/atomicReplace.js";
 import { acquireOwnedFileLock } from "../shared/ownedFileLock.js";
 
@@ -57,8 +57,30 @@ export async function updateOwnedCodexRegistration(configPath: string, owner: st
       await atomicReplace(receiptPath, JSON.stringify(receipt));
     }
     const existing = ownedCodexSection(current);
-    if (receipt.ownedHash ? hash(existing) !== receipt.ownedHash : Boolean(existing) || /\[[^\]\n]*["']editorlm["']/.test(current)) throw new Error("codex_mcp_ownership_conflict");
     const key = hash(owner);
+    // A failed registration leaves an inventory intent, not a lease. Rolling it
+    // back must retire that intent without touching anyone else's configuration.
+    if (!registration && !receipt.owners[key]) return false;
+    if (!encoded && registration && !/\[[^\]\n]*["']editorlm["']/.test(current)
+      && isLegacyEditorLmMcpSection(existing, registration.registryPath)) {
+      // Preserve the original bytes before first adoption. A deterministic,
+      // exclusive backup makes interrupted migration safely repeatable.
+      const backup = `${configPath}.editorlm-legacy-backup-${hash(current)}`;
+      try { await fs.writeFile(backup, current, { flag: "wx", mode: 0o600 }); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        if (await read(backup) !== current) throw new Error("codex_mcp_recovery_conflict");
+      }
+      if (await read(configPath) !== current) throw new Error("codex_mcp_concurrent_edit");
+      // Pre-receipt installations may still serve projects not in today's
+      // inventory. Retain their shared connection and medical permission rather
+      // than inventing ownership by only the newly installing project.
+      receipt = { schemaVersion: 1, ownedHash: hash(existing), owners: {
+        [hash("editorlm-pre-receipt-legacy")]: { medical: true },
+      } };
+      await atomicReplace(receiptPath, JSON.stringify(receipt));
+    }
+    if (receipt.ownedHash ? hash(existing) !== receipt.ownedHash : Boolean(existing) || /\[[^\]\n]*["']editorlm["']/.test(current)) throw new Error("codex_mcp_ownership_conflict");
     const owners = { ...receipt.owners };
     if (registration) owners[key] = { medical: registration.medical };
     else delete owners[key];

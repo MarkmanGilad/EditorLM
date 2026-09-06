@@ -35,11 +35,41 @@ Source: "{#RepositoryRoot}\installer\install-node-runtime.py"; DestDir: "{tmp}";
 Source: "{#RepositoryRoot}\installer\node-runtime-manifest.json"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "{#RepositoryRoot}\release\editorlm-{#Version}.vsix"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "{#RepositoryRoot}\installer\{#InstallerScript}"; DestDir: "{tmp}"; Flags: deleteafterinstall
+Source: "{#RepositoryRoot}\installer\Install-Progress.ps1"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "{#RepositoryRoot}\installer\python-requirements-runtime.txt"; DestDir: "{tmp}"; Flags: deleteafterinstall
 
 [Code]
 var
   UsageConsentPage: TInputOptionWizardPage;
+  ProgressDetail: TNewStaticText;
+  ProgressWarning: TNewStaticText;
+  OpenLogButton: TNewButton;
+  ActiveInstallLog: String;
+
+procedure OpenInstallLog(Sender: TObject);
+var Code: Integer;
+begin
+  if FileExists(ActiveInstallLog) then
+    ShellExec('', 'notepad.exe', '"' + ActiveInstallLog + '"', '', SW_SHOWNORMAL, ewNoWait, Code)
+  else
+    MsgBox('The installation log has not been created yet.', mbInformation, MB_OK);
+end;
+
+procedure InstallerOutput(const S: String; const Error, FirstLine: Boolean);
+begin
+  if Error then
+  begin
+    ProgressWarning.Caption := 'Live reporting was interrupted. Check the installation log; this does not confirm an installation failure.';
+    exit;
+  end;
+  if Pos('EDITORLM_STATUS:', S) = 1 then
+    WizardForm.StatusLabel.Caption := Copy(S, 17, MaxInt)
+  else if Pos('EDITORLM_DETAIL:', S) = 1 then
+    ProgressDetail.Caption := Copy(S, 17, MaxInt)
+  else if Pos('EDITORLM_WARNING:', S) = 1 then
+    ProgressWarning.Caption := Copy(S, 18, MaxInt);
+  WizardForm.Refresh;
+end;
 
 function InitializeSetup(): Boolean;
 begin
@@ -63,6 +93,31 @@ begin
     False, False);
   UsageConsentPage.Add('Allow EditorLM local tools, including embedding and semantic search, for my projects. Native agent trust controls still apply.');
   UsageConsentPage.Add('Embeddings and semantic search consume EditorLM tokens; any applicable token charges are paid to EditorLM under my EditorLM plan.');
+
+  ProgressDetail := TNewStaticText.Create(WizardForm);
+  ProgressDetail.Parent := WizardForm.InstallingPage;
+  ProgressDetail.Left := WizardForm.ProgressGauge.Left;
+  ProgressDetail.Top := WizardForm.ProgressGauge.Top + WizardForm.ProgressGauge.Height + ScaleY(12);
+  ProgressDetail.Width := WizardForm.ProgressGauge.Width;
+  ProgressDetail.Height := ScaleY(30);
+  ProgressDetail.AutoSize := False;
+  ProgressDetail.WordWrap := True;
+  ProgressWarning := TNewStaticText.Create(WizardForm);
+  ProgressWarning.Parent := WizardForm.InstallingPage;
+  ProgressWarning.Left := ProgressDetail.Left;
+  ProgressWarning.Top := ProgressDetail.Top + ProgressDetail.Height + ScaleY(6);
+  ProgressWarning.Width := ProgressDetail.Width;
+  ProgressWarning.Height := ScaleY(65);
+  ProgressWarning.AutoSize := False;
+  ProgressWarning.WordWrap := True;
+  OpenLogButton := TNewButton.Create(WizardForm);
+  OpenLogButton.Parent := WizardForm.InstallingPage;
+  OpenLogButton.Left := ProgressDetail.Left;
+  OpenLogButton.Top := ProgressWarning.Top + ProgressWarning.Height + ScaleY(8);
+  OpenLogButton.Width := ScaleX(140);
+  OpenLogButton.Height := ScaleY(25);
+  OpenLogButton.Caption := 'Open installation log';
+  OpenLogButton.OnClick := @OpenInstallLog;
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -108,14 +163,15 @@ begin
   { Save consent before VS Code activation so first-run does not ask for the same acknowledgements again. }
   SaveUsageConsent();
   LogPath := ExpandConstant('{localappdata}\EditorLM\logs\install-{#Version}.log');
+  ActiveInstallLog := LogPath;
   WizardForm.StatusLabel.Caption := '{#SetupProgressCaption}';
   WizardForm.ProgressGauge.Style := npbstMarquee;
 
   Parameters := '-NoProfile -ExecutionPolicy Bypass -File "' +
-    ExpandConstant('{tmp}\{#InstallerScript}') + '" -LogPath "' + LogPath + '"';
+    ExpandConstant('{tmp}\{#InstallerScript}') + '" -Monitor -LogPath "' + LogPath + '"';
 
-  if (not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-      Parameters, ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ResultCode)) or
+  if (not ExecAndLogOutput(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      Parameters, ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ResultCode, @InstallerOutput)) or
       (ResultCode <> 0) then
   begin
     if LoadStringFromFile(LogPath, LogContents) and (Length(LogContents) > 0) then
@@ -139,4 +195,5 @@ begin
 
   WizardForm.ProgressGauge.Style := npbstNormal;
   WizardForm.StatusLabel.Caption := 'EditorLM installation completed.';
+  ProgressWarning.Caption := 'Continue in the EditorLM window in VS Code.';
 end;

@@ -1810,7 +1810,9 @@ test("the canonical Windows installer opens one setup window and installs the ad
   assert.match(installer, /tesseractInstallerSha256 = "BEE9E3434BD94FD65387D9BE28CD467A41F61B1275383B55B0F59A1331270AE4"/);
     assert.match(installer, /function Install-EditorLmOcrRuntime/);
     assert.match(installer, /function Install-EditorLmPdfRenderer/);
-    assert.match(installer, /TheDocumentFoundation\.LibreOffice/);
+    assert.match(installer, /download\.documentfoundation\.org\/libreoffice\/stable/);
+    assert.match(installer, /System32\\msiexec\.exe/);
+    assert.doesNotMatch(installer, /Get-Command "winget\.exe"/);
   assert.match(installer, /function Install-EditorLmOcrLanguageData/);
   assert.match(installer, /function Test-EditorLmOcrRuntime/);
   assert.match(installer, /"eng" = "7D4322BD2A7749724879683FC3912CB542F19906C83BCC1A52132556427170B2"/);
@@ -1868,7 +1870,9 @@ test("the canonical Windows installer opens one setup window and installs the ad
   assert.doesNotMatch(installer, /[^\x00-\x7F]/);
   assert.doesNotMatch(installerDefinition, /SingleWindowPrototype|Install-EditorLM-SingleWindow/);
   const postInstallBody = installerDefinition.slice(installerDefinition.indexOf("procedure CurStepChanged"));
-  assert.ok(postInstallBody.indexOf("SaveUsageConsent();") < postInstallBody.indexOf("Exec(ExpandConstant"));
+  const launch = postInstallBody.indexOf("ExecAndLogOutput(ExpandConstant");
+  assert.ok(launch >= 0 && postInstallBody.indexOf("SaveUsageConsent();") >= 0
+    && postInstallBody.indexOf("SaveUsageConsent();") < launch);
   assert.match(installerDefinition, /usage-consent\.json/);
   assert.match(installerDefinition, /function InitializeSetup\(\): Boolean;/);
   assert.match(installerDefinition, /if WizardSilent then/);

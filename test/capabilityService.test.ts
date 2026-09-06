@@ -16,6 +16,45 @@ import { readInstalledState } from "../src/capabilities/state.js";
 import { setupOcrLanguages } from "../src/core/languages.js";
 import { CapabilityServiceUnavailableError } from "../src/gateway/capabilityGatewayClient.js";
 import { ManagedServiceUnavailableError } from "../src/gateway/managedReadDeadline.js";
+import { trackRegistration, removeTrackedRegistration, listTrackedRegistrations } from "../src/integrations/registrationInventory.js";
+import { updateOwnedCodexRegistration } from "../src/integrations/codexMcpOwnership.js";
+
+test("fresh setup and repeated retry retire failed Codex intents without rolling back unrelated configuration", async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), "editorlm-setup-foreign-connection-"));
+  const project = join(root, "project"), config = join(root, "config.toml"), inventory = join(root, "inventory");
+  const owner = JSON.stringify([join(root, "storage"), project]);
+  const original = '[mcp_servers.editorlm]\ncommand = "user-owned"\n';
+  const releases: CapabilityRelease[] = (["claude-code", "codex"] as AgentHost[]).map(host => ({ ...base, id: `provider.${host}`,
+    components: [{ type: "provider", handlerVersion: 1, config: { host } }] }));
+  const service = new CapabilityService({ root: join(root, "cache"), project, scope: "fixture", keys: new Map(),
+    tessdata: join(root, "tessdata"), confirm: async () => true, confirmChange: async () => true,
+    installHost: async host => {
+      if (host === "codex") await trackRegistration({ host, owner, project, extensionPath: join(root, "extension"), configPath: config },
+        () => updateOwnedCodexRegistration(config, owner, { command: process.execPath, serverPath: join(root, "server.js"), registryPath: join(root, "registry"), medical: false }), inventory);
+    },
+    disableHost: async host => { if (host === "codex") await removeTrackedRegistration(host, owner, inventory); },
+    gateway: { catalog: async () => releases, resolve: async () => ({ releases, totalBytes: 0 }), authorize: async () => {}, asset: async () => new Response() },
+  });
+  try {
+    await fs.writeFile(config, original);
+    const operation = await service.installSetup(releases.map(release => release.id), { hosts: ["claude-code", "codex"], settings: { conversation: "English", artifact: "English" } }, "setup-retry");
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt) await service.dispatch({ action: "resume", operation_id: operation.operationId });
+      const result = await settle(service, operation.operationId);
+      assert.equal(result.state, "failed");
+      assert.equal(result.error, "codex_mcp_ownership_conflict");
+      assert.ok(!result.externalEffects?.includes("managed-rollback-requires-repair"));
+      assert.equal(await fs.readFile(config, "utf8"), original);
+      const receipt = JSON.parse(await fs.readFile(join(project, ".editorlm", "state", "capability-transactions", `${operation.operationId}.json`), "utf8"));
+      assert.equal(receipt.beforeInitialized, false, "Retry must retain the original fresh-install baseline");
+      assert.equal((await listTrackedRegistrations(inventory)).length, 0, `failed attempt ${attempt} left an intent: ${JSON.stringify(result)}`);
+    }
+    // Simulate a user-resolved conflict in this isolated fixture, then normal retry.
+    await fs.writeFile(config, "");
+    await service.dispatch({ action: "resume", operation_id: operation.operationId });
+    assert.equal((await settle(service, operation.operationId)).state, "awaiting_host_reload");
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
 
 test("adding French OCR or changing output language preserves existing source defaults", () => {
   assert.deepEqual(setupOcrLanguages(["heb"], ["fra"]), ["heb"]);

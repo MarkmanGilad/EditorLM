@@ -172,10 +172,18 @@ export class CapabilityManager {
       await this.save(operation);
       return retry;
     }
-    const running = this.execute(operation).finally(() => this.running.delete(operationId));
+    // Do not return the previous failed journal while the retry is starting:
+    // polling clients would interpret it as a new terminal failure and stop.
+    let markStarted!: () => void;
+    const started = new Promise<void>(resolve => { markStarted = resolve; });
+    const running = this.execute(operation, markStarted).finally(() => {
+      this.running.delete(operationId);
+      markStarted(); // Includes lock/recovery failures before active publication.
+    });
     this.running.set(operationId, running);
     void running.catch(() => {});
-    return operation;
+    await started;
+    return this.status(operationId);
   }
 
   private async save(operation: CapabilityOperation): Promise<void> {
@@ -205,12 +213,13 @@ export class CapabilityManager {
     } finally { await rm(lock, { recursive: true, force: true }); }
   }
 
-  private async execute(original: CapabilityOperation): Promise<void> {
+  private async execute(original: CapabilityOperation, onStarted?: () => void): Promise<void> {
     // One exclusive profile lock across windows/processes. A crash leaves it intact;
     // recovery must inspect ownership rather than silently steal an active lock.
     const operation = { ...original };
     const lock = join(this.options.root, "installation.lock");
     let locked = false;
+    let recovering = false;
     const staged: string[] = [];
     try {
       await mkdir(lock);
@@ -237,11 +246,21 @@ export class CapabilityManager {
       }
       // Recovery itself changes state, so it must hold the same installation lock.
       if (operation.state === "applying" || operation.externalEffects?.includes("managed-rollback-requires-repair")) {
+        recovering = true;
         for (const handler of new Set(this.options.handlers.values())) await handler.rollback?.(operation.operationId);
         operation.externalEffects = operation.externalEffects?.filter(effect => effect !== "managed-rollback-requires-repair");
+        recovering = false;
       }
       // Unknown/newer state must fail before confirmation or any machine change.
       await readInstalledState(this.options.root);
+      if (onStarted) {
+        // Publish only after required rollback succeeds, preserving crash
+        // recovery evidence until then, and before a confirmation can wait.
+        operation.state = "awaiting_confirmation";
+        delete operation.error;
+        await this.save(operation);
+        onStarted();
+      }
       if (operation.mode === "disable") {
         requireContract(this.options.disable, "capability_action_unsupported");
         const result = await this.options.disable(operation, async () => {
@@ -370,7 +389,7 @@ export class CapabilityManager {
       operation.state = "failed";
       const safeErrors = new Set(["provider_installation_pending", "capability_skill_collision", "capability_skill_declaration_mismatch", "managed_skill_manifest_missing", "claude_router_collision", "codex_router_collision", "codex_mcp_ownership_conflict", "node_runtime_integrity_invalid", "mcp_runtime_incomplete",
         "claude_mcp_registration_collision", "claude_mcp_recovery_conflict", "claude_mcp_concurrent_edit", "claude_mcp_unsafe_file", "claude_mcp_receipt_invalid", "codex_mcp_recovery_conflict", "codex_mcp_concurrent_edit", "codex_mcp_receipt_invalid", "editorlm_registration_busy", "registration_inventory_invalid"]);
-      operation.error = error instanceof Error && safeErrors.has(error.message) ? error.message : error instanceof CapabilityContractError ? error.code
+      operation.error = recovering && original.error ? original.error : error instanceof Error && safeErrors.has(error.message) ? error.message : error instanceof CapabilityContractError ? error.code
         : (error as NodeJS.ErrnoException).code === "EEXIST" && !locked ? "capability_installation_busy" : "capability_installation_failed";
       // Handler effects are retained in the journal; never claim external rollback.
       await this.save(operation);

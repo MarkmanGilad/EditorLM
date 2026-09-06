@@ -199,8 +199,20 @@ export class CapabilityService {
     const settingsAfter = settingsBefore === undefined ? undefined : updateProjectLanguageSettings(settingsBefore, operation.setup.settings);
     const after = { ...before, hosts: existing ? [...new Set([...before.hosts, ...operation.setup.hosts])] : operation.setup.hosts, pendingReload: true, lastOperationId: operation.operationId };
     const receiptPath = join(this.options.project, ".editorlm", "state", "capability-transactions", `${operation.operationId}.json`);
+    const previous = await fs.readFile(receiptPath, "utf8").then(JSON.parse).catch(error => {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      throw error;
+    });
+    if (previous) {
+      // A retry belongs to the same transaction. The shell retained after a
+      // failed first setup must not become a supposedly pre-existing project;
+      // otherwise rollback leaks the new provider's registration intent.
+      requireContract(JSON.stringify(before) === JSON.stringify(previous.before), "capability_rollback_conflict");
+      if (previous.settingsBefore !== undefined) requireContract(settingsBefore === previous.settingsBefore, "capability_settings_rollback_conflict");
+    }
     await fs.mkdir(dirname(receiptPath), { recursive: true });
-    await atomicReplace(receiptPath, JSON.stringify({ before, after, beforeInitialized: Boolean(existing), settingsBefore, settingsAfter }));
+    await atomicReplace(receiptPath, JSON.stringify({ ...previous, before, after,
+      beforeInitialized: previous ? previous.beforeInitialized : Boolean(existing), settingsBefore, settingsAfter }));
     await writeProjectCapabilities(this.options.project, after);
     if (settingsPath && settingsAfter !== settingsBefore) {
       requireContract(await fs.readFile(settingsPath, "utf8") === settingsBefore, "capability_settings_changed");

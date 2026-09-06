@@ -12,6 +12,25 @@ const release: CapabilityRelease = { schemaVersion: 1, keyId: "test", id: "packa
   minimumClientVersion: "1.4.0", defaultLocale: "en", locales: { en: { title: "Test", description: "Test" } },
   targets: [{ os: "win32", arch: "x64" }], dependencies: [], components: [{ type: "managed-data", handlerVersion: 1 }], assets: [] };
 
+test("retry preserves the original actionable failure when recovery still cannot finish", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-retry-diagnostic-"));
+  const manager = new CapabilityManager({ root, scope: "fixture", confirm: async () => true,
+    gateway: { resolve: async () => ({ releases: [release], totalBytes: 0 }), authorize: async () => {}, asset: async () => new Response() },
+    handlers: new Map([["managed-data@1", { validate: async () => {}, apply: async () => { throw Error("codex_mcp_ownership_conflict"); },
+      rollback: async () => { throw Error("private recovery detail"); } }]]) });
+  try {
+    const operation = await manager.install([{ id: release.id }], "diagnostic");
+    assert.equal((await manager.settled(operation.operationId)).error, "codex_mcp_ownership_conflict");
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await manager.resume(operation.operationId);
+      const result = await manager.settled(operation.operationId);
+      assert.equal(result.error, "codex_mcp_ownership_conflict");
+      assert.ok(result.externalEffects?.includes("managed-rollback-requires-repair"));
+      assert.doesNotMatch(JSON.stringify(result), /private recovery detail/);
+    }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("concurrent recovery never steals a live replacement lock or repeats effects", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-concurrent-recovery-"));
   let applied = 0;

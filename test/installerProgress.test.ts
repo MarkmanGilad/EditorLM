@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { promises as fs } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import test from "node:test";
+
+const helper = resolve("installer/Install-Progress.ps1");
+const windows = { skip: process.platform !== "win32" };
+function powershell(script: string, env: Record<string, string> = {}) {
+  return spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script], {
+    encoding: "utf8", timeout: 30_000, windowsHide: true,
+    env: { ...process.env, EDITORLM_PROGRESS_HELPER: helper, ...env },
+  });
+}
+
+test("installer progress distinguishes elapsed time, observed bytes, quiet periods and user waits", windows, () => {
+  const result = powershell(`
+    $ErrorActionPreference='Stop'
+    . $env:EDITORLM_PROGRESS_HELPER
+    $active = Get-InstallerProgressText -Message 'Downloading VS Code' -ElapsedSeconds 91 -QuietSeconds 3 -DownloadBytes 10485760
+    if ($active[0] -ne 'EDITORLM_STATUS:Downloading VS Code' -or $active[1] -notmatch 'Elapsed: 1m 31s.*10') { throw 'Wrong live progress' }
+    if ($active[2] -match 'No new') { throw 'False stall warning' }
+    $quiet = Get-InstallerProgressText -Message 'Installing Python' -ElapsedSeconds 360 -QuietSeconds 121
+    if ($quiet[2] -notmatch 'No new log output or download growth for 2m 1s' -or $quiet[2] -notmatch 'may be slow or waiting') { throw 'Missing qualified warning' }
+    $waiting = Get-InstallerProgressText -Message 'VS Code approval' -ElapsedSeconds 360 -QuietSeconds 300 -Waiting $true
+    if ($waiting[2] -notmatch 'Waiting for your action in VS Code' -or $waiting[2] -match 'No new') { throw 'Approval treated as a stall' }
+    $unsafe = Get-InstallerProgressText -Message "line1\r\nline2" -ElapsedSeconds 0 -QuietSeconds 0
+    if ($unsafe[0] -match '[\r\n]') { throw 'Multiline injection' }
+    Write-Output 'progress-format-passed'
+  `);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /progress-format-passed/);
+});
+
+test("real progress supervisor tracks a synthetic worker and preserves its failure exit code", windows, async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), "editorlm-progress-"));
+  try {
+    const worker = join(root, "worker.ps1"), log = join(root, "install.log");
+    await fs.writeFile(worker, `param([string]$LogPath, [string]$ProgressPath)
+$ErrorActionPreference='Stop'
+. $env:EDITORLM_PROGRESS_HELPER
+$download = Join-Path (Split-Path -Parent $LogPath) 'download.bin'
+[IO.File]::WriteAllBytes($download, (New-Object byte[] 1048576))
+Publish-InstallerStatus -Message 'Downloading fixture' -DownloadPath $download
+[IO.File]::WriteAllText($LogPath, 'synthetic log only')
+Start-Sleep -Milliseconds 2300
+Publish-InstallerStatus -Message 'Waiting for fixture approval' -Waiting
+Start-Sleep -Milliseconds 1300
+exit 23
+`);
+    const result = powershell(`
+      $ErrorActionPreference='Stop'
+      . $env:EDITORLM_PROGRESS_HELPER
+      $code = Invoke-InstallerMonitor -InstallerScript $env:EDITORLM_PROGRESS_WORKER -InstallLog $env:EDITORLM_PROGRESS_LOG
+      if ($code -ne 23) { throw "Lost worker failure: $code" }
+      Write-Output 'worker-exit-preserved'
+    `, { EDITORLM_PROGRESS_WORKER: worker, EDITORLM_PROGRESS_LOG: log });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, /EDITORLM_STATUS:Downloading fixture/);
+    assert.match(result.stdout, /Downloaded: 1[.,]0 MB/);
+    assert.match(result.stdout, /Waiting for your action in VS Code/);
+    assert.match(result.stdout, /worker-exit-preserved/);
+    assert.doesNotMatch(result.stdout, /synthetic log only/);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("native wizard subscribes to live output and packages the supervisor without fake percentages", async () => {
+  const main = await fs.readFile("installer/Install-EditorLM.ps1", "utf8");
+  const definition = await fs.readFile("installer/EditorLM.iss", "utf8");
+  assert.match(main, /\$ProgressPreference = 'SilentlyContinue'/);
+  assert.match(main, /Publish-InstallerStatus -Message 'Installing VS Code'/);
+  assert.match(main, /-DownloadPath \$setupPath/);
+  assert.match(main, /-DownloadPath \$pythonSetupPath/);
+  assert.match(main, /-DownloadPath \$ocrInstallerPath/);
+  assert.match(main, /-DownloadPath \$archivePath/);
+  assert.match(main, /Publish-InstallerStatus.*Trust.*-Waiting/);
+  assert.match(definition, /Install-Progress\.ps1.*DestDir: "\{tmp\}"/);
+  assert.match(definition, /ExecAndLogOutput/);
+  assert.match(definition, /@InstallerOutput/);
+  assert.match(definition, /Open installation log/);
+  assert.match(definition, /-Monitor -LogPath/);
+  assert.match(definition, /npbstMarquee/);
+});

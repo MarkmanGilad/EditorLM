@@ -24,20 +24,22 @@ if (-not (Test-Path -LiteralPath $installerDefinition -PathType Leaf)) {
   throw "Expected Inno Setup definition was not found: $installerDefinition"
 }
 
-$installerText = [System.IO.File]::ReadAllText($powerShellInstaller)
+foreach ($checkedScript in @($powerShellInstaller, (Join-Path $installerSource 'Install-Progress.ps1'))) {
+$installerText = [System.IO.File]::ReadAllText($checkedScript)
 if ($installerText -match "[^\x00-\x7F]") {
   throw "Install-EditorLM.ps1 must contain ASCII-only installer text for Windows PowerShell 5.1 compatibility."
 }
 
 $parseErrors = $null
 [System.Management.Automation.Language.Parser]::ParseFile(
-  $powerShellInstaller,
+  $checkedScript,
   [ref]$null,
   [ref]$parseErrors
 ) | Out-Null
 if ($parseErrors.Count -gt 0) {
   $parseSummary = ($parseErrors | ForEach-Object { $_.Message }) -join "; "
   throw "Install-EditorLM.ps1 failed Windows PowerShell parsing: $parseSummary"
+}
 }
 
 $compilerCandidates = @(

@@ -2140,3 +2140,86 @@ Do not mark the overall goal complete from a subset of this register.
 - Removed only superseded 2.0.6 EXE/VSIX artifacts after verification; their
   source remains in Git. Preserved capabilities-1.4.0. No account, profile, live
   MCP configuration, deployment or automatic sync changes were made.
+
+## 2026-09-06 — Repeated setup failure and second requested test reset
+
+- The owner explicitly requested a product-level installer fix, not a manual
+  repair of the current installation. Read-only inspection confirms the existing
+  Codex entry targets the old unversioned `mcp-runtime/mcp/server.js`, with 24
+  tool-approval entries, while its ownership receipt is absent. Retry now records
+  generic `capability_installation_failed` after rollback remains incomplete.
+  The migration/retry fix is still pending; no live MCP configuration was changed.
+- The owner subsequently requested deletion of the newly registered test account
+  and EditorLM VS Code profile. Preview again found no application-admin membership,
+  payment, usage or reserved tokens. The guarded rollback rehearsal passed, then
+  explicit apply cancelled the unused 2M signup grant and deleted the reviewed Auth
+  identity. Independent checks returned zero matching Auth identities, ledger net
+  zero, no pending Auth cleanup, no account web records, and five published signed
+  packages. Audit history and local project files were preserved.
+- The only returned VS Code window used the EditorLM profile. Windows Computer
+  Use opened the Command Palette but failed on profile-management input with
+  unavailable input geometry, then unavailable cached element after reobservation.
+  Profile deletion was not performed; no direct storage/database edit was used
+  as a fallback. The user was told that account/profile deletion alone does not
+  simulate a new computer because shared credentials and host MCP state remain.
+
+## 2026-09-06 — Host retry regression reproduced with a second account
+
+- The owner reported the same ownership error on the main computer with a new
+  EditorLM account, followed by generic installation failure after opening the
+  agent panels and retrying. Read-only inspection confirmed a local EditorLM
+  Codex section matching the exact historical template and no ownership receipt.
+  Changing the EditorLM email does not isolate this machine-level configuration.
+  No live configuration, credential, account or profile was changed.
+- Product changes recognize only the exact pre-receipt template, save an
+  exclusive byte-for-byte backup before migration, and retain a legacy lease so
+  older projects are not silently unregistered. Modified or foreign sections
+  remain protected; retry does not bypass ownership checks.
+- A second regression was reproduced in an isolated setup fixture: retry reused
+  the operation ID but overwrote the original transaction baseline after the
+  newly created shell had been retained. It then treated that shell as an
+  existing installation and left failed registration intents behind. Setup now
+  preserves the original initialization baseline and checks restored state before
+  another attempt. Recovery preserves the actionable original error, and resume
+  publishes an active state before returning instead of returning the old failure.
+- All 30 focused manager, capability-service, Codex-ownership and installer
+  progress tests passed. Coverage includes three repeated failures without
+  leaked intents or modification of foreign configuration, followed by a
+  successful retry after resolving the conflict inside the test fixture only.
+  These changes are not yet in the existing 2.0.7 installer; a packaged release
+  and native acceptance test remain required.
+
+## 2026-09-06 — 2.0.8 clean-install and progress verification
+
+- The owner's Sandbox screenshots identify a different terminal failure:
+  LibreOffice could not be provisioned because winget was unavailable. The
+  Windows installer now uses the vendor's pinned MSI directly, preserving an
+  already installed renderer. MSI/UAC failures remain failures; exit 3010 never
+  causes an automatic reboot and requires renderer discovery before proceeding.
+- Downloaded the 374,906,880-byte official LibreOffice 26.8.0 x64 MSI into an
+  ignored verification directory, without installing it. Its SHA-256 matches
+  the vendor metadata and the pinned value in the installer. Authenticode status
+  is Valid, with The Document Foundation / LibreOffice Build Team as signer.
+- Native setup now receives worker stage, elapsed time, real download byte count
+  and qualified inactivity messages, plus an installation-log button. The
+  supervisor observes the MSI log as activity and preserves child exit status.
+  A real synthetic worker test verifies changing status and nonzero completion;
+  mocked MSI tests cover ten outcomes without installing software on the host.
+- `npm run package:release` test gate passed 402 tests, zero failures, two optional
+  skips (404 total), including all 103 Python service tests. A stale static check
+  was updated to assert consent precedes the new `ExecAndLogOutput` launch.
+- No host/Sandbox installation, live MCP repair, account mutation, server deploy
+  or sync setting change was performed. Native testing of the new MSI/UAC flow,
+  visible progress layout, original-window callback, package completion, and
+  account switching remains required. Preserve capabilities-1.4.0.
+- Release packaging completed: isolated VSIX module loading/tokenizer/WASM
+  verification and Inno Setup 6.7.3 compilation passed. The installer was not
+  launched. Packaging still warns about absent license metadata and unbundled
+  JavaScript; these warnings are not new native-install acceptance evidence.
+- SHA-256: `EditorLM-Setup-2.0.8.exe` (19,485,506 bytes)
+  `c9ec4709483160d3fd2f86a989c3650c7263335443c8e811c228ae0b9a53854b`;
+  `editorlm-2.0.8.vsix` (19,637,700 bytes)
+  `fa423a4514a730fc18585a6d2a8987ec533d624f84cb039b86e337093a609ef6`.
+- Removed only superseded 2.0.7 EXE/VSIX files after the replacement pair passed
+  packaging verification. Prior source remains in Git for rebuilding; existing
+  Sandbox snapshots were not changed. All capabilities-1.4.0 files remain.

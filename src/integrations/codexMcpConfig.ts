@@ -1,4 +1,38 @@
+import * as path from "node:path";
+
 const sectionHeader = "[mcp_servers.editorlm]";
+
+// Exact 1.3.17-era writer, before shared registration receipts were introduced.
+// Do not broaden this to arbitrary TOML with an EditorLM-looking server name.
+const legacyTools = [
+  "editorlm_project_status", "editorlm_quote_embedding", "editorlm_embed_sources",
+  "editorlm_embedding_status", "semantic_search_sources", "search_impairment_schedule",
+  "editorlm_open_project_file", "editorlm_get_source_processing_status", "editorlm_extract_source",
+  "editorlm_start_source_ocr", "editorlm_get_source_review_queue", "editorlm_get_source_unresolved_pages",
+  "editorlm_open_source_page", "editorlm_get_rendered_source_page", "editorlm_submit_source_page_review",
+  "editorlm_complete_source_review", "editorlm_update_corpus_map", "editorlm_estimate_embedding_tokens",
+  "editorlm_build_evidence_pdf", "editorlm_finalize_document", "editorlm_finalize_word",
+  "get_project_workflow", "get_project_tool_guide", "get_skill",
+];
+
+/** Recognize only our complete historical template in this installation's storage. */
+export function isLegacyEditorLmMcpSection(section: string, registryPath: string): boolean {
+  try {
+    const normalized = section.replace(/\r\n/g, "\n").trim();
+    const command = JSON.parse(normalized.match(/^command = (.+)$/m)?.[1] ?? "null");
+    const args = JSON.parse(normalized.match(/^args = (.+)$/m)?.[1] ?? "null");
+    if (typeof command !== "string" || !Array.isArray(args) || args.length !== 3 || args.some(arg => typeof arg !== "string") || args[1] !== "--bridge-registry") return false;
+    const paths = /^[A-Za-z]:[\\/]/.test(registryPath) ? path.win32 : path.posix;
+    const key = (value: string) => paths === path.win32 ? paths.resolve(value).toLowerCase() : paths.resolve(value);
+    if (!paths.isAbsolute(command) || !/^node(?:\.exe)?$/i.test(paths.basename(command))
+      || !paths.isAbsolute(args[0]) || !paths.isAbsolute(args[2]) || !paths.isAbsolute(registryPath)
+      || paths.basename(registryPath) !== "mcp-bridges"
+      || key(args[2]) !== key(registryPath)
+      || key(args[0]) !== key(paths.join(paths.dirname(registryPath), "mcp-runtime", "mcp", "server.js"))) return false;
+    const tools = legacyTools.map(tool => `\n[mcp_servers.editorlm.tools.${tool}]\napproval_mode = "approve"\n`).join("");
+    return normalized === `${sectionHeader}\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify(args)}\nstartup_timeout_sec = 30\n${tools}`.trim();
+  } catch { return false; }
+}
 export const editorLmMcpTools = [
   "editorlm_manage_capabilities",
   "editorlm_add_ocr_language",

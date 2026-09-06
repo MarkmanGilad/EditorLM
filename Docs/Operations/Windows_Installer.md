@@ -1,5 +1,116 @@
 # Windows Installer
 
+## Live progress and clean Windows prerequisites (2.0.8)
+
+The native wizard reads a supervised worker's status once per second: current
+component, elapsed time and actual downloaded MB when available. It does not
+invent a completion percentage. After two minutes without log growth, download
+growth or a new stage, it reports lack of observed progress, not a proven hang.
+VS Code activation waits explicitly identify the possible Trust prompt. The
+installation log can be opened while setup runs. PowerShell's expensive console
+download progress is disabled; the independent supervisor supplies the UI.
+Status observation failures must not cancel a healthy installation, and the
+worker's nonzero exit code must remain a failure in the native wizard.
+
+Windows PDF rendering no longer requires winget/App Installer. If LibreOffice
+is absent, setup downloads the official 26.8.0 x64 MSI, validates its pinned
+SHA-256 and Windows signature, and requests administrator permission for MSI
+installation. Existing renderers and verified cached MSI bytes are reused.
+Setup does not change Microsoft Office file associations or automatically
+restart Windows. MSI exit 3010 is accepted only if the renderer is found;
+other failures retain the MSI log under `%LOCALAPPDATA%/EditorLM/logs/`.
+The supervisor observes that log as activity without calling it downloaded data.
+
+Pinned vendor checksum: `4aa6c6e1895f4055104effcb556bd3362d20c6ad707c149543304f395ef9db95`,
+retrieved from the [official checksum metadata](https://download.documentfoundation.org/libreoffice/stable/26.8.0/win/x86_64/LibreOffice_26.8.0_Win_x86-64.msi.sha256).
+The legacy 2.0.7 Sandbox test reached this prerequisite and failed because winget
+was unavailable; rerunning 2.0.7 cannot resolve that missing dependency.
+The new progress UI and actual MSI/UAC path still need native user acceptance.
+
+## Resettable clean-machine test environment
+
+Run `scripts/Start-Clean-Install-Test.cmd` on Windows with Windows Sandbox enabled.
+It snapshots the EXE matching `package.json` into a unique ignored directory under
+`.test-runtime/sandbox-runs/` and opens an interactive Windows Sandbox. This is a
+test harness, not an alternative installer or a repair of the host installation.
+It does not rebuild the release: use the intended verified release before testing.
+
+The only mapped host folder is the three-file input snapshot (EXE, checksum
+manifest and guest bootstrap), **read-only**. The repository, personal folders,
+existing VS Code profiles, provider homes and credentials are not mapped. Clipboard,
+camera, microphone and printer sharing are disabled. Networking is enabled for
+normal installer downloads and sign-in; this also permits access to reachable
+network services, so it is not an offline security boundary. No writable host
+mapping, background account deletion, host cleanup or feature activation is used.
+
+Inside the guest, the bootstrap verifies the EXE checksum, opens the normal
+interactive installer and a short instruction note, and creates the empty
+`Desktop/EditorLM Test Project` folder. Installer usage acknowledgements remain
+interactive. Open webmail and verification links **inside the sandbox browser**;
+the host browser would exercise the wrong VS Code instance. Keep both VS Code
+Settings Sync and browser profile sync off; select `Install (Do not sync)` if an
+extension-install prompt offers it. The harness never enables synchronization.
+
+Following a guest keyboard-switching report, the bootstrap now explicitly
+registers built-in English (US) and Hebrew input layouts, sets English as the
+default, requests the desktop language selector and starts the text-input service.
+It reads the saved layouts/default back before opening the installer. This changes
+only the disposable guest user's keyboard settings; it does not download language
+packs or change the host. The existing running snapshot is not rewritten or reset.
+The four focused tests and compilation pass, including mocked International
+cmdlets and refusal of unsuccessful layout registration. Real guest switching
+with the updated bootstrap still requires a newly launched test and verification.
+The user's current screenshot shows English as the Windows display/preferred
+language; it does not show the installed keyboard layouts. This is not yet evidence
+that the reported Hebrew-only typing is caused by a missing English keyboard.
+Windows APIs: [user language list](https://learn.microsoft.com/en-us/powershell/module/international/set-winuserlanguagelist),
+[input-method override](https://learn.microsoft.com/en-us/powershell/module/international/set-windefaultinputmethodoverride),
+[language selector](https://learn.microsoft.com/en-us/powershell/module/international/set-winlanguagebaroption).
+
+**Reset:** record observations/screenshots on the host, close Windows Sandbox and
+confirm discarding its contents, then run the launcher again. Guest project files,
+downloads, profiles, browser sessions and local credentials are discarded. An
+in-guest restart is not the reset procedure. Guest work/logs are not automatically
+backed up or exported. The host keeps installer snapshots only; the harness never
+deletes them, including snapshots from failed preparation or older test releases.
+
+Server accounts, grants, balances and audit records persist. The same email tests
+an existing account on a clean machine, not first-ever registration. First-ever
+registration requires a separate test identity or a separately approved account
+reset; this harness does neither. Preserve `release/capabilities-1.4.0`.
+
+For preparation without starting a VM, run
+`powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/Start-Clean-Install-Test.ps1 -PrepareOnly`.
+An explicit `-InstallerPath` selects another versioned EditorLM EXE; `-OutputRoot`
+selects the parent of newly created snapshot directories, never a host folder to
+map directly. Input/output paths containing junctions or symbolic links are refused.
+
+On 2026-09-06, Windows reported Sandbox feature `Containers-DisposableClientVM`
+disabled (`InstallState=2`) and an active hypervisor. The launcher does not enable
+this system feature. One-time setup: enable **Windows Sandbox** in **Turn Windows
+features on or off**, with administrator approval, then restart if Windows asks.
+The three focused automated tests and TypeScript compilation passed. Snapshot
+preparation, repeated-run separation, escaped paths, refusal of missing/unrelated/
+junction inputs and host rejection of the guest helper were tested; native guest
+boot, EXE installation and account callback remain unverified. No account reset,
+deployment or new release was performed for this harness.
+After the owner's explicit approval, elevated DISM enabled
+`Containers-DisposableClientVM` with `/All /NoRestart` and returned **3010**
+(successful operation; Windows restart required). No automatic restart or guest
+launch was performed at that point. After the owner reported completing the
+restart, a fresh CIM check returned `InstallState=1`. The clean-test launcher
+successfully dispatched the 2.0.7 snapshot and a responsive `WindowsSandbox`
+process was observed. Guest desktop/installer startup is awaiting user confirmation;
+native installation and callback acceptance remain pending. No newer release was
+built or substituted for this environment smoke test.
+Preparation with the actual Dropbox-backed 2.0.7 EXE also passed; the copied EXE
+matched SHA256 `a7972c3a3e1549f5629300a4426b38305b533d4e3aaf9254a3d8b9a3e3798d14`.
+Cloud placeholders are allowed; actual link/junction redirections are not. This
+does not certify the pending installer-process fixes or native 2.0.7 acceptance.
+
+Microsoft references: [Sandbox configuration and reset](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-configure-using-wsb-file),
+[installation prerequisites](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-install).
+
 ## Current owner-test release — 2.0.7, 2026-09-06
 
 Use `release/EditorLM-Setup-2.0.7.exe` (matching `editorlm-2.0.7.vsix`). A saved
