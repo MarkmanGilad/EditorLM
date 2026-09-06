@@ -1,0 +1,79 @@
+# Local Project Token Usage
+
+Status: implemented in development on 2026-09-06; not packaged or installed.
+
+## Approved scope
+
+The local Account page displays current-project token usage, separate from the
+account allowance: totals by agent and model, agent subtotals across models, and
+daily input/output/cache-read/cache-creation/total counts. There are no prices,
+cost estimates, price lookups or additional provider calls. Changing the EditorLM
+account does not reset the project's usage history.
+
+## Isolation and persistence
+
+- A bounded worker reads local Codex/Claude JSONL usage metadata. It imports only
+  records attributable to the current project or its subdirectories. It stores
+  no prompts, messages, document text, vectors, credentials or account email.
+- `.editorlm/usage.sqlite` is a separate, versioned ledger with hashed event IDs,
+  timestamps, models, token counts, hashed input-file cursor IDs and allowlisted
+  parser state. Cursor advancement and imported events commit together. Replayed
+  messages, copied logs and repeated refreshes do not add consumption twice.
+  Collected history survives removal of the host log. A project timezone is fixed
+  on first collection and used for daily grouping.
+- The worker starts 15 seconds after activation and refreshes every two minutes,
+  only in a single trusted local initialized project. The account page also
+  offers Refresh usage. Its status, worker and busy flag are separate from email,
+  browser-account, balance and sign-out actions. A worker failure is a usage-only
+  error. Reads are limited to 64 MiB per pass, 8 MiB per JSON line, eight directory
+  levels and bounded history discovery; workers have a 45-second timeout and a
+  192 MiB heap limit. Incomplete tail lines resume on a later pass.
+- Codex discovery uses `CODEX_HOME` or `~/.codex`, including sessions and archived
+  sessions. Claude uses `CLAUDE_CONFIG_DIR` or `~/.claude/projects`, including
+  subagent logs. Only environment overrides visible to the extension are used;
+  custom extension-only roots and other machines are not silently guessed.
+- Existing source-batch measurements are read through a **read-only** connection
+  to `index.sqlite`, with no schema migration and no waiting on its write locks.
+- After a semantic query returns a valid vector, one narrow observation call
+  appends only a hashed original request ID, date, model and measured token count
+  to `.editorlm/query-usage.jsonl`. Recovery uses the original request ID for
+  deduplication; a local cache hit records nothing. The helper catches all storage
+  errors, so recording cannot fail the search. The existing request, recovery,
+  ranking, permissions and cache behavior are unchanged. The helper is under
+  `embedding/`, already included in the retained MCP runtime; no installer/runtime
+  assembly changes are needed.
+- The existing file watcher bypasses only the new usage ledger/SQLite sidecars
+  and query journal, avoiding unnecessary panel refreshes on observations. Every
+  other file follows the existing behavior unchanged.
+
+## Interpretation and coverage
+
+Claude input, output, cache reads and cache creation are separate buckets. Codex
+input already includes cache reads; the displayed uncached input subtracts them,
+and reasoning is not added again to output. Codex cache creation cannot reliably
+be separated by this adapter and is shown as unavailable, never a fabricated zero.
+Totals use the host's reported input plus output. Unknown categories and unknown
+totals stay null; a missing provider is reported as unavailable rather than zero.
+
+All summaries are explicitly **partial local coverage**. Host logs are not a
+guaranteed stable API and may have been deleted, moved, disabled or written on
+another machine. Counter resets, gaps, missing IDs/dates, oversized or malformed
+records, unsupported fields and conflicting replays are not silently inferred.
+Persisted parse-gap warnings remain visible. An inherited initial Codex counter
+uses only identifiable new usage, not a guessed attribution of earlier totals.
+Semantic-query history from before this version (or failed recording) cannot be
+reconstructed. None of these numbers is presented as a bill or complete lifetime
+account usage.
+
+## Verification
+
+Fixture-only tests cover counter deltas, replay/fork deduplication, independent
+sessions, model changes, timezone/day grouping, incomplete lines, bounded imports,
+durability after log deletion, data minimization, SQLite contention and read-only
+embedding access, concurrent query journaling, query recovery/cache hits, failed
+recording without failed search, text-only bilingual UI and account lifecycle.
+The focused account, embedding and project-usage suite passed before final review;
+the final verification result is recorded in the implementation log.
+
+No running user project, account, installed extension or agent configuration was
+modified during development. Native installed-VS Code acceptance remains pending.

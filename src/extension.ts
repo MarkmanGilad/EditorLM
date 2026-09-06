@@ -42,6 +42,7 @@ import { capabilityMessage } from "./ui/capabilityMessages.js";
 import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/welcome.js";
 import { gettingStartedHtml } from "./ui/gettingStarted.js";
 import { accountPageHtml } from "./ui/accountPage.js";
+import { attachAccountUsage, isUsageStoragePath, startUsageBackground } from "./usage/usageService.js";
 import { SignInFormController } from "./ui/signInForm.js";
 import { closeMicrosoftWelcomeTabs, isMicrosoftWelcomeTab, suppressMicrosoftWelcome } from "./ui/microsoftWelcome.js";
 import { configureEditorLmCopilotDefault } from "./ui/copilotDefault.js";
@@ -64,6 +65,7 @@ let welcomeRenderRevision = 0;
 const welcomeRenderStates = new WeakMap<vscode.WebviewPanel, string>();
 
 export function activate(context: vscode.ExtensionContext): void {
+  context.subscriptions.push(startUsageBackground(getUsageWorkspaceRoot));
   const refreshHostAvailability = () => Promise.all([
     vscode.commands.executeCommand("setContext", "editorlm.codexAvailable", Boolean(vscode.extensions.getExtension(codexExtensionId))),
     vscode.commands.executeCommand("setContext", "editorlm.claudeAvailable", Boolean(vscode.extensions.getExtension("anthropic.claude-code"))),
@@ -239,16 +241,19 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     sourceWatcher,
     sourceWatcher.onDidCreate((uri) => {
+      if (isUsageStoragePath(vscode.workspace.asRelativePath(uri, false))) return;
       provider.refresh();
       scheduleUserSkillSynchronization(uri);
       scheduleSourceReconciliation(uri, "upsert", provider, sourceReconciliation);
     }),
     sourceWatcher.onDidChange((uri) => {
+      if (isUsageStoragePath(vscode.workspace.asRelativePath(uri, false))) return;
       provider.refresh();
       scheduleUserSkillSynchronization(uri);
       scheduleSourceReconciliation(uri, "upsert", provider, sourceReconciliation);
     }),
     sourceWatcher.onDidDelete((uri) => {
+      if (isUsageStoragePath(vscode.workspace.asRelativePath(uri, false))) return;
       provider.refresh();
       scheduleUserSkillSynchronization(uri);
       scheduleSourceReconciliation(uri, "remove", provider, sourceReconciliation);
@@ -647,7 +652,8 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       void updateEmail();
     });
     page.webview.html = accountPageHtml(he ? "he" : "en");
-    page.onDidDispose(() => { disposed = true; accountChanges.dispose(); if (this.accountPage === page) this.accountPage = undefined; });
+    const usage = attachAccountUsage(page, getUsageWorkspaceRoot);
+    page.onDidDispose(() => { disposed = true; usage.dispose(); accountChanges.dispose(); if (this.accountPage === page) this.accountPage = undefined; });
     page.webview.onDidReceiveMessage(async message => {
       if (message?.command === "account-page-ready") { await updateEmail(); return; }
       if (message?.command === "close") { page.dispose(); return; }
@@ -856,6 +862,11 @@ async function openCodexSidebar(): Promise<void> {
 
 function getWorkspaceRoot(): vscode.Uri | undefined {
   return vscode.workspace.workspaceFolders?.length === 1 ? vscode.workspace.workspaceFolders[0].uri : undefined;
+}
+
+function getUsageWorkspaceRoot(): string | undefined {
+  const root = getWorkspaceRoot();
+  return vscode.workspace.isTrusted && root?.scheme === "file" ? root.fsPath : undefined;
 }
 
 async function getInitializationSnapshot(root = getWorkspaceRoot()): Promise<{ initialized: boolean }> {

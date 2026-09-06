@@ -8,6 +8,7 @@ import { EmbeddingBridgeError, EditorLmEmbeddingService, type EmbeddingBridge } 
 import { EmbeddingIndexStore } from "../src/embedding/indexStore.js";
 import type { AccountAllowanceSnapshot } from "../src/embedding/models.js";
 import { writeProjectSettings } from "../src/core/projectSettings.js";
+import { collectUsage } from "../src/usage/usageCollector.js";
 
 class FakeBridge implements EmbeddingBridge {
   calls: Array<{ requestId: string; chunks: string[]; recoveryOfRequestId?: string }> = [];
@@ -68,6 +69,11 @@ test("Stage 8 quote is local, execution is quote-bound, unchanged vectors are re
     assert.equal(results[0]?.stale, false);
     await service.semanticSearch("alpha question", undefined, 2);
     assert.equal(bridge.calls.length, 2, "identical normalized query reuses its local cached vector");
+    const journal = await readFile(path.join(root, ".editorlm", "query-usage.jsonl"), "utf8");
+    assert.equal(journal.trim().split("\n").length, 1, "A cached query adds no token record");
+    assert.doesNotMatch(journal, /alpha question|chunks|vector|chargedTokens/);
+    assert.equal(collectUsage({ projectRoot: root, codexRoots: [], claudeRoots: [], timeZone: "UTC" }).totals[0].total, 30,
+      "Source batches and the one measured query are combined without new provider calls");
 
     await updateRegisteredSource(root, "sources/beta.md", "Beta evidence passage changed.");
     const incremental = await service.quoteEmbedding();
@@ -79,6 +85,44 @@ test("Stage 8 quote is local, execution is quote-bound, unchanged vectors are re
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("semantic search remains successful and caches results when usage recording cannot write", async () => {
+  const root = await createProject(), bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
+  try {
+    await service.projectStatus();const quote = await service.quoteEmbedding();await service.embedSources(quote.quoteId);
+    await mkdir(path.join(root, ".editorlm", "query-usage.jsonl"));
+    const results = await service.semanticSearch("alpha private search");
+    assert.equal(results[0].sourcePath, "sources/alpha.md");
+    const count = bridge.calls.length;
+    assert.deepEqual(await service.semanticSearch("alpha private search"), results);
+    assert.equal(bridge.calls.length, count, "Recording failure does not cause another provider request");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("query recovery records one original request, failed requests add nothing and cached retry stays free of new records", async () => {
+  const root = await createProject(), bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
+  try {
+    await service.projectStatus();const quote = await service.quoteEmbedding();await service.embedSources(quote.quoteId);
+    const original = bridge.embed.bind(bridge);let attempts = 0;
+    bridge.embed = async (project, request) => {
+      attempts++;
+      if (attempts === 1) throw Error("temporary failure");
+      if (!request.recoveryOfRequestId) throw new EmbeddingBridgeError("request_already_completed", "Lost response");
+      return original(project, request);
+    };
+    const file = path.join(root, ".editorlm", "query-usage.jsonl");
+    await assert.rejects(service.semanticSearch("alpha private recovery"), /temporary failure/);
+    await assert.rejects(readFile(file), { code: "ENOENT" });
+    const results = await service.semanticSearch("alpha private recovery");
+    assert.equal(results[0].sourcePath, "sources/alpha.md");
+    const record = JSON.parse((await readFile(file, "utf8")).trim());
+    assert.equal(record.tokens, 10); assert.match(record.request, /^[0-9a-f]{64}$/);
+    await service.semanticSearch("alpha private recovery");
+    assert.equal((await readFile(file, "utf8")).trim().split("\n").length, 1);
+    const summary = collectUsage({ projectRoot: root, codexRoots: [], claudeRoots: [], timeZone: "UTC" });
+    assert.equal(summary.totals[0].total, 30);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 test("local checkpoints preserve unknown usage without inventing a zero measurement", async () => {

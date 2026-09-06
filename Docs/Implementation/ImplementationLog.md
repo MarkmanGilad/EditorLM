@@ -1,5 +1,33 @@
 # EditorLM Implementation Log
 
+## 2026-09-06 — Local project token usage (development only)
+
+- Added the Account page's independent current-project usage section: daily and
+  cumulative counts by agent/model, agent subtotals, update timestamp, fixed local
+  timezone and explicit partial/unavailable coverage. No prices or cost estimates.
+- Added a bounded incremental background worker and separate `.editorlm/usage.sqlite`
+  ledger. Codex and Claude host logs remain read-only. Imported metadata excludes
+  conversation/source text and credentials. Existing embedding source-batch usage
+  is read through a separate read-only index connection, without modifying its schema.
+- With the owner's subsequent approval, added one observation call after successful
+  semantic-query responses. The metadata-only append journal preserves the original
+  request ID for deduplication. Cache hits and failed requests add no records; a
+  recording failure cannot fail the search. No request, ranking, cache or recovery
+  logic was replaced. Only the newly owned usage files bypass the general UI/source
+  watcher, avoiding observation-triggered panel refreshes.
+- Verification: compile and 60 focused usage/embedding/account regression tests
+  passed. A serial full-suite run with the existing `.test-runtime` Python environment
+  reported 442 passed, 2 skipped and 3 Windows DPAPI environment failures (447 total),
+  including all 103 Python managed-service tests passing. The three failing DPAPI
+  cases passed when rerun outside the restricted runner (all 11 tests in those files
+  passed). An earlier parallel run used the wrong Python interpreter and hit unrelated
+  timing-sensitive setup-lock failures; the serial rerun resolved those without code
+  changes. Final edge-case and watcher tests are included in the focused result.
+- No installed extension, live user project, account, agent configuration, server or
+  installer was changed. Package version stays 2.0.18; packaging/native acceptance
+  is a separate next step. See [Local Project Token Usage](24_Local_Project_Token_Usage.md)
+  for the data model, limits and honest coverage constraints.
+
 ## 2026-09-06 — Optional excluded folder and profile-scoped Copilot default
 
 - Removed `sources/excluded` from the automatic project-folder list. New project

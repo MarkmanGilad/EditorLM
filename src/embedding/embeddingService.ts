@@ -8,6 +8,7 @@ import { EmbeddingIndexStore } from "./indexStore.js";
 import { embeddingModel, type AccountAllowanceSnapshot, type EmbeddingChunk, type EmbeddingQuote, type EmbeddingStatus, type SemanticSearchResult } from "./models.js";
 import { assertInitializedProject, loadEmbeddableSources, readAccountSnapshot, readCorpusProcessingStatus, writeAccountSnapshot } from "./projectCorpus.js";
 import { rankByCosine } from "./semanticRanker.js";
+import { recordQueryUsage } from "./queryUsage.js";
 
 export interface EmbeddingBridge {
   accountSnapshot(projectRoot: string): Promise<AccountAllowanceSnapshot>;
@@ -227,6 +228,7 @@ export class EditorLmEmbeddingService {
         }
         queryVector = result.embeddings[0];
         if (!queryVector) throw new Error("Gateway returned no query vector.");
+        await recordQueryUsage(this.projectRoot, requestId, result.usage);
         store.cacheQueryVector(queryFingerprint, queryVector);
       }
       const ranked = rankByCosine(queryVector, candidates.map((item) => ({ item, vector: item.vector })), limit);

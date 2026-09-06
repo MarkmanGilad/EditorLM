@@ -74,6 +74,7 @@ The owner started the Accounts and Billing implementation on 2026-09-05. The cur
 | [20 — Managed Local Operations through MCP](Implementation/20_MCP_Managed_Local_Operations.md) | Delivered. |
 | [21 — Capability Packages and Agent Selection](Implementation/21_Capability_Packages_and_Agent_Selection.md) | **Windows test candidate 1.4.3 packaged; installed-host acceptance pending.** Includes chronological simulations, simplified setup and next-action handoffs in all 14 managed skills. Its database requirements are included in the verified fresh Accounts replacement; service/client rollout is coordinated with Stage 22. Mac is deferred. |
 | [Implementation Log](Implementation/ImplementationLog.md) | Implemented work, deferrals and verification results, including unreleased Stage 21 foundations on 2026-09-04. Releases 1.3.1–1.3.21 remain unlogged. |
+| [24 — Local Project Token Usage](Implementation/24_Local_Project_Token_Usage.md) | Development-only local account-page usage, agent/model/day aggregation and isolated semantic-query recording; no prices or live installation. |
 
 ## Operations
 

@@ -16,6 +16,7 @@ test("Account page opens locally, reuses its tab and routes the existing actions
       let refreshed = 0, reveals = 0;
       const open = runInNewContext(`({ ${source.slice(start, end)} }).openAccountMenu`, {
         accountPage_js_1: { accountPageHtml: (language: string) => { assert.equal(language, locale); return "account page"; } },
+        usageService_js_1: { attachAccountUsage: () => ({ dispose() {} }) }, getUsageWorkspaceRoot: () => undefined,
         vscode: {
           ViewColumn: { Active: 1 },
           window: { createWebviewPanel: (id: string, title: string) => {
@@ -69,6 +70,7 @@ test("account page rejects stale email reads after account changes and closes cl
     onDidDispose: (cb: () => void) => { disposePage = cb; } };
   const open = runInNewContext(`({ ${source.slice(start, end)} }).openAccountMenu`, {
     accountPage_js_1: { accountPageHtml: () => "local account page" },
+    usageService_js_1: { attachAccountUsage: () => ({ dispose() {} }) }, getUsageWorkspaceRoot: () => undefined,
     vscode: { ViewColumn: { Active: 1 }, window: { createWebviewPanel: () => page } },
   });
   const provider = { accountPage: undefined, interfaceLocale: () => "en", accountService: {
