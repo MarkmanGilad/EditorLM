@@ -2373,3 +2373,27 @@ Do not mark the overall goal complete from a subset of this register.
 - Superseded 2.0.11 EXE/VSIX artifacts were removed after packaging. Commit 0f31754
   retains their rebuildable source. capabilities-1.4.0, live installations and
   existing Sandbox snapshots were preserved.
+
+## 2026-09-06 — 2.0.13 manual-test candidate: keep the sidebar visible
+
+- The owner reported that the EditorLM panel disappeared at installation end.
+  Code inspection found that Done disposed the setup tab without restoring the
+  sidebar, and automatic completion did not explicitly reveal the sidebar. This
+  establishes missing visibility handling, not which native action hid the view.
+- Scope is limited to showing the existing EditorLM activity-bar view once on
+  completion and again after Done closes the setup tab. There is no recurring
+  focus timer and no change to MCP verification, accounts, or panel content.
+- Automated tests and native UI acceptance remain deferred at the owner's request.
+  Manual acceptance: complete setup, then click Done; EditorLM's sidebar must
+  remain visible while the setup tab closes normally.
+- TypeScript compilation, VSIX packaging and Inno compilation succeeded; no tests
+  were run. The owner additionally reported that Account did not respond. It is
+  not yet established whether this means the local avatar menu or My Account's
+  browser-link request; no speculative account changes are included in 2.0.13.
+- SHA-256: `EditorLM-Setup-2.0.13.exe` (19,434,966 bytes)
+  `4170e802ee35085f6285519444e2b71ffff32da39a0ad1c46a52479389f7ae60`;
+  `editorlm-2.0.13.vsix` (19,642,960 bytes)
+  `573e06a6b05c69456b5e3255a72bdad9f97cee8b3ee6bf719fbfb156ed652557`.
+- The superseded 2.0.12 VSIX was removed and can be rebuilt from commit 8d8ad04.
+  Its EXE remains because Windows reported it in use; cleanup is pending release
+  of that file. No process was interrupted. capabilities-1.4.0 was preserved.

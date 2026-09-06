@@ -46,6 +46,7 @@ test("background setup observations retain local check failures until setup comp
   let ready = false;
   let tick = () => {};
   const context = { timer: undefined, observation: 0, disposed: false, checkingConnection: false, verificationAttempted: "operation",
+    completionRevealedFor: undefined, revealEditorLmSidebar: async () => {},
     verificationError: "Not yet verified: Codex.", operationStartedHere: true, locale: "he",
     setInterval: (fn: () => void) => { tick = fn; return 1; }, clearInterval: () => {},
     panel: { webview: { postMessage: (data: { error?: string }) => { messages.push(data); } } },

@@ -32,6 +32,12 @@ const services = new Map<string, CapabilityService>();
 const pendingSetupKey = "editorlm.pendingCapabilitySetup";
 let activeCapabilityPanel: vscode.WebviewPanel | undefined;
 export function closeCapabilitySetup(): void { activeCapabilityPanel?.dispose(); }
+async function revealEditorLmSidebar(): Promise<void> {
+  try {
+    await vscode.commands.executeCommand("workbench.view.extension.editorlm-activitybar");
+    await vscode.commands.executeCommand("editorlm.home.focus");
+  } catch { /* A visibility failure must not change the completed installation result. */ }
+}
 export function revealCapabilitySetup(): boolean {
   if (!activeCapabilityPanel) return false;
   activeCapabilityPanel.reveal(vscode.ViewColumn.Active);
@@ -186,6 +192,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
   let verificationError: string | undefined;
   let checkingConnection = false;
   let verificationAttempted: string | undefined;
+  let completionRevealedFor: string | undefined;
   let confirmation: { id: string; resolve: (accepted: boolean) => void } | undefined;
   const status = (text: string) => { void panel.webview.postMessage({ status: text }); };
   function observe(service: CapabilityService, id: string) {
@@ -215,6 +222,10 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
           canResume: !operationStartedHere && ["awaiting_confirmation", "downloading", "verifying", "applying"].includes(current.state),
           error: current.error ? capabilityMessage(current.error, locale) : verificationError,
           details: [...effects, ...(current.hostError ? [capabilityMessage(current.hostError, locale)] : [])].join("\n"), hosts });
+        if (current.state === "completed" && completionRevealedFor !== id) {
+          completionRevealedFor = id;
+          await revealEditorLmSidebar();
+        }
         // Local verification is automatic once per operation; errors require an explicit retry.
         if ((["completed", "cancelled"].includes(current.state) || current.state === "failed" && !hosts.some(host => host.pending)) && timer) { clearInterval(timer); timer = undefined; }
       } catch (error) {
@@ -271,7 +282,11 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
   panel.onDidDispose(() => { disposed = true; if (activeCapabilityPanel === panel) activeCapabilityPanel = undefined; if (timer) clearInterval(timer); confirmation?.resolve(false); setupService?.setSetupConfirmation(undefined); });
   panel.webview.onDidReceiveMessage(async message => {
     try {
-      if (message.action === "close") { panel.dispose(); return; }
+      if (message.action === "close") {
+        panel.dispose(); // Done closes only the setup tab, not the EditorLM sidebar.
+        await revealEditorLmSidebar();
+        return;
+      }
       if (message.action === "ready") {
         if (operationId && project) observe(await capabilityService(context, account, project, registry), operationId);
         return;
