@@ -1,6 +1,34 @@
 # Release Readiness
 
-## Current owner-test release — 2.0.19, 2026-09-06
+## Current owner-test release — 2.0.20, 2026-09-06
+
+Windows EXE/VSIX packaged and verified, not installed. This focused release adds
+project-history prioritization and persistent local project identity. Reopening,
+moves and complete backups retain collected totals; recreation at the same path
+does not automatically inherit previous agent usage. Earlier path-only totals
+are retained with a warning, and ambiguous pre-identity history is not imported.
+Embedding calculations, account/authentication, source processing and installer
+operations remain unchanged; project initialization only adds best-effort ID creation.
+
+Verification: compile and capability preflight passed; full serial regression
+passed **465 Node tests, zero failures, two optional skips (467 total)**, including
+all **103 Python managed-service tests** using existing dependencies. Isolated VSIX
+module/tokenizer/WASM execution, version and nine usage/initializer/account/query
+module byte-parity checks, and Inno Setup compilation passed. No installer was run;
+native installed-VS Code acceptance remains pending.
+
+- `release/editorlm-2.0.20.vsix`: 19,672,293 bytes; SHA-256
+  `86ef561f01e316efa0003891c29f163b405b9f40295bd84745363a53e5651992`.
+- `release/EditorLM-Setup-2.0.20.exe`: 19,435,158 bytes; SHA-256
+  `902cfad5f597dadaa0c5d8452528a8497929e3ea6b62baff03e2abc50c92612b`.
+
+Superseded 2.0.19 EXE/VSIX files are retired after verification; the independent
+`capabilities-1.4.0` package is preserved. The owner requested packaging, commit
+and push; no live-project migration, extension installation or manual server
+deployment is included. See [Local Project Token Usage](../Implementation/24_Local_Project_Token_Usage.md)
+for identity and historical-coverage limitations.
+
+## Historical owner-test release — 2.0.19, 2026-09-06
 
 Windows EXE/VSIX packaged and verified, not installed. Adds local current-project
 token summaries to the Account page (agent, model, day, cache and totals), including

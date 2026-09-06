@@ -11,6 +11,7 @@ import { parseUsage, summarize, type ParserState, type UsageRecord } from "../sr
 import { accountUsageScript } from "../src/ui/accountUsage.js";
 import { attachAccountUsage, isUsageStoragePath } from "../src/usage/usageService.js";
 import { recordQueryUsage } from "../src/embedding/queryUsage.js";
+import { ensureProjectIdentity } from "../src/usage/projectIdentity.js";
 
 const instant = "2026-09-06T21:30:00.000Z";
 const claude = (cwd: string, id = "message-1", usage: any = { input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 30, cache_creation_input_tokens: 40 }) =>
@@ -26,6 +27,8 @@ function fixture(t: any) {
   const temp = fs.mkdtempSync(path.join(tmpdir(), "editorlm-usage-test-")), projectRoot = path.join(temp, "project"), logs = path.join(temp, "logs");
   fs.mkdirSync(path.join(projectRoot, ".editorlm"), { recursive: true }); fs.mkdirSync(logs);
   fs.writeFileSync(path.join(projectRoot, ".editorlm", "PROJECT_MAP.md"), "fixture");
+  const identity = ensureProjectIdentity(projectRoot);
+  fs.writeFileSync(path.join(projectRoot, ".editorlm", "project-identity.json"), JSON.stringify({ ...identity, createdAt: "2020-01-01T00:00:00Z" }));
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   const options = { projectRoot, codexRoots: [logs], claudeRoots: [] as string[], timeZone: "Asia/Jerusalem" };
   return { temp, projectRoot, logs, options, file: path.join(logs, "session.jsonl") };
@@ -52,7 +55,7 @@ test("Codex cumulative counters deduplicate and split model/day without double-c
 });
 
 test("only the new measurement files bypass the existing source/panel watcher", () => {
-  for (const file of [".editorlm/usage.sqlite", ".editorlm/usage.sqlite-wal", ".editorlm/usage.sqlite-shm", ".editorlm/usage.sqlite-journal", ".editorlm\\query-usage.jsonl"]) assert.equal(isUsageStoragePath(file), true);
+  for (const file of [".editorlm/usage.sqlite", ".editorlm/usage.sqlite-wal", ".editorlm/usage.sqlite-shm", ".editorlm/usage.sqlite-journal", ".editorlm\\query-usage.jsonl", ".editorlm/project-identity.json"]) assert.equal(isUsageStoragePath(file), true);
   for (const file of ["sources/usage.sqlite", ".editorlm/index.sqlite", ".editorlm/state/source-registry.json", "sources/query-usage.jsonl", ".editorlm/usage.sqlite.bak", "user Skills/example.md"]) assert.equal(isUsageStoragePath(file), false);
 });
 
@@ -124,7 +127,7 @@ test("oversized lines are discarded incrementally without starving later usage r
   const f = fixture(t);f.options.codexRoots = [];f.options.claudeRoots = [f.logs];
   fs.writeFileSync(f.file, JSON.stringify({ type: "user", content: "x".repeat(9 * 1024 * 1024) }) + "\n" + jsonl([claude(f.projectRoot)]));
   const first = collectUsage({ ...f.options, maxBytes: 8 * 1024 * 1024 + 64 * 1024 });
-  assert.equal(first.totals.length, 0);assert.ok(first.warnings.some(s => s.includes("still in progress")));
+  assert.equal(first.totals.length, 0);assert.ok(first.warnings.some(s => /still in progress|Additional history/.test(s)));
   const second = collectUsage(f.options);
   assert.equal(second.totals[0].total, 100);assert.ok(second.warnings.some(s => s.includes("oversized")));
 });

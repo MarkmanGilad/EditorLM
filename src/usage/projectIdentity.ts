@@ -1,0 +1,58 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { randomUUID } from "node:crypto";
+import { hash, validTime } from "./usageRecords.js";
+
+export interface ProjectIdentity { version: 1; id: string; createdAt: string; origin: string; directory: string }
+export interface LocationWindow { root: string; from: string; until?: string; lastSeen: string; directory?: string }
+export const identityName = "project-identity.json";
+export function locationHash(root: string): string {
+  const normalized = path.resolve(root);
+  return hash(process.platform === "win32" ? normalized.toLowerCase() : normalized);
+}
+
+/** Local, immutable identity travels with the project; never infer an identity from its path. */
+export function ensureProjectIdentity(root: string): ProjectIdentity {
+  const dir = path.join(root, ".editorlm"), file = path.join(dir, identityName);
+  const stat = fs.lstatSync(dir);
+  if (!stat.isDirectory() || stat.isSymbolicLink()) throw Error("Unsafe project identity directory.");
+  if (!fs.existsSync(file)) {
+    const identity: ProjectIdentity = { version: 1, id: randomUUID(), createdAt: new Date().toISOString(), origin: locationHash(root),
+      directory: hash(`${stat.dev}:${stat.ino}:${stat.birthtimeMs}`) };
+    let fd: number | undefined;
+    try {
+      fd = fs.openSync(file, "wx", 0o600);
+      fs.writeFileSync(fd, JSON.stringify(identity) + "\n");
+      fs.fsyncSync(fd);
+    } catch (error: any) { if (error.code !== "EEXIST") throw error; }
+    finally { if (fd !== undefined) fs.closeSync(fd); }
+  }
+  const info = fs.lstatSync(file);
+  if (!info.isFile() || info.isSymbolicLink() || info.size > 4096) throw Error("Unsafe project identity file.");
+  const value = JSON.parse(fs.readFileSync(file, "utf8"));
+  if (value?.version !== 1 || typeof value.id !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value.id)
+    || !validTime(value.createdAt) || !/^[a-f0-9]{64}$/.test(value.origin) || !/^[a-f0-9]{64}$/.test(value.directory)) throw Error("Invalid project identity.");
+  return value;
+}
+
+/** Close a departed location at the last observation, not the later discovery of a move. */
+export function observeLocation(locations: LocationWindow[], identity: ProjectIdentity, root: string, now: string, directory?: string): boolean {
+  const current = locationHash(root), active = locations.find(l => !l.until);
+  if (active?.root === current && active.directory === directory) { if (Date.parse(now) > Date.parse(active.lastSeen)) active.lastSeen = now; return false; }
+  if (active) active.until = active.lastSeen;
+  locations.push({ root: current, from: !locations.length && current === identity.origin && directory === identity.directory ? identity.createdAt : now, lastSeen: now, directory });
+  return true;
+}
+
+/** Only hashed directory identifiers and observed time windows are used; no transcript content. */
+export function locationWindows(cwd: unknown, locations: LocationWindow[]): LocationWindow[] {
+  if (typeof cwd !== "string" || !path.isAbsolute(cwd)) return [];
+  let directory = path.resolve(cwd);
+  while (true) {
+    const matches = locations.filter(l => l.root === locationHash(directory));
+    if (matches.length) return matches;
+    const parent = path.dirname(directory);
+    if (parent === directory) return [];
+    directory = parent;
+  }
+}

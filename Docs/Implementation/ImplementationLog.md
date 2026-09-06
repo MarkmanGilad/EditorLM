@@ -1,5 +1,43 @@
 # EditorLM Implementation Log
 
+## 2026-09-06 — Release 2.0.20
+
+- Owner-authorized packaging, commit and push of the focused project-usage
+  discovery/identity fixes. Incremented package/lockfile versions; no additional
+  product changes during packaging and no live installation or project migration.
+- Compile/capability preflight and full serial regression passed: **465 Node
+  passed, zero failures, two optional skips (467 total)**; all **103 Python
+  managed-service tests passed**. Used existing dependencies and temporary projects.
+- Offline cached vsce packaging, isolated VSIX loading/tokenizer/WASM, version and
+  nine-module byte parity, and Inno Setup build passed. Native installed acceptance
+  remains pending. Hashes/sizes are recorded in Release Readiness.
+- Keep only the verified 2.0.20 EXE/VSIX pair; retire 2.0.19 installers and preserve
+  the independent capabilities-1.4.0 package. Do not commit installer binaries or
+  private project diagnostics. No manual service deployment is part of this action.
+
+## 2026-09-06 — Usage discovery and persistent project identity (development only)
+
+- Fixed history-import starvation: project-matching headers get priority and one
+  large session cannot spend the whole pass before other agents. Unknown and
+  mixed-folder histories retain a bounded fallback scan. No host logs are modified.
+- Added a local immutable project UUID, ledger binding, hashed location/time
+  windows and generation-aware usage caching. Reopening is duplicate-safe; moves
+  and complete backups preserve collected usage; recreation at the same path is
+  a new identity and does not automatically inherit old agent history.
+- Migration retains existing ledger totals with an explicit legacy-attribution
+  warning. Pre-identity/unobserved-gap agent activity is not guessed. Local
+  embedding measurements, account allowance, authentication and source-processing
+  operations are unchanged. A best-effort identity creation hook is the only
+  project-initialization addition; identity failure cannot fail setup.
+- Verification: compile passed. Full serial regression passed **464 Node tests,
+  zero failures, two optional skips (466 total)** and all **103 Python service
+  tests**. After the final worker-coalescing guard, recompiled and passed all
+  **52 focused identity/history/usage/account/panel/embedding tests**. The new
+  coalescing fixture verifies that first-time ID creation does not start a second
+  background worker. Tests use temporary projects only; no dependency installation.
+  No live project, installed extension, account, provider settings,
+  server or release binaries were changed. Package remains 2.0.19.
+
 ## 2026-09-06 — Release 2.0.19
 
 - Incremented package/lockfile versions and built the Windows installer/VSIX pair

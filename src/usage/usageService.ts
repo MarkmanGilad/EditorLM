@@ -1,5 +1,6 @@
 import { Worker } from "node:worker_threads";
 import * as path from "node:path";
+import * as fs from "node:fs";
 import { homedir } from "node:os";
 import type * as vscode from "vscode";
 import type { UsageSummary } from "./usageRecords.js";
@@ -12,13 +13,31 @@ const unavailable = { error: "Project usage is unavailable. Your account and sou
 
 /** Only these new observation files are excluded from the existing source/UI watcher. */
 export function isUsageStoragePath(relativePath: string): boolean {
-  return /^\.editorlm\/(?:usage\.sqlite(?:-wal|-shm|-journal)?|query-usage\.jsonl)$/.test(relativePath.replace(/\\/g, "/"));
+  return /^\.editorlm\/(?:usage\.sqlite(?:-wal|-shm|-journal)?|query-usage\.jsonl|project-identity\.json)$/.test(relativePath.replace(/\\/g, "/"));
+}
+
+/** Invalidate path-keyed UI caching when a project is recreated in the same folder. */
+export function usageCacheKey(root: string): string {
+  const generation = projectDirectoryKey(root);
+  try {
+    const identity = fs.lstatSync(path.join(root, ".editorlm", "project-identity.json"));
+    return `${generation}:${identity.ino}:${identity.birthtimeMs}:${identity.mtimeMs}`;
+  } catch { return `${generation}:unidentified`; }
+}
+function projectDirectoryKey(root: string): string {
+  const resolved = path.resolve(root);
+  try {
+    const stat = fs.lstatSync(path.join(resolved, ".editorlm"));
+    return `${resolved}:${stat.dev}:${stat.ino}:${stat.birthtimeMs}`;
+  } catch { return `${resolved}:unavailable`; }
 }
 
 /** Independent worker, shared by background and account-page refreshes; no account/network dependency. */
 export function refreshProjectUsage(root: string): Promise<Result> {
-  const key = path.resolve(root);
-  const pending = running.get(key);
+  const key = usageCacheKey(root);
+  const generation = projectDirectoryKey(root);
+  // First collection creates the identity file; that must not launch a second worker.
+  const pending = running.get(generation);
   if (pending) return pending;
   const previous = cached.get(key);
   if (previous && Date.now() - previous.at < 15_000) return Promise.resolve(previous.result);
@@ -28,7 +47,7 @@ export function refreshProjectUsage(root: string): Promise<Result> {
       const codex = process.env.CODEX_HOME || path.join(homedir(), ".codex");
       const claude = process.env.CLAUDE_CONFIG_DIR || path.join(homedir(), ".claude");
       worker = new Worker(path.join(__dirname, "usageWorker.js"), { workerData: {
-        projectRoot: key, codexRoots: [path.join(codex, "sessions"), path.join(codex, "archived_sessions")],
+        projectRoot: path.resolve(root), codexRoots: [path.join(codex, "sessions"), path.join(codex, "archived_sessions")],
         claudeRoots: [path.join(claude, "projects")], timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       }, resourceLimits: { maxOldGenerationSizeMb: 192 } });
     } catch { resolve(unavailable); return; }
@@ -43,8 +62,11 @@ export function refreshProjectUsage(root: string): Promise<Result> {
     worker.once("message", (result: Result) => finish(result));
     worker.once("error", () => finish(unavailable));
     worker.once("exit", () => finish(unavailable));
-  }).then(result => { cached.set(key, { at: Date.now(), result }); return result; }).finally(() => running.delete(key));
-  running.set(key, promise);
+  }).then(result => {
+    if (generation !== projectDirectoryKey(root)) return unavailable;
+    cached.set(key, { at: Date.now(), result }); return result;
+  }).finally(() => running.delete(generation));
+  running.set(generation, promise);
   return promise;
 }
 

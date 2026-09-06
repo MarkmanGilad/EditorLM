@@ -7,6 +7,7 @@ import { readProjectSettings, writeProjectSettings } from "../core/projectSettin
 import { projectLanguage, type ProjectLanguage } from "../core/languages.js";
 import { refreshManagedProjectAssets, refreshManagedProjectMap, refreshManagedTools } from "./projectAssets.js";
 import { applyEditorLmReadOnlyProtection, applyProjectFileVisibility } from "./projectFileVisibility.js";
+import { ensureProjectIdentity } from "../usage/projectIdentity.js";
 
 export interface ProjectLanguages {
   conversation: string;
@@ -42,6 +43,8 @@ export async function initializeProject(
   await Promise.all(
     defaultProjectFolders.filter((folder) => layoutVersion === 2 || folder !== "work").map((folder) => mkdir(join(rootPath, folder), { recursive: true })),
   );
+  // Usage-only identity: never replace an existing ID or make setup fail on observation storage.
+  try { ensureProjectIdentity(rootPath); } catch { /* The independent usage collector reports storage errors. */ }
   await ensureEditorLmGitIgnore(rootPath);
   await writeProjectSettings(rootPath, {
     conversation: requireLanguage(languages.conversation),

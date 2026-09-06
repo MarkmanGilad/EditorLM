@@ -1,6 +1,9 @@
 # Local Project Token Usage
 
-Status: packaged in verified Windows test candidate 2.0.19 on 2026-09-06; not installed.
+Status: packaged in verified Windows test candidate 2.0.20 on 2026-09-06; not installed.
+
+Release 2.0.20 adds project-history prioritization and persistent project identity.
+The earlier 2.0.19 binaries do not contain these fixes.
 
 ## Approved scope
 
@@ -21,6 +24,29 @@ account does not reset the project's usage history.
   messages, copied logs and repeated refreshes do not add consumption twice.
   Collected history survives removal of the host log. A project timezone is fixed
   on first collection and used for daily grouping.
+- `.editorlm/project-identity.json` holds an immutable random UUID, creation time
+  and hashes of the original path and physical directory instance. Project initialization creates it best-effort;
+  usage collection adopts existing projects when it is absent. Identity-storage
+  failure cannot fail setup, login or source processing. Invalid IDs are not
+  overwritten. The usage ledger binds to exactly one UUID and rejects a mismatched
+  identity instead of merging or erasing data. Embedding index/query calculations
+  and account allowance are unchanged.
+- Reopening, changing accounts, reinstalling project settings, moving a folder,
+  or restoring its complete backup retains the ID and collected totals. Deleting
+  the project and creating a new one at the same path without the identity creates
+  a new UUID. A copied folder carrying the identity is the same logical project,
+  not automatically an independent case; no cross-machine synchronization exists.
+- Agent logs do not natively carry this UUID. Import therefore uses hashed
+  directory/time windows tied to the identity; no pre-identity agent usage is
+  automatically assigned. Already imported legacy counts are preserved, explicitly
+  labelled as earlier path-only attribution, not retroactively verified. Embedding
+  records stored inside the project's index/journal remain importable.
+- Moves and restored directory instances close their earlier location window at
+  its last observation and open a new window at detection. Collected events remain
+  intact and replays deduplicate; unobserved gaps are conservatively excluded.
+  Thus an old path reused by another case does not extend the old project's window.
+  This is local observed attribution, not a guarantee that all past agent activity
+  can be recovered. Back up the complete `.editorlm` directory, not only the UUID.
 - The worker starts 15 seconds after activation and refreshes every two minutes,
   only in a single trusted local initialized project. The account page also
   offers Refresh usage. Its status, worker and busy flag are separate from email,
@@ -28,6 +54,11 @@ account does not reset the project's usage history.
   error. Reads are limited to 64 MiB per pass, 8 MiB per JSON line, eight directory
   levels and bounded history discovery; workers have a 45-second timeout and a
   192 MiB heap limit. Incomplete tail lines resume on a later pass.
+- Header probes prioritize the current project's histories ahead of unrelated
+  backlog (up to 128 KiB per header and 16 MiB total probe bytes). A session body
+  gets at most 16 MiB of the 64 MiB pass so a large Codex file cannot starve Claude.
+  Unknown and foreign-header histories remain eligible afterwards because sessions
+  can change working folders; actual records and identity windows decide attribution.
 - Codex discovery uses `CODEX_HOME` or `~/.codex`, including sessions and archived
   sessions. Claude uses `CLAUDE_CONFIG_DIR` or `~/.claude/projects`, including
   subagent logs. Only environment overrides visible to the extension are used;
@@ -42,9 +73,13 @@ account does not reset the project's usage history.
   ranking, permissions and cache behavior are unchanged. The helper is under
   `embedding/`, already included in the retained MCP runtime; no installer/runtime
   assembly changes are needed.
-- The existing file watcher bypasses only the new usage ledger/SQLite sidecars
-  and query journal, avoiding unnecessary panel refreshes on observations. Every
+- The existing file watcher bypasses only the new usage ledger/SQLite sidecars,
+  identity file and query journal, avoiding unnecessary panel refreshes on observations. Every
   other file follows the existing behavior unchanged.
+- Usage-page caches distinguish physical directory/identity generations at the
+  same path; completed workers for a removed directory do not publish its results
+  for the replacement project. First-time identity creation does not start a
+  duplicate worker when background and account-page refreshes overlap.
 
 ## Interpretation and coverage
 
@@ -78,3 +113,16 @@ tests, plus isolated VSIX loading and packaged usage-module byte parity checks.
 
 No running user project, account, installed extension or agent configuration was
 modified during development. Native installed-VS Code acceptance remains pending.
+
+Follow-up fixtures additionally exercise a large unrelated history backlog,
+per-file fairness, metadata probes, mixed-folder histories, UUID durability,
+deletion/recreation, moves and backup restore (including intervening path reuse),
+legacy-ledger preservation, mismatched/invalid IDs and unchanged setup/settings
+behavior. See the implementation log for the follow-up regression result.
+Full follow-up regression passed 464 Node tests (two optional skips) and 103 Python
+tests; after the final worker-coalescing guard, compile and all 52 focused tests
+passed again. These are automated fixture results, not installed-VS Code acceptance.
+Final 2.0.20 release verification passed 465 Node tests (zero failures, two optional
+skips) and all 103 Python tests, isolated VSIX loading, nine-module package byte
+parity and the EXE build. The source/version/docs are included in the owner-requested
+release commit and push; ignored installers are not committed.
