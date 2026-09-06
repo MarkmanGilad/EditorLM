@@ -19,7 +19,7 @@ test("new setup defaults to English and one explicit interface choice updates ev
       const welcome = getWelcomeHtml(state);
       const setup = capabilitySetupHtml([], "", getInterfaceLocale());
       for (const html of [panel, welcome, setup]) assert.match(html, new RegExp(`lang="${locale}"`));
-      assert.match(panel, locale === "he" ? /בחירת שפות וסוכנים/ : /Choose Languages and Agents/);
+      assert.match(panel, locale === "he" ? /הגדרות/ : /Settings/);
       assert.match(panel, locale === "he" ? /החשבון שלי/ : /My Account/);
       assert.match(welcome, locale === "he" ? /המשך הגדרה/ : /Continue setup/);
       assert.doesNotMatch(welcome, /data-command="sign-out"/);

@@ -22,7 +22,8 @@ import { CapabilityContractError, type CapabilityRelease } from "../capabilities
 import { capabilityMessage, capabilityEffectMessage, hostConsentText, setupConfirmationText } from "../ui/capabilityMessages.js";
 import { verifyOcrLanguage } from "./ocrReadiness.js";
 import { trackRegistration, removeTrackedRegistration } from "./registrationInventory.js";
-import { readAgentReadiness } from "../core/agentReadiness.js";
+import { verifyInstalledHostSetup } from "./mcpSetupCheck.js";
+import { homedir } from "node:os";
 import { accessTokenSubject } from "../gateway/accountIdentity.js";
 import { loadCapabilitySetupModel } from "../capabilities/setupDefaults.js";
 import { createPendingCapabilitySetup, readPendingCapabilitySetup, pendingSetupMatchesProject, type PendingCapabilitySetup } from "../capabilities/setupDraft.js";
@@ -111,10 +112,15 @@ export async function capabilityService(context: vscode.ExtensionContext, accoun
       const current = accessTokenSubject(await account.getActiveAccessToken());
       return choice === label && current === subject;
     },
-    isHostReady: async (host, operationId) => {
-      if (!vscode.extensions.getExtension(host === "codex" ? "openai.chatgpt" : "anthropic.claude-code")) return false;
-      const observed = await readAgentReadiness(join(editorLmApplicationDataRoot(), "EditorLM", "agent-readiness"), project, host);
-      return Boolean(observed && (!operationId || observed.operationId === operationId));
+    isHostConfigured: async host => {
+      if (!vscode.extensions.getExtension(host === "codex" ? "openai.chatgpt" : "anthropic.claude-code")) throw Error(`setup_check:${host}:extension`);
+      const command = await findSqliteCapableNodeRuntime({ includeCodexRuntime: host === "codex" }).catch(() => { throw Error(`setup_check:${host}:runtime`); });
+      const server = join(context.globalStorageUri.fsPath, "mcp-runtimes", String(context.extension.packageJSON.version), "mcp", "server.js");
+      const state = await readProjectCapabilities(project);
+      await verifyInstalledHostSetup(host, { command, server, registry, project,
+        configPath: host === "codex" ? join(process.env.CODEX_HOME || join(homedir(), ".codex"), "config.toml") : join(project, ".mcp.json"),
+        medical: Boolean(state.enabled["medical.il-disability"]) });
+      return true;
     },
     disableHost: async host => {
       if (host === "claude-code") await removeTrackedRegistration("claude-code", JSON.stringify([context.globalStorageUri.fsPath, project]));
@@ -179,6 +185,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
   let disposed = false;
   let verificationError: string | undefined;
   let checkingConnection = false;
+  let verificationAttempted: string | undefined;
   let confirmation: { id: string; resolve: (accepted: boolean) => void } | undefined;
   const status = (text: string) => { void panel.webview.postMessage({ status: text }); };
   function observe(service: CapabilityService, id: string) {
@@ -189,16 +196,26 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
       if (polling || checkingConnection || disposed || generation !== observation) return;
       polling = true;
       try {
-        const current = await readSetupProgress(service, id);
+        let current = await readSetupProgress(service, id);
+        if (disposed || generation !== observation) return;
+        if (current.state === "awaiting_host_reload" && verificationAttempted !== id) {
+          verificationAttempted = id;
+          checkingConnection = true;
+          void panel.webview.postMessage({ state: "checking_setup", hosts: [] });
+          try { await service.completeSetup(id); verificationError = undefined; }
+          catch (error) { verificationError = capabilityMessage(error, locale); }
+          finally { checkingConnection = false; }
+          current = await readSetupProgress(service, id);
+        }
         if (checkingConnection || disposed || generation !== observation) return;
         const hosts = current.hosts;
-        if (current.state !== "awaiting_host_reload" || hosts.length > 0 && hosts.every(host => host.ready && !host.pending)) verificationError = undefined;
+        if (current.state !== "awaiting_host_reload") verificationError = undefined;
         const effects = [...new Set(current.externalEffects ?? [])].map(effect => capabilityEffectMessage(effect, locale));
         void panel.webview.postMessage({ state: current.state,
           canResume: !operationStartedHere && ["awaiting_confirmation", "downloading", "verifying", "applying"].includes(current.state),
           error: current.error ? capabilityMessage(current.error, locale) : verificationError,
           details: [...effects, ...(current.hostError ? [capabilityMessage(current.hostError, locale)] : [])].join("\n"), hosts });
-        // Readiness can change after a native sign-in while this page stays open.
+        // Local verification is automatic once per operation; errors require an explicit retry.
         if ((["completed", "cancelled"].includes(current.state) || current.state === "failed" && !hosts.some(host => host.pending)) && timer) { clearInterval(timer); timer = undefined; }
       } catch (error) {
         if (!disposed && generation === observation) status(capabilityMessage(error, locale));
@@ -335,14 +352,13 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         const service = await capabilityService(context, account, project, registry);
         busy = true;
         checkingConnection = true;
+        verificationAttempted = operationId;
+        void panel.webview.postMessage({ state: "checking_setup", hosts: [] });
         try {
           await service.completeSetup(operationId);
           verificationError = undefined;
         } catch (error) {
-          const hosts = await service.hostStatus(operationId).catch(() => []);
-          const missing = hosts.filter(host => !host.ready || host.pending).map(host => host.host === "codex" ? "Codex" : "Claude Code");
-          verificationError = capabilityMessage(error, locale)
-            + (missing.length ? ` Not yet verified: ${missing.join(", ")}.` : "");
+          verificationError = capabilityMessage(error, locale);
         } finally { checkingConnection = false; busy = false; }
         observe(service, operationId);
         return;

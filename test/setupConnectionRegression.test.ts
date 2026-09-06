@@ -4,7 +4,7 @@ import * as path from "node:path";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 
-test("native tool discovery records only authenticated, trusted, enabled project connections", async () => {
+test("tool discovery is authenticated but never records an assistant connection receipt", async () => {
   const source = await readFile("out/src/integrations/editorLmBridge.js", "utf8");
   const start = source.indexOf("async function handleBridgeLine(");
   const end = source.indexOf("async function handleWorkspaceBridgeRequest(", start);
@@ -25,7 +25,7 @@ test("native tool discovery records only authenticated, trusted, enabled project
   const request = (host = "codex", secret = "fixture-secret", projectRoot = project) => JSON.stringify({ method: "project_capabilities", host, secret, projectRoot });
   await handle(request(), "fixture-secret", {}, {});
   await handle(request("claude-code"), "fixture-secret", {}, {});
-  assert.deepEqual(records.map(row => row.slice(2)), [["codex", "mcp-tools-list", "codex-operation"], ["claude-code", "mcp-tools-list", "claude-operation"]]);
+  assert.equal(records.length, 0);
   await assert.rejects(handle(request("codex", "wrong"), "fixture-secret", {}, {}), /bridge_unauthorized/);
   await assert.rejects(handle(request("codex", "fixture-secret", "other"), "fixture-secret", {}, {}), /workspace_mismatch/);
   workspace.isTrusted = false;
@@ -34,10 +34,10 @@ test("native tool discovery records only authenticated, trusted, enabled project
   await handle(request("unknown"), "fixture-secret", {}, {});
   consent = false;
   await handle(request(), "fixture-secret", {}, {});
-  assert.equal(records.length, 2);
+  assert.equal(records.length, 0);
 });
 
-test("background setup observations retain check failures until the connections become ready", async () => {
+test("background setup observations retain local check failures until setup completes", async () => {
   const source = await readFile("out/src/integrations/capabilityIntegration.js", "utf8");
   const start = source.indexOf("function observe(service, id)");
   const end = source.indexOf("async function refresh(", start);
@@ -45,11 +45,11 @@ test("background setup observations retain check failures until the connections 
   const messages: { error?: string }[] = [];
   let ready = false;
   let tick = () => {};
-  const context = { timer: undefined, observation: 0, disposed: false, checkingConnection: false,
+  const context = { timer: undefined, observation: 0, disposed: false, checkingConnection: false, verificationAttempted: "operation",
     verificationError: "Not yet verified: Codex.", operationStartedHere: true, locale: "he",
     setInterval: (fn: () => void) => { tick = fn; return 1; }, clearInterval: () => {},
     panel: { webview: { postMessage: (data: { error?: string }) => { messages.push(data); } } },
-    setupProgress_js_1: { readSetupProgress: async () => ({ state: "awaiting_host_reload", hosts: [{ host: "codex", ready, pending: false }] }) },
+    setupProgress_js_1: { readSetupProgress: async () => ({ state: ready ? "completed" : "awaiting_host_reload", hosts: [{ host: "codex", ready, pending: false }] }) },
     capabilityMessages_js_1: { capabilityEffectMessage: (s: string) => s, capabilityMessage: (s: string) => s },
   };
   const observe = runInNewContext(`${source.slice(start, end)}; observe`, context);

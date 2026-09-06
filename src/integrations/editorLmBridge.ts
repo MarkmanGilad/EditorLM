@@ -118,18 +118,8 @@ async function handleBridgeLine(line: string, secret: string, accountService: Ed
   }
   if (!vscode.workspace.isTrusted) throw codedError("workspace_trust_required", "Trust this project before using EditorLM tools.");
   if (request.method === "project_capabilities") {
-    const state = await readProjectCapabilities(workspace);
-    // The native MCP client's tools/list request reaches this authenticated,
-    // workspace-bound route. That proves tool connectivity without requiring
-    // the agent to load a workflow skill before installation can finish.
-    const host = request.host;
-    if ((host === "codex" || host === "claude-code") && state.hosts.includes(host)) {
-      const operationId = state.enabled[`provider.${host}`]?.operationId;
-      if (operationId && await hasUsageConsent()) {
-        await recordAgentReadiness(path.join(editorLmApplicationDataRoot(), "EditorLM", "agent-readiness"), workspace, host, "mcp-tools-list", operationId);
-      }
-    }
-    return state;
+    // Discovery, including the installer's own probe, is not an assistant readiness receipt.
+    return readProjectCapabilities(workspace);
   }
   const selectedHosts = (await readProjectCapabilities(workspace)).hosts;
   if ((request.host !== "codex" && request.host !== "claude-code") || !selectedHosts.includes(request.host)) {

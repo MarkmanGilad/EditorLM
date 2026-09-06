@@ -20,7 +20,7 @@ const messages: Record<string, [string, string]> = {
   capability_account_changed: ["The EditorLM account changed during this operation. Sign in with the approving account and retry.", "חשבון EditorLM השתנה במהלך הפעולה. יש להתחבר לחשבון שאישר אותה ולנסות שוב."],
   capability_local_folder_required: ["Open one local project folder per VS Code window.", "יש לפתוח תיקיית פרויקט מקומית אחת בכל חלון VS Code."],
   capability_provider_required: ["Select at least one supported agent.", "יש לבחור לפחות סוכן נתמך אחד."],
-  capability_ready_provider_required: ["Connect another agent before removing this one.", "יש לחבר סוכן אחר לפני הסרת הסוכן הזה."],
+  capability_ready_provider_required: ["Another assistant must have a valid local EditorLM tool configuration before removing this one.", "לפני הסרת הסוכן הזה יש לוודא שלסוכן אחר יש הגדרת כלי EditorLM תקינה."],
   capability_agent_connection_required: ["EditorLM has not yet received a tool connection from every selected assistant. Reload this VS Code window once, open the listed assistant panels, and approve EditorLM if prompted. Then check again. You do not need to sign out or reinstall.", "EditorLM has not yet received a tool connection from every selected assistant. Reload this VS Code window once, open the listed assistant panels, and approve EditorLM if prompted. Then check again. You do not need to sign out or reinstall."],
   provider_installation_pending: ["An assistant needs another installation step. Reload VS Code, then choose Try again. Your other assistant is kept if already installed.", "התקנת אחד הסוכנים טרם הושלמה. יש לטעון מחדש את VS Code ולבחור ״נסה שוב״. סוכן אחר שכבר הותקן יישמר."],
   capability_installation_failed: ["We couldn’t finish the installation. Try again. If it keeps failing, contact EditorLM support.", "לא הצלחנו להשלים את ההתקנה. נסה שוב. אם התקלה חוזרת, פנה לתמיכת EditorLM."],
@@ -50,12 +50,27 @@ const messages: Record<string, [string, string]> = {
   editorlm_account_refresh_busy: ["Another VS Code window is refreshing the EditorLM account. Wait briefly and retry.", "חלון אחר של VS Code מרענן את חשבון EditorLM. יש להמתין מעט ולנסות שוב."],
   editorlm_account_refresh_timeout: ["EditorLM account refresh timed out. Check the connection and retry.", "תם הזמן שהוקצב לרענון חשבון EditorLM. יש לבדוק את החיבור ולנסות שוב."],
   registration_inventory_invalid: ["EditorLM registration ownership data is invalid. Preserve it and contact support before resetting registrations.", "נתוני הבעלות על רישומי EditorLM אינם תקינים. יש לשמור אותם ולפנות לתמיכה לפני איפוס הרישומים."],
-  capability_done: ["Selected agent connections observed. Project is ready; ask the agent how to continue.", "חיבורי הסוכנים שנבחרו נבדקו. הפרויקט מוכן; שאל את הסוכן כיצד להמשיך."],
+  capability_done: ["Local tools and MCP settings verified. Open your assistant panel and sign in there if prompted.", "הכלים המקומיים והגדרות ה־MCP נבדקו. פתח את פאנל הסוכן והתחבר שם אם תתבקש."],
 };
 
 /** Never display arbitrary exception text in the setup surface. */
 export function capabilityMessage(code: unknown, locale: string): string {
   const key = typeof code === "string" ? code : code instanceof Error ? code.message : "";
+  if (key.includes("\n")) return [...new Set(key.split("\n").map(item => capabilityMessage(item, locale)))].join("\n\n");
+  const check = /^setup_check:(codex|claude-code):(extension|configuration|runtime|timeout|initialize|tools|bridge)$/.exec(key);
+  if (check) {
+    const reason: Record<string, string> = {
+      extension: "The VS Code extension is not installed or is not available in this window.",
+      configuration: "The saved EditorLM MCP configuration is missing, changed, or does not match this installation. Existing settings were preserved.",
+      runtime: "The local EditorLM MCP runtime could not start. Its executable or required files may be missing.",
+      timeout: "The local MCP check did not respond within 15 seconds.",
+      initialize: "The local MCP server did not return a valid initialization response.",
+      tools: "The local MCP server did not return all expected EditorLM tools.",
+      bridge: "The local MCP server could not verify access to this project's EditorLM extension bridge.",
+    };
+    return `${check[1] === "codex" ? "Codex" : "Claude Code"}: ${reason[check[2]]} This is a local setup check, not an assistant sign-in check. Choose Check setup again to repeat the check; signing out will not fix it.`;
+  }
+  if (key === "capability_setup_check_failed") return "EditorLM could not verify the local tools and MCP configuration. Check setup again. Assistant sign-in is not part of this check.";
   const alias = ({ entitlement_required: "skill_entitlement_required", rate_limited: "skill_rate_limited", unauthenticated: "capability_account_unavailable" } as Record<string, string>)[key] ?? key;
   // Installation errors are English even when the surrounding interface is Hebrew.
   return (messages[alias] ?? messages.capability_installation_failed)[alias === "capability_done" && locale === "he" ? 1 : 0];
@@ -63,8 +78,8 @@ export function capabilityMessage(code: unknown, locale: string): string {
 
 export function capabilityEffectMessage(effect: string, _locale: string): string {
   const host = effect.startsWith("provider:codex:") ? "Codex" : effect.startsWith("provider:claude-code:") ? "Claude Code" : undefined;
-  if (host && effect.includes(":configured-native-approval-pending")) return `${host}: EditorLM tool configuration was prepared. Connection verification was still pending at that stage.`;
-  if (host && effect.includes(":installation-or-configuration-started")) return `${host}: extension installation or tool configuration started. This does not confirm successful completion; the extension may remain installed after this failure.`;
+  if (host && effect.includes(":configured-native-approval-pending")) return `${host}: EditorLM tool configuration was written during installation.`;
+  if (host && effect.includes(":installation-or-configuration-started")) return `${host}: extension installation or tool configuration was started. This is a historical installation step, not the final check result.`;
   if (host && effect.endsWith(":disabled-in-project")) return `${host}: EditorLM tools were disabled for this project only; the extension was not uninstalled.`;
   if (effect.startsWith("asset-backup:")) return "EditorLM: a temporary local backup of managed files was created.";
   if (effect === "assets-and-installed-provider-extensions-retained") return "EditorLM: local package files and installed agent extensions were kept.";

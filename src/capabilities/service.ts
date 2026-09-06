@@ -28,7 +28,8 @@ export interface CapabilityServiceOptions {
   confirm(plan: ResolvedCapabilities): Promise<boolean>;
   confirmChange(action: string, ids: string[]): Promise<boolean>;
   installHost(host: AgentHost): Promise<void>;
-  isHostReady?(host: AgentHost, operationId?: string): Promise<boolean>;
+  /** Active local configuration/runtime check; never an assistant session observation. */
+  isHostConfigured?(host: AgentHost): Promise<boolean>;
   disableHost?(host: AgentHost): Promise<void>;
   syncHosts?(): Promise<void>;
   verifyOcrLanguage?(language: string): Promise<void>;
@@ -37,6 +38,7 @@ export interface CapabilityServiceOptions {
 /** No URLs, commands, paths, code or approval booleans are accepted at this boundary. */
 export class CapabilityService {
   private readonly manager: CapabilityManager;
+  private readonly setupChecks = new Map<AgentHost, { operationId: string; ready: boolean }>();
   private setupConfirmation?: (plan: ResolvedCapabilities) => Promise<boolean>;
   setSetupConfirmation(confirm?: (plan: ResolvedCapabilities) => Promise<boolean>): void {
     this.setupConfirmation = confirm;
@@ -145,10 +147,18 @@ export class CapabilityService {
       const state = await readProjectCapabilities(this.options.project);
       requireContract(state.lastOperationId === operationId, "capability_project_changed");
       requireContract(state.hosts.length > 0 && !operation.pendingProviders?.length, "capability_provider_required");
+      const failures: string[] = [];
       for (const host of state.hosts) {
         const providerOperation = state.enabled[`provider.${host}`]?.operationId;
-        requireContract(providerOperation && await this.options.isHostReady?.(host, providerOperation), "capability_agent_connection_required");
+        try {
+          requireContract(providerOperation && await this.options.isHostConfigured?.(host), "capability_setup_check_failed");
+          this.setupChecks.set(host, { operationId: providerOperation, ready: true });
+        } catch (error) {
+          this.setupChecks.set(host, { operationId: providerOperation ?? "", ready: false });
+          failures.push(error instanceof Error ? error.message : "capability_setup_check_failed");
+        }
       }
+      if (failures.length) throw Error(failures.join("\n"));
       state.pendingReload = false;
       await writeProjectCapabilities(this.options.project, state);
       await refreshManagedProjectAssets(this.options.project, await readProjectLayoutVersion(this.options.project));
@@ -162,7 +172,7 @@ export class CapabilityService {
     requireContract(Object.entries(state.enabled).every(([id, enabled]) =>
       profile?.releases.some(release => release.id === id && release.version === enabled.version)), "capability_state_repair_required");
     const hosts = [...new Set([...state.hosts, ...(profile?.pendingProviders ?? [])])];
-    return Promise.all(hosts.map(async host => { const provider = state.enabled[`provider.${host}`]; return { host, ready: Boolean(provider?.operationId && await this.options.isHostReady?.(host, provider.operationId)), pending: profile?.pendingProviders?.includes(host) ?? false }; }));
+    return hosts.map(host => { const provider = state.enabled[`provider.${host}`], checked = this.setupChecks.get(host); return { host, ready: Boolean(checked?.ready && checked.operationId === provider?.operationId), pending: profile?.pendingProviders?.includes(host) ?? false }; });
   }
 
   async deselectPendingHost(operationId: string, host: AgentHost): Promise<string> {
@@ -182,7 +192,7 @@ export class CapabilityService {
       requireContract(state.lastOperationId === committedId, "capability_project_changed");
       requireContract(!state.enabled[`provider.${host}`], "capability_project_changed");
       const remaining = state.hosts.filter(item => item !== host);
-      requireContract((await Promise.all(remaining.map(item => this.options.isHostReady?.(item) ?? false))).some(Boolean), "capability_ready_provider_required");
+      requireContract((await Promise.all(remaining.map(item => this.options.isHostConfigured?.(item).catch(() => false) ?? false))).some(Boolean), "capability_ready_provider_required");
       // Remove any partially written owned registration; keep the extension itself.
       await this.options.disableHost?.(host);
     });
@@ -298,7 +308,7 @@ export class CapabilityService {
     requireContract(ids.every(id => Boolean(before.enabled[id])), "capability_not_enabled");
     requireContract(!installed.some(release => before.enabled[release.id] && !ids.includes(release.id) && release.dependencies.some(dependency => ids.includes(dependency.id))), "capability_dependency_in_use");
     const ensureReady = async () => {
-      if (removedHosts.length) requireContract((await Promise.all(remaining.map(host => this.options.isHostReady?.(host) ?? Promise.resolve(false)))).some(Boolean), "capability_ready_provider_required");
+      if (removedHosts.length) requireContract((await Promise.all(remaining.map(host => this.options.isHostConfigured?.(host).catch(() => false) ?? Promise.resolve(false)))).some(Boolean), "capability_ready_provider_required");
     };
     await ensureReady();
     if (!await this.options.confirmChange("disable", ids)) return { cancelled: true };

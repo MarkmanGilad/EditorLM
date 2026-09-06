@@ -2334,3 +2334,42 @@ Do not mark the overall goal complete from a subset of this register.
   `7af974f4ac5bddecdbed97990581963a742bcc955e2586029f9432537bfea75b`.
 - Superseded 2.0.10 EXE/VSIX artifacts were removed; commit f0de2fb retains their
   rebuildable source. capabilities-1.4.0 and existing Sandbox snapshots remain.
+
+## 2026-09-06 — 2.0.12 manual-test candidate: local setup checks and panel controls
+
+- The owner approved removing assistant-session observation as an installation
+  gate. Observations were operation-bound and asynchronous; a repeat installation
+  could invalidate the earlier observation without any assistant sign-out.
+- Setup now automatically checks each selected extension and reads back its
+  EditorLM MCP registration. It starts only the trusted installed EditorLM Node
+  runtime (never a command taken from user configuration), checks MCP initialize,
+  the expected tools/list, and a strict authenticated project-bridge response.
+  The child process has a 15-second deadline and is terminated on completion or
+  failure. No provider request, workflow tool execution or assistant login occurs.
+- tools/list still has its normal core-tool fallback, so it alone cannot pass the
+  setup check. The additional local `editorlm/setup-check` must succeed. Discovery
+  no longer writes an assistant-readiness receipt. Repeated setup and the retry
+  button perform fresh local checks, without waiting for an assistant callback.
+- Successful local checks finish setup automatically. Failure remains visible,
+  names the assistant/configuration/runtime stage, and permits an explicit local
+  recheck. Completion instructs users to open their assistant panel, sign in only
+  if prompted, and approve tools when required. It does not certify a live agent
+  session or tool approval. Existing ownership/collision protection is unchanged.
+- Renamed the setup entry to Settings / הגדרות. Initialized panels place Settings
+  with a gear icon and Account with a simple avatar at the bottom. The avatar
+  toggles explicit My Account, Refresh balance and Sign out/change account buttons;
+  its open/closed state survives document refresh. Existing command handlers are
+  reused. No account or sign-out backend behavior was changed.
+- Owner explicitly requested no tests and local commit only. TypeScript compilation,
+  VSIX packaging and Inno compilation succeeded. Existing affected test fixtures
+  were adjusted, but no automated tests, packaged execution checks, native UI tests
+  or live installation were run. Manual acceptance remains pending for initial
+  setup, repeated settings installation, local-check failure/retry, and the account
+  menu remaining open and dispatching each action. No push or server deployment.
+- SHA-256: `EditorLM-Setup-2.0.12.exe` (19,436,151 bytes)
+  `8ce02a60b529d8a8d66d84ff3b8a74c2061ebae62c945a09945aec1fc13c1988`;
+  `editorlm-2.0.12.vsix` (19,642,800 bytes)
+  `d3c6dd3193efd9403e569af8a466839e581e123304c56d1b779e8df4146b66eb`.
+- Superseded 2.0.11 EXE/VSIX artifacts were removed after packaging. Commit 0f31754
+  retains their rebuildable source. capabilities-1.4.0, live installations and
+  existing Sandbox snapshots were preserved.

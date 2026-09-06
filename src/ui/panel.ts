@@ -45,7 +45,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; form-action 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
   <style nonce="${nonce}">
     body { color: var(--vscode-foreground); font-family: var(--vscode-font-family); margin: 0; }
-    main { padding: 14px; }
+    main { padding: 14px; min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; }
     .status { color: var(--vscode-descriptionForeground); font-size: 12px; margin: 0 0 8px; text-transform: uppercase; }
     .account-active { color: var(--vscode-testing-iconPassed); }
     .agent-direction { background: var(--vscode-button-background); border-radius: 6px; color: var(--vscode-button-foreground); font-size: 26px; font-weight: 800; line-height: 1.2; margin: 16px 0; padding: 20px 14px; text-align: center; }
@@ -65,6 +65,14 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
     .account-balance details, .account-options { font-size: 12px; margin: 10px 0; }
     summary { cursor: pointer; padding: 4px 0; }
     .account-options button { margin-top: 8px; }
+    .panel-footer { margin-top: auto; padding-top: 16px; }
+    .footer-actions { display: flex; gap: 10px; border-top: 1px solid var(--vscode-widget-border); padding-top: 10px; }
+    .footer-actions button { width: auto; display: inline-flex; align-items: center; gap: 7px; background: transparent; color: var(--vscode-foreground); }
+    .footer-actions button:hover { background: var(--vscode-toolbar-hoverBackground); }
+    .footer-actions svg { width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.7; }
+    #account-menu { border: 1px solid var(--vscode-widget-border); padding: 8px; border-radius: 4px; margin-bottom: 8px; }
+    #account-menu button + button { margin-top: 8px; }
+    [hidden] { display: none !important; }
     .account-time { font-size: 11px; color: var(--vscode-descriptionForeground); }
     :focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 3px; }
     ${signInFormStyles}
@@ -77,16 +85,38 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
     ${state.signInEmail ? `<div class="notice"><p><strong>${t("Check your email to finish registration.", "בדוק את הדואר להשלמת ההרשמה.")}</strong></p><p>${t("EditorLM sent a confirmation link to", "EditorLM שלח קישור אישור לכתובת")} <code dir="ltr">${escapeHtml(state.signInEmail)}</code>.</p><p>${t("Open the email, click the link, and allow the browser to return to VS Code. Keep VS Code open. If it does not arrive, check Spam or Junk.", "פתח את ההודעה, לחץ על הקישור ואפשר לדפדפן לחזור ל־VS Code. השאר את VS Code פתוח. אם ההודעה לא הגיעה, בדוק בדואר הזבל.")}</p></div>` : ""}
     ${action}
     ${state.initialized && usageConsentAccepted ? `<div class="agent-direction">${t("Ask the agent how to continue", "שאל את הסוכן כיצד להמשיך")}</div>` : ""}
-    ${state.initialized && usageConsentAccepted && setupAllowed ? `<p><button data-command="open-setup">${t("Languages and add-ons", "שפות ותוספים")}</button></p>` : ""}
     ${getAccountBalanceHtml(state.accountDisplay, he)}
-    ${!["signed-out", "unconfigured"].includes(accountState) ? `<button data-command="my-account">${t("My Account", "החשבון שלי")}</button><p><button data-command="sign-out">${t("Sign out or change account", "התנתק או החלף חשבון")}</button></p><details class="account-options" data-disclosure="account-options"><summary>${t("Account options", "אפשרויות החשבון")}</summary><button data-command="refresh-account">${t("Refresh balance", "רענן יתרה")}</button></details>` : ""}
     ${state.initialized && state.sourceInventory ? getSourceInventoryHtml(state.sourceInventory, state.basicProcessing, he) : ""}
+    <footer class="panel-footer">
+      ${!["signed-out", "unconfigured"].includes(accountState) ? `<div id="account-menu" hidden aria-label="${t("Account options", "אפשרויות החשבון")}"><button data-command="my-account">${t("My Account", "החשבון שלי")}</button><button data-command="refresh-account">${t("Refresh balance", "רענן יתרה")}</button><button data-command="sign-out">${t("Sign out or change account", "התנתק או החלף חשבון")}</button></div>` : ""}
+      <div class="footer-actions">
+        ${state.initialized && usageConsentAccepted && setupAllowed ? `<button data-command="open-setup" title="${t("Settings", "הגדרות")}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 3 1-2h4l1 2 3 2 2 .5 2 3-1 2v3l1 2-2 3-2 .5-3 2-1 2h-4l-1-2-3-2-2-.5-2-3 1-2v-3l-1-2 2-3 2-.5Z" transform="translate(1 1) scale(.9)"/><circle cx="12" cy="12" r="3.5"/></svg>${t("Settings", "הגדרות")}</button>` : ""}
+        ${!["signed-out", "unconfigured"].includes(accountState) ? `<button id="account-toggle" aria-expanded="false" aria-controls="account-menu" title="${t("Account", "חשבון")}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 22v-3a8 8 0 0 1 16 0v3"/></svg>${t("Account", "חשבון")}</button>` : ""}
+      </div>
+    </footer>
   </main>
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
     // Host refreshes replace this document; persist only disclosure preferences,
     // never account data or credentials, through the webview's native state API.
     const disclosureState = vscode.getState()?.disclosures || {};
+    document.querySelectorAll('#account-toggle').forEach((toggle) => {
+      const menu = document.getElementById('account-menu');
+      const show = (open) => { menu.hidden = !open; toggle.setAttribute('aria-expanded', String(open)); };
+      show(disclosureState['account-menu'] === true);
+      toggle.addEventListener('click', () => {
+        const open = menu.hidden;
+        show(open);
+        disclosureState['account-menu'] = open;
+        vscode.setState({ disclosures: disclosureState });
+      });
+      menu.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') {
+          show(false); disclosureState['account-menu'] = false;
+          vscode.setState({ disclosures: disclosureState }); toggle.focus();
+        }
+      });
+    });
     document.querySelectorAll('details[data-disclosure]').forEach((details) => {
       details.open = disclosureState[details.dataset.disclosure] === true;
       details.addEventListener('toggle', () => {
@@ -164,7 +194,7 @@ function getAccountBalanceHtml(display?: EditorLmAccountDisplay, he = false): st
 function getActionButton(action: PanelAction, he: boolean): string {
   if (action === "open-welcome") return `<button class="primary" data-command="open-welcome">${he ? "עיון בתנאי השימוש" : "Review Usage Terms"}</button>`;
   return action === "open-setup"
-    ? `<button class="primary" data-command="open-setup">${he ? "בחירת שפות וסוכנים" : "Choose Languages and Agents"}</button>`
+    ? `<button class="primary" data-command="open-setup">${he ? "הגדרות" : "Settings"}</button>`
     : "";
 }
 

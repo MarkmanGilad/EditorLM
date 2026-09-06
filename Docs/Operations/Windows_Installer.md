@@ -333,6 +333,16 @@ the newly added regressions are deferred under the owner's manual-test request.
 
 ## Canonical packaging
 
+As of the 2.0.12 manual-test candidate, capability setup completes after an active
+local tools/MCP check, not after an assistant-session observation. The check reads
+the saved registration, starts the trusted local MCP runtime, verifies initialize
+and expected tools/list, and requires a strict authenticated project-bridge reply.
+It cannot be satisfied by tools/list's offline core-tool fallback. Failures stay
+visible and Check setup again repeats the local check; successful checks finish
+automatically. Assistant sign-in and tool-approval instructions appear at completion
+without blocking setup. Settings and the account menu are in the panel footer.
+The owner deferred automated/native acceptance for this candidate.
+
 - `installer/Install-EditorLM.ps1` is the only Windows PowerShell installer.
 - `installer/EditorLM.iss` always embeds that script and emits `EditorLM-Setup-<version>.exe`.
 - `scripts/build-installer.ps1` has one build path; `npm run package:installer` is the only Windows installer package command.

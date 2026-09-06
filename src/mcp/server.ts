@@ -55,6 +55,11 @@ async function dispatch(method: string, params: unknown): Promise<unknown> {
     return { protocolVersion: "2025-06-18", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "editorlm", version: editorLmClientVersion } };
   }
   if (method === "ping") return {};
+  if (method === "editorlm/setup-check") {
+    const state = await bridge.projectCapabilities(defaultProjectRoot) as { hosts?: string[]; enabled?: Record<string, unknown> };
+    if (!state.hosts?.includes(agentHost) || !state.enabled?.[`provider.${agentHost}`]) throw Error("capability_provider_not_enabled");
+    return { configured: true };
+  }
   if (method === "tools/list") {
     let medical = false;
     try {

@@ -2088,7 +2088,7 @@ test("the EditorLM panel renders the one permitted setup button", () => {
     initialized: false,
     primaryAction: "open-setup",
   });
-  assert.match(html, /<button class="primary" data-command="open-setup">Choose Languages and Agents<\/button>/);
+  assert.match(html, /<button class="primary" data-command="open-setup">Settings<\/button>/);
   assert.doesNotMatch(html, /Ask the agent how to continue/);
 
   assert.doesNotMatch(html, /set-conversation|set-artifact|create-project/);
@@ -2106,7 +2106,7 @@ test("the EditorLM panel offers capability choices before a project folder", () 
     accountState: "active",
     primaryAction: "open-setup",
   });
-  assert.match(html, /data-command="open-setup">Choose Languages and Agents/);
+  assert.match(html, /data-command="open-setup">Settings/);
   assert.doesNotMatch(html, /Open or Create Project Folder/);
 });
 
@@ -2179,7 +2179,7 @@ test("the EditorLM panel explains how to complete email registration", () => {
 
 test("the panel leaves language selection to the capability wizard", () => {
   const html = getEditorLmPanelHtml({ initialized: false, primaryAction: "open-setup" });
-  assert.match(html, /Choose Languages and Agents/);
+  assert.match(html, /Settings/);
   assert.doesNotMatch(html, /language-select|set-conversation|set-artifact|data-command="create-project"/);
 });
 

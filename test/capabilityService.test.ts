@@ -78,7 +78,7 @@ test("a failed provider preserves the other host in either order and can be retr
     const releases: CapabilityRelease[] = (["codex", "claude-code"] as AgentHost[]).map(host => ({ ...base, id: `provider.${host}`, components: [{ type: "provider", handlerVersion: 1, config: { host } }] }));
     const options = { root: cache, project, scope: "partial", keys: new Map<string, string>(), tessdata: join(root, "tessdata"), confirm: async () => true, confirmChange: async () => true,
       installHost: async (host: AgentHost) => { calls.push(host); if (host === failed && failure) throw failure === "pending" ? new CapabilityContractError("provider_installation_pending") : Error("codex_mcp_ownership_conflict"); },
-      disableHost: async (host: AgentHost) => { disabled.push(host); }, isHostReady: async () => ready,
+      disableHost: async (host: AgentHost) => { disabled.push(host); }, isHostConfigured: async () => ready,
       gateway: { catalog: async () => releases, resolve: async (ids: { id: string }[]) => ({ releases: releases.filter(release => ids.some(item => item.id === release.id)), totalBytes: 0 }), authorize: async () => {}, asset: async () => new Response() },
     };
     try {
@@ -127,7 +127,7 @@ test("when neither provider installs, pending state is truthful and cannot finis
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm-no-provider-"));
   const project = join(root, "project");
   const service = new CapabilityService({ root: join(root, "cache"), project, scope: "none", keys: new Map(), tessdata: join(root, "data"), confirm: async () => true, confirmChange: async () => true,
-    installHost: async () => { throw new CapabilityContractError("provider_installation_pending"); }, isHostReady: async () => false,
+    installHost: async () => { throw new CapabilityContractError("provider_installation_pending"); }, isHostConfigured: async () => false,
     gateway: { catalog: async () => [base], resolve: async () => ({ releases: [base], totalBytes: 0 }), authorize: async () => {}, asset: async () => new Response() } });
   try {
     const operation = await service.installSetup([base.id], { hosts: ["claude-code"], settings: { conversation: "English", artifact: "English" } }, "none-key");
@@ -155,7 +155,7 @@ test("chronological setup of published packages verifies each host after restart
       let authorizationCalls = 0;
       const options = { root: join(root, "cache"), project, scope: "real-core", keys: new Map<string, string>(trust.keys.map((key: { id: string; publicKey: string }) => [key.id, key.publicKey])), tessdata: join(root, "tessdata"),
         confirm: async () => { throw Error("Setup must use inline confirmation"); }, confirmChange: async () => false, installHost: async (host: AgentHost) => { installed.push(host); },
-        isHostReady: async (host: AgentHost) => ready.has(host),
+        isHostConfigured: async (host: AgentHost) => ready.has(host),
         gateway: { catalog: async () => releases, resolve: async () => ({ releases, envelopes, totalBytes: 0 }), authorize: async () => { authorizationCalls++; }, asset: async () => { throw Error("No core/provider assets expected"); } },
       };
       let service = new CapabilityService(options);
@@ -165,11 +165,11 @@ test("chronological setup of published packages verifies each host after restart
       assert.equal(result.state, "awaiting_host_reload", result.error);
       assert.deepEqual(installed, hosts);
       assert.deepEqual((await readProjectSettings(project))?.ocrLanguages, ["eng", "heb"]);
-      await assert.rejects(service.completeSetup(operation.operationId), /capability_agent_connection_required/);
+      await assert.rejects(service.completeSetup(operation.operationId), /capability_setup_check_failed/);
       service = new CapabilityService(options); // Extension-host restart; disk state survives.
       for (const host of hosts) {
         ready.add(host);
-        if (ready.size < hosts.length) await assert.rejects(service.completeSetup(operation.operationId), /capability_agent_connection_required/);
+        if (ready.size < hosts.length) await assert.rejects(service.completeSetup(operation.operationId), /capability_setup_check_failed/);
       }
       await service.completeSetup(operation.operationId);
       assert.equal((await readProjectCapabilities(project)).pendingReload, false);
@@ -336,7 +336,7 @@ test("provider deactivation requires another ready host and never removes instal
   const project = join(root, "project");
   const service = new CapabilityService({ root: join(root, "cache"), project, scope: "hosts", keys: new Map(), tessdata: join(root, "tessdata"),
     confirm: async () => false, confirmChange: async () => { confirmations++; return true; }, installHost: async () => assert.fail("Must not install"),
-    isHostReady: async () => ready, disableHost: async () => { disabled++; },
+    isHostConfigured: async () => ready, disableHost: async () => { disabled++; },
     gateway: { catalog: async () => [], resolve: async () => assert.fail("Disable must not resolve or download"), authorize: async () => {}, asset: async () => assert.fail("Must not download") } });
   try {
     const state = { schemaVersion: 1 as const, hosts: ["codex", "claude-code"] as AgentHost[], enabled: { "editorlm.core": { version: base.version, enabledAt: new Date().toISOString(), skills: base.components.flatMap(component => component.config?.skills ?? []) }, "provider.codex": { version: "1.0.0", enabledAt: new Date().toISOString() }, "provider.claude-code": { version: "1.0.0", enabledAt: new Date().toISOString() } }, pendingReload: false };

@@ -53,7 +53,7 @@ test("initialized panel exposes languages and add-ons without changing agent wor
   for (const locale of ["en", "he"]) {
     const html = getEditorLmPanelHtml({ initialized: true, accountState: "active", interfaceLocale: locale });
     assert.match(html, /data-command="open-setup"/);
-    assert.match(html, locale === "he" ? /שפות ותוספים/ : /Languages and add-ons/);
+    assert.match(html, locale === "he" ? /הגדרות/ : /Settings/);
     assert.match(html, /agent-direction/);
   }
   const extension = await readFile("src/extension.ts", "utf8");
