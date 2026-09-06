@@ -104,8 +104,9 @@ export function activate(context: vscode.ExtensionContext): void {
   void mcpRegistrationPromise.catch((error) => {
     void vscode.window.showWarningMessage(`EditorLM local tools are unavailable: ${error instanceof Error ? error.message : String(error)}`);
   });
-  const provider: EditorLmPanelProvider = new EditorLmPanelProvider(accountService, () => void refreshWelcomePanel(accountService, provider),
-    () => context.globalState.get<string>("editorlm.interfaceLocale", "en"));
+  // Registration precedes language selection. Do not inherit a previous setup's
+  // saved locale into this English welcome page or its email request/feedback.
+  const provider: EditorLmPanelProvider = new EditorLmPanelProvider(accountService, () => void refreshWelcomePanel(accountService, provider));
   context.subscriptions.push(accountService, accountService.onDidChangeAccount(() => provider.refresh()));
   void handlePendingInstallerActivation(accountService, provider, mcpRegistrationPromise);
   context.subscriptions.push(vscode.commands.registerCommand("editorlm.myAccount", async () => {
@@ -192,7 +193,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(vscode.window.registerWebviewViewProvider("editorlm.home", provider));
   // Account/setup visibility must not wait for a remote account/catalog response.
   if (!getWorkspaceRoot()) void vscode.commands.executeCommand("workbench.view.extension.editorlm-activitybar")
-    .then(() => vscode.commands.executeCommand("workbench.action.openView", "editorlm.home"))
+    .then(() => vscode.commands.executeCommand("editorlm.home.focus"))
     .then(undefined, () => { /* The registered view remains available from the activity bar. */ });
   context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((event) => {
     const root = getWorkspaceRoot();
@@ -321,7 +322,7 @@ async function handlePendingInstallerActivation(
     const installerActivation = await readPendingInstallerActivationRequest();
     if (!installerActivation) return;
     await vscode.commands.executeCommand("workbench.view.extension.editorlm-activitybar");
-    await vscode.commands.executeCommand("workbench.action.openView", "editorlm.home");
+    await vscode.commands.executeCommand("editorlm.home.focus");
     await mcpRegistrationPromise;
     const accountState = await accountService.state();
     if (accountState !== "active") {
@@ -443,13 +444,13 @@ async function openWelcomeIfNeeded(accountService: EditorLmAccountService, provi
   const accountState = await accountService.state();
   const usageConsentAccepted = await hasUsageConsent();
   if (shouldShowWelcome({ workspaceOpen: Boolean(root), initialized, accountState, usageConsentAccepted })) {
-    await vscode.commands.executeCommand("workbench.view.explorer");
-    await vscode.commands.executeCommand("workbench.action.openView", "editorlm.home");
     await openWelcome(accountService, provider);
   }
 }
 
 async function openWelcome(accountService: EditorLmAccountService, provider: EditorLmPanelProvider): Promise<void> {
+  await vscode.commands.executeCommand("workbench.view.extension.editorlm-activitybar");
+  await vscode.commands.executeCommand("editorlm.home.focus");
   if (revealCapabilitySetup()) return;
   if (activeWelcomePanel) {
     activeWelcomePanel.reveal(vscode.ViewColumn.Active);
@@ -482,8 +483,8 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
         }
         break;
       case "explorer":
-        await vscode.commands.executeCommand("workbench.view.explorer");
-        await vscode.commands.executeCommand("workbench.action.openView", "editorlm.home");
+        await vscode.commands.executeCommand("workbench.view.extension.editorlm-activitybar");
+        await vscode.commands.executeCommand("editorlm.home.focus");
         break;
       case "editorlm-sign-in":
         await provider.startSignIn(message.email);

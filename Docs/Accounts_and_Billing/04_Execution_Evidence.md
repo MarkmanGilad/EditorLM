@@ -1937,3 +1937,42 @@ Do not mark the overall goal complete from a subset of this register.
   was triggered. Server-first rollout remains mandatory because the old request
   model rejects `callback_uri`; new-client registration must wait for verified
   deployment of `934b86d`. The new server remains compatible with 2.0.1 clients.
+
+### Owner installation test and 2.0.3 UI correction — 2026-09-06
+
+- Before owner testing, Render showed account service `srv-dae5odv40ujc73dub06g`
+  Live at `8e558d020d59a1f6547e79c104b1fc804533a598`. Its public health endpoint
+  returned HTTP 200 and `{"status":"ok","service":"editorlm-account"}`.
+  A manual deployment of `b30623130ad6c6a05c3f9a45836bc2ea10e19316` completed:
+  deployment `dep-daeg1m1t0dsc73a2t630` showed **Deploy succeeded | Live**, duration
+  57.8 seconds, with live log timestamp 2026-09-06 08:58:42 GMT+3. No deployment
+  or Blueprint-sync settings were changed. This closes the preceding server-first
+  deployment gate, not the native email/callback acceptance test.
+- The owner chose to test personally. Their 2.0.2 screenshot showed the welcome
+  editor, no folder open, Explorer selected, and Hebrew email/button labels inside
+  an English page before language selection. Sidebar startup acceptance failed;
+  email placement and spacing were visible, but later workflow checks were not
+  reported. No account was deleted and no development project was initialized.
+- The delayed welcome step explicitly reopened Explorer. Version 2.0.3 removes
+  that switch and uses the contributed `editorlm.home.focus` command after opening
+  the EditorLM container, including initial activation and reopening setup.
+  Registration no longer inherits the global language saved by an earlier
+  capability setup: welcome/sidebar labels, validation, progress and email requests
+  use English. Capability language selection remains available later.
+- The initial sandbox release check encountered three Windows DPAPI restrictions
+  and a system Python without service dependencies. Re-running with the existing
+  `.test-runtime/Scripts/python.exe` and normal Windows permissions passed
+  **371 Node tests, 0 failures, 2 optional skips (373 total)**, including **103
+  managed-service Python tests**. No dependency installation was needed for these
+  test-environment corrections. Native acceptance remains the owner's next step.
+- `npm run package:release` then passed VSIX isolation/exclusion and tokenizer/WASM
+  execution checks, Windows PowerShell parsing and Inno compilation. Artifacts:
+  - `release/editorlm-2.0.3.vsix`: **19,629,559 bytes**; SHA-256
+    `7fad888a018066a5885a5fb01538f334525f44960c0f575a8fbc2689855c5738`.
+  - `release/EditorLM-Setup-2.0.3.exe`: **19,476,448 bytes**; product version
+    `2.0.3`; SHA-256
+    `3011c1ff566bcb80ff89dc7c7cdb02e2058b0019972eec269ae0a2e4877aeb1f`.
+  The new installer was not launched. After verification, removed exactly the
+  superseded `editorlm-2.0.2.vsix` and `EditorLM-Setup-2.0.2.exe`; no backup was
+  created. `release/capabilities-1.4.0` was preserved. No further server deployment,
+  live signup, account deletion or provider operation was performed.

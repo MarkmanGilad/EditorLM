@@ -2213,7 +2213,8 @@ test("the welcome command does not call an unsupported VS Code close-welcome com
   const extensionSource = await readFile("src/extension.ts", "utf8");
   assert.doesNotMatch(extensionSource, /workbench\.action\.closeWelcomePage/);
   assert.match(extensionSource, /createWebviewPanel/);
-  assert.match(extensionSource, /executeCommand\("workbench\.action\.openView", "editorlm\.home"\)/);
+  assert.match(extensionSource, /executeCommand\("editorlm\.home\.focus"\)/);
+  assert.doesNotMatch(extensionSource, /workbench\.view\.explorer|workbench\.action\.openView/);
   assert.match(extensionSource, /view\.show\(true\)/);
   assert.match(extensionSource, /refreshWelcomePanel\(accountService, provider\)/);
 });
@@ -2229,6 +2230,13 @@ test("language setup uses the dedicated capability view", async () => {
   assert.match(capabilitySource, /reusePanel \?\? vscode.window.createWebviewPanel/);
   assert.match(source, /if \(revealCapabilitySetup\(\)\) return/);
   assert.match(source, /if \(activeWelcomePanel !== panel\) return/);
+});
+
+test("registration does not inherit a saved setup language", async () => {
+  const source = await readFile("src/extension.ts", "utf8");
+  const provider = source.slice(source.indexOf("const provider: EditorLmPanelProvider"), source.indexOf("context.subscriptions.push(accountService"));
+  assert.doesNotMatch(provider, /globalState|interfaceLocale/);
+  assert.match(source, /private readonly interfaceLocale: \(\) => string = \(\) => "en"/);
 });
 
 test("no-folder startup opens EditorLM immediately and logout returns to registration without removing projects", async () => {

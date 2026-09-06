@@ -1,6 +1,28 @@
 # Release Readiness
 
-## Current Accounts owner-test candidate — 2.0.2, 2026-09-06
+## Current owner-test correction — 2.0.3, 2026-09-06
+
+Owner testing of 2.0.2 showed the setup editor with Explorer selected and Hebrew
+email labels before language selection. The delayed welcome path reopened Explorer
+after initial EditorLM activation. All onboarding entry points now select EditorLM
+and focus `editorlm.home` using its contributed view command. Registration uses
+English for both the welcome page and sidebar, including email requests and
+feedback, rather than inheriting a previous capability setup's saved language.
+Language selection remains in capability setup. The 2.0.3 EXE/VSIX pair is built
+and package-verified in `release/`: 371 Node tests passed, two optional skips,
+including 103 managed-service Python tests. Isolated VSIX loading/tokenizer checks
+and Inno compilation passed. The superseded 2.0.2 pair was removed after
+verification. The new installer has not been run; native acceptance remains open.
+
+The account service was manually deployed in this test session from `8e558d0` to
+`b30623130ad6c6a05c3f9a45836bc2ea10e19316`. Render deployment
+`dep-daeg1m1t0dsc73a2t630` reported **Deploy succeeded | Live** on 2026-09-06 at
+08:58:42 GMT+3. Deployment/sync settings were not changed. No additional server
+deployment is required for these client UI corrections. Native sidebar, email
+return, Continue Setup, folder setup, packages and account switching remain to be
+tested by the owner. The signed `capabilities-1.4.0` packages remain in use.
+
+## Historical Accounts owner-test candidate — 2.0.2, 2026-09-06
 
 The new EXE/VSIX pair is built and verified under `release/`; obsolete 2.0.0 and
 2.0.1 installers were deleted. Current signed capability packages remain 1.4.0.

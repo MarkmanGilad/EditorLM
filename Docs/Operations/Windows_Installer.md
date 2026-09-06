@@ -1,6 +1,17 @@
 # Windows Installer
 
-## Current onboarding candidate — 2.0.2, 2026-09-06
+## Onboarding correction — 2.0.3, 2026-09-06
+
+Owner testing found that the delayed welcome path selected Explorer again after
+EditorLM activation. Startup, installer activation and reopening setup now use the
+EditorLM container and `editorlm.home.focus`. Registration labels and feedback in
+both the sidebar and welcome page default to English, without loading a previous
+setup's Hebrew preference. Language selection remains a later capability step.
+The account server is Live at `b306231`; this client correction needs no server
+update. Build results and native acceptance are tracked in
+[Release Readiness](Release_Readiness.md).
+
+## Historical onboarding candidate — 2.0.2, 2026-09-06
 
 The **2.0.2** Windows EXE and VSIX are built and package-verified, but have not been
 installed in this release task. Do not start the new registration test until the
