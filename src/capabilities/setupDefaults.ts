@@ -9,6 +9,7 @@ export interface CapabilitySetupDefaults {
   ids: string[];
   conversation?: string;
   artifact?: string;
+  ocrLanguages?: string[];
   maintenance: boolean;
   revision: string;
 }
@@ -48,6 +49,7 @@ export async function readCapabilitySetupDefaults(project: string, accountSubjec
     ids: state ? [...new Set([...Object.keys(state.enabled), ...state.hosts.map(host => `provider.${host}`)])] : [],
     conversation: settings?.conversation,
     artifact: settings?.artifact,
+    ocrLanguages: settings?.ocrLanguages,
     maintenance: Boolean(state && Object.keys(state.enabled).length > 0 && !state.pendingReload),
     revision,
   };
@@ -61,6 +63,8 @@ export async function loadCapabilitySetupModel(
 ): Promise<{ defaults: CapabilitySetupDefaults; catalog: CapabilityRelease[] }> {
   const defaults = await readCapabilitySetupDefaults(project, accountSubject);
   const catalog = await loadCatalog();
+  defaults.ids = [...new Set([...defaults.ids, ...catalog.filter(release => release.category === "ocr-language"
+    && release.components.some(component => defaults.ocrLanguages?.includes(component.config?.language ?? ""))).map(release => release.id)])];
   if (!catalog.some(release => release.category === "provider")) {
     throw new CapabilityContractError("capability_catalog_unavailable");
   }

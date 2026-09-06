@@ -29,6 +29,7 @@ function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unk
   elements.get("project-folder-step")!.hidden = true;
   for (const id of ["interface", "conversation", "artifact", "install", "confirm", "cancel", "retry", "verify", "resume", "choices", "confirmation", "summary", "status", "host-status", "done", "selection-hint", "setup-note", "progress", "connection-help", "technical-details", "technical-section", "diagnostics", "diagnostic-section"]) elements.set(id, new Element(id));
   const inputs = ["provider.codex", "provider.claude-code"].map(value => { const el = new Element(); el.value = value; el.type = "checkbox"; return el; });
+  const repair = Object.assign(new Element(), { dataset: { action: "repair" } });
   const listeners: Record<string, (event: any) => void> = {};
   const messages: any[] = [];
   const form = {
@@ -42,10 +43,10 @@ function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unk
   const script = html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)![1];
   runInNewContext(script, {
     acquireVsCodeApi: () => ({ getState: () => stored, setState: (state: unknown) => { stored = state; }, postMessage: (message: unknown) => messages.push(message) }),
-    document: { querySelector: () => form, getElementById: (id: string) => elements.get(id), querySelectorAll: () => [], createElement: () => new Element() },
+    document: { querySelector: () => form, getElementById: (id: string) => elements.get(id), querySelectorAll: (selector: string) => selector === "[data-action]" && defaults?.maintenance ? [repair] : [], createElement: () => new Element() },
     window: { addEventListener: (_name: string, callback: typeof receive) => { receive = callback; } },
   });
-  return { html, inputs, elements, messages, saved: () => stored, change: (id: string) => listeners.change({ target: elements.get(id) }),
+  return { html, inputs, elements, messages, repair, saved: () => stored, change: (id: string) => listeners.change({ target: elements.get(id) }),
     submit: () => listeners.submit({ preventDefault() {} }), receive: (data: unknown) => receive({ data }) };
 }
 
@@ -69,6 +70,27 @@ test("reinstall label is localized while keeping the existing repair action", ()
     const html = capabilitySetupHtml([], "", locale, { maintenance: true });
     assert.ok(html.includes(`data-action="repair">${locale === "he" ? "התקנה מחדש" : "Reinstall"}</button>`));
     assert.doesNotMatch(html, /Repair selected|תקן נבחרים/);
+  }
+});
+
+test("settings has one Apply changes action and Reinstall ignores unsaved selections", () => {
+  for (const locale of ["he", "en"]) {
+    const ids = ["editorlm.core", "provider.codex"];
+    const page = render({ ids, maintenance: true, revision: "settings-current" }, undefined, locale);
+    assert.match(page.html, locale === "he" ? /החל שינויים/ : /Apply changes/);
+    assert.doesNotMatch(page.html, /data-action="(?:update|disable)"|Advanced options|אפשרויות מתקדמות/);
+    page.inputs[0].checked = false;
+    page.inputs[1].checked = true;
+    page.change("conversation");
+    assert.deepEqual(page.messages.map(message => message.action), ["ready"]);
+    page.repair.onclick!();
+    assert.equal(page.messages.at(-1).action, "repair");
+    assert.deepEqual(Array.from(page.messages.at(-1).ids), ids);
+    page.submit();
+    assert.equal(page.messages.at(-1).action, "install");
+    assert.deepEqual(Array.from(page.messages.at(-1).ids), ["provider.claude-code"]);
+    assert.equal(page.messages.at(-1).revision, "settings-current");
+    assert.ok(!page.messages.some(message => message.action === "confirm"));
   }
 });
 

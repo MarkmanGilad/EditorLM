@@ -14,7 +14,7 @@ import { claudeMcpRegistration } from "./claudeMcpConfig.js";
 import { persistClaudeMcpRegistration } from "./claudeMcpRegistration.js";
 import { enableEditorLmMcp, disableEditorLmMcp, applyInstallationMcpRegistration } from "./codexMcpRegistration.js";
 import { capabilitySetupHtml } from "../ui/capabilitySetup.js";
-import { projectLanguage, setupOcrLanguages } from "../core/languages.js";
+import { projectLanguage, setupOcrLanguages, validateOcrLanguages } from "../core/languages.js";
 import { readProjectSettings } from "../core/projectSettings.js";
 import { readProjectCapabilities, writeProjectCapabilities, type AgentHost } from "../capabilities/projectState.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -25,7 +25,7 @@ import { trackRegistration, removeTrackedRegistration } from "./registrationInve
 import { verifyInstalledHostSetup } from "./mcpSetupCheck.js";
 import { homedir } from "node:os";
 import { accessTokenSubject } from "../gateway/accountIdentity.js";
-import { loadCapabilitySetupModel } from "../capabilities/setupDefaults.js";
+import { loadCapabilitySetupModel, readCapabilitySetupDefaults } from "../capabilities/setupDefaults.js";
 import { createPendingCapabilitySetup, readPendingCapabilitySetup, pendingSetupMatchesProject, type PendingCapabilitySetup } from "../capabilities/setupDraft.js";
 
 const services = new Map<string, CapabilityService>();
@@ -194,6 +194,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
   let verificationAttempted: string | undefined;
   let completionRevealedFor: string | undefined;
   let showGettingStartedOnDone = false;
+  let settingsRevision: string | undefined;
   let confirmation: { id: string; resolve: (accepted: boolean) => void } | undefined;
   const status = (text: string) => { void panel.webview.postMessage({ status: text }); };
   function observe(service: CapabilityService, id: string) {
@@ -275,6 +276,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         catalog = model.catalog;
       }
       if (!defaults.maintenance) showGettingStartedOnDone = true;
+      settingsRevision = defaults.maintenance ? defaults.revision : undefined;
       panel.webview.html = capabilitySetupHtml(catalog, "", locale, defaults);
       if (project && operationId) observe(await capabilityService(context, account, project, registry), operationId);
     } catch (error) {
@@ -397,13 +399,17 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         setupService = service;
         const accountSubject = () => account.getActiveAccessToken().then(token => JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8")).sub);
         const approvedSubject = await accountSubject();
-        service.setSetupConfirmation(async plan => {
+        if (settingsRevision) {
+          const current = await readCapabilitySetupDefaults(project, approvedSubject);
+          if (message.revision !== settingsRevision || current.revision !== settingsRevision) throw new CapabilityContractError("capability_project_changed");
+        }
+        service.setSetupConfirmation(async (plan, setup) => {
           if (disposed) return false;
           const missing = await missingHostConsent(hosts);
           const accepted = await new Promise<boolean>(resolve => {
             confirmation?.resolve(false);
             confirmation = { id: randomUUID(), resolve };
-            void panel.webview.postMessage({ confirmationId: confirmation.id, ...setupConfirmationText(plan, project, missing, locale) });
+            void panel.webview.postMessage({ confirmationId: confirmation.id, ...setupConfirmationText(plan, project, missing, locale, setup, catalog) });
           });
           if (!accepted || await accountSubject() !== approvedSubject) return false;
           if (missing.length) await acceptHostConsent(missing);
@@ -412,8 +418,8 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         const languages = catalog.filter(release => message.ids.includes(release.id)).flatMap(release => release.components.filter(component => component.type === "ocr-language").map(component => component.config!.language!));
         const currentSettings = await readProjectSettings(project);
         const operation = await service.installSetup([...new Set<string>(["editorlm.core", ...message.ids])], {
-          hosts, settings: { conversation: projectLanguage(message.conversation), artifact: projectLanguage(message.artifact), ocrLanguages: setupOcrLanguages(currentSettings?.ocrLanguages, languages) },
-        }, randomUUID());
+          hosts, settings: { conversation: projectLanguage(message.conversation), artifact: projectLanguage(message.artifact), ocrLanguages: settingsRevision ? validateOcrLanguages([...new Set(["eng", "heb", ...languages])]) : setupOcrLanguages(currentSettings?.ocrLanguages, languages) },
+        }, randomUUID(), Boolean(settingsRevision));
         operationId = operation.operationId;
         operationStartedHere = true;
         await context.globalState.update(pendingSetupKey, undefined);

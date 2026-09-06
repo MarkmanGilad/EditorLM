@@ -2524,3 +2524,50 @@ Do not mark the overall goal complete from a subset of this register.
   are not yet in a replacement installer. The owner can continue testing the
   unchanged 2.0.16 binary. No build, installation, server deployment or push was
   performed; changes are committed locally.
+
+## 2026-09-06 — Settings reconciliation and browser-account recovery, 2.0.17 candidate
+
+- Settings now uses one Apply changes / החל שינויים action and an explicit
+  confirmation summary of the retained/selected components, components disabled
+  in this project, and conversation/document/scan languages. Separate Update and
+  Disable controls were removed. Reinstall / התקנה מחדש uses the installed
+  selection and pinned installed versions, not unsaved checkbox edits; it is not
+  an EditorLM VSIX/application updater.
+- New selected components are applied before retiring deselected components.
+  Replacing an assistant requires a verified local configuration for the selected
+  replacement, not an account-login observation. Pending/failed replacement rolls
+  back the change; retry resumes the whole atomic change. Project settings/state
+  snapshots reject stale confirmation. Core and at least one assistant remain
+  required. Source files, user notes, external extensions and cached component
+  files are retained. OCR defaults reflect the selected recognition packages on
+  reopening Settings; this does not change agent-requested additive OCR installs.
+- Reproduced a browser-account defect locally: a transient refresh failure in an
+  existing browser session blocked a fresh desktop-issued handoff before number
+  matching. The regression failed before the change. Session reuse now falls back
+  to the normal number-matching flow on that failure, retaining the old session
+  and requiring both desktop proof and browser cookie before issuing a new one.
+  This is a demonstrated failure path, not proof of the exact cause of the owner's
+  screenshot: the old page hid several distinct error codes.
+- Browser error pages now distinguish expiry/reuse, cancellation, authorization,
+  service outage and rate limiting, with fixed non-secret English error codes and
+  explicit instructions to create a new request from My Account. They explain that
+  no VS Code confirmation is pending for the failed page. One-use and 60-second
+  server expiry, PKCE, CSRF, exact origin checks and account matching are unchanged.
+- Verification: 426 Node tests passed, zero failures, two optional live DB/Word
+  skips; the child managed-service suite passed 103 Python tests and the isolated
+  publisher suite passed 14 checks. Separately, all 81 local account-service Python
+  tests passed, including the HTTP regression with a stale cookie and unavailable
+  refresh provider. These tests use isolated/mocked services, not the live account.
+- Account-service deployment and installed-host manual acceptance remain separate
+  gates. The Windows client installer cannot update the hosted browser service.
+- `npm run package:release` completed: VSIX isolated extension loading and
+  tokenizer/WASM checks passed, Windows PowerShell payload parsing passed and
+  Inno Setup compiled the matching EXE. Standard missing-license and bundling
+  advisories remain unchanged. The new installer was not run on the owner's host.
+- Candidate files in `release/`: `EditorLM-Setup-2.0.17.exe` (19,445,253 bytes),
+  SHA-256 `c12f03e2a47de69de9d87ca3e5d6f91f624f9cd348f303de662d92ab0dcdd19d`;
+  `editorlm-2.0.17.vsix` (19,651,135 bytes), SHA-256
+  `7967cc634f94df938d5b7a4f6fcbb14307f38891eaa1ce960c60d8d13f6930e3`.
+  Superseded 2.0.16 EXE/VSIX files were removed after these checks; independently
+  versioned `release/capabilities-1.4.0/` was preserved. No push or server deployment
+  has been performed at this checkpoint.

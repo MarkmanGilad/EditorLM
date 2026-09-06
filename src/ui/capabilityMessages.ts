@@ -1,4 +1,5 @@
 import type { AgentHost } from "../capabilities/projectState.js";
+import type { CapabilitySetupSelection } from "../capabilities/manager.js";
 import { capabilityLabel, type CapabilityRelease } from "../capabilities/contracts.js";
 
 const messages: Record<string, [string, string]> = {
@@ -29,6 +30,9 @@ const messages: Record<string, [string, string]> = {
   capability_not_ready: ["Install the selected packages first, then check connections.", "יש להתקין תחילה את החבילות שנבחרו ואז לבדוק חיבורים."],
   capability_request_invalid: ["Refresh the catalog and select available packages.", "יש לרענן את הקטלוג ולבחור חבילות זמינות."],
   capability_project_changed: ["The project setup changed. Reopen setup to read its current state.", "הגדרת הפרויקט השתנתה. יש לפתוח מחדש את ההגדרה כדי לקרוא את המצב העדכני."],
+  capability_settings_changed: ["Project settings changed while this request was open. Close and reopen Settings, then review your changes again.", ""],
+  capability_core_required: ["EditorLM core is required and cannot be disabled. Reopen Settings and try again.", ""],
+  capability_provider_selection_conflict: ["A selected component requires an assistant that was not selected. Review the component and assistant selections together.", ""],
   capability_installation_busy: ["Another installation is running. Wait for it to finish.", "התקנה אחרת פועלת. יש להמתין לסיומה."],
   capability_skill_collision: ["A skill name conflicts with another package. Review the conflict before retrying.", "שם סקיל מתנגש בחבילה אחרת. יש לבדוק את ההתנגשות לפני ניסיון נוסף."],
   claude_router_collision: ["CLAUDE.md contains user changes. Move reusable instructions into user Skills/ or restore the managed file, then retry.", "הקובץ CLAUDE.md כולל שינויי משתמש. יש להעביר הוראות לשימוש חוזר אל ‎user Skills/‎ או לשחזר את הקובץ המנוהל, ואז לנסות שוב."],
@@ -97,13 +101,26 @@ export function hostConsentText(hosts: AgentHost[], locale: string): string {
 }
 
 /** Keep consent visible; exact versions and byte counts are optional detail. */
-export function setupConfirmationText(plan: { releases: CapabilityRelease[]; totalBytes: number }, project: string, hosts: AgentHost[], locale: string): { summary: string; details: string } {
+export function setupConfirmationText(plan: { releases: CapabilityRelease[]; totalBytes: number }, project: string, hosts: AgentHost[], locale: string, setup?: CapabilitySetupSelection, catalog: CapabilityRelease[] = []): { summary: string; details: string } {
   const he = locale === "he";
   const titles = plan.releases.map(release => capabilityLabel(release, locale).title);
+  const removed = setup?.replace ? Object.keys(setup.replace.project.enabled).filter(id => !plan.releases.some(release => release.id === id)) : [];
+  const removedTitles = removed.map(id => {
+    const release = catalog.find(item => item.id === id);
+    return release ? capabilityLabel(release, locale).title : id === "provider.codex" ? "Codex" : id === "provider.claude-code" ? "Claude Code" : id;
+  });
+  const settingsSummary = setup?.replace ? `${he ? "פעיל לאחר השינוי:" : "Active after changes:"}\n` : "";
+  const languageName = (language: string) => he ? ({ English: "אנגלית", Hebrew: "עברית", French: "צרפתית" } as Record<string, string>)[language] ?? language : language;
+  const ocrNames = (setup?.settings.ocrLanguages ?? []).map(code => {
+    const common = ({ eng: "English", heb: "Hebrew", fra: "French" } as Record<string, string>)[code];
+    const release = catalog.find(item => item.category === "ocr-language" && item.components.some(component => component.config?.language === code));
+    return common ? languageName(common) : release ? capabilityLabel(release, locale).title : code;
+  });
+  const changes = setup?.replace ? `\n\n${he ? "יופסק השימוש בפרויקט:" : "Turn off in this project:"}\n${removedTitles.length ? removedTitles.map(title => `• ${title}`).join("\n") : he ? "אין רכיבים לביטול" : "None"}\n\n${he ? "שפת השיחה" : "Chat language"}: ${languageName(setup.settings.conversation)}\n${he ? "שפת המסמכים" : "Document language"}: ${languageName(setup.settings.artifact)}\n${he ? "שפות זיהוי מסמכים סרוקים" : "Scan recognition languages"}: ${ocrNames.join(", ")}\n${he ? "המסמכים והסוכנים המותקנים במחשב לא יימחקו. קבצי רכיבים שהושבתו נשמרים לשימוש חוזר." : "Documents and installed assistant extensions will not be deleted. Disabled component files are kept for reuse."}` : "";
   const size = plan.totalBytes === 0 ? (he ? "אין הורדה של קבצי חבילות" : "No package files to download")
     : `${(plan.totalBytes / 1_000_000).toLocaleString(he ? "he-IL" : "en-US", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} MB`;
   return {
-    summary: `${titles.map(title => `• ${title}`).join("\n")}\n\n${he ? "תיקיית הפרויקט" : "Project folder"}: \u2066${project}\u2069\n${he ? "קבצי החבילות" : "Package download"}: ${size}\n${he ? "הורדת סוכן, אם נדרשת, עשויה להיות גדולה יותר." : "An assistant download, if needed, may use additional data."}${hosts.length ? `\n\n${hostConsentText(hosts, locale)}` : ""}`,
+    summary: `${settingsSummary}${titles.map(title => `• ${title}`).join("\n")}${changes}\n\n${he ? "תיקיית הפרויקט" : "Project folder"}: \u2066${project}\u2069\n${he ? "קבצי החבילות" : "Package download"}: ${size}\n${he ? "הורדת סוכן, אם נדרשת, עשויה להיות גדולה יותר." : "An assistant download, if needed, may use additional data."}${hosts.length ? `\n\n${hostConsentText(hosts, locale)}` : ""}`,
     details: plan.releases.map(release => `${release.id} · ${release.version}`).join("\n") + `\n${plan.totalBytes.toLocaleString(he ? "he-IL" : "en-US")} ${he ? "בתים" : "bytes"}`,
   };
 }

@@ -6,13 +6,15 @@ import { stageCapabilityRelease } from "./download.js";
 import type { ResolvedCapabilities } from "../gateway/capabilityGatewayClient.js";
 import { cacheRelease, commitInstalledState, readInstalledState, repairCachedRelease } from "./state.js";
 import type { EditorLmProjectSettings } from "../core/projectSettings.js";
-import type { AgentHost } from "./projectState.js";
+import type { AgentHost, ProjectCapabilities } from "./projectState.js";
 import { atomicReplace } from "../shared/atomicReplace.js";
 import { acquireOwnedFileLock } from "../shared/ownedFileLock.js";
 
 export interface CapabilitySetupSelection {
   hosts: AgentHost[];
   settings: Pick<EditorLmProjectSettings, "conversation" | "artifact" | "ocrLanguages">;
+  /** Trusted settings UI only: optimistic snapshot bound into the approval digest. */
+  replace?: { project: ProjectCapabilities; settingsSha256: string };
 }
 
 export type OperationState = "awaiting_confirmation" | "downloading" | "verifying" | "applying" | "awaiting_host_reload" | "completed" | "cancelled" | "failed";
@@ -59,7 +61,9 @@ export class CapabilityManager {
     };
     handlers: ReadonlyMap<string, CapabilityInstallHandler>;
     confirm(plan: ResolvedCapabilities, setup?: CapabilitySetupSelection): Promise<boolean>;
+    validateBeforeApply?(plan: ResolvedCapabilities, operation: CapabilityOperation): Promise<void>;
     beforeApply?(plan: ResolvedCapabilities, operation: CapabilityOperation): Promise<void>;
+    afterApply?(plan: ResolvedCapabilities, operation: CapabilityOperation): Promise<void>;
     disable?(operation: CapabilityOperation, applying: () => Promise<void>): Promise<{ cancelled?: boolean; externalEffects?: string[] }>;
   }) {}
 
@@ -134,7 +138,10 @@ export class CapabilityManager {
     // never restore the pre-install baseline over the successful first host.
     const profile = (await readInstalledState(this.options.root)).profiles[digestString(this.options.scope)];
     const pending = profile?.lastOperationId === operationId ? profile.pendingProviders : undefined;
-    requireContract(!operation.pendingProviders?.length || pending?.length, "capability_project_changed");
+    // Settings replacement is atomic: a pending provider is rolled back, not
+    // partially committed. Resume that same transaction (also after a crash).
+    requireContract(!operation.pendingProviders?.length || pending?.length
+      || Boolean(operation.setup?.replace && profile?.lastOperationId !== operationId), "capability_project_changed");
     const lock = join(this.options.root, "installation.lock");
     const recoveryLock = join(this.options.root, "installation-recovery.lock");
     // Serialize inspection/removal across recovery callers. Without this guard,
@@ -325,6 +332,7 @@ export class CapabilityManager {
           await atomicReplace(join(directory, `${plan.releases[index].id}@${plan.releases[index].version}.json`), JSON.stringify(plan.envelopes[index]));
         }
       }
+      await this.options.validateBeforeApply?.(plan, operation);
       operation.state = "applying";
       operation.applyingAt = new Date().toISOString();
       await this.save(operation);
@@ -354,6 +362,7 @@ export class CapabilityManager {
         }
         if (!pending) successful.push(release);
       }
+      await this.options.afterApply?.(plan, operation);
       await commitInstalledState(this.options.root, this.options.scope, successful, reload, operation.operationId, operation.pendingProviders);
       for (const handler of new Set(this.options.handlers.values())) {
         try { await handler.commit?.(operation.operationId); }

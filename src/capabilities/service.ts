@@ -25,7 +25,7 @@ export interface CapabilityServiceOptions {
   keys: ReadonlyMap<string, string>;
   gateway: Pick<CapabilityGatewayClient, "catalog" | "resolve" | "authorize" | "asset">;
   tessdata: string;
-  confirm(plan: ResolvedCapabilities): Promise<boolean>;
+  confirm(plan: ResolvedCapabilities, setup?: CapabilitySetupSelection): Promise<boolean>;
   confirmChange(action: string, ids: string[]): Promise<boolean>;
   installHost(host: AgentHost): Promise<void>;
   /** Active local configuration/runtime check; never an assistant session observation. */
@@ -39,8 +39,8 @@ export interface CapabilityServiceOptions {
 export class CapabilityService {
   private readonly manager: CapabilityManager;
   private readonly setupChecks = new Map<AgentHost, { operationId: string; ready: boolean }>();
-  private setupConfirmation?: (plan: ResolvedCapabilities) => Promise<boolean>;
-  setSetupConfirmation(confirm?: (plan: ResolvedCapabilities) => Promise<boolean>): void {
+  private setupConfirmation?: (plan: ResolvedCapabilities, setup?: CapabilitySetupSelection) => Promise<boolean>;
+  setSetupConfirmation(confirm?: (plan: ResolvedCapabilities, setup?: CapabilitySetupSelection) => Promise<boolean>): void {
     this.setupConfirmation = confirm;
   }
   constructor(private readonly options: CapabilityServiceOptions) {
@@ -70,7 +70,8 @@ export class CapabilityService {
         }
         await writeProjectCapabilities(this.options.project, receipt.before);
         await refreshManagedProjectAssets(this.options.project, await readProjectLayoutVersion(this.options.project));
-        for (const host of current.hosts) if (receipt.beforeInitialized === false || !receipt.before.hosts.includes(host)) await this.options.disableHost?.(host);
+        for (const host of new Set<AgentHost>([...current.hosts, ...(receipt.intendedHosts ?? [])])) if (receipt.beforeInitialized === false || !receipt.before.hosts.includes(host)) await this.options.disableHost?.(host);
+        for (const host of receipt.removedHosts ?? []) await this.options.installHost(host);
         if (receipt.beforeInitialized !== false) await this.options.syncHosts?.();
       },
       commit: async operationId => {
@@ -79,8 +80,15 @@ export class CapabilityService {
       },
     };
     this.manager = new CapabilityManager({ ...options,
-      confirm: (plan, setup) => setup && this.setupConfirmation ? this.setupConfirmation(plan) : options.confirm(plan),
+      confirm: async (plan, setup) => {
+        if (setup?.replace) { await this.validateSettingsSnapshot(setup); this.validateSettingsPlan(plan, setup); }
+        return setup && this.setupConfirmation ? this.setupConfirmation(plan, setup) : options.confirm(plan, setup);
+      },
       beforeApply: async (plan, operation) => this.prepareProject(plan, operation),
+      validateBeforeApply: async (plan, operation) => {
+        if (operation.setup?.replace) { await this.validateSettingsSnapshot(operation.setup); this.validateSettingsPlan(plan, operation.setup); }
+      },
+      afterApply: async (plan, operation) => this.reconcileProject(plan, operation),
       disable: async (operation, applying) => this.disable(operation, applying),
       handlers: new Map(["managed-skills", "managed-data", "project-assets", "provider", "node-handler", "ocr-language"].map(type => [`${type}@1`, handler])),
     });
@@ -132,14 +140,58 @@ export class CapabilityService {
   }
 
   /** Trusted onboarding entry point. Agent requests cannot supply setup or consent. */
-  async installSetup(ids: string[], selection: CapabilitySetupSelection, key: string): Promise<CapabilityOperation> {
+  async installSetup(ids: string[], selection: CapabilitySetupSelection, key: string, replace = false): Promise<CapabilityOperation> {
     requireContract(selection.hosts.length > 0 && selection.hosts.length <= 2 && selection.hosts.every(host => host === "codex" || host === "claude-code"), "capability_provider_required");
     requireContract(selection.hosts.every(host => ids.includes(`provider.${host}`)), "capability_provider_required");
-    const setup = { hosts: [...new Set(selection.hosts)], settings: {
+    const setup: CapabilitySetupSelection = { hosts: [...new Set(selection.hosts)], settings: {
       conversation: projectLanguage(selection.settings.conversation), artifact: projectLanguage(selection.settings.artifact),
       ocrLanguages: validateOcrLanguages(selection.settings.ocrLanguages ?? ["eng", "heb"]),
     } };
+    if (replace) {
+      requireContract(ids.filter(id => id.startsWith("provider.")).every(id => setup.hosts.some(host => id === `provider.${host}`)), "capability_provider_required");
+      const settings = await fs.readFile(join(this.options.project, ".editorlm", "PROJECT_SETTINGS.md"), "utf8");
+      setup.replace = { project: await readProjectCapabilities(this.options.project), settingsSha256: createHash("sha256").update(settings).digest("hex") };
+    }
     return this.manager.install(ids.map(id => ({ id })), key, setup);
+  }
+
+  private async validateSettingsSnapshot(setup: CapabilitySetupSelection): Promise<void> {
+    if (!setup.replace) return;
+    requireContract(JSON.stringify(await readProjectCapabilities(this.options.project)) === JSON.stringify(setup.replace.project), "capability_project_changed");
+    const settings = await fs.readFile(join(this.options.project, ".editorlm", "PROJECT_SETTINGS.md"), "utf8");
+    requireContract(createHash("sha256").update(settings).digest("hex") === setup.replace.settingsSha256, "capability_settings_changed");
+  }
+
+  private validateSettingsPlan(plan: ResolvedCapabilities, setup: CapabilitySetupSelection): void {
+    requireContract(!setup.replace?.project.enabled["editorlm.core"] || plan.releases.some(release => release.id === "editorlm.core"), "capability_core_required");
+    requireContract(plan.releases.filter(release => release.category === "provider").every(release => setup.hosts.some(host => release.id === `provider.${host}`)), "capability_provider_selection_conflict");
+  }
+
+  private async reconcileProject(plan: ResolvedCapabilities, operation: CapabilityOperation): Promise<void> {
+    const setup = operation.setup;
+    if (!setup?.replace) return;
+    // Finish additions before retiring anything. A pending replacement rolls back.
+    requireContract(!operation.pendingProviders?.length, "provider_installation_pending");
+    const current = await readProjectCapabilities(this.options.project);
+    const removedHosts = current.hosts.filter(host => !setup.hosts.includes(host));
+    if (removedHosts.length) {
+      for (const host of setup.hosts) requireContract(await this.options.isHostConfigured?.(host), "capability_ready_provider_required");
+    }
+    const receiptPath = join(this.options.project, ".editorlm", "state", "capability-transactions", `${operation.operationId}.json`);
+    const receipt = JSON.parse(await fs.readFile(receiptPath, "utf8"));
+    requireContract(JSON.stringify(current) === JSON.stringify(receipt.after), "capability_project_changed");
+    const desiredIds = new Set(plan.releases.map(release => release.id));
+    const after = structuredClone(current);
+    after.hosts = [...setup.hosts];
+    for (const id of Object.keys(after.enabled)) if (!desiredIds.has(id)) delete after.enabled[id];
+    receipt.after = after;
+    receipt.removedHosts = removedHosts; // Rollback can restore registrations even after a partial removal.
+    await atomicReplace(receiptPath, JSON.stringify(receipt));
+    await writeProjectCapabilities(this.options.project, after);
+    await refreshManagedProjectAssets(this.options.project, await readProjectLayoutVersion(this.options.project));
+    for (const host of removedHosts) await this.options.disableHost?.(host);
+    await this.options.syncHosts?.();
+    operation.externalEffects = [...(operation.externalEffects ?? []), ...removedHosts.map(host => `provider:${host}:disabled-in-project`), "assets-and-installed-provider-extensions-retained"];
   }
 
   async completeSetup(operationId: string): Promise<void> {
@@ -222,7 +274,8 @@ export class CapabilityService {
     }
     await fs.mkdir(dirname(receiptPath), { recursive: true });
     await atomicReplace(receiptPath, JSON.stringify({ ...previous, before, after,
-      beforeInitialized: previous ? previous.beforeInitialized : Boolean(existing), settingsBefore, settingsAfter }));
+      beforeInitialized: previous ? previous.beforeInitialized : Boolean(existing), settingsBefore, settingsAfter,
+      ...(operation.setup.replace ? { intendedHosts: operation.setup.hosts } : {}) }));
     await writeProjectCapabilities(this.options.project, after);
     if (settingsPath && settingsAfter !== settingsBefore) {
       requireContract(await fs.readFile(settingsPath, "utf8") === settingsBefore, "capability_settings_changed");
