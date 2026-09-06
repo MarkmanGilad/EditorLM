@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 
-/** Local action chooser; account data is fetched only by the existing actions. */
+/** Local action chooser; the signed-in email is supplied from the local session. */
 export function accountPageHtml(locale: string): string {
   const he = locale === "he";
   const t = (en: string, hebrew: string) => he ? hebrew : en;
@@ -15,7 +15,8 @@ export function accountPageHtml(locale: string): string {
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; form-action 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'">
   <style nonce="${nonce}">
   *{box-sizing:border-box}body{margin:0;color:var(--vscode-foreground);background:var(--vscode-editor-background);font:14px/1.55 var(--vscode-font-family)}main{max-width:760px;margin:auto;padding:32px 24px}header{margin-bottom:24px}h1{font-size:28px;margin:6px 0 10px}p{margin:8px 0 16px}.hint{color:var(--vscode-descriptionForeground)}section{padding:20px 0;border-top:1px solid var(--vscode-widget-border)}section p{margin:10px 0 0}button{font:inherit;font-weight:600;min-height:42px;padding:10px 14px;border:0;border-radius:7px;cursor:pointer;background:var(--vscode-button-background);color:var(--vscode-button-foreground)}button:hover{background:var(--vscode-button-hoverBackground)}button:disabled{opacity:.55;cursor:default}.secondary{background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground)}:focus-visible{outline:2px solid var(--vscode-focusBorder);outline-offset:3px}footer{margin-top:8px;padding-top:16px;border-top:1px solid var(--vscode-widget-border)}#status{min-height:1.55em}
-  </style></head><body><main><header><p class="hint">EditorLM</p><h1>${t("Your account", "החשבון שלך")}</h1><p>${t("Choose what you would like to do.", "בחר מה ברצונך לעשות.")}</p></header>
+  #account-email{overflow-wrap:anywhere;font-weight:600}
+  </style></head><body><main><header><p class="hint">EditorLM</p><h1>${t("Your account", "החשבון שלך")}</h1><p id="account-email" dir="ltr" aria-live="polite">${t("Loading account email…", "טוען את כתובת המייל…")}</p><p>${t("Choose what you would like to do.", "בחר מה ברצונך לעשות.")}</p></header>
   ${actions.map(([command, label, description]) => `<section><button type="button" data-action="${command}">${label}</button><p class="hint">${description}</p></section>`).join("")}
   <p id="status" role="status" aria-live="polite"></p><footer><button id="close" type="button" class="secondary">${t("Close", "סגור")}</button></footer></main>
   <script nonce="${nonce}">
@@ -23,6 +24,8 @@ export function accountPageHtml(locale: string): string {
   function pending(value){busy=value;for(const button of buttons)button.disabled=value;}
   for(const button of buttons)button.onclick=()=>{if(busy)return;pending(true);status.textContent=${JSON.stringify(t("Working… Follow any prompts in VS Code or your browser.", "הפעולה מתבצעת… עקוב אחר ההודעות ב־VS Code או בדפדפן."))};api.postMessage({command:button.dataset.action});};
   document.getElementById('close').onclick=()=>api.postMessage({command:'close'});
+  window.addEventListener('message',event=>{if(event.data?.type!=='account-email')return;document.getElementById('account-email').textContent=event.data.email||${JSON.stringify(t("Account email unavailable", "כתובת המייל אינה זמינה"))};});
   window.addEventListener('message',event=>{if(event.data?.type!=='action-finished')return;pending(false);status.textContent=event.data.error||${JSON.stringify(t("See the EditorLM panel, VS Code notifications or your browser for the result.", "תוצאת הפעולה תופיע בפאנל EditorLM, בהודעות VS Code או בדפדפן."))};});
+  api.postMessage({command:'account-page-ready'});
   </script></body></html>`;
 }

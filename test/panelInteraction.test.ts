@@ -29,13 +29,16 @@ test("Account page opens locally, reuses its tab and routes the existing actions
           commands: { executeCommand: async (id: string) => { commands.push(id); } },
         },
       });
-      const provider = { accountPage: undefined, interfaceLocale: () => locale, refresh: () => { refreshed++; } };
+      const provider = { accountPage: undefined, interfaceLocale: () => locale, refresh: () => { refreshed++; },
+        accountService: { getSignedInEmail: async () => "user@example.com", onDidChangeAccount: () => ({ dispose() {} }) } };
       await open.call(provider);
       await open.call(provider);
       assert.equal(pages.length, 1);
       assert.equal(reveals, 1);
       assert.equal(refreshed, 0);
       assert.deepEqual(commands, []);
+      await pages[0].receive({ command: "account-page-ready" });
+      assert.equal(pages[0].messages.pop().email, "user@example.com");
       await pages[0].receive({ command: "unknown" });
       await pages[0].receive(null);
       assert.equal(pages[0].messages.length, 0);
@@ -52,6 +55,43 @@ test("Account page opens locally, reuses its tab and routes the existing actions
       assert.equal(pages.length, 2);
     }
   }
+});
+
+test("account page rejects stale email reads after account changes and closes cleanly", async () => {
+  const source = await readFile("out/src/extension.js", "utf8");
+  const start = source.indexOf("async openAccountMenu()");
+  const end = source.indexOf("resolveWebviewView(", start);
+  let changed!: () => void, disposePage!: () => void, receive!: (message: any) => Promise<void>;
+  let detached = false;
+  const pending: ((email: string) => void)[] = [], messages: any[] = [];
+  const page = { webview: { html: "", onDidReceiveMessage: (cb: typeof receive) => { receive = cb; },
+    postMessage: (value: unknown) => { messages.push(value); } },
+    onDidDispose: (cb: () => void) => { disposePage = cb; } };
+  const open = runInNewContext(`({ ${source.slice(start, end)} }).openAccountMenu`, {
+    accountPage_js_1: { accountPageHtml: () => "local account page" },
+    vscode: { ViewColumn: { Active: 1 }, window: { createWebviewPanel: () => page } },
+  });
+  const provider = { accountPage: undefined, interfaceLocale: () => "en", accountService: {
+    getSignedInEmail: () => new Promise<string>(resolve => pending.push(resolve)),
+    onDidChangeAccount: (cb: () => void) => { changed = cb; return { dispose: () => { detached = true; } }; },
+  } };
+  await open.call(provider);
+  assert.equal(page.webview.html, "local account page", "Page opens before local credential reads");
+  const initial = receive({ command: "account-page-ready" });
+  changed();
+  assert.equal(messages.at(-1).email, undefined, "Account change clears the old label");
+  pending[1]("new@example.com");
+  await Promise.resolve();
+  pending[0]("old@example.com");
+  await initial;
+  assert.equal(messages.at(-1).email, "new@example.com");
+  changed();
+  disposePage();
+  const count = messages.length;
+  pending[2]("closed@example.com");
+  await Promise.resolve();
+  assert.equal(messages.length, count);
+  assert.equal(detached, true);
 });
 
 test("account button sends exactly one account-page command in English and Hebrew panels", () => {

@@ -37,7 +37,7 @@ async function fixture() {
     : name === "node:fs/promises" ? { mkdir: async () => {} }
     : name === "../core/usageConsent.js" ? { editorLmApplicationDataRoot: () => "fixture" }
     : name === "../shared/ownedFileLock.js" ? { acquireOwnedFileLock: async () => ({ release: async () => {} }) }
-    : realRequire(name), Error, Date: class extends Date { static now() { return now; } }, setTimeout,
+    : realRequire(name), Error, Buffer, Date: class extends Date { static now() { return now; } }, setTimeout,
     fetch: async (url: string, init: RequestInit) => {
       assert.ok(url.endsWith("/rpc/get_current_editorlm_account"));
       assert.equal(init.redirect, "error");
@@ -51,6 +51,29 @@ async function fixture() {
   return { account, secrets, state, advance: (milliseconds: number) => { now += milliseconds; },
     secretChanged: (key: string) => { for (const listener of secretListeners) listener({ key }); } };
 }
+
+test("account email is local display-only data and follows session replacement and sign-out", async () => {
+  const { account, secrets, state } = await fixture();
+  let requests = 0;
+  state.fetch = async () => { requests++; throw Error("must not contact server for the label"); };
+  const setEmail = (email: unknown) => secrets.set("editorlm.accountSession", JSON.stringify({
+    accessToken: `header.${Buffer.from(JSON.stringify({ email })).toString("base64url")}.signature`,
+    refreshToken: "private-refresh", expiresAt: Date.now() + 10000,
+  }));
+  setEmail("first@example.com");
+  assert.equal(await account.getSignedInEmail(), "first@example.com");
+  setEmail("second@example.com");
+  assert.equal(await account.getSignedInEmail(), "second@example.com");
+  for (const invalid of [undefined, null, {}, "", "not-an-email", "bad\n@example.com", `${"x".repeat(254)}@example.com`]) {
+    setEmail(invalid);
+    assert.equal(await account.getSignedInEmail(), undefined);
+  }
+  secrets.set("editorlm.accountSession", "invalid-json");
+  assert.equal(await account.getSignedInEmail(), undefined);
+  secrets.delete("editorlm.accountSession");
+  assert.equal(await account.getSignedInEmail(), undefined);
+  assert.equal(requests, 0);
+});
 
 test("display cache is marked stale after outage and never substitutes for a fresh allowance", async () => {
   const { account, state, advance } = await fixture();

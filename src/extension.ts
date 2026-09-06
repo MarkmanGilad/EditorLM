@@ -636,9 +636,20 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       he ? "EditorLM · חשבון" : "EditorLM · Account", vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
     this.accountPage = page;
     let busy = false, disposed = false;
+    let emailRevision = 0;
+    const updateEmail = async () => {
+      const revision = ++emailRevision;
+      const email = await this.accountService.getSignedInEmail();
+      if (!disposed && revision === emailRevision) void page.webview.postMessage({ type: "account-email", email });
+    };
+    const accountChanges = this.accountService.onDidChangeAccount(() => {
+      void page.webview.postMessage({ type: "account-email" });
+      void updateEmail();
+    });
     page.webview.html = accountPageHtml(he ? "he" : "en");
-    page.onDidDispose(() => { disposed = true; if (this.accountPage === page) this.accountPage = undefined; });
+    page.onDidDispose(() => { disposed = true; accountChanges.dispose(); if (this.accountPage === page) this.accountPage = undefined; });
     page.webview.onDidReceiveMessage(async message => {
+      if (message?.command === "account-page-ready") { await updateEmail(); return; }
       if (message?.command === "close") { page.dispose(); return; }
       if (disposed || busy || !["my-account", "refresh-account", "sign-out"].includes(message?.command)) return;
       busy = true;

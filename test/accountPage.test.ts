@@ -11,15 +11,23 @@ test("account page is localized, dispatches only explicit choices and keeps Clos
     assert.doesNotMatch(html, /https?:\/\//);
     assert.match(html, /default-src 'none'/);
     const buttons = ["my-account", "refresh-account", "sign-out"].map(action => ({ dataset: { action }, disabled: false, onclick: () => {} }));
-    const close = { onclick: () => {} }, status = { textContent: "" };
+    const close = { onclick: () => {} }, status = { textContent: "" }, email = { textContent: "" };
     const messages: any[] = [];
-    let receive!: (event: any) => void;
+    const receivers: ((event: any) => void)[] = [];
+    const receive = (event: any) => receivers.forEach(callback => callback(event));
     runInNewContext(html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)![1], {
       acquireVsCodeApi: () => ({ postMessage: (message: any) => { messages.push(message); } }),
-      document: { querySelectorAll: () => buttons, getElementById: (id: string) => id === "close" ? close : status },
-      window: { addEventListener: (_: string, cb: any) => { receive = cb; } },
+      document: { querySelectorAll: () => buttons, getElementById: (id: string) => id === "close" ? close : id === "account-email" ? email : status },
+      window: { addEventListener: (_: string, cb: any) => { receivers.push(cb); } },
     });
-    assert.equal(messages.length, 0, "Opening the page does not trigger an account action");
+    assert.equal(messages.length, 1);
+    assert.equal(messages[0].command, "account-page-ready", "Opening requests only the local email label");
+    receive({ data: { type: "account-email", email: "first@example.com" } });
+    assert.equal(email.textContent, "first@example.com");
+    receive({ data: { type: "account-email", email: "<img>@example.com" } });
+    assert.equal(email.textContent, "<img>@example.com", "Email is assigned as text, never HTML");
+    receive({ data: { type: "account-email" } });
+    assert.equal(email.textContent, locale === "he" ? "כתובת המייל אינה זמינה" : "Account email unavailable");
     for (const button of buttons) {
       const before: number = messages.length;
       button.onclick();

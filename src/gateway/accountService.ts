@@ -398,6 +398,18 @@ export class EditorLmAccountService {
     return refreshed;
   }
 
+  /** Local display label only; never use decoded claims to authorize an action. */
+  async getSignedInEmail(): Promise<string | undefined> {
+    try {
+      const session = await this.readSession();
+      const parts = session?.accessToken.split(".");
+      if (parts?.length !== 3) return undefined;
+      const email: unknown = JSON.parse(Buffer.from(parts[1]!, "base64url").toString("utf8"))?.email;
+      return typeof email === "string" && email.length <= 254
+        && /^[^\s@\x00-\x1f\x7f]+@[^\s@\x00-\x1f\x7f]+$/.test(email) ? email : undefined;
+    } catch { return undefined; }
+  }
+
   private async readSession(): Promise<AccountSession | undefined> {
     const raw = await this.secrets.get(sessionSecretKey);
     if (!raw) return undefined;
