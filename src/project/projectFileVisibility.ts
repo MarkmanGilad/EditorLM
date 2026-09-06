@@ -1,4 +1,7 @@
 export const editorLmFileExclusionKeys = [
+  "**/.editorlm",
+  "**/.agents",
+  "**/.claude",
   "**/.editorlm/excluded",
   "**/.editorlm/knowledge",
   "**/.editorlm/law",
@@ -73,8 +76,7 @@ export function getProjectFileVisibilityState(
   workspaceLocal: FilesExcludeSetting | undefined,
   effective: FilesExcludeSetting | undefined = workspaceLocal,
 ): ProjectFileVisibilityState {
-  const legacyRootHidden = workspaceLocal?.["**/.editorlm"] === true;
-  const clean = !legacyRootHidden && editorLmFileExclusionKeys.every((key) => workspaceLocal?.[key] === true);
+  const clean = editorLmFileExclusionKeys.every((key) => workspaceLocal?.[key] === true);
   return {
     mode: clean ? "clean" : "show-editorlm",
     limitedByOtherSettings: !clean && (effective?.["**/.editorlm"] === true || editorLmFileExclusionKeys.some((key) => effective?.[key] === true)),

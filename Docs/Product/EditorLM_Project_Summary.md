@@ -41,6 +41,7 @@ EditorLM/
 │   ├── papers/
 │   ├── evidence/
 │   ├── notes/
+│   ├── excluded/                 # User-excluded documents; not processed or indexed
 │   ├── starter/                  # Optional protected starting documents; not evidence
 │   ├── examples/                 # Optional result examples; not evidence
 │   └── templates/                # Optional user templates; not evidence
@@ -48,12 +49,15 @@ EditorLM/
 │   ├── PROJECT_SUBJECT.md
 │   ├── PLAN.md
 │   └── article.md
-└── .editorlm/                    # Hidden knowledge, state, skills, templates, and tools
+├── user Skills/                  # Empty, editable personal skill directory
+└── .editorlm/                    # Hidden knowledge, state, templates, and tools
 ```
 
 VS Code remains the **editor and file-management environment** in the first product stage. EditorLM is the project layer that prepares sources and installs optional workflow guidance as skills and artifact templates. The application UI does not offer workflow shortcuts; Codex reads those project instructions and explains the next step when asked. Codex keeps user-facing replies minimal by default—only the outcome, decision-essential information, and one next action—and expands a point only when the user asks; requested project artifacts retain the detail their purpose requires.
 
-The project's editable and generated artifacts normally begin as Markdown and all remain under `work/`, including later DOCX, PDF, HTML, or PPTX forms. A protected starter under `sources/starter/` is copied to `work/` before editing; `sources/examples/` and `sources/templates/` provide non-evidence result and formatting guidance. Those are the only three direct reserved subtrees under `sources/`; every supported file in any other recursive source folder is evidence. EditorLM processes evidence into local text, source locations, summaries, and retrieval data without changing the originals.
+The project's editable and generated artifacts normally begin as Markdown and all remain under `work/`, including later DOCX, PDF, HTML, or PPTX forms. A protected starter under `sources/starter/` is copied to `work/` before editing; `sources/examples/` and `sources/templates/` provide non-evidence result and formatting guidance. Together with `sources/excluded/`, these are the four direct reserved subtrees under `sources/`; every supported file in any other recursive source folder is evidence. EditorLM processes evidence into local text, source locations, summaries, and retrieval data without changing the originals.
+
+A static, closable Getting Started guide opens after initial setup and through Help (?) at the bottom of the panel. It briefly explains folders and the recommended workflow, without inspecting artifacts or deciding the project's current stage. The agent remains responsible for ongoing guidance.
 
 Git can be offered as an optional local version-history layer. A user may initialize a Git repository for an EditorLM project or use an existing one to keep snapshots, inspect changes, and revert files safely. EditorLM does not build a separate version database. Codex's existing proposed-edit review provides the temporary before-write comparison; persistent history and safe reverts are provided by Git when the user enables it. Without Git, EditorLM still works normally and the user has VS Code's ordinary undo, but no EditorLM-managed version history.
 
@@ -123,7 +127,7 @@ EditorLM uses the Codex agent as its reasoning and execution engine. Codex perfo
 
 EditorLM is therefore not intended to build a second generic writing agent beside Codex. Its job is to prepare and maintain the project knowledge that lets Codex work well with a large source corpus, and to curate the optional skills and artifact-based workflow that helps the user develop a document deliberately.
 
-EditorLM follows a reuse-first rule: it uses Codex for agent chat, threads, native skill discovery and execution, edit proposals, approvals, and file writing; VS Code for Markdown editing and file management; and Git, when enabled, for persistent version history. EditorLM builds the differentiated Source Processing, retrieval, source-grounding, and managed-skill layer that those tools do not provide. Managed workflow bodies are standalone server-side Markdown loaded whole through one generic authenticated MCP call after native envelope activation; this preserves Codex's skill mechanism rather than creating a second runtime. User skills remain editable and local. A root-level `excluded/` folder keeps documents intentionally outside the active corpus; its contents are not processed or used as evidence unless the user explicitly asks.
+EditorLM follows a reuse-first rule: it uses Codex for agent chat, threads, native skill discovery and execution, edit proposals, approvals, and file writing; VS Code for Markdown editing and file management; and Git, when enabled, for persistent version history. EditorLM builds the differentiated Source Processing, retrieval, source-grounding, and managed-skill layer that those tools do not provide. Managed workflow bodies are standalone server-side Markdown loaded whole through one generic authenticated MCP call after native envelope activation; this preserves Codex's skill mechanism rather than creating a second runtime. User skills remain editable and local. A `sources/excluded/` folder keeps documents intentionally outside the active corpus; its contents are not processed or indexed. Move a document to an ordinary source folder before including it as evidence.
 
 ```text
                   EditorLM

@@ -6,7 +6,7 @@ import type { EditorLmAccountState } from "../gateway/accountService.js";
 import type { EditorLmAccountDisplay } from "../gateway/accountSnapshot.js";
 import { getSignInFormHtml, getSignInFormScript, signInFormStyles, type SignInFormState } from "./signInForm.js";
 import { missingAccountMessage } from "./signOut.js";
-export type PanelAction = "open-setup" | "open-welcome" | "start-sign-in" | "sign-in-email-changed" | "sign-out" | "my-account" | "refresh-account" | "account-menu";
+export type PanelAction = "open-setup" | "open-welcome" | "start-sign-in" | "sign-in-email-changed" | "sign-out" | "my-account" | "refresh-account" | "account-menu" | "help";
 
 export interface EditorLmPanelState {
   initialized: boolean;
@@ -66,7 +66,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
     summary { cursor: pointer; padding: 4px 0; }
     .account-options button { margin-top: 8px; }
     .panel-footer { margin-top: auto; padding-top: 16px; }
-    .footer-actions { display: flex; gap: 10px; border-top: 1px solid var(--vscode-widget-border); padding-top: 10px; }
+    .footer-actions { display: flex; flex-wrap: wrap; gap: 10px; border-top: 1px solid var(--vscode-widget-border); padding-top: 10px; }
     .footer-actions button { width: auto; display: inline-flex; align-items: center; gap: 7px; background: transparent; color: var(--vscode-foreground); }
     .footer-actions button:hover { background: var(--vscode-toolbar-hoverBackground); }
     .footer-actions svg { width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.7; }
@@ -87,6 +87,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState): string {
     ${state.initialized && state.sourceInventory ? getSourceInventoryHtml(state.sourceInventory, state.basicProcessing, he) : ""}
     <footer class="panel-footer">
       <div class="footer-actions">
+        <button type="button" data-command="help" title="${t("Help", "עזרה")}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 8a3 3 0 0 1 6 0c0 2-3 2-3 5m0 2v2"/></svg>${t("Help", "עזרה")}</button>
         ${state.initialized && usageConsentAccepted && setupAllowed ? `<button data-command="open-setup" title="${t("Settings", "הגדרות")}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 3 1-2h4l1 2 3 2 2 .5 2 3-1 2v3l1 2-2 3-2 .5-3 2-1 2h-4l-1-2-3-2-2-.5-2-3 1-2v-3l-1-2 2-3 2-.5Z" transform="translate(1 1) scale(.9)"/><circle cx="12" cy="12" r="3.5"/></svg>${t("Settings", "הגדרות")}</button>` : ""}
         ${!["signed-out", "unconfigured"].includes(accountState) ? `<button type="button" data-command="account-menu" title="${t("Account options", "אפשרויות החשבון")}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 22v-3a8 8 0 0 1 16 0v3"/></svg>${t("Account", "חשבון")}</button>` : ""}
       </div>

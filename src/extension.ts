@@ -40,6 +40,7 @@ import {
 import { getEditorLmPanelHtml, type PanelAction } from "./ui/panel.js";
 import { capabilityMessage } from "./ui/capabilityMessages.js";
 import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/welcome.js";
+import { gettingStartedHtml } from "./ui/gettingStarted.js";
 import { SignInFormController } from "./ui/signInForm.js";
 import { closeMicrosoftWelcomeTabs, isMicrosoftWelcomeTab, suppressMicrosoftWelcome } from "./ui/microsoftWelcome.js";
 import { EditorLmAccountService, type EditorLmAccountState } from "./gateway/accountService.js";
@@ -56,6 +57,7 @@ import { isUserSkillPath, syncUserSkillEnvelopes } from "./project/userSkills.js
 import { createSignOutAction } from "./ui/signOut.js";
 
 let activeWelcomePanel: vscode.WebviewPanel | undefined;
+let activeGettingStartedPanel: vscode.WebviewPanel | undefined;
 let welcomeRenderRevision = 0;
 const welcomeRenderStates = new WeakMap<vscode.WebviewPanel, string>();
 
@@ -249,6 +251,18 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand("editorlm.manageCapabilities", async (reusePanel?: vscode.WebviewPanel) => openCapabilitySetup(context, accountService, (await bridgePromise).registryPath, openEditorLmProjectFolder, reusePanel)),
     vscode.commands.registerCommand("editorlm.openWelcome", () => openWelcome(accountService, provider)),
+    vscode.commands.registerCommand("editorlm.gettingStarted", () => {
+      if (activeGettingStartedPanel) { activeGettingStartedPanel.reveal(); return; }
+      const locale = getInterfaceLocale();
+      const guide = vscode.window.createWebviewPanel("editorlm.gettingStarted",
+        locale === "he" ? "EditorLM · תחילת העבודה" : "EditorLM · Getting Started",
+        vscode.ViewColumn.Active, { enableScripts: true });
+      activeGettingStartedPanel = guide;
+      guide.webview.html = gettingStartedHtml(locale);
+      guide.webview.onDidReceiveMessage(message => { if (message?.command === "close") guide.dispose(); });
+      guide.onDidDispose(() => { if (activeGettingStartedPanel === guide) activeGettingStartedPanel = undefined; });
+      context.subscriptions.push(guide);
+    }),
     vscode.commands.registerCommand("editorlm.signOut", createSignOutAction({
       signOut: () => accountService.signOut(),
       resetViews: async () => {
@@ -621,6 +635,10 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     view.show(true);
     view.webview.options = { enableScripts: true };
     view.webview.onDidReceiveMessage(async (message: { command?: PanelAction; language?: string; email?: unknown }) => {
+      if (message.command === "help") {
+        await vscode.commands.executeCommand("editorlm.gettingStarted");
+        return;
+      }
       if (message.command === "account-menu") {
         await this.openAccountMenu();
         return;

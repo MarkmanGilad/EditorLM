@@ -193,6 +193,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
   let checkingConnection = false;
   let verificationAttempted: string | undefined;
   let completionRevealedFor: string | undefined;
+  let showGettingStartedOnDone = false;
   let confirmation: { id: string; resolve: (accepted: boolean) => void } | undefined;
   const status = (text: string) => { void panel.webview.postMessage({ status: text }); };
   function observe(service: CapabilityService, id: string) {
@@ -273,6 +274,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         else if (draft) await context.globalState.update(pendingSetupKey, undefined);
         catalog = model.catalog;
       }
+      if (!defaults.maintenance) showGettingStartedOnDone = true;
       panel.webview.html = capabilitySetupHtml(catalog, "", locale, defaults);
       if (project && operationId) observe(await capabilityService(context, account, project, registry), operationId);
     } catch (error) {
@@ -285,6 +287,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
       if (message.action === "close") {
         panel.dispose(); // Done closes only the setup tab, not the EditorLM sidebar.
         await revealEditorLmSidebar();
+        if (showGettingStartedOnDone) await vscode.commands.executeCommand("editorlm.gettingStarted");
         return;
       }
       if (message.action === "ready") {

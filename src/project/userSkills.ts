@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import type { AgentHost } from "../capabilities/projectState.js";
 import { atomicWrite } from "../shared/atomicWrite.js";
 
-export const userSkillRootRelative = ".editorlm/skills/user";
+export const userSkillRootRelative = "user Skills";
 
 interface UserSkillStubRecord {
   name: string;

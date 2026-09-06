@@ -76,13 +76,13 @@ Initialization creates:
 
 ```text
 sources/
+  excluded/
+user Skills/
 .agents/
   skills/editorlm-*/
 .editorlm/
-  excluded/
   knowledge/corpus/
   processed/
-  skills/user/
   state/
   tools/
   PROJECT_MAP.md
@@ -91,11 +91,11 @@ AGENTS.md
 .vscode/
 ```
 
-`.agents/skills/editorlm-*/` contains EditorLM-managed native activation envelopes. Each meaningful envelope calls `get_skill(name)` and receives the complete matching authenticated server instructions in one response; no complete managed body is stored in the project. After source processing, Resolve Unclear Sources presents every unresolved page or document for a clearer original or user transcription; only then are completed sources embedded. Evidence Review then creates `work/EVIDENCE_GAPS.md`, offers source-grounded research and missing-document completion, and hands off to Plan, Draft, combined Review and Verify, and Finalize. User skills remain local and preserved under `.editorlm/skills/user/`.
+`.agents/skills/editorlm-*/` contains EditorLM-managed native activation envelopes. Each meaningful envelope calls `get_skill(name)` and receives the complete matching authenticated server instructions in one response; no complete managed body is stored in the project. After source processing, Resolve Unclear Sources presents every unresolved page or document for a clearer original or user transcription; only then are completed sources embedded. Evidence Review then creates `work/EVIDENCE_GAPS.md`, offers source-grounded research and missing-document completion, and hands off to Plan, Draft, combined Review and Verify, and Finalize. User skills remain local and preserved under `user Skills/`.
 
 Native envelopes and user skills are ordinary files, not SQLite records. Complete EditorLM-managed bodies are versioned server files, not a local skills database. A future user-level “My Skills” library may add a file-copy convenience after Codex's supported user-level skill discovery is validated.
 
-`.editorlm/PROJECT_MAP.md` is the readable entry point for Codex. Root-level `AGENTS.md` directs Codex to read it for source-grounded work. It links `work/PROJECT_SUBJECT.md` and `work/PLAN.md`, `sources/`, `.editorlm/excluded/`, the corpus map, work log, managed tools, native EditorLM envelopes, and user skills. It states that `.editorlm/excluded/` is outside the active corpus and must not be used as evidence unless the user explicitly requests it. It is navigation, not a second chat history or database.
+`.editorlm/PROJECT_MAP.md` is the readable entry point for Codex. Root-level `AGENTS.md` directs Codex to read it for source-grounded work. It links `work/PROJECT_SUBJECT.md` and `work/PLAN.md`, `sources/`, `sources/excluded/`, the corpus map, work log, managed tools, native EditorLM envelopes, and user skills. It states that `sources/excluded/` is outside the active corpus and must not be used as evidence unless the user explicitly requests it. It is navigation, not a second chat history or database.
 
 ## Agent-led workflow
 
@@ -145,18 +145,27 @@ A source-file change invalidates only the generated information derived from tha
 
 ```text
 EditorLMProject/
-├── sources/                       # Evidence except the three direct reserved subtrees
+├── sources/                       # Evidence except the four direct reserved subtrees
 │   ├── starter/                   # Optional protected starting documents; not evidence
+│   ├── excluded/                  # Visible user holding folder; not processed or indexed
 │   ├── examples/                  # Optional result examples; not evidence
 │   └── templates/                 # Optional user formatting templates; not evidence
 ├── work/                          # Every editable or generated artifact and format
+├── user Skills/                   # User-authored skills; empty on a fresh setup
+├── .agents/                       # Hidden native Codex skill discovery metadata
+├── .claude/                       # Hidden native Claude Code skill discovery metadata
 ├── .editorlm/                     # Hidden knowledge, state, skills, templates, and tools
 ├── AGENTS.md                      # Technical project instructions
 ├── .gitignore                     # EditorLM local-state exclusion
 └── .vscode/                       # Workspace settings
 ```
 
-`work/` is created during setup. The three reserved source-material folders are created only when needed and are excluded from evidence registration. A same-named folder deeper in an evidence tree is not reserved.
+`work/`, `sources/excluded/`, and the empty root-level `user Skills/` directory are created during setup. The `.editorlm`, `.agents`, and `.claude` parents are hidden completely in the normal Explorer view. User skills are not evidence and do not generate misplaced-source warnings. The optional starter, examples and templates folders are created only when needed. All four direct reserved source subtrees are excluded from evidence registration. A same-named folder deeper in an evidence tree is not reserved. This pre-release layout does not migrate former user-skill or excluded directories.
+
+After first setup, Done opens a short, localized Getting Started guide with folder
+purposes and the recommended workflow. It is closable and can be reopened through
+the panel's Help icon. This is static orientation, not project-stage detection or
+workflow control; the assistant still guides the work and obtains required approval.
 
 Git is optional. Initialization preserves existing `.gitignore` rules and adds `.editorlm/` so internal normalized text, vectors, and state are not broadly staged by default. EditorLM does not initialize Git or untrack files already committed. User-facing working documents and `AGENTS.md` remain ordinary project files that the user may choose to version.
 

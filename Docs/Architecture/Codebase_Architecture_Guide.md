@@ -160,7 +160,7 @@ When the user has an active EditorLM account and selects **Set Up EditorLM Proje
 - `.editorlm/PROJECT_MAP.md`: the hidden map from the project purpose to sources, knowledge artifacts, working files, and skills.
 - `.editorlm/WORK_LOG.md`: short agent-maintained handoff record for meaningful artifact changes.
 - `.agents/skills/editorlm-<name>/SKILL.md`: managed native activation envelope; the complete instructions are loaded from the authenticated skill service.
-- `.editorlm/skills/user/`: empty place for user-owned reusable skills.
+- `user Skills/`: empty place for user-owned reusable skills.
 - `.editorlm/tools/README.md` and local extraction scripts.
 - `.editorlm/PROJECT_SETTINGS.md`: canonical conversation language, artifact language, and layout compatibility values.
 - `.vscode/settings.json`: Explorer hiding rules and default file viewer associations.
@@ -194,7 +194,7 @@ It also identifies:
 
 - Unsupported files under `sources/`.
 - Supported files placed outside `sources/`, which produce a placement warning.
-- Files under `.editorlm/excluded/`, which are deliberately ignored.
+- Files under `sources/excluded/`, which are deliberately ignored.
 - Office temporary files beginning with `~$`, which are ignored.
 
 `src/sources/basicProcessing.ts` performs automatic **Basic Source Processing**. For every supported file it records metadata in `.editorlm/state/source-registry.json`. For directly readable documents, source code, and text configuration it also reads locally as UTF-8, rejects null-byte content, and records character, line, and estimated-token counts. Approved special-format extraction adds the same readable-text metrics plus a structural-unit count. These metrics let the managed Source Processing skill recognize possible exceptionally long sources without making byte size the final decision. It does not create AI summaries.
@@ -231,7 +231,7 @@ There are two ownership areas:
 | --- | --- | --- |
 | `.agents/skills/editorlm-*/` | EditorLM | Collision-safe managed native envelopes; hashes and ownership are recorded under `.editorlm/state/`. |
 | `gateway/skill-service/skills/` | EditorLM server | Complete standalone skill bodies and references; excluded from the VSIX. |
-| `.editorlm/skills/user/` | User | Preserved by updates. |
+| `user Skills/` | User | Preserved by updates. |
 | `AGENTS.md`, `.editorlm/PROJECT_MAP.md`, `.editorlm/tools/README.md` | EditorLM | Replaced as complete managed assets on update or restoration. |
 | `.editorlm/PROJECT_SETTINGS.md` | Project setup | Preserved during managed refresh; updated only when project settings or layout change. |
 | `.editorlm/tools/` | EditorLM | Managed scripts; Codex should report a product defect rather than silently patch them in a user project. |

@@ -2,7 +2,7 @@
   "name": "editorlm",
   "displayName": "EditorLM",
   "description": "A source-grounded document-development environment for VS Code.",
-  "version": "2.0.15",
+  "version": "2.0.16",
   "publisher": "editorlm",
   "author": "Gilad Markman",
   "private": true,
@@ -52,6 +52,10 @@
       {
         "command": "editorlm.openWelcome",
         "title": "EditorLM: Open Setup"
+      },
+      {
+        "command": "editorlm.gettingStarted",
+        "title": "EditorLM: Getting Started"
       },
       {
         "command": "editorlm.signOut",

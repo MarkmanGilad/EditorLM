@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import * as path from "node:path";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
+import { secureSecretMatch } from "../src/integrations/bridgeSecurity.js";
 
 test("tool discovery is authenticated but never records an assistant connection receipt", async () => {
   const source = await readFile("out/src/integrations/editorLmBridge.js", "utf8");
@@ -15,7 +16,7 @@ test("tool discovery is authenticated but never records an assistant connection 
   const state = { hosts: ["codex", "claude-code"], enabled: { "provider.codex": { operationId: "codex-operation" }, "provider.claude-code": { operationId: "claude-operation" } } };
   let consent = true;
   const context = { path, vscode: { workspace },
-    secureSecretMatch: (a: string, b: string) => a === b, codedError: (code: string) => Error(code),
+    bridgeSecurity_js_1: { secureSecretMatch }, codedError: (code: string) => Error(code),
     workspaceIdentity_js_1: { sameWorkspace: (a: string, b: string) => a === b },
     projectState_js_1: { readProjectCapabilities: async () => state },
     usageConsent_js_1: { hasUsageConsent: async () => consent, editorLmApplicationDataRoot: () => "/fixture-local" },

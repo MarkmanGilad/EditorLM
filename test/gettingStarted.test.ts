@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import { runInNewContext } from "node:vm";
+import { gettingStartedHtml } from "../src/ui/gettingStarted.js";
+import { getEditorLmPanelHtml } from "../src/ui/panel.js";
+
+test("Help dispatches one command and the localized guide closes without other actions", () => {
+  for (const locale of ["en", "he"]) {
+    const messages: { command: string }[] = [];
+    let click!: () => void;
+    const button = { dataset: { command: "help" }, addEventListener: (_: string, cb: () => void) => { click = cb; } };
+    const panel = getEditorLmPanelHtml({ initialized: true, accountState: "active", interfaceLocale: locale });
+    assert.match(panel, /data-command="help"/);
+    assert.match(panel, locale === "he" ? /עזרה/ : /Help/);
+    const api = { getState: () => undefined, postMessage: (value: { command: string }) => messages.push(value) };
+    runInNewContext(panel.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)![1], {
+      acquireVsCodeApi: () => api,
+      document: { querySelectorAll: (s: string) => s === "button[data-command]" ? [button] : [] },
+    });
+    click();
+    assert.deepEqual(messages.map(m => m.command), ["help"]);
+    const html = gettingStartedHtml(locale);
+    assert.ok(html.includes(`lang="${locale}" dir="${locale === "he" ? "rtl" : "ltr"}"`));
+    assert.match(html, locale === "he" ? /לכל שאלה נוספת, אפשר לשאול את הסוכן/ : /For any other question, just ask your assistant/);
+    for (const folder of ["sources/", "sources/excluded/", "sources/starter/", "sources/examples/", "sources/templates/", "work/", "user Skills/"]) {
+      assert.ok(html.includes(`<code>${folder}</code>`), folder);
+    }
+    assert.doesNotMatch(html, /https?:\/\//);
+    const close = { onclick: () => {} };
+    runInNewContext(html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)![1], {
+      acquireVsCodeApi: () => api, document: { getElementById: () => close },
+    });
+    close.onclick();
+    assert.deepEqual(messages.map(m => m.command), ["help", "close"]);
+  }
+});
+
+test("guide command reuses an open tab and can reopen after disposal", async () => {
+  const source = await readFile("out/src/extension.js", "utf8");
+  const start = source.indexOf('vscode.commands.registerCommand("editorlm.gettingStarted",');
+  const end = source.indexOf('vscode.commands.registerCommand("editorlm.signOut",', start);
+  assert.ok(start >= 0 && end > start);
+  let open!: () => void;
+  let reveals = 0;
+  const panels: any[] = [];
+  const globals = { activeGettingStartedPanel: undefined, interfaceLocale_js_1: { getInterfaceLocale: () => "en" }, context: { subscriptions: [] },
+    gettingStarted_js_1: { gettingStartedHtml },
+    vscode: { ViewColumn: { Active: 1 }, commands: { registerCommand: (_: string, cb: () => void) => { open = cb; } },
+      window: { createWebviewPanel: () => {
+        const panel = { webview: { html: "", onDidReceiveMessage: (cb: any) => { panel.message = cb; } }, message: (_: any) => {},
+          reveal: () => { reveals++; }, onDidDispose: (cb: any) => { panel.dispose = cb; }, dispose: () => {} };
+        panels.push(panel); return panel;
+      } } } };
+  runInNewContext(source.slice(start, end).trim().replace(/,$/, ";"), globals);
+  open(); open();
+  assert.equal(panels.length, 1);
+  assert.equal(reveals, 1);
+  panels[0].message({ command: "close" });
+  open();
+  assert.equal(panels.length, 2);
+});
+
+test("Done preserves the sidebar and opens the guide for initial setup only", async () => {
+  const source = await readFile("out/src/integrations/capabilityIntegration.js", "utf8");
+  const start = source.indexOf('if (message.action === "close")');
+  const end = source.indexOf('if (message.action === "ready")', start);
+  assert.ok(start >= 0 && end > start);
+  for (const showGuide of [true, false]) {
+    const actions: string[] = [];
+    await runInNewContext(`(async () => { ${source.slice(start, end)} })()`, {
+      message: { action: "close" }, showGettingStartedOnDone: showGuide,
+      panel: { dispose: () => actions.push("close setup") },
+      revealEditorLmSidebar: async () => { actions.push("show sidebar"); },
+      vscode: { commands: { executeCommand: async (id: string) => { actions.push(id); } } },
+    });
+    assert.deepEqual(actions, ["close setup", "show sidebar", ...(showGuide ? ["editorlm.gettingStarted"] : [])]);
+  }
+});

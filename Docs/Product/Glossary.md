@@ -17,7 +17,7 @@
 | **Example document** | A preserved local example of the desired output's structure, tone, depth, formatting, layout, or presentation style. It is not evidence. | One or more files under `sources/examples/`. |
 | **Export deliverable** | A DOCX, PDF, PPTX, or other output created from a working document. It is not the primary editable artifact. | Final sharing or submission formats. |
 | **Source file** | Input material used as evidence or research. | Supported files recursively under `sources/`, except the direct reserved `starter/`, `examples/`, and `templates/` subtrees. |
-| **Excluded documents folder** | Root-level `excluded/`, a user-managed holding folder for documents deliberately outside the active source corpus. | Keep materials that should remain in the project but must not be processed, indexed, summarized, or treated as evidence unless the user explicitly asks. Moving a file into `sources/` makes it eligible again; exclusion is not a persisted processing state. |
+| **Excluded documents folder** | `sources/excluded/`, a user-managed holding folder for documents deliberately outside the active source corpus. | Keep materials that should remain in the project but must not be processed, indexed, summarized, or treated as evidence unless the user explicitly asks. Moving a file into `sources/` makes it eligible again; exclusion is not a persisted processing state. |
 | **Knowledge artifact** | A readable, generated file that helps Codex and the user understand the corpus, such as a corpus map or summary. | Files under `knowledge/`. |
 
 ## Source processing and knowledge

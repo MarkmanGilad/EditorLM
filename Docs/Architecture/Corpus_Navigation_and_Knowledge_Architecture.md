@@ -60,12 +60,12 @@ project/
 │  └─ <working-document>.md
 │
 ├─ .agents/skills/editorlm-<name>/SKILL.md       Managed activation envelopes
+├─ user Skills/                                Editable user workflow skills
 │
 └─ .editorlm/                                    EditorLM internal state
    ├─ PROJECT_MAP.md                             Project routing document
    ├─ PROJECT_SETTINGS.md                        Language and layout settings
    ├─ WORK_LOG.md                                Concise handoff record
-   ├─ excluded/                                  Intentionally outside the corpus
    ├─ knowledge/
    │  ├─ corpus/
    │  │  └─ CORPUS_MAP.md                        Source-to-artifact navigation
@@ -78,7 +78,6 @@ project/
    │  └─ <source-artifact-id>/
    │     ├─ parsed-text.txt                      Level D: derived readable text
    │     └─ location-map.json                    Links text ranges to the original
-   ├─ skills/user/                               Editable user workflow skills
    ├─ state/
    │  ├─ source-registry.json                    Current change/processing state
    │  └─ processing-log.jsonl                    Processing history

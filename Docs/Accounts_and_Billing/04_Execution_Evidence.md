@@ -2427,3 +2427,43 @@ Do not mark the overall goal complete from a subset of this register.
   source remains in d15ccf1; 2.0.14 was an unhanded-off intermediate build of this
   change. The 2.0.12 EXE remains locked and was left untouched. Capability packages,
   live installations and server/sync settings were preserved. Local commit only.
+
+## 2026-09-06 — 2.0.16 candidate: visible user folders and Getting Started help
+
+- Scope approved by the owner: hide entire `.agents`, `.claude` and `.editorlm`
+  parents; expose an initially empty `user Skills/` folder; put user-excluded
+  documents in `sources/excluded/`. No migration of previous projects was added.
+  TypeScript discovery and Python processing share the direct-subtree exclusion;
+  same-named nested evidence folders remain valid. Personal skills remain editable,
+  receive native discovery stubs, and do not trigger misplaced-source warnings.
+- Added a short bilingual, themed Getting Started guide with folder explanations,
+  recommended workflow bullets, and a reminder to ask the assistant. Done after
+  initial setup opens it while preserving the EditorLM sidebar. Help (?) at the
+  panel footer opens the same guide; repeated clicks reuse its tab, and closing it
+  does not alter setup or project state. No workflow-stage inspection was added.
+- The owner subsequently authorized tests. The focused suite passed **114/114**:
+  gettingStarted, projectLayout, projectWorkflow, userSkills, projectFileVisibility,
+  panelInteraction, setupConnectionRegression. Coverage includes English/Hebrew
+  Help dispatch, guide close/reopen, Done routing, hidden parents, personal skill
+  discovery, and exclusion from registration, extraction and OCR. One older VM
+  regression harness was updated to reference the extracted bridgeSecurity import;
+  authentication product code was not changed.
+- Full `npm test` before the final Done-routing test: **405 passed, 7 failed,
+  2 skipped (414 total)**. Three Windows DPAPI tests failed with Windows key
+  protection unavailable in this execution context; the Python service test could
+  not import `httpx` (three module-import errors, 29 Python skips). Three existing
+  UI expectations still assert old inline Sign out/My Account or old connection
+  wording. These out-of-scope product areas and test expectations were not changed.
+  No claim of a fully green release or successful native installation is made.
+- TypeScript compilation, VSIX packaging, isolated packaged extension/tokenizer
+  verification, and Inno compilation passed. Native visual/installation acceptance
+  remains pending. No installed extension, Sandbox, account or provider session was
+  modified. The server workflow source reflects the new folders but was not pushed
+  or deployed; hosted workflow guidance still needs a separately approved release.
+- SHA-256: `EditorLM-Setup-2.0.16.exe` (19,496,773 bytes)
+  `8e5af43182097251bef79dcefa13bf0d4588a8f23e3abc76d08fb29952ab95d7`;
+  `editorlm-2.0.16.vsix` (19,646,634 bytes)
+  `1d7bf29966f7fb1dfc9aff461238042078959840bc4172c4eecd593340a048c8`.
+- Keep the preceding 2.0.15 EXE while full/native acceptance is incomplete; the
+  superseded 2.0.15 VSIX can be rebuilt from 48c0471. The locked 2.0.12 EXE and
+  independently versioned capabilities-1.4.0 are untouched. Local commit only.

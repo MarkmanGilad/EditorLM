@@ -6,7 +6,7 @@ import { readProjectSettings } from "./projectSettings.js";
 export type ProjectLayoutVersion = 1 | 2;
 
 export const currentProjectLayoutVersion: ProjectLayoutVersion = 2;
-export const reservedSourceMaterialFolders = ["starter", "examples", "templates"] as const;
+export const reservedSourceMaterialFolders = ["starter", "examples", "templates", "excluded"] as const;
 
 export function normalizeProjectPath(value: string): string {
   return value.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+|\/+$/g, "");

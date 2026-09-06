@@ -18,5 +18,9 @@
   { "path": "other/a.pdf", "canonical": null },
   { "path": "sources/starter/a.pdf", "canonical": null },
   { "path": "sources/Examples/a.pdf", "canonical": null },
-  { "path": "sources/TEMPLATES/a.pdf", "canonical": null }
+  { "path": "sources/TEMPLATES/a.pdf", "canonical": null },
+  { "path": "sources/excluded/a.pdf", "canonical": null },
+  { "path": "sources/Excluded/nested/a.pdf", "canonical": null },
+  { "path": "sources/cases/excluded/a.pdf", "canonical": "sources/cases/excluded/a.pdf" },
+  { "path": "user Skills/a.pdf", "canonical": null }
 ]

@@ -6,6 +6,12 @@ This is the navigation index for EditorLM's documentation. Every Markdown docume
 
 Reorganized on 2026-09-04. Stage numbers are permanent identifiers: a stage keeps its number wherever its file lives, so a gap in `Docs/Implementation/` means the file moved, not that the stage vanished.
 
+Current pre-release user-skill location: root-level `user Skills/`, created empty.
+The normal Explorer view hides `.editorlm`, `.agents`, and `.claude` entirely.
+`sources/excluded/` is user-visible but outside processing/indexing. The static
+Getting Started guide opens after setup and is available through the panel's Help icon.
+See [Project Lifecycle](Product/Project_Lifecycle.md) for the visible project layout.
+
 ## How the folders are organized
 
 | Folder | Holds | Rule |

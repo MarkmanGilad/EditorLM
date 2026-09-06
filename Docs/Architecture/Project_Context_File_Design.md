@@ -23,16 +23,16 @@ It is distinct from:
 ```text
 AGENTS.md                          # Hidden in Explorer; points Codex to .editorlm/PROJECT_MAP.md
 sources/                           # Original user source files and subfolders
+  excluded/                        # Visible documents intentionally outside the corpus
+user Skills/                       # Visible user-created skills
 .agents/skills/editorlm-*/         # Native managed activation envelopes
 PROJECT_SUBJECT.md                 # Visible, user-approved project subject
 PLAN.md                            # Visible plan (when created)
 other-user-document.md             # Visible drafts and final deliverables
 .editorlm/                         # Hidden EditorLM-managed working area
   PROJECT_MAP.md                   # Codex navigation entry point
-  excluded/                        # Deliberately outside the active corpus
   knowledge/corpus/                # Corpus map and summaries
   processed/<source_id>/           # Parsed text and location maps
-  skills/user/                     # User-created skills
   state/                           # Registry, log, later index
   tools/                           # Managed local converters
 ```
@@ -45,10 +45,10 @@ The file should stay brief and link rather than duplicate content. Its required 
 
 1. **Project status** — whether source processing has run and which corpus areas are new, stale, or failed.
 2. **Active Project Subject** — a Markdown link to the selected Project Subject.
-3. **Source corpus** — link to `sources/` and to `.editorlm/knowledge/corpus/CORPUS_MAP.md` when available. State that `.editorlm/excluded/` is intentionally outside the corpus and must not be used as evidence unless the user explicitly requests it.
+3. **Source corpus** — link to `sources/` and to `.editorlm/knowledge/corpus/CORPUS_MAP.md` when available. State that `sources/excluded/` is intentionally outside the corpus and must not be used as evidence unless the user explicitly requests it.
 4. **Generated source knowledge** — link to `.editorlm/knowledge/`, explaining that general and context-directed summaries live there.
 5. **Working artifacts** — links to `work/` and to optional `sources/starter/`, `sources/examples/`, and `sources/templates/` material. State that those direct reserved source subtrees guide the artifact but are not evidence.
-6. **Workflow skills** — link to native `.agents/skills/editorlm-*/` activation envelopes and `.editorlm/skills/user/`. Managed envelopes load one complete authenticated server body through `get_skill`; each user skill remains an ordinary, complete local folder that can be copied to another project for reuse.
+6. **Workflow skills** — link to native `.agents/skills/editorlm-*/` activation envelopes and `user Skills/`. Managed envelopes load one complete authenticated server body through `get_skill`; each user skill remains an ordinary, complete local folder that can be copied to another project for reuse.
 7. **Evidence rule** — tell Codex to use source pointers, open original passages before relying on them, and label vision-derived material.
 8. **Language policy** — link to the generated language section in `AGENTS.md`: conversation language and artifact language are separate and default to English.
 
@@ -64,7 +64,7 @@ An illustrative initial file is:
 ## Sources and processed knowledge
 
 - Original sources: [sources/](sources/)
-- [Excluded documents](excluded/) — not part of the active corpus
+- [Excluded documents](../sources/excluded/) — not part of the active corpus
 - [Corpus map](knowledge/corpus/CORPUS_MAP.md) — enriched by Source Processing
 - Per-source summaries: [knowledge/](knowledge/)
 
@@ -76,7 +76,7 @@ An illustrative initial file is:
 - [Drafts](../work/)
 - [Deliverables](../work/)
 - [Native EditorLM skill envelopes](../.agents/skills/)
-- [User skills](skills/user/)
+- [User skills](../user%20Skills/)
 
 ## Evidence
 
@@ -110,7 +110,7 @@ EditorLM creates `.editorlm/PROJECT_MAP.md` during project initialization and up
 - the selected Project Subject changes; or
 - initialization adds the default project folders or skills.
 
-The user and Codex can edit explanatory text, visible working artifacts, and user skills. A user can reuse a skill by copying its complete folder to another project's `.editorlm/skills/user/` folder with VS Code Explorer. EditorLM must preserve user-authored content and update only a clearly marked generated navigation/status section.
+The user and Codex can edit explanatory text, visible working artifacts, and user skills. A user can reuse a skill by copying its complete folder to another project's `user Skills/` folder with VS Code Explorer. EditorLM must preserve user-authored content and update only a clearly marked generated navigation/status section.
 
 ## Non-goals
 

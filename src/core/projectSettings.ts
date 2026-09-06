@@ -23,6 +23,7 @@ export function buildProjectSettingsMarkdown(settings: EditorLmProjectSettings):
         starter: "sources/starter/",
         examples: "sources/examples/",
         templates: "sources/templates/",
+        excluded: "sources/excluded/",
       }
     : {
         subject: "PROJECT_SUBJECT.md",
@@ -32,6 +33,7 @@ export function buildProjectSettingsMarkdown(settings: EditorLmProjectSettings):
         starter: "base/",
         examples: "examples/",
         templates: "templates/",
+        excluded: "excluded/",
       };
   const responseRule = `Write every response to the user in ${settings.conversation} unless the user explicitly asks to switch languages.`;
 
@@ -58,6 +60,7 @@ Create or substantially rewrite project artifacts in ${settings.artifact}. Prese
 - Starter documents: \`${paths.starter}\`
 - Examples: \`${paths.examples}\`
 - User templates: \`${paths.templates}\`
+- Excluded documents (not processed or indexed): \`${paths.excluded}\`
 `;
 }
 

@@ -6,7 +6,7 @@ Apply this workflow to all EditorLM-managed project work. Read `.editorlm/PROJEC
 
 Follow these stages in order unless the user directly asks for a named later action. A direct later request may produce only that requested partial work; state the omitted prerequisite and never represent it as complete or final.
 
-1. **Add Sources** — EditorLM registers originals under `sources/`. Preserve originals. Starters, examples, and templates are protected inputs, not evidence.
+1. **Add Sources** — EditorLM registers originals under `sources/`. Preserve originals. Starters, examples, and templates are protected inputs, not evidence. `sources/excluded/` is not processed or indexed; move documents to an ordinary source folder before including them as evidence.
 2. **Project Subject** — define and agree the compact Project Subject that directs source processing.
 3. **Source Processing** — convert the approved scope and create verified source and Project-Subject summaries. When the approved scope is complete and has no unresolved pages, immediately perform Embedding before replying; do not present it as an optional next action.
 4. **Resolve Unclear Sources** — use only when unreadable or incomplete pages prevent completion; then resume Source Processing and its automatic Embedding continuation.
@@ -40,7 +40,7 @@ Select the matching available `editorlm-*` skill for every managed action. Its l
 | Prepare a medical-committee argument | `editorlm-medical-committee-argument` |
 <!-- capability:medical.il-disability:end -->
 
-Specialized actions support the workflow; they do not replace a required stage. A relevant procedure under `.editorlm/skills/user/` takes precedence when it does not conflict with this workflow’s source protection, truthful verification, or external-action rules.
+Specialized actions support the workflow; they do not replace a required stage. A relevant procedure under `user Skills/` takes precedence when it does not conflict with this workflow’s source protection, truthful verification, or external-action rules.
 
 ## Handing control back to the user
 

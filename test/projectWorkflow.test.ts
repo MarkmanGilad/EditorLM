@@ -401,10 +401,10 @@ test("setup creates a compact project layout with all internal folders under .ed
     "sources",
     "work",
     ".editorlm",
-    ".editorlm/excluded",
+    "sources/excluded",
     ".editorlm/knowledge/corpus",
     ".editorlm/processed",
-    ".editorlm/skills/user",
+    "user Skills",
     ".editorlm/state",
     ".editorlm/templates/defaults",
     ".editorlm/tmp",
@@ -546,8 +546,8 @@ test("managed project guidance comes from packaged assets while project settings
     assert.match(settings, /^artifact_language: en\r?$/m);
     await assert.rejects(access(join(root, ".editorlm", "state", "project-settings.json")));
 
-    const userSkillPath = join(root, ".editorlm", "skills", "user", "preferred-method", "SKILL.md");
-    await mkdir(join(root, ".editorlm", "skills", "user", "preferred-method"), { recursive: true });
+    const userSkillPath = join(root, "user Skills", "preferred-method", "SKILL.md");
+    await mkdir(join(root, "user Skills", "preferred-method"), { recursive: true });
     const userSkill = "---\nname: preferred-method\ndescription: Follow the user's preferred method.\n---\n\n# User-owned skill\n";
     await writeFile(userSkillPath, userSkill, "utf8");
     await writeFile(join(root, "AGENTS.md"), "# Altered managed router\n", "utf8");
@@ -572,7 +572,7 @@ test("managed project guidance comes from packaged assets while project settings
     assert.equal(await readFile(userSkillPath, "utf8"), userSkill);
     assert.match(
       await readFile(join(root, ".agents", "skills", "preferred-method", "SKILL.md"), "utf8"),
-      /\.editorlm\/skills\/user\/preferred-method\/SKILL\.md/,
+      /user Skills\/preferred-method\/SKILL\.md/,
     );
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -634,8 +634,8 @@ test("restoring EditorLM workflow defaults preserves sources, knowledge, user sk
     await initializeProject(root, { conversation: "Hebrew", artifact: "English" });
     await writeFile(join(root, "AGENTS.md"), "# Changed workflow\n", "utf8");
     await writeFile(join(root, ".editorlm", "tools", "extract-source.py"), "# Changed managed tool\n", "utf8");
-    await mkdir(join(root, ".editorlm", "skills", "user", "my-method"), { recursive: true });
-    await writeFile(join(root, ".editorlm", "skills", "user", "my-method", "SKILL.md"), "# My user skill\n", "utf8");
+    await mkdir(join(root, "user Skills", "my-method"), { recursive: true });
+    await writeFile(join(root, "user Skills", "my-method", "SKILL.md"), "# My user skill\n", "utf8");
     await mkdir(join(root, "sources"), { recursive: true });
     await writeFile(join(root, "sources", "evidence.txt"), "Original evidence\n", "utf8");
     await writeFile(join(root, ".editorlm", "knowledge", "corpus", "NOTES.md"), "Existing summary\n", "utf8");
@@ -673,8 +673,8 @@ test("restoring EditorLM workflow defaults preserves sources, knowledge, user sk
     assert.equal(await readFile(join(root, ".editorlm", "tools", "build_hebrew_docx.py"), "utf8"), await readFile(join("resources", "project-shell", "tools", "build_hebrew_docx.py"), "utf8"));
     assert.equal(await readFile(join(root, ".editorlm", "tools", "build-evidence-pdf.py"), "utf8"), await readFile(join("resources", "project-shell", "tools", "build-evidence-pdf.py"), "utf8"));
     assert.equal(await readFile(join(root, ".editorlm", "tools", "finalize-document.py"), "utf8"), await readFile(join("resources", "project-shell", "tools", "finalize-document.py"), "utf8"));
-    await stat(join(root, ".editorlm", "skills", "user"));
-    assert.equal(await readFile(join(root, ".editorlm", "skills", "user", "my-method", "SKILL.md"), "utf8"), "# My user skill\n");
+    await stat(join(root, "user Skills"));
+    assert.equal(await readFile(join(root, "user Skills", "my-method", "SKILL.md"), "utf8"), "# My user skill\n");
     assert.equal(await readFile(join(root, "sources", "evidence.txt"), "utf8"), "Original evidence\n");
     assert.equal(await readFile(join(root, ".editorlm", "knowledge", "corpus", "NOTES.md"), "utf8"), "Existing summary\n");
     assert.equal(await readFile(join(root, "base", "original.md"), "utf8"), "Original base\n");
@@ -720,7 +720,7 @@ test("Stage 4 classifies sources without reading their contents", () => {
     "deliverables/final.pptx",
     "knowledge/generated.md",
     "knowledge/misplaced-source.pdf",
-    ".editorlm/excluded/not-for-this-project.pdf",
+    "sources/excluded/not-for-this-project.pdf",
     "planning/plan.md",
     "tools/README.md",
     "AGENTS.md",
@@ -752,16 +752,21 @@ test("layout version 2 excludes only direct reserved source-material subtrees", 
     "sources/starter/original.docx",
     "sources/EXAMPLES/model.pdf",
     "sources/Templates/style.docx",
+    "sources/excluded/ignored.pdf",
+    "sources/cases/excluded/evidence.pdf",
+    "user Skills/custom/SKILL.md",
     "sources/research/examples/evidence.pdf",
     "sources/cases/templates/exhibit.pdf",
     "work/report.md",
   ], 2);
 
   assert.deepEqual(inventory.unprocessed.map((item) => item.path), [
+    "sources/cases/excluded/evidence.pdf",
     "sources/cases/templates/exhibit.pdf",
     "sources/research/examples/evidence.pdf",
   ]);
   assert.deepEqual(inventory.needsPlacementReview, []);
+  assert.equal(inventory.excludedCount, 1);
 
   const legacy = collectSourceInventory(["sources/examples/model.pdf"], 1);
   assert.deepEqual(legacy.unprocessed.map((item) => item.path), ["sources/examples/model.pdf"]);
@@ -776,6 +781,10 @@ test("reserved source-material paths are rejected by direct processing tools", a
     assert.deepEqual(await processBasicSourcePath(root, "sources/starter/original.txt"), []);
     await assert.rejects(runSourceExtractor(root, "sources/starter/original.txt"), /Reserved source-material path is not evidence/);
     await assert.rejects(runOcrSource(root, "sources/starter/original.txt"), /Reserved source-material path is not evidence/);
+    await writeFile(join(root, "sources", "excluded", "original.txt"), "User-excluded document\n", "utf8");
+    assert.deepEqual(await processBasicSourcePath(root, "sources/excluded/original.txt"), []);
+    await assert.rejects(runSourceExtractor(root, "sources/excluded/original.txt"), /Reserved source-material path is not evidence/);
+    await assert.rejects(runOcrSource(root, "sources/excluded/original.txt"), /Reserved source-material path is not evidence/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

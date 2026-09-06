@@ -10,7 +10,7 @@ const userSkill = (description: string) => `---\nname: preferred-method\ndescrip
 
 test("visible user skills receive separate owned Codex and Claude discovery stubs", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-user-skills-"));
-  const source = join(root, ".editorlm", "skills", "user", "preferred-method", "SKILL.md");
+  const source = join(root, "user Skills", "preferred-method", "SKILL.md");
   try {
     await mkdir(dirname(source), { recursive: true });
     await writeFile(source, userSkill("Use the user's preferred method."), "utf8");
@@ -20,7 +20,7 @@ test("visible user skills receive separate owned Codex and Claude discovery stub
     const codex = await readFile(join(root, ".agents", "skills", "preferred-method", "SKILL.md"), "utf8");
     const claude = await readFile(join(root, ".claude", "skills", "preferred-method", "SKILL.md"), "utf8");
     assert.equal(codex, claude);
-    assert.match(codex, /\.editorlm\/skills\/user\/preferred-method\/SKILL\.md/);
+    assert.match(codex, /user Skills\/preferred-method\/SKILL\.md/);
     assert.match(codex, /^name: preferred-method$/m);
     const manifest = JSON.parse(await readFile(join(root, ".editorlm", "state", "user-skill-stubs.json"), "utf8"));
     assert.deepEqual(manifest.stubs.map((record: any) => record.host).sort(), ["claude-code", "codex"]);
@@ -40,7 +40,7 @@ test("visible user skills receive separate owned Codex and Claude discovery stub
 
 test("user-skill synchronization preserves invalid sources and foreign native skills", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-user-skills-safe-"));
-  const userRoot = join(root, ".editorlm", "skills", "user");
+  const userRoot = join(root, "user Skills");
   try {
     await mkdir(join(userRoot, "draft-method"), { recursive: true });
     await writeFile(join(userRoot, "draft-method", "SKILL.md"), "# Incomplete user skill\n", "utf8");
@@ -66,7 +66,7 @@ test("user-skill synchronization preserves invalid sources and foreign native sk
 
 test("removing a user skill retires only unchanged generated stubs", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-user-skills-retire-"));
-  const skillRoot = join(root, ".editorlm", "skills", "user", "preferred-method");
+  const skillRoot = join(root, "user Skills", "preferred-method");
   try {
     await mkdir(skillRoot, { recursive: true });
     await writeFile(join(skillRoot, "SKILL.md"), userSkill("A removable user skill."), "utf8");
@@ -75,7 +75,7 @@ test("removing a user skill retires only unchanged generated stubs", async () =>
     await syncUserSkillEnvelopes(root, ["codex", "claude-code"]);
     await assert.rejects(access(join(root, ".agents", "skills", "preferred-method", "SKILL.md")));
     await assert.rejects(access(join(root, ".claude", "skills", "preferred-method", "SKILL.md")));
-    assert.equal(isUserSkillPath(root, join(root, ".editorlm", "skills", "user", "new-skill", "SKILL.md")), true);
+    assert.equal(isUserSkillPath(root, join(root, "user Skills", "new-skill", "SKILL.md")), true);
     assert.equal(isUserSkillPath(root, join(root, "sources", "SKILL.md")), false);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -84,7 +84,7 @@ test("removing a user skill retires only unchanged generated stubs", async () =>
 
 test("a damaged user-skill receipt preserves existing native files without blocking other discovery", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-user-skills-receipt-"));
-  const source = join(root, ".editorlm", "skills", "user", "preferred-method", "SKILL.md");
+  const source = join(root, "user Skills", "preferred-method", "SKILL.md");
   const codex = join(root, ".agents", "skills", "preferred-method", "SKILL.md");
   try {
     await mkdir(dirname(source), { recursive: true });

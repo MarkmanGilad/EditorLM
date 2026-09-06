@@ -23,4 +23,6 @@ Read and follow both before performing project work.
 
 ## Managed and user files
 
-`AGENTS.md`, `.editorlm/PROJECT_MAP.md`, and `.agents/skills/editorlm-*/` are EditorLM-managed. Customize project behavior only through `.editorlm/PROJECT_SETTINGS.md` or `.editorlm/skills/user/`.
+`AGENTS.md`, `.editorlm/PROJECT_MAP.md`, and `.agents/skills/editorlm-*/` are EditorLM-managed. Customize project behavior only through `.editorlm/PROJECT_SETTINGS.md` or `user Skills/`.
+
+`sources/excluded/` holds user-excluded documents and is not processed or indexed. To include one as evidence, ask the user to move it to an ordinary folder under `sources/` first.

@@ -28,7 +28,10 @@ test("show EditorLM files removes only EditorLM-owned exclusions", () => {
   }, "show-editorlm");
 
   assert.deepEqual(updated, { "**/*.tmp": true });
-  assert.equal((editorLmFileExclusionKeys as readonly string[]).includes("**/.editorlm"), false);
+  assert.equal((editorLmFileExclusionKeys as readonly string[]).includes("**/.editorlm"), true);
+  assert.ok(editorLmFileExclusionKeys.includes("**/.agents"));
+  assert.ok(editorLmFileExclusionKeys.includes("**/.claude"));
+  assert.ok(!editorLmFileExclusionKeys.some(key => key.includes("user Skills")));
   assert.ok(editorLmFileExclusionKeys.includes("**/.editorlm/state"));
   assert.ok(!editorLmFileExclusionKeys.some((key) => key.includes("skills/user")));
 });
@@ -75,7 +78,7 @@ test("initialized panel has no hidden-file selector or workflow controls", () =>
 test("clean-view setup preserves unrelated exclusions and is idempotent", () => {
   const current = { "**/.editorlm": false, "**/private": true, "**/user-skill": { when: "README.md" } };
   const migrated = applyProjectFileVisibility(current, "clean");
-  assert.equal(migrated["**/.editorlm"], false);
+  assert.equal(migrated["**/.editorlm"], true);
   assert.equal(migrated["**/.editorlm/state"], true);
   assert.equal(migrated["**/private"], true);
   assert.deepEqual(migrated["**/user-skill"], { when: "README.md" });

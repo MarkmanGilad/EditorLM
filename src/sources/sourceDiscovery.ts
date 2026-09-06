@@ -15,6 +15,7 @@ export interface SourceInventory {
 }
 
 const ignoredTopLevelFolders = new Set([
+  "user Skills",
   ".editorlm", ".git", ".vscode", "base", "deliverables", "docs", "draft", "examples", "excluded", "knowledge", "planning", "skills", "templates", "tools", "work",
 ]);
 
@@ -43,7 +44,7 @@ export function collectSourceInventory(relativePaths: readonly string[], layoutV
     }
 
     const [topLevel] = relativePath.split("/");
-    if (relativePath.startsWith(".editorlm/excluded/")) {
+    if (relativePath.toLowerCase().startsWith("sources/excluded/")) {
       inventory.excludedCount += 1;
       continue;
     }

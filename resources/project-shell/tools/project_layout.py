@@ -3,7 +3,7 @@ import json
 import re
 from pathlib import PurePosixPath
 
-RESERVED = {"starter", "examples", "templates"}
+RESERVED = {"starter", "examples", "templates", "excluded"}
 
 def layout_version(project_root):
     try:

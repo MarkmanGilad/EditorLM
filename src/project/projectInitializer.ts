@@ -56,7 +56,7 @@ export async function initializeProject(
     writeIfMissing(join(rootPath, ".editorlm", "WORK_LOG.md"), buildWorkLog()),
     refreshManagedTools(rootPath),
     refreshManagedDocxTemplates(rootPath),
-    mkdir(join(rootPath, ".editorlm", "skills", "user"), { recursive: true }),
+    mkdir(join(rootPath, "user Skills"), { recursive: true }),
     writeWorkspaceSettings(rootPath, projectAlreadyInitialized ? "preserve" : "clean"),
   ]);
 }
@@ -72,7 +72,7 @@ export async function restoreEditorLmWorkflowDefaults(rootPath: string): Promise
     refreshManagedProjectAssets(rootPath, layoutVersion, { archiveLegacyRouter: true }),
     refreshManagedTools(rootPath),
     refreshManagedDocxTemplates(rootPath),
-    mkdir(join(rootPath, ".editorlm", "skills", "user"), { recursive: true }),
+    mkdir(join(rootPath, "user Skills"), { recursive: true }),
     writeWorkspaceSettings(rootPath, "preserve"),
   ]);
 }
@@ -152,7 +152,7 @@ export async function upgradeProjectSubjectStartGuidance(rootPath: string): Prom
   await upgradeWorkLogTemplate(rootPath);
   await Promise.all([
     refreshManagedTools(rootPath),
-    mkdir(join(rootPath, ".editorlm", "skills", "user"), { recursive: true }),
+    mkdir(join(rootPath, "user Skills"), { recursive: true }),
   ]);
   await ensureEditorLmGitIgnore(rootPath);
 }

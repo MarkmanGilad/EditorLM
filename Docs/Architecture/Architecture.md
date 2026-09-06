@@ -155,7 +155,7 @@ Exact-word search is not an EditorLM feature. Codex uses its existing Python and
 | `work/` | Every editable or generated project artifact and format | User and Codex |
 | `knowledge/` | Corpus map, general summaries, context-directed summaries | EditorLM-generated but user-readable |
 | `AGENTS.md`, `.agents/skills/editorlm-*/` | Managed Codex router and native activation envelopes; complete managed bodies remain server-side | EditorLM-managed and replaced collision-safely on update |
-| `.editorlm/PROJECT_SETTINGS.md`, `.editorlm/skills/user/` | Project-specific language/layout settings and user workflow customizations | Preserved on update; relevant user skills override overlapping defaults subject to safeguards |
+| `.editorlm/PROJECT_SETTINGS.md`, `user Skills/` | Project-specific language/layout settings and user workflow customizations | Preserved on update; relevant user skills override overlapping defaults subject to safeguards |
 | `.editorlm/` | Normalized text, source mappings, `index.sqlite`, and retained managed law source files without structured schedule JSON | EditorLM internal state |
 | `.git/` | Optional persistent history | Git |
 

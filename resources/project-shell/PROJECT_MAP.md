@@ -8,7 +8,7 @@
 ## Sources and processed knowledge
 
 - [Original sources](../sources/)
-- [Excluded documents](excluded/) — deliberately outside the active corpus
+- [Excluded documents](../sources/excluded/) — deliberately outside the active corpus
 - [Source registry](state/source-registry.json) — registered-file status and metadata
 - [Corpus map](knowledge/corpus/CORPUS_MAP.md) — exact processing status and links to knowledge artifacts
 - [Work log](WORK_LOG.md) — concise handoff and audit record
@@ -28,8 +28,8 @@
 ## Skills
 
 - Native EditorLM skill envelopes — separate hidden discovery metadata under `.agents/skills/` and `.claude/skills/`; each managed workflow loads its complete authenticated instructions through `get_skill`
-- [User skills](skills/user/) — visible, preserved user-created skills; EditorLM creates separate native discovery stubs for each selected agent, and relevant user procedures take precedence over overlapping defaults
+- [User skills](../user%20Skills/) — visible, preserved user-created skills; EditorLM creates separate native discovery stubs for each selected agent, and relevant user procedures take precedence over overlapping defaults
 
 ## Evidence rule
 
-Use material under `sources/` as evidence except the configured starter, examples, and templates subtrees. Use `.editorlm/excluded/` only when the user explicitly requests it.
+Use material under `sources/` as evidence except the direct starter, examples, templates, and excluded subtrees. Documents in `sources/excluded/` are not processed or indexed; move them to an ordinary source folder before including them as evidence.
