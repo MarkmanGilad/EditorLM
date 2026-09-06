@@ -22,6 +22,10 @@ test("Help dispatches one command and the localized guide closes without other a
     assert.deepEqual(messages.map(m => m.command), ["help"]);
     const html = gettingStartedHtml(locale);
     assert.ok(html.includes(`lang="${locale}" dir="${locale === "he" ? "rtl" : "ltr"}"`));
+    const opening = locale === "he"
+      ? "ניתן לשאול את הסוכן כיצד להמשיך ולקבל ממנו הנחיות."
+      : "You can ask the assistant how to continue and get guidance.";
+    assert.ok(html.includes(`</h1><p>${opening}</p><p>`), "Assistant guidance must come immediately after the title, before details");
     assert.match(html, locale === "he" ? /לכל שאלה נוספת, אפשר לשאול את הסוכן/ : /For any other question, just ask your assistant/);
     for (const folder of ["sources/", "sources/excluded/", "sources/starter/", "sources/examples/", "sources/templates/", "work/", "user Skills/"]) {
       assert.ok(html.includes(`<code>${folder}</code>`), folder);
