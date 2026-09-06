@@ -500,6 +500,7 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
     if (activeWelcomePanel === panel) activeWelcomePanel = undefined;
   });
   await refreshWelcomePanel(accountService, provider);
+  if (activeWelcomePanel !== panel) return;
 
   panel.webview.onDidReceiveMessage(async (message: { command?: string; email?: unknown; localToolsAccepted?: boolean; editorLmTokenCostsAccepted?: boolean }) => {
     if (activeWelcomePanel !== panel) return; // This tab may now belong to capability setup.
@@ -547,6 +548,15 @@ async function refreshWelcomePanel(accountService: EditorLmAccountService, provi
   const accountState = await accountService.state();
   const usageConsentAccepted = await hasUsageConsent();
   if (activeWelcomePanel !== panel || revision !== welcomeRenderRevision) return;
+  if (root && initialized && accountState === "active" && usageConsentAccepted) {
+    // Signing in again does not make an existing project a new installation.
+    // Detach before opening the guide so concurrent refreshes cannot reopen it.
+    activeWelcomePanel = undefined;
+    welcomeRenderRevision++;
+    panel.dispose();
+    await vscode.commands.executeCommand("editorlm.gettingStarted");
+    return;
+  }
   const state: Parameters<typeof getWelcomeHtml>[0] = {
     workspaceOpen: Boolean(root),
     initialized,

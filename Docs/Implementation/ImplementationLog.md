@@ -1,5 +1,19 @@
 # EditorLM Implementation Log
 
+## 2026-09-06 — Existing-project sign-in opens the general guide
+
+- After an active sign-in with usage consent in an initialized project, replace
+  the open legacy welcome/setup page with the existing Getting Started guide.
+  Detach the old panel before dispatch so concurrent refreshes open the guide once.
+- Keep consent, account-error and uninitialized-project screens unchanged; do not
+  automatically open the guide on ordinary background refreshes without a welcome tab.
+- Verification: TypeScript compilation and 12 focused welcome, guide, panel and
+  account-page tests passed, including English/Hebrew re-sign-in, concurrent refresh,
+  form-focus preservation and negative routing cases. No installed-host visual test.
+- Source-only change: installer 2.0.16 was not rebuilt or installed. Other pending
+  settings changes and the separate browser account-link investigation are not
+  covered by this verification.
+
 ## 2026-09-05 — Windows 1.4.3 test-candidate build
 
 - User approved release files, commit and push for testing; advanced `package.json`

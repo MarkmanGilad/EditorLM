@@ -4,6 +4,57 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { SignInFormController } from "../src/ui/signInForm.js";
 
+test("signing back into an initialized project replaces welcome with the guide once", async () => {
+  const source = await readFile("out/src/extension.js", "utf8");
+  const start = source.indexOf("async function refreshWelcomePanel(");
+  const end = source.indexOf("class EditorLmPanelProvider", start);
+  assert.ok(start >= 0 && end > start);
+  for (const locale of ["en", "he"]) {
+    const actions: string[] = [];
+    let state = "signed-out";
+    const panel = { dispose: () => actions.push("close welcome"), webview: { html: "" } };
+    const context = { activeWelcomePanel: panel, welcomeRenderRevision: 0, welcomeRenderStates: new WeakMap(),
+      getWorkspaceRoot: () => ({ fsPath: "existing-project" }),
+      getInitializationSnapshot: async () => ({ initialized: true }),
+      usageConsent_js_1: { hasUsageConsent: async () => true },
+      welcome_js_1: { getWelcomeHtml: JSON.stringify },
+      vscode: { commands: { executeCommand: async (id: string) => { actions.push(id); } } } };
+    const refresh = runInNewContext(`${source.slice(start, end)}; refreshWelcomePanel`, context);
+    const account = { state: async () => state };
+    const provider = { locale, signInFormState: {}, signInFormRevision: 0 };
+    await refresh(account, provider);
+    assert.deepEqual(actions, []);
+    assert.match(panel.webview.html, /signed-out/);
+    state = "active";
+    await Promise.all([refresh(account, provider), refresh(account, provider)]);
+    await refresh(account, provider);
+    assert.deepEqual(actions, ["close welcome", "editorlm.gettingStarted"]);
+    assert.equal(context.activeWelcomePanel, undefined);
+  }
+});
+
+test("welcome does not bypass consent, account problems, or uninitialized folders", async () => {
+  const source = await readFile("out/src/extension.js", "utf8");
+  const start = source.indexOf("async function refreshWelcomePanel(");
+  const end = source.indexOf("class EditorLmPanelProvider", start);
+  for (const [workspace, initialized, state, consent] of [
+    [true, true, "active", false], [true, false, "active", true],
+    [false, false, "active", true], [true, true, "missing", true],
+    [true, true, "unavailable", true], [true, true, "suspended", true],
+  ] as const) {
+    const panel = { webview: { html: "" }, dispose: () => assert.fail("Must keep welcome") };
+    const context = { activeWelcomePanel: panel, welcomeRenderRevision: 0, welcomeRenderStates: new WeakMap(),
+      getWorkspaceRoot: () => workspace ? { fsPath: "test-project" } : undefined,
+      getInitializationSnapshot: async () => ({ initialized }),
+      usageConsent_js_1: { hasUsageConsent: async () => consent },
+      welcome_js_1: { getWelcomeHtml: JSON.stringify },
+      vscode: { commands: { executeCommand: async () => assert.fail("Must not open guide") } } };
+    const refresh = runInNewContext(`${source.slice(start, end)}; refreshWelcomePanel`, context);
+    await refresh({ state: async () => state }, { locale: "en", signInFormState: {}, signInFormRevision: 0 });
+    assert.ok(panel.webview.html.length > 0);
+  }
+});
+
 test("background welcome refresh preserves input focus and draft, but feedback and reset render", async () => {
   const source = await readFile("out/src/extension.js", "utf8");
   const start = source.indexOf("async function refreshWelcomePanel(");
