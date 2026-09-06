@@ -3,6 +3,20 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { accountPageHtml } from "../src/ui/accountPage.js";
 
+test("usage refresh uses the filled primary button style before hover in both languages", () => {
+  for (const locale of ["en", "he"]) {
+    const html = accountPageHtml(locale);
+    const refresh = html.match(/<button\b[^>]*id="refresh-usage"[^>]*>/)?.[0];
+    assert.ok(refresh);
+    assert.doesNotMatch(refresh, /class="secondary"/);
+    const normalButtonStyle = html.match(/(?:^|\})button\{([^}]+)\}/)?.[1];
+    assert.ok(normalButtonStyle);
+    assert.match(normalButtonStyle, /background:var\(--vscode-button-background\)/);
+    assert.match(normalButtonStyle, /color:var\(--vscode-button-foreground\)/);
+    assert.match(html, /button:hover\{background:var\(--vscode-button-hoverBackground\)\}/);
+  }
+});
+
 test("account page is localized, dispatches only explicit choices and keeps Close available", () => {
   for (const locale of ["en", "he"]) {
     const html = accountPageHtml(locale);

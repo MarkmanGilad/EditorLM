@@ -3,7 +3,7 @@ export function accountUsageHtml(he: boolean): string {
   const t = (en: string, hebrew: string) => he ? hebrew : en;
   return `<section id="project-usage"><h2>${t("Usage in the current project", "שימוש בפרויקט הנוכחי")}</h2>
     <p class="hint">${t("Local token records, across accounts. This is not your account balance. Updates every two minutes while EditorLM is open.", "רישום טוקנים מקומי בפרויקט, גם לאחר החלפת חשבון. זו אינה יתרת החשבון. מתעדכן מדי שתי דקות כש־EditorLM פתוח.")}</p>
-    <button type="button" id="refresh-usage" class="secondary">${t("Refresh usage", "רענן שימוש")}</button>
+    <button type="button" id="refresh-usage">${t("Refresh usage", "רענן שימוש")}</button>
     <p id="usage-status" role="status">${t("Loading local usage…", "טוען נתוני שימוש מקומיים…")}</p>
     <p id="usage-meta"></p><h3>${t("Project totals by agent and model", "סיכום הפרויקט לפי סוכן ומודל")}</h3><div id="usage-totals" class="usage-table"></div>
     <details><summary>${t("Daily breakdown", "פירוט לפי יום")}</summary><div id="usage-daily" class="usage-table"></div></details>

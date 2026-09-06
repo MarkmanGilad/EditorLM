@@ -1,6 +1,9 @@
 # Local Project Token Usage
 
-Status: verified Windows/VSIX candidate 2.0.21 on 2026-09-06; no live installation performed.
+Status: verified Windows/VSIX candidate 2.0.22 on 2026-09-06; no live installation performed.
+
+Release 2.0.22 makes Refresh usage a filled primary button before hover; its
+behavior and measurements are unchanged. Includes the 2.0.21 guarded migration.
 
 Release 2.0.20 adds project-history prioritization and persistent project identity.
 The earlier 2.0.19 binaries do not contain these fixes.

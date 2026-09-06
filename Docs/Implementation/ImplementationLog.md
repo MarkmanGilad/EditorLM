@@ -1,5 +1,19 @@
 # EditorLM Implementation Log
 
+## 2026-09-06 — Release 2.0.22
+
+- Made Refresh usage use the normal filled primary-button style before hover,
+  in both languages. Removed only its secondary class; event handling and usage
+  calculations are unchanged. Added a focused default-style regression test.
+- Compile, capability preflight and all 42 focused account/panel/usage/history/
+  identity tests passed. Isolated VSIX loading/tokenizer/WASM, version/four-module
+  byte parity and Inno Setup compilation passed. Full regression not repeated;
+  installed visual acceptance remains pending.
+- Owner requested packaging, commit and push, including the previously local
+  2.0.21 history-start correction. Verified 2.0.22 EXE/VSIX hashes in Release
+  Readiness; superseded 2.0.21 pair retired, capabilities-1.4.0 preserved. No live
+  project changes, extension installation or manual service deployment.
+
 ## 2026-09-06 — Release 2.0.21
 
 - Focused correction for existing projects whose usage UUID was created after

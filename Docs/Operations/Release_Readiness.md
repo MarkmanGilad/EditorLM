@@ -1,6 +1,27 @@
 # Release Readiness
 
-## Current owner-test release — 2.0.21, 2026-09-06
+## Current owner-test release — 2.0.22, 2026-09-06
+
+Verified EXE/VSIX, not installed. The only new product change is the usage-refresh
+button's primary filled styling instead of theme-dependent secondary styling.
+The 2.0.21 folder-creation history migration remains included. No measurement,
+account, embedding, source-processing or installer behavior was changed.
+
+Compile, capability preflight, all 42 focused account/panel/usage/history/identity
+tests, isolated VSIX module/tokenizer/WASM execution, version/four-module byte
+parity and Inno Setup compilation passed. Full regression and native installed
+visual acceptance were not repeated. The owner requested packaging, commit and push;
+the push includes the previously local 2.0.21 commit.
+
+- `release/editorlm-2.0.22.vsix`: 19,673,108 bytes; SHA-256
+  `84a87129d7f51e1f3c58a444f6cff94ca612762bcb9ef4e909322de82a961766`.
+- `release/EditorLM-Setup-2.0.22.exe`: 19,436,488 bytes; SHA-256
+  `ff54b2f3156bed2be04e73965a3cb9dec35fc6c29bc1fa3842761f932198c4a5`.
+
+Retire superseded 2.0.21 installer pair after verification; preserve capabilities-1.4.0.
+No live project, extension installation or manual service deployment was performed.
+
+## Historical owner-test release — 2.0.21, 2026-09-06
 
 Packaged and verified; not installed by the development agent. Focused migration
 fix for existing-project usage: the original history window can start at current
