@@ -24,6 +24,7 @@ function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unk
     append(...items: unknown[]) { this.children.push(...items); }
   }
   const elements = new Map<string, Element>();
+  for (const id of ["agent-visibility", "manage-codex", "manage-claude-code"]) elements.set(id, new Element(id));
   elements.set("close-page", new Element("close-page"));
   for (const id of ["project-folder-step", "project-folder-title", "folder-error", "open-project", "folder-back"]) elements.set(id, new Element(id));
   elements.get("project-folder-step")!.hidden = true;
@@ -63,6 +64,55 @@ test("settings Close dismisses the page without submitting choices or completing
       assert.equal(page.messages.at(-1).action, "dismiss");
     }
   }
+});
+
+test("unselected-agent links open only native extension details and never submit choices", () => {
+  for (const locale of ["en", "he"]) {
+    for (const selected of ["codex", "claude-code"]) {
+      const other = selected === "codex" ? "claude-code" : "codex";
+      const page = render({ maintenance: true, revision: "settings", ids: [`provider.${selected}`] }, undefined, locale);
+      assert.equal(page.elements.get("agent-visibility")!.hidden, false);
+      assert.equal(page.elements.get(`manage-${selected}`)!.hidden, true);
+      assert.equal(page.elements.get(`manage-${other}`)!.hidden, false);
+      assert.match(page.html, /Disable \(Workspace\)/);
+      assert.match(page.html, /Enable \(Workspace\)/);
+      assert.match(page.html, locale === "he" ? /פרויקטים אחרים נשארים במצבם/ : /Other projects keep their own state/);
+      const before = page.messages.length;
+      const savedBefore = JSON.stringify(page.saved());
+      page.elements.get(`manage-${other}`)!.onclick!();
+      assert.equal(page.messages.length, before + 1);
+      assert.deepEqual(JSON.parse(JSON.stringify(page.messages.at(-1))), { action: "openAgentExtension", host: other });
+      assert.equal(JSON.stringify(page.saved()), savedBefore);
+      page.elements.get(`manage-${selected}`)!.onclick!();
+      assert.equal(page.messages.length, before + 1, "Hidden selected-agent links must not act");
+    }
+  }
+});
+
+test("agent guidance follows choices but stays hidden before a folder and during setup", () => {
+  const page = render({ maintenance: true, revision: "r", ids: ["provider.codex", "provider.claude-code"] });
+  assert.equal(page.elements.get("agent-visibility")!.hidden, true);
+  page.inputs[1].checked = false;
+  page.change("conversation");
+  assert.equal(page.elements.get("agent-visibility")!.hidden, false);
+  assert.deepEqual(page.messages.map(message => message.action), ["ready"]);
+  page.submit();
+  page.receive({ confirmationId: "confirm", summary: "Review" });
+  for (const state of [undefined, "downloading", "verifying", "applying", "checking_setup", "awaiting_host_reload", "failed"]) {
+    if (state) page.receive({ state });
+    assert.equal(page.elements.get("agent-visibility")!.hidden, true);
+    const before = page.messages.length;
+    page.elements.get("manage-claude-code")!.onclick!();
+    assert.equal(page.messages.length, before);
+  }
+  for (const state of ["cancelled", "completed"]) {
+    page.receive({ state });
+    assert.equal(page.elements.get("agent-visibility")!.hidden, false);
+  }
+  const fresh = render({ preProject: true, ids: ["provider.codex"] });
+  assert.equal(fresh.elements.get("agent-visibility")!.hidden, true);
+  fresh.elements.get("manage-claude-code")!.onclick!();
+  assert.deepEqual(fresh.messages.map(message => message.action), ["ready"]);
 });
 
 test("reinstall label is localized while keeping the existing repair action", () => {

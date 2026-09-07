@@ -79,6 +79,8 @@ export function activate(context: vscode.ExtensionContext): void {
     const chat = vscode.workspace.getConfiguration("chat");
     void configureEditorLmCopilotDefault(context.globalStorageUri.fsPath, {
       globalValue: chat.inspect<boolean>("disableAIFeatures")?.globalValue,
+      migrateExisting: !context.globalState.get<boolean>("editorlm.copilotProfileMigration.v1"),
+      onConfigured: () => context.globalState.update("editorlm.copilotProfileMigration.v1", true),
       applyToAllProfiles: vscode.workspace.getConfiguration("workbench.settings").get("applyToAllProfiles", []),
       update: () => chat.update("disableAIFeatures", true, vscode.ConfigurationTarget.Global),
     });

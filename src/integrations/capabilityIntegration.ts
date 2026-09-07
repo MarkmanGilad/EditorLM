@@ -14,6 +14,7 @@ import { claudeMcpRegistration } from "./claudeMcpConfig.js";
 import { persistClaudeMcpRegistration } from "./claudeMcpRegistration.js";
 import { enableEditorLmMcp, disableEditorLmMcp, applyInstallationMcpRegistration } from "./codexMcpRegistration.js";
 import { capabilitySetupHtml } from "../ui/capabilitySetup.js";
+import { openProjectAgentExtension } from "./projectAgentExtension.js";
 import { projectLanguage, setupOcrLanguages, validateOcrLanguages } from "../core/languages.js";
 import { readProjectSettings } from "../core/projectSettings.js";
 import { readProjectCapabilities, writeProjectCapabilities, type AgentHost } from "../capabilities/projectState.js";
@@ -314,6 +315,13 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
       }
       if (message.action === "catalog") { if (!confirmation) await refresh(message.locale === "he" ? "he" : "en"); return; }
       if (busy) return;
+      if (message.action === "openAgentExtension") {
+        const currentRoots = vscode.workspace.workspaceFolders;
+        const currentProject = currentRoots?.length === 1 && currentRoots[0].uri.scheme === "file" ? currentRoots[0].uri.fsPath : undefined;
+        await openProjectAgentExtension(message.host, project, currentProject,
+          extensionId => vscode.commands.executeCommand("extension.open", extensionId));
+        return;
+      }
       if (message.action === "chooseProject") {
         busy = true;
         try {

@@ -1,5 +1,7 @@
 # Windows Installer
 
+Release 2.0.26 applies the Copilot-off setting to existing independent EditorLM profiles as well as new ones, with a settings backup. See [Release 2.0.26](Release_2.0.26.md) for scope and verification.
+
 The 2.0.25 candidate now bundles the maintained RTF editor and sets it as the Markdown default. See [Release 2.0.25](Release_2.0.25.md) for package verification and VSIX-only update instructions. Clean-machine interactive acceptance remains pending.
 
 ## Live progress and clean Windows prerequisites (2.0.8)

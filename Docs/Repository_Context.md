@@ -10,6 +10,10 @@
 - [Release 2.0.25](Operations/Release_2.0.25.md): maintained RTF editor distribution, default associations, installer integration and verification.
 - [RTF Editor Pilot](Operations/RTF_Editor_Pilot.md): link recovery and Hebrew editor regression history.
 
+## Copilot and assistant visibility release 2.0.26
+
+- [Release 2.0.26](Operations/Release_2.0.26.md): existing-profile Copilot migration, assistant-management links and the audit of previously omitted changes.
+
 ## Purpose
 
 This is the navigation index for EditorLM's documentation. Every Markdown document under `Docs/` is listed here with its role and current state. Read the linked document before making a related decision, and update this index in the same change that adds, moves, renames, or retires a document.
