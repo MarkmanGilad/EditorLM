@@ -24,7 +24,16 @@ This release is built in an isolated worktree. Pending account, setup-agent-visi
 
 ## Delivery
 
-Built Windows EXE and matching VSIX 2.0.24. Managed skill catalog 28 is prepared for the managed service; the new transcription skill is version 1.0.0. Clean Windows Sandbox and real handwriting acceptance remain manual checks, not proven by unit tests.
+Built Windows EXE and matching VSIX 2.0.24. Managed skill catalog 28 is live on the managed service; the new transcription skill is version 1.0.0. Clean Windows Sandbox and real handwriting acceptance remain manual checks, not proven by unit tests.
+
+Publication verified on 2026-09-07:
+
+- Release commit `65e43ddadf2ff955e074ff7ddf78e8450c44c105` was pushed to `origin/main`.
+- GitHub Skill service run `34063993340` and Accounts and billing run `34063993313` both completed successfully.
+- Render automatically deployed that exact commit after CI: deployment `dep-daeui8rm8hqs73df4b00`, Live, 30.5 seconds. No service settings were changed for this release.
+- `https://skills.editorlm.com/healthz` returned `status: ok`, `skillCatalogRevision: 28`, `datasetVersion: 1.0.0`. This endpoint loads all skill bodies and included references; this is not an end-user sign-in or real-handwriting acceptance test.
+- The EXE reports ProductVersion 2.0.24. Release-directory copies match the hashes below. Older EXE/VSIX files were moved to `.test-runtime/superseded-by-2.0.24/`; independent capability packages were retained.
+- Comparing the new VSIX with 2.0.23, excluding line-ending and generated Python-cache differences, changes only package/version metadata, the managed OCR script and compiled managed-tool service. Unrelated UI and installation behavior are unchanged.
 
 SHA-256:
 
