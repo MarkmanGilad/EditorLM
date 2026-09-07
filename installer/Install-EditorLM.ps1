@@ -652,10 +652,13 @@ if ($RuntimeOnly) {
   return
 }
 
-$vsixFiles = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter "editorlm-*.vsix" -File)
+$vsixFiles = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter "editorlm-*.vsix" -File | Where-Object { $_.Name -match '^editorlm-\d+\.\d+\.\d+\.vsix$' })
 if ($vsixFiles.Count -ne 1) {
   throw "The installer folder must contain exactly one editorlm-<version>.vsix file."
 }
+
+$rtfVsix = Join-Path $PSScriptRoot "editorlm-rtf-3.3.2.vsix"
+if (-not (Test-Path -LiteralPath $rtfVsix -PathType Leaf)) { throw "Bundled RTF editor is missing." }
 
 $codeCommand = $null
 $currentStepName = "Preparing your EditorLM workspace"
@@ -723,6 +726,8 @@ try {
     Install-ProfileExtension $codeCommand $dependency.Id $dependency.Name -Force
   }
 
+  Install-ProfileExtension $codeCommand $rtfVsix "EditorLM RTF Markdown Editor" -Force
+
   Remove-LegacyProfileExtension $codeCommand "imfing.office-viewer-vscode"
 
   $currentStepName = "Installing EditorLM extensions"
@@ -743,7 +748,7 @@ try {
   }
   $installedExtensions = $listResult.Output
   # Agent extensions are chosen and verified later by capability setup.
-  foreach ($requiredExtension in @("silurus.office-open-xml-viewer", "pdconsec.vscode-print", "editorlm.editorlm")) {
+  foreach ($requiredExtension in @("silurus.office-open-xml-viewer", "pdconsec.vscode-print", "editorlm.rtf-markdown-editor", "editorlm.editorlm")) {
     if ($requiredExtension -notin $installedExtensions) {
       throw "Required extension '$requiredExtension' was not verified in the EditorLM profile."
     }

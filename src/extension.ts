@@ -416,10 +416,15 @@ async function openPdfAtPage(
   await vscode.workspace.fs.stat(resource);
 
   const requestId = pdfViewerProvider.prepareOpenAtPage(resource, target.page);
+  // VS Code otherwise reuses the same file tab in the adjacent group. Give
+  // each citation its own view identity while the provider reads the original.
+  const viewResource = resource.with({ query: new URLSearchParams({
+    editorlmPdfView: randomUUID(), request: String(requestId), page: String(target.page),
+  }).toString() });
   try {
     await vscode.commands.executeCommand(
       "vscode.openWith",
-      resource,
+      viewResource,
       editorLmPdfViewType,
       { preview: false, viewColumn: vscode.ViewColumn.Beside },
     );

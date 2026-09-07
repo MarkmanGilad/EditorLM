@@ -33,3 +33,6 @@ installer/
 release/
 scripts/
 python-requirements-dev.txt
+
+vendor/**
+resources/rtf-editor/**

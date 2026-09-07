@@ -453,8 +453,8 @@ test("project setup opens Office formats with the local OOXML Viewer by default"
       "ooxmlViewer.mcpServer.enabled": string;
     };
     assert.deepEqual(settings["workbench.editorAssociations"], {
-      "*.md": "vscode.markdown.preview.editor",
-      "*.markdown": "vscode.markdown.preview.editor",
+      "*.md": "editorlm-rtf-markdown-editor.editor",
+      "*.markdown": "editorlm-rtf-markdown-editor.editor",
       "*.pdf": "editorlm.pdfView",
       "*.docx": "ooxmlViewer.docxEditor",
       "*.xlsx": "ooxmlViewer.xlsxEditor",
@@ -476,6 +476,7 @@ test("project setup preserves existing workspace settings while enabling clean v
       "files.readonlyInclude": { "**/vendor/**": true },
       "workbench.editorAssociations": {
         "*.md": "default",
+        "*.markdown": "vscode.markdown.preview.editor",
         "*.docx": "office-viewer.docx",
         "*.pptx": "user.custom-pptx",
       },
@@ -505,6 +506,7 @@ test("project setup preserves existing workspace settings while enabling clean v
       ".editorlm/law/**": true,
     });
     assert.equal(settings["workbench.editorAssociations"]["*.md"], "default");
+    assert.equal(settings["workbench.editorAssociations"]["*.markdown"], "editorlm-rtf-markdown-editor.editor");
     assert.equal(settings["workbench.editorAssociations"]["*.docx"], "ooxmlViewer.docxEditor");
     assert.equal(settings["workbench.editorAssociations"]["*.pptx"], "user.custom-pptx");
     assert.equal(settings["editor.wordWrap"], "on");

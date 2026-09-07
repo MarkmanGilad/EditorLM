@@ -5,6 +5,11 @@
 - [Release 2.0.24](Operations/Release_2.0.24.md): focused OCR review recovery, handwriting guidance, verification and installer evidence.
 - [Handwriting Transcription](../gateway/skill-service/skills/handwriting-transcription/SKILL.md): standalone English source-reading skill, included whole by Source Processing, Review and Resolve Unclear Sources; user completion documents remain in the general resolution workflow.
 
+## Markdown editor release 2.0.25
+
+- [Release 2.0.25](Operations/Release_2.0.25.md): maintained RTF editor distribution, default associations, installer integration and verification.
+- [RTF Editor Pilot](Operations/RTF_Editor_Pilot.md): link recovery and Hebrew editor regression history.
+
 ## Purpose
 
 This is the navigation index for EditorLM's documentation. Every Markdown document under `Docs/` is listed here with its role and current state. Read the linked document before making a related decision, and update this index in the same change that adds, moves, renames, or retires a document.

@@ -354,7 +354,7 @@ async function openProjectFile(workspace: string, requestedPath: unknown): Promi
     throw codedError("invalid_project_file", "The requested project path is not a file.");
   }
   if (/\.(md|markdown)$/i.test(targetPath)) {
-    await vscode.commands.executeCommand("vscode.openWith", target, "vscode.markdown.preview.editor", { preview: false });
+    await vscode.commands.executeCommand("vscode.openWith", target, "editorlm-rtf-markdown-editor.editor", { preview: false });
   } else {
     await vscode.commands.executeCommand("vscode.open", target, { preview: false });
   }

@@ -2,8 +2,54 @@ import assert from "node:assert/strict";
 import * as path from "node:path";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { runInNewContext } from "node:vm";
 
 import { buildPdfPageLink, resolvePdfPageTarget } from "../src/integrations/pdfPageNavigation.js";
+
+test("separate PDF citation views keep their own pages when resolved out of order or restored", async () => {
+  class Uri {
+    constructor(readonly fsPath: string, readonly query = "") {}
+    static file(file: string) { return new Uri(file); }
+    static joinPath(uri: Uri, ...parts: string[]) { return new Uri(path.join(uri.fsPath, ...parts)); }
+    with(parts: { query?: string }) { return new Uri(this.fsPath, parts.query ?? this.query); }
+    toString() { return this.fsPath + (this.query ? `?${this.query}` : ""); }
+  }
+  const api = {
+    Uri,
+    window: { createOutputChannel: () => ({ appendLine() {}, dispose() {} }) },
+    workspace: { getConfiguration: () => ({ get: (_: string, fallback: unknown) => fallback }) },
+  };
+  const loaded = { exports: {} as any };
+  const localRequire = createRequire(__filename);
+  runInNewContext(await readFile("out/src/integrations/pdfViewer.js", "utf8"), {
+    module: loaded, exports: loaded.exports, URLSearchParams, process,
+    setTimeout: () => 0,
+    require: (id: string) => id === "vscode" ? api : localRequire(id),
+  });
+  const provider = new loaded.exports.EditorLmPdfViewerProvider({
+    extensionPath: process.cwd(), extensionUri: Uri.file(process.cwd()), subscriptions: [],
+  });
+  const source = Uri.file(path.resolve("sources", "דוח.pdf"));
+  const first = provider.prepareOpenAtPage(source, 7);
+  const second = provider.prepareOpenAtPage(source, 91);
+  function resolve(request: number, page: number) {
+    const uri = source.with({ query: `editorlmPdfView=view-${request}&request=${request}&page=${page}` });
+    const panel = { onDidDispose() {}, webview: {
+      options: {}, html: "", asWebviewUri: (value: Uri) => value,
+      onDidReceiveMessage() {}, postMessage() {},
+    } };
+    provider.resolveCustomEditor({ uri, onDidChange() {}, onDidDelete() {} }, panel);
+    const encoded = /data-config="([^"]+)"/.exec(panel.webview.html)![1];
+    return JSON.parse(encoded.replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">"));
+  }
+  assert.equal(resolve(second, 91).initialPage, 91);
+  const firstConfig = resolve(first, 7);
+  assert.equal(firstConfig.initialPage, 7);
+  assert.equal(firstConfig.url, source.toString(), "view identity must not enter the source-file URL");
+  assert.equal(resolve(999, 42).initialPage, 42, "restored tabs need no live pending request");
+  assert.equal(resolve(1000, -1).initialPage, undefined);
+});
 
 test("PDF page links retain a Unicode project-relative path and exact page", () => {
   const relativePath = "sources/Medical Report/מסמכים רפואיים.pdf";
@@ -57,7 +103,8 @@ test("the packaged EditorLM viewer waits for PDF.js pages before applying the re
   assert.match(providerSource, /supportsMultipleEditorsPerDocument:\s*true/);
   assert.match(providerSource, /const requests = this\.pendingPages\.get\(key\) \?\? \[\]/);
   assert.match(providerSource, /EditorLM PDF Navigation/);
-  assert.match(extensionSource, /prepareOpenAtPage\(resource, target\.page\)[\s\S]*"vscode\.openWith",\s*resource,[\s\S]*viewColumn:\s*vscode\.ViewColumn\.Beside/);
+  assert.match(extensionSource, /prepareOpenAtPage\(resource, target\.page\)[\s\S]*"vscode\.openWith",\s*viewResource,[\s\S]*viewColumn:\s*vscode\.ViewColumn\.Beside/);
+  assert.match(extensionSource, /editorlmPdfView: randomUUID\(\)/);
   assert.doesNotMatch(extensionSource, /navigateOpenPanel\(resource, target\.page\)/);
   assert.doesNotMatch(extensionSource, /matchingTabs/);
   assert.doesNotMatch(extensionSource, /resource\.with\(\{ fragment: `page=/);

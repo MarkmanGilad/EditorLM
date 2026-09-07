@@ -92,7 +92,15 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
   resolveCustomEditor(document: PdfDocument, panel: vscode.WebviewPanel): void {
     const key = this.documentKey(document.uri);
     const requests = this.pendingPages.get(key);
-    const initialPage = requests?.shift()?.page;
+    const viewParameters = new URLSearchParams(document.uri.query);
+    const isCitationView = viewParameters.has("editorlmPdfView");
+    const requestIndex = isCitationView
+      ? (requests?.findIndex(request => request.id === Number(viewParameters.get("request"))) ?? -1)
+      : 0;
+    const queuedPage = requestIndex >= 0 ? requests?.splice(requestIndex, 1)[0]?.page : undefined;
+    // Restored citation tabs retain their requested page even after host restart.
+    const restoredPage = isCitationView ? Number(viewParameters.get("page")) : undefined;
+    const initialPage = queuedPage ?? (Number.isSafeInteger(restoredPage) && restoredPage! > 0 ? restoredPage : undefined);
     if (requests?.length === 0) this.pendingPages.delete(key);
     const documentPanels = this.panels.get(key) ?? new Set<vscode.WebviewPanel>();
     documentPanels.add(panel);
@@ -139,10 +147,11 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
     const assets = (...segments: string[]) => webview.asWebviewUri(
       vscode.Uri.joinPath(this.context.extensionUri, "resources", "pdf-viewer", "assets", ...segments),
     );
-    const configuration = vscode.workspace.getConfiguration("editorlm", documentUri);
+    const sourceUri = documentUri.with({ query: "", fragment: "" });
+    const configuration = vscode.workspace.getConfiguration("editorlm", sourceUri);
     const config: PdfViewerConfig = {
-      url: webview.asWebviewUri(documentUri).toString(),
-      docBaseUrl: webview.asWebviewUri(documentUri).toString(),
+      url: webview.asWebviewUri(sourceUri).toString(),
+      docBaseUrl: webview.asWebviewUri(sourceUri).toString(),
       defaultZoomValue: configuration.get("pdfDefaultZoomValue", "auto"),
       sidebarViewOnLoad: configuration.get("pdfSidebarViewOnLoad", 0),
       initialPage,
