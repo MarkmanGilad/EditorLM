@@ -79,8 +79,10 @@ export function activate(context: vscode.ExtensionContext): void {
     const chat = vscode.workspace.getConfiguration("chat");
     void configureEditorLmCopilotDefault(context.globalStorageUri.fsPath, {
       globalValue: chat.inspect<boolean>("disableAIFeatures")?.globalValue,
+      migrateExisting: !context.globalState.get<boolean>("editorlm.assistantPanelRestore.v2"),
+      onConfigured: () => context.globalState.update("editorlm.assistantPanelRestore.v2", true),
       applyToAllProfiles: vscode.workspace.getConfiguration("workbench.settings").get("applyToAllProfiles", []),
-      update: () => chat.update("disableAIFeatures", true, vscode.ConfigurationTarget.Global),
+      update: () => chat.update("disableAIFeatures", false, vscode.ConfigurationTarget.Global),
     });
   }
   const closeWelcomeTimer = setTimeout(() => void closeMicrosoftWelcomeTabs(), 250);
@@ -416,10 +418,15 @@ async function openPdfAtPage(
   await vscode.workspace.fs.stat(resource);
 
   const requestId = pdfViewerProvider.prepareOpenAtPage(resource, target.page);
+  // VS Code otherwise reuses the same file tab in the adjacent group. Give
+  // each citation its own view identity while the provider reads the original.
+  const viewResource = resource.with({ query: new URLSearchParams({
+    editorlmPdfView: randomUUID(), request: String(requestId), page: String(target.page),
+  }).toString() });
   try {
     await vscode.commands.executeCommand(
       "vscode.openWith",
-      resource,
+      viewResource,
       editorLmPdfViewType,
       { preview: false, viewColumn: vscode.ViewColumn.Beside },
     );
