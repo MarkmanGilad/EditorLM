@@ -476,6 +476,36 @@ function Ensure-EditorLmProfile([string]$CodeCommand) {
   throw "VS Code did not create the '$editorLmProfile' profile within 15 seconds."
 }
 
+function Set-NewEditorLmProfileDefaults([string]$CodeCommand) {
+  # Called only for a profile created by this installation. Never overwrite a
+  # settings file, change the default profile, or disable third-party agents.
+  try {
+    $installation = Resolve-VsCodeInstallation $CodeCommand
+    if (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $installation.Executable) 'data')) { return }
+    $userRoot = Join-Path $env:APPDATA 'Code\User'
+    $registryPath = Join-Path $userRoot 'globalStorage\storage.json'
+    $registry = Get-Content -Raw -LiteralPath $registryPath | ConvertFrom-Json
+    $profiles = @($registry.userDataProfiles | Where-Object { $_.name -eq $editorLmProfile })
+    if ($profiles.Count -ne 1) { return }
+    $profile = $profiles[0]
+    # A single relative profile directory only; reject unknown registry shapes.
+    if ($profile.location -notmatch '^[a-zA-Z0-9_-]+$') { return }
+    if ($profile.PSObject.Properties['useDefaultFlags'] -and $profile.useDefaultFlags -and
+        $profile.useDefaultFlags.PSObject.Properties['settings'] -and $profile.useDefaultFlags.settings) { return }
+    $settingsPath = Join-Path (Join-Path (Join-Path $userRoot 'profiles') $profile.location) 'settings.json'
+    $content = [System.Text.Encoding]::UTF8.GetBytes("{`n  `"chat.disableAIFeatures`": false`n}`n")
+    # CreateNew is atomic: an existing or concurrently created file is preserved.
+    $stream = [System.IO.File]::Open($settingsPath, [System.IO.FileMode]::CreateNew,
+      [System.IO.FileAccess]::Write, [System.IO.FileShare]::Read)
+    try { $stream.Write($content, 0, $content.Length) } finally { $stream.Dispose() }
+    Write-Host 'The shared Chat, Claude and Codex sidebar is enabled in the new EditorLM profile.'
+  } catch {
+    # Unknown/locked settings do not justify overwriting user data or failing
+    # the rest of the installation.
+    Write-Host 'Existing or unavailable profile settings were preserved; the Copilot default was not changed.'
+  }
+}
+
 function ConvertTo-ProcessQuotedArgument([string]$Argument) {
   if ($Argument.Contains('"')) {
     throw "VS Code CLI arguments cannot contain a double quote."
@@ -695,6 +725,7 @@ try {
     # A missing named profile can only be created by opening VS Code. This is
     # the one visible window used for the rest of a clean installation.
     Ensure-EditorLmProfile $codeCommand
+    Set-NewEditorLmProfileDefaults $codeCommand
   }
 
   $currentStepName = "Preparing local processing tools (Python, OCR)"
@@ -709,6 +740,13 @@ try {
   Install-EditorLmNodeRuntime
   Install-EditorLmPandocRuntime
   Install-EditorLmPdfRenderer
+
+  # Apply to an existing named profile too, after Python is available.
+  $profileCodeLayout = Resolve-VsCodeInstallation $codeCommand
+  if (-not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $profileCodeLayout.Executable) "data") -PathType Container)) {
+    & $runtimePython (Join-Path $PSScriptRoot "configure-editorlm-profile.py") --user-root (Join-Path $env:APPDATA "Code\User")
+    if ($LASTEXITCODE -ne 0) { throw "Could not configure the EditorLM Copilot setting. Existing settings backup was retained if a change was attempted." }
+  }
 
   $currentStepName = "Installing supporting extensions"
   Set-WelcomeContent -CompletedSteps @(

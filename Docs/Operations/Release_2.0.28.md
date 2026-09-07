@@ -15,3 +15,8 @@ TypeScript compilation and all six focused profile, migration and installer test
 VSIX SHA-256: `baf079a73ff02bcf8a8b4ff2c3bd7a70fd531242c5169ddc4bc9c3d879e8c5c2`.
 
 The installed VS Code implementation exposes per-container pinning through its internal composite-bar context menu. No public extension API or registered command for hiding only Chat was identified; the VSIX does not edit internal layout storage.
+
+## Installed-window follow-up
+
+In the Osmo 5 workspace, the profile setting was confirmed false but the secondary sidebar retained a separate closed layout state. Version 2.0.28 does not reopen that saved layout automatically. The user reported opening it using the sidebar button; visibility of each agent tab was not independently verified.
+
