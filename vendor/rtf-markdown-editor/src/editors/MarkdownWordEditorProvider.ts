@@ -91,7 +91,9 @@ export class MarkdownWordEditorProvider implements vscode.CustomEditorProvider {
     });
 
     webviewPanel.webview.onDidReceiveMessage((message: MessageFromWebview) => {
-      this.handleWebviewMessage(message, webviewDocument, webviewPanel);
+      void this.handleWebviewMessage(message, webviewDocument, webviewPanel).catch(error => {
+        void vscode.window.showErrorMessage(`Unable to save or update the Markdown document: ${error}`);
+      });
     });
   }
 
@@ -134,7 +136,7 @@ export class MarkdownWordEditorProvider implements vscode.CustomEditorProvider {
     };
   }
 
-  private handleWebviewMessage(
+  private async handleWebviewMessage(
     message: MessageFromWebview,
     document: WebviewDocument,
     panel: vscode.WebviewPanel
@@ -169,16 +171,16 @@ export class MarkdownWordEditorProvider implements vscode.CustomEditorProvider {
         break;
 
       case 'contentChanged':
-        console.log('[DEBUG] contentChanged received, HTML length:', (message.html || '').length);
-        console.log('[DEBUG] HTML sample:', (message.html || '').substring(0, 1000));
-        document.updateContent(message.html || '', message.mermaidSources || {});
-        console.log('[DEBUG] Calling save()');
-        document.save();
-        console.log('[DEBUG] Save completed');
-        break;
-
       case 'requestSaveNow':
-        document.save();
+        if (message.html !== undefined) {
+          document.updateContent(message.html, message.mermaidSources || {});
+          this._onDidChangeCustomDocument.fire({ document });
+        }
+        // Let VS Code invoke saveCustomDocument and clear its dirty indicator.
+        // Direct disk writes bypass that lifecycle and leave a stale dirty tab.
+        if (!await vscode.workspace.save(document.uri)) {
+          throw new Error('VS Code did not complete the save. The document remains unsaved.');
+        }
         break;
 
       case 'updateMermaid':
@@ -858,6 +860,7 @@ class WebviewDocument extends vscode.Disposable implements vscode.CustomDocument
       this._contentHash = hashContent(this._documentData);
     } catch (error) {
       vscode.window.showErrorMessage(`Failed to save file: ${error}`);
+      throw error;
     }
   }
 

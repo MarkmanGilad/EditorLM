@@ -3,9 +3,9 @@
   "commit": "5a7a5283aa6bcbc3b470614d67acf627dfdc6689",
   "version": "3.3.1",
   "patch": "rtf-3.3.1-editorlm.patch",
-  "status": "maintained source integrated; EditorLM 2.0.25 bundles editorlm.rtf-markdown-editor 3.3.2",
+  "status": "EditorLM 2.0.27 bundles editorlm.rtf-markdown-editor 3.3.3 with VS Code save lifecycle and toolbar fixes",
   "maintainedSource": "vendor/rtf-markdown-editor",
   "distribution": "editorlm.rtf-markdown-editor",
-  "distributionVersion": "3.3.2",
+  "distributionVersion": "3.3.3",
   "excluded": "Upstream AI PDF chat and restricted skill resources are not distributed"
 }

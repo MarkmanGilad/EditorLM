@@ -687,7 +687,7 @@ if ($vsixFiles.Count -ne 1) {
   throw "The installer folder must contain exactly one editorlm-<version>.vsix file."
 }
 
-$rtfVsix = Join-Path $PSScriptRoot "editorlm-rtf-3.3.2.vsix"
+$rtfVsix = Join-Path $PSScriptRoot "editorlm-rtf-3.3.3.vsix"
 if (-not (Test-Path -LiteralPath $rtfVsix -PathType Leaf)) { throw "Bundled RTF editor is missing." }
 
 $codeCommand = $null

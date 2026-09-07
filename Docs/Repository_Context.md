@@ -14,6 +14,10 @@
 
 - [Release 2.0.26](Operations/Release_2.0.26.md): existing-profile Copilot migration, assistant-management links and the audit of previously omitted changes.
 
+## Markdown save controls 2.0.27
+
+- [Release 2.0.27](Operations/Release_2.0.27.md): explicit Save button, Hebrew shortcut handling and VS Code dirty-state synchronization.
+
 ## Purpose
 
 This is the navigation index for EditorLM's documentation. Every Markdown document under `Docs/` is listed here with its role and current state. Read the linked document before making a related decision, and update this index in the same change that adds, moves, renames, or retires a document.

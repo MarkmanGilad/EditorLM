@@ -101,6 +101,13 @@ async function hostTests() {
     await page.waitForFunction(()=>document.querySelector('.ProseMirror h1').textContent.includes('נוסף'));
     const reloaded=await page.$$eval('.ProseMirror a',els=>els.map(e=>e.getAttribute('href')));
     assert.deepEqual(reloaded,links);
+    await new Promise(r=>setTimeout(r,200));
+    await page.click('.ProseMirror h1');await page.keyboard.press('End');await page.keyboard.type(' saved');
+    await page.evaluate(()=>document.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyS',key:'ד',ctrlKey:true,bubbles:true,cancelable:true})));
+    await page.waitForFunction(()=>window.sent.some(m=>m.type==='requestSaveNow' && m.html?.includes('saved')));
+    await page.keyboard.type(' button');
+    await page.click('#save-document-btn');
+    await page.waitForFunction(()=>window.sent.some(m=>m.type==='requestSaveNow' && m.html?.includes('button')));
     await page.screenshot({path:path.join(output,'link-fix.png'),fullPage:true});
     const documents=[];
     for(const name of (work ? fs.readdirSync(work).filter(n=>n.endsWith('.md')) : [])) {
@@ -125,7 +132,7 @@ async function hostTests() {
       }
       documents.push({name,links:before.length,tableLinks,pdfLinks:before.filter(h=>h.startsWith('vscode:')).length,cycles:3});
     }
-    const result={host,fixtureLinks:7,navigationDoesNotSave:true,initialLayoutDoesNotDirty:true,repeatedBlurDoesNotSave:true,tableClickDispatchOnce:true,editSyncBeforeBlur:true,editSaveReload:true,documents,browserErrors};
+    const result={host,fixtureLinks:7,hebrewSaveShortcut:true,saveToolbarButton:true,navigationDoesNotSave:true,initialLayoutDoesNotDirty:true,repeatedBlurDoesNotSave:true,tableClickDispatchOnce:true,editSyncBeforeBlur:true,editSaveReload:true,documents,browserErrors};
     fs.writeFileSync(path.join(output,'results.json'),JSON.stringify(result,null,2));
     console.log('LINK_FIX_RESULTS '+JSON.stringify(result));
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve));}

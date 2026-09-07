@@ -732,6 +732,14 @@ function setupUIHandlers() {
 
 function createToolbar(container: HTMLElement) {
   container.innerHTML = '';
+  const saveButton = document.createElement('button');
+  saveButton.className = 'toolbar-btn';
+  saveButton.id = 'save-document-btn';
+  saveButton.type = 'button';
+  saveButton.title = 'Save document / שמירה (Ctrl+S)';
+  saveButton.setAttribute('aria-label', 'Save document');
+  saveButton.textContent = '💾 Save';
+  container.appendChild(saveButton);
 
   // Text formatting group
   const formatGroup = document.createElement('div');
@@ -821,6 +829,7 @@ function createToolbar(container: HTMLElement) {
 
 function attachToolbarEventListeners() {
   if (!editor) return;
+  document.getElementById('save-document-btn')?.addEventListener('click', requestManualSave);
 
   // Prevent toolbar buttons from stealing keyboard focus on `mousedown`.
   // Browsers focus the clicked control before firing `click`, which makes
@@ -1803,6 +1812,25 @@ function setupSaveOnCloseHandlers() {
   window.addEventListener('beforeunload', () => { saveContent(); });
 }
 
+function requestManualSave() {
+  if (!editor || isLoadingContent) return;
+  vscode.postMessage({
+    type: 'requestSaveNow',
+    ...(pendingUserSave ? { html: editor.getHTML(), mermaidSources } : {}),
+  } as MessageFromWebview);
+  pendingUserSave = false;
+}
+
+// Match the physical key too: with a Hebrew layout event.key is not "s".
+document.addEventListener('keydown', (event: KeyboardEvent) => {
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey &&
+      (event.code === 'KeyS' || event.key.toLowerCase() === 's')) {
+    event.preventDefault();
+    event.stopPropagation();
+    requestManualSave();
+  }
+}, true);
+
 function saveContent() {
   if (!editor || isLoadingContent || !pendingUserSave) return;
 
@@ -1810,14 +1838,6 @@ function saveContent() {
 
   // LOG THE FULL HTML FOR DEBUGGING
   console.log('[SaveContent] Full HTML being sent to extension:', html);
-
-  // Check if content is empty - if so, try to redo to restore content
-  const textContent = editor.state.doc.textContent.trim();
-  if (!textContent || html === '<p></p>' || html === '<p style="text-align: right;"></p>') {
-    console.log('[SaveContent] Content is empty, attempting redo to restore');
-    editor.commands.redo();
-    return; // Don't save empty content
-  }
 
   // Log image tags in the HTML
   const imgMatches = html.match(/<img[^>]*>/gi);
