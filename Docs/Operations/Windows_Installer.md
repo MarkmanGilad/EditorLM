@@ -1,5 +1,10 @@
 # Windows Installer
 
+The private Python version pinned by the installer and `pythonVersion` in
+`src/tools/managedToolService.ts` must be updated together. Managed tools compare
+the running Python version exactly with `EDITORLM_MANAGED_RUNTIME_VERSION`; a
+patch-version mismatch also fails the runtime check.
+
 Release 2.0.26 applies the Copilot-off setting to existing independent EditorLM profiles as well as new ones, with a settings backup. See [Release 2.0.26](Release_2.0.26.md) for scope and verification.
 
 The 2.0.25 candidate now bundles the maintained RTF editor and sets it as the Markdown default. See [Release 2.0.25](Release_2.0.25.md) for package verification and VSIX-only update instructions. Clean-machine interactive acceptance remains pending.
@@ -7,7 +12,7 @@ The 2.0.25 candidate now bundles the maintained RTF editor and sets it as the Ma
 The canonical Windows installer is the single-window Inno Setup executable
 `release/EditorLM-Setup-<version>.exe`, built around the matching VSIX. It is
 unsigned; Windows SmartScreen may show an unknown-publisher warning. The current
-verified pair is EXE 2.0.22 and VSIX 2.0.23 (see [Release Readiness](Release_Readiness.md)).
+verified development-test pair is EXE 2.1.0 and VSIX 2.1.0 (see [Release Readiness](Release_Readiness.md)).
 Release history for the 2.0.x candidates is archived in
 [Release History 2.0.x](../Archive/Release_History_2.0.x_2026-09-05_06.md).
 

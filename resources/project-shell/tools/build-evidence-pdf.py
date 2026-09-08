@@ -133,7 +133,7 @@ def write_failure_log(root, selection_relative):
             pass
         log = safe_path(root, f'.editorlm/tmp/evidence-publish/{name}.log')
         log.parent.mkdir(parents=True, exist_ok=True)
-        with log.open('a', encoding='utf-8') as stream:
+        with log.open('w', encoding='utf-8') as stream:
             stream.write(datetime.now(timezone.utc).isoformat() + '\n' + traceback.format_exc() + '\n')
     except Exception:
         pass  # Diagnostics must not replace the original failure.
@@ -142,8 +142,9 @@ def write_failure_log(root, selection_relative):
 def build(root, selection_relative):
     try:
         return _build(root, selection_relative)
-    except EvidenceError:
-        write_failure_log(root, selection_relative)
+    except EvidenceError as error:
+        if error.code in ('evidence_pdf_failed', 'evidence_publish_failed', 'evidence_recovery_conflict', 'evidence_render_failed'):
+            write_failure_log(root, selection_relative)
         raise
     except Exception:
         write_failure_log(root, selection_relative)
@@ -211,10 +212,9 @@ def _build(root, selection_relative):
                 if renderer and error.version is None:
                     error.version, error.version_status = renderer.version, renderer.version_status
                 raise
-            except Exception:
-                write_failure_log(root, selection_relative)
+            except Exception as error:
                 raise EvidenceError('evidence_pdf_failed', renderer.version if renderer else None,
-                                    renderer.version_status if renderer else None) from None
+                                    renderer.version_status if renderer else None) from error
 
 
 def assemble(root, selection, groups, sources, directory, renderer, deadline):
@@ -305,7 +305,7 @@ def assemble(root, selection, groups, sources, directory, renderer, deadline):
     return pdf, pages, sections, index, outlines
 
 
-def publish_file(source, target, deadline):
+def publish_file(source, target):
     """Exclusive publication even where hard links are unsupported."""
     try:
         os.link(source, target)
@@ -319,11 +319,10 @@ def publish_file(source, target, deadline):
     with target.open('xb') as out:
         with source.open('rb') as inp:
             for block in iter(lambda: inp.read(1024 * 1024), b''):
-                deadline.check()
                 out.write(block)
         out.flush()
         os.fsync(out.fileno())
-    check(sha256(target, deadline) == sha256(source, deadline), 'evidence_publish_failed')
+    check(sha256(target) == sha256(source), 'evidence_publish_failed')
 
 
 def publish(root, pdf, output, manifest_path, transaction_path, manifest, directory, deadline):
@@ -336,13 +335,14 @@ def publish(root, pdf, output, manifest_path, transaction_path, manifest, direct
     pending = directory / 'transaction.json'
     pending.write_text(json.dumps(transaction), encoding='utf-8')
     deadline.check()
-    # Hard links publish without replacing files that appeared during the operation.
+    # Admit publication before the 90s deadline, then finish the transaction without
+    # internal timeouts. The service still enforces its 120s outer process limit.
     try:
-        publish_file(pending, transaction_path, deadline)
-        publish_file(temporary_manifest, manifest_path, deadline)
+        publish_file(pending, transaction_path)
+        publish_file(temporary_manifest, manifest_path)
         if os.environ.get('EDITORLM_TEST_MODE') == '1' and os.environ.get('EDITORLM_TEST_INTERRUPT_AFTER_MANIFEST') == '1':
             os._exit(86)
-        publish_file(pdf, output, deadline)
+        publish_file(pdf, output)
     except Exception:
         # Recovery only removes our hash-matching orphan; never someone else's output.
         try:

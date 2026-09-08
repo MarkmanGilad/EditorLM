@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+- [Release 2.1.0](Operations/Release_2.1.0.md): Windows development user-test candidate, signed capability packages, verification and remaining acceptance.
+
 - [Managed skills consolidation audit](Document_plan/Skills_Consolidation_Audit.md): canonical rule destinations, per-file removed-sentence accounting and local validation for the 2026-09-08 skill wording update.
 
 ## Assistant sidebar restoration 2.0.28
@@ -50,7 +52,7 @@ Every current-state document describes the system after all corrections to date;
 
 ## Current position
 
-Source version **2.0.23** (Windows x64; VSIX 2.0.23 and EXE 2.0.22 verified in `release/`; capability packages 1.4.0). Stages 1–10, 13, 18–22 and 24 are delivered; Stage 23 (macOS) is deferred; Stage 11 is unplanned. The free Windows beta is live: e-mail self-signup with a 2,000,000-token grant per verified account, the account website at `app.editorlm.com`, the managed service at `skills.editorlm.com` and the embedding Edge Function are deployed. Remaining installed-host and hosted acceptance checks are release gates in [Release Readiness](Operations/Release_Readiness.md) and [Accounts and Billing — Future Plans](Accounts_and_Billing/Future_Plans.md). The dated work record is the [Implementation Log](Implementation/ImplementationLog.md).
+Source version **2.1.0** (matching Windows EXE and VSIX verified; capabilities 2.1.0 signed and staged, server publication separate). Stages 1–10, 13, 18–22 and 24 are delivered; Stage 23 (macOS) is deferred; Stage 11 is unplanned. The free Windows beta is live: e-mail self-signup with a 2,000,000-token grant per verified account, the account website at `app.editorlm.com`, the managed service at `skills.editorlm.com` and the embedding Edge Function are deployed. Remaining installed-host and hosted acceptance checks are release gates in [Release Readiness](Operations/Release_Readiness.md) and [Accounts and Billing — Future Plans](Accounts_and_Billing/Future_Plans.md). The dated work record is the [Implementation Log](Implementation/ImplementationLog.md).
 
 Project layout in a user project: `sources/`, `work/`, a visible root-level `user Skills/`, and hidden `.editorlm/`, `.agents/` and `.claude/` trees; `sources/excluded/`, `starter/`, `examples/` and `templates/` are optional reserved subtrees outside the corpus. The Getting Started guide opens after setup and from the panel's Help icon. See [Project Lifecycle](Product/Project_Lifecycle.md).
 
@@ -104,7 +106,7 @@ Project layout in a user project: `sources/`, `work/`, a visible root-level `use
 
 | Document | Purpose |
 | --- | --- |
-| [Release Readiness](Operations/Release_Readiness.md) | Current release artifacts and the standing evaluations that gate a release beyond the closed beta. |
+| [Release Readiness](Operations/Release_Readiness.md) | Current release artifacts, standing evaluations and pending document-workflow runtime, publication and packaging checks. |
 | [Stage 12 — Evaluation, Privacy, and Packaging](Operations/12_Evaluation_Privacy_and_Packaging.md) | The detailed evaluation procedures behind the release gate. |
 | [Windows Installer](Operations/Windows_Installer.md) | The canonical Windows installer: product flow, prerequisites, safety, packaging, uninstall, the clean-machine Sandbox harness, signing key and publication tooling. |
 | [Windows Beta Handoff](Operations/Windows_Beta_Handoff.md) | Tester notes to send with the installer: scope, sign-in steps, privacy, support. |

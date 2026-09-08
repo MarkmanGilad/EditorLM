@@ -15,14 +15,11 @@ lives in [Accounts and Billing — Future Plans](../Accounts_and_Billing/Future_
 
 | Artifact | Version | Size and SHA-256 |
 | --- | --- | --- |
-| `release/editorlm-2.0.23.vsix` | 2.0.23 (latest source) | 19,674,385 bytes; `6855220fac246605ccfef5d75c04663b36e1e6cb0b0f2cfff0b76898d798ff92` |
-| `release/EditorLM-Setup-2.0.22.exe` | 2.0.22 (latest EXE; does not contain the 2.0.23 UI fixes or the fresh-profile Copilot default) | 19,436,488 bytes; `ff54b2f3156bed2be04e73965a3cb9dec35fc6c29bc1fa3842761f932198c4a5` |
-| `release/capabilities-1.4.0/` | 1.4.0 | Five signed capability releases; independently versioned and unchanged since 2026-09-04 |
+| `release/editorlm-2.1.0.vsix` | 2.1.0 | 19,830,777 bytes; `1c6c7a49fbc96969e8d81186e61c1b1c7e944c0c1412588f6b18a29d967c03f8` |
+| `release/EditorLM-Setup-2.1.0.exe` | 2.1.0 | 26,212,704 bytes; `01aefadc1c551136ef1523f47999a8b556f08d7c1f6e8c9dba16ca4aea30cee8` |
+| `release/capabilities-2.1.0/` | 2.1.0 | Five signed and verified releases; server publication is separate |
 
-Both client artifacts are Windows x64 and unsigned. 2.0.23 passed compile, capability preflight, focused tests, isolated
-VSIX module/tokenizer/WASM loading and byte-parity checks; the last full serial regression was 2.0.20 (465 Node tests,
-103 Python service tests, two optional skips). Hashes of every earlier 2.0.x candidate are in the
-[archived release history](../Archive/Release_History_2.0.x_2026-09-05_06.md) and the [Implementation Log](../Implementation/ImplementationLog.md).
+Unsigned Windows development user-test candidate. [Release 2.1.0](Release_2.1.0.md) records checks, packaging exceptions and user-test steps. Published 1.4.0 capability assets remain available until replacement publication is verified.
 
 ## Current gate status
 
@@ -33,6 +30,15 @@ grant are enabled. Local test results and public health checks do not close the 
 authenticated evaluations below.
 
 ## Consolidated release evaluations
+
+### Pending document-workflow release checks
+
+- Require configured private-runtime launch variables in the remaining managed scripts, replacing the source-tree migration exception after updating their direct-invocation tests. Evidence assembly already requires them. Keep the installer Python pin and the tool-service version constant synchronized exactly.
+- Verify the new evidence assembly in the installer, on a filesystem without hard links and with heavy scanned PDFs; retain macOS acceptance under the platform's future release gate. Check outer-timeout recovery during fallback publication: the internal deadline is checked before publication begins, while the outer 120-second process limit still applies.
+- Identify and resolve the two previously flagged unused scripts before packaging; do not delete files until their entry points and installation references have been checked.
+- Release 2.1.0 diff review found substantive changes only; `.gitattributes` preserves LF for managed Python tools and byte-exact signed capability assets. Keep this check for future releases.
+
+### Standing evaluations
 
 These checks validate finished implementation; they are not additional user-facing workflow stages:
 
@@ -50,7 +56,7 @@ These checks validate finished implementation; they are not additional user-faci
 
 - Stage 11 authenticated retrieval from third-party sites.
 - Broader public-service security/performance evaluation beyond the owner pilot.
-- Encrypted evidence-PDF input and generated evidence-packet index pages.
+- Encrypted evidence-PDF input. Generated evidence-packet index pages are implemented locally and remain subject to the release checks above.
 - Payment collection, subscriptions, Stripe, taxes, paid top-ups and company accounts
   ([Track B](../Accounts_and_Billing/Future_Plans.md#4-track-b--payments-deferred-to-a-later-paid-release)).
 - Operations at scale: dashboard, digest, outbox, heartbeat monitoring, scheduled retention

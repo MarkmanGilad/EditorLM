@@ -300,12 +300,12 @@ class EvidenceTest(unittest.TestCase):
     def test_fallback_partial_copy_is_preserved_for_inspection(self):
         output_id = hashlib.sha256(b'work/packet.pdf').hexdigest()[:16]
         original = builder.publish_file
-        def interrupted(source, target, deadline):
+        def interrupted(source, target):
             if target.name == 'packet.pdf':
                 with target.open('xb') as stream:
                     stream.write(b'partial')
                 raise OSError('disk full')
-            return original(source, target, deadline)
+            return original(source, target)
         with patch.object(builder.os, 'link', side_effect=OSError('unsupported')), patch.object(builder, 'publish_file', interrupted):
             with self.assertRaisesRegex(pdf.EvidenceError, 'evidence_publish_failed'):
                 self.build()
@@ -313,6 +313,38 @@ class EvidenceTest(unittest.TestCase):
             self.build()
         self.assertEqual((self.root / 'work/packet.pdf').read_bytes(), b'partial')
         self.assertTrue((self.root / f'.editorlm/tmp/evidence-publish/{output_id}.json').is_file())
+
+    def test_failure_log_once_replaced_and_validation_is_quiet(self):
+        log = builder.write_failure_log
+        with patch.object(builder, 'write_failure_log', wraps=log) as logged:
+            for detail in ('FIRST_PRIVATE_FAILURE', 'LATEST_PRIVATE_FAILURE'):
+                with patch.object(builder, 'assemble', side_effect=RuntimeError(detail)):
+                    with self.assertRaisesRegex(pdf.EvidenceError, 'evidence_pdf_failed'):
+                        self.build()
+            self.assertEqual(logged.call_count, 2)
+            invalid = dict(self.selection, schemaVersion=2)
+            with self.assertRaisesRegex(pdf.EvidenceError, 'invalid_evidence_selection'):
+                self.build(invalid)
+            self.assertEqual(logged.call_count, 2)
+        contents = next((self.root / '.editorlm/tmp/evidence-publish').glob('*.log')).read_text()
+        self.assertIn('LATEST_PRIVATE_FAILURE', contents)
+        self.assertNotIn('FIRST_PRIVATE_FAILURE', contents)
+
+    def test_publication_finishes_after_internal_deadline(self):
+        original = builder.publish_file
+        def expire_during_first_copy(source, target):
+            # Admission has succeeded. Expire the assembly budget just as the
+            # fallback copy starts, including before its verification hashes.
+            deadline.end = 0
+            return original(source, target)
+        deadline = pdf.Deadline()
+        with patch.object(builder, 'Deadline', return_value=deadline), \
+             patch.object(builder.os, 'link', side_effect=OSError('unsupported')), \
+             patch.object(builder, 'publish_file', expire_during_first_copy):
+            result = self.build()
+        self.assertTrue((self.root / result['outputPath']).is_file())
+        self.assertTrue((self.root / result['manifestPath']).is_file())
+        self.assertFalse(list((self.root / '.editorlm/tmp/evidence-publish').glob('*.json')))
 
     def test_runtime_and_settings_diagnostics(self):
         for changes in ({'EDITORLM_MANAGED_RUNTIME': '', 'EDITORLM_MANAGED_RUNTIME_VERSION': ''},

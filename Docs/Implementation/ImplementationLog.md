@@ -1608,3 +1608,8 @@ Ran `npm test` successfully with 20 passing tests, including the installer launc
 - Handwriting policy clarified: full overlapping page coverage, up to six crops per call, no per-value budget, no contrast/deskew-copy or extra Agent Vision escalation instruction. Other-text materiality/cost rules now live once in TOOL_GUIDE, with skill pointers and two summary-review bullets. Runtime code unchanged; Python 3.10 portability remains optional. Skill-store tests (10), TypeScript compilation and MCP tests (19) passed. No deployment. Next: review the consolidated guidance.
 
 - Visual-summary regression fixed: restored the combined-summary, material-passage review, selected-page Agent Vision, correction/version reporting and unresolved-limitations instructions in visual-sources section 4, followed by the two close-up bullets. Consolidated the other-text tool-guide rule. Added a served-payload content regression test because file-equality loading tests cannot detect deleted guidance. Local catalog 39; 11 skill-store tests, 19 MCP tests and TypeScript compilation passed. Renderer unchanged; no deployment. Next: pre-release httpx-dependent checks and installed-client acceptance.
+
+
+## 2026-09-08 — 2.1.0 development user-test packaging
+
+Built matching Windows VSIX/EXE 2.1.0 and signed all five capability packages 2.1.0. Full regression and isolated package checks passed with sandbox DPAPI reruns; 107 managed-service tests passed. Reused and reverified unchanged RTF 3.3.3. Owner requested the installer for their own testing, not an automatic installation. See [Release 2.1.0](../Operations/Release_2.1.0.md) for hashes, exceptions, capability publication status and next user action.

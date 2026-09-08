@@ -2,7 +2,7 @@
 
 This folder holds the delivered implementation stages and the pointer to the Accounts and Billing track. Each stage is a separate document so it can be reviewed, approved, implemented and verified independently. This document is the authoritative completion register; it replaced the former Stage 15 ledger, which is archived.
 
-Current source version: **2.0.23** (Windows x64; VSIX 2.0.23 and EXE 2.0.22 verified in `release/`). Release gates that verify delivered behaviour are in [Release Readiness](../Operations/Release_Readiness.md); the dated work record is the [Implementation Log](ImplementationLog.md).
+Current source version: **2.1.0**, packaged as a Windows development user-test candidate with matching EXE and VSIX; see [Release 2.1.0](../Operations/Release_2.1.0.md). Historical local implementation entries below describe their original verification; user acceptance remains open. Release gates that verify delivered behaviour are in [Release Readiness](../Operations/Release_Readiness.md); the dated work record is the [Implementation Log](ImplementationLog.md).
 
 ## How this folder is organized
 

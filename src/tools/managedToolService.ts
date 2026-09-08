@@ -21,6 +21,7 @@ import { assertDeliveryMarkdown } from "../shared/markdownReferences.js";
 import { safeProjectFile } from "../sources/sourceRegistry.js";
 
 const execFileAsync = promisify(execFile);
+// Keep in sync with the installer runtime pin: runtime_guard checks the exact version.
 const pythonVersion = "3.12.10";
 const maxOutputBytes = 1_000_000;
 // Scanned medical and legal records can legitimately take several minutes.
