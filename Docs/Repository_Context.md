@@ -1,5 +1,6 @@
 # EditorLM Repository Context
 
+- [Release 2.1.2](Operations/Release_2.1.2.md): resilient shared registry locks, dedicated busy errors, automatic helper refresh, and HTML viewer defaults.
 - [Release 2.1.1](Operations/Release_2.1.1.md): correct metadata-only PDF readiness and actionable extraction/schedule errors from the Osmo 6 user test.
 
 - [Release 2.1.0](Operations/Release_2.1.0.md): Windows development user-test candidate, signed capability packages, verification and remaining acceptance.

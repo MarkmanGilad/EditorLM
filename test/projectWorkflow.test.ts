@@ -466,6 +466,8 @@ test("project setup opens Office formats with the local OOXML Viewer by default"
       "*.md": "editorlm-rtf-markdown-editor.editor",
       "*.markdown": "editorlm-rtf-markdown-editor.editor",
       "*.pdf": "editorlm.pdfView",
+      "*.html": "workbench.editor.browser",
+      "*.htm": "workbench.editor.browser",
       "*.docx": "ooxmlViewer.docxEditor",
       "*.xlsx": "ooxmlViewer.xlsxEditor",
       "*.pptx": "ooxmlViewer.pptxEditor",
@@ -489,6 +491,7 @@ test("project setup preserves existing workspace settings while enabling clean v
         "*.markdown": "vscode.markdown.preview.editor",
         "*.docx": "office-viewer.docx",
         "*.pptx": "user.custom-pptx",
+        "*.html": "default",
       },
       "editor.wordWrap": "on",
     }), "utf8");
@@ -516,6 +519,8 @@ test("project setup preserves existing workspace settings while enabling clean v
       ".editorlm/law/**": true,
     });
     assert.equal(settings["workbench.editorAssociations"]["*.md"], "default");
+    assert.equal(settings["workbench.editorAssociations"]["*.html"], "default");
+    assert.equal(settings["workbench.editorAssociations"]["*.htm"], "workbench.editor.browser");
     assert.equal(settings["workbench.editorAssociations"]["*.markdown"], "editorlm-rtf-markdown-editor.editor");
     assert.equal(settings["workbench.editorAssociations"]["*.docx"], "ooxmlViewer.docxEditor");
     assert.equal(settings["workbench.editorAssociations"]["*.pptx"], "user.custom-pptx");
@@ -2697,12 +2702,15 @@ test("an existing project refreshes the EditorLM-managed source extractor", asyn
     await initializeProject(root, { conversation: "English", artifact: "English" });
     const extractorPath = join(root, ".editorlm", "tools", "extract-source.py");
     await writeFile(extractorPath, "# old generated extractor\n", "utf8");
+    const lockHelperPath = join(root, ".editorlm", "tools", "registry_state.py");
+    await writeFile(lockHelperPath, "# old lock helper\n", "utf8");
 
     await upgradeProjectSubjectStartGuidance(root);
 
     const extractor = await readFile(extractorPath, "utf8");
     assert.match(extractor, /plain_text = page\.extract_text\(\) or ""/);
     assert.doesNotMatch(extractor, /old generated extractor/);
+    assert.equal(await readFile(lockHelperPath, "utf8"), await readFile(join("resources", "project-shell", "tools", "registry_state.py"), "utf8"));
   } finally {
     await rm(root, { recursive: true, force: true });
   }

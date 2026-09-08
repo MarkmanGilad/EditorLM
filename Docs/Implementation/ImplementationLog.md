@@ -1,5 +1,26 @@
 # EditorLM Implementation Log
 
+## 2026-09-09 — Release 2.1.2: shared lock recovery and HTML viewing
+
+- Implemented the owner's lock review requirements in Node and Python: 10-second empty-directory grace, atomic empty-directory recovery, bounded retry of transient owner/directory deletion errors, and cleanup that preserves the action outcome. Added `registry_busy` routing and neutral fallback bridge guidance.
+- Confirmed automatic initialized-project activation refresh installs the new Python helper; added old-helper replacement coverage. Includes the previously approved HTML/HTM editor associations, preserving explicit user settings.
+- All nine lock tests, including actual concurrent Node/Python writes, passed. Full suite: 562 passed, three optional skipped, no failures; Python service: 107 passed. Final code passed 3,000 Dropbox lock cycles. Verified VSIX and EXE 2.1.2; details and the still-locked obsolete EXE exception are in [Release 2.1.2](../Operations/Release_2.1.2.md).
+- No service deployment or capability version change. Osmo 6 processing and project files remain untouched; owner will review and resume after installation/reload.
+
+## 2026-09-09 — Default HTML viewer (next release)
+
+- Added `*.html` and `*.htm` workspace associations to VS Code's built-in browser editor during project initialization and refresh. Explicit existing associations remain unchanged.
+- TypeScript compilation and all 96 project-workflow tests passed, including default association and user-setting preservation checks. Not packaged or released yet.
+- Read-only Osmo 6 diagnosis found a failed OCR job with `Source registry is busy; retry after current operation.` during registry saving. The lock was absent when inspected; its previous owner and the reported bridge disconnection cause remain unconfirmed. No OCR or bridge implementation changes were made for this report.
+
+### Follow-up diagnosis — registry lock cleanup failure
+
+- Subsequent inspection confirmed an empty lock directory, no owner file and no active OCR process; the live bridge answered status requests. The earlier absence observation does not describe the current state.
+- At 2026-09-08 21:15:41 UTC, the Osmo 6 session called `editorlm_update_source_record` for the regulations summary. Registry and corpus files were written at 21:15:41.792–.794; the remaining lock directory changed at .795; the call returned `bridge_error`. OCR artifacts were written at 21:16:49, then both OCR registry saves timed out, followed by the completion callback's corpus-refresh timeout.
+- Reproduced using the unchanged compiled `withRegistryLock` with an empty action in isolated scratch directories: an initial workspace run failed on iteration 19; three elevated runs in the Dropbox workspace failed on iterations 8, 29 and 47 with `EBUSY` from `rmdir`, each leaving an empty lock. Three control runs in Windows Temp each passed 1,000 cycles. No OCR, source content or live-project mutation was needed to reproduce the defect.
+- Cleanup removes `owner` before removing the directory, with no retry for a transient directory-removal failure. Recovery only handles a readable owner PID belonging to a dead process, so an ownerless directory blocks future writers indefinitely through repeated 30-second timeouts. The generic public-error mapper converts uppercase filesystem error codes into the misleading `bridge_error` reopen guidance.
+- Evidence strongly links the trigger to the synchronized-directory environment, but does not identify which process or filesystem filter held the transient handle. The original raw filesystem exception was not retained. The reproducible product defect is non-resilient lock cleanup plus missing ownerless-lock recovery and misleading error reporting. No product code or Osmo 6 state was changed; scratch failures were retained for diagnosis.
+
 ## 2026-09-08 — Document plan: registry and corpus only (local development)
 
 - Implemented [document stage 1](../Document_plan/implementation/01_Registry_and_Corpus.md): one-source MCP read/update, version-checked navigation fields, shared atomic registry commits and automatic corpus generation in TypeScript/Python, including OCR completion/failure refresh.

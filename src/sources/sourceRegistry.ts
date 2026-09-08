@@ -96,13 +96,49 @@ async function publish(target: string, content: string): Promise<void> {
   finally { await fs.unlink(temporary).catch(() => {}); }
 }
 
+export class RegistryBusyError extends Error {
+  readonly code = "registry_busy";
+  readonly publicMessage = true;
+  constructor() { super("The source registry is busy. Wait for the current operation, then retry; existing processing results are preserved."); }
+}
+
+// Keep these timings and the ownerless recovery protocol identical in registry_state.py.
+const ownerlessGraceMs = 10_000;
+const cleanupAttempts = 20;
+const cleanupDelayMs = 50;
+const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+async function removeLockOwner(lock: string): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try { await fs.unlink(path.join(lock, "owner")); return; }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "ENOENT") return;
+      if (attempt + 1 >= cleanupAttempts || !["EBUSY", "EPERM", "EACCES"].includes(code ?? "")) throw error;
+      await pause(cleanupDelayMs);
+    }
+  }
+}
+async function removeLockDirectory(lock: string): Promise<void> {
+  for (let attempt = 0; attempt < cleanupAttempts; attempt++) {
+    try { await fs.rmdir(lock); return; }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "ENOENT") return;
+      if (!["EBUSY", "ENOTEMPTY", "EPERM", "EACCES"].includes(code ?? "")) break;
+      if (attempt + 1 < cleanupAttempts) await pause(cleanupDelayMs);
+    }
+  }
+  // Owner was removed first; an old empty directory can be recovered later.
+  console.warn("Source registry lock cleanup deferred; automatic recovery will retry.");
+}
+
 // Also used by registry_state.py: short, cross-process critical sections only.
 export async function withRegistryLock<T>(root: string, action: () => Promise<T>): Promise<T> {
   const lock = path.join(root, ".editorlm/state/source-registry.lock");
   await fs.mkdir(path.dirname(lock), { recursive: true });
   const deadline = Date.now() + 30_000;
   for (;;) {
-    try { await fs.mkdir(lock); await fs.writeFile(path.join(lock, "owner"), String(process.pid)); break; }
+    try { await fs.mkdir(lock); await fs.writeFile(path.join(lock, "owner"), String(process.pid), { flag: "wx" }); break; }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       const owner = Number(await fs.readFile(path.join(lock, "owner"), "utf8").catch(() => ""));
@@ -111,17 +147,27 @@ export async function withRegistryLock<T>(root: string, action: () => Promise<T>
         catch (failure) {
           if ((failure as NodeJS.ErrnoException).code === "ESRCH") {
             const abandoned = `${lock}.abandoned-${randomUUID()}`;
-            try { await fs.rename(lock, abandoned); await fs.unlink(path.join(abandoned, "owner")); await fs.rmdir(abandoned); }
+            try { await fs.rename(lock, abandoned); await removeLockOwner(abandoned); await removeLockDirectory(abandoned); }
             catch { /* Another process may have recovered the same abandoned lock. */ }
-            continue;
           }
         }
       }
-      if (Date.now() >= deadline) throw new RegistryError("Source registry is busy; retry after the current operation finishes.");
-      await new Promise(resolve => setTimeout(resolve, 25));
+      // Never rename an ownerless directory: rmdir atomically refuses a newly
+      // written owner. The grace period protects mkdir -> owner publication.
+      try {
+        if (Date.now() - (await fs.stat(lock)).mtimeMs >= ownerlessGraceMs && (await fs.readdir(lock)).length === 0) {
+          await fs.rmdir(lock);
+        }
+      } catch { /* Busy, no longer empty, or recovered by another contender. */ }
+      if (Date.now() >= deadline) throw new RegistryBusyError();
+      await pause(25);
     }
   }
-  try { return await action(); } finally { await fs.unlink(path.join(lock, "owner")); await fs.rmdir(lock); }
+  try { return await action(); } finally {
+    // Cleanup must never replace a successful commit or the action's own error.
+    try { await removeLockOwner(lock); await removeLockDirectory(lock); }
+    catch { console.warn("Source registry owner cleanup failed; preserve the registry and retry later."); }
+  }
 }
 
 const clean = (value: string) => value.replace(/[\r\n]+/g, " ").replace(/[<>]/g, "").trim();

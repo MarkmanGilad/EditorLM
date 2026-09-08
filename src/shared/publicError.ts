@@ -3,7 +3,8 @@ import { ManagedServiceUnavailableError, managedServiceOutageMessage } from "../
 const publicMessages: Record<string, string> = {
   internal_error: "EditorLM could not complete the request. Retry, and contact support if the problem continues.",
   tool_error: "The EditorLM tool request failed. Retry, and contact support if the problem continues.",
-  bridge_error: "EditorLM local tools are unavailable. Reopen VS Code and retry.",
+  bridge_error: "The EditorLM operation failed. Check its status before retrying; the cause could not be determined.",
+  registry_busy: "The source registry is busy. Wait for the current operation, then retry; existing processing results are preserved.",
   bridge_unauthorized: "EditorLM refused an unauthenticated local-tool request.",
   workspace_mismatch: "This EditorLM connection belongs to a different project.",
   multi_root_workspace_unsupported: "Open each EditorLM project in its own VS Code window.",

@@ -1,6 +1,7 @@
 from project_layout import existing_project_path
 """Small shared registry commit used by local processors (not an agent tool)."""
 import hashlib
+import errno
 import json
 import os
 import re
@@ -35,6 +36,45 @@ def atomic_text(path, text):
         temporary.unlink(missing_ok=True)
 
 
+OWNERLESS_GRACE_SECONDS = 10
+CLEANUP_ATTEMPTS = 20
+CLEANUP_DELAY_SECONDS = 0.05
+
+
+class RegistryBusyError(RuntimeError):
+    code = "registry_busy"
+
+
+def remove_lock_owner(lock):
+    for attempt in range(CLEANUP_ATTEMPTS):
+        try:
+            (lock / "owner").unlink()
+            return
+        except FileNotFoundError:
+            return
+        except OSError as error:
+            if attempt + 1 >= CLEANUP_ATTEMPTS or error.errno not in (errno.EBUSY, errno.EPERM, errno.EACCES):
+                raise
+            time.sleep(CLEANUP_DELAY_SECONDS)
+
+
+def remove_lock_directory(lock):
+    for attempt in range(CLEANUP_ATTEMPTS):
+        try:
+            lock.rmdir()
+            return
+        except FileNotFoundError:
+            return
+        except OSError as error:
+            if error.errno not in (errno.EBUSY, errno.ENOTEMPTY, errno.EPERM, errno.EACCES):
+                break
+            if attempt + 1 < CLEANUP_ATTEMPTS:
+                time.sleep(CLEANUP_DELAY_SECONDS)
+    # Owner was removed first; an old empty directory can be recovered later.
+    import sys
+    print("Source registry lock cleanup deferred; automatic recovery will retry.", file=sys.stderr)
+
+
 @contextmanager
 def registry_lock(root):
     lock = Path(root) / ".editorlm/state/source-registry.lock"
@@ -43,7 +83,8 @@ def registry_lock(root):
     while True:
         try:
             lock.mkdir()
-            (lock / "owner").write_text(str(os.getpid()), encoding="utf-8")
+            with (lock / "owner").open("x", encoding="utf-8") as owner_file:
+                owner_file.write(str(os.getpid()))
             break
         except FileExistsError:
             try:
@@ -70,19 +111,29 @@ def registry_lock(root):
                 if not alive:
                     abandoned = lock.with_name(lock.name + ".abandoned-" + uuid.uuid4().hex)
                     lock.rename(abandoned)
-                    (abandoned / "owner").unlink()
-                    abandoned.rmdir()
-                    continue
+                    remove_lock_owner(abandoned)
+                    remove_lock_directory(abandoned)
             except (OSError, ValueError):
                 pass
+            # Atomic rmdir refuses a newly written owner; never rename an empty
+            # candidate. Match the Node grace period for owner publication.
+            try:
+                if time.time() - lock.stat().st_mtime >= OWNERLESS_GRACE_SECONDS and not any(lock.iterdir()):
+                    lock.rmdir()
+            except OSError:
+                pass
             if time.monotonic() >= deadline:
-                raise RuntimeError("Source registry is busy; retry after current operation.")
+                raise RegistryBusyError("registry_busy: Source registry is busy; retry after current operation. Existing processing results are preserved.")
             time.sleep(0.025)
     try:
         yield
     finally:
-        (lock / "owner").unlink()
-        lock.rmdir()
+        try:
+            remove_lock_owner(lock)
+            remove_lock_directory(lock)
+        except OSError:
+            import sys
+            print("Source registry owner cleanup failed; preserve the registry and retry later.", file=sys.stderr)
 
 
 def clean(value):

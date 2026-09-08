@@ -305,6 +305,8 @@ async function writeWorkspaceSettings(rootPath: string, visibility: "clean" | "p
     "*.md": "editorlm-rtf-markdown-editor.editor",
     "*.markdown": "editorlm-rtf-markdown-editor.editor",
     "*.pdf": "editorlm.pdfView",
+    "*.html": "workbench.editor.browser",
+    "*.htm": "workbench.editor.browser",
     "*.docx": "ooxmlViewer.docxEditor",
     "*.xlsx": "ooxmlViewer.xlsxEditor",
     "*.pptx": "ooxmlViewer.pptxEditor",

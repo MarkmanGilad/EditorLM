@@ -459,6 +459,9 @@ export class ManagedToolService {
 }
 
 export function sourceProcessingDiagnostic(stderr: string): { code: string; message: string } | undefined {
+  if (/registry_busy:|Source registry is busy;/i.test(stderr)) {
+    return { code: "registry_busy", message: "The source registry is busy. Wait for the current operation, then retry; existing processing results are preserved." };
+  }
   if (/No selectable text was extracted from this PDF\./.test(stderr)) {
     return { code: "source_ocr_required", message: "This PDF has no selectable text. Continue the approved source scope with editorlm_start_source_ocr and review the queued pages before summarizing." };
   }
