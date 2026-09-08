@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { ImpairmentScheduleGatewayClient } from "../src/gateway/impairmentScheduleGatewayClient.js";
+import { publicError } from "../src/shared/publicError.js";
 
 const requestId = "f596d54d-b970-4cbc-91de-2cc43e3672ff";
 
@@ -45,7 +46,14 @@ test("schedule client requires a provision ID for source views and rejects patie
   });
   await assert.rejects(
     () => client.lookup({ query: "סוכרת", view: "source", clientVersion: "1.3.0", requestId }),
-    /provision ID/i,
+    error => {
+      const exposed = publicError(error, "bridge_error");
+      assert.equal(exposed.code, "invalid_schedule_request");
+      assert.match(exposed.message, /provision ID/i);
+      assert.match(exposed.message, /structured/);
+      assert.doesNotMatch(exposed.message, /Reopen VS Code/);
+      return true;
+    },
   );
   await assert.rejects(
     () => client.lookup({ provisionId: "פרק ראשון-4", view: "both", clientVersion: "1.3.0", requestId, patientName: "private" } as never),

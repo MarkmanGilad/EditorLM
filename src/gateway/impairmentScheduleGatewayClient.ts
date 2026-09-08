@@ -58,7 +58,13 @@ export class ImpairmentScheduleGatewayClient {
   }
 
   async lookup(value: ImpairmentScheduleGatewayRequest): Promise<ImpairmentScheduleGatewayResult> {
-    const request = validateScheduleRequest(value);
+    let request: ImpairmentScheduleGatewayRequest;
+    try { request = validateScheduleRequest(value); }
+    catch (error) {
+      // These messages are authored validation guidance, never request content.
+      throw Object.assign(error instanceof Error ? error : new Error("Invalid schedule request."),
+        { code: "invalid_schedule_request", publicMessage: true });
+    }
     let token = await this.options.sessionProvider.getActiveAccessToken();
     let response = await this.send(request, token);
     if (response.status === 401) {
@@ -99,7 +105,7 @@ function validateScheduleRequest(value: ImpairmentScheduleGatewayRequest): Impai
   if (Object.keys(value).some((key) => !allowed.has(key))) throw new Error("Unsupported schedule request field.");
   const view = value.view ?? "structured";
   if (!["structured", "source", "both"].includes(view)) throw new Error("Invalid impairment-schedule view.");
-  if (view !== "structured" && !value.provisionId?.trim()) throw new Error("A provision ID is required for source views.");
+  if (view !== "structured" && !value.provisionId?.trim()) throw new Error("A provision ID is required for source views. Search with view='structured' first, then use a returned provision_id with view='source' or 'both'.");
   if (!value.query?.trim() && !value.provisionId?.trim()) throw new Error("A query or provision ID is required.");
   if (value.query !== undefined && (value.query.length < 1 || value.query.length > 500)) throw new Error("Invalid schedule query.");
   if (value.chapter !== undefined && (value.chapter.length < 1 || value.chapter.length > 200)) throw new Error("Invalid schedule chapter.");

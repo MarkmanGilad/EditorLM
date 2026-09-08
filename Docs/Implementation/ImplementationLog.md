@@ -1615,3 +1615,8 @@ Ran `npm test` successfully with 20 passing tests, including the installer launc
 Built matching Windows VSIX/EXE 2.1.0 and signed all five capability packages 2.1.0. Full regression and isolated package checks passed with sandbox DPAPI reruns; 107 managed-service tests passed. Reused and reverified unchanged RTF 3.3.3. Owner requested the installer for their own testing, not an automatic installation. See [Release 2.1.0](../Operations/Release_2.1.0.md) for hashes, exceptions, capability publication status and next user action.
 
 Owner-approved live follow-up: release commit aa2523c passed service CI and reached Live on Render (dep-dag7cc67bikc7390p3vg), health catalog 41. All five 2.1.0 capabilities were published and their hashes read back. Office viewer installation succeeded on a captured retry after the owner reported an unexplained exit 1. Fixed the separate offline baseline CI inventory to verify reviewed 2.1.0 assets without changing the historical reset scope; eleven focused tests and reproducibility checks passed. No reset was executed.
+
+
+## 2026-09-09 — Osmo 6 tool diagnostics, release 2.1.1
+
+Corrected metadata-only PDF readiness, exposed actionable no-selectable-text/OCR guidance, and retained schedule validation errors instead of reporting bridge unavailability. Valid structured and exact law-source lookups passed through the installed Osmo 6 bridge. Full regression passed with DPAPI reruns and three optional skips; matching installers verified. See [Release 2.1.1](../Operations/Release_2.1.1.md). User must install and reload before retesting the approved source scope; source OCR/embedding were not run.

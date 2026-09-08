@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+- [Release 2.1.1](Operations/Release_2.1.1.md): correct metadata-only PDF readiness and actionable extraction/schedule errors from the Osmo 6 user test.
+
 - [Release 2.1.0](Operations/Release_2.1.0.md): Windows development user-test candidate, signed capability packages, verification and remaining acceptance.
 
 - [Managed skills consolidation audit](Document_plan/Skills_Consolidation_Audit.md): canonical rule destinations, per-file removed-sentence accounting and local validation for the 2026-09-08 skill wording update.
@@ -52,7 +54,7 @@ Every current-state document describes the system after all corrections to date;
 
 ## Current position
 
-Source version **2.1.0** (matching Windows EXE and VSIX verified; capabilities 2.1.0 published, managed service live at `aa2523c`, catalog 41). Stages 1–10, 13, 18–22 and 24 are delivered; Stage 23 (macOS) is deferred; Stage 11 is unplanned. The free Windows beta is live: e-mail self-signup with a 2,000,000-token grant per verified account, the account website at `app.editorlm.com`, the managed service at `skills.editorlm.com` and the embedding Edge Function are deployed. Remaining installed-host and hosted acceptance checks are release gates in [Release Readiness](Operations/Release_Readiness.md) and [Accounts and Billing — Future Plans](Accounts_and_Billing/Future_Plans.md). The dated work record is the [Implementation Log](Implementation/ImplementationLog.md).
+Source version **2.1.1** (matching Windows EXE and VSIX verified; capabilities 2.1.0 published, managed service live at `aa2523c`, catalog 41). Stages 1–10, 13, 18–22 and 24 are delivered; Stage 23 (macOS) is deferred; Stage 11 is unplanned. The free Windows beta is live: e-mail self-signup with a 2,000,000-token grant per verified account, the account website at `app.editorlm.com`, the managed service at `skills.editorlm.com` and the embedding Edge Function are deployed. Remaining installed-host and hosted acceptance checks are release gates in [Release Readiness](Operations/Release_Readiness.md) and [Accounts and Billing — Future Plans](Accounts_and_Billing/Future_Plans.md). The dated work record is the [Implementation Log](Implementation/ImplementationLog.md).
 
 Project layout in a user project: `sources/`, `work/`, a visible root-level `user Skills/`, and hidden `.editorlm/`, `.agents/` and `.claude/` trees; `sources/excluded/`, `starter/`, `examples/` and `templates/` are optional reserved subtrees outside the corpus. The Getting Started guide opens after setup and from the panel's Help icon. See [Project Lifecycle](Product/Project_Lifecycle.md).
 

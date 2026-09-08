@@ -12,7 +12,7 @@ The 2.0.25 candidate now bundles the maintained RTF editor and sets it as the Ma
 The canonical Windows installer is the single-window Inno Setup executable
 `release/EditorLM-Setup-<version>.exe`, built around the matching VSIX. It is
 unsigned; Windows SmartScreen may show an unknown-publisher warning. The current
-verified development-test pair is EXE 2.1.0 and VSIX 2.1.0 (see [Release Readiness](Release_Readiness.md)).
+verified development-test pair is EXE 2.1.1 and VSIX 2.1.1 (see [Release Readiness](Release_Readiness.md)).
 Release history for the 2.0.x candidates is archived in
 [Release History 2.0.x](../Archive/Release_History_2.0.x_2026-09-05_06.md).
 

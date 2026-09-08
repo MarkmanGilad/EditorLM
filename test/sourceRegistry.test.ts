@@ -391,6 +391,7 @@ test("OCR status distinguishes unresolved published text and points to the resol
 });
 
 test("changed-source diagnostics are actionable and do not disclose arbitrary stderr", () => {
+  assert.equal(sourceProcessingDiagnostic("EditorLM extraction failed: No selectable text was extracted from this PDF. It may require OCR.")?.code, "source_ocr_required");
   assert.equal(sourceProcessingDiagnostic("EditorLM extraction failed: Source changed during processing; canonical output was not registered as current.")?.code, "source_changed_during_processing");
   assert.equal(sourceProcessingDiagnostic("OCR artifacts are stale because the source changed; rerun OCR.")?.code, "source_changed_during_processing");
   assert.equal(sourceProcessingDiagnostic("unrelated private source text"), undefined);
@@ -463,6 +464,31 @@ test("Python and TypeScript corpus formatting agree on escaped paths and multili
   const script = "import sys,json;sys.path.insert(0,sys.argv[1]);from registry_state import render_corpus;sys.stdout.buffer.write(render_corpus(json.loads(sys.argv[2])).encode('utf-8'))";
   const result = await promisify(execFile)("python", ["-c", script, path.resolve("resources/project-shell/tools"), JSON.stringify(registry)]);
   assert.equal(result.stdout, renderCorpus(registry));
+});
+
+test("PDF metadata registration is not canonical completion and failed text extraction directs OCR", async () => {
+  const root = await fixture();
+  const pdf = "sources/scan.pdf";
+  try {
+    await writeFile(path.join(root, pdf), "%PDF-1.4 synthetic scanned source");
+    await processBasicTextSource(root, pdf);
+    const service = new ManagedToolService(root, async () => {});
+    for (const scope of [undefined, pdf]) {
+      const item = (await service.sourceProcessingStatus(scope)).sources.find(item => item.path === pdf)!;
+      assert.equal(item.state, "extractable_or_ocr_required");
+      assert.equal(item.nextAction, "editorlm_extract_source");
+    }
+    const registry = await readSourceRegistry(root);
+    registry.sources[pdf]!.lastAttempt = { at: new Date().toISOString(), outcome: "failed",
+      error: "No selectable text was extracted from this PDF. It may require the later OCR or image-vision workflow." };
+    await saveSourceRegistry(root, registry);
+    for (const scope of [undefined, pdf]) {
+      const item = (await service.sourceProcessingStatus(scope)).sources.find(item => item.path === pdf)!;
+      assert.equal(item.state, "failed");
+      assert.equal(item.errorCode, "source_ocr_required");
+      assert.equal(item.nextAction, "editorlm_start_source_ocr");
+    }
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 test("corpus writers agree on code-point ordering and exact duplicate paths without changing records", async () => {

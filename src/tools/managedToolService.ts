@@ -73,8 +73,14 @@ export class ManagedToolService {
           ...(ocrStatus === "complete-with-limitations" || unresolvedPages ? { nextAction: "editorlm_get_source_unresolved_pages" } : {}) };
       }
       if (outcome === "review-required" || outcome === "review-ready") return { path: sourcePath, format: getSourceFormat(sourcePath), state: "awaiting_review", nextAction: "editorlm_get_source_review_queue" };
-      if (processed) return { path: sourcePath, format: getSourceFormat(sourcePath), state: "registered" };
-      if (outcome === "failed") return { path: sourcePath, format: getSourceFormat(sourcePath), state: "failed" };
+      const hasText = processed?.canonicalTextSha256 && (processed.parsedTextPath || isDirectTextSourcePath(sourcePath));
+      if (hasText) return { path: sourcePath, format: getSourceFormat(sourcePath), state: "registered" };
+      if (outcome === "failed") {
+        const diagnostic = sourceProcessingDiagnostic(record?.lastAttempt?.error ?? "");
+        return { path: sourcePath, format: getSourceFormat(sourcePath), state: "failed",
+          ...(diagnostic ? { errorCode: diagnostic.code, error: diagnostic.message } : {}),
+          nextAction: diagnostic?.code === "source_ocr_required" ? "editorlm_start_source_ocr" : "editorlm_extract_source" };
+      }
       if (isDirectTextSourcePath(sourcePath)) return { path: sourcePath, format: getSourceFormat(sourcePath), state: "automatic_processing_pending" };
       if ([".pdf", ".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"].some((suffix) => sourcePath.toLowerCase().endsWith(suffix))) {
         return { path: sourcePath, format: getSourceFormat(sourcePath), state: "extractable_or_ocr_required", nextAction: "editorlm_extract_source" };
@@ -103,7 +109,8 @@ export class ManagedToolService {
           item.nextAction = isDirectTextSourcePath(item.path)
             ? "Re-register the changed source, then recheck its summary and report with editorlm_update_source_record."
             : "Reprocess the changed source with editorlm_extract_source or editorlm_start_source_ocr, then recheck its summary.";
-        } else if (record.lastAttempt?.outcome === "processed" && !item.nextAction && item.state !== "processing") {
+        } else if (record.lastAttempt?.outcome === "processed" && record.lastProcessed?.canonicalTextSha256
+          && !item.nextAction && item.state !== "processing") {
           const complete = selected ? await sourceComplete(this.projectRoot, item.path, record) : registeredComplete(record);
           item.state = complete ? "complete" : "canonically_complete";
           item.nextAction = complete ? "editorlm_embed_sources"
@@ -452,6 +459,9 @@ export class ManagedToolService {
 }
 
 export function sourceProcessingDiagnostic(stderr: string): { code: string; message: string } | undefined {
+  if (/No selectable text was extracted from this PDF\./.test(stderr)) {
+    return { code: "source_ocr_required", message: "This PDF has no selectable text. Continue the approved source scope with editorlm_start_source_ocr and review the queued pages before summarizing." };
+  }
   if (/Source changed during processing|OCR artifacts are stale because the source changed/i.test(stderr)) {
     return { code: "source_changed_during_processing", message: "The source changed during processing. Check the source version and repeat only the affected approved processing; do not report the old output as current." };
   }

@@ -15,11 +15,11 @@ lives in [Accounts and Billing — Future Plans](../Accounts_and_Billing/Future_
 
 | Artifact | Version | Size and SHA-256 |
 | --- | --- | --- |
-| `release/editorlm-2.1.0.vsix` | 2.1.0 | 19,830,777 bytes; `1c6c7a49fbc96969e8d81186e61c1b1c7e944c0c1412588f6b18a29d967c03f8` |
-| `release/EditorLM-Setup-2.1.0.exe` | 2.1.0 | 26,212,704 bytes; `01aefadc1c551136ef1523f47999a8b556f08d7c1f6e8c9dba16ca4aea30cee8` |
+| `release/editorlm-2.1.1.vsix` | 2.1.1 | 19,831,113 bytes; `615264b62e8ce43eabcd9f4d13df233c5f39760c4baae48115d07cae076b0ad2` |
+| `release/EditorLM-Setup-2.1.1.exe` | 2.1.1 | 26,156,333 bytes; `d88921fcba43b90b8c10fbcb9e8ad0f243e8dccaf59d04ba1cc0185f1af6fedc` |
 | `release/capabilities-2.1.0/` | 2.1.0 | Five signed releases published; production hashes verified |
 
-Unsigned Windows development user-test candidate. [Release 2.1.0](Release_2.1.0.md) records checks, packaging exceptions and user-test steps. Both 2.1.0 and 1.4.0 capability assets remain published. The managed service is live at release commit `aa2523c`, catalog 41. Authenticated installed-client acceptance remains open.
+Unsigned Windows development user-test candidate. [Release 2.1.1](Release_2.1.1.md) records checks, packaging exceptions and user-test steps. Both 2.1.0 and 1.4.0 capability assets remain published. The managed service is live at release commit `aa2523c`, catalog 41. Authenticated installed-client acceptance remains open.
 
 ## Current gate status
 
