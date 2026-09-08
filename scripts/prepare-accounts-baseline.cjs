@@ -14,7 +14,8 @@ const MODULES = Object.freeze([
 const RELEASES = Object.freeze([
   'editorlm.core', 'medical.il-disability', 'ocr.fra', 'provider.claude-code', 'provider.codex',
 ]);
-const VERSION = '1.4.0'; // Existing signed packages, independent of the client version.
+const VERSION = '1.4.0'; // Preserve the historical baseline and one-time reset contract.
+const REVIEWED_VERSIONS = Object.freeze(['1.4.0', '2.1.0']);
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const json = value => `${JSON.stringify(value, null, 2)}\n`;
 const same = (left, right) => JSON.stringify([...left].sort()) === JSON.stringify([...right].sort());
@@ -76,9 +77,16 @@ async function prepareBaseline(root = path.resolve(__dirname, '..')) {
   const keys = new Map(trust.keys.map(key => [key.id, key.publicKey]));
   const releaseRoot = path.join(root, 'gateway/skill-service/capability-releases');
   if (!same(await fs.readdir(releaseRoot), RELEASES)) throw Error('baseline_release_inventory_changed');
-  const inputs = [], releases = [];
+  const inputs = [], reviewedInputs = [], releases = [];
   for (const id of RELEASES) {
-    if (!same(await fs.readdir(path.join(releaseRoot, id)), [VERSION])) throw Error('baseline_release_inventory_changed');
+    if (!same(await fs.readdir(path.join(releaseRoot, id)), REVIEWED_VERSIONS)) throw Error('baseline_release_inventory_changed');
+    for (const version of REVIEWED_VERSIONS.filter(item => item !== VERSION)) {
+      const assetDirectory = path.join(releaseRoot, id, version);
+      const envelope = JSON.parse(await fs.readFile(path.join(assetDirectory, 'envelope.json'), 'utf8'));
+      const release = verifyCapabilityRelease(envelope, keys);
+      if (release.id !== id || release.version !== version) throw Error('baseline_release_identity_mismatch');
+      reviewedInputs.push({ envelope, assetDirectory });
+    }
     const assetDirectory = path.join(releaseRoot, id, VERSION);
     const envelope = JSON.parse(await fs.readFile(path.join(assetDirectory, 'envelope.json'), 'utf8'));
     const release = verifyCapabilityRelease(envelope, keys);
@@ -87,6 +95,8 @@ async function prepareBaseline(root = path.resolve(__dirname, '..')) {
     releases.push({ id, version: VERSION, payloadSha256: envelope.sha256,
       envelopeSha256: sha256(JSON.stringify(envelope)), assetCount: release.assets.length });
   }
+  // Validate retained newer releases without adding them to the historical reset.
+  await preparePublication(reviewedInputs, keys);
   // Reuse publication's signature and every-asset integrity checks. Strip only
   // its known outer transaction; the baseline owns the single atomic commit.
   const publication = await preparePublication(inputs, keys);

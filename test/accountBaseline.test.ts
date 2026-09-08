@@ -72,6 +72,18 @@ test("additional package versions require explicit deployment inventory review",
   });
 });
 
+test("reviewed newer packages are verified without changing the historical reset inventory", async () => {
+  await fixture(async root => {
+    const result = await prepareBaseline(root);
+    assert.ok(result.manifest.releases.every((item: { version: string }) => item.version === "1.4.0"));
+    const asset = join(root, "gateway/skill-service/capability-releases/ocr.fra/2.1.0/fra.traineddata");
+    const bytes = await fs.readFile(asset);
+    bytes[0] ^= 1;
+    await fs.writeFile(asset, bytes);
+    await assert.rejects(prepareBaseline(root), /capability_cache_integrity_invalid/);
+  });
+});
+
 test("a valid signed envelope under the wrong package path is rejected", async () => {
   await fixture(async root => {
     const releases = join(root, "gateway/skill-service/capability-releases");

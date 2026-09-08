@@ -17,9 +17,9 @@ lives in [Accounts and Billing — Future Plans](../Accounts_and_Billing/Future_
 | --- | --- | --- |
 | `release/editorlm-2.1.0.vsix` | 2.1.0 | 19,830,777 bytes; `1c6c7a49fbc96969e8d81186e61c1b1c7e944c0c1412588f6b18a29d967c03f8` |
 | `release/EditorLM-Setup-2.1.0.exe` | 2.1.0 | 26,212,704 bytes; `01aefadc1c551136ef1523f47999a8b556f08d7c1f6e8c9dba16ca4aea30cee8` |
-| `release/capabilities-2.1.0/` | 2.1.0 | Five signed and verified releases; server publication is separate |
+| `release/capabilities-2.1.0/` | 2.1.0 | Five signed releases published; production hashes verified |
 
-Unsigned Windows development user-test candidate. [Release 2.1.0](Release_2.1.0.md) records checks, packaging exceptions and user-test steps. Published 1.4.0 capability assets remain available until replacement publication is verified.
+Unsigned Windows development user-test candidate. [Release 2.1.0](Release_2.1.0.md) records checks, packaging exceptions and user-test steps. Both 2.1.0 and 1.4.0 capability assets remain published. The managed service is live at release commit `aa2523c`, catalog 41. Authenticated installed-client acceptance remains open.
 
 ## Current gate status
 

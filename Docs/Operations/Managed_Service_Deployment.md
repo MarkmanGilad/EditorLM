@@ -5,14 +5,14 @@
 EditorLM's protected skill, workflow, tool-guide, capability and impairment-schedule
 service is the Docker service `editorlm-managed-service` on Render (`0.5c-512mb`,
 Frankfurt, service `srv-dach3sifngtc73dfthc0`), served at the stable origin
-`https://skills.editorlm.com`. It is Live at commit `558c1a4`; `/healthz` reports
-`skillCatalogRevision 25` and `datasetVersion 1.0.0`, and unauthenticated requests
+`https://skills.editorlm.com`. It is Live at commit `aa2523c` (2.1.0); `/healthz` reports
+`skillCatalogRevision 41` and `datasetVersion 1.0.0`, and unauthenticated requests
 are refused with HTTP 401. The extension ships that origin as the default of
 `editorlm.skillServiceUrl`; testers configure no hostname or key.
 
 The service holds only `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in Render's
 environment — never a Supabase service-role key. Protected skill bodies, law JSON
-and the five signed capability releases (`gateway/skill-service/capability-releases/`,
+and the signed capability releases (five each at 1.4.0 and 2.1.0) (`gateway/skill-service/capability-releases/`,
 copied by `scripts/stage-capability-assets.cjs` and included read-only in the image
 at `/app/capability-releases`) are excluded from the extension package. `/healthz`
 is public but returns only status and release identifiers; every functional
@@ -46,7 +46,7 @@ Use a local checkout matching the deployed release, with the managed-service Pyt
 dependencies available. Run **EditorLM: smoke deployed managed service**, or:
 
 ```powershell
-./scripts/smoke-managed-service.ps1 -MedicalCapabilityVersion 1.4.0 -PythonPath ./.test-runtime/Scripts/python.exe
+./scripts/smoke-managed-service.ps1 -MedicalCapabilityVersion 2.1.0 -PythonPath ./.test-runtime/Scripts/python.exe
 ```
 
 The wrapper asks for a test-account access token with hidden input and passes it

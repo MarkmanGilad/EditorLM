@@ -30,3 +30,14 @@ All five capabilities (core, Codex, Claude Code, Israeli medical and French OCR)
 4. Report the first failure with its action, expected result and observed result. Existing projects and clean-machine installation are separate acceptance cases.
 
 Remaining runtime-enforcement and unused-script audit items in Release Readiness are not represented as resolved by this development candidate. No unknown scripts or private operator files were removed.
+
+
+## Live publication and owner installation follow-up
+
+The owner approved live publication. Required Skill service CI passed on release commit `aa2523c86c24026fe7ca3d0ce405968202046ea8` (run `34277277824`). Render deployment `dep-dag7cc67bikc7390p3vg` reached **Deploy succeeded | Live** for that exact commit. Production health reports `status: ok`, catalog revision 41 and dataset 1.0.0; unauthenticated catalog access returns 401.
+
+After the service became live, the verified publication SQL added all five 2.1.0 releases to the production catalog. A read-back confirmed `published` for each and exact SHA-256 equality with every signed local envelope. Existing 1.4.0 publications remain available. Authenticated installed-client end-to-end acceptance remains a user-test gate.
+
+The owner's first 2.1.0 install stopped at Office Open XML Viewer with exit code 1 after successful runtime verification. The original transcript omitted the child process diagnostic, so the cause is unknown. Retrying that exact supporting-extension install with output capture succeeded; a separate profile listing confirmed `silurus.office-open-xml-viewer@0.86.1`. The owner can rerun the same installer. This does not establish successful installation of EditorLM itself.
+
+The separate Accounts CI initially rejected the additional signed-version directories (`baseline_release_inventory_changed`). Its offline handoff now explicitly allows and verifies both reviewed versions, while preserving the 1.4.0 historical baseline/reset contract. Eleven focused tests and reproducible baseline/reset generation and checks passed. No baseline or reset SQL was applied to production; only the capability publication SQL was applied. This operator-script correction does not change the packaged VSIX or installer.
