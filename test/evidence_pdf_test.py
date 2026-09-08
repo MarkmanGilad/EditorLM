@@ -1,0 +1,338 @@
+"""Fast assembly/failure tests; generated PDFs stand in for LibreOffice here."""
+import copy
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+TOOLS = Path(__file__).resolve().parents[1] / 'resources/project-shell/tools'
+sys.path.insert(0, str(TOOLS))
+import evidence_pdf as pdf
+spec = importlib.util.spec_from_file_location('builder', TOOLS / 'build-evidence-pdf.py')
+builder = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(builder)
+from pypdf import PdfWriter, PdfReader
+from pypdf.annotations import Link
+from pypdf.generic import NameObject, DictionaryObject, ArrayObject, NumberObject
+
+
+class FakeRenderer:
+    version = '7.6.7.2'
+    version_status = 'identified'
+
+    def __init__(self, directory, deadline):
+        self.directory, self.deadline = directory, deadline
+        self.calls = 0
+
+    def fail(self, code):
+        raise pdf.EvidenceError(code, self.version, self.version_status)
+
+    def render(self, inputs):
+        self.calls += 1
+        folder = self.directory / f'fake-{self.calls}'
+        folder.mkdir()
+        outputs = []
+        for source in inputs:
+            writer = PdfWriter()
+            writer.add_blank_page(width=595.3, height=841.89)
+            if source.name == 'cover-1.html':
+                writer.add_blank_page(width=595.3, height=841.89)
+            for n, uri in enumerate(re.findall(r'href="([^"]+)"', source.read_text(encoding='utf-8'))):
+                # Duplicate rectangles represent wrapped lines of the same logical row.
+                for offset in (0, 6):
+                    writer.add_annotation(0, Link(rect=(60, 60 + n * 15 + offset, 180, 65 + n * 15 + offset), url=uri))
+            output = folder / (source.stem + '.pdf')
+            writer.write(output)
+            outputs.append(output)
+        return outputs
+
+
+class EvidenceTest(unittest.TestCase):
+    def setUp(self):
+        runtime = patch.dict(os.environ, {'EDITORLM_MANAGED_RUNTIME': sys.executable,
+                                         'EDITORLM_MANAGED_RUNTIME_VERSION': sys.version.split()[0]})
+        runtime.start()
+        self.addCleanup(runtime.stop)
+        self.temp = tempfile.TemporaryDirectory(prefix='editorlm-evidence-test-')
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve()
+        for directory in ('sources', 'work', '.editorlm/tmp', '.editorlm/state'):
+            (self.root / directory).mkdir(parents=True, exist_ok=True)
+        self.original = self.root / 'sources/a.pdf'
+        writer = PdfWriter()
+        writer.add_blank_page(width=201, height=300)
+        writer.add_blank_page(width=202, height=300)
+        writer.write(self.original)
+        self.hash = pdf.sha256(self.original)
+        self.registry = self.root / '.editorlm/state/source-registry.json'
+        self.registry.write_text(json.dumps({'schemaVersion': 1, 'sources': {'sources/a.pdf': {'sourceSha256': self.hash}}}))
+        self.page = {'sourcePath': 'sources/a.pdf', 'pageNumber': 1, 'reason': 'Evidence <text> & details'}
+        self.selection = {'schemaVersion': 3, 'outputPath': 'work/packet.pdf', 'pages': [self.page]}
+
+    def build(self, selection=None):
+        (self.root / '.editorlm/tmp/selection.json').write_text(json.dumps(selection or self.selection), encoding='utf-8')
+        with patch.object(builder, 'Renderer', FakeRenderer):
+            return builder.build(self.root, '.editorlm/tmp/selection.json')
+
+    def sections(self, index=True):
+        selection = {'schemaVersion': 3, 'outputPath': 'work/packet.pdf', 'sections': [
+            {'id': 'one', 'title': 'אחד', 'summary': 'Summary', 'pages': [self.page]},
+            {'id': 'two', 'title': 'Two', 'summary': 'Summary', 'pages': [self.page]}]}
+        if index:
+            selection['index'] = {'title': 'מפתח'}
+        return selection
+
+    def assert_unpublished(self):
+        self.assertFalse((self.root / 'work/packet.pdf').exists())
+        self.assertEqual(list((self.root / '.editorlm/knowledge/evidence').glob('*.json')), [])
+
+    def test_sections_multi_page_cover_repeated_source_and_navigation(self):
+        result = self.build(self.sections())
+        manifest = json.loads((self.root / result['manifestPath']).read_text(encoding='utf-8'))
+        self.assertEqual(result['pageCount'], 6)
+        self.assertEqual([x['type'] for x in manifest['pages']], ['index', 'cover', 'source', 'cover', 'cover', 'source'])
+        self.assertEqual([x['outputPage'] for x in manifest['index']['entries']], [2, 3, 4, 6])
+        self.assertEqual([len(x['annotations']) for x in manifest['index']['entries']], [2] * 4)
+        self.assertEqual(manifest['renderer']['version'], '7.6.7.2')
+        self.assertEqual(len(manifest['index']['passes']), 2)
+        self.assertEqual(result['verification']['visualReview'], 'not_performed')
+        self.assertEqual(pdf.sha256(self.original), self.hash)
+        self.assertEqual(list((self.root / '.editorlm/tmp').glob('evidence-run-*')), [])
+        self.assertEqual(list((self.root / '.editorlm/tmp').glob('lo-*')), [])
+
+    def test_flat_index_and_sections_without_index(self):
+        self.selection['index'] = {'title': 'Index'}
+        result = self.build()
+        manifest = json.loads((self.root / result['manifestPath']).read_text())
+        self.assertEqual(manifest['index']['entries'][0]['targetId'], 'flat/1')
+        self.assertEqual(manifest['outlines'], [])
+        sectioned = self.sections(False)
+        sectioned['outputPath'] = 'work/sections.pdf'
+        result = self.build(sectioned)
+        manifest = json.loads((self.root / result['manifestPath']).read_text(encoding='utf-8'))
+        self.assertNotIn('index', manifest)
+        self.assertEqual([x['outputPage'] for x in manifest['outlines']], [1, 3])
+
+    def test_hash_ignores_mtime_but_catches_same_size_change(self):
+        info = self.original.stat()
+        os.utime(self.original, (info.st_atime + 10, info.st_mtime + 10))
+        self.build()
+        self.selection['outputPath'] = 'work/changed.pdf'
+        self.original.write_bytes(self.original.read_bytes().replace(b'201', b'209'))
+        os.utime(self.original, (info.st_atime, info.st_mtime))
+        with self.assertRaisesRegex(pdf.EvidenceError, 'evidence_source_changed'):
+            self.build()
+
+    def test_missing_hash_and_source_change_during_assembly(self):
+        record = json.loads(self.registry.read_text())
+        record['sources']['sources/a.pdf'].pop('sourceSha256')
+        self.registry.write_text(json.dumps(record))
+        with self.assertRaisesRegex(pdf.EvidenceError, 'evidence_source_hash_missing'):
+            self.build()
+        record['sources']['sources/a.pdf']['sourceSha256'] = self.hash
+        self.registry.write_text(json.dumps(record))
+        assemble = builder.assemble
+        def changing(*args):
+            result = assemble(*args)
+            self.original.write_bytes(self.original.read_bytes() + b'\n')
+            return result
+        with patch.object(builder, 'assemble', changing), self.assertRaisesRegex(pdf.EvidenceError, 'evidence_source_changed'):
+            self.build()
+        self.assert_unpublished()
+
+    def test_encrypted_out_of_bounds_and_existing_output(self):
+        self.page['pageNumber'] = 99
+        with self.assertRaisesRegex(pdf.EvidenceError, 'invalid_evidence_page'):
+            self.build()
+        self.page['pageNumber'] = 1
+        self.build()
+        before = (self.root / 'work/packet.pdf').read_bytes()
+        with self.assertRaisesRegex(pdf.EvidenceError, 'evidence_output_exists'):
+            self.build()
+        self.assertEqual((self.root / 'work/packet.pdf').read_bytes(), before)
+        self.selection['outputPath'] = 'work/encrypted.pdf'
+        writer = PdfWriter(); writer.add_blank_page(width=201, height=300); writer.encrypt('secret'); writer.write(self.original)
+        record = json.loads(self.registry.read_text())
+        record['sources']['sources/a.pdf']['sourceSha256'] = pdf.sha256(self.original)
+        self.registry.write_text(json.dumps(record))
+        with self.assertRaisesRegex(pdf.EvidenceError, 'encrypted_evidence_pdf'):
+            self.build()
+
+    def test_missing_link_and_corrupt_post_write_destination_fail_closed(self):
+        replace = builder.replace_links
+        def wrong(writer, count, targets):
+            annotations = replace(writer, count, targets)
+            ann = pdf.link_annotations(writer.pages[0])[0]
+            ann['/A']['/D'][0] = writer.pages[0].indirect_reference
+            return annotations
+        with patch.object(builder, 'replace_links', wrong), self.assertRaises(pdf.EvidenceError) as caught:
+            self.build(self.sections())
+        self.assertEqual(caught.exception.code, 'evidence_link_invalid')
+        self.assertEqual(caught.exception.version, '7.6.7.2')
+        self.assert_unpublished()
+        def missing(writer, count, targets):
+            del writer.pages[0]['/Annots']
+            return replace(writer, count, targets)
+        with patch.object(builder, 'replace_links', missing), self.assertRaisesRegex(pdf.EvidenceError, 'evidence_link_invalid'):
+            self.build(self.sections())
+        self.assert_unpublished()
+
+    def test_extra_rectangle_fails(self):
+        replace = builder.replace_links
+        def extra(writer, count, targets):
+            annotations = replace(writer, count, targets)
+            writer.pages[0]['/Annots'].append(writer.pages[0]['/Annots'][0])
+            return annotations
+        with patch.object(builder, 'replace_links', extra), self.assertRaisesRegex(pdf.EvidenceError, 'evidence_link_invalid'):
+            self.build(self.sections())
+        self.assert_unpublished()
+
+    def test_pagination_budget_and_renderer_failure_diagnostic(self):
+        render = FakeRenderer.render
+        def growing(renderer, inputs):
+            outputs = render(renderer, inputs)
+            if inputs[0].name == 'index.html':
+                w = PdfWriter(clone_from=outputs[0])
+                for _ in range(renderer.calls):
+                    w.add_blank_page(width=595.3, height=841.89)
+                w.write(outputs[0])
+            return outputs
+        with patch.object(FakeRenderer, 'render', growing), self.assertRaisesRegex(pdf.EvidenceError, 'evidence_pagination_unstable'):
+            self.build(self.sections())
+        self.assert_unpublished()
+        with patch.object(FakeRenderer, 'render', side_effect=pdf.EvidenceError('evidence_timeout')), self.assertRaises(pdf.EvidenceError) as caught:
+            self.build(self.sections())
+        self.assertEqual(caught.exception.version, '7.6.7.2')
+
+    def test_renderer_missing_and_version_probe_failure(self):
+        with patch.object(pdf, 'find_soffice', return_value=None), self.assertRaises(pdf.EvidenceError) as caught:
+            pdf.Renderer(self.root, pdf.Deadline())
+        self.assertEqual(caught.exception.version_status, 'renderer_missing')
+        with patch.object(pdf, 'find_soffice', return_value=Path('soffice')), patch.object(pdf.Renderer, 'run', side_effect=pdf.EvidenceError('evidence_render_failed')):
+            renderer = pdf.Renderer(self.root, pdf.Deadline())
+            self.assertEqual(renderer.version, 'unknown')
+            self.assertEqual(renderer.version_status, 'probe_failed')
+
+    def test_pdf_precision_round_trip_and_actual_process_timeout(self):
+        writer = PdfWriter()
+        page = writer.add_blank_page(width=595.303937007874, height=841.889763779528)
+        expected = pdf.page_signature(page)
+        file = self.root / 'precision.pdf'
+        writer.write(file)
+        self.assertEqual(pdf.page_signature(PdfReader(file).pages[0]), expected)
+        renderer = object.__new__(pdf.Renderer)
+        renderer.exe = Path(sys.executable)
+        renderer.deadline = pdf.Deadline()
+        renderer.version, renderer.version_status = '26.8.0.3', 'identified'
+        with self.assertRaises(pdf.EvidenceError) as caught:
+            renderer.run(['-c', 'import time; time.sleep(10)'], limit=0.1)
+        self.assertEqual(caught.exception.code, 'evidence_timeout')
+        self.assertEqual(caught.exception.version, '26.8.0.3')
+
+    def test_deadline_and_publication_collision_preserve_existing_files(self):
+        with self.assertRaisesRegex(pdf.EvidenceError, 'evidence_timeout'):
+            pdf.Deadline(-1).remaining(30)
+        link = os.link
+        def racing(source, target):
+            if Path(target).name == 'packet.pdf':
+                Path(target).write_bytes(b'other writer')
+            return link(source, target)
+        with patch.object(builder.os, 'link', racing), self.assertRaisesRegex(pdf.EvidenceError, 'evidence_publish_failed'):
+            self.build()
+        self.assertEqual((self.root / 'work/packet.pdf').read_bytes(), b'other writer')
+        self.assertEqual(len(list((self.root / '.editorlm/tmp/evidence-publish').glob('*.json'))), 1)
+
+    def test_memory_snapshots_and_fallback_publication(self):
+        original_assemble = builder.assemble
+        def inspect(*args):
+            self.assertEqual(list(args[4].glob('source-*.pdf')), [])
+            self.assertEqual(args[3]['sources/a.pdf']['reader'].stream.getvalue(), self.original.read_bytes())
+            return original_assemble(*args)
+        with patch.object(builder.os, 'link', side_effect=OSError('unsupported')), patch.object(builder, 'assemble', inspect):
+            result = self.build()
+        manifest = json.loads((self.root / result['manifestPath']).read_text())
+        self.assertEqual(pdf.sha256(self.root / result['outputPath']), manifest['outputSha256'])
+
+    def test_cleanup_failure_does_not_mask_success(self):
+        # Simulate Windows access denial during TemporaryDirectory's recursive removal.
+        def denied(path, onexc):
+            locked = Path(path) / 'locked'
+            locked.touch()
+            onexc(os.unlink, str(locked), PermissionError('locked'))
+        with patch('tempfile._shutil.rmtree', side_effect=denied), patch('tempfile._os.unlink', side_effect=PermissionError('locked')):
+            result = self.build()
+        self.assertTrue((self.root / result['outputPath']).is_file())
+        self.assertTrue((self.root / result['manifestPath']).is_file())
+
+    def test_recovery_conflict_and_private_traceback(self):
+        output_id = hashlib.sha256(b'work/packet.pdf').hexdigest()[:16]
+        directory = self.root / '.editorlm/tmp/evidence-publish'
+        directory.mkdir()
+        marker = directory / (output_id + '.json')
+        marker.write_text('[]')
+        with self.assertRaisesRegex(pdf.EvidenceError, 'evidence_recovery_conflict'):
+            self.build()
+        self.assertEqual(marker.read_text(), '[]')
+        marker.unlink()
+        with patch.object(builder, 'assemble', side_effect=RuntimeError('PRIVATE_DETAIL')), self.assertRaisesRegex(pdf.EvidenceError, '^evidence_pdf_failed$'):
+            self.build()
+        self.assertIn('PRIVATE_DETAIL', (directory / (output_id + '.log')).read_text())
+        self.assert_unpublished()
+
+    def test_isolated_version_profile_and_cleanup(self):
+        calls = []
+        def run(renderer, args, limit=30):
+            calls.append(args)
+            self.assertTrue(args[0].startswith('-env:UserInstallation=file:'))
+            return __import__('subprocess').CompletedProcess(args, 0, 'LibreOffice 26.8.0.3', '')
+        with patch.object(pdf, 'find_soffice', return_value=Path('soffice')), patch.object(pdf.Renderer, 'run', run):
+            renderer = pdf.Renderer(self.root / '.editorlm/tmp', pdf.Deadline())
+        self.assertEqual(renderer.version, '26.8.0.3')
+        self.assertEqual(calls[0][1], '--version')
+        self.assertFalse(list((self.root / '.editorlm').glob('lo-*')))
+
+    def test_fallback_partial_copy_is_preserved_for_inspection(self):
+        output_id = hashlib.sha256(b'work/packet.pdf').hexdigest()[:16]
+        original = builder.publish_file
+        def interrupted(source, target, deadline):
+            if target.name == 'packet.pdf':
+                with target.open('xb') as stream:
+                    stream.write(b'partial')
+                raise OSError('disk full')
+            return original(source, target, deadline)
+        with patch.object(builder.os, 'link', side_effect=OSError('unsupported')), patch.object(builder, 'publish_file', interrupted):
+            with self.assertRaisesRegex(pdf.EvidenceError, 'evidence_publish_failed'):
+                self.build()
+        with self.assertRaisesRegex(pdf.EvidenceError, 'evidence_recovery_conflict'):
+            self.build()
+        self.assertEqual((self.root / 'work/packet.pdf').read_bytes(), b'partial')
+        self.assertTrue((self.root / f'.editorlm/tmp/evidence-publish/{output_id}.json').is_file())
+
+    def test_runtime_and_settings_diagnostics(self):
+        for changes in ({'EDITORLM_MANAGED_RUNTIME': '', 'EDITORLM_MANAGED_RUNTIME_VERSION': ''},
+                        {'EDITORLM_MANAGED_RUNTIME_VERSION': '3.1.0'}):
+            with patch.dict(os.environ, changes), self.assertRaisesRegex(pdf.EvidenceError, 'wrong_runtime'):
+                self.build()
+        (self.root / '.editorlm/PROJECT_SETTINGS.md').write_text('artifact_language: unknown')
+        with self.assertRaisesRegex(pdf.EvidenceError, 'project_settings_invalid'):
+            self.build(self.sections())
+
+    def test_shared_schema_cases(self):
+        cases = json.loads((Path(__file__).parent / 'evidenceSelectionCases.json').read_text())
+        for case in cases:
+            with self.subTest(case=case['name']):
+                if case['valid']:
+                    pdf.validate_selection(copy.deepcopy(case['selection']))
+                else:
+                    with self.assertRaises(pdf.EvidenceError):
+                        pdf.validate_selection(copy.deepcopy(case['selection']))
+
+
+if __name__ == '__main__':
+    unittest.main()

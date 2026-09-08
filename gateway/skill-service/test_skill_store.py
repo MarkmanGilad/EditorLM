@@ -37,18 +37,31 @@ class SkillStoreTests(unittest.TestCase):
         visual = payload.split("# Visual Sources", 1)[1]
         summary = visual.split("## 4. Create the summaries", 1)[1].split("## 5. Update the corpus", 1)[0]
         for requirement in (
-            "Combined summary rules", "GENERAL_SUMMARY.md", "chapter/topic headings",
-            "canonical line ranges", "coverage across range boundaries",
+            "Combined summary rules", "GENERAL_SUMMARY.md",
             "illogical, contradictory, or requires guessing",
             "Do not ask for approval", 'mode: "agent_vision_pages"',
             "editorlm_submit_source_page_review", "editorlm_complete_source_review",
             "editorlm_read_source_text", "new `version`", "affected summary units",
             "editorlm_update_source_record", "new publication version",
-            "unresolved page limitations", "even if the page was reviewed",
-            "corroborated by an independent source",
+            "unresolved page limitations", "tool-guide rule referenced above",
         ):
             with self.subTest(requirement=requirement):
                 self.assertIn(requirement, summary)
+
+        # Shared rules live in their canonical sections; the visual route points there.
+        combined = payload.split("### Combined summary", 1)[1].split("## 4. Respond", 1)[0]
+        for requirement in ("searchable Markdown headings", "[L120-L245]", "read canonical ranges",
+                            "update this same summary incrementally", "full coverage",
+                            "topics crossing reading ranges"):
+            with self.subTest(combined_requirement=requirement):
+                self.assertIn(requirement, combined)
+        guide = self.store.load_project_tool_guide("windows").body
+        images = guide.split("## Source images and close-ups", 1)[1].split("## Summary reporting", 1)[0]
+        for requirement in ("before citing a conclusion-changing scanned value", "even on a reviewed page",
+                            "skip immaterial, independently corroborated or already-resolved values",
+                            "corroboration does not visually verify unreadable text"):
+            with self.subTest(image_requirement=requirement):
+                self.assertIn(requirement, images)
 
     def test_handwriting_instructions_reach_existing_workflows_without_new_local_envelopes(self) -> None:
         handwriting = (self.root / "skills" / "handwriting-transcription" / "SKILL.md").read_bytes().decode("utf-8")

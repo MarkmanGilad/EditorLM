@@ -7,10 +7,10 @@ description: Cloud-managed workflow for preparing or revising source-grounded ad
 
 ## 1. Prepare
 
-1. Load `editorlm-medical-evidence-classification` and apply its scope, coverage and resumption rules before summarizing impairments. If the medical lookup is unavailable, direct the user to enable the medical capability in EditorLM for this project and pause medical work.
+1. Load `editorlm-medical-evidence-classification`; apply its scope, coverage, resumption and unavailable-lookup rules before summarizing impairments. Pause medical work if the lookup is unavailable.
 2. Load `editorlm-corpus`.
-3. Read the corpus map, `.editorlm/knowledge/medical/MEDICAL_REFERENCES_BY_IMPAIRMENT.md`, and `work/IMPAIRMENT_SUMMARY.md`. Compare the index's explicit approved paths with current coverage versions and progress markers; complete only missing or stale sources before treating organization as final.
-4. Before drafting, verify that each impairment has a distinct candidate schedule path, a complete `Relevant documents` list in the references record, and a summary reflecting all listed documents in the summary record. For any omitted document, new impairment, or provision, return to classification and update references before the summary.
+3. Read the corpus map, `.editorlm/knowledge/medical/MEDICAL_REFERENCES_BY_IMPAIRMENT.md`, and `work/IMPAIRMENT_SUMMARY.md`. Compare approved paths with current coverage versions and progress markers; complete only missing or stale sources before treating organization as final.
+4. Before drafting, check each impairment: distinct candidate schedule path, complete `Relevant documents` list in the index, and a summary reflecting every listed document. For omissions, new impairments or provisions, return to classification; update references before the summary.
 5. Do not duplicate the map or timeline.
 6. Create a partial argument only on explicit request.
 

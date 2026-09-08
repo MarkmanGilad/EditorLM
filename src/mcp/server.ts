@@ -403,7 +403,7 @@ const tools = [
     sources: { type: "array", items: { type: "string" }, description: "Optional completed sources beneath sources/. Omit for the completed corpus." },
   }, []),
   tool("editorlm_build_evidence_pdf", "Build an evidence PDF from a validated EditorLM selection file.", {
-    selection_path: { type: "string", minLength: 1, maxLength: 1000, description: "JSON under .editorlm/tmp/. Load evidence-packet selection-schema reference first. Required: schemaVersion 1 with outputPath and pages[{sourcePath,pageNumber,reason}], or 2 with outputPath and sections[{id,title,summary,coverPdfPath,pages}]. Covers must be single-page PDFs under .editorlm/tmp/." },
+    selection_path: { type: "string", minLength: 1, maxLength: 1000, description: "JSON under .editorlm/tmp/. Load evidence-packet selection-schema reference first. schemaVersion 3 only: outputPath and exactly one of pages[{sourcePath,pageNumber,reason}] or sections[{id,title,summary,pages}]. Optional index:{title}. The builder renders section covers and the front index, verifies internal links and outlines after writing, and reports visualReview:not_performed. No coverPdfPath or separate finalization step." },
   }, ["selection_path"]),
   tool("editorlm_check_references", "Check local Markdown references, registered summary ranges, versions, explicit anchors and PDF page bounds from location maps. Returns technical findings only; never verifies claims, opens PDF pages or accesses external URLs.", {
     documents: {type: "array", minItems: 1, maxItems: 50, items: {type: "string", minLength: 1}}

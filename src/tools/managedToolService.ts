@@ -231,7 +231,7 @@ export class ManagedToolService {
       throw new ManagedToolError("invalid_evidence_selection", "selection_path must be a JSON file under .editorlm/tmp/.");
     }
     let selection: unknown;
-    try { selection = JSON.parse(await fs.readFile(path.join(this.projectRoot, relative), "utf8")); }
+    try { selection = JSON.parse(await fs.readFile(await safeProjectFile(this.projectRoot, relative), "utf8")); }
     catch { throw new ManagedToolError("invalid_evidence_selection", "Cannot read selection_path as JSON. Check that the file exists and contains valid JSON."); }
     const validationError = evidenceSelectionError(selection);
     if (validationError) throw new ManagedToolError("invalid_evidence_selection", validationError);

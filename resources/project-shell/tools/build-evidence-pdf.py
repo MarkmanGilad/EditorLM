@@ -1,94 +1,54 @@
 #!/usr/bin/env python3
+"""Assemble an approved schema-3 selection; render only generated front matter."""
 import argparse
+from contextlib import contextmanager
+from datetime import datetime, timezone
 import hashlib
+import io
+import traceback
 import json
 import os
+from pathlib import Path
+import tempfile
 import sys
-import uuid
-from datetime import datetime, timezone
-from pathlib import Path, PurePosixPath
-from project_layout import require_evidence_source
+
 from runtime_guard import verify_managed_runtime
-
-verify_managed_runtime()
-
-
-def sha256_file(path):
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
+from project_layout import existing_project_path
+from evidence_pdf import (EvidenceError, Deadline, Renderer, check, relative, validate_selection,
+                          sha256, language, covers_html, target_map, index_html,
+                          replace_links, verify_links, page_signature)
 
 
-def normalized_relative(value, required_root, suffix=None):
-    if not isinstance(value, str) or not value.strip() or "\\" in value:
-        raise ValueError(f"Path must be a non-empty POSIX relative path beneath {required_root}/.")
-    path = PurePosixPath(value.strip())
-    if path.is_absolute() or ".." in path.parts or not path.parts or path.parts[0] != required_root:
-        raise ValueError(f"Path must remain beneath {required_root}/: {value}")
-    if suffix and path.suffix.lower() != suffix:
-        raise ValueError(f"Path must end with {suffix}: {value}")
-    return path.as_posix()
+def safe_path(root, relative_path):
+    path = root / relative_path
+    check(path.resolve().is_relative_to(root), 'invalid_evidence_path')
+    return path
 
 
-def normalized_internal_relative(value, suffix=None):
-    relative_path = normalized_relative(value, ".editorlm", suffix)
-    if len(PurePosixPath(relative_path).parts) < 3 or PurePosixPath(relative_path).parts[1] != "tmp":
-        raise ValueError(f"Internal helper files must remain beneath .editorlm/tmp/: {value}")
-    return relative_path
-
-
-def resolved_inside(project_root, relative_path):
-    target = (project_root / Path(*PurePosixPath(relative_path).parts)).resolve()
-    try:
-        target.relative_to(project_root)
-    except ValueError as error:
-        raise ValueError("EditorLM path escaped the active project.") from error
-    return target
-
-
-def load_registry(project_root):
-    path = project_root / ".editorlm" / "state" / "source-registry.json"
-    value = json.loads(path.read_text(encoding="utf-8"))
-    if value.get("schemaVersion") != 1 or not isinstance(value.get("sources"), dict):
-        raise ValueError("The EditorLM source registry is invalid.")
-    return value
-
-
-def validate_source(project_root, registry, relative_path):
-    record = registry["sources"].get(relative_path)
-    if not isinstance(record, dict):
-        raise ValueError(f"Source is not registered: {relative_path}")
-    processed = record.get("lastProcessed")
-    if not isinstance(processed, dict):
-        raise ValueError(f"Source has no current registration metadata: {relative_path}")
-    source = resolved_inside(project_root, relative_path)
-    if not source.is_file():
-        raise ValueError(f"Source does not exist: {relative_path}")
-    stats = source.stat()
-    expected_size = processed.get("sourceSizeBytes")
-    expected_modified = processed.get("sourceModifiedAtMs")
-    if expected_size != stats.st_size or not isinstance(expected_modified, (int, float)) or abs(expected_modified - stats.st_mtime_ns / 1_000_000) >= 1:
-        raise ValueError(f"Source changed after registration: {relative_path}")
-    return source
-
-
-def validate_cover(project_root, relative_path, output_path):
-    from pypdf import PdfReader
-
-    relative_path = normalized_internal_relative(relative_path, ".pdf")
-    cover_path = resolved_inside(project_root, relative_path)
-    if cover_path == output_path:
-        raise ValueError("A section cover cannot be the evidence output itself.")
-    if not cover_path.is_file():
-        raise ValueError(f"Section cover does not exist: {relative_path}")
-    reader = PdfReader(cover_path, strict=False)
-    if reader.is_encrypted:
-        raise ValueError(f"Encrypted section covers are not supported: {relative_path}")
-    if len(reader.pages) != 1:
-        raise ValueError(f"Every section cover must contain exactly one page: {relative_path}")
-    return relative_path, cover_path, reader
+@contextmanager
+def publication_lock(path):
+    # OS locks are released on hard termination; a persistent one-byte file is harmless.
+    with path.open('a+b') as f:
+        if f.tell() == 0:
+            f.write(b'0'); f.flush()
+        f.seek(0)
+        try:
+            if os.name == 'nt':
+                import msvcrt
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise EvidenceError('evidence_output_busy')
+        try:
+            yield
+        finally:
+            f.seek(0)
+            if os.name == 'nt':
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(f, fcntl.LOCK_UN)
 
 
 def recover_interrupted_publish(project_root, output_path, manifest_path, transaction_path):
@@ -97,11 +57,11 @@ def recover_interrupted_publish(project_root, output_path, manifest_path, transa
     try:
         transaction = json.loads(transaction_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
-        raise ValueError("Evidence publication recovery marker is invalid; inspect it before retrying.") from error
+        raise EvidenceError('evidence_recovery_conflict') from error
     expected_output = output_path.relative_to(project_root).as_posix()
     expected_manifest = manifest_path.relative_to(project_root).as_posix()
-    if (transaction.get("schemaVersion") != 1 or transaction.get("outputPath") != expected_output or transaction.get("manifestPath") != expected_manifest):
-        raise ValueError("Evidence publication recovery marker does not match this output.")
+    if (not isinstance(transaction, dict) or transaction.get("schemaVersion") != 1 or transaction.get("outputPath") != expected_output or transaction.get("manifestPath") != expected_manifest):
+        raise EvidenceError('evidence_recovery_conflict')
     expected_hashes = {
         output_path: transaction.get("outputSha256"),
         manifest_path: transaction.get("manifestSha256"),
@@ -109,210 +69,309 @@ def recover_interrupted_publish(project_root, output_path, manifest_path, transa
     existing = [path for path in expected_hashes if path.is_file()]
     for path in existing:
         expected_hash = expected_hashes[path]
-        if not isinstance(expected_hash, str) or sha256_file(path) != expected_hash:
-            raise ValueError("Interrupted evidence output changed after publication; inspect it before retrying.")
+        if not isinstance(expected_hash, str) or sha256(path) != expected_hash:
+            raise EvidenceError('evidence_recovery_conflict')
     if len(existing) == 1:
         existing[0].unlink()
     transaction_path.unlink()
 
 
-def build(project_root, selection_relative):
-    from pypdf import PdfReader, PdfWriter
 
-    selection_relative = normalized_internal_relative(selection_relative, ".json")
-    selection_path = resolved_inside(project_root, selection_relative)
-    selection_bytes = selection_path.read_bytes()
-    selection = json.loads(selection_bytes.decode("utf-8"))
-    schema_version = selection.get("schemaVersion")
-    if schema_version == 1:
-        if not isinstance(selection.get("pages"), list) or not selection["pages"]:
-            raise ValueError("Selection schemaVersion 1 must contain at least one page.")
-    elif schema_version == 2:
-        if not isinstance(selection.get("sections"), list) or not selection["sections"]:
-            raise ValueError("Selection schemaVersion 2 must contain at least one section.")
-    else:
-        raise ValueError("Selection must use schemaVersion 1 or 2.")
-    output_relative = normalized_relative(selection.get("outputPath"), "work", ".pdf")
-    output_path = resolved_inside(project_root, output_relative)
-    output_id = hashlib.sha256(output_relative.encode("utf-8")).hexdigest()[:16]
-    manifest_path = project_root / ".editorlm" / "knowledge" / "evidence" / f"{output_id}.manifest.json"
-    transaction_path = project_root / ".editorlm" / "tmp" / "evidence-publish" / f"{output_id}.json"
-    recover_interrupted_publish(project_root, output_path, manifest_path, transaction_path)
-    if output_path.exists() or manifest_path.exists():
-        raise ValueError("Evidence PDF or manifest already exists; choose a new output name.")
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    manifest_path.parent.mkdir(parents=True, exist_ok=True)
-    transaction_path.parent.mkdir(parents=True, exist_ok=True)
-
-    registry = load_registry(project_root)
-    writer = PdfWriter()
-    readers = {}
-    source_hashes = {}
-    manifest_pages = []
-    manifest_sections = []
-
-    def append_source_page(item, section=None, seen=None):
-        if not isinstance(item, dict):
-            raise ValueError("Every selection page must be an object.")
-        source_relative = normalized_relative(item.get("sourcePath"), "sources", ".pdf")
-        require_evidence_source(project_root, source_relative)
-        page_number = item.get("pageNumber")
-        reason = item.get("reason")
-        if not isinstance(page_number, int) or isinstance(page_number, bool) or page_number < 1:
-            raise ValueError("Every selected page needs a positive 1-based pageNumber.")
-        if not isinstance(reason, str) or not reason.strip():
-            raise ValueError("Every selected page needs a reason.")
-        identity = (source_relative, page_number)
-        if seen is not None and identity in seen:
-            raise ValueError(f"Duplicate source page: {source_relative} page {page_number}")
-        if seen is not None:
-            seen.add(identity)
-        if source_relative not in readers:
-            source_path = validate_source(project_root, registry, source_relative)
-            reader = PdfReader(source_path, strict=False)
-            if reader.is_encrypted:
-                raise ValueError(f"Encrypted PDFs are not supported: {source_relative}")
-            readers[source_relative] = reader
-            source_hashes[source_relative] = sha256_file(source_path)
-        reader = readers[source_relative]
-        if page_number > len(reader.pages):
-            raise ValueError(f"Page {page_number} is outside {source_relative} ({len(reader.pages)} pages).")
-        writer.add_page(reader.pages[page_number - 1])
-        manifest_item = {
-            "sourcePath": source_relative,
-            "sourceSha256": source_hashes[source_relative],
-            "sourcePage": page_number,
-            "outputPage": len(manifest_pages) + 1,
-            "reason": reason.strip(),
-        }
-        if section is not None:
-            manifest_item["type"] = "source"
-            manifest_item["sectionId"] = section["id"]
-            manifest_item["sectionTitle"] = section["title"]
-        manifest_pages.append(manifest_item)
-
-    if schema_version == 1:
+def snapshot_sources(root, groups, directory, registry, deadline):
+    from pypdf import PdfReader
+    import re
+    sources = {}
+    for group in groups:
         seen = set()
-        for item in selection["pages"]:
-            append_source_page(item, seen=seen)
-    else:
-        seen_section_ids = set()
-        for section in selection["sections"]:
-            if not isinstance(section, dict):
-                raise ValueError("Every section must be an object.")
-            section_id = section.get("id")
-            title = section.get("title")
-            summary = section.get("summary")
-            pages = section.get("pages")
-            if not isinstance(section_id, str) or not section_id.strip():
-                raise ValueError("Every section needs a non-empty id.")
-            section_id = section_id.strip()
-            if section_id in seen_section_ids:
-                raise ValueError(f"Duplicate section id: {section_id}")
-            seen_section_ids.add(section_id)
-            if not isinstance(title, str) or not title.strip():
-                raise ValueError("Every section needs a non-empty title.")
-            if not isinstance(summary, str) or not summary.strip():
-                raise ValueError("Every section needs a non-empty summary.")
-            if not isinstance(pages, list) or not pages:
-                raise ValueError(f"Section must contain at least one source page: {section_id}")
-            section_record = {"id": section_id, "title": title.strip()}
-            cover_relative, cover_path, cover_reader = validate_cover(project_root, section.get("coverPdfPath"), output_path)
-            cover_hash = sha256_file(cover_path)
-            writer.add_page(cover_reader.pages[0])
-            section_start = len(manifest_pages) + 1
-            manifest_pages.append({
-                "type": "cover",
-                "sectionId": section_id,
-                "sectionTitle": title.strip(),
-                "coverPath": cover_relative,
-                "coverSha256": cover_hash,
-                "outputPage": section_start,
-            })
-            section_record["summary"] = summary.strip()
-            section_record["coverPath"] = cover_relative
-            section_record["coverSha256"] = cover_hash
-            section_record["outputPageStart"] = section_start
-            section_seen = set()
-            for item in pages:
-                append_source_page(item, section=section_record, seen=section_seen)
-            section_record["outputPageEnd"] = len(manifest_pages)
-            section_record["sourcePageCount"] = len(pages)
-            manifest_sections.append(section_record)
+        for item in group['pages']:
+            name = item['sourcePath']
+            if name not in sources:
+                record = registry['sources'].get(name)
+                check(isinstance(record, dict), 'evidence_source_unregistered')
+                fingerprint = record.get('sourceSha256')
+                check(isinstance(fingerprint, str) and re.fullmatch(r'[a-f0-9]{64}', fingerprint), 'evidence_source_hash_missing')
+                try:
+                    original = existing_project_path(root, name)
+                except (OSError, ValueError):
+                    raise EvidenceError('invalid_evidence_path')
+                check(original.is_relative_to((root / 'sources').resolve()), 'invalid_evidence_path')
+                check(original.relative_to((root / 'sources').resolve()).parts[0].lower() not in
+                      ('starter', 'examples', 'templates', 'excluded'), 'invalid_evidence_path')
+                snapshot = io.BytesIO()
+                digest = hashlib.sha256()
+                with original.open('rb') as inp:
+                    for block in iter(lambda: inp.read(1024 * 1024), b''):
+                        deadline.check(); digest.update(block); snapshot.write(block)
+                check(digest.hexdigest() == fingerprint, 'evidence_source_changed')
+                try:
+                    snapshot.seek(0)
+                    reader = PdfReader(snapshot)
+                    check(not reader.is_encrypted, 'encrypted_evidence_pdf')
+                except EvidenceError:
+                    raise
+                except Exception:
+                    raise EvidenceError('invalid_evidence_source')
+                title = record.get('displayName') or record.get('name') or Path(name).name
+                sources[name] = {'path': original, 'reader': reader, 'sha256': fingerprint,
+                                 'title': title if isinstance(title, str) else Path(name).name}
+            identity = (sources[name]['path'], item['pageNumber'])
+            check(identity not in seen, 'duplicate_evidence_page')
+            seen.add(identity)
+            check(item['pageNumber'] <= len(sources[name]['reader'].pages), 'invalid_evidence_page')
+    return sources
 
-    token = f"{os.getpid()}-{uuid.uuid4().hex}"
-    temporary_pdf = output_path.with_name(f".{output_path.name}.{token}.tmp")
-    temporary_manifest = manifest_path.with_name(f".{manifest_path.name}.{token}.tmp")
-    temporary_transaction = transaction_path.with_name(f".{transaction_path.name}.{token}.tmp")
-    published_manifest = False
-    transaction_active = False
+
+def write_failure_log(root, selection_relative):
+    # Local diagnostics only: never include traceback or arbitrary text in MCP errors.
     try:
-        with temporary_pdf.open("wb") as handle:
-            writer.write(handle)
-        verification_reader = PdfReader(temporary_pdf, strict=False)
-        if len(verification_reader.pages) != len(manifest_pages):
-            raise RuntimeError("Evidence PDF page-count validation failed.")
-        output_hash = sha256_file(temporary_pdf)
-        manifest = {
-            "schemaVersion": schema_version,
-            "createdAt": datetime.now(timezone.utc).isoformat(),
-            "selectionPath": selection_relative,
-            "selectionSha256": hashlib.sha256(selection_bytes).hexdigest(),
-            "outputPath": output_relative,
-            "outputSha256": output_hash,
-            "copyMethod": "original-pdf-page-objects" if schema_version == 1 else "section-cover-and-original-pdf-page-objects",
-            "byteIdenticalToSources": False,
-            "cryptographicSignatureValidityPreserved": False,
-            "pages": manifest_pages,
-        }
-        if schema_version == 2:
-            manifest["sections"] = manifest_sections
-        temporary_manifest.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        json.loads(temporary_manifest.read_text(encoding="utf-8"))
-        transaction = {
-            "schemaVersion": 1,
-            "outputPath": output_relative,
-            "manifestPath": manifest_path.relative_to(project_root).as_posix(),
-            "outputSha256": output_hash,
-            "manifestSha256": sha256_file(temporary_manifest),
-        }
-        temporary_transaction.write_text(json.dumps(transaction, indent=2) + "\n", encoding="utf-8")
-        os.replace(temporary_transaction, transaction_path)
-        transaction_active = True
-        os.replace(temporary_manifest, manifest_path)
-        published_manifest = True
-        if os.environ.get("EDITORLM_TEST_MODE") == "1" and os.environ.get("EDITORLM_TEST_INTERRUPT_AFTER_MANIFEST") == "1":
-            os._exit(86)
+        name = hashlib.sha256(selection_relative.encode()).hexdigest()[:16]
         try:
-            os.replace(temporary_pdf, output_path)
+            selection = json.loads(safe_path(root, selection_relative).read_text(encoding='utf-8'))
+            output = relative(selection['outputPath'], 'work', '.pdf')
+            name = hashlib.sha256(output.encode()).hexdigest()[:16]
         except Exception:
-            manifest_path.unlink(missing_ok=True)
-            published_manifest = False
-            raise
+            pass
+        log = safe_path(root, f'.editorlm/tmp/evidence-publish/{name}.log')
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open('a', encoding='utf-8') as stream:
+            stream.write(datetime.now(timezone.utc).isoformat() + '\n' + traceback.format_exc() + '\n')
+    except Exception:
+        pass  # Diagnostics must not replace the original failure.
+
+
+def build(root, selection_relative):
+    try:
+        return _build(root, selection_relative)
+    except EvidenceError:
+        write_failure_log(root, selection_relative)
+        raise
+    except Exception:
+        write_failure_log(root, selection_relative)
+        raise EvidenceError('evidence_pdf_failed') from None
+
+
+def _build(root, selection_relative):
+    try:
+        verify_managed_runtime(require_configured=True)
+    except RuntimeError:
+        raise EvidenceError('wrong_runtime') from None
+    selection_relative = relative(selection_relative, '.editorlm', '.json')
+    check(selection_relative.startswith('.editorlm/tmp/'), 'invalid_evidence_path')
+    selection_bytes = safe_path(root, selection_relative).read_bytes()
+    selection = json.loads(selection_bytes.decode('utf-8'))
+    groups = validate_selection(selection)
+    output = safe_path(root, selection['outputPath'])
+    output_id = hashlib.sha256(selection['outputPath'].encode()).hexdigest()[:16]
+    manifest_path = safe_path(root, f'.editorlm/knowledge/evidence/{output_id}.manifest.json')
+    transaction_path = safe_path(root, f'.editorlm/tmp/evidence-publish/{output_id}.json')
+    lock_path = safe_path(root, f'.editorlm/tmp/evidence-publish/{output_id}.lock')
+    transaction_path.parent.mkdir(parents=True, exist_ok=True)
+    with publication_lock(lock_path):
+        recover_interrupted_publish(root, output, manifest_path, transaction_path)
+        check(not output.exists() and not manifest_path.exists(), 'evidence_output_exists')
+        output.parent.mkdir(parents=True, exist_ok=True)
+        manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        deadline = Deadline()
+        renderer = None
+        with tempfile.TemporaryDirectory(prefix='evidence-run-', dir=safe_path(root, '.editorlm/tmp'), ignore_cleanup_errors=True) as run:
+            directory = Path(run)
+            try:
+                registry = json.loads(safe_path(root, '.editorlm/state/source-registry.json').read_text(encoding='utf-8'))
+                check(isinstance(registry, dict) and registry.get('schemaVersion') == 1 and isinstance(registry.get('sources'), dict), 'evidence_source_unregistered')
+                sources = snapshot_sources(root, groups, directory, registry, deadline)
+                if 'sections' in selection or 'index' in selection:
+                    renderer = Renderer(directory, deadline)
+                result = assemble(root, selection, groups, sources, directory, renderer, deadline)
+                pdf, pages, sections, index, outlines = result
+                current = json.loads(safe_path(root, '.editorlm/state/source-registry.json').read_text(encoding='utf-8'))
+                for name, source in sources.items():
+                    deadline.check()
+                    check(sha256(source['path'], deadline) == source['sha256'], 'evidence_source_changed')
+                    check(current.get('sources', {}).get(name, {}).get('sourceSha256') == source['sha256'], 'evidence_source_changed')
+                deadline.check()
+                manifest = {'schemaVersion': 3, 'createdAt': datetime.now(timezone.utc).isoformat(),
+                    'selectionPath': selection_relative, 'selectionSha256': hashlib.sha256(selection_bytes).hexdigest(),
+                    'outputPath': selection['outputPath'], 'outputSha256': sha256(pdf, deadline),
+                    'copyMethod': 'generated-front-matter-and-original-pdf-page-objects',
+                    'byteIdenticalToSources': False, 'cryptographicSignatureValidityPreserved': False,
+                    'pages': pages, 'outlines': outlines,
+                    'verification': {'pageOrder': 'passed', 'links': 'passed' if index else 'not_requested',
+                                     'outlines': 'passed', 'visualReview': 'not_performed'}}
+                if sections:
+                    manifest['sections'] = sections
+                if index:
+                    manifest['index'] = index
+                if renderer:
+                    manifest['renderer'] = {'name': 'LibreOffice', 'version': renderer.version, 'versionStatus': renderer.version_status}
+                publish(root, pdf, output, manifest_path, transaction_path, manifest, directory, deadline)
+                return {'outputPath': selection['outputPath'], 'manifestPath': manifest_path.relative_to(root).as_posix(),
+                        'pageCount': len(pages), 'verification': manifest['verification'],
+                        **({'renderer': manifest['renderer']} if renderer else {})}
+            except EvidenceError as error:
+                if renderer and error.version is None:
+                    error.version, error.version_status = renderer.version, renderer.version_status
+                raise
+            except Exception:
+                write_failure_log(root, selection_relative)
+                raise EvidenceError('evidence_pdf_failed', renderer.version if renderer else None,
+                                    renderer.version_status if renderer else None) from None
+
+
+def assemble(root, selection, groups, sources, directory, renderer, deadline):
+    from pypdf import PdfReader, PdfWriter
+    covers, cover_counts = {}, {}
+    lang = language(root) if renderer else 'English'
+    if 'sections' in selection:
+        rendered = renderer.render(covers_html(groups, directory, lang))
+        covers = {g['id']: PdfReader(p) for g, p in zip(groups, rendered)}
+        cover_counts = {key: len(reader.pages) for key, reader in covers.items()}
+    count, index_reader, passes = 0, None, []
+    targets = target_map(groups, cover_counts, count)
+    if 'index' in selection:
+        for _ in range(4):
+            deadline.check()
+            targets = target_map(groups, cover_counts, count)
+            source = directory / 'index.html'
+            source.write_text(index_html(selection['index']['title'], groups, targets, sources, lang), encoding='utf-8')
+            index_reader = PdfReader(renderer.render([source])[0])
+            actual = len(index_reader.pages)
+            passes.append({'pageCount': actual, 'usedPageCount': count})
+            if actual == count:
+                break
+            count = actual
+        else:
+            renderer.fail('evidence_pagination_unstable')
+    writer = PdfWriter()
+    pages, sections, outlines, signatures = [], [], [], []
+    def append(page, record):
+        deadline.check()
+        writer.add_page(page)
+        signatures.append(page_signature(page))
+        pages.append({**record, 'outputPage': len(pages) + 1})
+    if index_reader:
+        for page in index_reader.pages:
+            append(page, {'type': 'index'})
+    for group in groups:
+        sid = group['id']
+        start = len(pages) + 1
+        if sid in covers:
+            for page in covers[sid].pages:
+                append(page, {'type': 'cover', 'sectionId': sid, 'sectionTitle': group['title']})
+            writer.add_outline_item(group['title'], start - 1)
+            outlines.append({'sectionId': sid, 'title': group['title'], 'outputPage': start})
+        for n, item in enumerate(group['pages'], 1):
+            check(targets[f'{sid}/{n}'] == len(pages) + 1, 'evidence_page_order_invalid')
+            source = sources[item['sourcePath']]
+            record = {'type': 'source', 'sourcePath': item['sourcePath'], 'sourceSha256': source['sha256'],
+                      'sourcePage': item['pageNumber'], 'reason': item['reason'], 'occurrence': n}
+            if 'sections' in selection:
+                record.update(sectionId=sid, sectionTitle=group['title'])
+            append(source['reader'].pages[item['pageNumber'] - 1], record)
+        if sid in covers:
+            sections.append({'id': sid, 'title': group['title'], 'summary': group['summary'],
+                             'outputPageStart': start, 'outputPageEnd': len(pages),
+                             'coverPageStart': start, 'coverPageEnd': start + cover_counts[sid] - 1,
+                             'sourcePageCount': len(group['pages'])})
+    annotations = replace_links(writer, count, targets) if index_reader else {}
+    pdf = directory / 'packet.pdf'
+    writer.write(pdf)
+    reader = PdfReader(pdf)
+    check(len(reader.pages) == len(pages), 'evidence_page_order_invalid')
+    for page, signature in zip(reader.pages, signatures):
+        deadline.check()
+        check(page_signature(page) == signature, 'evidence_page_order_invalid')
+    if index_reader:
+        verify_links(reader, count, targets, annotations)
+    destinations = reader.outline
+    check(len(destinations) == len(outlines), 'evidence_link_invalid')
+    for dest, record in zip(destinations, outlines):
+        check(reader.get_destination_page_number(dest) == record['outputPage'] - 1 and
+              str(dest.get('/Title')) == record['title'], 'evidence_link_invalid')
+    index = None
+    if index_reader:
+        entries = []
+        for group in groups:
+            sid = group['id']
+            for n in ([0] if sid in covers else []) + list(range(1, len(group['pages']) + 1)):
+                key = f'{sid}/{n}'
+                entry = {'targetId': key, 'sectionId': sid, 'occurrence': n, 'outputPage': targets[key],
+                         'annotations': annotations[key]}
+                if n:
+                    item = group['pages'][n - 1]
+                    entry.update(sourcePath=item['sourcePath'], sourcePage=item['pageNumber'])
+                entries.append(entry)
+        index = {'title': selection['index']['title'], 'outputPageStart': 1, 'outputPageEnd': count,
+                 'passes': passes, 'entries': entries, 'verification': 'passed'}
+    return pdf, pages, sections, index, outlines
+
+
+def publish_file(source, target, deadline):
+    """Exclusive publication even where hard links are unsupported."""
+    try:
+        os.link(source, target)
+        return
+    except FileExistsError:
+        raise
+    except OSError:
+        pass
+    # Never overwrite a concurrent writer. A crash during copying leaves a
+    # hash-mismatching recovery marker/output, requiring inspection, not deletion.
+    with target.open('xb') as out:
+        with source.open('rb') as inp:
+            for block in iter(lambda: inp.read(1024 * 1024), b''):
+                deadline.check()
+                out.write(block)
+        out.flush()
+        os.fsync(out.fileno())
+    check(sha256(target, deadline) == sha256(source, deadline), 'evidence_publish_failed')
+
+
+def publish(root, pdf, output, manifest_path, transaction_path, manifest, directory, deadline):
+    temporary_manifest = directory / 'manifest.json'
+    temporary_manifest.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    check(json.loads(temporary_manifest.read_text(encoding='utf-8')) == manifest, 'evidence_publish_failed')
+    transaction = {'schemaVersion': 1, 'outputPath': output.relative_to(root).as_posix(),
+                   'manifestPath': manifest_path.relative_to(root).as_posix(),
+                   'outputSha256': manifest['outputSha256'], 'manifestSha256': sha256(temporary_manifest)}
+    pending = directory / 'transaction.json'
+    pending.write_text(json.dumps(transaction), encoding='utf-8')
+    deadline.check()
+    # Hard links publish without replacing files that appeared during the operation.
+    try:
+        publish_file(pending, transaction_path, deadline)
+        publish_file(temporary_manifest, manifest_path, deadline)
+        if os.environ.get('EDITORLM_TEST_MODE') == '1' and os.environ.get('EDITORLM_TEST_INTERRUPT_AFTER_MANIFEST') == '1':
+            os._exit(86)
+        publish_file(pdf, output, deadline)
+    except Exception:
+        # Recovery only removes our hash-matching orphan; never someone else's output.
+        try:
+            recover_interrupted_publish(root, output, manifest_path, transaction_path)
+        except (OSError, EvidenceError):
+            pass
+        raise EvidenceError('evidence_publish_failed')
+    try:
         transaction_path.unlink()
-        transaction_active = False
-    finally:
-        temporary_pdf.unlink(missing_ok=True)
-        temporary_manifest.unlink(missing_ok=True)
-        temporary_transaction.unlink(missing_ok=True)
-        if published_manifest and not output_path.exists():
-            manifest_path.unlink(missing_ok=True)
-        if transaction_active:
-            transaction_path.unlink(missing_ok=True)
-    print(json.dumps({"outputPath": output_relative, "manifestPath": manifest_path.relative_to(project_root).as_posix(), "pageCount": len(manifest_pages)}))
+    except OSError:
+        pass  # A complete hash-matching pair is safe to recover on the next invocation.
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Build an EditorLM evidence PDF from an approved source-page selection.")
-    parser.add_argument("--project-root", default=".")
-    parser.add_argument("--selection", required=True)
+    parser = argparse.ArgumentParser(description='Build an approved EditorLM evidence packet.')
+    parser.add_argument('--project-root', default='.')
+    parser.add_argument('--selection', required=True)
     args = parser.parse_args()
-    project_root = Path(args.project_root).resolve()
     try:
-        build(project_root, args.selection)
-    except Exception as error:
-        raise SystemExit(f"EditorLM evidence PDF failed: {error}") from error
+        result = build(Path(args.project_root).resolve(), args.selection)
+        print(json.dumps(result))
+    except EvidenceError as error:
+        print(json.dumps({'code': error.code, 'rendererVersion': error.version,
+                          'versionStatus': error.version_status}), file=sys.stderr)
+        sys.exit(1)
+    except Exception:
+        print(json.dumps({'code': 'evidence_pdf_failed'}), file=sys.stderr)
+        sys.exit(1)
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

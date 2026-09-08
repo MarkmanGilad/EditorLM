@@ -9,14 +9,24 @@ import test from "node:test";
 
 import { initializeTestProject as initializeProject } from "./projectFixture.js";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
+import { renderPython } from "./renderFixtures.js";
 
 const execFileAsync = promisify(execFile);
+
+async function execEvidence(toolPath: string, root: string, extraEnv: NodeJS.ProcessEnv = {}) {
+  const { stdout } = await execFileAsync("python", ["-c", "import sys,json; print(json.dumps([sys.executable, sys.version.split()[0]]))"]);
+  const [python, version] = JSON.parse(stdout) as [string, string];
+  return execFileAsync(python, [toolPath, "--project-root", root, "--selection", ".editorlm/tmp/selection.json"], {
+    env: { ...process.env, EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: version, ...extraEnv },
+  });
+}
+
 
 async function buildPacket(root: string, toolPath: string): Promise<void> {
   if (process.env.EDITORLM_TEST_PRIVATE_RUNTIME === "1") {
     await new ManagedToolService(root, async () => {}).buildEvidencePdf(".editorlm/tmp/selection.json");
   } else {
-    await execFileAsync("python", [toolPath, "--project-root", root, "--selection", ".editorlm/tmp/selection.json"]);
+    await execEvidence(toolPath, root);
   }
 }
 
@@ -43,7 +53,7 @@ test("Stage 9 evidence tool builds exactly the approved original pages with an a
     await registerSources(root, ["sources/first.pdf", "sources/second.pdf"]);
     const selectionPath = path.join(root, ".editorlm", "tmp", "selection.json");
     await writeFile(selectionPath, JSON.stringify({
-      schemaVersion: 1,
+      schemaVersion: 3,
       outputPath: "work/Medical_Evidence.pdf",
       pages: [
         { sourcePath: "sources/first.pdf", pageNumber: 2, reason: "Continued clinical finding" },
@@ -64,8 +74,8 @@ test("Stage 9 evidence tool builds exactly the approved original pages with an a
     assert.equal(manifest.selectionPath, ".editorlm/tmp/selection.json");
     assert.match(manifest.selectionSha256, /^[a-f0-9]{64}$/);
     assert.match(manifest.outputSha256, /^[a-f0-9]{64}$/);
-    assert.equal(manifest.copyMethod, "original-pdf-page-objects");
-    assert.equal(manifest.pages[0].type, undefined);
+    assert.equal(manifest.copyMethod, "generated-front-matter-and-original-pdf-page-objects");
+    assert.equal(manifest.pages[0].type, "source");
     assert.equal(manifest.byteIdenticalToSources, false);
     assert.equal(manifest.cryptographicSignatureValidityPreserved, false);
     assert.deepEqual(manifest.pages.map((entry: { sourcePath: string; sourcePage: number; outputPage: number }) =>
@@ -76,123 +86,6 @@ test("Stage 9 evidence tool builds exactly the approved original pages with an a
     assert.deepEqual(await pdfPageSizes(outputPath), [[210, 310], [400, 500]]);
     assert.deepEqual(await readFile(first), originals[0]);
     assert.deepEqual(await readFile(second), originals[1]);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-test("Stage 9 evidence tool builds ordered section covers and permits a source page in different sections", async () => {
-  const root = await mkdtemp(path.join(tmpdir(), "editorlm-evidence-sections-"));
-  try {
-    await initializeProject(root, { conversation: "English", artifact: "English" });
-    await mkdir(path.join(root, ".editorlm", "tmp", "covers"), { recursive: true });
-    const source = path.join(root, "sources", "first.pdf");
-    const firstCover = path.join(root, ".editorlm", "tmp", "covers", "first.pdf");
-    const secondCover = path.join(root, ".editorlm", "tmp", "covers", "second.pdf");
-    await createPdf(source, [[200, 300]]);
-    await createPdf(firstCover, [[310, 410]]);
-    await createPdf(secondCover, [[320, 420]]);
-    const original = await readFile(source);
-    await registerSources(root, ["sources/first.pdf"]);
-    await writeFile(path.join(root, ".editorlm", "tmp", "selection.json"), JSON.stringify({
-      schemaVersion: 2,
-      outputPath: "work/Sectioned_Evidence.pdf",
-      sections: [
-        {
-          id: "condition-one",
-          title: "Condition one",
-          summary: "First concise summary.",
-          coverPdfPath: ".editorlm/tmp/covers/first.pdf",
-          pages: [{ sourcePath: "sources/first.pdf", pageNumber: 1, reason: "Supports condition one" }],
-        },
-        {
-          id: "condition-two",
-          title: "Condition two",
-          summary: "Second concise summary.",
-          coverPdfPath: ".editorlm/tmp/covers/second.pdf",
-          pages: [{ sourcePath: "sources/first.pdf", pageNumber: 1, reason: "Also supports condition two" }],
-        },
-      ],
-    }, null, 2));
-
-    const toolPath = path.join(root, ".editorlm", "tools", "build-evidence-pdf.py");
-    await buildPacket(root, toolPath);
-
-    const outputPath = path.join(root, "work", "Sectioned_Evidence.pdf");
-    const manifest = JSON.parse(await readFile(evidenceManifestPath(root, "work/Sectioned_Evidence.pdf"), "utf8"));
-    assert.equal(manifest.schemaVersion, 2);
-    assert.equal(manifest.copyMethod, "section-cover-and-original-pdf-page-objects");
-    assert.deepEqual(await pdfPageSizes(outputPath), [[310, 410], [200, 300], [320, 420], [200, 300]]);
-    assert.deepEqual(manifest.pages.map((entry: { type: string; sectionId: string; outputPage: number; sourcePage?: number }) =>
-      [entry.type, entry.sectionId, entry.outputPage, entry.sourcePage ?? null]), [
-      ["cover", "condition-one", 1, null],
-      ["source", "condition-one", 2, 1],
-      ["cover", "condition-two", 3, null],
-      ["source", "condition-two", 4, 1],
-    ]);
-    assert.deepEqual(manifest.sections.map((section: { id: string; outputPageStart: number; outputPageEnd: number; sourcePageCount: number }) =>
-      [section.id, section.outputPageStart, section.outputPageEnd, section.sourcePageCount]), [
-      ["condition-one", 1, 2, 1],
-      ["condition-two", 3, 4, 1],
-    ]);
-    assert.deepEqual(await readFile(source), original);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-test("Stage 9 evidence tool validates section covers and rejects duplicates inside one section", async () => {
-  const root = await mkdtemp(path.join(tmpdir(), "editorlm-evidence-section-boundary-"));
-  try {
-    await initializeProject(root, { conversation: "English", artifact: "English" });
-    await mkdir(path.join(root, ".editorlm", "tmp", "covers"), { recursive: true });
-    await createPdf(path.join(root, "sources", "first.pdf"), [[200, 300]]);
-    await createPdf(path.join(root, ".editorlm", "tmp", "covers", "two-pages.pdf"), [[300, 400], [300, 400]]);
-    await registerSources(root, ["sources/first.pdf"]);
-    const toolPath = path.join(root, ".editorlm", "tools", "build-evidence-pdf.py");
-    const baseSection = {
-      id: "condition",
-      title: "Condition",
-      summary: "Summary",
-      pages: [{ sourcePath: "sources/first.pdf", pageNumber: 1, reason: "Evidence" }],
-    };
-
-    await writeFile(path.join(root, ".editorlm", "tmp", "selection.json"), JSON.stringify({
-      schemaVersion: 2,
-      outputPath: "work/Evidence.pdf",
-      sections: [{ ...baseSection, coverPdfPath: "sources/first.pdf" }],
-    }));
-    await assert.rejects(
-      execFileAsync("python", [toolPath, "--project-root", root, "--selection", ".editorlm/tmp/selection.json"]),
-      /beneath \.editorlm/,
-    );
-
-    await writeFile(path.join(root, ".editorlm", "tmp", "selection.json"), JSON.stringify({
-      schemaVersion: 2,
-      outputPath: "work/Evidence.pdf",
-      sections: [{ ...baseSection, coverPdfPath: ".editorlm/tmp/covers/two-pages.pdf" }],
-    }));
-    await assert.rejects(
-      execFileAsync("python", [toolPath, "--project-root", root, "--selection", ".editorlm/tmp/selection.json"]),
-      /exactly one page/,
-    );
-
-    await createPdf(path.join(root, ".editorlm", "tmp", "covers", "one-page.pdf"), [[300, 400]]);
-    await writeFile(path.join(root, ".editorlm", "tmp", "selection.json"), JSON.stringify({
-      schemaVersion: 2,
-      outputPath: "work/Evidence.pdf",
-      sections: [{
-        ...baseSection,
-        coverPdfPath: ".editorlm/tmp/covers/one-page.pdf",
-        pages: [...baseSection.pages, { ...baseSection.pages[0], reason: "Duplicate" }],
-      }],
-    }));
-    await assert.rejects(
-      execFileAsync("python", [toolPath, "--project-root", root, "--selection", ".editorlm/tmp/selection.json"]),
-      /Duplicate source page/,
-    );
-    await assert.rejects(stat(path.join(root, "work", "Evidence.pdf")));
-    await assert.rejects(stat(evidenceManifestPath(root, "work/Evidence.pdf")));
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -209,24 +102,24 @@ test("Stage 9 evidence tool rejects changed sources and destinations outside wor
     const toolPath = path.join(root, ".editorlm", "tools", "build-evidence-pdf.py");
 
     await writeFile(path.join(root, ".editorlm", "tmp", "selection.json"), JSON.stringify({
-      schemaVersion: 1,
+      schemaVersion: 3,
       outputPath: "sources/not-a-work-output.pdf",
       pages: [{ sourcePath: "sources/first.pdf", pageNumber: 1, reason: "Evidence" }],
     }));
     await assert.rejects(
-      execFileAsync("python", [toolPath, "--project-root", root, "--selection", ".editorlm/tmp/selection.json"]),
-      /beneath work/,
+      execEvidence(toolPath, root),
+      /invalid_evidence_path/,
     );
 
     await writeFile(path.join(root, ".editorlm", "tmp", "selection.json"), JSON.stringify({
-      schemaVersion: 1,
+      schemaVersion: 3,
       outputPath: "work/Evidence.pdf",
       pages: [{ sourcePath: "sources/first.pdf", pageNumber: 1, reason: "Evidence" }],
     }));
     await createPdf(source, [[210, 310]]);
     await assert.rejects(
-      execFileAsync("python", [toolPath, "--project-root", root, "--selection", ".editorlm/tmp/selection.json"]),
-      /Source changed after registration/,
+      execEvidence(toolPath, root),
+      /evidence_source_changed/,
     );
     await assert.rejects(stat(path.join(root, "work", "Evidence.pdf")));
   } finally {
@@ -242,7 +135,7 @@ test("Stage 9 evidence tool rejects duplicate pages and publishes no partial pai
     await createPdf(path.join(root, "sources", "first.pdf"), [[200, 300]]);
     await registerSources(root, ["sources/first.pdf"]);
     await writeFile(path.join(root, ".editorlm", "tmp", "selection.json"), JSON.stringify({
-      schemaVersion: 1,
+      schemaVersion: 3,
       outputPath: "work/Evidence.pdf",
       pages: [
         { sourcePath: "sources/first.pdf", pageNumber: 1, reason: "One" },
@@ -251,8 +144,8 @@ test("Stage 9 evidence tool rejects duplicate pages and publishes no partial pai
     }));
     const toolPath = path.join(root, ".editorlm", "tools", "build-evidence-pdf.py");
     await assert.rejects(
-      execFileAsync("python", [toolPath, "--project-root", root, "--selection", ".editorlm/tmp/selection.json"]),
-      /Duplicate source page/,
+      execEvidence(toolPath, root),
+      /duplicate_evidence_page/,
     );
     await assert.rejects(stat(path.join(root, "work", "Evidence.pdf")));
     await assert.rejects(stat(evidenceManifestPath(root, "work/Evidence.pdf")));
@@ -269,19 +162,17 @@ test("Stage 9 evidence tool recovers an owned orphan after a hard mid-publicatio
     await createPdf(path.join(root, "sources", "first.pdf"), [[200, 300]]);
     await registerSources(root, ["sources/first.pdf"]);
     await writeFile(path.join(root, ".editorlm", "tmp", "selection.json"), JSON.stringify({
-      schemaVersion: 1,
+      schemaVersion: 3,
       outputPath: "work/Evidence.pdf",
       pages: [{ sourcePath: "sources/first.pdf", pageNumber: 1, reason: "Evidence" }],
     }));
     const toolPath = path.join(root, ".editorlm", "tools", "build-evidence-pdf.py");
-    await assert.rejects(execFileAsync("python", [toolPath, "--project-root", root, "--selection", ".editorlm/tmp/selection.json"], {
-      env: { ...process.env, EDITORLM_TEST_MODE: "1", EDITORLM_TEST_INTERRUPT_AFTER_MANIFEST: "1" },
-    }));
+    await assert.rejects(execEvidence(toolPath, root, { EDITORLM_TEST_MODE: "1", EDITORLM_TEST_INTERRUPT_AFTER_MANIFEST: "1" }));
     await stat(evidenceManifestPath(root, "work/Evidence.pdf"));
     await stat(evidenceTransactionPath(root, "work/Evidence.pdf"));
     await assert.rejects(stat(path.join(root, "work", "Evidence.pdf")));
 
-    await execFileAsync("python", [toolPath, "--project-root", root, "--selection", ".editorlm/tmp/selection.json"]);
+    await execEvidence(toolPath, root);
     await stat(path.join(root, "work", "Evidence.pdf"));
     await stat(evidenceManifestPath(root, "work/Evidence.pdf"));
     await assert.rejects(stat(evidenceTransactionPath(root, "work/Evidence.pdf")));
@@ -316,6 +207,7 @@ async function registerSources(root: string, relativePaths: string[]): Promise<v
     const info = await stat(path.join(root, ...relativePath.split("/")));
     records[relativePath] = {
       format: "pdf",
+      sourceSha256: createHash("sha256").update(await readFile(path.join(root, ...relativePath.split("/")))).digest("hex"),
       lastProcessed: { sourceModifiedAtMs: info.mtimeMs, sourceSizeBytes: info.size },
       lastAttempt: { outcome: "processed" },
     };
@@ -326,3 +218,55 @@ async function registerSources(root: string, relativePaths: string[]): Promise<v
     sources: records,
   }, null, 2));
 }
+
+test("installed runtime renders Hebrew section covers and a linked multi-page index", {
+  skip: process.env.EDITORLM_TEST_EVIDENCE_RENDER !== "1",
+}, async () => {
+  const keep = process.env.EDITORLM_EVIDENCE_ACCEPTANCE_DIR;
+  const root = keep || await mkdtemp(path.join(tmpdir(), "editorlm-evidence-real-"));
+  if (keep) await mkdir(root, { recursive: false });
+  try {
+    await initializeProject(root, { conversation: "Hebrew", artifact: "Hebrew" });
+    const source = path.join(root, "sources", "report.pdf");
+    await createPdf(source, Array.from({ length: 52 }, (_, n): [number, number] => [300 + n, 400]));
+    await registerSources(root, ["sources/report.pdf"]);
+    const pages = Array.from({ length: 52 }, (_, n) => ({ sourcePath: "sources/report.pdf", pageNumber: n + 1,
+      reason: "ממצא לבדיקה בעברית ובאנגלית English 123 — נימוק מפורט לבדיקת קישור ארוך, רציפות ועימוד תקין. <בדיקה> & מקורות." }));
+    const selection = { schemaVersion: 3, outputPath: "work/acceptance.pdf", index: { title: "מפתח ראיות — בדיקת מימוש" },
+      sections: [
+        { id: "s1", title: "חלק ראשון", summary: "טקסט מלווה לבדיקה", pages },
+        { id: "s2", title: "חלק שני", summary: Array.from({ length: 70 }, (_, n) => `${n + 1}. תיאור סינתטי של ממצאים לבדיקה. זהו ניסוי מקומי ולא ראיה רפואית.`).join("\n"), pages },
+      ] };
+    await writeFile(path.join(root, ".editorlm/tmp/selection.json"), JSON.stringify(selection));
+    const service = new ManagedToolService(root, async () => {});
+    const result = await service.buildEvidencePdf(".editorlm/tmp/selection.json") as { stdout: string };
+    const response = JSON.parse(result.stdout);
+    const manifest = JSON.parse(await readFile(path.join(root, response.manifestPath), "utf8"));
+    assert.equal(manifest.schemaVersion, 3);
+    assert.ok(manifest.index.outputPageEnd > 1);
+    assert.ok(manifest.sections[1].coverPageEnd > manifest.sections[1].coverPageStart);
+    assert.ok(manifest.pages.length > 100);
+    assert.equal(manifest.index.entries.length, 106);
+    assert.equal(manifest.verification.links, "passed");
+    assert.equal(manifest.verification.visualReview, "not_performed");
+    assert.match(manifest.renderer.version, /^\d+\./);
+    assert.ok(manifest.index.entries.every((entry: {annotations: unknown[]}) => entry.annotations.length >= 1));
+    assert.equal(manifest.pages.filter((page: {type: string}) => page.type === "source").length, 104);
+    await execFileAsync(renderPython, ["-B", "-c", [
+      "import json,sys,re; from pathlib import Path; import pypdfium2 as pdfium",
+      "root=Path(sys.argv[1]); m=json.loads((root/sys.argv[2]).read_text(encoding='utf-8')); d=pdfium.PdfDocument(root/m['outputPath'])",
+      "numbers=[]",
+      "for n in range(m['index']['outputPageEnd']):",
+      " p=d[n]; t=p.get_textpage(); numbers.extend(map(int,re.findall(r'\\d+',t.get_text_bounded(left=0,bottom=0,right=100,top=p.get_height())))); t.close(); p.close()",
+      "assert numbers == [e['outputPage'] for e in m['index']['entries']], (numbers,[e['outputPage'] for e in m['index']['entries']])",
+      "preview=root/'.editorlm/tmp/acceptance-preview'; preview.mkdir(exist_ok=True)",
+      "for n,item in enumerate(m['pages']):",
+      " if item['type'] != 'source':",
+      "  p=d[n]; bitmap=p.render(scale=1.3); bitmap.to_pil().save(preview/f'page-{n+1:03}.png'); bitmap.close(); p.close()",
+      "d.close(); print('Printed numbers verified and generated pages rendered')",
+    ].join("\n"), root, response.manifestPath]);
+    console.log(`Evidence acceptance project: ${root}`);
+  } finally {
+    if (!keep) await rm(root, { recursive: true, force: true });
+  }
+});

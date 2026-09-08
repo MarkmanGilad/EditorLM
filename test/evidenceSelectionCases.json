@@ -1,0 +1,659 @@
+[
+  {
+    "name": "flat",
+    "valid": true,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "pages": [
+        {
+          "sourcePath": "sources/a.pdf",
+          "pageNumber": 1,
+          "reason": "A"
+        }
+      ]
+    }
+  },
+  {
+    "name": "sections",
+    "valid": true,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "sections": [
+        {
+          "id": "s1",
+          "title": "Title",
+          "summary": "Summary",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "A"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "flat index",
+    "valid": true,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "pages": [
+        {
+          "sourcePath": "sources/a.pdf",
+          "pageNumber": 1,
+          "reason": "A"
+        }
+      ],
+      "index": {
+        "title": "Index"
+      }
+    }
+  },
+  {
+    "name": "sections index",
+    "valid": true,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "sections": [
+        {
+          "id": "s1",
+          "title": "Title",
+          "summary": "Summary",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "A"
+            }
+          ]
+        }
+      ],
+      "index": {
+        "title": "Index"
+      }
+    }
+  },
+  {
+    "name": "version 1",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 1,
+      "outputPath": "work/a.pdf",
+      "pages": [
+        {
+          "sourcePath": "sources/a.pdf",
+          "pageNumber": 1,
+          "reason": "A"
+        }
+      ]
+    }
+  },
+  {
+    "name": "version 2",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 2,
+      "outputPath": "work/a.pdf",
+      "pages": [
+        {
+          "sourcePath": "sources/a.pdf",
+          "pageNumber": 1,
+          "reason": "A"
+        }
+      ]
+    }
+  },
+  {
+    "name": "version True",
+    "valid": false,
+    "selection": {
+      "schemaVersion": true,
+      "outputPath": "work/a.pdf",
+      "pages": [
+        {
+          "sourcePath": "sources/a.pdf",
+          "pageNumber": 1,
+          "reason": "A"
+        }
+      ]
+    }
+  },
+  {
+    "name": "version 3",
+    "valid": false,
+    "selection": {
+      "schemaVersion": "3",
+      "outputPath": "work/a.pdf",
+      "pages": [
+        {
+          "sourcePath": "sources/a.pdf",
+          "pageNumber": 1,
+          "reason": "A"
+        }
+      ]
+    }
+  },
+  {
+    "name": "version None",
+    "valid": false,
+    "selection": {
+      "schemaVersion": null,
+      "outputPath": "work/a.pdf",
+      "pages": [
+        {
+          "sourcePath": "sources/a.pdf",
+          "pageNumber": 1,
+          "reason": "A"
+        }
+      ]
+    }
+  },
+  {
+    "name": "pages []",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "pages": []
+    }
+  },
+  {
+    "name": "pages None",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "pages": null
+    }
+  },
+  {
+    "name": "pages [True]",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "pages": [
+        true
+      ]
+    }
+  },
+  {
+    "name": "outputPath work/../a.pdf",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/../a.pdf",
+      "pages": [
+        {
+          "sourcePath": "sources/a.pdf",
+          "pageNumber": 1,
+          "reason": "A"
+        }
+      ]
+    }
+  },
+  {
+    "name": "outputPath work//a.pdf",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work//a.pdf",
+      "pages": [
+        {
+          "sourcePath": "sources/a.pdf",
+          "pageNumber": 1,
+          "reason": "A"
+        }
+      ]
+    }
+  },
+  {
+    "name": "outputPath work/a.pdf:stream.pdf",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf:stream.pdf",
+      "pages": [
+        {
+          "sourcePath": "sources/a.pdf",
+          "pageNumber": 1,
+          "reason": "A"
+        }
+      ]
+    }
+  },
+  {
+    "name": "extra True",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "pages": [
+        {
+          "sourcePath": "sources/a.pdf",
+          "pageNumber": 1,
+          "reason": "A"
+        }
+      ],
+      "extra": true
+    }
+  },
+  {
+    "name": "index None",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "pages": [
+        {
+          "sourcePath": "sources/a.pdf",
+          "pageNumber": 1,
+          "reason": "A"
+        }
+      ],
+      "index": null
+    }
+  },
+  {
+    "name": "index {}",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "pages": [
+        {
+          "sourcePath": "sources/a.pdf",
+          "pageNumber": 1,
+          "reason": "A"
+        }
+      ],
+      "index": {}
+    }
+  },
+  {
+    "name": "index {'title': 'Index', 'x': 1}",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "pages": [
+        {
+          "sourcePath": "sources/a.pdf",
+          "pageNumber": 1,
+          "reason": "A"
+        }
+      ],
+      "index": {
+        "title": "Index",
+        "x": 1
+      }
+    }
+  },
+  {
+    "name": "sections [{'id': 's1', 'title': 'Title', 'summary': 'Summary', 'pages': [{'sourcePath': 'sources/a.pdf', 'pageNumber': 1, 'reason': 'A'}]}]",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "pages": [
+        {
+          "sourcePath": "sources/a.pdf",
+          "pageNumber": 1,
+          "reason": "A"
+        }
+      ],
+      "sections": [
+        {
+          "id": "s1",
+          "title": "Title",
+          "summary": "Summary",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "A"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "reason ",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "pages": [
+        {
+          "sourcePath": "sources/a.pdf",
+          "pageNumber": 1,
+          "reason": ""
+        }
+      ]
+    }
+  },
+  {
+    "name": "pageNumber True",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "pages": [
+        {
+          "sourcePath": "sources/a.pdf",
+          "pageNumber": true,
+          "reason": "A"
+        }
+      ]
+    }
+  },
+  {
+    "name": "pageNumber 0",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "pages": [
+        {
+          "sourcePath": "sources/a.pdf",
+          "pageNumber": 0,
+          "reason": "A"
+        }
+      ]
+    }
+  },
+  {
+    "name": "pageNumber 1.2",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "pages": [
+        {
+          "sourcePath": "sources/a.pdf",
+          "pageNumber": 1.2,
+          "reason": "A"
+        }
+      ]
+    }
+  },
+  {
+    "name": "pageNumber 9007199254740992",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "pages": [
+        {
+          "sourcePath": "sources/a.pdf",
+          "pageNumber": 9007199254740992,
+          "reason": "A"
+        }
+      ]
+    }
+  },
+  {
+    "name": "sourcePath sources/templates/a.pdf",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "pages": [
+        {
+          "sourcePath": "sources/templates/a.pdf",
+          "pageNumber": 1,
+          "reason": "A"
+        }
+      ]
+    }
+  },
+  {
+    "name": "sourcePath sources/a.pdf:stream.pdf",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "pages": [
+        {
+          "sourcePath": "sources/a.pdf:stream.pdf",
+          "pageNumber": 1,
+          "reason": "A"
+        }
+      ]
+    }
+  },
+  {
+    "name": "sourcePath sources/./a.pdf",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "pages": [
+        {
+          "sourcePath": "sources/./a.pdf",
+          "pageNumber": 1,
+          "reason": "A"
+        }
+      ]
+    }
+  },
+  {
+    "name": "sourcePath sources\\a.pdf",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "pages": [
+        {
+          "sourcePath": "sources\\a.pdf",
+          "pageNumber": 1,
+          "reason": "A"
+        }
+      ]
+    }
+  },
+  {
+    "name": "duplicate",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "pages": [
+        {
+          "sourcePath": "sources/a.pdf",
+          "pageNumber": 1,
+          "reason": "A"
+        },
+        {
+          "sourcePath": "sources/a.pdf",
+          "pageNumber": 1,
+          "reason": "A"
+        }
+      ]
+    }
+  },
+  {
+    "name": "id flat",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "sections": [
+        {
+          "id": "flat",
+          "title": "Title",
+          "summary": "Summary",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "A"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "id s/1",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "sections": [
+        {
+          "id": "s/1",
+          "title": "Title",
+          "summary": "Summary",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "A"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "summary ",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "sections": [
+        {
+          "id": "s1",
+          "title": "Title",
+          "summary": "",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "A"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "coverPdfPath .editorlm/tmp/a.pdf",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "sections": [
+        {
+          "id": "s1",
+          "title": "Title",
+          "summary": "Summary",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "A"
+            }
+          ],
+          "coverPdfPath": ".editorlm/tmp/a.pdf"
+        }
+      ]
+    }
+  },
+  {
+    "name": "cross-section repeat",
+    "valid": true,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "sections": [
+        {
+          "id": "s1",
+          "title": "Title",
+          "summary": "Summary",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "A"
+            }
+          ]
+        },
+        {
+          "id": "s2",
+          "title": "Title",
+          "summary": "Summary",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "A"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "duplicate section",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "sections": [
+        {
+          "id": "s1",
+          "title": "Title",
+          "summary": "Summary",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "A"
+            }
+          ]
+        },
+        {
+          "id": "s1",
+          "title": "Title",
+          "summary": "Summary",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "A"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "NFC duplicate",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "pages": [
+        {
+          "sourcePath": "sources/e\u0301.pdf",
+          "pageNumber": 1,
+          "reason": "A"
+        },
+        {
+          "sourcePath": "sources/\u00e9.pdf",
+          "pageNumber": 1,
+          "reason": "A"
+        }
+      ]
+    }
+  }
+]

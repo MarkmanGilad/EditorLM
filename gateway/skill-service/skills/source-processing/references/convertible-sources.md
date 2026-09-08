@@ -5,7 +5,7 @@ Use this route for text, Markdown, code, Office files, HTML, spreadsheets, and P
 ## 1. Convert to text
 
 - Direct text needs no copy. Convert other formats with the matching managed tool.
-- Read numbered ranges with `editorlm_read_source_text`; retain its `version` and follow `continuation`.
+- Read ranges per “Focused source reading” in the tool guide; retain `version`.
 - Use returned sheet, slide, block or page locations; do not load the full map.
 - Correct direct text with `editorlm_correct_source_text`, supplying complete text and its read version. It preserves the original; revised lines have no exact original mapping.
 - If `supersededCorrection` is returned, review the retained correction against the changed original before reusing it.
@@ -17,9 +17,7 @@ Use this route for text, Markdown, code, Office files, HTML, spreadsheets, and P
 
 ## 3. Create the combined summary
 
-- Follow the Combined summary rules in Source Processing.
-- Write `.editorlm/knowledge/documents/<source-id>/GENERAL_SUMMARY.md` with searchable chapter/topic headings and canonical line ranges.
-- Read long sources in ranges; update the same summary and check coverage across range boundaries.
+- Follow the Combined summary rules in Source Processing; write `.editorlm/knowledge/documents/<source-id>/GENERAL_SUMMARY.md`.
 
 ## 4. Update the corpus
 

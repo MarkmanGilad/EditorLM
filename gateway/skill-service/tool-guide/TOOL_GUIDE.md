@@ -21,7 +21,7 @@ Use these product tools; do not edit their scripts or make direct gateway calls.
 | `search_impairment_schedule` | Search the managed impairment schedule and verify candidate law section IDs. | Enabled medical capability and current entitlement required |
 <!-- capability:medical.il-disability:end -->
 | `editorlm_open_project_file` | Open an existing project file; Markdown opens in preview. Open every created or updated file under `work/`. | None |
-| `editorlm_get_source_processing_status` | Poll registered state without reading originals; pass `source` to verify one current content version before reading it. | None |
+| `editorlm_get_source_processing_status` | Poll registered state without reading originals; see Corpus Map Navigation for version checks before reading. | None |
 | `editorlm_get_source_record` | Read one full registered source record when status is insufficient. | None |
 | `editorlm_read_source_text` | Read numbered canonical lines or exact locations; optional literal `query` stays within that range. Returns locations, links, `version`, `truncated` and `continuation`. | Approved source scope |
 | `editorlm_correct_source_text` | Publish complete corrected direct text with the read `version` and `text_origin`; preserves the original and invalidates summaries. | Approved correction |
@@ -49,31 +49,27 @@ Use these product tools; do not edit their scripts or make direct gateway calls.
 
 Directly readable Markdown, plain text, source code, and supported text configuration are reconciled automatically. For a supported conversion, use `editorlm_extract_source`. For scanned or image sources, start `editorlm_start_source_ocr` in its default OCR mode; it queues only empty/noisy pages or pages with more than 20% low-confidence content tokens. Work only from `editorlm_get_source_review_queue`; submit each page with `editorlm_submit_source_page_review` and call `editorlm_complete_source_review` only after the queue is resolved. For visual-reading selection and limits, follow “Source images and close-ups” below. Never guess unreadable text or run managed scripts directly.
 
-<!-- editorlm-evidence-pdf-tool: v2 -->
-## Evidence PDF
+- Status `path_collision` lists conflicting physical spellings: ask the user to rename one file, then refresh registration and status. Do not select one spelling silently. Project status exposes these items in `pathCollisions`.
 
-Follow the active `editorlm-evidence-packet` skill and use `editorlm_build_evidence_pdf` with its approved selection.
+## Delivery
 
+- Follow the active `editorlm-finalize` skill for DOCX, HTML or PDF delivery from prepared `work/<id>.delivery.md`; convert citations and remove internal version metadata first.
 <!-- editorlm-hebrew-docx-tool: v1 -->
-## Hebrew DOCX
-
-Follow the active `editorlm-finalize` skill. Use `editorlm_finalize_word`; do not create DOCX output with ad hoc `python-docx` code.
-
-## Word DOCX
-
-For prepared `work/<id>.delivery.md`, use `editorlm_finalize_word`; convert citations and remove internal version metadata first. Hebrew/RTL output selects the managed DOTX template; when several DOTX templates are eligible, present their filenames for the user to choose.
-
-## HTML and PDF
-
-Follow the active `editorlm-finalize` skill and use `editorlm_finalize_document`. It accepts prepared `.delivery.md` inputs and HTML/PDF outputs under `work/`; it rejects active technical citations and does not resolve sources.
+- Use `editorlm_finalize_word` for DOCX; do not create DOCX output with ad hoc `python-docx` code. Hebrew/RTL output selects the managed DOTX template; when several DOTX templates are eligible, present their filenames for the user to choose.
+- Use `editorlm_finalize_document` for HTML/PDF outputs under `work/`; it accepts prepared `.delivery.md` inputs, rejects active technical citations and does not resolve sources.
+<!-- editorlm-evidence-pdf-tool: v3 -->
+- For evidence PDFs, follow the active `editorlm-evidence-packet` skill and use `editorlm_build_evidence_pdf` with its approved selection.
+- Use schema 3: exactly one of flat `pages` or `sections`, with optional `index: {title}`. The builder renders section covers and the front index; no separate cover files or finalization call.
+- Technical checks reopen the written PDF and verify page order, internal links and section bookmarks. The response reports visual review as not performed; inspect generated pages with a compatible renderer or open the PDF for user review.
+- Rendering/navigation errors report the detected LibreOffice version when available. Correct selection errors without changing approved evidence; report unexplained errors instead of repeating unchanged input.
 
 ## Focused source reading
 
-- Call `editorlm_read_source_text` with `source` and `line_start`/`line_end`, or exact `location`/`location_end`.
+- Call `editorlm_read_source_text` with `source` and `line_start`/`line_end`, or exact `location`/`location_end`. Retain the returned numbered canonical lines, locations, links and `version`; never guess locations, load the full location map or write a lookup script.
 - `line_end` beyond the source is clipped; `rangeClipped` reports it. A terminal newline adds no extra line to `totalLines`.
 - `textOrigin` identifies direct-text provenance; mapped sources report provenance per location. Check `supersededCorrection` before reusing an old correction.
 - Example: `{ "source": "sources/report.pdf", "location": "page[2]", "location_end": "page[4]", "query": "finding" }`.
-- Search is literal and case-sensitive; `context_lines` is 0–10. No fuzzy matching.
+- Optional `query` searches only within the selected range. Search is literal and case-sensitive; `context_lines` is 0–10. No fuzzy matching.
 - Defaults: 100 lines and 12,000 characters for serialized line records; maxima: 300 and 40,000. Version/continuation metadata is additional.
 - If `truncated`, resend `source` with the returned `continuation` fields unchanged. A version mismatch requires rereading the affected scope.
 - Unmapped separators have no location. Direct text without a map supports canonical lines only; non-PDF links open the original without jumping to a cell, slide or block.
@@ -85,6 +81,7 @@ Link an original PDF page as `vscode://editorlm.editorlm/open-pdf?path=<URL-enco
 
 ## Source images and close-ups
 
+- Use `editorlm_get_rendered_source_page` for every source-page view or close-up; never write rendering scripts.
 - Handwriting uses the complete Handwriting Transcription skill: overlapping crops covering the page, up to six per call, without a per-value budget.
 - For other text, focus mainly on numbers and select words or numbers by importance to the summary or conclusion, not OCR confidence. Inspect the full page first; before citing a conclusion-changing scanned value, check its line even on a reviewed page. Allow one close-up call per value, batching up to six crops; skip immaterial, independently corroborated or already-resolved values. No word-by-word crops or just-in-case page scans; further Agent Vision only if the crop is inconclusive. Reuse resolved readings for corrections/publication; corroboration does not visually verify unreadable text.
 
@@ -99,9 +96,4 @@ Link an original PDF page as `vscode://editorlm.editorlm/open-pdf?path=<URL-enco
 
 ## Summary reporting
 
-- Report `description`, `generalSummaryPath`, `context` (`general` without a subject) and `complete`; one finished combined summary is sufficient.
-- Use the required paths from `editorlm_get_source_record.summaryPaths`; completion checks `[L1]`/`[L1-L2]` bounds and rejects a retained progress marker.
-- Only after initial processing is complete and a newly introduced context is approved, report an additional summary separately with `contextSummary: {id, path, context, complete}` and the read version. Use a new ID/topic in `contexts/<id>.md`; preserve prior files.
-- Each additional context retains its own version and completion; it does not block primary embedding readiness.
-
-- Status `path_collision` lists conflicting physical spellings: ask the user to rename one file, then refresh registration and status. Do not select one spelling silently. Project status exposes these items in `pathCollisions`.
+Load `editorlm-corpus` and follow “Update one source” and “Additional approved context” in its included Corpus Map reference.

@@ -27,12 +27,12 @@ A technical display failure is not evidence that the source is unreadable. The c
 ## 3. Publish
 
 1. Read the user's completion document; merge additions into the full page transcription.
-   Submit `corrected` with `text_origin: "user_supplied_unverified"`, then call `editorlm_complete_source_review`. Use `original_verified` only after checking the additions against the original.
-   An existing `unresolved` entry may be superseded by this correction; retain its history and do not restart OCR or overwrite a completed correction.
-2. Load `editorlm-corpus` before refreshing records.
-3. Do not embed until required text resolves.
-   Reread published lines with `editorlm_read_source_text`; update affected summaries using the new `version`.
-4. If skipped: keep unembedded and label later work partial.
+2. Submit `corrected` with `text_origin: "user_supplied_unverified"`, then call `editorlm_complete_source_review`. Use `original_verified` only after checking the additions against the original.
+3. An existing `unresolved` entry may be superseded by this correction; retain its history and do not restart OCR or overwrite a completed correction.
+4. Load `editorlm-corpus` before refreshing records.
+5. Do not embed until required text resolves.
+6. Reread published lines with `editorlm_read_source_text`; update affected summaries using the new `version`.
+7. If skipped: keep unembedded and label later work partial.
 
 ## 4. Hand off
 

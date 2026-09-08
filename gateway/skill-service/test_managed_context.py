@@ -13,7 +13,16 @@ except ModuleNotFoundError:
 class ManagedContextTests(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)
-        self.headers = {"Authorization": "Bearer test", "X-EditorLM-Client-Version": "1.4.2", "X-Client-Request-Id": str(uuid4())}
+        version = store.load_project_tool_guide('windows').minimum_client_version
+        self.headers = {"Authorization": "Bearer test", "X-EditorLM-Client-Version": version, "X-Client-Request-Id": str(uuid4())}
+
+    def test_evidence_packet_requires_client_with_schema_three(self):
+        with patch('app.authorize_skill_request', new=AsyncMock()):
+            old = self.client.post('/v1/skills/get', headers={**self.headers, 'X-EditorLM-Client-Version': '2.0.28'},
+                                   json={'name': 'editorlm-evidence-packet'})
+            self.assertEqual(old.status_code, 409)
+            current = self.client.post('/v1/skills/get', headers=self.headers, json={'name': 'editorlm-evidence-packet'})
+            self.assertEqual(current.status_code, 200)
 
     def test_context_is_core_only_by_default_and_medical_requires_authorization(self):
         for endpoint in ("/v1/project-workflow/get", "/v1/project-tools/get"):

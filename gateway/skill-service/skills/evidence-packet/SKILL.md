@@ -13,7 +13,7 @@ description: Cloud-managed workflow for creating a verified PDF packet from a us
 
 ## 2. Build
 
-1. Read [Selection schema](references/selection-schema.md). Save approved selection and covers under `.editorlm/tmp/`.
+1. Read [Selection schema](references/selection-schema.md). Save one schema-3 selection under `.editorlm/tmp/`; include section titles/summaries and an optional index title. The builder renders covers and the front index itself.
 2. Call `editorlm_build_evidence_pdf`; never assemble a packet ad hoc.
 3. Save the PDF under `work/` and the manifest under `.editorlm/knowledge/evidence/`.
 4. On validation error, correct the named field and retry without changing approved pages. On an unknown failure, report its code; do not recommend an unchanged retry.
@@ -23,10 +23,12 @@ description: Cloud-managed workflow for creating a verified PDF packet from a us
 1. Preserve originals.
 2. Disclose omissions or uncertainty.
 3. For medical material, distinguish facts from context; never infer a diagnosis.
+4. Cover/index wording needs no extra prior approval; the user reviews it after generation. It never authorizes additional evidence pages or repeated occurrences.
 
 ## 4. Hand off
 
 - If the page list needs approval, ask approval for that exact list.
 - After building, open the PDF and report its name and folder.
+- Report technical verification separately from visual review. Inspect every index/cover page with an available compatible renderer; otherwise ask the user to inspect the opened PDF and mark visual review pending. Never register the output as a source to view it.
 - Ask the user to review the packet before sharing.
 - If blocked, name the missing page decision or supported recovery action. Do not suggest an unchanged retry.

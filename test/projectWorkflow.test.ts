@@ -51,6 +51,7 @@ const managedPythonAssets = [
   "ocr-source.py",
   "render-source-page.py",
   "build-evidence-pdf.py",
+  "evidence_pdf.py",
   "finalize-document.py",
   "build_hebrew_docx.py",
   "finalize-word.py",

@@ -16,7 +16,7 @@ description: Cloud-managed workflow for reviewing a draft against registered ori
 - For visual checks, use `editorlm_get_rendered_source_page` with `mode: "current"` and the expected `source_sha256`; resolve version mismatches before treating an image as support. Contact sheets navigate only. Viewing does not submit an OCR review or correct canonical text.
 - Follow “Source images and close-ups” in the tool guide; handwriting follows the included Handwriting Transcription skill.
 
-When verification requires reading unresolved handwriting, follow the complete Handwriting Transcription skill included with these instructions. Return any remaining source gaps to `editorlm-resolve-unclear-sources` for its general user-completion procedure; do not create a separate handwriting correction document.
+- Return any remaining source gaps to `editorlm-resolve-unclear-sources` for its general user-completion procedure; do not create a separate handwriting correction document.
 
 ## 2. Record
 

@@ -5,17 +5,17 @@ description: Read and transcribe handwritten source pages in Hebrew, English, or
 
 # Handwriting Transcription
 
-Inspect handwriting in full-page context and overlapping close-ups covering the page. There is no per-value call budget for handwriting. Mark remaining uncertainty honestly; context never justifies guessing.
+Inspect handwriting in full-page context and overlapping close-ups covering the page. Mark remaining uncertainty honestly; context never justifies guessing.
 
 ## 1. Inspect the original
 
 - Use `editorlm_get_rendered_source_page`: `mode: "review"` for the OCR snapshot, `mode: "current"` for the current PDF or scan. Check returned source, SHA-256 and physical page, separately from printed numbering; a version mismatch must not be treated as current evidence.
 - Inspect the full page for layout, orientation, margins, additions, deletions, arrows, and continuation. Intrinsic PDF/EXIF orientation is already applied; optional `rotation` is absolute clockwise 0/90/180/270, not cumulative.
-- Use the managed tool instead of writing rendering scripts. It preserves originals and keeps derived images under `.editorlm/tmp/render/`.
+- Follow “Source images and close-ups” in the tool guide for managed viewing, cache preservation and the handwriting call-budget rule.
 
 ## 2. Examine close-ups
 
-- Inspect overlapping crops covering the page, including margins, additions and continuation; request up to six crops per call and continue until coverage is complete. There is no per-value budget.
+- Inspect overlapping crops covering the page, including margins, additions and continuation; request up to six crops per call and continue until coverage is complete.
 - Use 0–1 left/top/right/bottom fractions of the full rotated page. `long_edge_px` sizes each crop, defaults to 1,600 and accepts 256–3,200; see the tool guide.
 - If reduction hides details, request a narrower crop retaining adjacent words. `detailLimited` means no additional native pixels are available. Compare readable letterforms by the same writer and reuse resolved readings.
 - Creating a crop is not reviewing it; a contact sheet is navigation only. Never use generative reconstruction as transcription evidence.

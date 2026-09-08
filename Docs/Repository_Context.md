@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+- [Managed skills consolidation audit](Document_plan/Skills_Consolidation_Audit.md): canonical rule destinations, per-file removed-sentence accounting and local validation for the 2026-09-08 skill wording update.
+
 ## Assistant sidebar restoration 2.0.28
 
 - [Release 2.0.28](Operations/Release_2.0.28.md): restores the shared assistant sidebar and corrects the earlier Copilot visibility claim.
@@ -146,7 +148,8 @@ The deployed account, credit and hosted-operations layer of the free beta.
 | [Writing and Verification](Document_plan/implementation/04_Writing_and_Verification.md) | Implemented locally, not released: source/version-aware Markdown checker, registered-summary inference, NFC path identity, schema-4 page counts, explicit anchors and separate delivery Markdown guards. Acceptance limitations are recorded in the stage document. |
 | [Medical Organization](Document_plan/implementation/05_Medical_Organization.md) | Implemented locally, not released: deterministic duplicate hints (including failed conversion with nonconflicting observed hashes), Unicode corpus ordering, approved medical scope and resumable skill-owned coverage. Review corrections preserve summaries across transient read failures, align repository status guidance and document ASCII context IDs. Technical tests pass; human acceptance remains after stage 7. |
 | [Visual Reading Aids](Document_plan/implementation/06_Visual_Reading_Aids.md) | Implemented locally: on-demand PDF/image crops, absolute rotation, version-bound OCR viewing, leased bounded cache and numbered contact sheets. Focused tests and synthetic visual checks passed; installed-MCP/macOS acceptance and release remain open; unrelated server deployment tests lack httpx. |
-| [Evidence Packets](Document_plan/implementation/07_Evidence_Packets.md) | Revised plan: schema 3, builder-owned HTML/LibreOffice covers and front index, URI-to-GoTo resolution, stable pagination, source hashes, verified links/outlines, recoverable publication and explicit visual-review responsibility. Not implemented. |
+| [Evidence Packets](Document_plan/implementation/07_Evidence_Packets.md) | Locally implemented, unreleased contract: schema 3, builder-owned HTML/LibreOffice covers and front index, stable pagination, source hashes, reopened link/outline verification and recoverable publication. |
+| [Evidence Packet Implementation Verification](Document_plan/Evidence_Packet_Implementation_Verification.md) | Local implementation acceptance: shared schema and failure tests, real Windows managed-tool rendering, visual inspection, timing, full-suite retry result and remaining release gates. |
 | [Evidence Packet Rendering Trial](Document_plan/Evidence_Packet_Rendering_Trial.md) | Dated local Windows feasibility results: URI/import-filter matrix, Hebrew A4 layout, repeated 11/113-page assembly, reopened GoTo/outline and printed-number checks, timings, selected defaults and remaining product acceptance limits. |
 
 ## Future Plans

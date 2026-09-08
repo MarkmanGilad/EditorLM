@@ -40,6 +40,10 @@ class SmokeServiceTests(unittest.TestCase):
         self.client = TestClient(app)
         self.addCleanup(self.client.close)
         self.version = json.loads((Path(__file__).resolve().parents[2] / "package.json").read_text(encoding="utf-8"))["version"]
+        # Local managed contracts may target the next release before a VSIX bump.
+        self.version = max(self.version, store.load_project_tool_guide('windows').minimum_client_version,
+                           *(store.load(name).minimum_client_version for name in store.manifest['skills']),
+                           key=lambda version: tuple(map(int, version.split('.'))))
         self.auth = patch("app.authorize_skill_request", new=AsyncMock())
         self.rpc = patch("capability_routes.rpc", new=AsyncMock(return_value="allowed"))
         self.authorization = self.auth.start()
@@ -166,7 +170,16 @@ class SmokeServiceTests(unittest.TestCase):
                 self.assertEqual(smoke.main(["--medical-capability-version", "1.4.0"]), 1)
             self.assertEqual(errors.getvalue().strip(), "smoke_interactive_console_required")
             prompt.assert_not_called()
-            with patch("smoke_service.httpx.Client", return_value=self.client), contextlib.redirect_stdout(io.StringIO()) as output:
+            read_text = Path.read_text
+            package = Path(__file__).resolve().parents[2] / 'package.json'
+            def release_read(path, *args, **kwargs):
+                value = read_text(path, *args, **kwargs)
+                if path == package:
+                    manifest = json.loads(value)
+                    manifest['version'] = self.version
+                    return json.dumps(manifest)
+                return value
+            with patch("smoke_service.httpx.Client", return_value=self.client), patch.object(Path, 'read_text', release_read), contextlib.redirect_stdout(io.StringIO()) as output:
                 self.assertEqual(smoke.main(["--medical-capability-version", "1.4.0", "--token-stdin"]), 0)
                 self.assertEqual(json.loads(output.getvalue())["checks"], 12)
                 self.assertNotIn("synthetic-test-token", output.getvalue())
