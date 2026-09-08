@@ -20,6 +20,6 @@ This release also associates HTML/HTM with VS Code's built-in browser during pro
 
 - `release/editorlm-2.1.2.vsix`: 19,833,846 bytes; SHA-256 `5126c9a89db5a359d33f6816b8ef407292a58f55c0764f3f210a2bf9e669cc96`.
 - `release/EditorLM-Setup-2.1.2.exe`: 26,159,441 bytes; SHA-256 `c61c45aaa55c018b5a27fca00bf9152c870d399676f74bd5cfe3edf4774f194b`.
-- Superseded 2.1.1 installers were removed. The 2.1.0 EXE remains locked by another process and was preserved rather than interrupting the user's running installer; remove it once that process closes. Published capability packages are retained.
+- Superseded 2.1.1 installers were removed. After the owner closed the running 2.1.0 installer, its EXE was also removed; the release root now contains only the verified 2.1.2 installer pair. Published capability packages are retained.
 
 Next user action: review the change, install 2.1.2, reload Osmo 6, and inspect source status before resuming the approved work from existing OCR products. Installing the release is not verification that the 111-page OCR review or embedding is complete.

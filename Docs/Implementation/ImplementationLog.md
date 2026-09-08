@@ -4,7 +4,7 @@
 
 - Implemented the owner's lock review requirements in Node and Python: 10-second empty-directory grace, atomic empty-directory recovery, bounded retry of transient owner/directory deletion errors, and cleanup that preserves the action outcome. Added `registry_busy` routing and neutral fallback bridge guidance.
 - Confirmed automatic initialized-project activation refresh installs the new Python helper; added old-helper replacement coverage. Includes the previously approved HTML/HTM editor associations, preserving explicit user settings.
-- All nine lock tests, including actual concurrent Node/Python writes, passed. Full suite: 562 passed, three optional skipped, no failures; Python service: 107 passed. Final code passed 3,000 Dropbox lock cycles. Verified VSIX and EXE 2.1.2; details and the still-locked obsolete EXE exception are in [Release 2.1.2](../Operations/Release_2.1.2.md).
+- All nine lock tests, including actual concurrent Node/Python writes, passed. Full suite: 562 passed, three optional skipped, no failures; Python service: 107 passed. Final code passed 3,000 Dropbox lock cycles. Verified VSIX and EXE 2.1.2; details are in [Release 2.1.2](../Operations/Release_2.1.2.md). The owner subsequently closed the old installer and all superseded installers were removed.
 - No service deployment or capability version change. Osmo 6 processing and project files remain untouched; owner will review and resume after installation/reload.
 
 ## 2026-09-09 — Default HTML viewer (next release)
