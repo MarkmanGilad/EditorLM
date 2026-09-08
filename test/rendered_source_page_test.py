@@ -1,0 +1,439 @@
+"""Real local renderer tests with synthetic registered sources only."""
+import hashlib
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import sys
+import subprocess
+import tempfile
+import unittest
+import uuid
+from unittest.mock import patch
+
+from PIL import Image, ImageDraw
+from pypdf import PdfReader, PdfWriter
+
+TOOLS = Path(__file__).resolve().parents[1] / 'resources/project-shell/tools'
+sys.path.insert(0, str(TOOLS))
+spec = importlib.util.spec_from_file_location('renderer', TOOLS / 'render-source-page.py')
+r = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(r)
+
+
+class RenderTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='editorlm-render-test-')
+        self.root = Path(self.temp.name).resolve()
+        (self.root / 'sources').mkdir()
+        (self.root / '.editorlm/state').mkdir(parents=True)
+        (self.root / '.editorlm/state/project-settings.json').write_text('{"layoutVersion":2}')
+        self.registry = self.root / '.editorlm/state/source-registry.json'
+        self.records = {}
+        self.leases = []
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def register(self, name, content):
+        source = 'sources/'+name
+        path = self.root/source
+        path.write_bytes(content)
+        self.records[source] = dict(sourceSha256=r.digest(path))
+        self.save()
+        return source
+
+    def save(self):
+        self.registry.write_text(json.dumps(dict(sources=self.records)))
+
+    def png(self, name='image.png', size=(600, 400)):
+        image = Image.new('RGB', size, 'white')
+        draw = ImageDraw.Draw(image)
+        w, h = size
+        draw.rectangle((0, 0, w//2-1, h//2-1), fill='red')
+        draw.rectangle((w//2, 0, w-1, h//2-1), fill='green')
+        draw.rectangle((0, h//2, w//2-1, h-1), fill='blue')
+        out = io.BytesIO()
+        image.save(out, format='PNG')
+        image.close()
+        return self.register(name, out.getvalue())
+
+    def pdf(self, pages=1, rotate=0):
+        image = Image.new('RGB', (600, 600), 'white')
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((0, 0, 299, 299), fill='red')
+        draw.rectangle((300, 0, 599, 299), fill='green')
+        draw.rectangle((0, 300, 299, 599), fill='blue')
+        out = io.BytesIO()
+        image.save(out, format='PDF', resolution=72)
+        image.close()
+        reader = PdfReader(out)
+        writer = PdfWriter()
+        for _ in range(pages):
+            page = writer.add_page(reader.pages[0])
+            if rotate:
+                page.rotate(rotate)
+        result = io.BytesIO()
+        writer.write(result)
+        return self.register('document.pdf', result.getvalue())
+
+    def snapshot(self, source, image_source=None, rotation=0, page=1):
+        directory = self.root / '.editorlm/processed/test/ocr'
+        directory.mkdir(parents=True, exist_ok=True)
+        image_path = '.editorlm/processed/test/ocr/page.png'
+        with Image.open(self.root / (image_source or source)) as image:
+            image.rotate(-rotation, expand=True).save(self.root/image_path)
+        pointer = '.editorlm/processed/test/ocr/manifest.json'
+        manifest = dict(sourcePath=source, sourceFingerprint=self.records[source]['sourceSha256'],
+                        pages=[dict(page=page, imagePath=image_path, rotationApplied=rotation)])
+        (self.root/pointer).write_text(json.dumps(manifest))
+        self.records[source]['lastProcessed'] = dict(ocrManifestPath=pointer)
+        self.save()
+        return self.root/pointer
+
+    def call(self, source, **options):
+        lease = str(uuid.uuid4())
+        self.leases.append(lease)
+        return r.execute(self.root, dict(source=source, page=1, **options), lease, os.getpid())['images']
+
+    def sheet(self, source, start, end):
+        lease = str(uuid.uuid4())
+        self.leases.append(lease)
+        return r.execute(self.root, dict(kind='sheet', source=source, page_start=start, page_end=end), lease, os.getpid())['images'][0]
+
+    def pixels(self, result):
+        with Image.open(self.root/result['imagePath']) as image:
+            return image.copy()
+
+    def test_current_without_ocr_and_no_state_changes(self):
+        source = self.pdf()
+        before = {p: p.read_bytes() for p in self.root.rglob('*') if p.is_file()}
+        result = self.call(source, mode='current')[0]
+        self.assertEqual(result['origin'], 'current_source')
+        self.assertEqual(result['sourceSha256'], self.records[source]['sourceSha256'])
+        self.assertEqual(result['representedMatchesRegistered'], 'match')
+        for path, content in before.items():
+            self.assertEqual(path.read_bytes(), content)
+        self.assertFalse((self.root/'.editorlm/processed').exists())
+
+    def test_pdf_region_allocates_only_crop(self):
+        source = self.pdf()
+        import pypdfium2 as pdfium
+        original = pdfium.PdfBitmap.new_native
+        allocations = []
+        def allocate(w, h, **kwargs):
+            allocations.append((w, h))
+            return original(w, h, **kwargs)
+        original_render = pdfium.PdfPage.render
+        def render(page, **kwargs):
+            return original_render(page, bitmap_maker=allocate, **kwargs)
+        with patch.object(pdfium.PdfPage, 'render', render):
+            result = self.call(source, long_edge_px=3200, crop=dict(left=.1, top=.1, right=.2, bottom=.2))[0]
+        self.assertEqual(allocations, [(3200, 3200)])
+        self.assertEqual((result['width'], result['height']), (3200, 3200))
+        with self.pixels(result) as image:
+            self.assertGreater(image.getpixel((100, 100))[0], 240)
+
+    def test_rotated_pdf_regions(self):
+        source = self.pdf(rotate=90)
+        for rotation, channel in ((0, 2), (90, None), (180, 1), (270, 0)):
+            result = self.call(source, mode='current', rotation=rotation, crop=dict(left=0, top=0, right=.4, bottom=.4))[0]
+            with self.pixels(result) as image:
+                color = image.getpixel((image.width//2, image.height//2))
+                if channel is None:
+                    self.assertGreater(min(color), 240)
+                else:
+                    self.assertEqual(max(range(3), key=lambda i: color[i]), channel)
+
+    def test_outward_rounding_does_not_resize_or_request_narrower_crop(self):
+        source = self.pdf()
+        with patch.object(Image.Image, 'resize', side_effect=AssertionError('rounding must not resample')):
+            result = self.call(source, long_edge_px=1600, crop=dict(left=.05, top=.35, right=.95, bottom=.5))[0]
+        self.assertLessEqual(max(result['width'], result['height']), 1602)
+        self.assertFalse(result['reduced'])
+        self.assertEqual(result['reductionReasons'], [])
+        self.assertLessEqual(result['effectiveCrop']['left'], .05)
+        self.assertGreaterEqual(result['effectiveCrop']['right'], .95)
+
+    def test_snapshot_absolute_rotation_and_stale_version(self):
+        source = self.png()
+        self.snapshot(source, rotation=90)
+        old = self.records[source]['sourceSha256']
+        self.root.joinpath(source).write_bytes(self.root.joinpath(source).read_bytes()+b'changed')
+        snapshot = self.call(source, mode='review', rotation=90)[0]
+        self.assertEqual((snapshot['width'], snapshot['height']), (400, 600))
+        self.assertEqual(snapshot['sourceSha256'], old)
+        self.assertEqual(snapshot['representedMatchesCurrent'], 'mismatch')
+        restored = self.call(source, mode='review', rotation=0)[0]
+        self.assertEqual((restored['width'], restored['height']), (600, 400))
+        current = self.call(source, mode='current')[0]
+        self.assertNotEqual(current['sourceSha256'], old)
+        self.assertEqual(current['currentMatchesRegistered'], 'mismatch')
+        with self.assertRaisesRegex(r.RenderError, 'does not match'):
+            self.call(source, mode='current', source_sha256=old)
+
+    def test_snapshot_missing_current_reports_unknown(self):
+        source = self.png()
+        self.snapshot(source)
+        (self.root/source).unlink()
+        result = self.call(source, mode='review')[0]
+        self.assertEqual(result['representedMatchesCurrent'], 'unknown')
+        self.assertIsNotNone(result['currentSourceError'])
+
+    def test_missing_snapshot_does_not_fall_back(self):
+        source = self.png()
+        manifest = self.snapshot(source)
+        (manifest.parent/'page.png').unlink()
+        for mode in ('auto', 'review'):
+            with self.assertRaisesRegex(r.RenderError, 'Do not substitute the current source') as raised:
+                self.call(source, mode=mode)
+            self.assertEqual(raised.exception.code, 'rendered_page_not_found')
+
+    def test_missing_registered_manifest_has_specific_state_error(self):
+        source = self.png()
+        manifest = self.snapshot(source)
+        manifest.unlink()
+        before = self.registry.read_bytes()
+        for mode in ('auto', 'review'):
+            with self.assertRaisesRegex(r.RenderError, 'registered OCR manifest is unavailable') as raised:
+                self.call(source, mode=mode)
+            self.assertEqual(raised.exception.code, 'invalid_ocr_state')
+        self.assertEqual(self.registry.read_bytes(), before)
+        self.assertEqual(self.call(source, mode='current')[0]['origin'], 'current_source')
+
+    def test_selectable_pdf_page(self):
+        source = self.pdf(pages=2)
+        pointer = self.root/'.editorlm/processed/test/ocr/manifest.json'
+        pointer.parent.mkdir(parents=True)
+        pointer.write_text(json.dumps(dict(sourcePath=source, sourceFingerprint=self.records[source]['sourceSha256'], pages=[dict(page=1, mode='selectable')])))
+        self.records[source]['lastProcessed'] = dict(ocrManifestPath=pointer.relative_to(self.root).as_posix())
+        self.save()
+        self.assertEqual(self.call(source)[0]['origin'], 'current_source')
+        with self.assertRaisesRegex(r.RenderError, 'No OCR snapshot'):
+            self.call(source, mode='review')
+
+    def test_exif_orientation(self):
+        out = io.BytesIO()
+        with Image.new('RGB', (600, 400), 'red') as image:
+            exif = Image.Exif()
+            exif[274] = 6
+            image.save(out, format='JPEG', exif=exif)
+        source = self.register('exif.jpg', out.getvalue())
+        result = self.call(source)[0]
+        self.assertEqual((result['width'], result['height']), (400, 600))
+
+    def test_tiff_frames_and_sheet(self):
+        out = io.BytesIO()
+        frames = [Image.new('RGB', (80, 40), color) for color in ('red', 'white', 'blue')]
+        frames[0].save(out, format='TIFF', save_all=True, append_images=frames[1:])
+        source = self.register('frames.tiff', out.getvalue())
+        spec = importlib.util.spec_from_file_location('ocr', TOOLS/'ocr-source.py')
+        ocr = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ocr)
+        reference = ocr.image_frames(self.root/source)
+        for index, expected in enumerate(reference, 1):
+            result = r.execute(self.root, dict(source=source, page=index, mode='current'), str(uuid.uuid4()), os.getpid())['images'][0]
+            with self.pixels(result) as actual:
+                self.assertEqual(actual.tobytes(), expected.tobytes())
+            expected.close()
+        sheet = self.sheet(source, 2, 3)
+        self.assertEqual([c['page'] for c in sheet['cells']], [2, 3])
+        self.assertEqual(sheet['mimeType'], 'image/jpeg')
+        self.assertTrue(sheet['navigationOnly'])
+        for frame in frames:
+            frame.close()
+
+    def test_crop_validation_and_limits(self):
+        source = self.png()
+        for crop in (dict(left=-.1, top=0, right=1, bottom=1), dict(left=.5, top=0, right=.5, bottom=1), dict(left=float('nan'), top=0, right=1, bottom=1)):
+            with self.assertRaises(r.RenderError):
+                self.call(source, crop=crop)
+        with self.assertRaises(r.RenderError):
+            self.call(source, crop=r.FULL, crops=[r.FULL])
+        with self.assertRaises(r.RenderError):
+            self.call(source, crops=[r.FULL]*7)
+        self.assertEqual(len(self.call(source, crops=[r.FULL]*6)), 6)
+        with self.assertRaises(r.RenderError):
+            self.sheet(source, 1, 11)
+        with self.assertRaises(r.RenderError):
+            self.sheet(source, 1, 2)
+
+    def test_encoding_reduction(self):
+        source = self.png(size=(1800, 1800))
+        self.assertTrue(self.call(source)[0]['reduced'])
+        image = Image.effect_noise((1200, 1200), 100).convert('RGB')
+        meta = dict(scale=1, reduced=False, reductionReasons=[])
+        content = r.encode(image, meta, 'image/png', 400_000)
+        self.assertLessEqual(len(content), 400_000)
+        self.assertTrue(meta['reduced'])
+        self.assertIn('payload_limit', meta['reductionReasons'])
+
+    def test_version_change_during_render(self):
+        source = self.png()
+        original = r.render_region
+        def render(*args):
+            image, meta = original(*args)
+            with (self.root/source).open('ab') as f:
+                f.write(b'change')
+            return image, meta
+        with patch.object(r, 'render_region', render):
+            with self.assertRaisesRegex(r.RenderError, 'changed during'):
+                self.call(source)
+
+    def test_manifest_change_during_render(self):
+        source = self.png()
+        manifest = self.snapshot(source)
+        original = r.render_region
+        def render(*args):
+            result = original(*args)
+            manifest.write_text(manifest.read_text()+' ')
+            return result
+        with patch.object(r, 'render_region', render):
+            with self.assertRaisesRegex(r.RenderError, 'changed during'):
+                self.call(source, mode='review')
+
+    def test_cache_reuse_and_active_lease(self):
+        source = self.png()
+        first = self.call(source)[0]
+        with patch.object(r, 'render_region', side_effect=AssertionError('must reuse cache')):
+            second = self.call(source)[0]
+        self.assertEqual(first['imagePath'], second['imagePath'])
+        cache = self.root/'.editorlm/tmp/render'
+        with patch.object(r, 'CACHE_BYTES', 1):
+            with self.assertRaisesRegex(r.RenderError, 'Active render'):
+                r.prune(cache)
+        self.assertTrue((self.root/first['imagePath']).exists())
+        for lease in cache.glob('.leases/*.json'):
+            lease.unlink()
+        with patch.object(r, 'CACHE_BYTES', 1):
+            r.prune(cache)
+        self.assertFalse((self.root/first['imagePath']).exists())
+
+    def test_cache_corruption(self):
+        source = self.png()
+        first = self.call(source)[0]
+        (self.root/first['imagePath']).write_bytes(b'bad')
+        with self.assertRaisesRegex(r.RenderError, 'Cached image is damaged'):
+            self.call(source)
+
+    def test_ten_page_contact_sheet(self):
+        source = self.pdf(pages=10)
+        result = self.sheet(source, 1, 10)
+        self.assertEqual(len(result['cells']), 10)
+        self.assertLessEqual(max(result['width'], result['height']), 2400)
+        self.assertEqual(result['sourceLabel'], f'Source {self.records[source]["sourceSha256"][:12]} | pages 1-10')
+
+    def test_large_raster_and_snapshot_full_page_and_crop(self):
+        source = self.png(size=(5000, 5000))
+        self.snapshot(source)
+        for mode in ('current', 'review'):
+            full = self.call(source, mode=mode)[0]
+            self.assertEqual((full['width'], full['height']), (1600, 1600))
+            self.assertTrue(full['reduced'])
+            crop = self.call(source, mode=mode, crop=dict(left=0, top=0, right=.1, bottom=.1))[0]
+            self.assertEqual((crop['width'], crop['height']), (500, 500))
+            self.assertFalse(crop['reduced'])
+            with self.pixels(crop) as image:
+                self.assertEqual(image.getpixel((250, 250)), (255, 0, 0))
+
+    def test_contact_sheet_labels_distinguish_source_versions_and_ranges(self):
+        first = self.png(name='first.png')
+        second = self.png(name='second.png', size=(300, 200))
+        a, b = self.sheet(first, 1, 1), self.sheet(second, 1, 1)
+        self.assertNotEqual(a['sourceLabel'], b['sourceLabel'])
+        self.assertIn(a['sourceSha256'][:12], a['sourceLabel'])
+        self.assertTrue(a['sourceLabel'].isascii())
+        with self.pixels(a) as image_a, self.pixels(b) as image_b:
+            self.assertNotEqual(image_a.crop((0, 0, 600, 70)).tobytes(), image_b.crop((0, 0, 600, 70)).tobytes())
+
+    def test_snapshot_change_during_render(self):
+        source = self.png()
+        manifest = self.snapshot(source)
+        original = r.render_region
+        def render(*args):
+            result = original(*args)
+            with (manifest.parent/'page.png').open('ab') as stream:
+                stream.write(b'changed')
+            return result
+        with patch.object(r, 'render_region', render):
+            with self.assertRaisesRegex(r.RenderError, 'changed during'):
+                self.call(source, mode='review')
+
+    def test_cache_lru_and_dead_lease(self):
+        source = self.png()
+        first = self.call(source, rotation=0)[0]
+        second = self.call(source, rotation=90)[0]
+        cache = self.root/'.editorlm/tmp/render'
+        first_entry = (self.root/first['imagePath']).parent
+        second_entry = (self.root/second['imagePath']).parent
+        os.utime(first_entry, (1, 1))
+        for lease in cache.glob('.leases/*.json'):
+            state = json.loads(lease.read_text())
+            state['pid'] = 0  # completed/dead owner, safe to reclaim
+            lease.write_text(json.dumps(state))
+        second_size = sum(p.stat().st_size for p in second_entry.rglob('*') if p.is_file())
+        with patch.object(r, 'CACHE_BYTES', second_size+1):
+            r.prune(cache)
+        self.assertFalse(first_entry.exists())
+        self.assertTrue(second_entry.exists())
+        self.assertEqual(list(cache.glob('.leases/*.json')), [])
+
+    def test_failed_cache_publication_removes_partial_files(self):
+        source = self.png()
+        replace = Path.replace
+        def broken(path, target):
+            if path.name == 'result.json.tmp':
+                raise OSError('simulated write failure')
+            return replace(path, target)
+        with patch.object(Path, 'replace', broken):
+            with self.assertRaisesRegex(OSError, 'simulated'):
+                self.call(source)
+        self.assertEqual(list((self.root/'.editorlm/tmp/render').rglob('*.png')), [])
+        self.assertEqual(list((self.root/'.editorlm/tmp/render').rglob('*.tmp')), [])
+
+    def test_concurrent_processes_protect_outputs(self):
+        source = self.png()
+        command = [sys.executable, '-B', str(TOOLS/'render-source-page.py'), '--project-root', str(self.root),
+                   '--owner-pid', str(os.getpid())]
+        children = []
+        for rotation in (0, 90, 180):
+            children.append(subprocess.Popen(command+['--lease', str(uuid.uuid4()), '--request',
+                               json.dumps(dict(source=source, page=1, rotation=rotation))],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True))
+        try:
+            for child in children:
+                stdout, stderr = child.communicate(timeout=20)
+                self.assertEqual(child.returncode, 0, stderr)
+                result = json.loads(stdout)['images'][0]
+                self.assertTrue((self.root/result['imagePath']).is_file())
+            leases = list((self.root/'.editorlm/tmp/render/.leases').glob('*.json'))
+            self.assertEqual(len(leases), 3)
+            with patch.object(r, 'CACHE_BYTES', 1):
+                with self.assertRaises(r.RenderError):
+                    r.prune(self.root/'.editorlm/tmp/render')
+        finally:
+            for child in children:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait()
+
+    def test_source_scope_and_path_escape(self):
+        source = self.png()
+        for invalid in ('../image.png', 'sources/../image.png', 'sources/templates/image.png'):
+            with self.assertRaises(ValueError):
+                self.call(invalid)
+        # Junctions/symlinks require privileges on some Windows hosts.
+        target = self.root/'sources/link.png'
+        try:
+            target.symlink_to(Path(__file__).resolve())
+        except OSError:
+            return
+        self.records['sources/link.png'] = {}
+        self.save()
+        with self.assertRaises(ValueError):
+            self.call('sources/link.png')
+
+
+if __name__ == '__main__':
+    unittest.main()

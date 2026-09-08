@@ -9,7 +9,7 @@ export const currentProjectLayoutVersion: ProjectLayoutVersion = 2;
 export const reservedSourceMaterialFolders = ["starter", "examples", "templates", "excluded"] as const;
 
 export function normalizeProjectPath(value: string): string {
-  return value.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+|\/+$/g, "");
+  return value.normalize("NFC").replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+|\/+$/g, "");
 }
 
 export function canonicalEvidenceSourcePath(
@@ -28,7 +28,7 @@ export function canonicalEvidenceSourcePath(
 }
 
 function canonicalSourcePathParts(value: string): string[] | undefined {
-  const normalizedSeparators = value.replace(/\\/g, "/");
+  const normalizedSeparators = value.normalize("NFC").replace(/\\/g, "/");
   if (!normalizedSeparators
     || normalizedSeparators.startsWith("/")
     || /^[A-Za-z]:($|\/)/.test(normalizedSeparators)) {
@@ -62,7 +62,7 @@ export function requireCanonicalEvidenceSourcePaths(
   const invalid: string[] = [];
   for (const value of values) {
     const normalized = canonicalEvidenceSourcePath(value, layoutVersion);
-    if (!normalized || normalized !== value) {
+    if (!normalized || normalized !== value.normalize("NFC")) {
       invalid.push(value);
     } else {
       canonical.push(normalized);

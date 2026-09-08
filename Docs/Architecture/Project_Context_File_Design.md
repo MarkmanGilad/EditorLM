@@ -22,19 +22,26 @@ It is distinct from:
 
 ```text
 AGENTS.md                          # Hidden in Explorer; points Codex to .editorlm/PROJECT_MAP.md
+CLAUDE.md                          # Same router for Claude Code, when selected
 sources/                           # Original user source files and subfolders
-  excluded/                        # Visible documents intentionally outside the corpus
+  excluded/                        # Optional; documents intentionally outside the corpus
+  starter/ examples/ templates/    # Optional reserved subtrees; not evidence
+work/                              # Every editable or generated artifact
+  PROJECT_SUBJECT.md               # User-approved project subject
+  PLAN.md                          # Plan (when created)
+  other-user-document.md           # Drafts and final deliverables
 user Skills/                       # Visible user-created skills
-.agents/skills/editorlm-*/         # Native managed activation envelopes
-PROJECT_SUBJECT.md                 # Visible, user-approved project subject
-PLAN.md                            # Visible plan (when created)
-other-user-document.md             # Visible drafts and final deliverables
+.agents/skills/editorlm-*/         # Native managed activation envelopes (Codex)
+.claude/skills/editorlm-*/         # Native managed activation envelopes (Claude Code)
 .editorlm/                         # Hidden EditorLM-managed working area
-  PROJECT_MAP.md                   # Codex navigation entry point
+  PROJECT_MAP.md                   # Agent navigation entry point
+  PROJECT_SETTINGS.md              # Languages, layout, OCR languages
+  WORK_LOG.md                      # Agent handoff record
   knowledge/corpus/                # Corpus map and summaries
   processed/<source_id>/           # Parsed text and location maps
-  state/                           # Registry, log, later index
+  state/                           # Registry, log, capability state
   tools/                           # Managed local converters
+  index.sqlite                     # Semantic index
 ```
 
 The visible root is for user sources and working documents. `.editorlm/` is hidden in Explorer but is intentionally Codex-facing: root `AGENTS.md` directs Codex to its map, skills, corpus navigation, and approved local tools.
@@ -48,7 +55,7 @@ The file should stay brief and link rather than duplicate content. Its required 
 3. **Source corpus** — link to `sources/` and to `.editorlm/knowledge/corpus/CORPUS_MAP.md` when available. State that `sources/excluded/` is intentionally outside the corpus and must not be used as evidence unless the user explicitly requests it.
 4. **Generated source knowledge** — link to `.editorlm/knowledge/`, explaining that general and context-directed summaries live there.
 5. **Working artifacts** — links to `work/` and to optional `sources/starter/`, `sources/examples/`, and `sources/templates/` material. State that those direct reserved source subtrees guide the artifact but are not evidence.
-6. **Workflow skills** — link to native `.agents/skills/editorlm-*/` activation envelopes and `user Skills/`. Managed envelopes load one complete authenticated server body through `get_skill`; each user skill remains an ordinary, complete local folder that can be copied to another project for reuse.
+6. **Workflow skills** — link to the native `.agents/skills/editorlm-*/` and/or `.claude/skills/editorlm-*/` activation envelopes of the selected hosts and to `user Skills/`. Managed envelopes load one complete authenticated server body through `get_skill`; each user skill remains an ordinary, complete local folder that can be copied to another project for reuse.
 7. **Evidence rule** — tell Codex to use source pointers, open original passages before relying on them, and label vision-derived material.
 8. **Language policy** — link to the generated language section in `AGENTS.md`: conversation language and artifact language are separate and default to English.
 
@@ -59,18 +66,18 @@ An illustrative initial file is:
 
 ## Active Project Subject
 
-- [Project Subject](../PROJECT_SUBJECT.md)
+- [Project Subject](../work/PROJECT_SUBJECT.md)
 
 ## Sources and processed knowledge
 
-- Original sources: [sources/](sources/)
+- Original sources: [sources/](../sources/)
 - [Excluded documents](../sources/excluded/) — not part of the active corpus
 - [Corpus map](knowledge/corpus/CORPUS_MAP.md) — enriched by Source Processing
 - Per-source summaries: [knowledge/](knowledge/)
 
 ## Working artifacts and skills
 
-- [Plan](../PLAN.md)
+- [Plan](../work/PLAN.md)
 - [Starter documents](../sources/starter/) — optional starting artifacts; not evidence
 - [Result examples](../sources/examples/) — optional structure/style/layout guidance; not evidence
 - [Drafts](../work/)
@@ -85,7 +92,7 @@ Use source pointers to locate material, then read original passages before relyi
 
 ## `AGENTS.md` direction
 
-The root project `AGENTS.md` tells Codex to read `.editorlm/PROJECT_MAP.md` at the start of source-grounded work. It must also state that Codex may use ordinary workspace search, Python, and file reading, and may call EditorLM semantic retrieval when meaning-based search helps.
+The root project `AGENTS.md` (and `CLAUDE.md` for Claude Code, generated from the same host-neutral source) tells the agent to read `.editorlm/PROJECT_MAP.md` at the start of source-grounded work. It must also state that Codex may use ordinary workspace search, Python, and file reading, and may call EditorLM semantic retrieval when meaning-based search helps.
 
 It contains a generated, user-editable language section such as:
 

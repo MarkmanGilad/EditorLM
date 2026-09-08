@@ -7,8 +7,11 @@ description: Cloud-managed workflow for organizing approved medical evidence by 
 
 ## 1. Scope
 
-1. Load `editorlm-corpus` and check the approved scope in `CORPUS_MAP.md`.
-2. Process missing sources first unless the user explicitly requests a labeled partial result.
+- Load `editorlm-corpus`. If `search_impairment_schedule` is unavailable, direct the user to enable the medical capability in EditorLM for this project; pause classification without guessed provisions or web fallback.
+- Create `.editorlm/knowledge/medical/MEDICAL_REFERENCES_BY_IMPAIRMENT.md` with ordinary file tools on first approved use. This internal index is exempt from incremental user-document edit approvals; keep `work/IMPAIRMENT_SUMMARY.md` under normal user-document rules.
+- At the index top, keep `Approved scope`: one decoded NFC evidence path per bullet, in a code span. No folders or globs; newly registered files do not extend it.
+- Processing approval under a known medical task also approves classification of those exact sources. Add them without another approval; freeze folder scopes to the registered paths included at approval time. For later medical work, obtain an explicit scope; a direct request naming the sources already supplies it. Earlier nonmedical processing approval does not.
+- Follow [Working references and delivery](../draft/references/source-references.md). Both records use source-line citations and source-version metadata; the reference checker checks technical references, not scope coverage.
 
 ## 2. Classify
 
@@ -22,20 +25,33 @@ description: Cloud-managed workflow for organizing approved medical evidence by 
 
 ### A. Organize the evidence
 
-1. Review the entire approved processed scope. In `MEDICAL_REFERENCES_BY_IMPAIRMENT.md`, record each impairment's candidate schedule path and **all** documents materially supporting, contradicting, qualifying, or clarifying it, not representative documents only.
-2. Keep a complete, chronological `Relevant documents` list: date, document identity, original link, all material exact locations, and a concise factual digest. Distinguish supporting, contrary, and uncertain facts. List each document once per impairment; it may belong to multiple impairments.
-3. When the same document occurs more than once, explicitly mark the duplication and link every copy. Summarize it once per impairment; copies are not independent evidence. Similar documents are not necessarily duplicates: explain material differences and preserve each version's unique information.
+- Review the entire approved processed scope. During approved medical source processing, update this index alongside the same source's combined summary; medical organization does not gate source completion or embedding.
+- Give each impairment a stable ID such as `hearing-001`, included in its heading, and explicit `<a id="editorlm-hearing-001"></a>` anchor. Keep its candidate schedule path separate; changing the title or provision never changes or reuses the ID.
+- Search and edit the relevant impairment section, without rewriting the entire index. Keep all materially supporting, contrary, qualifying and clarifying documents, once per impairment; a source may belong to several impairments.
+- Keep a chronological `Relevant documents` list: date (or explicitly unknown), document identity, exact source-line citations and factual digest. Preserve uncertain and contrary findings.
+- Find map entries whose `Duplicate of:` code span equals the current source's exact NFC path. Also read the current source's own `Duplicate of:` line if present, and find entries naming that representative. The representative itself has no such line. Do not match cleaned link labels or encoded URLs. Mark and link each approved copy; do not count copies as independent evidence. Preserve differing canonical corrections and each version's unique facts. A discovered copy outside the scope is not approved for reading.
 
-### B. Summarize each impairment
+### B. Coverage and resumption
 
-4. Only after checking that organization covers the entire approved scope, read all evidence entries and digests assigned to each impairment and summarize **one impairment at a time** in `IMPAIRMENT_SUMMARY.md`. Revisit original locations for missing material details, contradictions, or unclear meaning.
-5. Write a detailed, integrated account of the documented condition, course over time, tests, treatments and response, documented function, contrary or qualifying evidence, uncertainty, and gaps. Include exact supporting references, but do not copy the complete document list or chronology; link the corresponding references section instead.
-6. Do not diagnose, select a percentage, or infer unmet criteria. Do not skip organization or merge it with summary writing. Both steps may run consecutively without interim approval. Reuse complete, current organization rather than recreating it; the existing explicit-request exception for a labeled partial result remains.
+- The index's `editorlm-source-versions` comment also records full classification coverage. Add a source only after its processing and classification are complete at that version, even when it has no relevant findings. Missing processed entries need classification; unprocessed approved sources return to Source Processing and automatic Embedding under existing approval rules.
+- Immediately after `Approved scope`, keep one marker per source in progress: `<!-- editorlm-medical-progress: {"source":"sources/example.pdf","version":{"sourceSha256":"<64hex>","canonicalTextSha256":"<64hex>"},"throughLine":245} -->`. Replace placeholders with the read version; each hash is 64 lowercase hexadecimal characters.
+- `throughLine` is the end of the continuously classified canonical range, initially 0, not the highest citation. Resume at the next line with necessary overlap after checking the version; recheck progress if the version changed or the marker is unclear. Do not advance across unread or unclassified gaps.
+- Remove the marker and record the coverage version only after all that source's entries are classified. Never refresh hashes merely to validate intermediate references.
+- Before a final summary, check current processing and summary completion through source status and embedding for the approved scope, current coverage of every listed path, and absence of progress markers. Do not require a Markdown corpus completion marker. This is the skill's check; `editorlm_check_references` does not report missing coverage. Only an explicitly requested partial artifact may bypass completion; label its exact scope and unfinished processing/classification/embedding.
+
+### C. Summarize each impairment
+
+- After the coverage check, read all evidence entries for one impairment and summarize it in `work/IMPAIRMENT_SUMMARY.md`, then continue to the next. Revisit original locations for missing details, contradictions or unclear meaning.
+- Use the same ID and anchor as the index, unique within each file. Link to `../.editorlm/knowledge/medical/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-hearing-001`; arguments link to the corresponding summary anchor.
+- Write an integrated account of condition, course, tests, treatment and response, function, contrary evidence, uncertainty and gaps. Keep direct supporting citations; do not copy the complete document list or chronology. The summary's version comment records cited versions, not coverage.
+- Do not diagnose, select a percentage or infer unmet criteria. Organization and summary writing remain distinct; they may run consecutively without interim approval. Reuse complete current records.
 
 ## 4. Reuse
 
-1. Reuse these records for later medical work.
-2. Obtain approval for an agent-chosen annex list.
+- For later requests, navigate existing summaries and revisit sources selectively; do not reread the entire corpus by default.
+- When a source changes, recheck all its entries across impairments and every dependent claim/citation before updating its index version. Independently recheck and refresh its summary version; updating the index does not validate the summary. Preserve unchanged sources and IDs.
+- Obtain approval for an agent-chosen annex list. Create no unrequested plan or verification document.
+- For delivery, use `work/IMPAIRMENT_SUMMARY.delivery.md` and Finalize. Remove links to the internal index or replace them with plain labels; they cannot become DOCX internal references. Keep direct source citations, converted under the shared delivery contract.
 
 ## 5. Hand off
 

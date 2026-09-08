@@ -31,6 +31,25 @@ class SkillStoreTests(unittest.TestCase):
         self.assertTrue(loaded.body.rstrip().endswith(protection))
         self.assertEqual(len(loaded.sha256), 64)
 
+    def test_visual_route_retains_summary_and_correction_contract(self) -> None:
+        # Unlike payload/file equality, these requirements detect deleted workflow guidance.
+        payload = self.store.load("editorlm-source-processing").body
+        visual = payload.split("# Visual Sources", 1)[1]
+        summary = visual.split("## 4. Create the summaries", 1)[1].split("## 5. Update the corpus", 1)[0]
+        for requirement in (
+            "Combined summary rules", "GENERAL_SUMMARY.md", "chapter/topic headings",
+            "canonical line ranges", "coverage across range boundaries",
+            "illogical, contradictory, or requires guessing",
+            "Do not ask for approval", 'mode: "agent_vision_pages"',
+            "editorlm_submit_source_page_review", "editorlm_complete_source_review",
+            "editorlm_read_source_text", "new `version`", "affected summary units",
+            "editorlm_update_source_record", "new publication version",
+            "unresolved page limitations", "even if the page was reviewed",
+            "corroborated by an independent source",
+        ):
+            with self.subTest(requirement=requirement):
+                self.assertIn(requirement, summary)
+
     def test_handwriting_instructions_reach_existing_workflows_without_new_local_envelopes(self) -> None:
         handwriting = (self.root / "skills" / "handwriting-transcription" / "SKILL.md").read_bytes().decode("utf-8")
         for name in ("editorlm-source-processing", "editorlm-review", "editorlm-resolve-unclear-sources"):
@@ -60,6 +79,13 @@ class SkillStoreTests(unittest.TestCase):
                 self.store.load("editorlm-draft")
         finally:
             record["includedReferences"] = original
+
+    def test_medical_payloads_include_shared_reference_contract_once(self) -> None:
+        shared = (self.root / "skills/draft/references/source-references.md").read_bytes().decode("utf-8")
+        for name in ("editorlm-medical-evidence-classification", "editorlm-medical-committee-argument"):
+            with self.subTest(skill=name):
+                self.assertEqual(self.store.load(name).body.count(shared), 1)
+                self.assertEqual(self.store.capability_for(name), "medical.il-disability")
 
     def test_every_skill_has_explicit_owner_and_per_skill_minimum_wins(self) -> None:
         self.assertTrue(all(isinstance(record.get("capability"), str) for record in self.store.manifest["skills"].values()))
@@ -103,7 +129,7 @@ class SkillStoreTests(unittest.TestCase):
         self.assertNotIn("{{PRIVATE_PYTHON_COMMAND}}", loaded.body)
         self.assertTrue(loaded.body.startswith(protection))
         self.assertTrue(loaded.body.rstrip().endswith(protection))
-        self.assertEqual(loaded.version, "1.0.7")
+        self.assertEqual(loaded.version, self.store.manifest["projectToolGuide"]["version"])
         self.assertNotIn("search_impairment_schedule", loaded.body)
         enabled = self.store.load_project_tool_guide("windows", {"medical.il-disability"})
         self.assertIn("search_impairment_schedule", enabled.body)

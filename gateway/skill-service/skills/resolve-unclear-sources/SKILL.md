@@ -12,10 +12,13 @@ description: Cloud-managed workflow for presenting unresolved source pages and r
 3. Return pending review items to visual Source Processing.
 4. Continue to Embedding if no unresolved records exist.
 
-For handwriting not yet inspected in close-up, follow the included Handwriting Transcription skill through visual Source Processing before requesting user completion. A technical display failure is not evidence that the source is unreadable. The completion-document procedure below applies equally to printed, handwritten, and mixed sources.
+- Follow “Source images and close-ups” in the tool guide; handwriting follows the included Handwriting Transcription skill.
+
+A technical display failure is not evidence that the source is unreadable. The completion-document procedure below applies equally to printed, handwritten, and mixed sources.
 
 ## 2. Ask for resolution
 
+- View an OCR gap with `editorlm_get_rendered_source_page`, `mode: "review"`, using the gap's source version for `source_sha256` when known. Check the returned version before requesting close-ups or relying on the image; a changed current original is not the same evidence. Viewing does not verify user-supplied text.
 - For any unresolved source text, printed or handwritten, create and open editable `work/UNREADABLE_PAGES.md` as a user completion document, not merely a list of problems. Group it by original source and page; preserve any user additions when updating it.
 - Include each page's reliably recovered transcription, preserving completed corrections. Mark each remaining gap in place as `[TO COMPLETE: short reason]`, in the user's language; never guess.
 - Link each section to its original page using `vscode://editorlm.editorlm/open-pdf?path=<URL-encoded project-relative PDF path>&page=<1-based page>` (or the original image), so the user can open both side by side.
@@ -23,9 +26,12 @@ For handwriting not yet inspected in close-up, follow the included Handwriting T
 
 ## 3. Publish
 
-1. Merge the user's additions with the retained transcription; submit the complete page text as `corrected`, then call `editorlm_complete_source_review`.
+1. Read the user's completion document; merge additions into the full page transcription.
+   Submit `corrected` with `text_origin: "user_supplied_unverified"`, then call `editorlm_complete_source_review`. Use `original_verified` only after checking the additions against the original.
+   An existing `unresolved` entry may be superseded by this correction; retain its history and do not restart OCR or overwrite a completed correction.
 2. Load `editorlm-corpus` before refreshing records.
 3. Do not embed until required text resolves.
+   Reread published lines with `editorlm_read_source_text`; update affected summaries using the new `version`.
 4. If skipped: keep unembedded and label later work partial.
 
 ## 4. Hand off

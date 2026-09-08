@@ -1,3 +1,5 @@
+> **Archived on 2026-09-06.** Version-specific tester notes for an early 2.0.x build. The current tester handoff is [Windows Beta Handoff](../Operations/Windows_Beta_Handoff.md); the current release is listed in [Release Readiness](../Operations/Release_Readiness.md).
+
 # EditorLM 2.0.1 — Windows beta update
 
 - Enter your email directly on the registration page.
@@ -26,6 +28,6 @@ registration test. Mac, payments and broader release acceptance remain deferred.
 The standalone extension is `editorlm-2.0.1.vsix`; ordinary testers use the EXE.
 Signed capability packages retain their independent 1.4.0 versions.
 
-See [2.0.0 beta scope and privacy](Release_2.0.0.md),
-[release readiness](Release_Readiness.md) and
+See [2.0.0 beta scope and privacy](Release_Notes_2.0.0.md),
+[release readiness](../Operations/Release_Readiness.md) and
 [verification evidence](../Accounts_and_Billing/04_Execution_Evidence.md).

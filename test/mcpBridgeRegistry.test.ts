@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import * as net from "node:net";
 import { tmpdir } from "node:os";
@@ -9,6 +10,56 @@ import test from "node:test";
 import type { AccountAllowanceSnapshot } from "../src/embedding/models.js";
 import { LocalExtensionBridgeClient } from "../src/mcp/bridgeClient.js";
 import { EmbeddingBridgeError } from "../src/embedding/embeddingService.js";
+
+test("MCP discovers the medical lookup only for an enabled project and retains structured/source views", {timeout: 10000}, async () => {
+  const temporary = await mkdtemp(join(tmpdir(), "editorlm-medical-discovery-"));
+  const pipe = localPipeName(randomBytes(6).toString("hex"), temporary);
+  let enabled = false;
+  const server = net.createServer(socket => {
+    let buffer = "";
+    socket.setEncoding("utf8");
+    socket.on("data", chunk => {
+      buffer += chunk;
+      if (!buffer.includes("\n")) return;
+      socket.end(JSON.stringify({ok: true, result: {enabled: enabled ? {"medical.il-disability": true} : {}}}) + "\n");
+    });
+  });
+  await new Promise<void>(resolve => server.listen(pipe, resolve));
+  let child: ReturnType<typeof spawn> | undefined;
+  try {
+    await writeDescriptor(temporary, "medical", temporary, pipe, "test-secret", new Date().toISOString());
+    child = spawn(process.execPath, [join(process.cwd(), "out/src/mcp/server.js"), "--bridge-registry", temporary, "--project-root", temporary], {stdio: ["pipe", "pipe", "pipe"]});
+    let buffer = "";
+    const replies = new Map<number, (value: any) => void>();
+    child.stdout!.setEncoding("utf8");
+    child.stdout!.on("data", chunk => {
+      buffer += chunk;
+      while (buffer.includes("\n")) {
+        const end = buffer.indexOf("\n"), response = JSON.parse(buffer.slice(0, end));
+        buffer = buffer.slice(end + 1);
+        replies.get(response.id)?.(response);
+      }
+    });
+    for (const [index, active] of [false, true, false].entries()) {
+      enabled = active;
+      const response = await new Promise<any>(resolve => {
+        replies.set(index, resolve);
+        child!.stdin!.write(JSON.stringify({jsonrpc: "2.0", id: index, method: "tools/list"}) + "\n");
+      });
+      assert.equal(response.error, undefined);
+      const lookup = response.result.tools.find((item: any) => item.name === "search_impairment_schedule");
+      assert.equal(Boolean(lookup), active);
+      if (lookup) {
+        assert.deepEqual(lookup.inputSchema.properties.view.enum, ["structured", "source", "both"]);
+        assert.ok(lookup.inputSchema.properties.provision_id);
+      }
+    }
+  } finally {
+    child?.kill();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    await rm(temporary, {recursive: true, force: true});
+  }
+});
 
 test("MCP bridge registry routes concurrent VS Code windows to their own workspaces", async () => {
   const temporary = await mkdtemp(join(tmpdir(), "editorlm-bridges-"));

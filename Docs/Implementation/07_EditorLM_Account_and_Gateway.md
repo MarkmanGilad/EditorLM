@@ -1,6 +1,6 @@
 # Stage 7 — EditorLM Account and Embedding Gateway
 
-**Status:** **Finished for the invite-only beta.** The Supabase account schema, narrow embedding gateway, server-side provider secret, sign-in screen, allowance behavior, migrations, and end-to-end requests are deployed and live-verified. Full production operations are tracked in the [Accounts and Billing roadmap](../Accounts_and_Billing/01_Overview.md).
+**Status:** **Delivered for the original invite-only beta; superseded in production.** This stage built the first Supabase account schema, the narrow embedding gateway, the server-side provider secret and the passwordless sign-in flow. The Accounts and Billing track (Stage 22) replaced the invite-only schema and the token-bearing desktop callback with the consolidated ledger baseline, free self-signup and the account website; the historical migrations under `gateway/supabase/migrations/` are no longer deployment steps. This document is retained as the record of the original design and the boundaries it established. The current contract is in the [Accounts, Signup and Billing Policy](../Accounts_and_Billing/00_Accounts_Signup_and_Billing_Plan.md) and [Free Signup and Credit Management](../Accounts_and_Billing/02_Free_Signup_and_Credits.md).
 
 ## Goal
 

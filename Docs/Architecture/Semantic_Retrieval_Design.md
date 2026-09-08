@@ -74,19 +74,18 @@ Keyword search remains separate. Codex searches local normalized text directly w
 
 ## Local data model
 
-All persistent corpus data remains in the project. `knowledge/` contains readable artifacts; `.editorlm/` contains derived state that can be rebuilt.
+All persistent corpus data remains in the project. `.editorlm/knowledge/` contains readable artifacts; the rest of `.editorlm/` contains derived state that can be rebuilt.
 
 ```text
-knowledge/
-  corpus/CORPUS_MAP.md
-  documents/<document_id>/GENERAL_SUMMARY.md
-  documents/<document_id>/task_summaries/<context_id>.md
-
 .editorlm/
+  knowledge/
+    corpus/CORPUS_MAP.md
+    documents/<document_id>/GENERAL_SUMMARY.md
+    documents/<document_id>/task_summaries/<context_id>.md
   processed/<source_id>/parsed-text.txt
   processed/<source_id>/location-map.json
-  state/account-snapshot.json
   index.sqlite
+  query-usage.jsonl                 # local metadata-only record of semantic queries
 ```
 
 The MVP uses one local SQLite database, `.editorlm/index.sqlite`, principally for chunks and embedding vectors stored as binary BLOBs. It also stores only the source-version hash, source-location metadata, and context/processing links required to keep those retrieval records correct. It is not a general project database, a replacement for VS Code's file index, or a second file watcher. It works without a separately installed database service and is safe to delete and rebuild from the source files.
@@ -102,7 +101,7 @@ Each chunk record must contain at least:
 - embedding model/provider identifier and vector format;
 - processing time and status.
 
-VS Code provides the live discovery signal. When the user runs **Process Sources**, EditorLM hashes the candidate file and compares it with the fingerprint stored beside that file's retrieval records. A changed hash marks only those vectors, chunks, and dependent generated artifacts stale.
+VS Code provides the live discovery signal. When Codex runs approved Source Processing or automatic embedding, EditorLM hashes the candidate file and compares it with the fingerprint stored beside that file's retrieval records. A changed hash marks only those vectors, chunks, and dependent generated artifacts stale.
 
 ## Embedding-provider boundary
 
@@ -132,13 +131,13 @@ The user has two distinct sign-ins:
 1. **ChatGPT/Codex account** — managed by Codex in its own VS Code extension for all agent work.
 2. **EditorLM account** — used by EditorLM only for its paid-by-EditorLM external services, beginning with embeddings.
 
-The beta provides a manually assigned or included embedding-token allowance with a hard server-side limit and no payment collection. Installation records the two usage acknowledgements once. Before an embedding provider call, Codex obtains a versioned internal quote; the gateway reserves the estimate, settles successful usage idempotently, and releases unused allowance. The extension warns at 75% and exhaustion. A later purchase flow requires separate transaction confirmation.
+The free beta grants each verified account 2,000,000 embedding tokens, replenished manually by the owner, with no payment collection. Installation records the two usage acknowledgements once. Before an embedding provider call, Codex obtains a versioned internal quote with an exact `cl100k_base` count; the gateway independently recomputes the count, reserves it, settles the provider-reported usage idempotently, and releases the hold. The extension warns at 75% and exhaustion. A later purchase flow requires separate transaction confirmation ([Accounts and Billing](../Accounts_and_Billing/00_Accounts_Signup_and_Billing_Plan.md)).
 
 Later options are:
 
 | Option | Benefit | Reason not to make it MVP |
 | --- | --- | --- |
-| Paid EditorLM plans and usage dashboard | Sustainable pricing and user-visible usage controls | Requires payment collection, pricing policy, and customer-support operations. |
+| Paid EditorLM plans | Sustainable pricing | Requires payment collection, pricing policy, and customer-support operations ([Track B](../Accounts_and_Billing/Future_Plans.md)). |
 | Local embedding model | Offline processing and stronger data locality | Requires model download, disk space, CPU/GPU support, quality testing, and platform support. |
 | Additional hosted providers | More customer choice and regional/privacy options | Adds provider integration and support work before the core workflow is proven. |
 
@@ -157,9 +156,4 @@ Later options are:
 
 The local architecture decisions are implemented: stdio MCP with extension-initiated registration plus explicit recovery/removal, a named-pipe extension bridge that keeps SecretStorage inside VS Code, shared installation-consent enforcement without timed query authorization, and built-in SQLite with Float32 BLOBs and exact cosine ranking.
 
-Remaining decisions are evaluation-driven:
-
-1. Define the minimum performance target: corpus size, expected query latency, and incremental-update time.
-2. Define and run a small evaluation corpus that includes legal and academic sources, multilingual material, PDFs, DOCX, PPTX, Markdown, spreadsheets, images, and long documents.
-3. Measure exact SQLite-backed ranking against the evaluation corpus before considering a SQLite vector extension or another acceleration layer.
-4. Re-evaluate the provider/model only when the evaluation corpus, cost, or regional/privacy requirements justify a change.
+The remaining evaluation-driven decisions (performance target, evaluation corpus, whether exact ranking needs acceleration, provider re-evaluation) are listed in [Open Technical Decisions](../Future_Plans/Open_Technical_Decisions.md).

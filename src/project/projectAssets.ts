@@ -12,12 +12,14 @@ const managedToolAssets = [
   "extract-html.py",
   "extract-source.py",
   "ocr-source.py",
+  "render-source-page.py",
   "build-evidence-pdf.py",
   "finalize-document.py",
   "build_hebrew_docx.py",
   "finalize-word.py",
   "project_layout.py",
   "runtime_guard.py",
+  "registry_state.py",
 ] as const;
 
 export async function refreshManagedProjectAssets(
@@ -199,10 +201,10 @@ export function renderManagedAsset(content: string, layoutVersion: ProjectLayout
     ? {
         PROJECT_SUBJECT_PATH: "work/PROJECT_SUBJECT.md",
         PROJECT_SUBJECT_LINK: "../work/PROJECT_SUBJECT.md",
-        PLAN_PATH: "work/PLAN.md",
-        PLAN_LINK: "../work/PLAN.md",
-        VERIFICATION_PATH: "work/VERIFICATION.md",
-        VERIFICATION_LINK: "../work/VERIFICATION.md",
+        PLAN_PATH: "work/<document-id>.PLAN.md",
+        PLAN_LINK: "../work/<document-id>.PLAN.md",
+        VERIFICATION_PATH: "work/<document-id>.VERIFICATION.md",
+        VERIFICATION_LINK: "../work/<document-id>.VERIFICATION.md",
         EVIDENCE_GAPS_LINK: "../work/EVIDENCE_GAPS.md",
         UNREADABLE_PAGES_LINK: "../work/UNREADABLE_PAGES.md",
         EDITABLE_OUTPUT_FOLDER: "work",

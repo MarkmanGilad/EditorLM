@@ -1,0 +1,229 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
+import { tmpdir } from "node:os";
+import { createHash } from "node:crypto";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { readSourceText, correctDirectSourceText } from "../src/sources/sourceText.js";
+import { processBasicTextSource } from "../src/sources/basicProcessing.js";
+import { readSourceRegistry, saveSourceRegistry, fileSha256 } from "../src/sources/sourceRegistry.js";
+import { ManagedToolService } from "../src/tools/managedToolService.js";
+const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+async function fixture(t: any, mapped = true) {
+  const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-text-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.mkdir(path.join(root, "sources"));
+  const source = mapped ? "sources/test.pdf" : "sources/test.txt";
+  const text = "alpha\n\nbeta hit\n\ngamma\ndelta hit\n";
+  await fs.writeFile(path.join(root, source), mapped ? "original fixture" : text);
+  await processBasicTextSource(root, source);
+  if (mapped) {
+    const registry = await readSourceRegistry(root);
+    const parsed = ".editorlm/state/text.txt", mapPath = ".editorlm/state/map.json";
+    await fs.writeFile(path.join(root, parsed), text);
+    const record = registry.sources[source]!;
+    const map = { schemaVersion: 3, sourcePath: source, canonicalTextSha256: hash(text), sourceSha256: record.sourceSha256,
+      entries: [{ sourceLocation: "page[1]", parsedTextLineStart: 1, parsedTextLineEnd: 3 },
+        { sourceLocation: "page[2]", parsedTextLineStart: 5, parsedTextLineEnd: 6 }] };
+    await fs.writeFile(path.join(root, mapPath), JSON.stringify(map));
+    Object.assign(record.lastProcessed, { parsedTextPath: parsed, canonicalTextSha256: hash(text), locationMapPath: mapPath,
+      locationMapSha256: await fileSha256(path.join(root, mapPath)) });
+    await saveSourceRegistry(root, registry);
+  }
+  return { root, source };
+}
+test("exact locations map both ways, including empty lines and cross-page ranges", async t => {
+  const { root, source } = await fixture(t);
+  const read = await readSourceText(root, source, { location: "page[1]", location_end: "page[2]" });
+  assert.equal(read.lines.length, 6);
+  assert.deepEqual(read.lines[3]!.locations, []);
+  assert.equal(read.lines[1]!.text, "2: ");
+  assert.equal((read.lines[4]!.locations[0] as any).sourceLocation, "page[2]");
+  assert.match((read.lines[4]!.locations[0] as any).link, /page=2$/);
+  assert.deepEqual((await readSourceText(root, source, { line_start: 5, line_end: 5 })).lines[0]!.locations, read.lines[4]!.locations);
+  await assert.rejects(readSourceText(root, source, { location: "page[99]" }), /not found/);
+  await assert.rejects(readSourceText(root, source, { line_start: 9 }), /outside/);
+});
+test("bounded search retains context across continuations and stays within source range", async t => {
+  const { root, source } = await fixture(t);
+  const seen = [];
+  let request: any = { location: "page[1]", query: "hit", max_lines: 1 };
+  do {
+    const result = await readSourceText(root, source, request);
+    seen.push(...result.lines.map(l => l.line));
+    request = result.continuation;
+  } while (request);
+  assert.deepEqual(seen, [1, 2, 3]);
+  assert.deepEqual((await readSourceText(root, source, { query: "absent" })).lines, []);
+});
+test("rejects mismatched maps, canonical edits and old continuation versions", async t => {
+  const { root, source } = await fixture(t);
+  const first = await readSourceText(root, source, { max_lines: 1 });
+  await fs.writeFile(path.join(root, ".editorlm/state/map.json"), "{}");
+  await assert.rejects(readSourceText(root, source), /does not match/);
+  await fs.writeFile(path.join(root, ".editorlm/state/text.txt"), "changed");
+  await assert.rejects(readSourceText(root, source, first.continuation!), /version changed/);
+});
+test("direct correction preserves original and invalidates summaries without invented original locations", async t => {
+  const { root, source } = await fixture(t, false);
+  const original = await fs.readFile(path.join(root, source));
+  const first = await readSourceText(root, source);
+  const registry = await readSourceRegistry(root);
+  registry.sources[source]!.navigation = { version: first.version, description: "retained", complete: true };
+  await saveSourceRegistry(root, registry);
+  const correction = await correctDirectSourceText(root, source, first.version, "new\nlonger\ntext", "user_supplied_unverified");
+  assert.deepEqual(await fs.readFile(path.join(root, source)), original);
+  assert.notEqual(correction.version.canonicalTextSha256, first.version.canonicalTextSha256);
+  assert.equal((await readSourceRegistry(root)).sources[source]!.navigation!.complete, false);
+  assert.match((await readSourceText(root, source)).lines[0]!.text, /not visually verified/);
+  await assert.rejects(readSourceText(root, source, { location: "page[1]" }), /no conversion map/);
+  await assert.rejects(correctDirectSourceText(root, source, first.version, "stale", "original_verified"), /version changed/);
+  await processBasicTextSource(root, source);
+  assert.equal((await readSourceText(root, source)).version.canonicalTextSha256, correction.version.canonicalTextSha256);
+});
+test("long lines continue at exact columns without losing text", async t => {
+  const { root, source } = await fixture(t, false);
+  const first = await readSourceText(root, source);
+  const text = "אבג".repeat(5000);
+  await correctDirectSourceText(root, source, first.version, text, "original_verified");
+  let request: any = { max_chars: 1000, numbered: false };
+  let resultText = "";
+  do {
+    const result = await readSourceText(root, source, request);
+    resultText += result.lines.map(l => l.text).join("");
+    request = result.continuation;
+  } while (request);
+  assert.equal(resultText, text);
+});
+test("sheet, slide and block locations retain converter labels without pretending to be PDF pages", async t => {
+  const { root, source } = await fixture(t);
+  for (const location of ["Sheet1!A1", "slide[2]", "paragraph[3]"]) {
+    const registry = await readSourceRegistry(root);
+    const target = path.join(root, ".editorlm/state/map.json");
+    const map = JSON.parse(await fs.readFile(target, "utf8"));
+    map.entries[0].sourceLocation = location;
+    await fs.writeFile(target, JSON.stringify(map));
+    registry.sources[source]!.lastProcessed.locationMapSha256 = await fileSha256(target);
+    await saveSourceRegistry(root, registry);
+    const result = await readSourceText(root, source, { location });
+    assert.equal((result.lines[0]!.locations[0] as any).sourceLocation, location);
+    assert.equal((result.lines[0]!.locations[0] as any).link, source);
+  }
+});
+
+test("end beyond EOF is clipped and reported, including paginated reads", async t => {
+  const {root, source} = await fixture(t);
+  let request: any = {line_start: 1, line_end: 500, max_lines: 2};
+  const seen: number[] = [];
+  do {
+    const result = await readSourceText(root, source, request);
+    assert.equal(result.totalLines, 6);
+    assert.deepEqual(result.range, {start: 1, end: 6});
+    assert.equal(result.rangeClipped, true);
+    seen.push(...result.lines.map(line => line.line));
+    request = result.continuation;
+  } while (request);
+  assert.deepEqual(seen, [1, 2, 3, 4, 5, 6]);
+  await assert.rejects(readSourceText(root, source, {line_start: 500}), /outside/);
+});
+
+test("physical line counts agree for LF, CRLF, CR, blank and unterminated text", async t => {
+  const {root, source} = await fixture(t, false);
+  for (const [text, count] of [["", 0], ["\n", 1], ["\n\n", 2], ["\nvalue\n", 2], ["\r\nvalue\r\n\r\n", 3], ["\rvalue\r", 2], ["value", 1]] as const) {
+    await fs.writeFile(path.join(root, source), text);
+    await processBasicTextSource(root, source);
+    const result = await readSourceText(root, source);
+    assert.equal(result.totalLines, count, JSON.stringify(text));
+    assert.equal((await readSourceRegistry(root)).sources[source]!.lastProcessed.lineCount, count);
+    assert.equal(result.lines.length, count);
+  }
+});
+
+test("changed originals retain the superseded correction in the record, status and journal", async t => {
+  const {root, source} = await fixture(t, false);
+  const first = await readSourceText(root, source);
+  await correctDirectSourceText(root, source, first.version, "Old user correction\n", "user_supplied_unverified");
+  const corrected = await readSourceText(root, source);
+  assert.equal(corrected.textOrigin, "user_supplied_unverified");
+  const old = (await readSourceRegistry(root)).sources[source]!.lastProcessed;
+  assert.match(old.parsedTextPath, new RegExp(`/test--${hash(source).slice(0, 12)}/corrections/`));
+  await fs.writeFile(path.join(root, source), "A different original document\n");
+  await assert.rejects(readSourceText(root, source), /editorlm_get_source_processing_status/);
+  await processBasicTextSource(root, source);
+  const result = await readSourceText(root, source);
+  assert.equal(result.textOrigin, "original");
+  assert.equal(result.supersededCorrection.parsedTextPath, old.parsedTextPath);
+  assert.equal(result.supersededCorrection.sourceSha256, first.version.sourceSha256);
+  assert.equal(result.supersededCorrection.canonicalTextSha256, corrected.version.canonicalTextSha256);
+  assert.match(await fs.readFile(path.join(root, old.parsedTextPath), "utf8"), /Old user correction/);
+  const status = await new ManagedToolService(root, async () => {}).sourceProcessingStatus(source);
+  assert.deepEqual(status.sources[0]!.supersededCorrection, result.supersededCorrection);
+  const logPath = path.join(root, ".editorlm/state/processing-log.jsonl");
+  const journal = await fs.readFile(logPath, "utf8");
+  assert.deepEqual(JSON.parse(journal.trim().split("\n").at(-1)!).supersededCorrection, result.supersededCorrection);
+  await processBasicTextSource(root, source);
+  assert.equal(await fs.readFile(logPath, "utf8"), journal, "repeat registration does not log supersession again");
+  await correctDirectSourceText(root, source, result.version, "New correction for the changed original\n", "original_verified");
+  const renewed = await readSourceText(root, source);
+  assert.equal(renewed.supersededCorrection, undefined, "a new correction clears the superseded one");
+  assert.equal((await readSourceRegistry(root)).sources[source]!.supersededCorrection, undefined);
+});
+
+test("converter blocks normalize boundary whitespace before mapping; blank OCR pages keep their positions", async () => {
+  const script = `import importlib.util,json,sys
+from pathlib import Path
+root=Path(sys.argv[1]);sys.path.insert(0,str(root))
+results=[]
+for name in ['extract-source','extract-html','ocr-source']:
+ spec=importlib.util.spec_from_file_location(name,root/(name+'.py'));m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+ lines=[];entries=[]
+ if name=='ocr-source':
+  m.append_page(lines,entries,'sources/scan.pdf',1,'','pdf-selectable')
+  m.append_page(lines,entries,'sources/scan.pdf',2,'\\n First\\n\\nLast \\n','pdf-selectable')
+  m.append_page(lines,entries,'sources/scan.pdf',3,'','pdf-selectable')
+  expected=['','First\\n\\nLast','']
+ else:
+  m.append_block(lines,entries,'block[1]','text','\\n \\nFirst\\n\\nLast \\n\\n')
+  m.append_block(lines,entries,'empty','text',' \\n\\n')
+  m.append_block(lines,entries,'block[2]','text','\\nSecond\\n\\n')
+  expected=['First\\n\\nLast','Second']
+ actual=['\\n'.join(lines[e['parsedTextLineStart']-1:e['parsedTextLineEnd']]) for e in entries]
+ assert actual==expected,(name,actual,expected)
+ assert all(1<=e['parsedTextLineStart']<=e['parsedTextLineEnd']<=len(lines) for e in entries)
+ results.append(name)
+print(json.dumps(results))`;
+  const result = await promisify(execFile)("python", ["-c", script, path.resolve("resources/project-shell/tools")]);
+  assert.deepEqual(JSON.parse(result.stdout), ["extract-source", "extract-html", "ocr-source"]);
+});
+
+test("OCR publication retains blank edge pages without shifting the middle page map", async t => {
+  const {root, source} = await fixture(t);
+  const script = `import importlib.util,sys,json
+from pathlib import Path
+tools=Path(sys.argv[1]);sys.path.insert(0,str(tools))
+spec=importlib.util.spec_from_file_location('ocr',tools/'ocr-source.py');m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+root=Path(sys.argv[2]);source=sys.argv[3];original=root/source
+ocr=root/'.editorlm/processed'/m.artifact_id(source)/'ocr';ocr.mkdir(parents=True)
+pages=[]
+for page,text in enumerate(['','Visible middle page',''],1):
+ raw=ocr/(str(page)+'.txt');raw.write_text(text,encoding='utf-8')
+ pages.append({'page':page,'mode':'selectable','rawTextPath':raw.relative_to(root).as_posix()})
+manifest={'sourcePath':source,'sourceFingerprint':m.file_fingerprint(original),'pages':pages,'engineVersion':'fixture','runtimeSignature':'fixture','languages':'eng'}
+(ocr/'manifest.json').write_text(json.dumps(manifest));(ocr/'review-queue.json').write_text('{"items":[]}')
+registry=json.loads((root/'.editorlm/state/source-registry.json').read_text())
+m.complete_review(root,source,original,registry)`;
+  await promisify(execFile)("python", ["-c", script, path.resolve("resources/project-shell/tools"), root, source]);
+  const middle = await readSourceText(root, source, {location: "page[2]"});
+  assert.equal(middle.lines[0]!.line, 3);
+  assert.equal(middle.lines[0]!.text, "3: Visible middle page");
+  const last = await readSourceText(root, source, {location: "page[3]"});
+  assert.equal(last.lines[0]!.line, 5);
+  assert.equal(last.totalLines, 5);
+  assert.equal((await readSourceRegistry(root)).sources[source]!.lastProcessed.lineCount, 5);
+  const mapPath = (await readSourceRegistry(root)).sources[source]!.lastProcessed.locationMapPath;
+  const map = JSON.parse(await fs.readFile(path.join(root, mapPath), "utf8"));
+  assert.equal(map.schemaVersion, 4);
+  assert.equal(map.pageCount, 3);
+});

@@ -194,22 +194,20 @@ The design preserves native discovery, removes complete bodies from local instal
 
 ## Entitlement and availability behavior
 
-### Accepted exposure once self-signup opens (2026-09-03)
+### Accepted exposure under free self-signup
 
 The protection this stage relies on is `authorize_skill_request` — an active account plus a
 bounded request rate. `PROTECTION.md` instructs the agent; it does not restrict access.
-While the beta is invite-only, that gate corresponds to a known cohort.
-
-[Accounts, Self-Signup, and Billing Plan](../Accounts_and_Billing/00_Accounts_Signup_and_Billing_Plan.md) opens
-free self-registration, at which point any verified email address can retrieve the complete
-skill set. **This exposure is accepted deliberately** for the current stage: reach is worth
-more than a gate that a determined competitor would clear anyway. The compensating measures
-are the existing 60-per-minute limit plus aggregate alerting on skill retrievals per
-account, so bulk harvesting is visible even though it is not prevented.
+Since the free beta opened self-registration ([policy](../Accounts_and_Billing/00_Accounts_Signup_and_Billing_Plan.md)),
+any verified e-mail address can retrieve the complete skill set. **This exposure is accepted
+deliberately**: reach is worth more than a gate that a determined competitor would clear
+anyway. The compensating measure is the existing 60-per-minute limit; per-account skill
+retrieval telemetry is deferred to [Operations at Scale](../Future_Plans/Accounts_Operations_At_Scale.md).
 
 The revisit trigger is accounts that register, pull the full skill set, and never process a
 source. `skill_entitlements` already carries `plan` and `expires_at`, so full skills can
-move behind a paid tier with a free-account subset without a migration.
+move behind a paid tier with a free-account subset; a paid or restricted tier needs the
+explicit product/grant model recorded in the Accounts track before any migration.
 
 
 - Skill loading uses the existing EditorLM account with a separately scoped server permission from embedding.

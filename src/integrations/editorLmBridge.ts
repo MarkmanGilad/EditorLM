@@ -14,6 +14,7 @@ import { ProjectWorkflowGatewayClient } from "../gateway/projectWorkflowGatewayC
 import { ProjectToolGuideGatewayClient } from "../gateway/projectToolGuideGatewayClient.js";
 import { secureSecretMatch } from "./bridgeSecurity.js";
 import { ManagedToolService, type SourcePageOpener } from "../tools/managedToolService.js";
+import { dispatchRenderedRequest } from "../tools/renderedSourcePage.js";
 import { sameWorkspace } from "../shared/workspaceIdentity.js";
 import { readProjectCapabilities, requireProjectCapability, medicalCapabilityId } from "../capabilities/projectState.js";
 import { capabilityService } from "./capabilityIntegration.js";
@@ -253,7 +254,12 @@ async function handleWorkspaceBridgeRequest(request: BridgeRequest, workspace: s
 async function dispatchManagedTool(service: ManagedToolService, params: Record<string, unknown>): Promise<unknown> {
   const operation = requiredBridgeString(params.operation, "operation");
   switch (operation) {
-    case "source_processing_status": return service.sourceProcessingStatus();
+    case "get_source_record": return service.getSourceRecord(requiredBridgeString(params.source, "source"));
+    case "read_source_text": return service.readSourceText(requiredBridgeString(params.source, "source"), params);
+    case "check_references": return service.checkReferences(params.documents as string[]);
+    case "correct_source_text": return service.correctDirectSourceText(requiredBridgeString(params.source, "source"), params.version as import("../sources/sourceRegistry.js").SourceVersion, requiredBridgeString(params.text, "text"), requiredBridgeString(params.text_origin, "text_origin"));
+    case "update_source_record": return service.updateSourceRecord(requiredBridgeString(params.source, "source"), params.version as import("../sources/sourceRegistry.js").SourceVersion, params.fields as Record<string, unknown>);
+    case "source_processing_status": return service.sourceProcessingStatus(params.source === undefined ? undefined : requiredBridgeString(params.source, "source"));
     case "extract_source": return service.extractSource(requiredBridgeString(params.source, "source"));
     case "start_source_ocr": return service.startSourceOcr(
       requiredBridgeString(params.source, "source"),
@@ -264,13 +270,15 @@ async function dispatchManagedTool(service: ManagedToolService, params: Record<s
     case "get_source_review_queue": return service.getSourceReviewQueue(requiredBridgeString(params.source, "source"));
     case "get_source_unresolved_pages": return service.getSourceUnresolvedPages(requiredBridgeString(params.source, "source"));
     case "open_source_page": return service.openPage(requiredBridgeString(params.source, "source"), requiredBridgeInteger(params.page, "page"));
-    case "get_rendered_source_page": return service.getRenderedPage(requiredBridgeString(params.source, "source"), requiredBridgeInteger(params.page, "page"));
+    case "get_rendered_source_page":
+    case "get_source_contact_sheet": return dispatchRenderedRequest(service, params);
     case "submit_source_page_review": return service.submitSourcePageReview(
       requiredBridgeString(params.source, "source"),
       requiredBridgeString(params.itemId, "itemId"),
       requiredReviewStatus(params.status),
       params.reviewedText === undefined ? undefined : requiredBridgeString(params.reviewedText, "reviewedText"),
       params.note === undefined ? undefined : requiredBridgeString(params.note, "note"),
+      params.textOrigin === undefined ? undefined : requiredBridgeString(params.textOrigin, "textOrigin"),
     );
     case "complete_source_review": return service.completeSourceReview(requiredBridgeString(params.source, "source"));
     case "update_corpus_map": return service.updateCorpusMap();
@@ -354,7 +362,7 @@ async function openProjectFile(workspace: string, requestedPath: unknown): Promi
     throw codedError("invalid_project_file", "The requested project path is not a file.");
   }
   if (/\.(md|markdown)$/i.test(targetPath)) {
-    await vscode.commands.executeCommand("vscode.openWith", target, "vscode.markdown.preview.editor", { preview: false });
+    await vscode.commands.executeCommand("vscode.openWith", target, "editorlm-rtf-markdown-editor.editor", { preview: false });
   } else {
     await vscode.commands.executeCommand("vscode.open", target, { preview: false });
   }

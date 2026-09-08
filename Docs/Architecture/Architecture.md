@@ -15,11 +15,11 @@
 
 ## Architecture principle
 
-EditorLM is a **local source-processing and workflow-guidance layer around Codex**. It does not replace Codex's agent, chat, thread history, skills, file-edit proposals, approvals, or model controls. It does not replace VS Code's editor, Explorer, or Source Control view. It does not replace Git's version history.
+EditorLM is a **local source-processing and workflow-guidance layer around the agent host** — Codex, Claude Code in VS Code, or both, selected during setup. This document says "Codex" for the agent; everything applies equally to Claude Code. EditorLM does not replace the agent's chat, thread history, skills, file-edit proposals, approvals, or model controls. It does not replace VS Code's editor, Explorer, or Source Control view. It does not replace Git's version history.
 
 EditorLM owns only the capabilities needed to make a large source corpus usable by Codex over time:
 
-- EditorLM account registration, project initialization, and automatic source registration;
+- EditorLM account registration, agent-host and capability-package selection, project initialization, and automatic source registration;
 - selected Project Subjects and context tracking;
 - generated knowledge artifacts and source-location mappings;
 - semantic embedding vectors and semantic retrieval;
@@ -70,9 +70,9 @@ The TypeScript/Node.js extension host is the orchestration layer. It:
 
 It does not implement an LLM chat, document editor, custom skills runtime, skills database, version database, or custom Git client.
 
-### Codex IDE sidebar
+### Agent host
 
-For the VS Code extension distribution, EditorLM declares the Codex IDE extension (`openai.chatgpt`) as an extension dependency. VS Code installs dependencies together with the EditorLM extension. When EditorLM activates, it activates Codex and opens Codex's existing sidebar. That sidebar remains Codex-owned: EditorLM does not implement a chat UI, manage ChatGPT authentication, replace Codex thread history, or communicate with a Codex server protocol.
+EditorLM declares no agent extension as a dependency. During setup the user selects Codex (`openai.chatgpt`), Claude Code, or both; the selected host is installed and verified through signed capability packages (`provider.codex`, `provider.claude-code`), and EditorLM registers its local MCP server with that host — a shared user-level entry for Codex, a project-local `.mcp.json` entry for Claude Code — and generates the matching router (`AGENTS.md` or `CLAUDE.md`) and native skill envelopes. The host's sidebar remains host-owned: EditorLM does not implement a chat UI, manage the host's authentication, replace its thread history, or speak its server protocol.
 
 Codex performs all AI reasoning, including source reading, general summaries, context-directed summaries, image understanding, planning, drafting, reviewing, and revision. For PDF, DOCX, and PPTX source content, Codex uses its existing document/PDF/presentation/workspace capabilities rather than EditorLM implementing its own parser. CSV and Excel receive dedicated, deterministic format stages so their row, column, workbook, sheet, and cell locations remain usable evidence pointers.
 
@@ -80,12 +80,12 @@ Codex performs all AI reasoning, including source reading, general summaries, co
 
 The EditorLM panel appears below VS Code's native file tree in the Explorer sidebar by default. Before initialization it handles the EditorLM account, folder selection, language choices, and project creation. After initialization it contains only:
 
-- EditorLM account-registration state;
+- EditorLM account-registration state and an expandable token balance;
 - concise counts for supported, registered, pending, failed, unsupported, excluded, and possibly misplaced files;
-- a workspace-local **Clean view / Show EditorLM files** selector that changes only EditorLM-owned Explorer exclusions;
-- one prominent **Ask the agent how to continue** direction.
+- one prominent **Ask the agent how to continue** direction;
+- footer controls: Settings (components and languages), Account (My Account, Refresh balance, Sign out or change account) and Help (the Getting Started guide).
 
-The panel does not inspect `work/PROJECT_SUBJECT.md`, corpus completion markers, plans, or working documents. Its visibility selector only merges or removes EditorLM-owned entries in the current workspace's `files.exclude` setting; it never changes files, corpus state, or user-defined exclusions. Independently, project setup and upgrades merge `files.readonlyInclude` entries for EditorLM-managed envelopes, tools, templates, law data, `AGENTS.md`, and `PROJECT_MAP.md` to prevent accidental edits or Explorer deletion. This is UI protection, not a secrecy or operating-system security boundary, and it never covers user skills, sources, generated knowledge, settings, or work products. The panel does not choose a stage, display named prompts, explain the workflow, list source paths, link artifacts, restore workflow defaults, or expose processing controls. Research, Project Definition, Source Processing, embedding, Plan, Draft, Review, and Verify remain Codex-led through managed skills, canonical artifacts, and approved local tools.
+The panel does not inspect `work/PROJECT_SUBJECT.md`, corpus completion markers, plans, or working documents. EditorLM-owned `files.exclude` entries hide the managed envelope trees, routers, `.mcp.json` and `.editorlm/` internals in Explorer; `files.readonlyInclude` entries protect managed envelopes, tools, templates, law data, `AGENTS.md`/`CLAUDE.md` and `PROJECT_MAP.md` from accidental edits. This is UI protection, not a secrecy or operating-system security boundary, and it never covers user skills, sources, generated knowledge, settings, or work products. The panel does not choose a stage, display named prompts, explain the workflow, list source paths, link artifacts, restore workflow defaults, or expose processing controls. Research, Project Definition, Source Processing, embedding, Plan, Draft, Review, and Verify remain Codex-led through managed skills, canonical artifacts, and approved local tools.
 
 Codex remains the independent right-side chat. EditorLM does not rely on modifying Codex's own view and may never silently start processing, send source material to a provider, or apply a Codex edit.
 
@@ -93,7 +93,7 @@ Codex's chat, model selection, effort controls, edit proposals, and approvals re
 
 ### Local project storage
 
-`knowledge/` contains readable project artifacts. `.editorlm/` contains generated internal state. Both remain inside the workspace; no separate database server or background service is required.
+`.editorlm/knowledge/` contains readable generated knowledge artifacts; the rest of `.editorlm/` contains generated internal state; `work/` holds the user's working documents. All remain inside the workspace; no separate database server or background service is required.
 
 ## Source Processing flow
 
@@ -109,9 +109,9 @@ flowchart TD
     E --> G["Context Processing: high-recall context summaries"]
     E --> H["Chunks sent to EditorLM embedding gateway"]
     H --> I["Local semantic vectors and source map"]
-    F --> J["knowledge/"]
+    F --> J[".editorlm/knowledge/"]
     G --> J
-    I --> K[".editorlm/"]
+    I --> K[".editorlm/index.sqlite"]
 ```
 
 1. A supported file added or changed under `sources/` automatically receives only Basic Source Processing: watcher-backed detection, format/status records, and directly readable local-text validation where applicable. It makes no AI or network request.
@@ -149,29 +149,29 @@ Exact-word search is not an EditorLM feature. Codex uses its existing Python and
 | Location | Contents | Ownership |
 | --- | --- | --- |
 | `sources/` | Original user source files | User |
-| `excluded/` | User-managed documents deliberately outside the active corpus; no processing or index records | User |
+| `sources/excluded/` | Optional user-managed documents deliberately outside the active corpus; no processing or index records | User |
 | `.editorlm/PROJECT_MAP.md` | Main Codex navigation file: links active Project Subject, corpus map, knowledge, working artifacts, and skills | EditorLM-managed and replaced on update |
 | `work/PLAN.md` | Main user/Codex plan containing the document outline and section structure | User and Codex |
 | `work/` | Every editable or generated project artifact and format | User and Codex |
-| `knowledge/` | Corpus map, general summaries, context-directed summaries | EditorLM-generated but user-readable |
-| `AGENTS.md`, `.agents/skills/editorlm-*/` | Managed Codex router and native activation envelopes; complete managed bodies remain server-side | EditorLM-managed and replaced collision-safely on update |
+| `.editorlm/knowledge/` | Corpus map, general summaries, context-directed summaries | EditorLM-generated but user-readable |
+| `AGENTS.md`, `.agents/skills/editorlm-*/`, `CLAUDE.md`, `.claude/skills/editorlm-*/`, `.mcp.json` | Managed host routers, native activation envelopes and the Claude MCP registration for the selected hosts; complete managed bodies remain server-side | EditorLM-managed and replaced collision-safely on update |
 | `.editorlm/PROJECT_SETTINGS.md`, `user Skills/` | Project-specific language/layout settings and user workflow customizations | Preserved on update; relevant user skills override overlapping defaults subject to safeguards |
-| `.editorlm/` | Normalized text, source mappings, `index.sqlite`, and retained managed law source files without structured schedule JSON | EditorLM internal state |
+| `.editorlm/` | Normalized text, source mappings, `index.sqlite`, capability state, the local usage ledger, and retained managed law source files without structured schedule JSON | EditorLM internal state |
 | `.git/` | Optional persistent history | Git |
 
 EditorLM does not duplicate Codex thread history, credentials, Git history, VS Code editor state, or VS Code's file-discovery index. VS Code supplies live change notifications; SQLite preserves only the retrieval data and minimum version metadata needed across sessions.
 
 ## External services and credentials
 
-### Codex
+### Agent host
 
-The user authenticates in Codex's own VS Code panel. Codex stores and refreshes its authentication. EditorLM never asks for a password and does not manage ChatGPT tokens.
+The user authenticates in the host's own VS Code panel (ChatGPT for Codex, Claude for Claude Code). The host stores and refreshes its authentication. EditorLM never asks for a password and does not manage those tokens.
 
 ### EditorLM gateways and provider
 
-The user signs in to one EditorLM account used by the embedding gateway and the managed service. The embedding gateway holds EditorLM's OpenAI key, sends only normalized chunk batches to OpenAI `text-embedding-3-large`, and returns vectors to the extension. The managed service returns complete protected skills and performs deterministic lookup over server-only impairment-schedule JSON. A schedule request contains only the minimum query or provision ID; it never contains a patient identifier, medical narrative, project document, or source file. The original law HTML and all project sources, knowledge artifacts, and resulting vectors remain local.
+The user signs in to one free EditorLM account, created by e-mail self-signup inside the extension, used by the embedding gateway, the managed service and the account website (`app.editorlm.com`, where balance, usage history, credit requests and account closure live). The embedding gateway holds EditorLM's OpenAI key, sends only normalized chunk batches to OpenAI `text-embedding-3-large`, and returns vectors to the extension. The managed service returns complete protected skills and performs deterministic lookup over server-only impairment-schedule JSON. A schedule request contains only the minimum query or provision ID; it never contains a patient identifier, medical narrative, project document, or source file. The original law HTML and all project sources, knowledge artifacts, and resulting vectors remain local.
 
-EditorLM's provider key is server-side only—never packaged in the extension or exposed to the user. The gateway must retain only the minimal account and usage records needed for access control, abuse prevention, and later billing. The MVP uses invite-only access, a server-configured allowance and rate limit, and passwordless email sign-in. Payment collection and a user dashboard are later product work.
+EditorLM's provider key is server-side only—never packaged in the extension or exposed to the user. The gateway retains only the account, ledger, security and usage records needed for access control, abuse prevention and later billing. The beta uses free self-signup with a server-configured 2,000,000-token grant, a per-account rate limit and passwordless e-mail sign-in with PKCE. Payment collection is later product work ([Accounts and Billing](../Accounts_and_Billing/01_Overview.md)).
 
 ## The only additional retrieval capability
 
@@ -182,19 +182,18 @@ EditorLM should expose only the local semantic retrieval capability that Codex d
 | `semantic_search_sources(query, scope?, limit?)` | Return the requested number of semantically relevant normalized chunks and their source pointers: source path, source version, and the precise page, slide, heading, paragraph, or text range when available. |
 | `search_impairment_schedule(query?, chapter?, provision_id?, limit?, view?)` | Search protected structured schedule data, or retrieve one selected provision as structured data, locally extracted original-law text, or both. |
 
-This result tells Codex where to look; it does not open or return the original source passage. Codex decides whether to retrieve, defines the query, scope, and result count, and can make additional refined calls. It then uses its normal file reading, Python, workspace search, and shell tools to read `CORPUS_MAP.md`, `GENERAL_SUMMARY.md`, context-directed summaries, normalized text, and the original source files. The panel shows local file-registration counts and the project-shell visibility selector only; Codex reads processing artifacts directly when it needs processing status.
+This result tells Codex where to look; it does not open or return the original source passage. Codex decides whether to retrieve, defines the query, scope, and result count, and can make additional refined calls. It then uses its normal file reading, Python, workspace search, and shell tools to read `CORPUS_MAP.md`, `GENERAL_SUMMARY.md`, context-directed summaries, normalized text, and the original source files. The panel shows local file-registration counts only; Codex reads processing artifacts directly when it needs processing status.
 
 ## Deliberate non-components
 
 - No custom LLM, chat service, or parallel thread/session database.
 - No custom document editor, Markdown diff system, Git interface, or version database.
-- No custom wrappers for reading source files, opening a source location, reading summaries, listing sources, or reporting later workflow status; these are ordinary Codex file operations. The panel reports account/local file registration and controls only EditorLM-owned Explorer exclusions.
+- No custom wrappers for reading source files, opening a source location, reading summaries, listing sources, or reporting later workflow status; these are ordinary Codex file operations. The panel reports account/local file registration only.
 - No custom keyword index or duplicate file-search UI.
 - No custom PDF/DOCX/PPTX extraction engine in the MVP.
-- The Stage 10 Tesseract pipeline is implemented with Windows provisioning; Stage 12 owns deferred native macOS packaging and platform validation.
-- No general-purpose hosted corpus backend, hosted vector database, payment collection, or usage dashboard in the MVP. The narrow EditorLM account, embedding gateway, complete-skill service, and impairment-schedule lookup are the hosted service boundary.
+- The Stage 10 Tesseract pipeline is implemented with Windows provisioning; native macOS packaging and validation are deferred to Stage 23.
+- No general-purpose hosted corpus backend, hosted vector database or payment collection. The EditorLM account and website, embedding gateway, complete-skill and capability service, and impairment-schedule lookup are the hosted service boundary.
 
 ## Open technical decisions
 
-- Validation corpus and success thresholds for Codex-assisted source extraction across PDF, DOCX, and PPTX variants.
-- First supported operating systems and Codex IDE extension compatibility constraints.
+Windows x64 is the supported platform; macOS is deferred to Stage 23. Remaining evaluation-driven decisions are listed in [Open Technical Decisions](../Future_Plans/Open_Technical_Decisions.md).

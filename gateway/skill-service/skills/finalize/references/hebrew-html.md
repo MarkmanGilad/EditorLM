@@ -1,5 +1,8 @@
 # Hebrew HTML and print direction
 
+- Prepare `.delivery.md` with converted citations using the shared Working references and delivery rules before production.
+
+
 Use this reference for user-facing Hebrew Markdown and for Hebrew HTML or PDF output.
 
 A `dir="rtl"` wrapper alone is insufficient for printing. For Markdown preview and direct printing, place this managed block at the start of the Markdown, wrap the content in the shown `div`, and close it with `</div>`:

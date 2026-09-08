@@ -4,6 +4,8 @@
 
 ## Contents
 
+Local registry/corpus update (2026-09-08): [Registry and Corpus](../Document_plan/implementation/01_Registry_and_Corpus.md) supersedes this document's historical manual-map and completion-marker instructions. Processors now retain content fingerprints; the agent reports permitted navigation fields through MCP, and the corpus is generated after registry saves. Both existing summaries remain required. This update has not been released.
+
 - [Goal](#goal)
 - [Implementation boundary](#implementation-boundary)
 - [Entry condition and approval](#entry-condition-and-approval)
@@ -59,7 +61,7 @@ Codex uses normal workspace reading and its normal file-edit approval flow. Ther
 
 ## Generated artifacts
 
-Stage 5 follows the artifact paths in [Corpus Navigation and Knowledge Architecture](../Architecture/Corpus_Navigation_and_Knowledge_Architecture.md):
+Stage 5 follows the artifact paths in [Corpus Navigation and Knowledge Architecture](../Document_plan/Corpus_Navigation_and_Knowledge_Architecture.md):
 
 ```text
 .editorlm/knowledge/

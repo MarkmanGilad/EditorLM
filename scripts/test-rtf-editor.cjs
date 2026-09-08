@@ -1,0 +1,139 @@
+const fs = require('fs');
+const path = require('path');
+const http = require('http');
+const assert = require('assert/strict');
+const vm = require('vm');
+const root = path.resolve(process.argv[2] || '.');
+const dependencyRoot = process.env.EDITORLM_RTF_NODE_MODULES ? path.dirname(process.env.EDITORLM_RTF_NODE_MODULES) : root;
+const sourceRequire = require('module').createRequire(path.join(dependencyRoot, 'package.json'));
+const esbuild = sourceRequire('esbuild');
+const puppeteer = sourceRequire('puppeteer-core');
+const output = fs.mkdtempSync(path.join(require('os').tmpdir(), 'rtf-editor-regression-'));
+const work = process.argv[3] ? path.resolve(process.argv[3]) : undefined;
+fs.mkdirSync(output, { recursive: true });
+for (const name of ['markdownProcessor', 'htmlProcessor', 'openLink']) {
+  esbuild.buildSync({entryPoints:[path.join(root,'src/utils',name+'.ts')],nodePaths:[path.join(dependencyRoot,'node_modules')],outfile:path.join(output,name+'.cjs'),bundle:true,platform:'node',external:['vscode'],logLevel:'silent'});
+}
+const {markdownToHtml} = require(path.join(output, 'markdownProcessor.cjs'));
+const processor = require(path.join(output, 'htmlProcessor.cjs'));
+function htmlToMarkdown(...args) {
+  const log=console.log; console.log=()=>{};
+  try {return processor.htmlToMarkdown(...args);} finally {console.log=log;}
+}
+
+async function hostTests() {
+  const calls = [], errors = [];
+  class Uri {
+    constructor(url) { this.url = new URL(url); }
+    static parse(url) { return new Uri(url); }
+    static file(file) { return new Uri('file:///' + file.replace(/\\/g,'/').split('/').map(encodeURIComponent).join('/').replace(/^([A-Z])%3A/i,'$1:')); }
+    static joinPath(uri,...parts) { const u = new Uri(uri.toString()); u.url.pathname = path.posix.join(decodeURIComponent(u.url.pathname),...parts); return u; }
+    get path() { return decodeURIComponent(this.url.pathname); }
+    get fsPath() { return this.path.replace(/^\/([A-Z]:)/i,'$1').replace(/\//g,'\\'); }
+    get fragment() { return decodeURIComponent(this.url.hash.slice(1)); }
+    with(change) { const u = new Uri(this.toString()); if ('fragment' in change) u.url.hash = change.fragment; if ('query' in change) u.url.search = change.query; return u; }
+    toString() { return this.url.href; }
+  }
+  const api = {Uri,commands:{executeCommand:async(...args)=>calls.push(args)},env:{openExternal:async(u)=>{calls.push(['external',u]);return true;}},window:{showErrorMessage:async(e)=>errors.push(e)},workspace:{fs:{stat:async(u)=>{if(u.path.includes('missing'))throw Error('File not found');}},getWorkspaceFolder:()=>({uri:Uri.file('C:\\Project')})},extensions:{getExtension:()=>true}};
+  const module = {exports:{}};
+  vm.runInNewContext(fs.readFileSync(path.join(output,'openLink.cjs'),'utf8'),{module,exports:module.exports,URL,Number,Error,require:n=>n==='vscode'?api:require(n)});
+  const open = module.exports.openDocumentLink;
+  const base = Uri.file('C:\\Project\\work\\draft.md');
+  await open('notes.md',base); assert.equal(calls.at(-1)[0],'vscode.open'); assert.equal(calls.at(-1)[1].fsPath,'C:\\Project\\work\\notes.md');
+  await open('../sources/%D7%90%20b.pdf#page=7',base); assert.deepEqual(calls.at(-1),['editorlm.openPdfAtPage','sources/א b.pdf',7]);
+  await open('notes.md#impairment-01',base); assert.equal(calls.at(-1)[0],'markdown.showPreview'); assert.equal(calls.at(-1)[1].fragment,'impairment-01');
+  await open('../sources/rules.html#Seif88',base); assert.equal(calls.at(-1)[0],'external'); assert.equal(calls.at(-1)[1].fragment,'Seif88');
+  await open('https://example.com/a?x=1&y=2',base); assert.equal(calls.at(-1)[1].toString(),'https://example.com/a?x=1&y=2');
+  await open('vscode://editorlm.editorlm/open-pdf?path=sources%2F%D7%90%20b.pdf&page=7',base); assert.deepEqual(calls.at(-1),['editorlm.openPdfAtPage','sources/א b.pdf',7]);
+  const count = calls.length;
+  for(const bad of ['javascript:alert(1)','command:workbench.action.closeWindow','vscode://other/run','vscode://editorlm.editorlm/open-pdf?path=a.pdf&page=0','missing.md']) await open(bad,base);
+  assert.equal(calls.length,count); assert.equal(errors.length,5);
+  return {cases:11,errorsHandled:errors.length};
+}
+
+(async()=>{
+  const host = await hostTests();
+  const pdf = 'vscode://editorlm.editorlm/open-pdf?path=sources%2F%D7%90%20b.pdf&page=7';
+  const fixture = '# בדיקת קישורים\n\nטקסט בעברית לעריכה.\n\n[עמוד PDF]('+pdf+')\n\n[מסמך](notes.md#impairment-01)\n\n[תקנות](../sources/rules.html#Seif88)\n\n[אתר](https://example.com/a?x=1&y=2)\n\n[עמוד מקומי](../sources/file.pdf#page=7)\n\n[ייחוס][ref]\n\n[ref]: '+pdf+'\n';
+  const tableFixture = fixture + '\n| סוג | מקור |\n| --- | --- |\n| עברית MRI 123 | [קישור בטבלה]('+pdf+') |\n';
+  let currentHtml = markdownToHtml(tableFixture).html;
+  const server = http.createServer((req,res)=>{
+    if(req.url==='/fixture') {res.setHeader('Content-Type','application/json');res.end(JSON.stringify({html:currentHtml}));return;}
+    const media = process.env.EDITORLM_RTF_MEDIA || path.join(root,'media');
+    const file = path.join(media,req.url==='/'?'editor.html':req.url.split('?')[0]);
+    if(!file.startsWith(media)||!fs.existsSync(file)){res.statusCode=404;res.end();return;}
+    res.setHeader('Content-Type',file.endsWith('.js')?'application/javascript':file.endsWith('.css')?'text/css':'text/html');res.end(fs.readFileSync(file));
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const browser = await puppeteer.launch({executablePath:'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',headless:true,userDataDir:path.join(output,'browser-profile'),args:['--disable-background-networking','--no-first-run']});
+  try {
+    const page = await browser.newPage();
+    await page.setViewport({width:1200,height:950});
+    const browserErrors=[];page.on('pageerror',e=>browserErrors.push(e.message));
+    await page.evaluateOnNewDocument(()=>{
+      window.sent=[];
+      window.acquireVsCodeApi=()=>({getState:()=>({}),setState:()=>{},postMessage:msg=>{window.sent.push(msg);if(msg.type==='ready')fetch('/fixture').then(r=>r.json()).then(data=>window.postMessage({type:'setContent',html:data.html,mermaidSources:{},config:{rtl:true,autoDetectRtl:true}},'*'));}});
+    });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForSelector('.ProseMirror a');
+    await new Promise(r=>setTimeout(r,400));
+    assert.equal(await page.evaluate(()=>window.sent.filter(m=>['contentEdited','contentChanged'].includes(m.type)).length),0,'initial RTL layout must not dirty the document');
+    const links=await page.$$eval('.ProseMirror a',els=>els.map(e=>e.getAttribute('href')));
+    assert.equal(links.length,7);assert.equal(links[0],pdf);assert.equal(links[5],pdf);
+    await page.click('.ProseMirror td a');
+    assert.deepEqual(await page.evaluate(()=>window.sent.filter(m=>m.type==='openLink').at(-1)),{type:'openLink',href:pdf});
+    await new Promise(r=>setTimeout(r,150));
+    await page.$eval('.ProseMirror',el=>el.blur());
+    await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+    assert.equal(await page.evaluate(()=>window.sent.filter(m=>['contentEdited','contentChanged'].includes(m.type)).length),0,'link navigation and blur must not save an unedited document');
+    await page.click('.ProseMirror h1');await page.keyboard.press('End');await page.keyboard.type(' נוסף');
+    await page.waitForFunction(()=>window.sent.some(m=>m.type==='contentEdited' && m.html.includes('נוסף')));
+    assert.equal(await page.evaluate(()=>window.sent.filter(m=>m.type==='openLink').length),1);
+    await page.$eval('.ProseMirror',el=>el.blur());
+    await page.waitForFunction(()=>window.sent.some(m=>m.type==='contentChanged'));
+    const saved=await page.evaluate(()=>window.sent.filter(m=>m.type==='contentChanged').at(-1).html);
+    const savesAfterEdit=await page.evaluate(()=>window.sent.filter(m=>m.type==='contentChanged').length);
+    await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+    assert.equal(await page.evaluate(()=>window.sent.filter(m=>m.type==='contentChanged').length),savesAfterEdit,'repeated blur must not resave');
+    const roundtrip=htmlToMarkdown(saved,{});
+    currentHtml=markdownToHtml(roundtrip).html;
+    await page.evaluate(html=>window.postMessage({type:'externalUpdate',html,mermaidSources:{}},'*'),currentHtml);
+    await page.waitForFunction(()=>document.querySelector('.ProseMirror h1').textContent.includes('נוסף'));
+    const reloaded=await page.$$eval('.ProseMirror a',els=>els.map(e=>e.getAttribute('href')));
+    assert.deepEqual(reloaded,links);
+    await new Promise(r=>setTimeout(r,200));
+    await page.click('.ProseMirror h1');await page.keyboard.press('End');await page.keyboard.type(' saved');
+    await page.evaluate(()=>document.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyS',key:'ד',ctrlKey:true,bubbles:true,cancelable:true})));
+    await page.waitForFunction(()=>window.sent.some(m=>m.type==='requestSaveNow' && m.html?.includes('saved')));
+    await page.keyboard.type(' button');
+    await page.click('#save-document-btn');
+    await page.waitForFunction(()=>window.sent.some(m=>m.type==='requestSaveNow' && m.html?.includes('button')));
+    await page.screenshot({path:path.join(output,'link-fix.png'),fullPage:true});
+    const documents=[];
+    for(const name of (work ? fs.readdirSync(work).filter(n=>n.endsWith('.md')) : [])) {
+      let source=fs.readFileSync(path.join(work,name),'utf8');
+      const first=markdownToHtml(source).html;
+      await page.evaluate(html=>window.postMessage({type:'externalUpdate',html,mermaidSources:{}},'*'),first);
+      await new Promise(r=>setTimeout(r,200));
+      const before=await page.$$eval('.ProseMirror a[href]',els=>els.map(e=>e.getAttribute('href')));
+      const tableLinks=await page.$$eval('.ProseMirror td a[href], .ProseMirror th a[href]',els=>els.length);
+      const originalAnchors=await page.$$eval('.ProseMirror a[id]',els=>els.map(e=>e.id));
+      const expected=(first.match(/<a\s[^>]*href=/g)||[]).length;
+      assert.equal(before.length,expected,name+': links lost on initial load');
+      for(let cycle=0;cycle<3;cycle++) {
+        const dom=await page.$eval('.ProseMirror',el=>el.innerHTML);
+        source=htmlToMarkdown(dom,{});
+        const html=markdownToHtml(source).html;
+        await page.evaluate(html=>window.postMessage({type:'externalUpdate',html,mermaidSources:{}},'*'),html);
+        await new Promise(r=>setTimeout(r,150));
+        const after=await page.$$eval('.ProseMirror a[href]',els=>els.map(e=>e.getAttribute('href')));
+        assert.deepEqual(after,before,name+': links changed on round trip '+cycle);
+        assert.deepEqual(await page.$$eval('.ProseMirror a[id]',els=>els.map(e=>e.id)),originalAnchors,name+': anchors lost');
+      }
+      documents.push({name,links:before.length,tableLinks,pdfLinks:before.filter(h=>h.startsWith('vscode:')).length,cycles:3});
+    }
+    const result={host,fixtureLinks:7,hebrewSaveShortcut:true,saveToolbarButton:true,navigationDoesNotSave:true,initialLayoutDoesNotDirty:true,repeatedBlurDoesNotSave:true,tableClickDispatchOnce:true,editSyncBeforeBlur:true,editSaveReload:true,documents,browserErrors};
+    fs.writeFileSync(path.join(output,'results.json'),JSON.stringify(result,null,2));
+    console.log('LINK_FIX_RESULTS '+JSON.stringify(result));
+  } finally {await browser.close();await new Promise(resolve=>server.close(resolve));}
+})().catch(e=>{console.error(e);process.exitCode=1;});

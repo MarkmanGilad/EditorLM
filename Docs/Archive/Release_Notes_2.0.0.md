@@ -1,3 +1,5 @@
+> **Archived on 2026-09-06.** Version-specific tester notes for an early 2.0.x build. The current tester handoff is [Windows Beta Handoff](../Operations/Windows_Beta_Handoff.md); the current release is listed in [Release Readiness](../Operations/Release_Readiness.md).
+
 # EditorLM 2.0.0 — Windows beta
 
 For the owner's testing first. Wider distribution is limited to people chosen
@@ -53,7 +55,7 @@ The build and automated checks passed. These are not proof of a completed live
 sign-in, delivered email or installed-host test. The owner's next check is email
 registration, one 2M-token grant and a small embedding test; admin access is granted
 separately after the owner's email is verified. Broader beta acceptance remains
-tracked in [Release Readiness](Release_Readiness.md).
+tracked in [Release Readiness](../Operations/Release_Readiness.md).
 
 For help, contact the person who supplied your installer. Report the app version,
 the action you tried and the visible error; leave private documents and secrets out.

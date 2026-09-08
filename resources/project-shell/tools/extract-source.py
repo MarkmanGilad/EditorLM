@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 """EditorLM local extractor for one approved source."""
 
+from registry_state import save_registry_state, file_fingerprint
 import argparse
 import csv
 import hashlib
@@ -10,7 +11,7 @@ import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
-from project_layout import require_evidence_source
+from project_layout import require_evidence_source, existing_project_path
 from runtime_guard import verify_managed_runtime
 
 verify_managed_runtime()
@@ -53,6 +54,7 @@ def artifact_id(relative_path):
 
 
 def append_block(lines, entries, location, kind, text):
+    text = text.strip()
     if not text:
         return
     if lines:
@@ -106,7 +108,7 @@ def extract_html(path):
         append_block(lines, entries, location, tag, text)
     if not lines:
         append_block(lines, entries, "document[1]", "document", clean(root.get_text(" ", strip=True)))
-    return "\n".join(lines).strip() + "\n", entries
+    return "\n".join(lines) + "\n", entries
 
 
 def extract_rtf(path):
@@ -207,7 +209,7 @@ def extract_rtf(path):
         append_block(lines, entries, f"paragraph[{paragraph_number}]", "rtf-paragraph", paragraph)
     if not lines:
         raise ValueError("No readable text was extracted from this RTF source.")
-    return "\n".join(lines).strip() + "\n", entries
+    return "\n".join(lines) + "\n", entries
 
 
 def extract_csv(path):
@@ -230,7 +232,7 @@ def extract_csv(path):
     lines, entries = [], []
     for row_number, row in enumerate(rows, start=1):
         append_block(lines, entries, f"row[{row_number}]", "csv-row", " | ".join(clean(value) for value in row))
-    return "\n".join(lines).strip() + "\n", entries
+    return "\n".join(lines) + "\n", entries
 
 
 def excel_value(value):
@@ -262,7 +264,7 @@ def extract_xlsx(path):
                         "parsedTextLineStart": len(lines),
                         "parsedTextLineEnd": len(lines),
                     })
-    return "\n".join(lines).strip() + "\n", entries
+    return "\n".join(lines) + "\n", entries
 
 
 def extract_xls(path):
@@ -283,12 +285,14 @@ def extract_xls(path):
                         "parsedTextLineStart": len(lines),
                         "parsedTextLineEnd": len(lines),
                     })
-    return "\n".join(lines).strip() + "\n", entries
+    return "\n".join(lines) + "\n", entries
 
 
-def extract_pdf(path):
+def extract_pdf(path, metadata=None):
     from pypdf import PdfReader
     reader = PdfReader(path, strict=False)
+    if metadata is not None:
+        metadata["pageCount"] = len(reader.pages)
     lines, entries = [], []
     for page_number, page in enumerate(reader.pages, start=1):
         layout_text = page.extract_text(extraction_mode="layout") or ""
@@ -297,7 +301,7 @@ def extract_pdf(path):
         append_block(lines, entries, f"page[{page_number}]", "pdf-page", clean(text))
     if not lines:
         raise ValueError("No selectable text was extracted from this PDF. It may require the later OCR or image-vision workflow.")
-    return "\n".join(lines).strip() + "\n", entries
+    return "\n".join(lines) + "\n", entries
 
 
 def extract_docx(path):
@@ -320,7 +324,7 @@ def extract_docx(path):
             for row_number, row in enumerate(block.rows, start=1):
                 values = [clean(cell.text) for cell in row.cells]
                 append_block(lines, entries, f"table[{table_number}]/row[{row_number}]", "table-row", " | ".join(values))
-    return "\n".join(lines).strip() + "\n", entries
+    return "\n".join(lines) + "\n", entries
 
 
 def extract_pptx(path):
@@ -340,7 +344,7 @@ def extract_pptx(path):
         notes = slide.notes_slide
         if notes and notes.notes_text_frame:
             append_block(lines, entries, f"slide[{slide_number}]/notes", "speaker-notes", clean(notes.notes_text_frame.text))
-    return "\n".join(lines).strip() + "\n", entries
+    return "\n".join(lines) + "\n", entries
 
 
 def extract(path, format_name):
@@ -372,12 +376,7 @@ def read_registry(path):
 
 
 def save_state(project_root, registry, entry):
-    state = project_root / ".editorlm" / "state"
-    state.mkdir(parents=True, exist_ok=True)
-    registry["updatedAt"] = utc_now()
-    (state / "source-registry.json").write_text(json.dumps(registry, indent=2) + "\n", encoding="utf-8")
-    with (state / "processing-log.jsonl").open("a", encoding="utf-8") as log:
-        log.write(json.dumps(entry) + "\n")
+    save_registry_state(project_root, registry, entry)
 
 
 def main():
@@ -387,7 +386,7 @@ def main():
     args = parser.parse_args()
     project_root = Path(args.project_root).resolve()
     relative_path = source_path(project_root, args.source)
-    original = (project_root / Path(*PurePosixPath(relative_path).parts)).resolve()
+    original = existing_project_path(project_root, relative_path)
     try:
         original.relative_to((project_root / "sources").resolve())
     except ValueError as error:
@@ -397,8 +396,10 @@ def main():
     format_name = SUPPORTED[original.suffix.lower()]
     registry = read_registry(project_root / ".editorlm" / "state" / "source-registry.json")
     now = utc_now()
+    input_sha256 = file_fingerprint(original)
     try:
-        text, entries = extract(original, format_name)
+        metadata = {}
+        text, entries = extract_pdf(original, metadata) if format_name == "pdf" else extract(original, format_name)
         for entry in entries:
             page_match = re.fullmatch(r"page\[(\d+)\]", str(entry.get("sourceLocation", "")))
             if page_match:
@@ -412,7 +413,8 @@ def main():
         parsed_path.parent.mkdir(parents=True, exist_ok=True)
         parsed_path.write_text(text, encoding="utf-8")
         map_path.write_text(json.dumps({
-            "schemaVersion": 1,
+            "schemaVersion": 4,
+            **metadata,
             "format": format_name,
             "sourcePath": relative_path,
             "parsedTextPath": parsed_relative,
@@ -422,6 +424,7 @@ def main():
         registry["sources"][relative_path] = {
             "format": format_name,
             "lastProcessed": {
+                "sourceSha256": input_sha256,
                 "sourceModifiedAtMs": stats.st_mtime_ns / 1_000_000,
                 "sourceSizeBytes": stats.st_size,
                 "processedAt": now,

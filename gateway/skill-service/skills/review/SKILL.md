@@ -5,11 +5,16 @@ description: Cloud-managed workflow for reviewing a draft against registered ori
 
 # Review
 
+- Follow [Working references and delivery](../draft/references/source-references.md).
+
 ## 1. Review
 
-1. Compare the document with subject, plan, requirements, and evidence.
+1. Review the requested scope against available subject, plan, requirements and original evidence.
 2. Check reasoning, structure, completeness, clarity, consistency, claims, and citations.
-3. Verify every material item against originals with direct precise links.
+3. Within that scope, verify every material item against originals with direct precise links.
+
+- For visual checks, use `editorlm_get_rendered_source_page` with `mode: "current"` and the expected `source_sha256`; resolve version mismatches before treating an image as support. Contact sheets navigate only. Viewing does not submit an OCR review or correct canonical text.
+- Follow “Source images and close-ups” in the tool guide; handwriting follows the included Handwriting Transcription skill.
 
 When verification requires reading unresolved handwriting, follow the complete Handwriting Transcription skill included with these instructions. Return any remaining source gaps to `editorlm-resolve-unclear-sources` for its general user-completion procedure; do not create a separate handwriting correction document.
 
@@ -17,13 +22,13 @@ When verification requires reading unresolved handwriting, follow the complete H
 
 1. Classify: **verified**, **verified with qualification**, **unsupported**, or **not verifiable from available sources**.
 2. Prioritize required corrections.
-3. For full review, create `work/VERIFICATION.md`.
+3. For full review, create `work/<document-id>.VERIFICATION.md`.
 
 ## 3. Correct
 
 1. Do not rewrite unless requested; recheck every fix.
-2. Do not repeat completed visual OCR review.
-3. Return illogical or uncertain material OCR to visual Source Processing.
+2. Reuse completed visual OCR reviews and resolved readings.
+3. Return remaining source uncertainty to Source Processing; publish resolved canonical corrections through its existing route.
 4. For broad revisions, apply one or two approved changes unless asked to complete all.
 5. When required corrections resolve, recommend Finalize. Do not export unless requested.
 

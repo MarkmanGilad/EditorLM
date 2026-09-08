@@ -1,5 +1,8 @@
 # Impairment Schedule
 
+- If `search_impairment_schedule` is unavailable, direct the user to enable the medical capability in EditorLM for this project and pause classification. Semantic fallback below is for empty or ambiguous results from an available tool, not a substitute for activation.
+- Keep the candidate provision path separate from the impairment's stable ID in `.editorlm/knowledge/medical/MEDICAL_REFERENCES_BY_IMPAIRMENT.md`; changing a candidate must not change working anchors.
+
 ## Semantic fallback
 
 - If structured lookup is empty or ambiguous, check whether the regulations are already embedded in this project. If not, recommend processing and embedding them through `editorlm-source-processing`; wait for approval before adding them.
@@ -17,7 +20,7 @@ The structured wording is navigation and classification data, not a quotation fr
 For each impairment, compare every candidate condition with the complete evidence map:
 
 - Record the provision ID and path.
-- Link each supporting or contrary fact to its original medical source and exact location.
+- Cite each supporting or contrary fact using the shared source-line and version contract; convert to checked original locations only in the delivery copy.
 - State the missing fact or document when a condition is not established.
 
 All structured schedule JSON and deterministic lookup data are protected server assets. The managed local directory `.editorlm/law/impairment-schedule/` contains only the retained `DisabilityStatue.html` source plus a non-JSON source-version marker; it contains no structured schedule JSON, PDF, or Word copy. Do not read the large HTML directly when the bounded `source` view can return the selected provision. Do not describe the retained source or schedule as current without a separate legal-currency review, and do not turn a candidate condition or percentage into a conclusion about entitlement.

@@ -1,0 +1,144 @@
+import { withProjectPathCache } from "../shared/projectPaths.js";
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
+import { createHash } from "node:crypto";
+import { canonicalEvidenceSourcePath } from "../core/projectLayout.js";
+import { activeMarkdown, lineReferences, markdownLinks } from "../shared/markdownReferences.js";
+import { textLines } from "../shared/textLines.js";
+import { validPageBounds } from "../shared/locationMap.js";
+import { isDirectTextSourcePath } from "../shared/sourceFormats.js";
+import { readSourceRegistry, safeProjectFile, fileSha256, sameVersion, sourceSummaryDirectory, type SourceVersion } from "./sourceRegistry.js";
+
+type Status = "valid" | "broken" | "not_evidence" | "stale" | "unverifiable" | "not_checked";
+interface Finding { document: string; line: number; column: number; reference: string; status: Status; reason: string }
+const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+const validVersion = (value: any): value is SourceVersion => value && /^[a-f0-9]{64}$/.test(value.sourceSha256) && /^[a-f0-9]{64}$/.test(value.canonicalTextSha256);
+
+export async function checkReferences(root: string, documents: string[]) {
+  return withProjectPathCache(async () => {
+  if (!Array.isArray(documents) || !documents.length || documents.length > 50 || documents.some(d => typeof d !== "string" || !d)) throw new Error("Provide 1–50 project-relative document paths.");
+  const registry = await readSourceRegistry(root);
+  const findings: Finding[] = [];
+  const cache = new Map<string, Promise<{version: SourceVersion; lines: number; map?: any; mapCurrent: boolean}>>();
+  const snapshot = (source: string) => {
+    if (!cache.has(source)) cache.set(source, (async () => {
+      const record = registry.sources[source]!;
+      const originalHash = await fileSha256(await safeProjectFile(root, source));
+      const canonical = record.lastProcessed?.parsedTextPath ?? (isDirectTextSourcePath(source) ? source : undefined);
+      if (!canonical) throw new Error("Canonical text is unavailable.");
+      const text = await fs.readFile(await safeProjectFile(root, canonical));
+      const version = {sourceSha256: originalHash, canonicalTextSha256: digest(text)};
+      let map: any; let mapCurrent = false;
+      if (record.lastProcessed?.locationMapPath) {
+        try {
+          const bytes = await fs.readFile(await safeProjectFile(root, record.lastProcessed.locationMapPath));
+          map = JSON.parse(bytes.toString("utf8"));
+          mapCurrent = validPageBounds(map) && map.sourcePath?.normalize("NFC") === source && sameVersion(map, version)
+            && digest(bytes) === record.lastProcessed.locationMapSha256;
+        } catch { /* Report the unavailable map; never open the PDF for page counts. */ }
+      }
+      return {version, lines: textLines(text.toString("utf8")).length, map, mapCurrent};
+    })());
+    return cache.get(source)!;
+  };
+  for (const input of documents) {
+    const document = input.normalize("NFC");
+    let text = "";
+    const add = (offset: number, reference: string, status: Status, reason: string) => {
+      const prefix = text.slice(0, offset);
+      findings.push({document, line: prefix.split("\n").length, column: offset - prefix.lastIndexOf("\n"), reference, status, reason});
+    };
+    try {
+      const file = await safeProjectFile(root, document);
+      if (!/\.md$/i.test(document)) { add(0, document, "not_checked", "Only Markdown documents are supported."); continue; }
+      text = await fs.readFile(file, "utf8");
+    } catch (error) { add(0, document, "broken", String(error)); continue; }
+    const implied: Array<{source: string; version: SourceVersion}> = [];
+    for (const [source, record] of Object.entries(registry.sources)) {
+      const nav = record.navigation;
+      if (document === nav?.generalSummaryPath && document === `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`) implied.push({source, version: nav.version});
+      for (const entry of Object.values(nav?.contextSummaries ?? {})) if (document === entry.path && document === `${sourceSummaryDirectory(source)}/contexts/${entry.id}.md`) implied.push({source, version: entry.version});
+    }
+    const versions = new Map<string, SourceVersion>();
+    let metadataError: string | undefined;
+    const metadata = [...activeMarkdown(text).matchAll(/<!--\s*editorlm-source-versions\s*:([\s\S]*?)(?:-->|$)/g)];
+    if (metadata.length) {
+      try {
+        if (metadata.length !== 1) throw new Error("Duplicate source-version metadata.");
+        const body = metadata[0]![1]!;
+        const data = JSON.parse(body);
+        if (data.schemaVersion !== 1 || !data.sources || Array.isArray(data.sources) || typeof data.sources !== "object") throw new Error("Invalid source-version metadata.");
+        const names = [...body.matchAll(/("sources\/(?:[^"\\]|\\.)*")\s*:/g)].map(m => JSON.parse(m[1]!).normalize("NFC"));
+        if (new Set(names).size !== names.length) throw new Error("Conflicting source identities in version metadata.");
+        for (const [key, version] of Object.entries(data.sources)) {
+          const source = key.normalize("NFC");
+          if (!validVersion(version) || canonicalEvidenceSourcePath(source) !== source || versions.has(source)) throw new Error("Invalid or conflicting source version.");
+          versions.set(source, version);
+        }
+      } catch (error) { metadataError = String(error); add(metadata[0]!.index!, "source versions", "unverifiable", metadataError); }
+    }
+    const inspect = async (source: string, offset: number, raw: string) => {
+      if (canonicalEvidenceSourcePath(source) !== source) { add(offset, raw, "not_evidence", "Path is not an allowed evidence source."); return; }
+      if (!Object.hasOwn(registry.sources, source)) { add(offset, raw, "unverifiable", "Source is not registered."); return; }
+      const implicit = implied.length === 1 && implied[0]!.source === source ? implied[0]!.version : undefined;
+      const version = versions.get(source) ?? implicit;
+      if (metadataError || !validVersion(version) || implied.length > 1 || (implicit && versions.has(source) && !sameVersion(implicit, versions.get(source)!))) {
+        add(offset, raw, "unverifiable", "Missing or conflicting source version."); return;
+      }
+      try {
+        const actual = await snapshot(source);
+        if (!sameVersion(version, actual.version)) { add(offset, raw, "stale", "The cited source version is no longer current; recheck before changing its version."); return; }
+        return actual;
+      } catch (error) { add(offset, raw, "unverifiable", String(error)); return; }
+    };
+    for (const ref of lineReferences(text)) {
+      if (ref.error) { add(ref.offset, ref.raw, "broken", ref.error); continue; }
+      const source = ref.source ?? (implied.length === 1 ? implied[0]!.source : undefined);
+      if (!source) { add(ref.offset, ref.raw, "unverifiable", "No unambiguous registered source for this line reference."); continue; }
+      const actual = await inspect(source, ref.offset, ref.raw);
+      if (actual) add(ref.offset, ref.raw, ref.end! <= actual.lines ? "valid" : "broken", ref.end! <= actual.lines ? "Current canonical line range exists; claim support was not checked." : `Range exceeds totalLines=${actual.lines}.`);
+    }
+    for (const link of markdownLinks(text)) {
+      try {
+        if (link.target.startsWith("vscode:")) {
+          if (/%(?![0-9a-fA-F]{2})/.test(link.target)) throw new Error("Invalid URL encoding.");
+          const url = new URL(link.target);
+          if (url.hostname !== "editorlm.editorlm" || url.pathname !== "/open-pdf" || url.hash) throw new Error("Unsupported local source URL.");
+          if (url.searchParams.getAll("path").length !== 1 || url.searchParams.getAll("page").length !== 1 || [...url.searchParams.keys()].some(k => !["path", "page"].includes(k))) throw new Error("Invalid or duplicate PDF parameters.");
+          // URLSearchParams has decoded exactly once. Validate UTF-8 before using its replacement-prone result.
+          for (const pair of url.search.slice(1).split("&")) decodeURIComponent(pair.replace(/\+/g, " "));
+          const source = url.searchParams.get("path")!.normalize("NFC");
+          const pageText = url.searchParams.get("page")!;
+          const page = Number(pageText);
+          if (!/^[0-9]+$/.test(pageText) || !Number.isSafeInteger(page) || page < 1 || !source.toLowerCase().endsWith(".pdf")) throw new Error("Invalid PDF source or page number.");
+          const actual = await inspect(source, link.offset, link.target);
+          if (!actual) continue;
+          if (!actual.map) add(link.offset, link.target, "not_checked", "No location map; PDF pages were not opened.");
+          else if (!actual.mapCurrent) add(link.offset, link.target, "stale", "Location map is stale or invalid.");
+          else if (actual.map.pageCount !== undefined) add(link.offset, link.target, page <= actual.map.pageCount ? "valid" : "broken", `Physical page bounds: 1-${actual.map.pageCount}; text and claim support were not checked.`);
+          else add(link.offset, link.target, actual.map.entries.some((e: any) => e.sourceLocation === `page[${page}]`) ? "valid" : "not_checked", "Map has no full page count; only listed pages can be checked.");
+        } else if (/^[a-z][a-z0-9+.-]*:/i.test(link.target) || link.target.startsWith("//")) {
+          add(link.offset, link.target, "not_checked", "External URLs and unsupported schemes are not opened.");
+        } else {
+          const [encodedPath, encodedAnchor, extra] = link.target.split("#");
+          if (extra !== undefined) throw new Error("Encode # inside a file path.");
+          const relative = decodeURIComponent(encodedPath!).normalize("NFC");
+          if (relative.includes("\\") || path.posix.isAbsolute(relative)) throw new Error("Invalid local link path.");
+          const target = relative ? path.posix.normalize(path.posix.join(path.posix.dirname(document), relative)) : document;
+          const file = await safeProjectFile(root, target);
+          if (encodedAnchor === undefined) add(link.offset, link.target, "valid", "Local target exists; this is not evidence verification.");
+          else if (!target.toLowerCase().endsWith(".md")) add(link.offset, link.target, "not_checked", "Anchor format is not supported.");
+          else {
+            const anchor = decodeURIComponent(encodedAnchor).normalize("NFC");
+            const body = activeMarkdown(await fs.readFile(file, "utf8")).replace(/<!--[\s\S]*?-->/g, "");
+            const ids = [...body.matchAll(/<a\b[^>]*\bid\s*=\s*(["'])(.*?)\1[^>]*>/gi)].map(m => m[2]!.normalize("NFC"));
+            const count = ids.filter(id => id === anchor).length;
+            add(link.offset, link.target, count === 1 ? "valid" : count > 1 || anchor.startsWith("editorlm-") ? "broken" : "not_checked", count === 1 ? "Explicit anchor exists." : count > 1 ? "Duplicate anchor." : "Explicit anchor missing; automatic heading slugs are not supported.");
+          }
+        }
+      } catch (error) { add(link.offset, link.target, "broken", String(error)); }
+    }
+  }
+  return {documents, findings, contentVerified: false, limitation: "Technical reference checks only. No external requests or PDF page parsing."};
+  });
+}

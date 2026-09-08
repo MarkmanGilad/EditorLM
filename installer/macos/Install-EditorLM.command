@@ -407,6 +407,7 @@ install_libreoffice_renderer
 
 CURRENT_STEP="Installing supporting extensions"
 set_welcome_content 2
+install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-rtf-3.3.3.vsix" "EditorLM RTF Markdown Editor" force
 install_profile_extension "$CODE_COMMAND" "silurus.office-open-xml-viewer" "Office Open XML Viewer" force
 install_profile_extension "$CODE_COMMAND" "pdconsec.vscode-print" "Print" force
 remove_legacy_profile_extension "$CODE_COMMAND" "imfing.office-viewer-vscode"
@@ -417,7 +418,7 @@ initialize_editorlm_activation_request
 install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-$EDITORLM_VERSION.vsix" "EditorLM" force
 
 installed_extensions="$("$CODE_COMMAND" --profile "$EDITORLM_PROFILE" --list-extensions)"
-for required_extension in "silurus.office-open-xml-viewer" "pdconsec.vscode-print" "editorlm.editorlm"; do
+for required_extension in "silurus.office-open-xml-viewer" "pdconsec.vscode-print" "editorlm.rtf-markdown-editor" "editorlm.editorlm"; do
   if ! printf '%s\n' "$installed_extensions" | /usr/bin/grep -Fxq "$required_extension"; then
     echo "Required extension '$required_extension' was not verified."
     exit 1

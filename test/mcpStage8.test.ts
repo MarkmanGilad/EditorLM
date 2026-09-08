@@ -10,6 +10,7 @@ import { secureSecretMatch } from "../src/integrations/bridgeSecurity.js";
 import { nodeRuntimeSupportsSqlite } from "../src/integrations/nodeRuntime.js";
 import { installMcpRuntime, pruneUnreferencedMcpRuntimes } from "../src/integrations/mcpRuntime.js";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
+import { installRenderFixture, tinyPng } from "./renderFixtures.js";
 
 test("Stage 8 MCP registration is explicit, scoped, removable, and contains no credential", () => {
   const original = "model = \"gpt-test\"\n\n[mcp_servers.other]\ncommand = \"other\"\n";
@@ -70,7 +71,7 @@ test("Stage 8 MCP runtime verifies built-in SQLite before registration", async (
   assert.equal(await nodeRuntimeSupportsSqlite(process.execPath), true);
   assert.equal(await nodeRuntimeSupportsSqlite("editorlm-node-command-that-does-not-exist"), false);
   const runtime = await readFile("src/integrations/mcpRuntime.ts", "utf8");
-  assert.match(runtime, /\["mcp", "embedding", "gateway", "shared", "core", "tools"\]/);
+  assert.match(runtime, /\["mcp", "embedding", "gateway", "shared", "core", "tools", "sources"\]/);
   assert.doesNotMatch(runtime, /"impairmentSchedule"/);
 });
 
@@ -162,7 +163,7 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
     "editorlm_manage_capabilities", "editorlm_add_ocr_language",
     "editorlm_project_status", "editorlm_quote_embedding", "editorlm_embed_sources",
     "editorlm_embedding_status", "semantic_search_sources", "editorlm_open_project_file",
-    "editorlm_get_source_processing_status", "editorlm_extract_source", "editorlm_start_source_ocr", "editorlm_get_source_review_queue", "editorlm_get_source_unresolved_pages", "editorlm_open_source_page", "editorlm_get_rendered_source_page", "editorlm_submit_source_page_review", "editorlm_complete_source_review", "editorlm_update_corpus_map", "editorlm_estimate_embedding_tokens", "editorlm_build_evidence_pdf", "editorlm_finalize_document", "editorlm_finalize_word",
+    "editorlm_get_source_record", "editorlm_read_source_text", "editorlm_correct_source_text", "editorlm_update_source_record", "editorlm_get_source_processing_status", "editorlm_extract_source", "editorlm_start_source_ocr", "editorlm_get_source_review_queue", "editorlm_get_source_unresolved_pages", "editorlm_open_source_page", "editorlm_get_rendered_source_page", "editorlm_get_source_contact_sheet", "editorlm_submit_source_page_review", "editorlm_complete_source_review", "editorlm_update_corpus_map", "editorlm_estimate_embedding_tokens", "editorlm_build_evidence_pdf", "editorlm_check_references", "editorlm_finalize_document", "editorlm_finalize_word",
     "get_project_workflow", "get_project_tool_guide", "get_skill",
   ]);
   const skillTool = listed.result?.tools?.find((tool) => tool.name === "get_skill");
@@ -198,16 +199,20 @@ test("MCP returns the rendered OCR page to the conversation without opening a PD
   const root = await mkdtemp(join(tmpdir(), "editorlm-rendered-page-"));
   const imagePath = ".editorlm/processed/scan/ocr/pages/page-0001.png";
   try {
+    await installRenderFixture(root);
     await mkdir(join(root, ".editorlm", "state"), { recursive: true });
     await mkdir(join(root, ".editorlm", "processed", "scan", "ocr", "pages"), { recursive: true });
     await writeFile(join(root, ".editorlm", "state", "source-registry.json"), JSON.stringify({
       sources: { "sources/scan.pdf": { ocrPending: { reviewQueuePath: ".editorlm/processed/scan/ocr/review-queue.json" } } },
     }), "utf8");
-    await writeFile(join(root, ".editorlm", "processed", "scan", "ocr", "manifest.json"), JSON.stringify({ pages: [{ page: 1, imagePath }] }), "utf8");
-    await writeFile(join(root, ...imagePath.split("/")), Buffer.from([137, 80, 78, 71]));
+    await writeFile(join(root, ".editorlm", "processed", "scan", "ocr", "manifest.json"), JSON.stringify({ sourcePath: "sources/scan.pdf", sourceFingerprint: "a".repeat(64), pages: [{ page: 1, imagePath }] }), "utf8");
+    await writeFile(join(root, ...imagePath.split("/")), tinyPng);
     const service = new ManagedToolService(root, async () => { throw new Error("The PDF viewer must not open for a rendered-page request."); });
     const result = await service.getRenderedPage("sources/scan.pdf", 1);
-    assert.deepEqual(result, { source: "sources/scan.pdf", page: 1, imageBase64: "iVBORw==" });
+    assert.equal(result.images[0].source, "sources/scan.pdf");
+    assert.equal(result.images[0].page, 1);
+    assert.equal(result.images[0].origin, "ocr_snapshot");
+    assert.equal(result.images[0].mimeType, "image/png");
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -239,8 +244,13 @@ test("MCP refuses extraction that would overwrite verified canonical OCR state",
   const root = await mkdtemp(join(tmpdir(), "editorlm-complete-ocr-"));
   try {
     await mkdir(join(root, ".editorlm", "state"), { recursive: true });
+    await mkdir(join(root, "sources"));
+    await writeFile(join(root, "sources/scan.pdf"), "original scan");
+    const { fileSha256 } = await import("../src/sources/sourceRegistry.js");
+    const sourceSha256 = await fileSha256(join(root, "sources/scan.pdf"));
     await writeFile(join(root, ".editorlm", "state", "source-registry.json"), JSON.stringify({
-      sources: { "sources/scan.pdf": { lastProcessed: { ocrReviewStatus: "complete" }, lastAttempt: { outcome: "processed" } } },
+      schemaVersion: 1,
+      sources: { "sources/scan.pdf": { sourceSha256, lastProcessed: { sourceSha256, ocrReviewStatus: "complete" }, lastAttempt: { outcome: "processed" } } },
     }), "utf8");
     const service = new ManagedToolService(root, async () => undefined);
     await assert.rejects(
@@ -258,6 +268,7 @@ test("completed OCR reads legacy location-map pointers without changing saved re
   const artifact = ".editorlm/processed/scan";
   const ocrRoot = join(root, artifact, "ocr");
   try {
+    await installRenderFixture(root);
     await mkdir(join(root, ".editorlm", "state"), { recursive: true });
     await mkdir(ocrRoot, { recursive: true });
     const registryPath = join(root, ".editorlm", "state", "source-registry.json");
@@ -268,8 +279,8 @@ test("completed OCR reads legacy location-map pointers without changing saved re
     await writeFile(registryPath, registry);
     const mapPath = join(root, artifact, "location-map.json");
     await writeFile(mapPath, JSON.stringify({ sourcePath: source, ocrManifestPath: `${artifact}/ocr/manifest.json` }));
-    await writeFile(join(ocrRoot, "manifest.json"), JSON.stringify({ sourcePath: source, pages: [{ page: 2, imagePath: `${artifact}/ocr/page.png` }] }));
-    await writeFile(join(ocrRoot, "page.png"), Buffer.from([137, 80, 78, 71]));
+    await writeFile(join(ocrRoot, "manifest.json"), JSON.stringify({ sourcePath: source, sourceFingerprint: "a".repeat(64), pages: [{ page: 2, imagePath: `${artifact}/ocr/page.png` }] }));
+    await writeFile(join(ocrRoot, "page.png"), tinyPng);
     await writeFile(join(ocrRoot, "review-queue.json"), JSON.stringify({ items: [{ id: "page-0002" }] }));
     await writeFile(join(ocrRoot, "corrections.jsonl"), corrections);
     const service = new ManagedToolService(root, async () => undefined);
@@ -277,7 +288,7 @@ test("completed OCR reads legacy location-map pointers without changing saved re
       source, items: [{ itemId: "page-0002", page: 2, note: "Reversed text", hasReviewedText: true }],
     });
     assert.deepEqual(await service.getSourceReviewQueue(source), { items: [] });
-    assert.equal((await service.getRenderedPage(source, 2)).imageBase64, "iVBORw==");
+    assert.equal((await service.getRenderedPage(source, 2)).images[0].origin, "ocr_snapshot");
     assert.equal(await readFile(registryPath, "utf8"), registry);
     assert.equal(await readFile(join(ocrRoot, "corrections.jsonl"), "utf8"), corrections);
 
@@ -312,10 +323,12 @@ test("managed skills preserve the OCR triage, later visual-review, and finalizat
   assert.match(sourceProcessing, /Image or scanned PDF/);
   assert.match(visualSources, /more than 20% low-confidence content tokens/);
   assert.doesNotMatch(visualSources, /Hebrew or handwriting-heavy scans, use .*Agent Vision mode/);
-  assert.match(visualSources, /illogical, contradictory, or requires guessing/);
-  assert.match(visualSources, /page-selection Agent Vision mode/);
   assert.match(visualSources, /do not call `editorlm_extract_source` or `editorlm_start_source_ocr`/);
-  assert.match(sourceProcessing, /call `editorlm_update_corpus_map`, then embed it immediately/);
+  assert.match(sourceProcessing, /report its path and completion through `editorlm_update_source_record`, then embed it immediately/);
+  assert.match(sourceProcessing, /searchable Markdown headings by chapter, witness or topic/);
+  assert.match(sourceProcessing, /all contexts known during initial processing together/);
+  assert.match(sourceProcessing, /Only after initial processing is complete/);
+  assert.doesNotMatch(sourceProcessing, /task_summaries|never task-directed/);
   assert.match(resolveUnclear, /editorlm_get_source_unresolved_pages/);
   assert.doesNotMatch(resolveUnclear, /editorlm_get_source_review_queue/);
   assert.match(finalize, /editorlm_open_project_file/);

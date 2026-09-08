@@ -1,6 +1,6 @@
 # Accounts and Billing — Operations at Scale
 
-**Status:** **Deferred on 2026-09-04.** Specified, approved in principle, and not implemented for the first beta. This document holds the operational machinery that was removed from Stages A5 and A6 of the [Accounts and Billing roadmap](../Accounts_and_Billing/01_Overview.md) because it is sized for a public service rather than for a controlled beta.
+**Status:** **Deferred.** Specified, approved in principle, and not implemented for the free beta. This document holds the operational machinery that was left out of the delivered [Accounts and Billing](../Accounts_and_Billing/01_Overview.md) track because it is sized for a public service rather than for a controlled beta. The track's own open items are in [Accounts and Billing — Future Plans](../Accounts_and_Billing/Future_Plans.md).
 
 ## Why it was deferred
 
@@ -8,7 +8,7 @@ The first beta is distributed by the owner sending installer links to named user
 
 **Trigger to implement:** whichever comes first — the beta widens beyond individually chosen recipients, paid subscriptions begin (Track B), or the owner stops being able to inspect activity directly. Each item below states what it replaces in the meantime.
 
-## Deferred from A6 — metrics and operations
+## Deferred — metrics and operations
 
 | Item | What it does | Interim arrangement |
 | --- | --- | --- |
@@ -17,12 +17,12 @@ The first beta is distributed by the owner sending installer links to named user
 | Notification outbox with retry and backoff | Pending/sent/failed states, retries at 1, 5, 15 and 60 minutes then hourly to 24 hours, stable deduplication keys, provider-acceptance versus delivery | Threshold alerts are sent directly. A failed send is visible because the owner is the only recipient and expects them. |
 | Independent heartbeat and scheduler-freshness monitoring | Detects a dead scheduler that cannot alert on its own failure, and cleanup that has not run | The health check on the managed service stays. Scheduler liveness is inferred from the owner's own use. |
 | Alert deduplication, severity escalation and recovery notices | One notification per condition, account and UTC day, with separate escalation and recovery messages | Alerts are sent as they occur; volume is bounded by a handful of accounts. |
-| Per-account daily usage aggregates and retained reporting windows | Trend and per-account analysis over a labelled retention window | Provider usage, model and rate are still captured durably per dispatch in A1. Aggregation is a later read over that data. |
+| Per-account daily usage aggregates and retained reporting windows | Trend and per-account analysis over a labelled retention window | Provider usage, model and rate are still captured durably per dispatch. Aggregation is a later read over that data. |
 | Durable rejection accounting and skill attempt/authorization/delivery telemetry | Counts rejections and skill calls at their trusted boundary, outside transactions that roll back | Diagnostic rather than protective. The rate-limit counters remain unsuitable as a historical source, which is why this needs real work when it is done. |
 
-**Kept in A6 for the beta:** anomaly alerts, audited manual provider pause/resume, the grant kill switch, and durable per-dispatch capture of usage, model and rate. **Owner decision, 2026-09-05: no daily or weekly cap.** Optional automatic spend caps remain available but disabled (`NULL`); users exhaust their token balance and receive more only by manual grant. Enabling future caps requires an explicit owner decision.
+**Kept in the beta:** anomaly alerts, audited manual provider pause/resume, the grant kill switch, and durable per-dispatch capture of usage, model and rate. **Owner decision, 2026-09-05: no daily or weekly cap.** Optional automatic spend caps remain available but disabled (`NULL`); users exhaust their token balance and receive more only by manual grant. Enabling future caps requires an explicit owner decision.
 
-## Deferred from A2 — repeat-grant prevention
+## Deferred — repeat-grant prevention
 
 The approved policy is unchanged: one free grant per person, and any identifier kept to enforce it is minimal, protected, used for nothing else, and deleted one year after account deletion. What is deferred is the mechanism.
 
@@ -41,7 +41,7 @@ Notes for whoever builds it:
 
 **Trigger:** distribution beyond individually chosen recipients, or the first observed attempt to re-register for a second grant.
 
-## Deferred from A4 — administrator protections
+## Deferred — administrator protections
 
 The administrator page itself is built for the beta: account lookup, credit grant and removal, suspend and reactivate, disable skills, required reason, stable action ID, atomic audit entry, typed deletion confirmation and MFA on the session. What was removed is the machinery that assumes more than one administrator or an adversary inside an authenticated session.
 
@@ -55,7 +55,7 @@ The administrator page itself is built for the beta: account lookup, credit gran
 
 **Trigger:** a second administrator, or the first time someone other than the owner can reach the administrator page.
 
-## Deferred from A5 — retention automation
+## Deferred — retention automation
 
 | Item | What it does | Interim arrangement |
 | --- | --- | --- |
@@ -64,7 +64,7 @@ The administrator page itself is built for the beta: account lookup, credit gran
 | Restore-replay procedure | Reapplies deletions after a restore, before service resumes | Required from the first restore of a database holding other people's data. Until then the database is rebuilt from the baseline schema. |
 | Automated cleanup and redemption-key test suite | Scheduler/restore replay and future redemption-key rotation continuity | Current manual retention already has real PostgreSQL UTC/leap-year, expiry, legal-hold and idempotency checks. Scheduler-specific and not-yet-built redemption tests accompany those deferred features. |
 
-**Kept in A5 for the beta:** confirmed deletion with its warning and separate credit-cancellation confirmation, the atomic closure adjustment and its preconditions (all work reconciled, no entitlement hold and no outstanding recovery request), removal of email and display name on deletion, and the rule that account deletion never touches local project files.
+**Kept in the beta:** confirmed deletion with its warning and separate credit-cancellation confirmation, the atomic closure adjustment and its preconditions (all work reconciled, no entitlement hold and no outstanding recovery request), removal of email and display name on deletion, and the rule that account deletion never touches local project files.
 
 ## What must not be deferred with these
 

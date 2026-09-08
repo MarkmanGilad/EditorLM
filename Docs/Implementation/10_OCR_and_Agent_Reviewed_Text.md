@@ -289,4 +289,4 @@ Automated tests cover selectable, OCR, agent-vision, and mixed-mode pages; typed
 
 ## Parallel visual review
 
-A proposal to shorten elapsed time on long scanned sources by transcribing queued pages in parallel is not part of this stage and is not planned: see [Parallel Visual Review for Long Scanned Sources](../Future_Plans/Parallel_Visual_Review.md).
+A proposal to shorten elapsed time on long scanned sources by transcribing queued pages in parallel is not part of this stage and is not planned: see [Parallel Visual Review for Long Scanned Sources](../Document_plan/Parallel_Visual_Review.md).

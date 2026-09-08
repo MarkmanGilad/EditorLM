@@ -11,6 +11,7 @@ import sys
 import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
+from project_layout import existing_project_path
 from runtime_guard import verify_managed_runtime
 
 verify_managed_runtime()
@@ -245,7 +246,7 @@ def main():
     parser.add_argument("--force-fallback", action="store_true")
     parser.add_argument("--render-only", action="store_true", help="Render an existing work DOCX without modifying it.")
     args = parser.parse_args(); root = Path(args.project_root).resolve()
-    source = project_path(root, work_path(args.source, {".docx"} if args.render_only else {".md", ".html"}))
+    source = existing_project_path(root, work_path(args.source, {".docx"} if args.render_only else {".md", ".html"}).as_posix())
     if not source.is_file(): raise ValueError("Source does not exist.")
     if args.render_only:
         if args.output or args.template or args.force_fallback: raise ValueError("render-only accepts source and open-in only.")
@@ -259,7 +260,7 @@ def main():
             except RuntimeError: viewing["status"] = "failed"
         print(json.dumps({"outputPath": args.source, "review": review, "viewing": viewing}, ensure_ascii=False))
         return
-    output_relative = work_path(args.output, {".docx"}) if args.output else PurePosixPath(args.source).with_suffix(".docx")
+    output_relative = work_path(args.output, {".docx"}) if args.output else PurePosixPath(args.source.removesuffix(".delivery.md") + ".docx") if args.source.endswith(".delivery.md") else PurePosixPath(args.source).with_suffix(".docx")
     output = project_path(root, output_relative)
     if output.exists(): raise ValueError("Output already exists; choose a new DOCX filename.")
     text = source.read_text(encoding="utf-8")

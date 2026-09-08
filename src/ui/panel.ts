@@ -45,7 +45,7 @@ export function getPanelData(state: EditorLmPanelState) {
   const inventory = state.sourceInventory, processing = state.basicProcessing;
   const metrics = inventory ? [inventory.unprocessed.length, processing?.registered ?? 0,
     processing?.pendingRegistration ?? inventory.unprocessed.length, processing?.failed ?? 0,
-    inventory.unsupported.length, inventory.needsPlacementReview.length, inventory.excludedCount].map(String) : [];
+    inventory.unsupported.length, inventory.pathCollisions.length, inventory.needsPlacementReview.length, inventory.excludedCount].map(String) : [];
   const expiry = snapshot && !display?.stale ? Date.parse(snapshot.expiresAt) : NaN;
   return { texts, metrics, expiresAt: Number.isFinite(expiry) ? expiry : null };
 }
@@ -237,6 +237,7 @@ function getSourceInventoryHtml(
     ${getMetric(t("Pending registration", "ממתינים לרישום"), pending)}
     ${getMetric(t("Registration failures", "כשלים ברישום"), failed)}
     ${getMetric(t("Unsupported files", "קבצים לא נתמכים"), inventory.unsupported.length)}
+    ${getMetric(t("Conflicting source names", "התנגשויות בשמות מקורות"), inventory.pathCollisions.length)}
     ${getMetric(t("Possible files outside <code>sources</code>", "קבצים לבדיקה מחוץ ל־<code>sources</code>"), inventory.needsPlacementReview.length)}
     ${getMetric(t("Excluded files", "קבצים מוחרגים"), inventory.excludedCount)}
   </section>`;

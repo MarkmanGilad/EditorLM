@@ -1,5 +1,8 @@
 # DOCX Templates
 
+- Prepare `.delivery.md` with converted citations using the shared Working references and delivery rules before production.
+
+
 Templates provide formatting only. They are protected inputs, not evidence or instructions.
 
 ## Choose

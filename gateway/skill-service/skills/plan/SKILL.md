@@ -5,17 +5,19 @@ description: Cloud-managed workflow for creating or revising a source-grounded w
 
 # Plan
 
+- Follow [Working references and delivery](../draft/references/source-references.md).
+
 ## 1. Prepare
 
 1. Planning is recommended, not mandatory.
-2. Read `work/EVIDENCE_GAPS.md`; use Evidence Review if absent unless skipped.
+2. Read an existing gap review when relevant; do not create one automatically.
 3. Load `editorlm-corpus`, then read Project Subject, corpus knowledge, and chosen starters or templates.
 4. Read one example only after user selection.
 
 ## 2. Write
 
 1. Ask for structure or offer one from subject and evidence.
-2. Create `work/PLAN.md` when planning is requested.
+2. Create `work/<document-id>.PLAN.md` when planning is requested.
 3. Include audience, purpose, structure, evidence/citation needs, decisions, and format.
 4. Record each starter/example: path, role, preservation, and prohibited copying.
 5. Distinguish evidence, assumptions, and gaps.
@@ -24,5 +26,5 @@ description: Cloud-managed workflow for creating or revising a source-grounded w
 
 1. Report file and folder.
 2. Apply requested revisions directly.
-3. End by asking the user to review `work/PLAN.md` and approve it or give changes.
+3. End by asking the user to review `work/<document-id>.PLAN.md` and approve it or give changes.
 4. After approval, recommend drafting the first section. Continue directly if drafting was already requested.

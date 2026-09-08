@@ -5,21 +5,20 @@ description: Read and transcribe handwritten source pages in Hebrew, English, or
 
 # Handwriting Transcription
 
-Never declare handwriting unreadable from a full-page preview or OCR alone. Inspect close-ups from the original first. Recover readable text; persistence never justifies guessing.
+Inspect handwriting in full-page context and overlapping close-ups covering the page. There is no per-value call budget for handwriting. Mark remaining uncertainty honestly; context never justifies guessing.
 
 ## 1. Inspect the original
 
-- Use the original PDF or scan, not a reduced screenshot. Identify the source and physical page, separately from printed numbering.
-- Inspect the full page for layout, orientation, margins, additions, deletions, arrows, and continuation. Check whether PDF rotation was already applied.
-- Preserve originals; keep working images under `.editorlm/tmp/`, associated with their source and page.
+- Use `editorlm_get_rendered_source_page`: `mode: "review"` for the OCR snapshot, `mode: "current"` for the current PDF or scan. Check returned source, SHA-256 and physical page, separately from printed numbering; a version mismatch must not be treated as current evidence.
+- Inspect the full page for layout, orientation, margins, additions, deletions, arrows, and continuation. Intrinsic PDF/EXIF orientation is already applied; optional `rotation` is absolute clockwise 0/90/180/270, not cumulative.
+- Use the managed tool instead of writing rendering scripts. It preserves originals and keeps derived images under `.editorlm/tmp/render/`.
 
 ## 2. Examine close-ups
 
-- If text is unclear, render at sufficient resolution; around 300 DPI is a useful starting point. Use original-resolution image pixels.
-- Inspect overlapping crops covering all relevant regions. Creating a crop is not reviewing it.
-- If the viewer reduces a crop, crop more narrowly. For doubtful words, retain adjacent words and inspect margins or continuation.
-- When helpful, compare contrast-adjusted or deskewed copies with the unprocessed image; compare readable letterforms by the same writer.
-- Enhancement may erase faint details and cannot restore missing information. Never use generative reconstruction as transcription evidence.
+- Inspect overlapping crops covering the page, including margins, additions and continuation; request up to six crops per call and continue until coverage is complete. There is no per-value budget.
+- Use 0–1 left/top/right/bottom fractions of the full rotated page. `long_edge_px` sizes each crop, defaults to 1,600 and accepts 256–3,200; see the tool guide.
+- If reduction hides details, request a narrower crop retaining adjacent words. `detailLimited` means no additional native pixels are available. Compare readable letterforms by the same writer and reuse resolved readings.
+- Creating a crop is not reviewing it; a contact sheet is navigation only. Never use generative reconstruction as transcription evidence.
 
 ## 3. Transcribe faithfully
 
@@ -42,7 +41,7 @@ Do not obscure readable passages, silently fill gaps, or invent confidence perce
 
 ## 5. Finish the inspection
 
-- Before leaving a passage unresolved, check orientation, resolution, regional and focused crops, relevant continuation, and a suitable display adjustment when helpful.
+- Before leaving a passage unresolved, check orientation, overlapping regional crops, focused line crops and relevant continuation; report what was actually inspected. Reuse resolved checks.
 - Stop when further attempts reveal no new detail. Report technical limitations separately from genuinely unreadable source content.
 - Return the recovered transcription, precise inline uncertainty markers, source/page identification, and the inspection actually performed to the calling workflow.
 - Preserve completed reviews. Thumbnail inspection is not content verification; do not claim completeness while gaps remain.

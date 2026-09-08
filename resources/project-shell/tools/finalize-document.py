@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path, PurePosixPath
+from project_layout import existing_project_path
 from runtime_guard import verify_managed_runtime
 
 verify_managed_runtime()
@@ -112,7 +113,7 @@ def main():
     parser.add_argument("--format", required=True, choices=("html", "pdf"))
     args = parser.parse_args()
     root = Path(args.project_root).resolve()
-    source = project_file(root, relative_work_path(args.source, ".md"))
+    source = existing_project_path(root, relative_work_path(args.source, ".md").as_posix())
     output = project_file(root, relative_work_path(args.output, "." + args.format))
     if not source.is_file(): raise ValueError(f"Markdown source does not exist: {args.source}")
     output.parent.mkdir(parents=True, exist_ok=True)

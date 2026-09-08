@@ -39,10 +39,12 @@ Stage numbers are permanent identifiers: a stage keeps its number wherever its f
 | `Docs/Implementation/` | Delivered stages, the pointer to the accounts track, the retained macOS scope, and the work log | Only delivered work lives here (Stage 23 is the retained deferred scope). |
 | `Docs/Operations/` | Installing, deploying, and releasing | Standing procedures and gates, never "finished". |
 | `Docs/Accounts_and_Billing/` | The deployed account, credit and hosted-operations layer | Current state only; its open items are in its own `Future_Plans.md`. |
+| `Docs/Document_plan/` | Source-document system redesign: proposals and retained architecture references | File status remains explicit; relocation does not approve or implement a proposal. |
+| `Docs/Document_plan/implementation/` | Redesign overview, stage index and seven implementation stages | Stages 1–4 are implemented locally, not released; stages 5–7 remain planned. See the per-stage validation and publication status. |
 | `Docs/Future_Plans/` | Specified but not planned, and open decisions | Nothing here may be treated as committed work. |
 | `Docs/Archive/` | Delivered-then-superseded plans, dated audits and logs | Read-only history. Never implement from a document in this folder. |
 
-Every current-state document describes the system after all corrections to date; dated narrative, resolved review threads and superseded release notes live in `Docs/Archive/`. Work that is not done lives in `Docs/Future_Plans/` or in `Docs/Accounts_and_Billing/Future_Plans.md`.
+Every current-state document describes the system after all corrections to date; dated narrative, resolved review threads and superseded release notes live in `Docs/Archive/`. Work that is not done lives in `Docs/Document_plan/`, `Docs/Future_Plans/` or in `Docs/Accounts_and_Billing/Future_Plans.md`.
 
 ## Current position
 
@@ -65,12 +67,10 @@ Project layout in a user project: `sources/`, `work/`, a visible root-level `use
 
 | Document | Purpose |
 | --- | --- |
-| [Architecture](Architecture/Architecture.md) | The system's components and the boundary between EditorLM, the agent host, VS Code and the hosted services. |
-| [Codebase Architecture Guide](Architecture/Codebase_Architecture_Guide.md) | Developer guide to the repository at 2.0.23: activation, project shell, capability packages and hosts, gateways, modules, build and release. |
-| [Corpus Navigation and Knowledge Architecture](Architecture/Corpus_Navigation_and_Knowledge_Architecture.md) | The cross-stage specification for corpus navigation: the knowledge hierarchy, source-to-artifact links, and required reading order. |
-| [Source Processing Design](Architecture/Source_Processing_Design.md) | How approved sources are converted, summarized, and recorded. |
-| [Semantic Retrieval Design](Architecture/Semantic_Retrieval_Design.md) | Local embedding and retrieval, and the boundary between EditorLM and the agent. |
 | [Project Map File Design](Architecture/Project_Context_File_Design.md) | The layout and contents of the generated project map and routers. |
+| [Semantic Retrieval Design](Architecture/Semantic_Retrieval_Design.md) | Local embedding and retrieval, and the boundary between EditorLM and the agent. |
+| [Architecture](Architecture/Architecture.md) | The system's components and the boundary between EditorLM, the agent host, VS Code and the hosted services. |
+| [Codebase Architecture Guide](Architecture/Codebase_Architecture_Guide.md) | Developer guide to activation, project shell, capability packages and hosts, gateways, modules, build and release; includes locally implemented registry/corpus writers, generation and readiness, with their unreleased status explicit. |
 
 ## Implementation
 
@@ -81,7 +81,7 @@ Project layout in a user project: `sources/`, `work/`, a visible root-level `use
 | [1 — Project Setup](Implementation/01_Project_Setup.md) | Delivered. |
 | [2 — Project Subject](Implementation/02_Project_Subject.md) | Delivered. |
 | [3 — Add Sources](Implementation/03_Add_Sources.md) | Delivered. |
-| [4 — Source Registration and Status](Implementation/04_Source_Discovery_and_Status.md) | Delivered. |
+| [4 — Source Registration and Status](Implementation/04_Source_Discovery_and_Status.md) | Delivered registration baseline; updated for the local registry/corpus implementation, navigation fields, fingerprints, rotating backup and automatic map refresh. The update is not yet released. |
 | [5 — Processing Readable Text Sources](Implementation/05_Basic_Source_Processing.md) | Delivered. |
 | [6 — Format Processing and Source Locations](Implementation/06_Format_Processing_and_Source_Locations.md) | Delivered. |
 | [7 — Account and Embedding Gateway](Implementation/07_EditorLM_Account_and_Gateway.md) | Delivered for the original invite-only beta; superseded in production by the Accounts and Billing baseline. |
@@ -127,7 +127,31 @@ The deployed account, credit and hosted-operations layer of the free beta.
 | [Supabase deployment entry point](../gateway/supabase/README.md) | Baseline rollout, Edge key/alert inventory and isolated Accounts tests. |
 | [Managed-service entry point](../gateway/skill-service/README.md) | Capability/runtime contracts and links to deployment evidence. |
 
+## Document system planning
+
+[Document planning index](Document_plan/README.md) groups the redesign proposals, existing architecture references and supporting implementation documents. The [implementation index](Document_plan/implementation/README.md) tracks the overview and all seven stages listed below. Moving these documents does not change their implementation or approval status.
+
+| Document | Purpose |
+| --- | --- |
+| [Corpus Navigation and Knowledge Architecture](Document_plan/Corpus_Navigation_and_Knowledge_Architecture.md) | The cross-stage specification for corpus navigation: the knowledge hierarchy, source-to-artifact links, and required reading order. |
+| [Source Processing Design](Document_plan/Source_Processing_Design.md) | How approved sources are converted, summarized, and recorded. |
+| [Source-Based Artifacts List](Document_plan/Source_Based_Artifacts_List.md) | Inventory of proposed source-dependent outputs for general writing and medical-committee work, excluding system setup assets. |
+| [Corpus and Source Summaries Update](Document_plan/implementation/00_Corpus_and_Source_Summaries_Update.md) | Fourteen-section overview with skills and tools: project subject, source artifacts, user completion of unclear text, scoped evidence review, planning, writing, user-requested verification, delivery and additional medical organization by impairment. Optional documents group source-based research and evidence-page packets outside the regular workflow. Stages 1–6 are implemented locally; stage 6 retains installed-viewer acceptance and stage 7 remains planned. |
+| [Trial Project Script Audit](Document_plan/Trial_Project_Script_Audit.md) | Read-only audit across eight trial projects: missing tools, overlap with existing capabilities, conflicting legacy guidance and proposed improvements to agent tool selection. |
+| [Parallel Visual Review](Document_plan/Parallel_Visual_Review.md) | Performance proposal for long scanned sources; not planned. |
+| [Document implementation index](Document_plan/implementation/README.md) | Seven bounded stages, dependencies, completion checks and automatic refresh after registry saves. Beta planning does not require legacy-project compatibility or migration. Stages 1–6 implemented locally, not released; installed-viewer acceptance remains for stage 6 and stage 7 remains planned. |
+| [Registry and Corpus](Document_plan/implementation/01_Registry_and_Corpus.md) | Implemented local per-source MCP tools, content fingerprints, generated corpus and registry-based readiness for new projects, without legacy migration; validation and release boundary. |
+| [Text and Locations](Document_plan/implementation/02_Text_and_Locations.md) | Local implementation of bounded, versioned source reading and search, exact locations, derived direct-text correction and qualified user transcription publication; reviewed line consistency, retained superseded corrections, tests and release boundary. |
+| [Source Summaries](Document_plan/implementation/03_Source_Summaries.md) | Implemented locally: combined and later-context summaries, strict source-specific paths, line-reference validation, progress and context guidance, independent staleness and unified readiness. Includes verification results and deferred medical/reference scope. No migration or deployment. |
+| [Writing and Verification](Document_plan/implementation/04_Writing_and_Verification.md) | Implemented locally, not released: source/version-aware Markdown checker, registered-summary inference, NFC path identity, schema-4 page counts, explicit anchors and separate delivery Markdown guards. Acceptance limitations are recorded in the stage document. |
+| [Medical Organization](Document_plan/implementation/05_Medical_Organization.md) | Implemented locally, not released: deterministic duplicate hints (including failed conversion with nonconflicting observed hashes), Unicode corpus ordering, approved medical scope and resumable skill-owned coverage. Review corrections preserve summaries across transient read failures, align repository status guidance and document ASCII context IDs. Technical tests pass; human acceptance remains after stage 7. |
+| [Visual Reading Aids](Document_plan/implementation/06_Visual_Reading_Aids.md) | Implemented locally: on-demand PDF/image crops, absolute rotation, version-bound OCR viewing, leased bounded cache and numbered contact sheets. Focused tests and synthetic visual checks passed; installed-MCP/macOS acceptance and release remain open; unrelated server deployment tests lack httpx. |
+| [Evidence Packets](Document_plan/implementation/07_Evidence_Packets.md) | Revised plan: schema 3, builder-owned HTML/LibreOffice covers and front index, URI-to-GoTo resolution, stable pagination, source hashes, verified links/outlines, recoverable publication and explicit visual-review responsibility. Not implemented. |
+| [Evidence Packet Rendering Trial](Document_plan/Evidence_Packet_Rendering_Trial.md) | Dated local Windows feasibility results: URI/import-filter matrix, Hebrew A4 layout, repeated 11/113-page assembly, reopened GoTo/outline and printed-number checks, timings, selected defaults and remaining product acceptance limits. |
+
 ## Future Plans
+
+
 
 Specified but not planned. Nothing here is committed work.
 
@@ -136,7 +160,6 @@ Specified but not planned. Nothing here is committed work.
 | [Open Technical Decisions](Future_Plans/Open_Technical_Decisions.md) | Evaluation-driven and product decisions not settled by the delivered stages, including validation of upstream RTF fixes before returning to its official Marketplace package. |
 | [Stage 11 — Directed Document Retrieval for Evidence Gaps](Future_Plans/11_Directed_Document_Retrieval_for_Evidence_Gaps.md) | Retrieving a specific named missing document from an approved site through the user's own authenticated browser session. |
 | [Accounts — Operations at Scale](Future_Plans/Accounts_Operations_At_Scale.md) | Dashboard, digest, outbox, monitoring, repeat-grant prevention, administrator protections and retention automation, deferred while the beta is distributed to chosen users. |
-| [Parallel Visual Review](Future_Plans/Parallel_Visual_Review.md) | Performance proposal for long scanned sources; not planned. |
 
 ## Archive
 
@@ -164,3 +187,5 @@ Delivered-then-superseded plans, dated audits and logs. Read-only history; never
 - Adding a document means adding a row here in the same change.
 - A current-state document describes the system as it is; do not add status notes, pending items or dated narrative to it. Put open work in the relevant Future Plans document and dated records in the Implementation Log or the Archive.
 - A document that no longer describes something true belongs in `Docs/Archive/` with a banner naming its successor, not in place with a stale status line.
+
+- [Shared working references and delivery](../gateway/skill-service/skills/draft/references/source-references.md): concise served contract for source/version citations, cross-file anchors, requested artifacts and separate delivery Markdown; included by writing, review, research, source-processing and medical skills. Coverage remains skill-owned.

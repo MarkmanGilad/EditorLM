@@ -1,26 +1,29 @@
 {
-  "skillCatalogRevision": "28",
+  "skillCatalogRevision": "39",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
-    "version": "1.0.4",
+    "version": "1.0.7",
     "minimumClientVersion": "1.4.0"
   },
   "projectToolGuide": {
     "file": "tool-guide/TOOL_GUIDE.md",
-    "version": "1.0.7",
-    "minimumClientVersion": "1.4.0"
+    "version": "1.0.15",
+    "minimumClientVersion": "2.0.29"
   },
   "minimumClientVersion": "1.4.0",
   "skills": {
     "editorlm-corpus": {
       "capability": "editorlm.core",
       "directory": "corpus",
-      "version": "1.0.2"
+      "version": "1.0.3",
+      "includedReferences": [
+        "../source-processing/references/corpus-map.md"
+      ]
     },
     "editorlm-draft": {
       "capability": "editorlm.core",
       "directory": "draft",
-      "version": "1.0.2",
+      "version": "1.0.5",
       "includedReferences": [
         "../finalize/references/hebrew-html.md"
       ]
@@ -38,34 +41,50 @@
     "editorlm-evidence-review": {
       "capability": "editorlm.core",
       "directory": "evidence-review",
-      "version": "1.0.3"
+      "version": "1.0.6",
+      "includedReferences": [
+        "../draft/references/source-references.md"
+      ]
     },
     "editorlm-finalize": {
       "capability": "editorlm.core",
       "directory": "finalize",
-      "version": "1.0.6"
+      "version": "1.0.9",
+      "includedReferences": [
+        "../draft/references/source-references.md"
+      ]
     },
     "editorlm-handwriting-transcription": {
       "capability": "editorlm.core",
       "directory": "handwriting-transcription",
-      "version": "1.0.0"
+      "version": "1.0.3",
+      "minimumClientVersion": "2.0.29"
     },
     "editorlm-medical-committee-argument": {
       "capability": "medical.il-disability",
       "directory": "medical-committee-argument",
-      "version": "1.1.8",
-      "minimumClientVersion": "1.4.0"
+      "version": "1.1.9",
+      "minimumClientVersion": "1.4.0",
+      "includedReferences": [
+        "../draft/references/source-references.md"
+      ]
     },
     "editorlm-medical-evidence-classification": {
       "capability": "medical.il-disability",
       "directory": "medical-evidence-classification",
-      "version": "1.1.7",
-      "minimumClientVersion": "1.4.0"
+      "version": "1.1.9",
+      "minimumClientVersion": "1.4.0",
+      "includedReferences": [
+        "../draft/references/source-references.md"
+      ]
     },
     "editorlm-plan": {
       "capability": "editorlm.core",
       "directory": "plan",
-      "version": "1.0.3"
+      "version": "1.0.6",
+      "includedReferences": [
+        "../draft/references/source-references.md"
+      ]
     },
     "editorlm-project-subject": {
       "capability": "editorlm.core",
@@ -75,25 +94,39 @@
     "editorlm-research": {
       "capability": "editorlm.core",
       "directory": "research",
-      "version": "1.0.3"
+      "version": "1.0.6",
+      "includedReferences": [
+        "../draft/references/source-references.md"
+      ]
     },
     "editorlm-resolve-unclear-sources": {
       "capability": "editorlm.core",
       "directory": "resolve-unclear-sources",
-      "version": "1.0.6",
-      "includedReferences": ["../handwriting-transcription/SKILL.md"]
+      "version": "1.0.9",
+      "includedReferences": [
+        "../handwriting-transcription/SKILL.md"
+      ],
+      "minimumClientVersion": "2.0.29"
     },
     "editorlm-review": {
       "capability": "editorlm.core",
       "directory": "review",
-      "version": "1.0.3",
-      "includedReferences": ["../handwriting-transcription/SKILL.md"]
+      "version": "1.0.9",
+      "includedReferences": [
+        "../handwriting-transcription/SKILL.md",
+        "../draft/references/source-references.md"
+      ],
+      "minimumClientVersion": "2.0.29"
     },
     "editorlm-source-processing": {
       "capability": "editorlm.core",
       "directory": "source-processing",
-      "version": "1.0.17",
-      "includedReferences": ["../handwriting-transcription/SKILL.md"]
+      "version": "1.0.27",
+      "includedReferences": [
+        "../handwriting-transcription/SKILL.md",
+        "../draft/references/source-references.md"
+      ],
+      "minimumClientVersion": "2.0.29"
     }
   }
 }

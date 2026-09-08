@@ -293,6 +293,8 @@ async function writeWorkspaceSettings(rootPath: string, visibility: "clean" | "p
     : {};
   const migratedAssociations = Object.fromEntries(Object.entries(currentAssociations).map(([pattern, editor]) => {
     const replacements: Record<string, string> = {
+      "vscode.markdown.preview.editor": "editorlm-rtf-markdown-editor.editor",
+      "rtf-markdown-editor.editor": "editorlm-rtf-markdown-editor.editor",
       "office-viewer.docx": "ooxmlViewer.docxEditor",
       "office-viewer.xlsx": "ooxmlViewer.xlsxEditor",
       "office-viewer.pptx": "ooxmlViewer.pptxEditor",
@@ -300,8 +302,8 @@ async function writeWorkspaceSettings(rootPath: string, visibility: "clean" | "p
     return [pattern, typeof editor === "string" ? replacements[editor] ?? editor : editor];
   }));
   const editorAssociations = {
-    "*.md": "vscode.markdown.preview.editor",
-    "*.markdown": "vscode.markdown.preview.editor",
+    "*.md": "editorlm-rtf-markdown-editor.editor",
+    "*.markdown": "editorlm-rtf-markdown-editor.editor",
     "*.pdf": "editorlm.pdfView",
     "*.docx": "ooxmlViewer.docxEditor",
     "*.xlsx": "ooxmlViewer.xlsxEditor",

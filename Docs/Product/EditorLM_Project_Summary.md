@@ -14,7 +14,7 @@
 - [VS Code Interface](#vs-code-interface)
 - [Main Principle](#main-principle)
 
-**EditorLM** is a VS Code extension for **AI-assisted, source-grounded document creation**. Its goal is to bring a Codex-style project workflow to complex writing tasks such as legal petitions, case summaries, academic papers, research reports, and other documents built from large collections of source material.
+**EditorLM** is a VS Code extension for **AI-assisted, source-grounded document creation**. Its goal is to bring a Codex-style project workflow to complex writing tasks such as legal petitions, case summaries, academic papers, research reports, and other documents built from large collections of source material. The agent host is chosen during setup — Codex, Claude Code (in VS Code), or both; this document says "Codex" for the agent throughout, and everything it says applies equally to Claude Code.
 
 Instead of treating AI writing as a single chat conversation, EditorLM treats a document as a **project that is researched, planned, written, reviewed, and revised over time**. Its value has two connected parts: it prepares the source corpus for reliable work, and it provides **workflow guidance**—curated managed Codex skills and project artifacts that help the user build the right result step by step. Managed skills are discovered through meaningful native envelopes and loaded whole from the authenticated EditorLM service; editable user skills remain local. The user-facing writing path stays short: **Plan, Draft, Review and Verify, Finalize**. Review and source verification are one action, each task-specific skill stays compact, and Codex asks only questions needed for a material decision. The guidance is optional: the user can always use Codex freely.
 
@@ -41,7 +41,7 @@ EditorLM/
 │   ├── papers/
 │   ├── evidence/
 │   ├── notes/
-│   ├── excluded/                 # User-excluded documents; not processed or indexed
+│   ├── excluded/                 # Optional, user-created; not processed or indexed
 │   ├── starter/                  # Optional protected starting documents; not evidence
 │   ├── examples/                 # Optional result examples; not evidence
 │   └── templates/                # Optional user templates; not evidence
@@ -156,9 +156,9 @@ Embedding is incremental per source. Once a source's required knowledge artifact
 
 When embeddings are produced in the cloud, only the text chunks needed for embedding are sent to that provider. The resulting numeric vectors, source metadata, summaries, and retrieval index are stored locally in the project. This preserves a local project knowledge base even if embedding computation happens remotely.
 
-Codex's ChatGPT sign-in covers the agent-work path; it does not pay for hosted embedding calls. Installation has one consent gate with two acknowledgements: Codex uses the user's ChatGPT account under its plan and limits, and embedding/search consume EditorLM tokens under the user's EditorLM plan. The same gate discloses and approves registration of EditorLM's five local Codex tools, preventing later per-tool permission prompts. A VSIX-only installation uses the same gate. The acknowledgement does not authorize a future token purchase, which requires separate transaction confirmation.
+Codex's ChatGPT sign-in covers the agent-work path; it does not pay for hosted embedding calls. Installation has one consent gate with two acknowledgements: Codex uses the user's ChatGPT account under its plan and limits, and embedding/search consume EditorLM tokens under the user's EditorLM plan. The same gate discloses and approves registration of EditorLM's local MCP tools with the selected agent host, preventing later per-tool permission prompts. A VSIX-only installation uses the same gate. The acknowledgement does not authorize a future token purchase, which requires separate transaction confirmation.
 
-The intended commercial model is that the user signs in to Codex with their own eligible ChatGPT account and uses Codex directly for agent work, and also creates an EditorLM account for EditorLM-provided services. The MVP validates that service before charging; later EditorLM plans will charge for Source Processing and application value. EditorLM opens Codex's existing VS Code panel, while Codex owns its own sign-in experience and stores and refreshes the user's authentication. EditorLM must never ask for the user's ChatGPT password or handle ChatGPT tokens.
+The commercial model is that the user signs in to Codex or Claude with their own eligible account and uses the agent directly for agent work, and also creates a free EditorLM account for EditorLM-provided services. The free beta grants each verified account 2,000,000 embedding tokens with manual replenishment; later EditorLM plans will charge for Source Processing and application value. EditorLM opens Codex's existing VS Code panel, while Codex owns its own sign-in experience and stores and refreshes the user's authentication. EditorLM must never ask for the user's ChatGPT password or handle ChatGPT tokens.
 
 EditorLM can also use capabilities that Codex already has, including converting project files between formats. For example, the agent can help turn Markdown drafts into Word documents, PowerPoint presentations, PDFs, or other deliverable formats, while keeping the source project files available for continued editing.
 

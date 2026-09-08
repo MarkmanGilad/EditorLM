@@ -1,3 +1,4 @@
+import type { PathCollisionStatus } from "../sources/sourceDiscovery.js";
 import { randomUUID } from "node:crypto";
 import type { EmbeddingUsage } from "../gateway/embeddingInput.js";
 import { maximumEmbeddingChunks, maximumEmbeddingRequestCharacters } from "../gateway/embeddingInput.js";
@@ -31,6 +32,7 @@ export class EditorLmEmbeddingService {
 
   async projectStatus(): Promise<{
     initialized: true;
+    pathCollisions: PathCollisionStatus[];
     registeredSources: number;
     processedSources: number;
     corpusMappedSources: number;
@@ -46,8 +48,9 @@ export class EditorLmEmbeddingService {
     const embedding = await this.embeddingStatus();
     return {
       initialized: true,
+      pathCollisions: corpus.pathCollisions,
       registeredSources: corpus.registeredSources,
-      processedSources: corpus.corpusMappedSources,
+      processedSources: corpus.processedSources,
       corpusMappedSources: corpus.corpusMappedSources,
       sourceProcessingComplete: corpus.sourceProcessingComplete,
       embeddableSources: corpus.embeddableSources,

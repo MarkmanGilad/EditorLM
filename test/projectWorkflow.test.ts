@@ -49,6 +49,7 @@ const managedPythonAssets = [
   "extract-html.py",
   "extract-source.py",
   "ocr-source.py",
+  "render-source-page.py",
   "build-evidence-pdf.py",
   "finalize-document.py",
   "build_hebrew_docx.py",
@@ -435,10 +436,18 @@ test("core setup never provisions law; upgrades retain existing law copies", asy
   try {
     await initializeProject(root, { conversation: "English", artifact: "English" });
     const target = join(root, ".editorlm", "law", "impairment-schedule");
+    const medical = join(root, ".editorlm", "knowledge", "medical");
+    await assert.rejects(access(medical));
     await assert.rejects(access(target));
     await mkdir(target, { recursive: true });
     await writeFile(join(target, "DisabilityStatue.html"), "retained original");
     await restoreEditorLmWorkflowDefaults(root);
+    await assert.rejects(access(medical));
+    await mkdir(medical, {recursive: true});
+    const index = join(medical, "MEDICAL_REFERENCES_BY_IMPAIRMENT.md");
+    await writeFile(index, "Approved internal evidence");
+    await restoreEditorLmWorkflowDefaults(root);
+    assert.equal(await readFile(index, "utf8"), "Approved internal evidence");
     assert.equal(await readFile(join(target, "DisabilityStatue.html"), "utf8"), "retained original");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -453,8 +462,8 @@ test("project setup opens Office formats with the local OOXML Viewer by default"
       "ooxmlViewer.mcpServer.enabled": string;
     };
     assert.deepEqual(settings["workbench.editorAssociations"], {
-      "*.md": "vscode.markdown.preview.editor",
-      "*.markdown": "vscode.markdown.preview.editor",
+      "*.md": "editorlm-rtf-markdown-editor.editor",
+      "*.markdown": "editorlm-rtf-markdown-editor.editor",
       "*.pdf": "editorlm.pdfView",
       "*.docx": "ooxmlViewer.docxEditor",
       "*.xlsx": "ooxmlViewer.xlsxEditor",
@@ -476,6 +485,7 @@ test("project setup preserves existing workspace settings while enabling clean v
       "files.readonlyInclude": { "**/vendor/**": true },
       "workbench.editorAssociations": {
         "*.md": "default",
+        "*.markdown": "vscode.markdown.preview.editor",
         "*.docx": "office-viewer.docx",
         "*.pptx": "user.custom-pptx",
       },
@@ -505,6 +515,7 @@ test("project setup preserves existing workspace settings while enabling clean v
       ".editorlm/law/**": true,
     });
     assert.equal(settings["workbench.editorAssociations"]["*.md"], "default");
+    assert.equal(settings["workbench.editorAssociations"]["*.markdown"], "editorlm-rtf-markdown-editor.editor");
     assert.equal(settings["workbench.editorAssociations"]["*.docx"], "ooxmlViewer.docxEditor");
     assert.equal(settings["workbench.editorAssociations"]["*.pptx"], "user.custom-pptx");
     assert.equal(settings["editor.wordWrap"], "on");
@@ -877,7 +888,7 @@ test("Basic Source Processing validates and registers code and configuration fil
     };
     assert.equal(registry.sources["sources/analysis.py"].format, "code");
     assert.equal(registry.sources["sources/analysis.py"].lastProcessed.kind, "text-validated");
-    assert.equal(registry.sources["sources/analysis.py"].lastProcessed.lineCount, 3);
+    assert.equal(registry.sources["sources/analysis.py"].lastProcessed.lineCount, 2);
     assert.equal(registry.sources["sources/settings.json"].format, "structured-text");
     assert.equal(registry.sources["sources/settings.json"].lastProcessed.characterCount, 18);
   } finally {
@@ -902,7 +913,7 @@ test("Basic Source Processing automatically records a directly readable source l
     };
     assert.equal(registry.sources["sources/notes.md"].format, "markdown");
     assert.equal(registry.sources["sources/notes.md"].lastProcessed.characterCount, 25);
-    assert.equal(registry.sources["sources/notes.md"].lastProcessed.lineCount, 4);
+    assert.equal(registry.sources["sources/notes.md"].lastProcessed.lineCount, 3);
     assert.equal(registry.sources["sources/notes.md"].lastProcessed.estimatedTokenCount, 7);
     const log = await readFile(join(root, ".editorlm", "state", "processing-log.jsonl"), "utf8");
     assert.match(log, /"outcome":"processed"/);
@@ -1221,7 +1232,8 @@ test("Stage 10 OCR creates a review queue and only publishes reviewed canonical 
     assert.match(parsedText, /Reviewed OCR evidence/);
     const locations = JSON.parse(await readFile(join(root, ...processed.locationMapPath.split("/")), "utf8"));
     assert.match(JSON.stringify(locations), /ocr-reviewed-corrected/);
-    assert.equal(locations.schemaVersion, 3);
+    assert.equal(locations.schemaVersion, 4);
+    assert.equal(locations.pageCount, 1);
     assert.equal(locations.entries[0].visualReviewStatus, "corrected");
     assert.equal(locations.entries[0].sourcePath, "sources/scan.png");
     assert.equal(locations.entries[0].pageNumber, 1);
@@ -1239,6 +1251,48 @@ test("Stage 10 OCR creates a review queue and only publishes reviewed canonical 
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("user completion republishes immutable OCR text and shifted locations without claiming visual verification", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-user-completion-"));
+  try {
+    await initializeProject(root, { conversation: "English", artifact: "English" });
+    const source = "sources/completion.png";
+    await execFileAsync("python", ["-c", "from PIL import Image; import sys; Image.new('RGB',(500,300),'white').save(sys.argv[1])", join(root, source)]);
+    await runOcrSource(root, source, false, undefined, true);
+    const service = new ManagedToolService(root, async () => {});
+    const queue = await service.getSourceReviewQueue(source) as {items: Array<{id: string}>};
+    const id = queue.items[0]!.id;
+    await service.submitSourcePageReview(source, id, "unresolved", "Readable portion", "Missing last sentence");
+    assert.equal((await service.getSourceReviewQueue(source) as {items: unknown[]}).items.length, 0);
+    assert.equal((await service.getSourceUnresolvedPages(source)).items.length, 1);
+    await runOcrSource(root, source, true);
+    const before = await service.getSourceRecord(source) as any;
+    const oldPath = before.record.lastProcessed.parsedTextPath;
+    const oldText = await readFile(join(root, oldPath), "utf8");
+    const registryPath = join(root, ".editorlm/state/source-registry.json");
+    const registry = JSON.parse(await readFile(registryPath, "utf8"));
+    registry.sources[source].navigation = {version: before.version, description: "Preserved description", complete: true};
+    await writeFile(registryPath, JSON.stringify(registry), "utf8");
+    const completionPath = join(root, "work/UNREADABLE_PAGES.md");
+    await writeFile(completionPath, "Readable portion\nUser completion\nExtra line", "utf8");
+    await service.submitSourcePageReview(source, id, "corrected", await readFile(completionPath, "utf8"), undefined, "user_supplied_unverified");
+    await runOcrSource(root, source, true);
+    const after = await service.getSourceRecord(source) as any;
+    assert.equal(after.record.navigation.complete, false);
+    assert.equal(after.record.navigation.stale, true);
+    assert.equal(after.record.navigation.description, "Preserved description");
+    assert.notEqual(after.version.canonicalTextSha256, before.version.canonicalTextSha256);
+    assert.notEqual(after.record.lastProcessed.parsedTextPath, oldPath);
+    assert.equal(await readFile(join(root, oldPath), "utf8"), oldText);
+    assert.equal((await service.getSourceUnresolvedPages(source)).items.length, 0);
+    const read = await service.readSourceText(source, {location: "page[1]"}) as any;
+    assert.equal(read.lines.length, 4);
+    assert.match(read.lines[0].text, /not visually verified/);
+    assert.equal(read.lines[3].locations[0].parsedTextLineEnd, 4);
+    assert.equal(read.lines[0].locations[0].textOrigin, "user_supplied_unverified");
+    assert.doesNotMatch(read.lines.map((line: any) => line.text).join("\n"), /Visual review completed/);
+  } finally { await rm(root, {recursive: true, force: true}); }
 });
 
 test("Stage 10 OCR uses an exact 20-percent content threshold and parses literal quotes", async () => {
@@ -1559,6 +1613,16 @@ test("explicit vision selection queues selectable pages and completed reviews re
     assert.deepEqual(await readFile(sourcePath), original);
     const log = await readFile(environment.FAKE_TESSERACT_LOG!, "utf8");
     assert.equal((log.match(/ txt tsv$/gm) ?? []).length, 1, "unselected OCR is reused, not processed again");
+    await service.submitSourcePageReview(source, "page-0002", "corrected", "User-completed full page transcription.");
+    await runOcrSource(root, source, true, environment);
+    const republished = JSON.parse(await readFile(registryPath, "utf8")).sources[source].lastProcessed;
+    assert.equal(republished.ocrReviewStatus, "complete");
+    assert.equal(republished.ocrUnresolvedCount, 0);
+    assert.match(await readFile(join(root, republished.parsedTextPath), "utf8"), /User-completed full page transcription/);
+    assert.notEqual(republished.canonicalTextSha256, processed.canonicalTextSha256);
+    assert.deepEqual(await service.getSourceUnresolvedPages(source), { source, items: [] });
+    await assert.rejects(service.submitSourcePageReview(source, "page-0002", "corrected", "overwrite completed page"), /already submitted/);
+    assert.equal(await readFile(environment.FAKE_TESSERACT_LOG!, "utf8"), log, "resolution republishes without another OCR call");
   } finally {
     await rm(root, { recursive: true, force: true });
   }

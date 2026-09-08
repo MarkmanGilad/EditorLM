@@ -5,7 +5,8 @@ export function sha256(value: string | Buffer): string {
 }
 
 export function fingerprintSource(relativePath: string, text: string): string {
-  return sha256(`${normalizeRelativePath(relativePath)}\0${normalizeText(text)}`);
+  // Whitespace-only edits can move evidence lines: invalidate stored locations too.
+  return sha256(`${normalizeRelativePath(relativePath)}\0${text.replace(/\r\n?/g, "\n")}`);
 }
 
 export function fingerprintSourceSet(entries: ReadonlyArray<{ relativePath: string; fingerprint: string }>): string {

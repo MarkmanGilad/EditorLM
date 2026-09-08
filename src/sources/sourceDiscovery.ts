@@ -1,3 +1,5 @@
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
 import { isSupportedSourcePath, isTemporaryOfficeFile } from "../shared/sourceFormats.js";
 import { currentProjectLayoutVersion, isReservedSourceMaterialPath, type ProjectLayoutVersion } from "../core/projectLayout.js";
 
@@ -12,6 +14,7 @@ export interface SourceInventory {
   unsupported: DiscoveredSource[];
   needsPlacementReview: DiscoveredSource[];
   excludedCount: number;
+  pathCollisions: Array<{ path: string; physicalPaths: string[] }>;
 }
 
 const ignoredTopLevelFolders = new Set([
@@ -28,8 +31,17 @@ export function collectSourceInventory(relativePaths: readonly string[], layoutV
     unsupported: [],
     needsPlacementReview: [],
     excludedCount: 0,
+    pathCollisions: [],
   };
 
+  const identities = new Map<string, Set<string>>();
+  for (const inputPath of relativePaths) {
+    const logical = normalizeRelativePath(inputPath);
+    const physical = inputPath.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+|\/+$/g, "");
+    const spellings = identities.get(logical) ?? new Set<string>();
+    spellings.add(physical); identities.set(logical, spellings);
+  }
+  const seen = new Set<string>();
   for (const inputPath of relativePaths) {
     const relativePath = normalizeRelativePath(inputPath);
     if (!relativePath) {
@@ -60,6 +72,13 @@ export function collectSourceInventory(relativePaths: readonly string[], layoutV
       if (isTemporaryOfficeFile(relativePath)) {
         continue;
       }
+      if (seen.has(relativePath)) continue;
+      seen.add(relativePath);
+      const physicalPaths = [...identities.get(relativePath)!].sort();
+      if (physicalPaths.length > 1) {
+        inventory.pathCollisions.push({ path: relativePath, physicalPaths });
+        continue;
+      }
       const source = { path: relativePath };
       if (isSupportedSourcePath(relativePath)) {
         inventory.unprocessed.push(source);
@@ -82,7 +101,7 @@ export function collectSourceInventory(relativePaths: readonly string[], layoutV
 }
 
 function normalizeRelativePath(inputPath: string): string {
-  return inputPath.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+|\/+$/g, "");
+  return inputPath.normalize("NFC").replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+|\/+$/g, "");
 }
 
 function isGeneratedKnowledgeArtifact(relativePath: string): boolean {
@@ -92,4 +111,33 @@ function isGeneratedKnowledgeArtifact(relativePath: string): boolean {
 
 function isRootMarkdownArtifact(relativePath: string): boolean {
   return !relativePath.includes("/") && generatedKnowledgeExtensions.has(relativePath.slice(relativePath.lastIndexOf(".")).toLowerCase());
+}
+
+export interface PathCollisionStatus {
+  path: string;
+  physicalPaths: string[];
+  state: "path_collision";
+  nextAction: string;
+}
+
+export function pathCollisionStatus(collision: {path: string; physicalPaths: string[]}): PathCollisionStatus {
+  return {...collision, state: "path_collision", nextAction: "Ask the user to rename one of the conflicting files, then refresh source registration and check status again."};
+}
+
+/** Inspect source names only; never follow symlinks or read source content. */
+export async function readSourcePathCollisions(root: string, layoutVersion: ProjectLayoutVersion): Promise<PathCollisionStatus[]> {
+  const files: string[] = [];
+  async function visit(relative: string): Promise<void> {
+    let entries;
+    try { entries = await fs.readdir(path.join(root, relative), {withFileTypes: true}); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
+    for (const entry of entries) {
+      const child = `${relative}/${entry.name}`;
+      if (isReservedSourceMaterialPath(child, layoutVersion) || child.toLowerCase().startsWith("sources/excluded/")) continue;
+      if (entry.isDirectory()) await visit(child);
+      else if (entry.isFile()) files.push(child);
+    }
+  }
+  await visit("sources");
+  return collectSourceInventory(files, layoutVersion).pathCollisions.map(pathCollisionStatus);
 }

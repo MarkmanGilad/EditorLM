@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 """EditorLM local HTML/HTM extractor."""
 
+from registry_state import save_registry_state, file_fingerprint
 import argparse
 import hashlib
 import json
@@ -60,6 +61,7 @@ def text_with_links(element):
 
 
 def append_block(lines, entries, source_location, kind, text):
+    text = text.strip()
     if not text:
         return
     if lines:
@@ -118,7 +120,7 @@ def extract_html(source_path, relative_path):
     if not lines:
         fallback = clean_text(root.get_text(" ", strip=True))
         append_block(lines, entries, "document[1]", "document", fallback)
-    parsed_text = "\n".join(lines).strip() + "\n"
+    parsed_text = "\n".join(lines) + "\n"
     return parsed_text, entries
 
 
@@ -133,12 +135,7 @@ def read_registry(path):
 
 
 def write_registry_and_log(project_root, registry, entry):
-    state = project_root / ".editorlm" / "state"
-    state.mkdir(parents=True, exist_ok=True)
-    registry["updatedAt"] = utc_now()
-    (state / "source-registry.json").write_text(json.dumps(registry, indent=2) + "\n", encoding="utf-8")
-    with (state / "processing-log.jsonl").open("a", encoding="utf-8") as log:
-        log.write(json.dumps(entry) + "\n")
+    save_registry_state(project_root, registry, entry)
 
 
 def main():
@@ -160,6 +157,7 @@ def main():
     registry_path = project_root / ".editorlm" / "state" / "source-registry.json"
     registry = read_registry(registry_path)
     now = utc_now()
+    input_sha256 = file_fingerprint(source_path)
     try:
         parsed_text, entries = extract_html(source_path, relative_path)
         identifier = source_id(relative_path)
@@ -182,6 +180,7 @@ def main():
         registry["sources"][relative_path] = {
             "format": "html",
             "lastProcessed": {
+                "sourceSha256": input_sha256,
                 "sourceModifiedAtMs": stats.st_mtime_ns / 1_000_000,
                 "sourceSizeBytes": stats.st_size,
                 "processedAt": now,

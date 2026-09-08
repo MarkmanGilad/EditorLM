@@ -32,7 +32,7 @@ test("retained MCP runtime publishes once across hosts and preserves earlier ver
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm-runtime-"));
   try {
     const extensionPath = join(root, "extension");
-    for (const folder of ["mcp", "embedding", "gateway", "shared", "core", "impairmentSchedule", "tools"]) {
+    for (const folder of ["mcp", "embedding", "gateway", "shared", "core", "impairmentSchedule", "tools", "sources"]) {
       await fs.mkdir(join(extensionPath, "out", "src", folder), { recursive: true });
     }
     await fs.writeFile(join(extensionPath, "out", "src", "mcp", "server.js"), "// fixture runtime");

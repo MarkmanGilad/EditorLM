@@ -1,22 +1,28 @@
+import { sourceVersionMismatch, reconcileSourceVersion, readSourceRegistry, refreshCorpus, withRegistryLock, updateSourceNavigation, currentSourceVersion, type SourceVersion, fileSha256, type RegistryRecord } from "../sources/sourceRegistry.js";
 import { execFile, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { readRenderedImages, type RenderedSourcePage } from "./renderedSourcePage.js";
 import { promisify } from "node:util";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 
 import { readProjectLayoutVersion } from "../core/projectLayout.js";
-import { collectSourceInventory } from "../sources/sourceDiscovery.js";
+import { collectSourceInventory, readSourcePathCollisions, pathCollisionStatus } from "../sources/sourceDiscovery.js";
 import { getSourceFormat, isDirectTextSourcePath } from "../shared/sourceFormats.js";
 import { loadEmbeddableSources } from "../embedding/projectCorpus.js";
 import { chunkSource } from "../embedding/chunker.js";
 import { evidenceSelectionError, evidencePdfDiagnostic } from "./evidenceSelection.js";
 import { readProjectSettings } from "../core/projectSettings.js";
 import { validateOcrLanguages } from "../core/languages.js";
+import { readSourceText, correctDirectSourceText, type SourceTextRequest } from "../sources/sourceText.js";
+import { sourceSummaryDirectory, validateContextSummaries, registeredComplete, sourceComplete } from "../sources/sourceRegistry.js";
+import { checkReferences } from "../sources/referenceChecker.js";
+import { assertDeliveryMarkdown } from "../shared/markdownReferences.js";
+import { safeProjectFile } from "../sources/sourceRegistry.js";
 
 const execFileAsync = promisify(execFile);
 const pythonVersion = "3.12.10";
 const maxOutputBytes = 1_000_000;
-const maxPageImageBytes = 10_000_000;
 // Scanned medical and legal records can legitimately take several minutes.
 // The bridge stays open longer than this limit, so a normal long OCR run is
 // completed atomically rather than being reported as a failed operation midway.
@@ -34,25 +40,23 @@ export interface SourcePageOpener {
   (projectRoot: string, sourcePath: string, page: number): Promise<void>;
 }
 
-export interface RenderedSourcePage {
-  source: string;
-  page: number;
-  imageBase64: string;
-}
-
 export class ManagedToolService {
   constructor(private readonly projectRoot: string, private readonly openSourcePage: SourcePageOpener) {}
 
-  async sourceProcessingStatus(): Promise<{ sources: Array<{ path: string; format?: string; state: string; nextAction?: string }>; excludedCount: number }> {
-    const files = await collectFiles(this.projectRoot);
+  async sourceProcessingStatus(source?: string): Promise<{ sources: Array<{ path: string; physicalPaths?: string[]; format?: string; state: string; unresolvedPages?: number | null; supersededCorrection?: unknown; version?: SourceVersion; refreshError?: string; errorCode?: string; error?: string; nextAction?: string }>; excludedCount: number }> {
+    const selected = source === undefined ? undefined : this.evidenceSource(source);
+    const files = selected ? [selected] : await collectFiles(this.projectRoot);
     const layoutVersion = await readProjectLayoutVersion(this.projectRoot);
     const inventory = collectSourceInventory(files, layoutVersion);
-    const registry = await readJson<{ sources?: Record<string, { lastProcessed?: Record<string, unknown>; lastAttempt?: { outcome?: string } }> }>(
-      path.join(this.projectRoot, ".editorlm", "state", "source-registry.json"),
-      { sources: {} },
-    );
+    const collisions = selected
+      ? (await readSourcePathCollisions(this.projectRoot, layoutVersion)).filter(item => item.path === selected)
+      : inventory.pathCollisions.map(pathCollisionStatus);
+    const blocked = new Set(collisions.map(item => item.path));
+    inventory.unprocessed = inventory.unprocessed.filter(item => !blocked.has(item.path));
+    inventory.unsupported = inventory.unsupported.filter(item => !blocked.has(item.path));
+    const registry = await readSourceRegistry(this.projectRoot);
     const records = registry.sources ?? {};
-    const sources: Array<{ path: string; format?: string; state: string; nextAction?: string }> = await Promise.all(inventory.unprocessed.map(async ({ path: sourcePath }) => {
+    const sources: Array<{ path: string; physicalPaths?: string[]; format?: string; state: string; unresolvedPages?: number | null; supersededCorrection?: unknown; version?: SourceVersion; refreshError?: string; errorCode?: string; error?: string; nextAction?: string }> = await Promise.all(inventory.unprocessed.map(async ({ path: sourcePath }) => {
       const job = await this.ocrJob(sourcePath);
       if (job?.status === "running" && job.pid && processExists(job.pid)) {
         return { path: sourcePath, format: getSourceFormat(sourcePath), state: "processing", nextAction: "editorlm_get_source_processing_status" };
@@ -61,7 +65,12 @@ export class ManagedToolService {
       const processed = record?.lastProcessed;
       const outcome = record?.lastAttempt?.outcome;
       const ocrStatus = typeof processed?.ocrReviewStatus === "string" ? processed.ocrReviewStatus : undefined;
-      if (ocrStatus === "complete" || ocrStatus === "complete-with-limitations") return { path: sourcePath, format: getSourceFormat(sourcePath), state: "canonically_complete" };
+      if (ocrStatus === "complete" || ocrStatus === "complete-with-limitations") {
+        const count = processed?.ocrUnresolvedCount;
+        const unresolvedPages = typeof count === "number" && Number.isInteger(count) && count >= 0 ? count : ocrStatus === "complete" ? 0 : null;
+        return { path: sourcePath, format: getSourceFormat(sourcePath), state: "canonically_complete", unresolvedPages,
+          ...(ocrStatus === "complete-with-limitations" || unresolvedPages ? { nextAction: "editorlm_get_source_unresolved_pages" } : {}) };
+      }
       if (outcome === "review-required" || outcome === "review-ready") return { path: sourcePath, format: getSourceFormat(sourcePath), state: "awaiting_review", nextAction: "editorlm_get_source_review_queue" };
       if (processed) return { path: sourcePath, format: getSourceFormat(sourcePath), state: "registered" };
       if (outcome === "failed") return { path: sourcePath, format: getSourceFormat(sourcePath), state: "failed" };
@@ -73,6 +82,35 @@ export class ManagedToolService {
     }));
     sources.push(...inventory.unsupported.map(({ path: sourcePath }) => ({ path: sourcePath, state: "unsupported" })));
     sources.push(...inventory.needsPlacementReview.map(({ path: sourcePath }) => ({ path: sourcePath, state: "incorrectly_placed" })));
+    for (const item of sources) {
+      const job = await this.ocrJob(item.path);
+      if (job?.refreshError) item.refreshError = job.refreshError;
+      if (job?.errorCode) { item.errorCode = job.errorCode; item.error = job.error; }
+      const record = records[item.path];
+      if (record) {
+        if (record.supersededCorrection) item.supersededCorrection = record.supersededCorrection;
+        item.version = selected
+          ? await currentSourceVersion(this.projectRoot, item.path, record).catch(() => undefined)
+          : (record as RegistryRecord).sourceSha256 ? { sourceSha256: (record as RegistryRecord).sourceSha256!, canonicalTextSha256: (record as RegistryRecord).lastProcessed?.canonicalTextSha256 ?? null } : undefined;
+        if (selected && item.version) {
+          const refreshError = await reconcileSourceVersion(this.projectRoot, item.path, record, item.version);
+          if (refreshError) item.refreshError = refreshError;
+        }
+        const expected = (record as RegistryRecord).sourceSha256;
+        if (expected && (!item.version || sourceVersionMismatch(record, item.version)) && item.state !== "processing") {
+          item.state = "stale";
+          item.nextAction = isDirectTextSourcePath(item.path)
+            ? "Re-register the changed source, then recheck its summary and report with editorlm_update_source_record."
+            : "Reprocess the changed source with editorlm_extract_source or editorlm_start_source_ocr, then recheck its summary.";
+        } else if (record.lastAttempt?.outcome === "processed" && !item.nextAction && item.state !== "processing") {
+          const complete = selected ? await sourceComplete(this.projectRoot, item.path, record) : registeredComplete(record);
+          item.state = complete ? "complete" : "canonically_complete";
+          item.nextAction = complete ? "editorlm_embed_sources"
+            : "Read the canonical text and finish or recheck the combined summary and description; report with editorlm_update_source_record.";
+        }
+      }
+    }
+    sources.push(...collisions);
     return { sources, excludedCount: inventory.excludedCount };
   }
 
@@ -121,41 +159,51 @@ export class ManagedToolService {
     return { source: sourcePath, items };
   }
 
-  async submitSourcePageReview(source: string, itemId: string, status: "confirmed" | "corrected" | "unresolved", reviewedText?: string, note?: string): Promise<{ itemId: string; status: string }> {
+  async submitSourcePageReview(source: string, itemId: string, status: "confirmed" | "corrected" | "unresolved", reviewedText?: string, note?: string, textOrigin = "original_verified"): Promise<{ itemId: string; status: string }> {
+    if (!["original_verified", "user_supplied_unverified"].includes(textOrigin) || (textOrigin === "user_supplied_unverified" && status !== "corrected")) throw new ManagedToolError("invalid_review", "User-supplied text requires a complete corrected transcription.");
     const root = await this.ocrRoot(this.evidenceSource(source));
-    const queue = await this.getSourceReviewQueue(source) as { items?: Array<{ id?: string }> };
+    const queue = await readJson<{ items?: Array<{ id?: string }> }>(path.join(root, "review-queue.json"), { items: [] });
     if (!queue.items?.some((item) => item.id === itemId)) throw new ManagedToolError("review_item_not_found", "The review item is not currently queued.");
     if (status === "corrected" && !reviewedText?.trim()) throw new ManagedToolError("invalid_review", "A corrected review requires complete reviewed text.");
     if (status === "unresolved" && !note?.trim()) throw new ManagedToolError("invalid_review", "An unresolved review requires a note.");
     const correctionsPath = path.join(root, "corrections.jsonl");
     const corrections = await this.readCorrections(root);
-    if (corrections.has(itemId)) throw new ManagedToolError("review_already_submitted", "A review for this page was already submitted.");
-    await fs.appendFile(correctionsPath, `${JSON.stringify({ itemId, status, ...(reviewedText ? { reviewedText } : {}), ...(note ? { note } : {}) })}\n`, "utf8");
+    if (corrections.has(itemId) && !(corrections.get(itemId)?.status === "unresolved" && status === "corrected")) throw new ManagedToolError("review_already_submitted", "A review for this page was already submitted.");
+    await fs.appendFile(correctionsPath, `${JSON.stringify({ itemId, status, textOrigin, ...(reviewedText ? { reviewedText } : {}), ...(note ? { note } : {}) })}\n`, "utf8");
     return { itemId, status };
   }
 
   async completeSourceReview(source: string): Promise<unknown> {
-    return this.run("ocr-source.py", ["--source", this.evidenceSource(source), "--complete-review"]);
+    const result = await this.run("ocr-source.py", ["--source", this.evidenceSource(source), "--complete-review"]);
+    return { result, ...await this.getSourceRecord(source) as object };
   }
 
-  async updateCorpusMap(): Promise<{ path: string; mappedSources: string[]; complete: boolean }> {
-    const registry = await readJson<{ sources?: Record<string, { lastProcessed?: { parsedTextPath?: string; locationMapPath?: string; ocrReviewStatus?: string }; lastAttempt?: { outcome?: string } }> }>(
-      path.join(this.projectRoot, ".editorlm", "state", "source-registry.json"), { sources: {} },
-    );
-    const records = Object.entries(registry.sources ?? {}).sort(([left], [right]) => left.localeCompare(right));
-    const mapped = records.filter(([, record]) => Boolean(record.lastProcessed?.parsedTextPath && record.lastProcessed?.locationMapPath)
-      && (record.lastAttempt?.outcome === "processed" || record.lastProcessed?.ocrReviewStatus === "complete" || record.lastProcessed?.ocrReviewStatus === "complete-with-limitations"));
-    if (mapped.length === 0) throw new ManagedToolError("no_canonical_sources", "No canonical processed source is available for the corpus map.");
-    const complete = mapped.length === records.length;
-    const lines = ["# Corpus Map", "", "## Processed Sources", ""];
-    for (const [source, record] of mapped) {
-      lines.push(`### ${source}`, `- Source: ${source}`, `- Canonical text: ${record.lastProcessed!.parsedTextPath}`, `- Location map: ${record.lastProcessed!.locationMapPath}`, `editorlm_source_processed: ${source}`, "");
-    }
-    if (complete) lines.push("editorlm_source_processing: complete", "");
-    const relative = ".editorlm/knowledge/corpus/CORPUS_MAP.md";
-    await fs.mkdir(path.join(this.projectRoot, ".editorlm", "knowledge", "corpus"), { recursive: true });
-    await fs.writeFile(path.join(this.projectRoot, ...relative.split("/")), lines.join("\n"), "utf8");
-    return { path: relative, mappedSources: mapped.map(([source]) => source), complete };
+  async readSourceText(source: string, request: SourceTextRequest): Promise<unknown> {
+    return readSourceText(this.projectRoot, this.evidenceSource(source), request);
+  }
+
+  async correctDirectSourceText(source: string, version: SourceVersion, text: string, origin: string): Promise<unknown> {
+    return correctDirectSourceText(this.projectRoot, this.evidenceSource(source), version, text, origin);
+  }
+
+  async getSourceRecord(source: string): Promise<unknown> {
+    const sourcePath = this.evidenceSource(source);
+    const record = (await readSourceRegistry(this.projectRoot)).sources[sourcePath];
+    if (!record) throw new ManagedToolError("source_not_registered", "Source is not registered.");
+    const version = await currentSourceVersion(this.projectRoot, sourcePath, record);
+    const refreshError = await reconcileSourceVersion(this.projectRoot, sourcePath, record, version);
+    await validateContextSummaries(this.projectRoot, sourcePath, record);
+    return { source: sourcePath, record: (await readSourceRegistry(this.projectRoot)).sources[sourcePath], version,
+      summaryPaths: { combined: `${sourceSummaryDirectory(sourcePath)}/GENERAL_SUMMARY.md`, contexts: `${sourceSummaryDirectory(sourcePath)}/contexts/<id>.md` },
+      ...(refreshError ? { refreshError } : {}) };
+  }
+
+  async updateSourceRecord(source: string, version: SourceVersion, fields: Record<string, unknown>): Promise<unknown> {
+    return updateSourceNavigation(this.projectRoot, this.evidenceSource(source), version, fields);
+  }
+
+  async updateCorpusMap(): Promise<unknown> {
+    return withRegistryLock(this.projectRoot, () => refreshCorpus(this.projectRoot));
   }
 
   async estimateEmbeddingTokens(sourcePaths?: string[]): Promise<{ sourcePaths: string[]; chunkCount: number; inputTokens: number }> {
@@ -169,12 +217,12 @@ export class ManagedToolService {
   }
 
   private async hasCanonicalOcr(source: string): Promise<boolean> {
-    const registry = await readJson<{ sources?: Record<string, { lastProcessed?: { ocrReviewStatus?: unknown } }> }>(
-      path.join(this.projectRoot, ".editorlm", "state", "source-registry.json"),
-      { sources: {} },
-    );
+    const registry = await readSourceRegistry(this.projectRoot);
     const status = registry.sources?.[source]?.lastProcessed?.ocrReviewStatus;
-    return status === "complete" || status === "complete-with-limitations";
+    if (status !== "complete" && status !== "complete-with-limitations") return false;
+    const record = registry.sources?.[source] as RegistryRecord | undefined;
+    if (record?.lastProcessed?.sourceSha256) return record.lastProcessed.sourceSha256 === await fileSha256(path.join(this.projectRoot, source));
+    return false;
   }
 
   async buildEvidencePdf(selectionPath: string): Promise<unknown> {
@@ -191,6 +239,7 @@ export class ManagedToolService {
   }
 
   async finalizeDocument(source: string, output: string, format: "html" | "pdf"): Promise<unknown> {
+    await this.checkDeliveryInput(source);
     return this.run("finalize-document.py", ["--source", this.workPath(source, ".md"), "--output", this.workPath(output, `.${format}`), "--format", format]);
   }
 
@@ -200,7 +249,8 @@ export class ManagedToolService {
     }
     if (typeof renderOnly !== "boolean") throw new ManagedToolError("invalid_render_only", "render_only must be boolean.");
     if (renderOnly && (output !== undefined || template !== undefined)) throw new ManagedToolError("invalid_render_only", "render_only accepts an existing DOCX without output or template.");
-    const args = ["--source", this.workPath(source, renderOnly ? ".docx" : [".md", ".html"]), "--open-in", openIn];
+    if (!renderOnly) await this.checkDeliveryInput(source);
+    const args = ["--source", this.workPath(source, renderOnly ? ".docx" : ".delivery.md"), "--open-in", openIn];
     if (renderOnly) args.push("--render-only");
     if (output) args.push("--output", this.workPath(output, ".docx"));
     if (template) args.push("--template", this.projectRelative(template));
@@ -215,37 +265,71 @@ export class ManagedToolService {
     return { path: sourcePath, page };
   }
 
-  async getRenderedPage(source: string, page: number): Promise<RenderedSourcePage> {
-    if (!Number.isInteger(page) || page < 1) throw new ManagedToolError("invalid_page", "page must be a positive integer.");
-    const sourcePath = this.evidenceSource(source);
-    const root = await this.ocrRoot(sourcePath);
-    const manifest = await readJson<{ pages?: Array<{ page?: number; imagePath?: string }> }>(path.join(root, "manifest.json"), {});
-    const imagePath = manifest.pages?.find((entry) => entry.page === page)?.imagePath;
-    if (!imagePath) throw new ManagedToolError("rendered_page_not_found", "No rendered page image is available for this source page.");
-    const image = this.projectManagedPath(imagePath);
-    let bytes: Buffer;
-    try { bytes = await fs.readFile(image); } catch { throw new ManagedToolError("rendered_page_not_found", "The rendered page image is unavailable."); }
-    if (bytes.byteLength > maxPageImageBytes) {
-      throw new ManagedToolError("rendered_page_too_large", "The rendered page image exceeds the safe transfer limit.");
-    }
-    return { source: sourcePath, page, imageBase64: bytes.toString("base64") };
+  async checkReferences(documents: string[]): Promise<unknown> {
+    return checkReferences(this.projectRoot, documents);
   }
 
-  private async run(script: string, args: string[]): Promise<{ stdout: string }> {
+  private async checkDeliveryInput(source: string): Promise<void> {
+    const relative = this.workPath(source, ".delivery.md");
+    try { assertDeliveryMarkdown(await fs.readFile(await safeProjectFile(this.projectRoot, relative), "utf8")); }
+    catch (error) { throw new ManagedToolError("invalid_delivery_input", String(error)); }
+  }
+
+  async getRenderedPage(source: string, page: number, options: Record<string, unknown> = {}): Promise<RenderedSourcePage> {
+    return this.renderSource({ ...options, kind: "page", source: this.evidenceSource(source), page });
+  }
+
+  async getSourceContactSheet(source: string, pageStart: number, pageEnd: number, options: Record<string, unknown> = {}): Promise<RenderedSourcePage> {
+    return this.renderSource({ ...options, kind: "sheet", source: this.evidenceSource(source), page_start: pageStart, page_end: pageEnd });
+  }
+
+  private async renderSource(request: Record<string, unknown>): Promise<RenderedSourcePage> {
+    const lease = randomUUID();
+    try {
+      const output = await this.run("render-source-page.py", ["--request", JSON.stringify(request), "--lease", lease, "--owner-pid", String(process.pid)]);
+      return await readRenderedImages(this.projectRoot, output.stdout);
+    } finally {
+      const relative = `.editorlm/tmp/render/.leases/${lease}.json`;
+      const file = await safeProjectFile(this.projectRoot, relative).catch(() => undefined);
+      if (file) await fs.unlink(file).catch(() => undefined);
+    }
+  }
+
+  private async run(script: string, args: string[]): Promise<{ stdout: string; version?: SourceVersion; refreshError?: string }> {
+    const changesRegistry = ["extract-source.py", "extract-html.py", "ocr-source.py"].includes(script);
+    if (changesRegistry) await readSourceRegistry(this.projectRoot);
     const python = privatePythonPath();
     const scriptPath = path.join(this.projectRoot, ".editorlm", "tools", script);
     await fs.access(scriptPath).catch(() => { throw new ManagedToolError("managed_tool_missing", `EditorLM managed tool ${script} is unavailable. Refresh the project assets.`); });
     try {
-      const result = await execFileAsync(python, [scriptPath, "--project-root", this.projectRoot, ...args], {
+      const result = await execFileAsync(python, [...(script === "render-source-page.py" ? ["-B"] : []), scriptPath, "--project-root", this.projectRoot, ...args], {
         cwd: this.projectRoot,
         windowsHide: true,
         timeout: script === "ocr-source.py" ? sourceOcrTimeoutMs : script === "finalize-word.py" ? 240_000 : 120_000,
         maxBuffer: maxOutputBytes,
         env: { ...process.env, EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: pythonVersion },
       });
-      return { stdout: result.stdout.trim() };
+      const source = changesRegistry ? args[args.indexOf("--source") + 1] : undefined;
+      const record = source ? (await readSourceRegistry(this.projectRoot)).sources[source] : undefined;
+      const version = source && record ? await currentSourceVersion(this.projectRoot, source, record) : undefined;
+      const refresh = changesRegistry ? await withRegistryLock(this.projectRoot, () => refreshCorpus(this.projectRoot)) : undefined;
+      return { stdout: result.stdout.trim(), ...(version ? { version } : {}), ...(refresh?.refreshError ? { refreshError: refresh.refreshError } : {}) };
     } catch (error: unknown) {
       const stderr = typeof error === "object" && error !== null && "stderr" in error && typeof error.stderr === "string" ? error.stderr : "";
+      if (script === "render-source-page.py") {
+        let diagnostic: { code?: unknown; message?: unknown } = {};
+        try { diagnostic = JSON.parse(stderr.trim()); } catch { /* Runtime failures use a bounded generic message. */ }
+        throw new ManagedToolError(typeof diagnostic.code === "string" ? diagnostic.code : "render_failed",
+          typeof diagnostic.message === "string" ? diagnostic.message : "Source viewing failed. Check the source and managed runtime.");
+      }
+      let refreshError: string | undefined;
+      if (changesRegistry) {
+        try { refreshError = (await withRegistryLock(this.projectRoot, () => refreshCorpus(this.projectRoot))).refreshError; }
+        catch { refreshError = "Corpus refresh failed; the last map was retained."; }
+      }
+      const diagnostic = sourceProcessingDiagnostic(stderr);
+      if (diagnostic) throw new ManagedToolError(diagnostic.code, diagnostic.message + (refreshError ? ` ${refreshError}` : ""));
+      if (refreshError) throw new ManagedToolError("source_processing_and_refresh_failed", "Source operation failed and corpus refresh also failed. Check source status before retrying.");
       if (/wrong_runtime/i.test(stderr)) throw new ManagedToolError("wrong_runtime", "EditorLM managed tools require the private EditorLM runtime.");
       if (script === "build-evidence-pdf.py") {
         const diagnostic = evidencePdfDiagnostic(stderr);
@@ -262,18 +346,30 @@ export class ManagedToolService {
     if (existing?.status === "running" && existing.pid && processExists(existing.pid)) {
       throw new ManagedToolError("ocr_in_progress", "OCR is already running for this source.");
     }
+    await readSourceRegistry(this.projectRoot);
     const python = privatePythonPath();
     const scriptPath = path.join(this.projectRoot, ".editorlm", "tools", "ocr-source.py");
     await fs.access(scriptPath).catch(() => { throw new ManagedToolError("managed_tool_missing", "EditorLM managed tool ocr-source.py is unavailable. Refresh the project assets."); });
     const jobPath = this.ocrJobPath(source);
     await fs.mkdir(path.dirname(jobPath), { recursive: true });
     const child = spawn(python, [scriptPath, "--project-root", this.projectRoot, ...args], {
-      cwd: this.projectRoot, windowsHide: true, stdio: "ignore",
+      cwd: this.projectRoot, windowsHide: true, stdio: ["ignore", "ignore", "pipe"],
       env: { ...process.env, EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: pythonVersion },
     });
     await fs.writeFile(jobPath, JSON.stringify({ source, status: "running", pid: child.pid, startedAt: new Date().toISOString() }) + "\n", "utf8");
-    child.once("error", () => void fs.writeFile(jobPath, JSON.stringify({ source, status: "failed" }) + "\n", "utf8"));
-    child.once("exit", (code) => void fs.writeFile(jobPath, JSON.stringify({ source, status: code === 0 ? "completed" : "failed" }) + "\n", "utf8"));
+    let stderrTail = "";
+    child.stderr?.setEncoding("utf8");
+    child.stderr?.on("data", (chunk: string) => { stderrTail = (stderrTail + chunk).slice(-65_536); });
+    child.once("error", (error) => { stderrTail = (stderrTail + error.message).slice(-65_536); });
+    child.once("close", (code) => {
+      void (async () => {
+        let refreshError: string | undefined;
+        try { refreshError = (await withRegistryLock(this.projectRoot, () => refreshCorpus(this.projectRoot))).refreshError; }
+        catch { refreshError = "Corpus refresh failed; check the registry before retrying generation."; }
+        const diagnostic = code === 0 ? undefined : sourceProcessingDiagnostic(stderrTail);
+        await fs.writeFile(jobPath, JSON.stringify({ source, status: code === 0 ? "completed" : "failed", ...(stderrTail ? { stderrTail } : {}), ...(diagnostic ? { errorCode: diagnostic.code, error: diagnostic.message } : {}), ...(refreshError ? { refreshError } : {}) }) + "\n", "utf8");
+      })().catch(() => console.warn("Could not save OCR completion status."));
+    });
     return { status: "started", source };
   }
 
@@ -281,7 +377,7 @@ export class ManagedToolService {
     return path.join(this.projectRoot, ".editorlm", "state", "ocr-jobs", `${createHash("sha256").update(source).digest("hex")}.json`);
   }
 
-  private async ocrJob(source: string): Promise<{ status?: string; pid?: number } | undefined> {
+  private async ocrJob(source: string): Promise<{ status?: string; pid?: number; refreshError?: string; errorCode?: string; error?: string } | undefined> {
     return readJson<{ status?: string; pid?: number } | undefined>(this.ocrJobPath(source), undefined);
   }
 
@@ -298,7 +394,7 @@ export class ManagedToolService {
 
   private projectRelative(value: string): string {
     if (typeof value !== "string" || !value || value.includes("\\") || value.split("/").some((part) => !part || part === "." || part === "..")) throw new ManagedToolError("invalid_project_file", "Use a non-empty workspace-relative path without traversal.");
-    return value;
+    return value.normalize("NFC");
   }
 
   private canonicalPath(value: string, root: "sources" | "work"): string {
@@ -343,7 +439,7 @@ export class ManagedToolService {
       if (!line.trim()) continue;
       let value: { itemId?: unknown; status?: unknown; note?: unknown; reviewedText?: unknown };
       try { value = JSON.parse(line) as typeof value; } catch { throw new ManagedToolError("invalid_ocr_state", "OCR review state is invalid."); }
-      if (typeof value.itemId !== "string" || corrections.has(value.itemId)) throw new ManagedToolError("invalid_ocr_state", "OCR review state is invalid.");
+      if (typeof value.itemId !== "string" || (corrections.has(value.itemId) && !(corrections.get(value.itemId)?.status === "unresolved" && value.status === "corrected" && typeof value.reviewedText === "string" && value.reviewedText.trim()))) throw new ManagedToolError("invalid_ocr_state", "OCR review state is invalid.");
       corrections.set(value.itemId, {
         ...(typeof value.status === "string" ? { status: value.status } : {}),
         ...(typeof value.note === "string" ? { note: value.note } : {}),
@@ -352,6 +448,13 @@ export class ManagedToolService {
     }
     return corrections;
   }
+}
+
+export function sourceProcessingDiagnostic(stderr: string): { code: string; message: string } | undefined {
+  if (/Source changed during processing|OCR artifacts are stale because the source changed/i.test(stderr)) {
+    return { code: "source_changed_during_processing", message: "The source changed during processing. Check the source version and repeat only the affected approved processing; do not report the old output as current." };
+  }
+  return undefined;
 }
 
 function processExists(pid: number): boolean {

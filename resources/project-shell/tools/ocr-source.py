@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 """EditorLM readable-text pipeline for one approved PDF or image source."""
 
+from registry_state import save_registry_state
 import argparse
 import hashlib
 import io
@@ -10,9 +11,10 @@ import platform
 import re
 import subprocess
 import sys
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
-from project_layout import require_evidence_source
+from project_layout import require_evidence_source, existing_project_path
 from runtime_guard import verify_managed_runtime
 
 verify_managed_runtime()
@@ -89,12 +91,7 @@ def read_registry(path):
 
 
 def save_state(project_root, registry, entry):
-    state = project_root / ".editorlm" / "state"
-    state.mkdir(parents=True, exist_ok=True)
-    registry["updatedAt"] = utc_now()
-    write_json(state / "source-registry.json", registry)
-    with (state / "processing-log.jsonl").open("a", encoding="utf-8") as log:
-        log.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    save_registry_state(project_root, registry, entry)
 
 
 def runtime_command():
@@ -633,7 +630,7 @@ def read_corrections(path):
         except json.JSONDecodeError as error:
             raise ValueError(f"Invalid corrections.jsonl line {line_number}.") from error
         item_id = item.get("itemId")
-        if not isinstance(item_id, str) or item_id in corrections:
+        if not isinstance(item_id, str) or (item_id in corrections and not (corrections[item_id].get("status") == "unresolved" and item.get("status") == "corrected" and clean(item.get("reviewedText", "")))):
             raise ValueError(f"Invalid or duplicate correction item on line {line_number}.")
         corrections[item_id] = item
     return corrections
@@ -681,6 +678,9 @@ def complete_review(project_root, relative_path, original, registry):
             raise ValueError(f"OCR review item {item_id} needs complete reviewedText.")
         if status == "unresolved" and not clean(correction.get("note", "")):
             raise ValueError(f"OCR review item {item_id} needs an uncertainty note.")
+        origin = correction.get("textOrigin", "original_verified")
+        if origin not in {"original_verified", "user_supplied_unverified"} or (origin == "user_supplied_unverified" and status != "corrected"):
+            raise ValueError(f"OCR review item {item_id} has invalid text origin.")
         page_mode = page_modes[item_id]
         if page_mode == "agent-vision" and status == "confirmed":
             raise ValueError(f"Agent-vision item {item_id} needs a complete corrected transcription or an unresolved note.")
@@ -724,6 +724,11 @@ def complete_review(project_root, relative_path, original, registry):
                 )
             metadata["ocrReviewItem"] = item_id
             metadata["visualReviewStatus"] = status
+            metadata["textOrigin"] = correction.get("textOrigin", "original_verified")
+            if metadata["textOrigin"] == "user_supplied_unverified":
+                kind = "user-supplied-transcription"
+                metadata["visualReviewStatus"] = "user-supplied-unverified"
+                review_marker = "[User-supplied text; not visually verified against the original.]"
         elif page["mode"] == "ocr":
             kind = "ocr-high-confidence"
         if review_marker:
@@ -732,12 +737,15 @@ def complete_review(project_root, relative_path, original, registry):
             metadata["ocrTsvPath"] = page["rawTsvPath"]
         append_page(lines, entries, relative_path, page["page"], text, kind, metadata)
 
-    canonical_text = "\n".join(lines).strip() + "\n"
-    parsed_path = artifact_root / "parsed-text.txt"
-    map_path = artifact_root / "location-map.json"
+    canonical_text = "\n".join(lines) + "\n"
+    generation_root = artifact_root / "generations" / uuid.uuid4().hex
+    generation_root.mkdir(parents=True, exist_ok=True)
+    parsed_path = generation_root / "parsed-text.txt"
+    map_path = generation_root / "location-map.json"
     parsed_path.write_text(canonical_text, encoding="utf-8")
     write_json(map_path, {
-        "schemaVersion": 3,
+        "schemaVersion": 4,
+        "pageCount": len(manifest["pages"]),
         "format": "pdf" if original.suffix.lower() == ".pdf" else "image",
         "sourcePath": relative_path,
         "parsedTextPath": relative_artifact(project_root, parsed_path),
@@ -755,6 +763,7 @@ def complete_review(project_root, relative_path, original, registry):
     registry["sources"][relative_path] = {
         "format": "pdf" if original.suffix.lower() == ".pdf" else "image",
         "lastProcessed": {
+            "sourceSha256": manifest["sourceFingerprint"],
             "sourceModifiedAtMs": stats.st_mtime_ns / 1_000_000,
             "sourceSizeBytes": stats.st_size,
             "processedAt": now,
@@ -806,7 +815,7 @@ def main():
         raise SystemExit("ocr_languages_invalid")
     project_root = Path(args.project_root).resolve()
     relative_path = source_path(project_root, args.source)
-    original = (project_root / Path(*PurePosixPath(relative_path).parts)).resolve()
+    original = existing_project_path(project_root, relative_path)
     try:
         original.relative_to((project_root / "sources").resolve())
     except ValueError as error:

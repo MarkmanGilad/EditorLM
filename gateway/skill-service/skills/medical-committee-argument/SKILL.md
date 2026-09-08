@@ -7,9 +7,9 @@ description: Cloud-managed workflow for preparing or revising source-grounded ad
 
 ## 1. Prepare
 
-1. First complete both Medical Evidence Classification steps: organize the entire approved scope, then summarize each impairment. Reuse existing records if complete and current.
+1. Load `editorlm-medical-evidence-classification` and apply its scope, coverage and resumption rules before summarizing impairments. If the medical lookup is unavailable, direct the user to enable the medical capability in EditorLM for this project and pause medical work.
 2. Load `editorlm-corpus`.
-3. Read `CORPUS_MAP.md`, `MEDICAL_REFERENCES_BY_IMPAIRMENT.md`, and `IMPAIRMENT_SUMMARY.md`.
+3. Read the corpus map, `.editorlm/knowledge/medical/MEDICAL_REFERENCES_BY_IMPAIRMENT.md`, and `work/IMPAIRMENT_SUMMARY.md`. Compare the index's explicit approved paths with current coverage versions and progress markers; complete only missing or stale sources before treating organization as final.
 4. Before drafting, verify that each impairment has a distinct candidate schedule path, a complete `Relevant documents` list in the references record, and a summary reflecting all listed documents in the summary record. For any omitted document, new impairment, or provision, return to classification and update references before the summary.
 5. Do not duplicate the map or timeline.
 6. Create a partial argument only on explicit request.
@@ -31,7 +31,7 @@ description: Cloud-managed workflow for preparing or revising source-grounded ad
 
 ## 4. Ground and qualify
 
-1. Link every factual assertion, date, quotation, and criterion mapping to an original location.
+1. Follow [Working references and delivery](../draft/references/source-references.md) for source-line citations and versions. Link impairment navigation to the summary's stable `editorlm-<id>` anchors; keep direct evidence citations for factual assertions, dates, quotations and criterion mappings.
 2. Cite conditions by provision ID and retain the currency warning.
 3. Never present a candidate percentage as the committee's result.
 4. Separate source text, user transcription, and uncertain interpretation.
@@ -40,10 +40,10 @@ description: Cloud-managed workflow for preparing or revising source-grounded ad
 
 ## 5. Update and deliver
 
-1. Before the argument or annex, update the evidence organization first, then the affected impairment summaries. Do not rewrite unchanged sections or duplicate the references lists in the summary or argument.
+1. Before the argument or annex, update affected evidence entries, then independently recheck the affected summary citations and versions. Do not rewrite unchanged sections or duplicate references lists. The internal index is exempt from incremental edit approvals; user documents retain their normal edit rules.
 2. Keep user documents under `work/` and internal records under `.editorlm/`.
 3. Ask approval for an agent-chosen annex/page list; do not ask for a complete user list.
-4. For Hebrew DOCX, use Finalize and its Hebrew reference.
+4. For delivery, load `editorlm-finalize` and its applicable references (`references/hebrew-docx.md` for Hebrew DOCX). Prepare the separate delivery copy; remove links to the internal index while retaining converted direct citations. Create plans or verification reports only when requested.
 
 ## 6. Hand off
 

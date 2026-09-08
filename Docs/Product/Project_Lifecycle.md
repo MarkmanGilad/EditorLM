@@ -32,7 +32,7 @@ Normal folder
 
 - **Normal folder:** any folder opened in VS Code; EditorLM has not created project artifacts.
 - **Usage consent accepted:** the user has acknowledged ChatGPT-account usage and EditorLM token costs. This is required once per installation and does not authorize a future token purchase.
-- **EditorLM account active:** the user has completed EditorLM passwordless sign-in and has an active beta invitation/allowance or later paid entitlement. No project data has been uploaded or created by this step.
+- **EditorLM account active:** the user has completed EditorLM passwordless sign-in and holds the free beta allowance (2,000,000 embedding tokens per verified account) or a later paid entitlement. No project data has been uploaded or created by this step.
 - **Initialized project:** project layout, native EditorLM skill envelopes, and `AGENTS.md` exist. Sources may still be absent or unprocessed.
 - **Subject ready:** a compact Codex-created Project Subject is saved and explicitly approved to direct Source Processing.
 - **Sources ready:** source files are present in `sources/` or its subfolders; EditorLM has automatically completed Basic Source Processing or shown a local failure/status.
@@ -47,11 +47,11 @@ For a new project, Stage 1 is complete when project setup is finished. Stage 2 i
 
 Before EditorLM account sign-in or project setup, the user accepts the two usage acknowledgements. The Windows installer records them directly; a VSIX-only installation presents the same first-run gate. The user then creates or signs in to an EditorLM account.
 
-During the invite-only beta, the user needs an active invitation and receives a free server-configured allowance. When payment is enabled later, the same screen can offer checkout or a customer portal; EditorLM does not collect card data. EditorLM account access is separate from the user's ChatGPT/Codex sign-in, and it stores no project documents, paths, summaries, vectors, or Codex conversations.
+In the free beta any verified e-mail address may register from inside EditorLM and receives the server-configured 2,000,000-token allowance; exhausted users request more from My Account and the owner replenishes manually. When payment is enabled later, the same screen can offer checkout or a customer portal; EditorLM does not collect card data. EditorLM account access is separate from the user's ChatGPT/Codex sign-in, and it stores no project documents, paths, summaries, vectors, or Codex conversations.
 
 ## Initialize a project
 
-After the EditorLM account is active, the user selects **Set Up EditorLM Project** in the EditorLM panel. It opens the local setup choices. Until then, the panel shows account status and sign-in guidance instead of local setup choices. After initialization, the panel has no workflow or settings buttons.
+After the EditorLM account is active, the setup page collects the interface language, the agent host(s) — Codex, Claude Code or both — any optional package and OCR languages, then a project folder through VS Code's native folder chooser; the selected components are installed and verified locally before setup completes ([Stage 21](../Implementation/21_Capability_Packages_and_Agent_Selection.md)). Until then, the panel shows account status and sign-in guidance. After initialization, the panel has no workflow buttons; its footer offers Settings (components and languages), Account and Help.
 
 ### New or empty folder
 
@@ -76,10 +76,10 @@ Initialization creates:
 
 ```text
 sources/
-  excluded/
+work/
 user Skills/
-.agents/
-  skills/editorlm-*/
+.agents/skills/editorlm-*/        # when Codex is selected
+.claude/skills/editorlm-*/        # when Claude Code is selected
 .editorlm/
   knowledge/corpus/
   processed/
@@ -87,15 +87,16 @@ user Skills/
   tools/
   PROJECT_MAP.md
   WORK_LOG.md
-AGENTS.md
+AGENTS.md                         # Codex router
+CLAUDE.md                         # Claude Code router (when selected)
 .vscode/
 ```
 
-`.agents/skills/editorlm-*/` contains EditorLM-managed native activation envelopes. Each meaningful envelope calls `get_skill(name)` and receives the complete matching authenticated server instructions in one response; no complete managed body is stored in the project. After source processing, Resolve Unclear Sources presents every unresolved page or document for a clearer original or user transcription; only then are completed sources embedded. Evidence Review then creates `work/EVIDENCE_GAPS.md`, offers source-grounded research and missing-document completion, and hands off to Plan, Draft, combined Review and Verify, and Finalize. User skills remain local and preserved under `user Skills/`.
+`.agents/skills/editorlm-*/` and `.claude/skills/editorlm-*/` contain EditorLM-managed native activation envelopes for the selected hosts. Each meaningful envelope calls `get_skill(name)` and receives the complete matching authenticated server instructions in one response; no complete managed body is stored in the project. After source processing, Resolve Unclear Sources presents every unresolved page or document for a clearer original or user transcription; only then are completed sources embedded. Evidence Review then creates `work/EVIDENCE_GAPS.md`, offers source-grounded research and missing-document completion, and hands off to Plan, Draft, combined Review and Verify, and Finalize. User skills remain local and preserved under `user Skills/`.
 
 Native envelopes and user skills are ordinary files, not SQLite records. Complete EditorLM-managed bodies are versioned server files, not a local skills database. A future user-level “My Skills” library may add a file-copy convenience after Codex's supported user-level skill discovery is validated.
 
-`.editorlm/PROJECT_MAP.md` is the readable entry point for Codex. Root-level `AGENTS.md` directs Codex to read it for source-grounded work. It links `work/PROJECT_SUBJECT.md` and `work/PLAN.md`, `sources/`, `sources/excluded/`, the corpus map, work log, managed tools, native EditorLM envelopes, and user skills. It states that `sources/excluded/` is outside the active corpus and must not be used as evidence unless the user explicitly requests it. It is navigation, not a second chat history or database.
+`.editorlm/PROJECT_MAP.md` is the readable entry point for Codex. Root-level `AGENTS.md` directs Codex to read it for source-grounded work. It links `work/PROJECT_SUBJECT.md` and `work/<document-id>.PLAN.md`, `sources/`, `sources/excluded/`, the corpus map, work log, managed tools, native EditorLM envelopes, and user skills. It states that `sources/excluded/` is outside the active corpus and must not be used as evidence unless the user explicitly requests it. It is navigation, not a second chat history or database.
 
 ## Agent-led workflow
 
@@ -106,7 +107,7 @@ The agent-led workflow is proactive but never compulsory. The EditorLM panel say
 3. **If sources exist and no Project Subject file exists:** Codex activates `editorlm-project-subject`, loads its complete server body, and helps the user define it.
 4. **When Project Definition is agreed:** Codex assesses Source Processing, recommends the smallest useful scope, and obtains explicit approval before processing or provider use.
 5. **After Source Processing:** Codex runs the evidence-gap check before proposing a plan. It asks whether to add missing material, explicitly authorize a web search, or proceed without it.
-6. **After each approved milestone:** Codex suggests one next action—Plan, Draft, Review and Verify, or Finalize—without automatically writing artifacts. It never creates `work/PLAN.md` merely because the user requested a document. If the user chooses direct drafting or finalization, Codex proceeds within the stated scope and records unverified limitations. Every created or updated user-facing document is reported with both its file name and containing folder.
+6. **After each approved milestone:** Codex suggests one next action—Plan, Draft, Review and Verify, or Finalize—without automatically writing artifacts. It never creates `work/<document-id>.PLAN.md` merely because the user requested a document. If the user chooses direct drafting or finalization, Codex proceeds within the stated scope and records unverified limitations. Every created or updated user-facing document is reported with both its file name and containing folder.
 
 The application does not initiate workflow prompts, suggestions, or artifact views. Codex provides those directions from project skills and must not silently process files, use external material, or apply file edits outside the relevant approval boundary. EditorLM embedding and semantic-query calls use the standing installation consent and therefore need no repeated prompt.
 
@@ -116,7 +117,7 @@ The same evidence-gap rule continues during research, planning, drafting, review
 
 Before the first normal Source Processing run, the user and Codex create `work/PROJECT_SUBJECT.md` through their normal chat, skill, and file-writing workflow. Its body is one prose paragraph of 3–5 complete sentences and no more than 120 words. It contains only the intended output, central question or thesis, relevant perspective or audience, and how sources should support the work. It contains no headings, lists, sections, source summaries, background narrative, or detailed requirements.
 
-Later skills use the compact subject without expanding it, while detailed requirements and decisions stay in original sources or move into `work/PLAN.md`.
+Later skills use the compact subject without expanding it, while detailed requirements and decisions stay in original sources or move into `work/<document-id>.PLAN.md`.
 
 ## Source Processing lifecycle
 
@@ -124,7 +125,7 @@ Users add or change source files through Windows or the standard VS Code Explore
 
 For the normal first run, Codex recommends an approved Project Subject, assesses the registered corpus, proposes the smallest useful scope, and waits for approval. If the user instead instructs Codex to process one named existing source, Codex notes the omitted recommendation and processes only that source in the same response without another choice question or broader-corpus inspection. Source Processing records which source versions, context, processing type, and scope produced each result.
 
-For an exceptionally long approved source, byte size is only a preliminary warning. Codex uses recorded or locally measured readable-text metrics, inspects the table of contents, headings, location map, and selected ranges incrementally, and chooses coherent boundaries. It creates exact physical derived sections plus a document map before full reading or summarization, processes one section at a time, and synthesizes the document-level summaries from those section summaries. EditorLM does not implement a smart splitter, and the sections do not become separate registered sources.
+For a long approved source, Codex reads numbered canonical ranges and incrementally updates one combined `GENERAL_SUMMARY.md`. Searchable chapter/topic headings and canonical line ranges allow focused navigation. All contexts known at initial processing are included together. Before reporting completion, Codex checks full coverage and testimony across ranges; it creates no physical sections or separate document map.
 
 Codex reports completed and failed work through the knowledge artifacts and its response. It documents failures, exclusions, or postponed sources before writing the corpus completion marker.
 
@@ -135,7 +136,7 @@ A user can create a new context for the same source corpus—for example, a diff
 Creating a new context:
 
 - preserves the existing source files, chunks, embeddings, corpus map, and general summaries when the source versions are unchanged;
-- asks Codex to create new context-directed summaries for the selected scope; it does not rebuild or adjust the RAG index;
+- only after initial processing is complete and the user approves a newly introduced context, creates a separate context summary for the selected scope; it does not rebuild or adjust the RAG index;
 - preserves previous context-directed summaries for comparison and reuse;
 - never replaces or deletes previous context artifacts without explicit confirmation.
 
@@ -147,7 +148,7 @@ A source-file change invalidates only the generated information derived from tha
 EditorLMProject/
 ├── sources/                       # Evidence except the four direct reserved subtrees
 │   ├── starter/                   # Optional protected starting documents; not evidence
-│   ├── excluded/                  # Visible user holding folder; not processed or indexed
+│   ├── excluded/                  # Optional user holding folder; not processed or indexed
 │   ├── examples/                  # Optional result examples; not evidence
 │   └── templates/                 # Optional user formatting templates; not evidence
 ├── work/                          # Every editable or generated artifact and format
@@ -160,7 +161,7 @@ EditorLMProject/
 └── .vscode/                       # Workspace settings
 ```
 
-`work/`, `sources/excluded/`, and the empty root-level `user Skills/` directory are created during setup. The `.editorlm`, `.agents`, and `.claude` parents are hidden completely in the normal Explorer view. User skills are not evidence and do not generate misplaced-source warnings. The optional starter, examples and templates folders are created only when needed. All four direct reserved source subtrees are excluded from evidence registration. A same-named folder deeper in an evidence tree is not reserved. This pre-release layout does not migrate former user-skill or excluded directories.
+`sources/`, `work/` and the empty root-level `user Skills/` directory are created during setup; `sources/excluded/` is optional and created by the user when needed. The `.editorlm`, `.agents`, and `.claude` parents are hidden completely in the normal Explorer view. User skills are not evidence and do not generate misplaced-source warnings. The optional starter, examples and templates folders are created only when needed. All four direct reserved source subtrees are excluded from evidence registration. A same-named folder deeper in an evidence tree is not reserved. This pre-release layout does not migrate former user-skill or excluded directories.
 
 After first setup, Done opens a short, localized Getting Started guide with folder
 purposes and the recommended workflow. It is closable and can be reopened through

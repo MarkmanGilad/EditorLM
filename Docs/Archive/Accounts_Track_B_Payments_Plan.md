@@ -1,9 +1,11 @@
+> **Archived on 2026-09-06.** The Track B payment plan now lives, together with the company-account decisions, in [Accounts and Billing — Future Plans](../Accounts_and_Billing/Future_Plans.md). This copy is retained for history only.
+
 # Track B — Payments
 
 ## Status and boundaries
 
 - Status: **deferred to a later paid release**, by the owner's latest 2026-09-05 decision. The current deliverable is a free Windows beta for friends/company testers: 2M embedding tokens and owner-managed replenishment. Users pay Codex/Claude directly. Do not implement or expose Checkout/subscriptions for this beta; keep checkout disabled. The stages below are the future payment plan, not current release blockers.
-- Parent: [roadmap](01_Overview.md). Policy: [account/billing plan](00_Accounts_Signup_and_Billing_Plan.md).
+- Parent: [roadmap](../Accounts_and_Billing/01_Overview.md). Policy: [account/billing plan](../Accounts_and_Billing/00_Accounts_Signup_and_Billing_Plan.md).
 - Reuse the ledger, account service, admin boundary and monitoring from Track A. Do not add a second balance system or put a payment provider on the embedding hot path.
 - Stripe is the planned integration, subject to seller/provider fit. A different provider requires an explicit decision, not an implementation workaround.
 

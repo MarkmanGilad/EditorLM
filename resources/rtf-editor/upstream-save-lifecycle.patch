@@ -1,0 +1,126 @@
+diff --git a/media/editor.ts b/media/editor.ts
+index 4ea5f68..2270791 100644
+--- a/media/editor.ts
++++ b/media/editor.ts
+@@ -732,6 +732,14 @@ function setupUIHandlers() {
+ 
+ function createToolbar(container: HTMLElement) {
+   container.innerHTML = '';
++  const saveButton = document.createElement('button');
++  saveButton.className = 'toolbar-btn';
++  saveButton.id = 'save-document-btn';
++  saveButton.type = 'button';
++  saveButton.title = 'Save document / שמירה (Ctrl+S)';
++  saveButton.setAttribute('aria-label', 'Save document');
++  saveButton.textContent = '💾 Save';
++  container.appendChild(saveButton);
+ 
+   // Text formatting group
+   const formatGroup = document.createElement('div');
+@@ -821,6 +829,7 @@ function createToolbar(container: HTMLElement) {
+ 
+ function attachToolbarEventListeners() {
+   if (!editor) return;
++  document.getElementById('save-document-btn')?.addEventListener('click', requestManualSave);
+ 
+   // Prevent toolbar buttons from stealing keyboard focus on `mousedown`.
+   // Browsers focus the clicked control before firing `click`, which makes
+@@ -1803,6 +1812,25 @@ function setupSaveOnCloseHandlers() {
+   window.addEventListener('beforeunload', () => { saveContent(); });
+ }
+ 
++function requestManualSave() {
++  if (!editor || isLoadingContent) return;
++  vscode.postMessage({
++    type: 'requestSaveNow',
++    ...(pendingUserSave ? { html: editor.getHTML(), mermaidSources } : {}),
++  } as MessageFromWebview);
++  pendingUserSave = false;
++}
++
++// Match the physical key too: with a Hebrew layout event.key is not "s".
++document.addEventListener('keydown', (event: KeyboardEvent) => {
++  if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey &&
++      (event.code === 'KeyS' || event.key.toLowerCase() === 's')) {
++    event.preventDefault();
++    event.stopPropagation();
++    requestManualSave();
++  }
++}, true);
++
+ function saveContent() {
+   if (!editor || isLoadingContent || !pendingUserSave) return;
+ 
+@@ -1811,14 +1839,6 @@ function saveContent() {
+   // LOG THE FULL HTML FOR DEBUGGING
+   console.log('[SaveContent] Full HTML being sent to extension:', html);
+ 
+-  // Check if content is empty - if so, try to redo to restore content
+-  const textContent = editor.state.doc.textContent.trim();
+-  if (!textContent || html === '<p></p>' || html === '<p style="text-align: right;"></p>') {
+-    console.log('[SaveContent] Content is empty, attempting redo to restore');
+-    editor.commands.redo();
+-    return; // Don't save empty content
+-  }
+-
+   // Log image tags in the HTML
+   const imgMatches = html.match(/<img[^>]*>/gi);
+   if (imgMatches) {
+diff --git a/src/editors/MarkdownWordEditorProvider.ts b/src/editors/MarkdownWordEditorProvider.ts
+index 24096b6..6c4bb5f 100644
+--- a/src/editors/MarkdownWordEditorProvider.ts
++++ b/src/editors/MarkdownWordEditorProvider.ts
+@@ -91,7 +91,9 @@ export class MarkdownWordEditorProvider implements vscode.CustomEditorProvider {
+     });
+ 
+     webviewPanel.webview.onDidReceiveMessage((message: MessageFromWebview) => {
+-      this.handleWebviewMessage(message, webviewDocument, webviewPanel);
++      void this.handleWebviewMessage(message, webviewDocument, webviewPanel).catch(error => {
++        void vscode.window.showErrorMessage(`Unable to save or update the Markdown document: ${error}`);
++      });
+     });
+   }
+ 
+@@ -134,7 +136,7 @@ export class MarkdownWordEditorProvider implements vscode.CustomEditorProvider {
+     };
+   }
+ 
+-  private handleWebviewMessage(
++  private async handleWebviewMessage(
+     message: MessageFromWebview,
+     document: WebviewDocument,
+     panel: vscode.WebviewPanel
+@@ -169,16 +171,16 @@ export class MarkdownWordEditorProvider implements vscode.CustomEditorProvider {
+         break;
+ 
+       case 'contentChanged':
+-        console.log('[DEBUG] contentChanged received, HTML length:', (message.html || '').length);
+-        console.log('[DEBUG] HTML sample:', (message.html || '').substring(0, 1000));
+-        document.updateContent(message.html || '', message.mermaidSources || {});
+-        console.log('[DEBUG] Calling save()');
+-        document.save();
+-        console.log('[DEBUG] Save completed');
+-        break;
+-
+       case 'requestSaveNow':
+-        document.save();
++        if (message.html !== undefined) {
++          document.updateContent(message.html, message.mermaidSources || {});
++          this._onDidChangeCustomDocument.fire({ document });
++        }
++        // Let VS Code invoke saveCustomDocument and clear its dirty indicator.
++        // Direct disk writes bypass that lifecycle and leave a stale dirty tab.
++        if (!await vscode.workspace.save(document.uri)) {
++          throw new Error('VS Code did not complete the save. The document remains unsaved.');
++        }
+         break;
+ 
+       case 'updateMermaid':
+@@ -858,6 +860,7 @@ class WebviewDocument extends vscode.Disposable implements vscode.CustomDocument
+       this._contentHash = hashContent(this._documentData);
+     } catch (error) {
+       vscode.window.showErrorMessage(`Failed to save file: ${error}`);
++      throw error;
+     }
+   }
+ 

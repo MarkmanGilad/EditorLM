@@ -4,11 +4,12 @@ export interface PdfPageTarget {
   absolutePath: string;
   page: number;
   relativePath: string;
+  projectRoot: string;
 }
 
 export function resolvePdfPageTarget(workspaceRoot: string, query: string): PdfPageTarget {
   const parameters = new URLSearchParams(query);
-  const requestedPath = parameters.get("path")?.trim();
+  const requestedPath = parameters.get("path")?.normalize("NFC");
   const pageText = parameters.get("page")?.trim();
 
   if (!requestedPath || !pageText) {
@@ -35,6 +36,7 @@ export function resolvePdfPageTarget(workspaceRoot: string, query: string): PdfP
 
   return {
     absolutePath,
+    projectRoot: root,
     page,
     relativePath: relativePath.split(path.sep).join("/"),
   };
@@ -47,6 +49,6 @@ export function buildPdfPageLink(relativePath: string, page: number): string {
   if (!Number.isSafeInteger(page) || page < 1) {
     throw new Error("The PDF page number must be a positive integer.");
   }
-  const parameters = new URLSearchParams({ path: relativePath, page: String(page) });
+  const parameters = new URLSearchParams({ path: relativePath.normalize("NFC"), page: String(page) });
   return `vscode://editorlm.editorlm/open-pdf?${parameters.toString()}`;
 }

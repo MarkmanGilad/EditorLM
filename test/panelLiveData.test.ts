@@ -11,7 +11,7 @@ function fixture(): panel.EditorLmPanelState {
       status: "active", allowance_tokens: 2000000, used_tokens: 100, reserved_tokens: 50,
       model: "text-embedding-3-large", pricing_version: "fixture", input_microusd_per_million_tokens: 130000,
     }]) }, sourceInventory: { unprocessed: [{ path: "sources/test.pdf" }], unsupported: [],
-      needsPlacementReview: [], excludedCount: 0 },
+      needsPlacementReview: [], pathCollisions: [], excludedCount: 0 },
     basicProcessing: { registered: 0, failed: 0, pendingRegistration: 1 } };
 }
 
@@ -35,7 +35,7 @@ test("routine source/balance data changes keep the layout; real transitions stil
 
 test("live text updates use current counters/localized labels without leaking source paths", () => {
   const state = fixture();
-  assert.deepEqual(panel.getPanelData(state).metrics, ["1", "0", "1", "0", "0", "0", "0"]);
+  assert.deepEqual(panel.getPanelData(state).metrics, ["1", "0", "1", "0", "0", "0", "0", "0"]);
   assert.equal(panel.getPanelData(state).texts.available, "1,999,850");
   assert.equal(panel.getPanelData(state).texts.used, "Used: 100");
   state.interfaceLocale = "he";
@@ -49,7 +49,7 @@ test("webview patches only text, rejects old documents, and rearms one expiry ti
   const state = fixture(), messages: any[] = [], timers = new Map<number, () => void>();
   let receive!: (event: any) => void, timerId = 0;
   const nodes = Object.keys(panel.getPanelData(state).texts).map(key => ({ dataset: { panelText: key }, textContent: "old" }));
-  const metrics = Array.from({ length: 7 }, () => ({ textContent: "old" }));
+  const metrics = Array.from({ length: 8 }, () => ({ textContent: "old" }));
   const script = [...panel.getEditorLmPanelHtml(state, 7).matchAll(/<script nonce="[^"]+">([\s\S]*?)<\/script>/g)][1][1];
   runInNewContext(script, { vscode: { postMessage: (m: any) => messages.push(m) },
     window: { addEventListener: (event: string, callback: any) => { assert.equal(event, "message"); receive = callback; } },
@@ -118,4 +118,11 @@ test("provider posts live data without assigning html and recovers latest data o
   assert.equal(messages.at(-1).texts.used, "נוצלו: 400");
   await provider.render();
   assert.equal(writes, 2, "Identical state still does not rerender");
+});
+
+test("source name collisions have a separate live registration metric", () => {
+  const state = fixture();
+  state.sourceInventory!.pathCollisions = [{path: "sources/é.md", physicalPaths: ["sources/é.md", "sources/e\u0301.md"]}];
+  assert.equal(panel.getPanelData(state).metrics[5], "1");
+  assert.match(panel.getEditorLmPanelHtml(state), /Conflicting source names/);
 });

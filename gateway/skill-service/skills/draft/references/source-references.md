@@ -1,0 +1,27 @@
+# Working references and delivery
+
+- Select sources through corpus → summary headings → canonical ranges → original locations. Summaries navigate; original evidence supports claims.
+- In multi-source Markdown use `[sources/path#L12-L25]` or `[sources/path#L12]`. Encode `%`, `[`, `]`, `#` inside paths; leave Hebrew and spaces readable. Use one raw `#L` delimiter.
+- Keep one `<!-- editorlm-source-versions: {"schemaVersion":1,"sources":{...}} -->` comment. Each decoded NFC source path maps to the exact `{sourceSha256, canonicalTextSha256}` returned when read.
+- Recheck every affected citation before changing a source's recorded version. Never relabel old findings with a fresh hash.
+- Registered source summaries use `[L12-L25]` and their registry version instead; do not duplicate metadata.
+- Only code spans and fenced blocks are literal examples. Indentation alone does not hide citations; fence indented code examples. A citation used as a link label is checked both as a citation and a link.
+- Run `editorlm_check_references` with `documents` for technical checks. Resolve reported failures; report unchecked or stale items honestly. This does not verify claims.
+- Use explicit working anchors such as `<a id="editorlm-findings"></a>` and `#editorlm-findings`; do not invent heading slugs.
+- Local Markdown links with fragments resolve relative to the linking file; anchors must exist exactly once in the target file. The same ID may occur once in each file. A local file's existence alone does not validate its fragment.
+- Version entries require an existing canonical text and full SHA-256 strings. The checker does not compare an approved scope or detect missing coverage; specialized skills own any coverage meaning of additional version entries.
+
+## Requested artifacts
+
+- Draft directly when writing is requested. Create a plan, gap review or separate verification only when requested.
+- Share one unique document ID across `work/<id>.md`, `<id>.PLAN.md`, `<id>.VERIFICATION.md`, `<id>.delivery.md` and exported formats. Identify the target document in a plan or verification; never overwrite another document's artifacts.
+- Limit review to the requested scope. A research answer may stay in chat.
+
+## Finalize
+
+- Prepare `work/<id>.delivery.md` separately; preserve working Markdown and its version metadata. Refresh the delivery copy after substantive changes.
+- Replace citations with source name + checked physical page/location using `editorlm_read_source_text`. Preserve uncertainty when exact original locations are unavailable.
+- Remove internal version metadata. Convert working anchors/links to supported output references, or readable section labels without links.
+- Send the prepared copy to the finalizer; it does not resolve citations. Use `render_only` for an existing DOCX.
+- Check output structure, remaining links, footnotes and text boxes; no active reserved references or internal metadata may remain. Literal code examples may remain.
+- Perform available visual checks and state limitations. Report actual content-verification status; do not create a verification report merely to deliver.

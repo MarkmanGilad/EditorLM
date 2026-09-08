@@ -1,3 +1,6 @@
+import { readSourcePathCollisions, type PathCollisionStatus } from "../sources/sourceDiscovery.js";
+import { existingProjectPath, withProjectPathCache } from "../shared/projectPaths.js";
+import { readSourceRegistry, sourceComplete, currentSourceVersion, sameVersion, type RegistryRecord } from "../sources/sourceRegistry.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { canonicalEvidenceSourcePath, readProjectLayoutVersion, requireCanonicalEvidenceSourcePaths } from "../core/projectLayout.js";
@@ -5,41 +8,28 @@ import { canonicalEvidenceSourcePath, readProjectLayoutVersion, requireCanonical
 import { getSourceFormat, isDirectTextSourcePath } from "../shared/sourceFormats.js";
 import { atomicWrite } from "../shared/atomicWrite.js";
 import { fingerprintSource, normalizeRelativePath, sha256 } from "./fingerprints.js";
-import { EmbeddingIndexStore } from "./indexStore.js";
+
 import type { AccountAllowanceSnapshot, EmbeddableSource, SourceLocation } from "./models.js";
 
-const readinessValidatorVersion = 1;
+
 
 interface SourceRegistry {
   schemaVersion: number;
   sources: Record<string, SourceRecord>;
 }
 
-interface SourceRecord {
-  format?: string;
-  lastProcessed?: {
-    sourceModifiedAtMs?: number;
-    sourceSizeBytes?: number;
-    parsedTextPath?: string;
-    locationMapPath?: string;
-  };
-  lastAttempt?: { outcome?: string };
-}
+type SourceRecord = RegistryRecord;
 
 interface LocationMap {
-  schemaVersion?: 1 | 2 | 3;
+  schemaVersion?: 1 | 2 | 3 | 4;
   sourcePath?: string;
   entries?: SourceLocation[];
 }
 
-interface CorpusMapState {
-  mappedSourcePaths: string[];
-  individuallyProcessedSourcePaths: string[];
-  sourceProcessingComplete: boolean;
-}
-
 export interface CorpusProcessingStatus {
+  pathCollisions: PathCollisionStatus[];
   registeredSources: number;
+  processedSources: number;
   corpusMappedSources: number;
   mappedSourcePaths: string[];
   sourceProcessingComplete: boolean;
@@ -47,154 +37,78 @@ export interface CorpusProcessingStatus {
 }
 
 export async function readCorpusProcessingStatus(projectRoot: string): Promise<CorpusProcessingStatus> {
+  return withProjectPathCache(async () => {
   const root = path.resolve(projectRoot);
   const layoutVersion = await readProjectLayoutVersion(root);
   await assertInitializedProject(root);
-  const corpusMap = await readCorpusMap(root);
-  let registry: SourceRegistry;
-  try {
-    registry = await readJson<SourceRegistry>(path.join(root, ".editorlm", "state", "source-registry.json"));
-  } catch {
-    return { registeredSources: 0, corpusMappedSources: 0, mappedSourcePaths: [], sourceProcessingComplete: false, embeddableSources: 0 };
-  }
-  if (registry.schemaVersion !== 1 || !registry.sources) throw new Error("The EditorLM source registry is invalid.");
+  const registry = await readSourceRegistry(root);
+  const pathCollisions = await readSourcePathCollisions(root, layoutVersion);
   const registeredPaths = validatedRegistryPaths(registry, layoutVersion);
-  const mapState = inspectCorpusMap(corpusMap, registeredPaths);
-  const readinessScope = mapState.sourceProcessingComplete
-    ? mapState.mappedSourcePaths
-    : mapState.individuallyProcessedSourcePaths;
-  const store = new EmbeddingIndexStore(root);
-  let readiness: boolean[];
-  try {
-    readiness = await Promise.all(readinessScope.map((relativePath) =>
-      isEmbeddableRecordReadyForStatus(root, relativePath, registry.sources[relativePath]!, store)));
-  } finally {
-    store.close();
-  }
+  const complete = await Promise.all(registeredPaths.map(source => sourceComplete(root, source, registry.sources[source]!)));
+  const completedPaths = registeredPaths.filter((_, i) => complete[i]);
+  // Map presence is diagnostic only; completion never depends on generated Markdown.
+  const corpusMap = await readCorpusMap(root);
+  const mappedSourcePaths = registeredPaths.filter(source => corpusMap.includes(source));
+  const ready = await Promise.all(completedPaths.map(async source => {
+    try { await loadEmbeddableSourceRecord(root, source, registry.sources[source]); return true; }
+    catch { return false; }
+  }));
+  const readyCount = ready.filter(Boolean).length;
   return {
+    pathCollisions,
     registeredSources: registeredPaths.length,
-    corpusMappedSources: mapState.mappedSourcePaths.length,
-    mappedSourcePaths: mapState.mappedSourcePaths,
-    sourceProcessingComplete: mapState.sourceProcessingComplete,
-    embeddableSources: readiness.filter(Boolean).length,
+    processedSources: readyCount,
+    corpusMappedSources: mappedSourcePaths.length,
+    mappedSourcePaths,
+    sourceProcessingComplete: pathCollisions.length === 0 && registeredPaths.length > 0 && readyCount === registeredPaths.length,
+    embeddableSources: readyCount,
   };
+  });
 }
 
 export async function loadEmbeddableSources(projectRoot: string, requestedPaths?: readonly string[]): Promise<EmbeddableSource[]> {
+  return withProjectPathCache(async () => {
   const root = path.resolve(projectRoot);
   const layoutVersion = await readProjectLayoutVersion(root);
   await assertInitializedProject(root);
-  const corpusMap = await readCorpusMap(root);
-  const registry = await readJson<SourceRegistry>(path.join(root, ".editorlm", "state", "source-registry.json"));
-  if (registry.schemaVersion !== 1 || !registry.sources) throw new Error("The EditorLM source registry is invalid.");
-
+  const registry = await readSourceRegistry(root);
   const available = validatedRegistryPaths(registry, layoutVersion);
-  const mapState = inspectCorpusMap(corpusMap, available);
-  if (!mapState.sourceProcessingComplete && requestedPaths === undefined) {
+  if (requestedPaths === undefined && (await Promise.all(available.map(source => sourceComplete(root, source, registry.sources[source]!)))).some(ready => !ready)) {
     throw new Error("Name an explicit processed-source scope while corpus Source Processing is incomplete.");
   }
-  const selected = requestedPaths === undefined
-    ? mapState.mappedSourcePaths
-    : [...new Set(requestedPaths.map((value) => validateSourcePath(value, layoutVersion)))].sort();
-  if (selected.length === 0) throw new Error("No registered sources were selected.");
-
+  const selected = requestedPaths === undefined ? available
+    : [...new Set(requestedPaths.map(value => validateSourcePath(value, layoutVersion)))].sort();
+  if (!selected.length) throw new Error("No registered sources were selected.");
   const sources: EmbeddableSource[] = [];
   for (const relativePath of selected) {
     const record = registry.sources[relativePath];
-    if (!mapState.mappedSourcePaths.includes(relativePath)) {
-      throw new Error(`Source has no completed corpus-map entry: ${relativePath}`);
-    }
-    if (!mapState.sourceProcessingComplete && !mapState.individuallyProcessedSourcePaths.includes(relativePath)) {
-      throw new Error(`Source Processing is not complete for the selected source: ${relativePath}`);
+    if (!record || !await sourceComplete(root, relativePath, record)) {
+      throw new Error(`Source Processing is not complete or current for the selected source: ${relativePath}`);
     }
     sources.push(await loadEmbeddableSourceRecord(root, relativePath, record));
   }
   return sources;
-}
-
-async function isEmbeddableRecordReadyForStatus(
-  root: string,
-  relativePath: string,
-  record: SourceRecord,
-  store: EmbeddingIndexStore,
-): Promise<boolean> {
-  const inputSignature = await createReadinessInputSignature(root, relativePath, record);
-  const cached = store.cachedReadiness(relativePath, inputSignature);
-  if (cached !== undefined) return cached;
-
-  let ready = false;
-  try {
-    await loadEmbeddableSourceRecord(root, relativePath, record);
-    ready = true;
-  } catch {
-    ready = false;
-  }
-  store.cacheReadiness({ sourcePath: relativePath, inputSignature, ready });
-  return ready;
-}
-
-async function createReadinessInputSignature(root: string, relativePath: string, record: SourceRecord): Promise<string> {
-  const canonicalRelative = record.lastProcessed?.parsedTextPath ?? relativePath;
-  const locationMapRelative = record.lastProcessed?.locationMapPath;
-  const [originalStat, canonicalStat, locationMapStat] = await Promise.all([
-    statSignature(root, relativePath),
-    canonicalRelative === relativePath ? statSignature(root, relativePath) : statSignature(root, canonicalRelative),
-    locationMapRelative ? statSignature(root, locationMapRelative) : Promise.resolve(null),
-  ]);
-  return sha256(JSON.stringify({
-    readinessValidatorVersion,
-    relativePath,
-    registry: {
-      format: record.format ?? null,
-      lastAttemptOutcome: record.lastAttempt?.outcome ?? null,
-      sourceModifiedAtMs: record.lastProcessed?.sourceModifiedAtMs ?? null,
-      sourceSizeBytes: record.lastProcessed?.sourceSizeBytes ?? null,
-      parsedTextPath: record.lastProcessed?.parsedTextPath ?? null,
-      locationMapPath: locationMapRelative ?? null,
-    },
-    originalStat,
-    canonicalStat,
-    locationMapStat,
-  }));
-}
-
-async function statSignature(root: string, relativePath: string): Promise<Record<string, unknown>> {
-  try {
-    const stats = await fs.stat(resolveInside(root, relativePath));
-    return {
-      exists: true,
-      size: stats.size,
-      mtimeMs: stats.mtimeMs,
-      ctimeMs: stats.ctimeMs,
-      isFile: stats.isFile(),
-    };
-  } catch (error) {
-    return {
-      exists: false,
-      errorCode: typeof error === "object" && error && "code" in error ? String(error.code) : "unknown",
-    };
-  }
+  });
 }
 
 async function loadEmbeddableSourceRecord(root: string, relativePath: string, record: SourceRecord | undefined): Promise<EmbeddableSource> {
   if (!record || record.lastAttempt?.outcome !== "processed" || !record.lastProcessed) {
     throw new Error(`Source is not registered and ready: ${relativePath}`);
   }
-  const originalPath = resolveInside(root, relativePath);
+  const originalPath = await existingProjectPath(root, relativePath);
   const stats = await fs.stat(originalPath);
-  if (record.lastProcessed.sourceSizeBytes !== stats.size
-    || Math.abs((record.lastProcessed.sourceModifiedAtMs ?? -1) - stats.mtimeMs) >= 1) {
+  if (!record.navigation || !sameVersion(record.navigation.version, await currentSourceVersion(root, relativePath, record))) {
     throw new Error(`Source changed after registration and must be reconciled: ${relativePath}`);
   }
   const canonicalRelative = record.lastProcessed.parsedTextPath ?? relativePath;
   if (!record.lastProcessed.parsedTextPath && !isDirectTextSourcePath(relativePath)) {
     throw new Error(`Source requires local conversion before embedding: ${relativePath}`);
   }
-  const canonicalPath = resolveInside(root, canonicalRelative);
-  const text = (await fs.readFile(canonicalPath, "utf8")).replace(/\r\n?/g, "\n").trim();
-  if (!text) throw new Error(`Source has no readable text to embed: ${relativePath}`);
+  const canonicalPath = await existingProjectPath(root, canonicalRelative);
+  const text = (await fs.readFile(canonicalPath, "utf8")).replace(/\r\n?/g, "\n");
+  if (!text.trim()) throw new Error(`Source has no readable text to embed: ${relativePath}`);
   const locations = record.lastProcessed.locationMapPath
-    ? await readLocations(resolveInside(root, record.lastProcessed.locationMapPath))
+    ? await readLocations(await existingProjectPath(root, record.lastProcessed.locationMapPath))
     : [];
   return {
     relativePath,
@@ -210,29 +124,6 @@ async function loadEmbeddableSourceRecord(root: string, relativePath: string, re
 
 async function readCorpusMap(root: string): Promise<string> {
   return fs.readFile(path.join(root, ".editorlm", "knowledge", "corpus", "CORPUS_MAP.md"), "utf8").catch(() => "");
-}
-
-function inspectCorpusMap(corpusMap: string, registeredPaths: readonly string[]): CorpusMapState {
-  const mappedSourcePaths = registeredPaths.filter((relativePath) => corpusMap.includes(relativePath));
-  const sourceProcessingComplete = /^editorlm_source_processing:\s*complete\s*$/m.test(corpusMap);
-  const explicitProcessedPaths = new Set(
-    [...corpusMap.matchAll(/^editorlm_source_processed:\s*(.+?)\s*$/gm)]
-      .map((match) => normalizeRelativePath(match[1] ?? "")),
-  );
-  const legacyProcessedSection = extractMarkdownSection(corpusMap, "Processed Sources");
-  const individuallyProcessedSourcePaths = mappedSourcePaths.filter((relativePath) =>
-    explicitProcessedPaths.has(relativePath) || legacyProcessedSection.includes(relativePath));
-  return { mappedSourcePaths, individuallyProcessedSourcePaths, sourceProcessingComplete };
-}
-
-function extractMarkdownSection(markdown: string, heading: string): string {
-  const escapedHeading = heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const match = new RegExp(`^##\\s+${escapedHeading}\\s*$`, "im").exec(markdown);
-  if (!match || match.index === undefined) return "";
-  const sectionStart = match.index + match[0].length;
-  const remainder = markdown.slice(sectionStart);
-  const nextHeading = /^##\s+/m.exec(remainder);
-  return nextHeading?.index === undefined ? remainder : remainder.slice(0, nextHeading.index);
 }
 
 export async function readAccountSnapshot(projectRoot: string): Promise<AccountAllowanceSnapshot | undefined> {
@@ -282,7 +173,7 @@ function resolveInside(root: string, relativePath: string): string {
 
 async function readLocations(target: string): Promise<SourceLocation[]> {
   const value = await readJson<LocationMap>(target);
-  if (![1, 2, 3].includes(value.schemaVersion ?? -1) || !Array.isArray(value.entries)) throw new Error("Source location map is invalid.");
+  if (![1, 2, 3, 4].includes(value.schemaVersion ?? -1) || !Array.isArray(value.entries)) throw new Error("Source location map is invalid.");
   return value.entries
     .filter((entry) => typeof entry.sourceLocation === "string"
       && Number.isInteger(entry.parsedTextLineStart) && Number.isInteger(entry.parsedTextLineEnd))

@@ -2,29 +2,9 @@
 
 ## Status
 
-**Current, 2026-09-06:** Windows candidate **2.0.2** is packaged and verified, not
-installed in this release task. The inline-folder/single-window/logout corrections
-below are included. Obsolete 2.0.0/2.0.1 installers were deleted; signed capability
-packages remain current at 1.4.0. The account-server patch `934b86d` must be deployed
-and verified before the new client is tested. Current verification and hosted
-status are in [Release Readiness](../Operations/Release_Readiness.md) and the
-[Accounts execution record](../Accounts_and_Billing/04_Execution_Evidence.md).
+**Delivered and deployed.** Capability packages and agent selection ship in the 2.0.x Windows client (current source 2.0.23). The five signed capability releases (`editorlm.core`, `provider.codex`, `provider.claude-code`, `medical.il-disability`, `ocr.fra`) are published at version 1.4.0 in the production database, the capability schema and transport authorization are part of the consolidated Accounts baseline, the context-aware managed service is Live at catalog revision 25, and the production signing key `editorlm-capabilities-20260904` is kept outside the repository under Windows DPAPI with a password-encrypted portable backup ([Windows Installer](../Operations/Windows_Installer.md#production-signing-key)). Installed-host evaluation and the native wizard review remain release gates ([Release Readiness](../Operations/Release_Readiness.md) item 7). The review history, chronological dry run and implementation-review corrections are archived ([review history](../Archive/21_Capability_Packages_review_history_2026-09-04.md), [dry run and corrections](../Archive/21_Capability_Packages_dry_run_and_corrections_2026-09-05.md)).
 
-### Historical 1.4.3 rollout checkpoint
-
-**Windows test candidate 1.4.3 built on 2026-09-05.** The VSIX and EXE in `release/` contain the corrected capability model, both host adapters, the simplified setup wizard and the project handoff guide. Isolated VSIX loading and tokenizer/WASM execution pass; optional medical assets and complete server skill bodies are excluded. The updated managed skill bodies ship through the service, not the installer. Full installation testing is blocked until the coordinated server/database deployment below is complete.
-
-**Verification on Windows:** the 1.4.3 release build passes with 298 Node tests passing and 2 skipped (300 total), including Windows DPAPI, chronological account/setup, installer-inventory and simplified-UI simulations; all 48 Python service tests pass using `.test-runtime/Scripts/python.exe` without skips. All 14 managed skills pass frontmatter validation and complete-payload delivery checks. The optional live-database and installed-Word tests were not enabled. Local Chrome preview checks cover English, Hebrew RTL, narrow layout, confirmation, connection/completion, failure, email and basic keyboard focus; native VS Code/installer theme and accessibility evaluation remains a release gate.
-
-**Production, updated 2026-09-05:** the owner-executed fresh Accounts database replacement is verified. It includes the capability schema and transport-authorization RPC and preserves the five signed 1.4.0 packages (`editorlm.core`, `provider.codex`, `provider.claude-code`, `medical.il-disability`, `ocr.fra`), their statuses and original timestamps. Do not rerun the reset or historical migrations. The production signing key `editorlm-capabilities-20260904` remains outside the repository under Windows DPAPI with a password-encrypted portable backup; only the public key ships in the client trust ring. See [Fresh Database Deployment](../Accounts_and_Billing/07_Fresh_Database_Deployment.md) for exact receipts and the remaining activation steps.
-
-**Not yet deployed:** the context-aware managed service, account service, updated Edge gateway and new Windows client must ship as one coordinated Accounts release. Candidate 1.4.3 predates that account implementation and is not the final Accounts installer. Hosted authenticated and native Windows checks remain required.
-
-**Deployment boundary, 2026-09-05:** the live health endpoint still returns the older `catalogVersion: "21"` contract. The earlier missing-RPC (`PGRST202`) observation predates the verified database replacement and is no longer a pending migration instruction. Recheck hosted RPCs during rollout. Initial managed-service replacement needs a separately approved coordinated bootstrap; the new opt-in rollback controller cannot accept the old health protocol as its verified baseline. Do not push under an assumption that service deployment is disabled: reconcile the existing Render trigger and the new disabled-by-default workflow first.
-
-**Not yet evaluated on an installed host:** signed-in Codex and Claude Code discovery, the full setup, upgrade and uninstall lifecycle, French image OCR, and the visual review of the wizard. These are the open release gates listed at the end.
-
-**Scope:** Windows x64 only, with Codex, Claude Code, or both. macOS is deferred until a test machine exists; its code and verified runtime metadata are retained without a support claim. Legacy trial-project migration is outside this capability rollout; it adds no schema-1 registration migration.
+**Scope:** Windows x64 only, with Codex, Claude Code, or both. macOS is deferred to [Stage 23](23_macOS_Feature_Parity.md); its code and verified runtime metadata are retained without a support claim. Legacy trial-project migration is outside this capability rollout; it adds no schema-1 registration migration.
 
 ## Objective and product decisions
 
@@ -38,7 +18,7 @@ The decisions below are settled and implemented:
 - A workflow installed for both hosts has one service identity and version but two native envelopes, one per host, each an owned file. Installing one host creates only its envelopes; adding the second later creates its full set.
 - An agent may describe an uninstalled package and offer installation, but installation always requires the user's explicit native confirmation; an agent-supplied approval flag is never accepted. Embedding consent authorizes no download or host change.
 - The initialized project panel stays compact. Capability management lives in onboarding and in the separate **EditorLM: Manage Capabilities** command.
-- Managed paths stay hidden in Explorer; the old reveal switch is gone. The canonical custom-skill folder `.editorlm/skills/user/` is the one deliberate exception and is visible.
+- Managed paths stay hidden in Explorer; the old reveal switch is gone. The canonical custom-skill folder, root-level `user Skills/`, is the one deliberate exception and is visible.
 - Every medical skill or schedule request carries an explicit exact package version and is authorized by the service; core skills are independent of it.
 - Language, host and expertise choices may be made before a project folder exists, but no package is resolved, downloaded or activated until the user chooses the local folder. The account-bound two-hour draft is the only pre-project state.
 
@@ -68,7 +48,7 @@ Build and publication tooling: `scripts/build-capability-packages.cjs` and `buil
 
 `gateway/skill-service` (FastAPI) serves both the pre-existing managed content and the capability channel.
 
-**Capability routes** (`/v1/capabilities/*`): `catalog` returns the account's entitled entries with signed envelopes, filtered by category, OS and architecture; `resolve` computes the exact dependency closure numerically, dependency-first, rejecting cycles, conflicts, missing releases and incompatible targets, and returns envelopes plus total download size; `authorize` checks each exact id/version through `authorize_capability_request`; `assets/{id}/{version}/{path}` re-authorizes, refuses symlinks and any path escaping the release root, verifies size and SHA-256, and streams the declared file. Transport validation re-checks base64 canonicality, payload size, digest, signature length, key-id agreement, identity, category and status, and fails the whole response rather than returning fewer packages. Capability transport uses a separate entitlement-only RPC and does not consume the 60-per-minute managed-skill budget (source; requires migration `202609040002`).
+**Capability routes** (`/v1/capabilities/*`): `catalog` returns the account's entitled entries with signed envelopes, filtered by category, OS and architecture; `resolve` computes the exact dependency closure numerically, dependency-first, rejecting cycles, conflicts, missing releases and incompatible targets, and returns envelopes plus total download size; `authorize` checks each exact id/version through `authorize_capability_request`; `assets/{id}/{version}/{path}` re-authorizes, refuses symlinks and any path escaping the release root, verifies size and SHA-256, and streams the declared file. Transport validation re-checks base64 canonicality, payload size, digest, signature length, key-id agreement, identity, category and status, and fails the whole response rather than returning fewer packages. Capability transport uses a separate entitlement-only RPC (`authorize_capability_transport_request`) and does not consume the 60-per-minute managed-skill budget.
 
 **Managed content** (`/v1/skills/get`, `/v1/project-workflow/get`, `/v1/project-tools/get`, `/v1/impairment-schedule/lookup`): every request requires a bearer token, base skill entitlement, a client version at or above the per-record `minimumClientVersion` (now `1.4.0` everywhere), and a request id echoed in the response. The manifest records an explicit owning capability for every skill — a missing or invalid owner is `invalid_skill_manifest` — and any non-core owner is authorized by exact version before the body is served. Workflow and tool-guide requests carry the host and the project's enabled capabilities; the service authorizes each claimed optional release (core uses the base managed-skill entitlement), drops an unauthorized or revoked optional one while keeping the core body, strips every `<!-- capability:… -->` section the project is not entitled to, and echoes the accepted and dropped context so the client can verify it exactly partitions the request. A core-only body contains no medical routing and no `search_impairment_schedule` reference. Content faults (`managed_content_invalid`, HTTP 500) are distinguished from availability faults (endpoint-specific 503).
 
@@ -96,23 +76,7 @@ The operation's gateway session verifies the approving account subject on every 
 
 ## Setup flow
 
-**2026-09-06 correction (packaged in 2.0.2; server-first rollout pending):** Continue
-reuses the welcome editor tab and shows an explained inline project-folder step.
-It never launches the native folder picker. A proposed path is editable; only
-**Create and open this project folder** saves the draft, validates/creates a new
-or empty local folder and opens it with `forceReuseWindow: true` in the EditorLM
-profile. Application/system locations, roots/home ancestors, nonempty folders and
-unsafe linked destinations are rejected without overwriting files. Back preserves
-choices, and path errors stay inline. This adds the explicit folder action between
-Continue and Review and continue in the sequence below.
-
-No-folder activation opens the EditorLM sidebar immediately; installer activation
-also opens it before waiting for account/registration work. Welcome, setup and the
-sidebar expose **Sign out or change account**, clearing credentials, pending proofs
-and setup draft while preserving local projects. Email callbacks use the originating
-window's exact `env.asExternalUri` route with unchanged PKCE/state checks. Deploy
-the matching account-server change before releasing this client. Automated and
-local browser checks pass; actual native one-window acceptance remains pending.
+The welcome surface handles usage consent and passwordless account registration with an inline e-mail form (English, regardless of a previously chosen interface language). The EditorLM sidebar opens immediately on no-folder activation and at the start of installer activation. Continue reuses the welcome editor tab for capability setup. After languages and assistants are chosen, a separate explained folder step opens VS Code's **native folder chooser**; the selected folder is validated, the account-bound choices are saved, and `vscode.openFolder` runs with `forceReuseWindow: true` in the EditorLM profile. Selection itself installs nothing. **Sign out or change account** lives only in the sidebar; it clears credentials, pending proofs, entered e-mail and the setup draft while preserving local projects.
 
 Extension activation identifies an initialized project by its explicit capability state and never invents a host; a missing state in an initialized shell is `capability_project_not_configured` and routes to setup. The welcome surface handles usage consent and passwordless account registration. Consent is schema 3: a host-neutral local-tools and token acknowledgement plus a per-host account acknowledgement recorded only for the hosts the user selects; Codex is not required.
 
@@ -124,7 +88,7 @@ The welcome screen presents only the current account action: request a passwordl
 
 For a safe visual rehearsal, run `npm run compile` then `node scripts/preview-setup.cjs`, and open `http://127.0.0.1:4173`. Supported previews include `?locale=he`, `?welcome=email`, `?welcome=consent`, `?stage=failed` and `?stage=awaiting_host_reload`. It reads only local catalog metadata and simulates webview actions; it does not install, sign in or contact a service. Screenshots under `output/playwright/` and `.playwright-cli/` traces are excluded from Git and VSIX. Stop the preview with Ctrl+C.
 
-Completion (`completeSetup`) requires every selected host to have loaded a managed skill through the bridge for the operation that installed it; readiness observations live outside the project, under `%LOCALAPPDATA%\EditorLM\agent-readiness\<sha256(project)>\<host>.json`, record the installing operation id and are compared by that id rather than by clock time, and a malformed observation reads as not ready. Readiness also requires every enabled project package to exist in the matching profile; drift returns `capability_state_repair_required`. A command and a panel action sign out, clearing the session and any pending callback while preserving projects and installed capabilities.
+Completion (`completeSetup`) is decided by an automatic **local** check, not by observing an assistant session: setup reads each selected host's saved EditorLM MCP registration, starts only the trusted installed EditorLM Node runtime (never a command taken from user configuration) with a 15-second deadline, verifies MCP `initialize`, the expected `tools/list` and a strict authenticated project-bridge reply (`editorlm/setup-check`; the offline core-tool fallback of `tools/list` alone cannot pass). A successful check finishes setup automatically; a failure stays visible, names the assistant/configuration/runtime stage and offers **Check setup again**. Completion then instructs the user to open the assistant panel, sign in if prompted and approve EditorLM's tools; it does not certify a live agent session. Readiness also requires every enabled project package to exist in the matching profile; drift returns `capability_state_repair_required`. The Settings page (formerly the setup entry) applies changes through one **Apply changes** action with a confirmation summary and a **Reinstall** action for the installed selection; new components are applied before deselected ones are retired, and a pending or failed replacement rolls back. A sidebar Account action opens an EditorLM account tab with My Account, Refresh balance and Sign out or change account.
 
 ## Host adapters and registration
 
@@ -160,7 +124,7 @@ Body authenticity rests on TLS plus the bearer token: the response digest is a t
 
 `.editorlm/state/capabilities.json` (schema 1) records the selected hosts, enabled packages with versions, enabled time and declared skills, `pendingReload` and the last operation id; only the trusted setup transaction creates it. Project refresh emits core envelopes only after the signed core declaration is installed and requires the declaration and the bundled envelope names to match exactly (`capability_skill_declaration_mismatch` otherwise); optional envelopes are generated from package metadata. Once owned core envelopes exist, a missing core declaration fails with `capability_state_repair_required` before retirement. Each host receives its own tree — `.agents/skills/editorlm-*` for Codex, `.claude/skills/editorlm-*` for Claude — recorded in `managed-skill-stubs.json` (schema 2, `envelopeFormatVersion`) with host, package, version, path and hash. Retirement removes an envelope only when its path matches the managed pattern and its bytes still hash to what EditorLM wrote; refresh also scans both trees, and an unexpected `editorlm-*` envelope with no receipt is `managed_skill_manifest_missing` rather than silently kept or deleted. `.editorlm/PROJECT_MAP.md` is regenerated from canonical state with a capabilities section that states it is not proof of service entitlement.
 
-Custom user skills live in the visible canonical folder `.editorlm/skills/user/`; EditorLM creates hash-owned discovery stubs for each selected host, a workspace watcher refreshes additions, edits and removals, incomplete bodies are excluded from discovery, foreign name collisions are reported without blocking the other host, and a damaged ownership receipt preserves existing native files.
+Custom user skills live in the visible canonical root folder `user Skills/` (created empty at setup); EditorLM creates hash-owned discovery stubs for each selected host, a workspace watcher refreshes additions, edits and removals, incomplete bodies are excluded from discovery, foreign name collisions are reported without blocking the other host, and a damaged ownership receipt preserves existing native files.
 
 Law assets are written only by the medical package into `.editorlm/law/impairment-schedule/` under asset ownership; the core VSIX contains no law payload, medical stub template, medical envelope or law module, and package inspection verifies that.
 
@@ -172,9 +136,8 @@ Law assets are written only by the medical package into `.editorlm/law/impairmen
 - Automatic corpus updates and embedding finish before the handoff. No repeated approval is requested.
 - Partial work, blockers and failed checks cannot lead to a false completion or an unsupported next stage.
 - Approved all-at-once work and explicit pauses remain respected.
-- Catalog revision 25 and workflow version 1.0.4 track these source changes; changed skill versions are incremented.
-- Validation checks skill structure and full service-payload delivery. It does not guarantee model compliance.
-- Real agent-session checks remain necessary after publication. Nothing was deployed by this review.
+- Catalog revision 25 and workflow version 1.0.4 carry these handoffs; changed skill versions are incremented on every wording publication.
+- Validation checks skill structure and full service-payload delivery; it does not guarantee model compliance, which is why real agent-session checks are part of the release evaluations.
 
 ## OCR languages
 
@@ -182,7 +145,7 @@ Interface, conversation, artifact and source/OCR languages are separate settings
 
 ## Versions and compatibility
 
-`package.json` is the single build input: the extension host reads it directly and the MCP process reads the `complete` marker of the runtime it was launched from, which is written from the same value. Every compatibility comparison is numeric: the resolver refuses a release whose `minimumClientVersion` exceeds the client, the service answers `client_update_required` before serving a body an old client cannot execute, and the clients re-check the returned minimum. All managed-content minima are `1.4.0`; a 1.3.x client is rejected. The independently versioned packages remain 1.4.0 and are compatible with the 1.4.2 client.
+`package.json` is the single build input: the extension host reads it directly and the MCP process reads the `complete` marker of the runtime it was launched from, which is written from the same value. Every compatibility comparison is numeric: the resolver refuses a release whose `minimumClientVersion` exceeds the client, the service answers `client_update_required` before serving a body an old client cannot execute, and the clients re-check the returned minimum. All managed-content minima are `1.4.0`; a 1.3.x client is rejected. The independently versioned packages remain 1.4.0 and are compatible with every 2.0.x client.
 
 ## Explorer visibility
 
@@ -191,53 +154,3 @@ EditorLM-owned exclusion keys in `.vscode/settings.json` hide the managed envelo
 ## Acceptance criteria
 
 The acceptance cases of the original plan are unchanged. Those that depend only on local logic — core-only setup, single- and dual-host state, medical enable/disable, confirmation boundary, interrupted and concurrent changes, provider failure and removal, hidden files, revocation and entitlement-withdrawal handling, dynamic translations, old bridge descriptors, multi-root windows, capability summary, catalog/status and aliases, added and mixed OCR languages, OCR failures and provenance, language-tool idempotency, async install and lost response, offline installed OCR, hidden optional skills, existing source work, uninstall logic — are covered by the Windows suite. Those that require an installed host — Codex-only, Claude-only and both-host discovery and activation, the fresh Claude-only machine, mid-session activation, router discovery exactly once per host, live entitlement withdrawal, French real-image OCR, the real VS Code upgrade and uninstall lifecycle, and the visual setup review — remain release gates.
-
-## Remaining release work
-
-### Release gates that are not code
-
-1. **Packaging passed.** Matching 1.4.3 VSIX/EXE files are built; tests, PowerShell parsing, package exclusions and isolated VSIX loading pass. This is packaging evidence, not installed-host verification.
-2. **Coordinated deployment.** The database replacement is verified. Deploy the context-aware managed service, account service, Edge gateway and new Windows client together; do not replay the historical transport migration. The current automatic controller needs an approved compatible baseline before activation.
-3. **Supabase account-web configuration.** Complete the confidential OAuth client, account HTTPS domain and the distinct email/OAuth redirects in [Fresh Database Deployment](../Accounts_and_Billing/07_Fresh_Database_Deployment.md). The old direct VS Code email callback is replaced, not extended with wildcard rules. Verify actual email PKCE and desktop/browser round trips before the trial.
-4. **Installed-host evaluation on Windows,** in an isolated profile using a dedicated clean test project and safely prepared registration state: Codex-only, Claude-only and both; native trust and sign-in; MCP connection through `/mcp`; exactly-once skill discovery per host — including whether the installed Claude Code also reads `AGENTS.md` in a both-host project; custom user-skill discovery; mid-session activation and reload; live optional-entitlement withdrawal and restoration; French scanned-source OCR; interruption recovery; VS Code update and uninstall hook ordering against the stable-identity inventory; two simultaneous project windows.
-5. **Native visual/accessibility review** of the wizard in English and Hebrew RTL, keyboard-only and high-contrast VS Code themes, including the scan-language disclosure. The local Chrome preview passed English, Hebrew, 390-pixel narrow-layout and basic keyboard-focus checks; it does not replace this installed-host gate.
-6. **macOS** remains deferred; its release matrix is retained for future work and is not a current gate.
-
-## Chronological dry run — 2026-09-05
-
-Executed local production logic with simulated external boundaries, not a real installation. Fixtures use temporary projects, in-memory secrets, simulated account responses and host readiness; no real emails, downloads, account changes, package publication or machine registrations were performed. Existing tests cover the failure branches alongside the new chronological scenarios.
-
-| Order | Stage and verification | Result / boundary |
-| --- | --- | --- |
-| 1 | Installer acknowledgements, runtime/bootstrap ordering and activation request | Source review plus existing consent/bootstrap tests. Actual runtime downloads and EXE launch remain untested here. |
-| 2 | Base-extension verification before account or agent selection | Executed the actual PowerShell verification loop extracted by its parser. No-agent, Codex-only, Claude-only and both inventories pass; a missing Office, Print or EditorLM extension fails. Bootstrap no longer requires Codex. |
-| 3 | Signed out → email request → one-time callback → pending → active → temporary outage/recovery → sign out | Executed compiled account-service code with fake HTTP/SecretStorage. Sending an email does not sign in; replay is rejected; temporary outage preserves the session; sign-out clears it. Real email delivery and redirect allowlist remain release gates. |
-| 4 | Language and agent choices before folder selection | Real webview-script tests plus account-bound draft tests cover persistence, cancelled folder selection, account switch and expiry. At least one host is required; English/Hebrew OCR remain distinct from output language. |
-| 5 | Catalog, inline confirmation, authorization, signed resolution and local application | Existing service/manager tests cover cancellation without project effects, signatures/hashes, rejected authorization, rollback, retries and interruption. No real package download was made. |
-| 6 | Core setup with Codex only, Claude only, or both | Executed actual service/manager code with published signed core/provider metadata and temporary projects. Verified independent host stubs and bundled OCR defaults. Native extension-install adapters are simulated. |
-| 7 | Native MCP registration and host approval | Local configuration/ownership/runtime tests cover Codex and Claude entries, conflicts, cleanup and readiness records. Actual VS Code trust, agent sign-in and `/mcp` approval still need an installed-host trial. |
-| 8 | Restart → readiness → completion | Recreated the service from disk state; completion is refused before connection and until every selected host is ready. Completion clears pending state; resume does not reinstall either host. Partial-provider failures cover retry or explicit deselection while preserving a ready host. |
-| 9 | Later optional packages, OCR and user skills | Existing tests cover optional skill activation/disable, entitlement withdrawal/restoration, OCR integrity/idempotency/default preservation and independent user-skill stubs. Live entitlement enforcement and real-image French OCR remain release gates. |
-| 10 | Expired account session and contention during continued use | Compiled account-service simulation waits 14 seconds before lock acquisition and verifies a full 12-second request allowance. Also covers sibling token rotation, 15-second busy failure, unchanged credentials on failure and lock release after a request error. |
-
-All executed scenarios pass after the two source corrections below. This establishes local control-flow behavior, not an end-to-end installed release; the remaining live/native gates above are unchanged.
-
-## Additional corrections identified during implementation review — 2026-09-05
-
-These corrections were identified beyond the submitted review comments and are implemented in source:
-
-- Refresh timeout handling now covers the complete HTTP response, including a stalled body after headers, for success and error responses. A regression test exercises both cases. The default refresh timeout is also 12 seconds, and refresh failures do not interpolate raw server error text.
-- Known plain-error codes retain their identity and fixed recovery guidance through the bridge and MCP public-error boundary; arbitrary exception text remains hidden. This covers registration contention, refresh contention/timeouts and damaged project state.
-- Asset rollback and cleanup validate receipt and backup ancestors against symlinks/junctions as well as validating the exact UUID backup path. A redirected backup directory cannot cause cleanup of the external target; a regression test verifies preservation.
-- Invalid registration inventory guidance preserves ownership records instead of recommending blind deletion, which could strand existing MCP registrations.
-- Optional-skill tests now exercise entitlement withdrawal and restoration on the same installed package, verifying that withdrawal denies use without deleting project state or the signed envelope.
-
-- The reviewed late-lock-winner defect is corrected: refresh request time is independent of lock-wait time, with behavioral coverage for delayed ownership, rotation, timeout and release.
-- The chronological installer review found an additional blocker not in the submitted comment: Windows bootstrap still verified `openai.chatgpt` before the user had chosen an agent. Its verification now requires only the generic installed extensions; capability setup remains responsible for installing and verifying the selected agent(s). An executable PowerShell-loop simulation guards this ordering.
-
-## Review note — 2026-09-05, documents and dry run (Claude)
-
-The dry-run table matches the code it describes: the Windows bootstrap verification loop now requires only the Office, Print and EditorLM extensions, and the late-lock winner receives the full 12-second request budget. Two items remain outside the UI simplification; neither affects the dry-run results. The stale installer step describing an automatically opened Codex sidebar has been corrected.
-
-1. **Dead Codex-sidebar path in the extension** (`extension.ts` `openCodexSidebar`, `integrations/codexSidebar.ts` `ensureCodexSidebar`). Nothing calls it any more — the installer-activation handler opens the welcome view only — so it is unreachable code that still executes `chatgpt.openSidebar` and shows "Codex was installed and opened in the sidebar" if ever wired back. Remove it, or route it through the provider adapter so it can run only for a project that selected Codex.
-2. **`Docs/Repository_Context.md` line 25 still calls A0H the repair of a live defect.** The missing skill-entitlement provisioning was fixed by the applied capability migration `202609040001` (this plan, "Database and entitlements"); A0H is now the billing-track owner of the provisioning model, not an open live defect. Reword it, and check the same statement in `Docs/Accounts_and_Billing/01_Overview.md`.

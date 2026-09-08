@@ -1,6 +1,6 @@
 # Stage 1 — Project Setup
 
-**Status:** **Finished.** The extension foundation, compact project layout, Explorer hiding defaults, account gate, privacy-preserving `.gitignore` merge, initialization-only panel, VSIX packaging, and local update path are implemented and locally installed.
+**Status:** **Delivered** (0.2.9; onboarding surfaces later reworked by [Stage 21](21_Capability_Packages_and_Agent_Selection.md)). The extension foundation, compact project layout, Explorer hiding defaults, account gate, privacy-preserving `.gitignore` merge, initialization-only panel, VSIX packaging, and local update path are implemented. The former project-file visibility selector was removed by Stage 21; managed paths are always hidden in Explorer.
 
 ## Goal
 
@@ -70,7 +70,7 @@ After setup, EditorLM continues to register supported additions, changes, moves,
 
 ## Setup UI
 
-Before a folder is initialized, the panel shows the EditorLM account state first. An inactive account sees sign-in/invitation status and cannot create the project shell. After the account is active, **Set Up EditorLM Project** automatically opens and focuses the EditorLM panel, where conversation and artifact language choices are immediately visible above **Create EditorLM Project**; the central setup page also explains how to reopen the panel from the Activity Bar if it is hidden. After setup the panel has no processing or workflow controls; it reports account and file-registration counts, displays **Ask the agent how to continue**, and lets the user show or hide EditorLM's project-shell files in the native Explorer.
+Before a folder is initialized, the panel shows the EditorLM account state first. An inactive account sees sign-in/invitation status and cannot create the project shell. After the account is active, **Set Up EditorLM Project** automatically opens and focuses the EditorLM panel, where conversation and artifact language choices are immediately visible above **Create EditorLM Project**; the central setup page also explains how to reopen the panel from the Activity Bar if it is hidden. After setup the panel has no processing or workflow controls; it reports account and file-registration counts, and displays **Ask the agent how to continue** with the Settings, Account and Help controls in its footer.
 
 Startup migrations and editor-association upgrades run only when the open folder already contains the canonical `AGENTS.md` initialization marker. A new ordinary folder is not mutated or reported as a source-registry failure. For initialized projects, workspace-settings updates create a missing `.vscode/` directory before writing `settings.json`.
 
@@ -108,7 +108,7 @@ Existing projects are not moved automatically. **EditorLM: Simplify Project Stru
 - EditorLM appears below the native Explorer tree by default, not as a fourth column or a duplicate file browser.
 - The native Explorer is used for folders and files, without a duplicate folder tree.
 - The existing Codex IDE extension is installed when necessary and its Codex sidebar opens automatically; EditorLM does not create a second chat or manage Codex authentication.
-- Before initialization, the EditorLM surfaces handle account registration, folder selection, languages, and **Set Up EditorLM Project**. After initialization, they show concise account/file status, **Ask the agent how to continue**, and the project-file visibility selector, without stage detection, named workflow prompts, explanations, or workflow buttons.
+- Before initialization, the EditorLM surfaces handle account registration, folder selection, languages, and **Set Up EditorLM Project**. After initialization, they show concise account/file status and **Ask the agent how to continue**, without stage detection, named workflow prompts, explanations, or workflow buttons.
 - The visibility selector changes only EditorLM-owned workspace `files.exclude` entries and preserves every unrelated setting and project file.
 - An empty or existing folder can be initialized safely.
 - Both the panel and Command Palette initialization paths require an active EditorLM account.

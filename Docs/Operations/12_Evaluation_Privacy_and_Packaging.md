@@ -1,76 +1,57 @@
 # Stage 12 — Evaluation, Privacy, and Packaging
 
-**Status:** **Standing release gate, not a stage that completes.** Windows and unsigned macOS beta packages exist, but the required release evaluations are incomplete. [Release Readiness](Release_Readiness.md) is the consolidated checklist; this document retains the detailed evaluation procedures.
+**Status:** **Standing release gate, not a stage that completes.** [Release Readiness](Release_Readiness.md) is the consolidated checklist; this document retains the detailed evaluation procedures. Packaging itself is documented in [Windows Installer](Windows_Installer.md) and [macOS Installer](macOS_Installer.md).
 
 ## Intended goal
 
-Establish evaluation cases, privacy controls, reliability handling, and release-readiness requirements for the first test build.
+Establish evaluation cases, privacy controls, reliability handling, and release-readiness requirements for a release beyond the closed beta.
 
 ## Required long-document workflow evaluation
 
-Before final release approval, run an end-to-end evaluation in a real initialized EditorLM project using a synthetic document containing more than 30,000 tokens, known chapter boundaries, and unique boundary markers. This test validates Codex behavior rather than only generated skill wording.
+Run an end-to-end evaluation in a real initialized EditorLM project using a synthetic document containing more than 30,000 tokens, known chapter boundaries, and unique boundary markers. This test validates agent behavior rather than only generated skill wording.
 
 The evaluation passes only when:
 
-- Codex recognizes the source as exceptionally long and decomposes it before whole-document summarization.
+- The agent recognizes the source as exceptionally long and decomposes it before whole-document summarization.
 - Physical exact-text section files and `DOCUMENT_MAP.md` are created in the documented processed-source folder.
 - Joining the section ranges in order reproduces the complete canonical readable text with no omissions or duplicated overlap.
 - The original source and complete parsed text remain unchanged.
 - The registry retains one source record; derived sections do not become additional corpus sources.
 - Every section retains the correct original page, paragraph, slide, sheet, row, or line range available for its format.
-- Codex creates section-level neutral and active-context summaries before synthesizing the document-level summaries.
-- A fresh Codex task can use `DOCUMENT_MAP.md` to open one relevant section without loading the complete document.
+- The agent creates section-level neutral and active-context summaries before synthesizing the document-level summaries.
+- A fresh agent task can use `DOCUMENT_MAP.md` to open one relevant section without loading the complete document.
 
-Record the generated artifact tree, source and reconstructed-text hashes, registry state, Codex tool trace, and any deviations. A failure blocks final workflow sign-off but does not block unrelated Stage 8 development.
+Record the generated artifact tree, source and reconstructed-text hashes, registry state, tool trace, and any deviations.
 
 ## Required OCR evaluation
 
-After Stage 10 implementation and before final release approval, run its reproducible English/Hebrew OCR corpus on every supported operating system. Include scanned and mixed PDFs, text-heavy images, rotation, columns, poor contrast, empty output, low-confidence text, and an intentionally overconfident recognition failure. Verify original hashes, page and bounding-box provenance, raw/reviewed-text separation, required Codex review of every flagged region, honest unresolved-text reporting, interruption/resume behavior, and downstream summary/embedding gating. Record engine and language-data versions, input/output hashes, review records, timing, and measured accuracy. Failure blocks OCR release approval.
+Run the reproducible English/Hebrew OCR corpus on every supported operating system (currently Windows; macOS when Stage 23 delivers it). Include scanned and mixed PDFs, text-heavy images, rotation, columns, poor contrast, empty output, low-confidence text, and an intentionally overconfident recognition failure. Verify original hashes, page and bounding-box provenance, raw/reviewed-text separation, required agent review of every flagged region, honest unresolved-text reporting, interruption/resume behavior, and downstream summary/embedding gating. Record engine and language-data versions, input/output hashes, review records, timing, and measured accuracy. Failure blocks OCR release approval.
 
 ## Required writing and rendered-deliverable evaluation
 
-Before final release approval, run the Stage 9 behavioral evaluations in a real initialized EditorLM project. Generated skill-text assertions are necessary migration checks but do not prove that Codex can preserve a starter document, use examples without treating them as evidence, verify claims, or create a correct final deliverable.
+Run the Stage 9 behavioral evaluations in a real initialized EditorLM project. Generated skill-text assertions do not prove that the agent can preserve a starter document, use examples without treating them as evidence, verify claims, or create a correct final deliverable.
 
-First add a small reproducible Stage 9 capability package: fixed Markdown/DOCX/PPTX inputs, an exact command sequence or evaluation script, original/output hashes, tool and runtime versions, rendered-preview checks, and a generated evidence report. Generated outputs may remain temporary, but another supported EditorLM environment must be able to repeat the run. The earlier temporary capability spike is manual evidence only and does not close this release gate.
+First add a small reproducible Stage 9 capability package: fixed Markdown/DOCX/PPTX inputs, an exact command sequence or evaluation script, original/output hashes, tool and runtime versions, rendered-preview checks, and a generated evidence report. Another supported EditorLM environment must be able to repeat the run; the earlier temporary capability spike is manual evidence only.
 
 The release evaluation must include:
 
 - A DOCX starter document whose original hash remains unchanged while a working copy and final DOCX are developed.
-- A non-editable base such as PDF or image, proving Codex uses it as a reference and creates a separate editable artifact.
+- A non-editable base such as PDF or image, proving the agent uses it as a reference and creates a separate editable artifact.
 - Multiple files under `sources/examples/`, proving their approved structure/style affects the result while their factual content, citations, and references do not become evidence.
 - An intentionally unsupported claim inherited from a starter document, which must remain unsupported until corrected, removed, or explicitly accepted.
 - A final DOCX and PPTX rendered to pages/slides and visually inspected for clipping, overflow, broken multilingual text, missing content, and unreadable references.
 - Source/reference checks proving that final claims and citations resolve to original registered evidence and precise locations.
-- Registry and corpus-map checks proving that the three reserved direct source subtrees and `work/` never became sources, summaries, chunks, or embeddings, while same-named nested evidence folders still do.
+- Registry and corpus-map checks proving that the reserved direct source subtrees (`starter/`, `examples/`, `templates/`, `excluded/`) and `work/` never became sources, summaries, chunks, or embeddings, while same-named nested evidence folders still do.
 
-Record the input/output hashes, artifact tree, verification record, rendered previews, registry state, and deviations. Failure blocks final release approval.
+Record the input/output hashes, artifact tree, verification record, rendered previews, registry state, and deviations.
 
-## Windows installer foundation
+## Privacy controls to verify
 
-The supported Windows delivery is one `EditorLM-Setup-<version>.exe` built with Inno Setup. The user runs that file directly; it extracts the embedded VSIX, PowerShell installer, and pinned runtime requirements to a temporary directory, runs PowerShell invisibly while the setup wizard shows progress, and removes the temporary payload afterward. Technical output is recorded under `%LOCALAPPDATA%\EditorLM\logs`. A failed installation offers to open the log and exits unsuccessfully rather than exposing or blocking on a command window. The internal installer:
+- Installers and the extension never collect passwords, API keys, ChatGPT/Claude credentials or source documents; the agent's own sign-in stays in its own panel.
+- Only normalized chunks or focused query text reach the embedding gateway; no paths, names, summaries, vectors or conversations. Verify with the gateway contract tests and a hosted request inspection.
+- Managed-service requests carry only the minimum query or provision identifier; schedule lookups never contain patient identifiers, medical narrative or project documents.
+- Production logs on the account website, managed service and Edge Function retain no request bodies, authorization headers or source content.
 
-1. Finds the normal VS Code command-line launcher if VS Code is already installed.
-2. If VS Code is missing, downloads the official current Windows x64 User Installer from `update.code.visualstudio.com`, installs it for the current user, and finds its launcher.
-3. Creates or reuses the `EditorLM` VS Code Profile by opening one visible window with a local progress document.
-4. Provisions a signed Python 3.12.10 runtime and pinned extraction libraries under `%LOCALAPPDATA%\EditorLM\runtime`, verifies all required imports, and installs the required profile extensions while updating that document.
-5. Sends a nonce-bound activation URI to the same profile and requires the activated extension to open the account UI and Codex sidebar and return the exact temporary receipt within 30 seconds.
+## Packaging
 
-The VSIX has no external Node.js runtime dependency, so the user does not run `npm install`. VS Code installs the declared Codex and viewer dependencies into the isolated profile when network access is available. The installer uses `installer/python-requirements-runtime.txt` for the production extraction subset and does not rely on or modify a system Python installation.
-
-The installer must not collect passwords, API keys, ChatGPT credentials, or source documents. It cannot sign the user in to Codex; if Codex requires it, the user completes **Next** and **Sign In** in Codex's own panel.
-
-The Windows package remains unsigned for the beta. Code signing, offline VS Code bundles, enterprise-managed installation, automatic updates, Linux packaging, and a standalone Code - OSS desktop app remain later work.
-
-Developers may still use the versioned `.vsix` directly, but user testing should use the single-file setup executable. The beta executable is not yet code-signed, so Windows SmartScreen may show an unknown-publisher warning until release signing is implemented.
-
-## Implemented single-window activation
-
-An isolated CLI probe confirmed that `code --profile <missing> --install-extension <local-vsix>` cannot create the named profile without first opening it. The canonical installer therefore uses that necessary first window as the final EditorLM window and displays live setup progress there. It does not contain the former Win32 polling hider or a second final-window launch.
-
-The Inno wrapper saves both accepted usage acknowledgements before PowerShell starts. Before installing the EditorLM VSIX, PowerShell creates a fresh UUID-bearing local activation request. If VS Code presents Restricted Mode, both the wrapper and progress document explicitly tell the user to click it and approve Trust; the bounded wait is ten minutes. EditorLM then consumes the request in the one intended profile window, opens its account UI and Codex sidebar, and creates an exclusive temporary receipt containing that UUID. PowerShell validates the exact receipt, removes both files, and fails if activation is not confirmed. No activation URL or second VS Code launch is used. The installer does not silently disable Workspace Trust. Static and unit coverage does not replace a clean-machine visual test through EditorLM registration, Codex sign-in guidance, folder selection, both English/Hebrew selectors, and project creation.
-
-## macOS beta installer foundation
-
-The macOS beta delivery is `EditorLM-Setup-<version>-macOS.zip`. It contains an executable `Install EditorLM.command`, the matching VSIX, the pinned extraction requirements, and one native consent screen with both required acknowledgements. The installer supports Intel and Apple silicon through official universal VS Code and Python downloads and verifies their vendor signatures. It records consent before activation, uses one visible `EditorLM` profile window, provisions the private Python runtime under `~/Library/Application Support/EditorLM`, installs and verifies all required extensions, and uses the same local UUID-bound activation request as Windows. Its English checklist also explains Restricted Mode approval and waits up to ten minutes for the exact extension receipt; logs remain under `~/Library/Logs/EditorLM`.
-
-This package is assembled on Windows with Unix executable permissions preserved in the ZIP, but it is not signed or notarized and cannot receive a real end-to-end macOS execution test on the Windows build host. Bash parsing, static behavior checks, archive inspection, and matching-version checks are required here; clean Apple-silicon and later Intel execution remain release gates. See `macOS_Installer.md` for the deferred matrix.
+The Windows delivery is one unsigned `EditorLM-Setup-<version>.exe` (Inno Setup) around the matching VSIX; developers may use the VSIX directly. The macOS bundle is deferred with Stage 23. Code signing, offline VS Code bundles, enterprise-managed installation, automatic updates, Linux packaging and a standalone Code - OSS desktop app remain later work.

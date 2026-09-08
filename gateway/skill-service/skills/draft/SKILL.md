@@ -5,11 +5,12 @@ description: Cloud-managed workflow for writing, revising, expanding, or restruc
 
 # Draft
 
+- Follow [Working references and delivery](../draft/references/source-references.md).
+
 ## 1. Prepare
 
-1. Read `work/EVIDENCE_GAPS.md`; use Evidence Review if absent unless explicitly skipped.
-2. If no plan exists: note the recommendation; create `work/PLAN.md` only for an ordinary direct draft request.
-3. If a new plan needs approval, ask for its review before drafting.
+1. Read the requested document and its plan or gap review when they exist.
+2. Draft directly; do not create or require unrequested planning or verification.
 4. Read one chosen example from `sources/examples/` only after user selection.
 
 ## 2. Draft

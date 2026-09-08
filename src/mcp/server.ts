@@ -9,6 +9,7 @@ import { sameWorkspace } from "../shared/workspaceIdentity.js";
 import { LocalExtensionBridgeClient } from "./bridgeClient.js";
 import { clientVersion } from "../core/clientVersion.js";
 import { publicError } from "../shared/publicError.js";
+import { renderedMcpResult, renderedToolArguments, type RenderedSourcePage } from "../tools/renderedSourcePage.js";
 
 interface JsonRpcRequest {
   jsonrpc?: string;
@@ -153,8 +154,23 @@ async function callTool(call: ToolCall): Promise<unknown> {
       case "editorlm_open_project_file":
         result = await bridge.openProjectFile(projectRoot, requiredString(args.path, "path"));
         break;
+      case "editorlm_get_source_record":
+        result = await bridge.managedTool(projectRoot, "get_source_record", { source: requiredString(args.source, "source") });
+        break;
+      case "editorlm_read_source_text":
+        result = await bridge.managedTool(projectRoot, "read_source_text", { ...args, source: requiredString(args.source, "source") });
+        break;
+      case "editorlm_check_references":
+        result = await bridge.managedTool(projectRoot, "check_references", { documents: args.documents });
+        break;
+      case "editorlm_correct_source_text":
+        result = await bridge.managedTool(projectRoot, "correct_source_text", { ...args, source: requiredString(args.source, "source") });
+        break;
+      case "editorlm_update_source_record":
+        result = await bridge.managedTool(projectRoot, "update_source_record", { source: requiredString(args.source, "source"), version: args.version, fields: args.fields });
+        break;
       case "editorlm_get_source_processing_status":
-        result = await bridge.managedTool(projectRoot, "source_processing_status", {});
+        result = await bridge.managedTool(projectRoot, "source_processing_status", { ...(args.source === undefined ? {} : { source: requiredString(args.source, "source") }) });
         break;
       case "editorlm_extract_source":
         result = await bridge.managedTool(projectRoot, "extract_source", { source: requiredString(args.source, "source") });
@@ -174,23 +190,18 @@ async function callTool(call: ToolCall): Promise<unknown> {
       case "editorlm_open_source_page":
         result = await bridge.managedTool(projectRoot, "open_source_page", { source: requiredString(args.source, "source"), page: requiredInteger(args.page, "page") });
         break;
-      case "editorlm_get_rendered_source_page": {
-        const pageResult = await bridge.managedTool(projectRoot, "get_rendered_source_page", {
-          source: requiredString(args.source, "source"), page: requiredInteger(args.page, "page"),
-        }) as { source: string; page: number; imageBase64: string };
-        return {
-          content: [
-            { type: "text", text: JSON.stringify({ source: pageResult.source, page: pageResult.page }) },
-            { type: "image", data: pageResult.imageBase64, mimeType: "image/png" },
-          ],
-          structuredContent: { source: pageResult.source, page: pageResult.page },
-        };
+      case "editorlm_get_rendered_source_page":
+      case "editorlm_get_source_contact_sheet": {
+        const request = renderedToolArguments(call.name === "editorlm_get_source_contact_sheet", args);
+        const result = await bridge.managedTool(projectRoot, call.name === "editorlm_get_rendered_source_page" ? "get_rendered_source_page" : "get_source_contact_sheet", request) as RenderedSourcePage;
+        return renderedMcpResult(result);
       }
       case "editorlm_submit_source_page_review":
         result = await bridge.managedTool(projectRoot, "submit_source_page_review", {
           source: requiredString(args.source, "source"), itemId: requiredString(args.item_id, "item_id"), status: requiredReviewStatus(args.status),
           ...(optionalString(args.reviewed_text) === undefined ? {} : { reviewedText: optionalString(args.reviewed_text) }),
           ...(optionalString(args.note) === undefined ? {} : { note: optionalString(args.note) }),
+          ...(optionalString(args.text_origin) === undefined ? {} : { textOrigin: optionalString(args.text_origin) }),
         });
         break;
       case "editorlm_complete_source_review":
@@ -297,7 +308,7 @@ const tools = [
     language: { type: "string", description: "Catalog locale, for example fr." },
     idempotency_key: { type: "string", minLength: 8, maxLength: 128 },
   }, ["language", "idempotency_key"]),
-  tool("editorlm_project_status", "Refresh account allowance and report corpus mapping, embedding readiness, and completion. Its processedSources count excludes OCR sources awaiting review; use editorlm_get_source_processing_status for OCR state.", {}, []),
+  tool("editorlm_project_status", "Refresh account allowance and report corpus mapping, embedding readiness, and completion. processedSources and embeddableSources count the same current complete sources, including description and combined summary, without unresolved OCR gaps. pathCollisions lists path_collision items with physical spellings and the required user rename action. Use editorlm_get_source_processing_status for per-source state.", {}, []),
   tool("editorlm_quote_embedding", "Create a local no-provider embedding quote for selected processed sources.", {
     sources: { type: "array", items: { type: "string" }, description: "Registered source-relative paths beneath sources/. Omit for all processed sources." },
   }, []),
@@ -322,7 +333,31 @@ const tools = [
   tool("editorlm_open_project_file", "Open an existing workspace-relative project file. Markdown opens in the VS Code Markdown preview.", {
     path: { type: "string", minLength: 1, description: "Existing workspace-relative path, for example work/PROJECT_BRIEF.md or .editorlm/knowledge/documents/source/GENERAL_SUMMARY.md." },
   }, ["path"]),
-  tool("editorlm_get_source_processing_status", "Report actionable per-source processing state without returning source text.", {}, []),
+  tool("editorlm_get_source_record", "Read one registered source record. Prefer processing status for routine version and readiness checks.", { source: { type: "string" } }, ["source"]),
+  tool("editorlm_read_source_text", "Read or search a bounded range of one registered canonical source, with exact locations, original links and a verified text version. Pass continuation fields unchanged to continue. Search is literal and case-sensitive.", {
+    source: { type: "string" }, line_start: { type: "integer", minimum: 1 }, line_end: { type: "integer", minimum: 1, description: "Clipped to the available range; rangeClipped reports clipping." },
+    location: { type: "string", description: "Exact sourceLocation, such as page[2], slide[1], or Sheet1!A1." }, location_end: { type: "string" },
+    query: { type: "string", minLength: 1, maxLength: 500 }, context_lines: { type: "integer", minimum: 0, maximum: 10 },
+    max_chars: { type: "integer", minimum: 1000, maximum: 40000 }, max_lines: { type: "integer", minimum: 1, maximum: 300 },
+    numbered: { type: "boolean" }, cursor_line: { type: "integer", minimum: 1 }, start_column: { type: "integer", minimum: 1 },
+    version: { type: "object", additionalProperties: false, properties: { sourceSha256: { type: "string" }, canonicalTextSha256: { type: ["string", "null"] } }, required: ["sourceSha256", "canonicalTextSha256"] },
+  }, ["source"]),
+  tool("editorlm_correct_source_text", "Publish complete corrected text for one direct text source as a derived canonical file. Preserves the original and invalidates summaries. Use page-review tools for OCR sources.", {
+    source: { type: "string" }, text: { type: "string", minLength: 1, maxLength: 2000000 },
+    text_origin: { type: "string", enum: ["original_verified", "user_supplied_unverified"] },
+    version: { type: "object", additionalProperties: false, properties: { sourceSha256: { type: "string" }, canonicalTextSha256: { type: ["string", "null"] } }, required: ["sourceSha256", "canonicalTextSha256"] },
+  }, ["source", "text", "text_origin", "version"]),
+  tool("editorlm_update_source_record", "Report source navigation with the read version; refreshes the corpus. Completion requires canonical readiness, description, context (general without a Project Subject), and the combined summary at summaryPaths.combined with valid [L1] or [L1-L2] references and no progress marker. After rechecking changed text, re-report the same file with its new version. Report an approved later context separately; it never blocks primary readiness.", {
+    source: { type: "string" },
+    version: { type: "object", additionalProperties: false, properties: { sourceSha256: { type: "string" }, canonicalTextSha256: { type: ["string", "null"] } }, required: ["sourceSha256", "canonicalTextSha256"] },
+    fields: { type: "object", additionalProperties: false, properties: {
+      description: { type: "string", maxLength: 2000 }, generalSummaryPath: { type: "string" }, context: { type: "string" }, complete: { type: "boolean" },
+      contextSummary: { type: "object", additionalProperties: false, properties: {
+        id: { type: "string", pattern: "^[a-z0-9][a-z0-9-]{0,63}$" }, path: { type: "string" }, context: { type: "string", minLength: 1, maxLength: 4000 }, complete: { type: "boolean" }
+      }, required: ["id", "path", "context", "complete"] }
+    } }
+  }, ["source", "version", "fields"]),
+  tool("editorlm_get_source_processing_status", "Report processing state and registered versions without reading source content. Reports path_collision with physical spellings and a user rename action, including scoped requests. Pass source to verify the current version of one source before reading it.", { source: { type: "string" } }, []),
   tool("editorlm_extract_source", "Extract one supported source beneath sources/ into EditorLM managed processed artifacts.", {
     source: { type: "string", minLength: 1, maxLength: 1000 },
   }, ["source"]),
@@ -341,12 +376,24 @@ const tools = [
   tool("editorlm_open_source_page", "Open one exact original PDF page for source review or verification.", {
     source: { type: "string", minLength: 1, maxLength: 1000 }, page: { type: "integer", minimum: 1 },
   }, ["source", "page"]),
-  tool("editorlm_get_rendered_source_page", "Return one exact rendered OCR page as an image for visual verification in the conversation. Use only for a page returned by the review queue.", {
+  tool("editorlm_get_rendered_source_page", "View a registered PDF page/image frame or up to six close-ups. Use review for the stored OCR version, current for the current source; auto prefers an OCR snapshot. Viewing never changes processing or review state. Check returned versions and reduced/detailLimited before relying on the image.", {
     source: { type: "string", minLength: 1, maxLength: 1000 }, page: { type: "integer", minimum: 1 },
+    mode: { type: "string", enum: ["auto", "current", "review"] },
+    source_sha256: { type: "string", pattern: "^[a-f0-9]{64}$" },
+    long_edge_px: { type: "integer", minimum: 256, maximum: 3200 },
+    rotation: { type: "integer", enum: [0, 90, 180, 270], description: "Absolute clockwise rotation after intrinsic PDF/EXIF orientation." },
+    crop: renderCropSchema(),
+    crops: { type: "array", minItems: 1, maxItems: 6, items: renderCropSchema(), description: "Overlapping boxes in returned orientation; cannot be combined with crop." },
   }, ["source", "page"]),
+  tool("editorlm_get_source_contact_sheet", "Return a numbered JPEG contact sheet of up to ten current-source pages/frames. Navigation only, not transcription or OCR review.", {
+    source: { type: "string", minLength: 1, maxLength: 1000 },
+    page_start: { type: "integer", minimum: 1 }, page_end: { type: "integer", minimum: 1 },
+    source_sha256: { type: "string", pattern: "^[a-f0-9]{64}$" },
+  }, ["source", "page_start", "page_end"]),
   tool("editorlm_submit_source_page_review", "Submit one queued page review without publishing canonical source text.", {
     source: { type: "string", minLength: 1, maxLength: 1000 }, item_id: { type: "string", minLength: 1, maxLength: 100 },
     status: { type: "string", enum: ["confirmed", "corrected", "unresolved"] }, reviewed_text: { type: "string", minLength: 1, maxLength: 2_000_000 }, note: { type: "string", minLength: 1, maxLength: 4000 },
+    text_origin: { type: "string", enum: ["original_verified", "user_supplied_unverified"], default: "original_verified" },
   }, ["source", "item_id", "status"]),
   tool("editorlm_complete_source_review", "Validate the complete OCR review state and publish canonical processed source text.", {
     source: { type: "string", minLength: 1, maxLength: 1000 },
@@ -358,11 +405,14 @@ const tools = [
   tool("editorlm_build_evidence_pdf", "Build an evidence PDF from a validated EditorLM selection file.", {
     selection_path: { type: "string", minLength: 1, maxLength: 1000, description: "JSON under .editorlm/tmp/. Load evidence-packet selection-schema reference first. Required: schemaVersion 1 with outputPath and pages[{sourcePath,pageNumber,reason}], or 2 with outputPath and sections[{id,title,summary,coverPdfPath,pages}]. Covers must be single-page PDFs under .editorlm/tmp/." },
   }, ["selection_path"]),
-  tool("editorlm_finalize_document", "Create an HTML or PDF delivery copy from a Markdown file under work/.", {
+  tool("editorlm_check_references", "Check local Markdown references, registered summary ranges, versions, explicit anchors and PDF page bounds from location maps. Returns technical findings only; never verifies claims, opens PDF pages or accesses external URLs.", {
+    documents: {type: "array", minItems: 1, maxItems: 50, items: {type: "string", minLength: 1}}
+  }, ["documents"]),
+  tool("editorlm_finalize_document", "Render a prepared work/<document-id>.delivery.md as HTML or PDF. Rejects active reserved references or internal version metadata; the agent converts citations first.", {
     source: { type: "string", minLength: 1, maxLength: 1000 }, output: { type: "string", minLength: 1, maxLength: 1000 }, format: { type: "string", enum: ["html", "pdf"] },
   }, ["source", "output", "format"]),
-  tool("editorlm_finalize_word", "Create a DOCX from a Markdown or HTML work file with managed template and Hebrew support.", {
-    source: { type: "string", minLength: 1, maxLength: 1000 }, output: { type: "string", minLength: 1, maxLength: 1000 }, template: { type: "string", minLength: 1, maxLength: 1000 },
+  tool("editorlm_finalize_word", "Create a DOCX from a prepared work/<document-id>.delivery.md with converted citations and no internal version metadata. Use render_only for an existing DOCX without changing it.", {
+    source: { type: "string", minLength: 1, maxLength: 1000, pattern: "^work/.*(?:\\.delivery\\.md|\\.docx)$", description: "Prepared .delivery.md, or an existing .docx only with render_only." }, output: { type: "string", minLength: 1, maxLength: 1000 }, template: { type: "string", minLength: 1, maxLength: 1000 },
     open_in: { type: "string", enum: ["word", "none"], default: "word", description: "word: open the completed DOCX in local Word and leave it open. none: save without opening, when the user asks not to open it. Neither closes existing user Word windows." },
     render_only: { type: "boolean", default: false, description: "Render an existing work/ DOCX for visual review without modifying it; omit output and template. Otherwise creation also renders automatically. Read returned review.pages images using the native image viewer; ready_for_review is not visual verification." },
   }, ["source"]),
@@ -372,6 +422,12 @@ const tools = [
     name: { type: "string", minLength: 1, maxLength: 100, description: "Exact skill name supplied by the selected local EditorLM skill envelope." },
   }, ["name"]),
 ];
+
+function renderCropSchema() {
+  return { type: "object", additionalProperties: false, required: ["left", "top", "right", "bottom"],
+    description: "Fractions 0–1 of the full rotated page; origin top left; positive area required.",
+    properties: Object.fromEntries(["left", "top", "right", "bottom"].map(key => [key, { type: "number", minimum: 0, maximum: 1 }])) };
+}
 
 function tool(name: string, description: string, properties: Record<string, unknown>, required: string[]): unknown {
   return {

@@ -1,0 +1,537 @@
+#!/usr/bin/env python3
+"""Read-only source viewing. Only the disposable render cache may be changed."""
+import argparse
+import contextlib
+import hashlib
+import io
+from importlib.metadata import version as package_version
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import sys
+import time
+import warnings
+
+from project_layout import existing_project_path, require_evidence_source
+from runtime_guard import verify_managed_runtime
+
+VERSION = 2
+CACHE_BYTES = 256_000_000
+IMAGE_BYTES = 4_000_000
+TOTAL_BYTES = 7_000_000
+BITMAP_PIXELS = 20_000_000
+FULL = dict(left=0, top=0, right=1, bottom=1)
+
+
+class RenderError(Exception):
+    def __init__(self, code, message):
+        self.code = code
+        super().__init__(message)
+
+
+def fail(code, message):
+    raise RenderError(code, message)
+
+
+def digest(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def json_bytes(value):
+    return json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(',', ':')).encode()
+
+
+def integer(value, low, high, name):
+    if type(value) is not int or not low <= value <= high:
+        fail('invalid_render_request', f'{name} must be an integer from {low} to {high}.')
+    return value
+
+
+def checked_crop(value):
+    if not isinstance(value, dict) or set(value) != set(FULL):
+        fail('invalid_crop', 'crop requires left, top, right and bottom.')
+    if any(type(v) not in (int, float) or not math.isfinite(v) for v in value.values()):
+        fail('invalid_crop', 'Crop coordinates must be finite numbers.')
+    if not (0 <= value['left'] < value['right'] <= 1 and 0 <= value['top'] < value['bottom'] <= 1):
+        fail('invalid_crop', 'Crop must have positive area inside the page (0–1).')
+    return value
+
+
+def inside(path, root):
+    try:
+        path.resolve().relative_to(root.resolve())
+    except ValueError:
+        fail('unsafe_render_path', 'A render path escapes its allowed directory.')
+    return path
+
+
+def managed_path(root, relative):
+    if not isinstance(relative, str) or not relative.startswith('.editorlm/processed/'):
+        fail('invalid_ocr_state', 'OCR image and state must be under .editorlm/processed/.')
+    path = existing_project_path(root, relative)
+    return inside(path, root / '.editorlm/processed')
+
+
+class Source:
+    def __init__(self, root, request, page):
+        self.root = root
+        self.source = require_evidence_source(root, request['source'])
+        registry = existing_project_path(root, '.editorlm/state/source-registry.json')
+        records = json.loads(registry.read_text(encoding='utf-8'))['sources']
+        if self.source not in records:
+            fail('source_not_registered', 'Register this source before viewing it.')
+        record = records[self.source]
+        self.registered = record.get('sourceSha256')
+        if self.registered is not None and (not isinstance(self.registered, str) or not re.fullmatch('[a-f0-9]{64}', self.registered)):
+            fail('invalid_source_version', 'Registered source fingerprint is invalid.')
+        self.tracked = []
+        self.current = None
+        self.current_error = None
+        self.original = None
+        try:
+            self.original = existing_project_path(root, self.source)
+            inside(self.original, root / 'sources')
+            self.current = digest(self.original)
+        except OSError:
+            self.current_error = 'Current source is unavailable.'
+        mode = request.get('mode', 'auto')
+        self.origin = 'current_source'
+        self.rotation = 0
+        self.image_path = None
+        if mode != 'current':
+            pending = record.get('ocrPending') or {}
+            processed = record.get('lastProcessed') or {}
+            manifest = None
+            if pending.get('reviewQueuePath'):
+                pointer = pending['reviewQueuePath'].rsplit('/', 1)[0] + '/manifest.json'
+            else:
+                pointer = processed.get('ocrManifestPath')
+            if not pointer and processed.get('locationMapPath'):
+                map_path = managed_path(root, processed['locationMapPath'])
+                self.track(map_path)
+                location = json.loads(map_path.read_text(encoding='utf-8'))
+                if location.get('sourcePath') != self.source:
+                    fail('invalid_ocr_state', 'Location map belongs to another source.')
+                pointer = location.get('ocrManifestPath')
+            if pointer:
+                try:
+                    manifest_path = managed_path(root, pointer)
+                    self.track(manifest_path)
+                    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+                except OSError:
+                    fail('invalid_ocr_state', 'The registered OCR manifest is unavailable. Restore the OCR state; do not substitute the current source.')
+                if manifest.get('sourcePath') != self.source:
+                    fail('invalid_ocr_state', 'OCR manifest belongs to another source.')
+                rows = [p for p in manifest.get('pages', []) if p.get('page') == page]
+                if len(rows) > 1:
+                    fail('invalid_ocr_state', 'Duplicate OCR page identity.')
+                entry = rows[0] if rows else {}
+                if entry.get('imagePath'):
+                    try:
+                        self.image_path = managed_path(root, entry['imagePath'])
+                        self.track(self.image_path)
+                    except OSError:
+                        fail('rendered_page_not_found', 'The OCR snapshot is unavailable. Do not substitute the current source.')
+                    self.origin = 'ocr_snapshot'
+                    self.rotation = entry.get('rotationApplied', 0)
+                    if self.rotation not in (0, 90, 180, 270):
+                        fail('invalid_ocr_state', 'Invalid OCR rotation.')
+                    self.sha = manifest.get('sourceFingerprint')
+            if mode == 'review' and not self.image_path:
+                fail('rendered_page_not_found', 'No OCR snapshot exists for this page. Do not substitute the current source.')
+        if self.origin == 'current_source':
+            if self.current is None:
+                fail('source_unavailable', 'Current source is unavailable.')
+            self.sha = self.current
+        if not isinstance(self.sha, str) or not re.fullmatch('[a-f0-9]{64}', self.sha):
+            fail('invalid_source_version', 'The represented source has no reliable SHA-256 identity.')
+        if request.get('source_sha256') not in (None, self.sha):
+            fail('source_version_mismatch', 'The requested source version does not match the represented image.')
+        if self.original and self.current:
+            self.tracked.append((self.original, self.current))
+        self.path = self.image_path or self.original
+        self.pdf = self.origin == 'current_source' and self.path.suffix.lower() == '.pdf'
+        if not self.pdf and self.path.suffix.lower() not in ('.png', '.jpg', '.jpeg', '.bmp', '.tif', '.tiff', '.webp'):
+            fail('unsupported_render_format', 'Viewing supports PDF and registered OCR image formats only.')
+
+    def track(self, path):
+        self.tracked.append((path, digest(path)))
+
+    def verify(self):
+        for path, sha in self.tracked:
+            try:
+                current = digest(path)
+            except OSError:
+                current = None
+            if current != sha:
+                fail('source_changed_during_render', 'An input changed during viewing. Retry with its current version.')
+        if self.current is None:
+            try:
+                existing_project_path(self.root, self.source)
+            except OSError:
+                return
+            fail('source_changed_during_render', 'The previously unavailable source changed during viewing. Retry.')
+
+    def metadata(self):
+        def match(a, b):
+            return 'unknown' if a is None or b is None else ('match' if a == b else 'mismatch')
+        return dict(source=self.source, sourceSha256=self.sha, origin=self.origin,
+                    currentSourceSha256=self.current, registeredSourceSha256=self.registered,
+                    representedMatchesCurrent=match(self.sha, self.current),
+                    representedMatchesRegistered=match(self.sha, self.registered),
+                    currentMatchesRegistered=match(self.current, self.registered),
+                    currentSourceError=self.current_error)
+
+
+def render_region(source, page_number, crop, rotation, edge):
+    from PIL import Image, ImageOps, ImageSequence
+    if source.pdf:
+        import pypdfium2 as pdfium
+        with pdfium.PdfDocument(str(source.path)) as doc:
+            if page_number > len(doc):
+                fail('invalid_page', 'Page is outside this PDF.')
+            with contextlib.closing(doc[page_number - 1]) as page:
+                width, height = page.get_size()
+                if rotation in (90, 270):
+                    width, height = height, width
+                scale = edge / max(width * (crop['right'] - crop['left']), height * (crop['bottom'] - crop['top']))
+                full_w, full_h = math.ceil(width * scale), math.ceil(height * scale)
+                x0, y0 = math.floor(crop['left'] * full_w), math.floor(crop['top'] * full_h)
+                x1, y1 = math.ceil(crop['right'] * full_w), math.ceil(crop['bottom'] * full_h)
+                if (x1 - x0) * (y1 - y0) > BITMAP_PIXELS:
+                    fail('render_bitmap_limit', 'Crop exceeds the working bitmap limit. Request a smaller output.')
+                # render() ceils each crop margin * scale. A quarter-pixel
+                # inward bias prevents floating point overshoot at integers.
+                margins = tuple(max(0, n - 0.25) / scale for n in (x0, full_h-y1, full_w-x1, y0))
+                with contextlib.closing(page.render(scale=scale, rotation=rotation, crop=margins, draw_annots=True)) as bitmap:
+                    image = bitmap.to_pil().convert('RGB')
+                base_w, base_h = width, height
+                unit = 'pdf_canvas_unit'
+                limited = False
+                # Outward rounding is not a meaningful loss of detail and must
+                # not trigger the agent's request for a narrower crop.
+                reduced = max(image.size) > edge + 2
+                if reduced:
+                    factor = edge / max(image.size)
+                    resized = image.resize((max(1, round(image.width*factor)), max(1, round(image.height*factor))), Image.Resampling.LANCZOS)
+                    scale *= factor
+                    image.close()
+                    image = resized
+    else:
+        with Image.open(source.path) as raw:
+            target = 1 if source.image_path else page_number
+            image = None
+            for index, frame in enumerate(ImageSequence.Iterator(raw), 1):
+                if index == target:
+                    # Pillow's decompression-bomb protection bounds decoding;
+                    # the render budget applies to the requested output below.
+                    image = ImageOps.exif_transpose(frame.copy()).convert('RGB')
+                    break
+            if image is None:
+                fail('invalid_page', 'Frame is outside this image.')
+        oriented = image.rotate(-(rotation-source.rotation), expand=True)
+        image.close()
+        image = oriented
+        base_w, base_h = full_w, full_h = image.size
+        x0, y0 = math.floor(crop['left']*full_w), math.floor(crop['top']*full_h)
+        x1, y1 = math.ceil(crop['right']*full_w), math.ceil(crop['bottom']*full_h)
+        crop_w, crop_h = x1-x0, y1-y0
+        scale = min(1, edge / max(crop_w, crop_h))
+        output_size = (max(1, round(crop_w*scale)), max(1, round(crop_h*scale)))
+        if output_size[0] * output_size[1] > BITMAP_PIXELS:
+            image.close()
+            fail('render_bitmap_limit', 'Crop output exceeds the working bitmap limit. Request a smaller output.')
+        region = image.crop((x0, y0, x1, y1))
+        image.close()
+        image = region
+        limited = edge > max(image.size)
+        reduced = scale < 1
+        if reduced:
+            resized = image.resize(output_size, Image.Resampling.LANCZOS)
+            image.close()
+            image = resized
+        unit = 'base_image_pixel'
+    meta = dict(page=page_number, rotation=rotation, crop=crop,
+                effectiveCrop=dict(left=x0/full_w, top=y0/full_h, right=x1/full_w, bottom=y1/full_h),
+                pixelBox=[x0, y0, x1, y1], baseWidth=base_w, baseHeight=base_h,
+                width=image.width, height=image.height, scale=scale, scaleUnit=unit,
+                requestedLongEdgePx=edge, reduced=reduced, reductionReasons=['target_size'] if reduced else [],
+                detailLimited=limited)
+    return image, meta
+
+
+def encode(image, meta, mime, limit):
+    from PIL import Image
+    while True:
+        output = io.BytesIO()
+        image.save(output, format='JPEG' if mime == 'image/jpeg' else 'PNG', **({'quality': 85} if mime == 'image/jpeg' else {}))
+        data = output.getvalue()
+        if len(data) <= limit:
+            meta.update(width=image.width, height=image.height, mimeType=mime)
+            image.close()
+            return data
+        if max(image.size) <= 256:
+            image.close()
+            fail('render_payload_limit', 'Request fewer close-ups or a narrower region.')
+        factor = max(256 / max(image.size), 0.8)
+        resized = image.resize((max(1, int(image.width*factor)), max(1, int(image.height*factor))), Image.Resampling.LANCZOS)
+        meta['scale'] *= resized.width/image.width
+        meta['reduced'] = True
+        if 'payload_limit' not in meta['reductionReasons']:
+            meta['reductionReasons'].append('payload_limit')
+        image.close()
+        image = resized
+
+
+def alive(pid):
+    if type(pid) is not int or pid < 1:
+        return False
+    if os.name == 'nt':
+        import ctypes
+        from ctypes import wintypes
+        api = ctypes.WinDLL('kernel32', use_last_error=True)
+        api.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        api.OpenProcess.restype = wintypes.HANDLE
+        handle = api.OpenProcess(0x1000, False, pid)
+        if not handle:
+            return ctypes.get_last_error() == 5
+        code = wintypes.DWORD()
+        api.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        api.CloseHandle.argtypes = [wintypes.HANDLE]
+        try:
+            return bool(api.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == 259
+        finally:
+            api.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+@contextlib.contextmanager
+def cache_lock(cache):
+    lock_path = inside(cache / '.lock', cache)
+    with lock_path.open('a+b') as stream:
+        if stream.tell() == 0:
+            stream.write(b'0')
+            stream.flush()
+        stream.seek(0)
+        if os.name == 'nt':
+            import msvcrt
+            deadline = time.monotonic() + 100
+            while True:
+                try:
+                    msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        fail('render_cache_busy', 'Render cache is busy. Retry shortly.')
+                    time.sleep(0.05)
+        else:
+            import fcntl
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            stream.seek(0)
+            if os.name == 'nt':
+                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+
+
+def cache_files(cache):
+    result = []
+    for directory, dirs, files in os.walk(cache, followlinks=False):
+        for name in dirs + files:
+            target = Path(directory) / name
+            if target.is_symlink() or (hasattr(target, 'is_junction') and target.is_junction()):
+                fail('unsafe_render_path', 'Render cache cannot contain links or junctions.')
+            inside(target, cache)
+        result.extend(Path(directory) / name for name in files)
+    return result
+
+
+def prune(cache, reserve=0, protected_extra=()):
+    files = cache_files(cache)
+    protected = set(protected_extra)
+    for lease in cache.glob('.leases/*.json'):
+        try:
+            state = json.loads(lease.read_text())
+            if alive(state['pid']):
+                protected.update(state['entries'])
+            else:
+                lease.unlink(missing_ok=True)
+        except FileNotFoundError:
+            pass  # TS finished reading and released this lease.
+    entries = sorted((p for p in cache.glob('*/*') if p.is_dir() and re.fullmatch('[a-f0-9]{12}', p.parent.name)),
+                     key=lambda p: p.stat().st_mtime)
+    total = 0
+    for path in files:
+        try:
+            total += path.stat().st_size
+        except FileNotFoundError:
+            pass  # A completed TS reader may remove its own lease concurrently.
+    for entry in entries:
+        if total + reserve <= CACHE_BYTES:
+            break
+        if entry.relative_to(cache).as_posix() in protected:
+            continue
+        size = sum(p.stat().st_size for p in entry.rglob('*') if p.is_file())
+        inside(entry, cache)
+        shutil.rmtree(entry)
+        total -= size
+        if not any(entry.parent.iterdir()):
+            entry.parent.rmdir()
+    if total + reserve > CACHE_BYTES:
+        fail('render_cache_limit', 'Active render entries prevent cache allocation. Retry after current views finish.')
+
+
+def contact_sheet(source, start, end):
+    from PIL import Image, ImageDraw, ImageFont
+    count = end-start+1
+    cols, rows = min(3, count), math.ceil(count/3)
+    width, height = cols*600, rows*540+80
+    sheet = Image.new('RGB', (width, height), 'white')
+    draw = ImageDraw.Draw(sheet)
+    font = ImageFont.load_default(size=26)
+    source_label = f'Source {source.sha[:12]} | pages {start}-{end}'
+    draw.text((12, 12), source_label, font=font, fill='black')
+    cells = []
+    try:
+        for i, number in enumerate(range(start, end+1)):
+            image, _ = render_region(source, number, FULL, 0, 470)
+            image.thumbnail((580, 470))
+            x, y = (i % cols)*600, 80+(i//cols)*540
+            sheet.paste(image, (x+(600-image.width)//2, y+45))
+            image.close()
+            draw.text((x+15, y+5), f'Page {number}', font=font, fill='black')
+            cells.append(dict(page=number, source=source.source, sourceSha256=source.sha,
+                              box=dict(left=x/width, top=y/height, right=(x+600)/width, bottom=(y+540)/height)))
+        meta = dict(page=None, pages=list(range(start, end+1)), cells=cells, rotation=0, crop=FULL,
+                    scale=1, scaleUnit='sheet_pixel', width=width, height=height, reduced=False,
+                    reductionReasons=[], requestedLongEdgePx=2400, navigationOnly=True, sourceLabel=source_label)
+        return sheet, meta
+    except Exception:
+        sheet.close()
+        raise
+
+
+def execute(root, request, lease_id, owner_pid):
+    if not isinstance(request, dict):
+        fail('invalid_render_request', 'Expected a render request.')
+    sheet = request.get('kind') == 'sheet'
+    allowed = {'source', 'source_sha256', 'kind', 'page_start', 'page_end'} if sheet else {'source', 'source_sha256', 'kind', 'page', 'mode', 'rotation', 'long_edge_px', 'crop', 'crops'}
+    if set(request) - allowed or request.get('kind', 'page') not in ('page', 'sheet'):
+        fail('invalid_render_request', 'Unknown render argument.')
+    mode = 'current' if sheet else request.get('mode', 'auto')
+    if mode not in ('auto', 'current', 'review'):
+        fail('invalid_render_request', 'mode must be auto, current or review.')
+    expected = request.get('source_sha256')
+    if expected is not None and (not isinstance(expected, str) or not re.fullmatch('[a-f0-9]{64}', expected)):
+        fail('invalid_render_request', 'source_sha256 must be a SHA-256 hex digest.')
+    start = integer(request.get('page_start') if sheet else request.get('page'), 1, 2_147_483_647, 'page')
+    end = integer(request.get('page_end'), start, start+9, 'page_end') if sheet else start
+    edge = integer(request.get('long_edge_px', 1600), 256, 3200, 'long_edge_px')
+    if 'rotation' in request and (type(request['rotation']) is not int or request['rotation'] not in (0, 90, 180, 270)):
+        fail('invalid_render_request', 'rotation must be 0, 90, 180 or 270.')
+    if 'crop' in request and 'crops' in request:
+        fail('invalid_crop', 'Use crop or crops, not both.')
+    crops = request.get('crops', [request.get('crop', FULL)])
+    if not isinstance(crops, list) or not 1 <= len(crops) <= 6:
+        fail('invalid_crop', 'Request one to six crops.')
+    crops = [checked_crop(c) for c in crops]
+    source = Source(root, {**request, 'mode': mode}, start)
+    rotation = request.get('rotation', source.rotation)
+    cache = root / '.editorlm/tmp/render'
+    # Reject redirected ancestors before creating anything (including inside root).
+    inside(cache, root)
+    for ancestor in (root / '.editorlm', root / '.editorlm/tmp', cache):
+        if ancestor.is_symlink() or (hasattr(ancestor, 'is_junction') and ancestor.is_junction()):
+            fail('unsafe_render_path', 'Render cache must not be redirected.')
+    cache.mkdir(parents=True, exist_ok=True)
+    if cache.resolve() != cache.absolute():
+        fail('unsafe_render_path', 'Render cache must not be redirected.')
+    identity = dict(version=VERSION, renderer=package_version('pypdfium2'), pillow=package_version('Pillow'), request=request, sha=source.sha, origin=source.origin,
+                    rotation=rotation, inputs=[sha for _, sha in source.tracked])
+    key = hashlib.sha256(json_bytes(identity)).hexdigest()
+    entry_name = f'{source.sha[:12]}/{key}'
+    entry = cache / entry_name
+    lease = cache / '.leases' / f'{lease_id}.json'
+    with cache_lock(cache):
+        prune(cache)
+        data = None
+        if (entry / 'result.json').exists():
+            data = json.loads((entry / 'result.json').read_text())
+            if data.get('identity') != identity:
+                fail('render_cache_corrupt', 'Cached render identity does not match this request.')
+            for image in data['images']:
+                target = inside(root / image['imagePath'], entry)
+                if digest(target) != image['imageSha256']:
+                    fail('render_cache_corrupt', 'Cached image is damaged. Remove the disposable render cache and retry.')
+        if data is None:
+            outputs = []
+            metadata = []
+            count = 1 if sheet else len(crops)
+            for i in range(count):
+                image, meta = contact_sheet(source, start, end) if sheet else render_region(source, start, crops[i], rotation, edge)
+                mime = 'image/jpeg' if sheet else 'image/png'
+                content = encode(image, meta, mime, min(IMAGE_BYTES, TOTAL_BYTES//count))
+                filename = f'{i+1}.jpg' if sheet else f'{i+1}.png'
+                meta.update(imageId=f'{key[:12]}-{i+1}', imagePath=(entry / filename).relative_to(root).as_posix(),
+                            imageSha256=hashlib.sha256(content).hexdigest())
+                metadata.append(meta)
+                outputs.append((filename, content))
+            data = dict(images=metadata, identity=identity)
+            result_bytes = json_bytes(data)
+            lease_bytes = json_bytes(dict(pid=owner_pid, entries=[entry_name]))
+            prune(cache, sum(len(b) for _, b in outputs)+len(result_bytes)+len(lease_bytes))
+            source.verify()
+            entry.mkdir(parents=True, exist_ok=True)
+            try:
+                for name, content in outputs + [('result.json', result_bytes)]:
+                    temporary = entry / (name+'.tmp')
+                    temporary.write_bytes(content)
+                    temporary.replace(entry / name)
+            except Exception:
+                shutil.rmtree(inside(entry, cache))
+                raise
+        source.verify()
+        os.utime(entry, None)
+        lease.parent.mkdir(exist_ok=True)
+        lease_bytes = json_bytes(dict(pid=owner_pid, entries=[entry_name]))
+        prune(cache, len(lease_bytes), protected_extra=[entry_name])
+        lease.write_bytes(lease_bytes)
+        return dict(images=[{**m, **source.metadata()} for m in data['images']])
+
+
+def main():
+    verify_managed_runtime()
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--project-root', required=True)
+    parser.add_argument('--request', required=True)
+    parser.add_argument('--lease', required=True)
+    parser.add_argument('--owner-pid', required=True, type=int)
+    args = parser.parse_args()
+    if not re.fullmatch('[a-f0-9-]{36}', args.lease) or args.owner_pid < 1:
+        fail('invalid_render_request', 'Invalid render lease.')
+    warnings.simplefilter('error')
+    result = execute(Path(args.project_root).resolve(), json.loads(args.request), args.lease, args.owner_pid)
+    print(json.dumps(result, ensure_ascii=True))
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception as error:
+        code = error.code if isinstance(error, RenderError) else 'render_failed'
+        message = str(error) if isinstance(error, RenderError) else 'Source viewing failed: invalid, missing or unsupported local input. Check the source and managed runtime.'
+        print(json.dumps(dict(code=code, message=message)), file=sys.stderr)
+        sys.exit(1)

@@ -1,5 +1,36 @@
 # EditorLM Implementation Log
 
+## 2026-09-08 — Document plan: registry and corpus only (local development)
+
+- Implemented [document stage 1](../Document_plan/implementation/01_Registry_and_Corpus.md): one-source MCP read/update, version-checked navigation fields, shared atomic registry commits and automatic corpus generation in TypeScript/Python, including OCR completion/failure refresh.
+- Readiness now uses registered completion plus source/canonical/product fingerprints, with one-time marked baseline adoption for eligible legacy records. Existing embedding fingerprints and vectors are unchanged. Unprocessed sources appear in the map without being counted as processed.
+- Updated only related managed skill sources/references and the tool guide. Both current summaries and the long-source workflow remain; no later document stage was implemented. Added registry migration/concurrency/version/failure tests and updated affected MCP/runtime/readiness fixtures.
+- No VSIX, installer, live service publication or trial-project changes. Skill versions and the matching minimum-client release gate must be set when publishing the tested tools and guidance together. Validation results are recorded in the linked stage document.
+- Follow-up review: scoped live-version status with lightweight unscoped OCR polling; unresolved-page correction and republication without another OCR run; bounded background stderr and actionable source-change diagnostics; readiness invalidation refreshes stale map rows. Preserved immediate Python-save refresh, strict fingerprint validation and damaged registries. Corrected the obsolete completion-marker instruction in `CLAUDE.md`. All 143 focused registry/processing/MCP/embedding tests passed.
+- Follow-up completion: both registry writers preserve the previous valid bytes in `source-registry.json.bak` before atomic replacement, refuse to overwrite it with damaged JSON, and provide explicit recovery guidance. OCR status exposes unresolved-page count and the resolution tool. Compile and all 145 focused tests passed; strict source fingerprinting remains unchanged.
+
+- Approved metadata policy: routine registration skips hashing when size/time and the stored source baseline match. Full processing/read/update/embedding/search checks remain. Detected changes refresh registry/map without relabelling historical products, and force the next registration to verify content. A metadata-only change updates its verified stat baseline once.
+
+- Approved simplification: removed the document-stage-1 registry migration, historical completion-marker parsing, adoption fields and legacy-baseline tests. Embedding fixtures now register and report completion through current APIs. Registry backups, validation and unrelated migration mechanisms remain unchanged. Compile and all 145 focused tests passed. The unrelated settings lock failure in the broad run passed on isolated retry (5 tests); known DPAPI/httpx environment failures remain.
+
+## 2026-09-06 — New Windows profile hides built-in Copilot Chat (development)
+
+- Owner clarified that the unwanted tab is Chat alongside Claude Code and Codex.
+  Added only a fresh-profile installer default, `chat.disableAIFeatures: true`,
+  after creating the named EditorLM profile. No shared sidebar close, agent
+  removal, existing profile overwrite or active-installation changes.
+- Local VS Code source supplies defaultProfile.globalStorageHome to extension
+  hosts; the older extension-startup guard expects a profile-specific storage
+  path and can therefore skip this default. The installer uses the actual named
+  profile registry instead, with strict location/shared-settings safeguards and
+  atomic CreateNew. Existing/ambiguous/portable configurations stay untouched.
+- Compile and all 11 focused Copilot/installer/agent-selection/progress/renderer/
+  tab-cleanup tests passed. The new PowerShell fixture executes the actual helper,
+  verifies only one setting, preserves user JSONC and default-profile settings,
+  and rejects shared, ambiguous, unsafe-location and portable cases. Initial test
+  harness escaping was corrected; no live installer was run. Packaging and clean
+  Sandbox UI acceptance remain pending. No Mac installer or VSIX changes.
+
 ## 2026-09-06 — Release 2.0.23 (VSIX only)
 
 - Packaged the approved interface-language and sidebar live-refresh fixes below;
@@ -1529,3 +1560,51 @@ Ran `npm test` successfully with 20 passing tests, including the installer launc
 - A decision was taken on 2026-09-04 not to reconstruct those entries. Commit history is the record for that window; the decisions and verification results behind each release were not captured at the time and are not recoverable from it.
 - The current delivered and deployed state is recorded in the [completion register](00_Overview.md), verified against the working tree and the live service rather than against this log.
 - Per-release entries resume from the next version. Do not read the gap as "nothing shipped".
+
+## 2026-09-08 — Focused canonical text and locations
+
+- Implemented document-plan Text and Locations: bounded source reading/search, exact mapping and versioned continuation, protected direct-text corrections, immutable OCR publication and user-supplied provenance.
+- Updated managed guidance concisely and registered the two tools in MCP and host routing.
+- TypeScript compilation, 161 focused Node tests and 9 Python skill-store tests passed. No installers built or hosted service changed. See [implementation and validation](../Document_plan/implementation/02_Text_and_Locations.md).
+
+## 2026-09-08 — Text and Locations review corrections
+
+- Removed post-mapping text trimming; preserved blank OCR edge pages and canonical line numbers through embedding. Source fingerprints now detect whitespace edits that move locations.
+- Added clipped end ranges, consistent physical line counts, actionable stale-text guidance, conventional correction paths and direct-text provenance.
+- Retained superseded corrections in source records, processing logs and tool results. No project/index migration or automatic reuse of old corrections.
+- TypeScript compilation, all 178 focused Node tests and 9 Python skill-store tests passed. No release or deployment. Details: [Text and Locations](../Document_plan/implementation/02_Text_and_Locations.md).
+
+## 2026-09-08 — Combined initial source summaries
+
+- Implemented one combined summary for all initially known contexts, with searchable chapter/topic headings and canonical line ranges; removed required physical sections and duplicate initial summaries from active managed guidance.
+- Source description and versioned summary reports go through the registry tool. Initial completion needs a reported combined summary and current content hashes; optional context summaries may be registered only after initial processing is complete, with independent topic, path, version and status.
+- Updated managed skills concisely, MCP schema, both corpus generators, workflow and architecture/lifecycle documentation. Generated routers and envelopes continue loading the managed service; no user-project copies or migrations were added.
+- TypeScript compilation, 181 focused Node tests and 9 Python skill-store tests passed. No installer or hosted deployment. [Implementation details](../Document_plan/implementation/03_Source_Summaries.md).
+
+## 2026-09-08 — Medical organization
+
+- Implemented shared NFC/code-point source ordering and exact `Duplicate of:` code spans in both corpus writers. Only current registration baselines with valid hashes qualify; rendering performs no new source reads and preserves records and canonical differences.
+- Updated medical classification, committee advocacy, processing and shared references for explicit approved scope, resumable classification coverage, stable cross-file anchors and separate summary-version revalidation and delivery. Optional medical paths are documented without broken links; initialization creates no medical folder and updates preserve an existing index.
+- Added direct cross-file anchor tests, Python/TypeScript parity cases with supplementary Unicode and special path characters, and local MCP capability-discovery coverage. Compilation and 193 focused Node tests passed; 96 workflow tests passed again after extending preservation checks. All 10 skill-store tests passed, including complete shared references in medical payloads.
+- Local catalog revision 33 and workflow 1.0.7; no release or deployment. Skill-creator's validator could not run without PyYAML; no dependency was installed. Agent-led medical organization and real delivery acceptance remain open. [Implementation and limits](../Document_plan/implementation/05_Medical_Organization.md).
+
+- Medical-organization review corrections: duplicate hints now accept valid observed hashes after conversion failure or before OCR unless a recorded processed-source hash conflicts. Failed text validation retains the observed hash; transient read/hash failures retain the last observed hash (corrected in the follow-up below). Repository workflow blocks were deduplicated and medical coverage rules aligned; corpus guidance documents duplicate hints and ASCII context IDs. Compilation, 196 focused Node tests and 10 skill-store tests passed. Catalog 34; no release. See [Medical Organization](../Document_plan/implementation/05_Medical_Organization.md).
+
+- Medical-registration follow-up: transient stat/hash failures preserve the last observed source hash and completed navigation; successful registration restores complete status without a new summary report. AGENTS status guidance now matches the registry-based CLAUDE guidance. TypeScript compilation and all 58 focused registry, source-text and embedding tests passed; simulated sharing failure only, no deployment.
+
+- PDF/OCR recovery correction: the post-hash unchanged-source shortcut now accepts a previously failed attempt, restores its status and preserves published canonical/OCR products. Synthetic PDF registration tests cover stat/hash failure, retained products/navigation/map links, and genuine byte changes. Compilation and all 59 focused registry, source-text and embedding tests passed; no deployment.
+
+## 2026-09-08 — Visual reading aids
+
+- Implemented the approved page-viewing plan: PDF region-only rendering, image/EXIF frame parity, absolute rotation, overlapping crops, current-versus-OCR version identity and a separate numbered contact sheet tool. Viewing changes only the bounded render cache, with OS locking and active-reader leases.
+- Updated project asset installation, MCP schemas and image responses, bridge routing, current tool registration and concise managed guidance. Local catalog 35 requires client 2.0.29 for affected skills/tool guide; source package stays 2.0.28 until the next release. No installer or hosted deployment.
+- TypeScript compilation and 180 focused Node tests passed, including 22 real Python renderer cases; 10 skill-store tests passed separately. Synthetic page/crop/sheet visual checks passed. Broader server deployment tests lacked httpx; no packages installed. Installed-MCP/macOS and representative handwriting acceptance remain open.
+- Next: review the implementation, then installed-client visual acceptance before release. [Details and limitations](../Document_plan/implementation/06_Visual_Reading_Aids.md).
+
+- Visual-reading review fixes: PDF crop rounding (up to 2px) no longer resamples or signals reduced detail; raster/snapshot output budgets allow 25MP originals under Pillow decode safeguards. Missing OCR snapshots return a specific diagnostic, and sheets show a SHA-prefix/page-range label. Renderer cache version 2; guide version advanced without deployment. Compilation, 22 focused Node tests (including 24 Python renderer cases) and 10 skill-store tests passed. Server deployment tests still require httpx before release. Next: review the corrections and complete installed-client acceptance.
+
+- Visual-reading follow-up: materiality-only close-up guidance now governs queued review, summaries and verification, with independent-source corroboration, one close-up call per value and no repeated resolved reading. Related handwriting/resolution guidance was aligned. Missing registered OCR manifests return invalid_ocr_state; source-text tools and OCR queue thresholds are unchanged. Compilation, 22 focused Node tests (including 25 renderer Python cases) and 10 skill-store tests passed. Local catalog 37; no deployment. Next: review these two corrections.
+
+- Handwriting policy clarified: full overlapping page coverage, up to six crops per call, no per-value budget, no contrast/deskew-copy or extra Agent Vision escalation instruction. Other-text materiality/cost rules now live once in TOOL_GUIDE, with skill pointers and two summary-review bullets. Runtime code unchanged; Python 3.10 portability remains optional. Skill-store tests (10), TypeScript compilation and MCP tests (19) passed. No deployment. Next: review the consolidated guidance.
+
+- Visual-summary regression fixed: restored the combined-summary, material-passage review, selected-page Agent Vision, correction/version reporting and unresolved-limitations instructions in visual-sources section 4, followed by the two close-up bullets. Consolidated the other-text tool-guide rule. Added a served-payload content regression test because file-equality loading tests cannot detect deleted guidance. Local catalog 39; 11 skill-store tests, 19 MCP tests and TypeScript compilation passed. Renderer unchanged; no deployment. Next: pre-release httpx-dependent checks and installed-client acceptance.

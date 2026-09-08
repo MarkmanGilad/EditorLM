@@ -1,6 +1,9 @@
+import { existingProjectPath } from "../shared/projectPaths.js";
+import { withRegistryLock, readSourceRegistry, saveSourceRegistry, fileSha256 } from "./sourceRegistry.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { Dirent } from "node:fs";
+import { textLines } from "../shared/textLines.js";
 
 import { getSourceFormat, isDirectTextSourcePath, isSupportedSourcePath, type SourceFormat } from "../shared/sourceFormats.js";
 import { canonicalEvidenceSourcePath, isEvidenceSourcePath, readProjectLayoutVersion, type ProjectLayoutVersion } from "../core/projectLayout.js";
@@ -10,6 +13,7 @@ export type BasicProcessingOutcome = "processed" | "failed" | "not-applicable";
 export interface BasicProcessingResult {
   outcome: BasicProcessingOutcome;
   relativePath: string;
+  refreshError?: string;
 }
 
 export interface BasicProcessingSummary {
@@ -25,13 +29,17 @@ interface SourceRegistry {
 }
 
 interface SourceRecord {
+  [key: string]: any;
   format: SourceFormat;
   lastProcessed?: {
+    sourceSha256?: string;
+    canonicalTextSha256?: string | null;
     sourceModifiedAtMs: number;
     sourceSizeBytes: number;
     processedAt: string;
     processorVersion: 1;
     kind: string;
+    textOrigin?: string;
     characterCount?: number;
     lineCount?: number;
     estimatedTokenCount?: number;
@@ -60,28 +68,52 @@ export async function processBasicTextSource(
   }
   relativePath = canonicalPath;
 
+  return withRegistryLock(projectRoot, async () => {
   const stateDirectory = path.join(projectRoot, ".editorlm", "state");
   const registryPath = path.join(stateDirectory, "source-registry.json");
   const logPath = path.join(stateDirectory, "processing-log.jsonl");
   const now = new Date().toISOString();
   const registry = await readRegistry(registryPath);
+  let observedSourceSha256: string | undefined;
 
   try {
-    const sourcePath = path.join(projectRoot, ...relativePath.split("/"));
+    const sourcePath = await existingProjectPath(projectRoot, relativePath);
     const sourceStats = await fs.stat(sourcePath);
     const format = getSourceFormat(relativePath);
     const existing = registry.sources[relativePath];
     const existingProcessed = existing?.lastProcessed;
 
-    // A corpus reconciliation scans every supported source. Leave an unchanged,
-    // successfully registered record intact so extracted-text links survive and
-    // repeated watcher events do not append duplicate processing history.
-    if (existing?.lastAttempt.outcome === "processed" && existingProcessed
+    // Routine registration is metadata-only once a matching baseline exists.
+    // Full checks at use/update boundaries can invalidate that baseline even
+    // when a source was changed without changing its size or modification time.
+    if (existing?.lastAttempt.outcome === "processed" && existing.sourceSha256 && existingProcessed
+      && existingProcessed.sourceSha256 === existing.sourceSha256
       && existingProcessed.sourceSizeBytes === sourceStats.size
       && Math.abs(existingProcessed.sourceModifiedAtMs - sourceStats.mtimeMs) < 1) {
       return { outcome: "processed", relativePath };
     }
+    const sourceSha256 = await fileSha256(sourcePath);
+    observedSourceSha256 = sourceSha256;
+
+    // A corpus reconciliation scans every supported source. Leave an unchanged,
+    // successfully registered record intact so extracted-text links survive and
+    // repeated watcher events do not append duplicate processing history.
+    if (existing && existingProcessed
+      && existing.sourceSha256 === sourceSha256
+      && existingProcessed.sourceSha256 === sourceSha256) {
+      const recovering = existing.lastAttempt.outcome !== "processed";
+      if (recovering || existingProcessed.sourceModifiedAtMs !== sourceStats.mtimeMs || existingProcessed.sourceSizeBytes !== sourceStats.size) {
+        existingProcessed.sourceModifiedAtMs = sourceStats.mtimeMs;
+        existingProcessed.sourceSizeBytes = sourceStats.size;
+        if (recovering) existing.lastAttempt = { at: now, outcome: "processed" };
+        const refreshError = await saveSourceRegistry(projectRoot, registry);
+        return { outcome: "processed", relativePath, ...(refreshError ? { refreshError } : {}) };
+      }
+      return { outcome: "processed", relativePath };
+    }
     const lastProcessed: SourceRecord["lastProcessed"] = {
+      sourceSha256,
+      canonicalTextSha256: isBasicTextSource(relativePath) ? sourceSha256 : null,
       sourceModifiedAtMs: sourceStats.mtimeMs,
       sourceSizeBytes: sourceStats.size,
       processedAt: now,
@@ -96,26 +128,43 @@ export async function processBasicTextSource(
       }
       lastProcessed.kind = "text-validated";
       lastProcessed.characterCount = source.length;
-      lastProcessed.lineCount = source.length === 0 ? 0 : source.split(/\r?\n/).length;
+      lastProcessed.lineCount = textLines(source).length;
       lastProcessed.estimatedTokenCount = source.length === 0 ? 0 : Math.ceil(source.length / 4);
     }
 
+    const supersededCorrection = existingProcessed?.kind === "direct-text-corrected" && existingProcessed.sourceSha256 !== sourceSha256
+      ? { supersededAt: now, reason: "original_source_changed", sourceSha256: existingProcessed.sourceSha256,
+        canonicalTextSha256: existingProcessed.canonicalTextSha256, parsedTextPath: existingProcessed.parsedTextPath,
+        textOrigin: existingProcessed.textOrigin }
+      : undefined;
     registry.sources[relativePath] = {
+      ...existing,
+      sourceSha256,
       format,
       lastProcessed,
       lastAttempt: { at: now, outcome: "processed" },
+      ...(supersededCorrection ? { supersededCorrection } : {}),
     };
-    await writeProcessingState(registryPath, logPath, registry, {
+    if (supersededCorrection && registry.sources[relativePath].navigation) {
+      registry.sources[relativePath].navigation.complete = false;
+      registry.sources[relativePath].navigation.stale = true;
+    }
+    const refreshError = await writeProcessingState(registryPath, logPath, registry, {
       at: now,
       relativePath,
       outcome: "processed",
       sourceModifiedAtMs: sourceStats.mtimeMs,
       sourceSizeBytes: sourceStats.size,
+      ...(supersededCorrection ? { supersededCorrection } : {}),
     });
-    return { outcome: "processed", relativePath };
+    return { outcome: "processed", relativePath, ...(refreshError ? { refreshError } : {}) };
   } catch (error) {
     const existing = registry.sources[relativePath];
     registry.sources[relativePath] = {
+      ...existing,
+      // Retain this attempt's observed bytes even if later validation failed.
+      // A transient read/hash failure is not evidence that those bytes changed.
+      sourceSha256: observedSourceSha256 ?? existing?.sourceSha256,
       format: existing?.format ?? getSourceFormat(relativePath),
       lastProcessed: existing?.lastProcessed,
       lastAttempt: {
@@ -124,14 +173,15 @@ export async function processBasicTextSource(
         error: error instanceof Error ? error.message : String(error),
       },
     };
-    await writeProcessingState(registryPath, logPath, registry, {
+    const refreshError = await writeProcessingState(registryPath, logPath, registry, {
       at: now,
       relativePath,
       outcome: "failed",
       error: registry.sources[relativePath].lastAttempt.error,
     });
-    return { outcome: "failed", relativePath };
+    return { outcome: "failed", relativePath, ...(refreshError ? { refreshError } : {}) };
   }
+  });
 }
 
 export async function processExistingBasicTextSources(projectRoot: string): Promise<BasicProcessingResult[]> {
@@ -154,9 +204,10 @@ export async function processBasicSourcePath(
     return [];
   }
 
-  const absolutePath = path.join(projectRoot, ...normalizedPath.split("/"));
+  let absolutePath: string;
   let sourceStats;
   try {
+    absolutePath = await existingProjectPath(projectRoot, normalizedPath);
     sourceStats = await fs.stat(absolutePath);
   } catch (error) {
     if (isNotFound(error)) {
@@ -233,9 +284,12 @@ async function removeRegistryPaths(
   for (const removedPath of removedPaths) {
     delete registry.sources[removedPath];
   }
-  registry.updatedAt = now;
-  await fs.mkdir(path.dirname(registryPath), { recursive: true });
-  await fs.writeFile(registryPath, `${JSON.stringify(registry, null, 2)}\n`, "utf8");
+  await withRegistryLock(projectRoot, async () => {
+    const current = await readSourceRegistry(projectRoot);
+    for (const removed of removedPaths) delete current.sources[removed];
+    const refreshError = await saveSourceRegistry(projectRoot, current);
+    if (refreshError) throw new Error(refreshError);
+  });
   await fs.appendFile(
     logPath,
     `${removedPaths.map((relativePath) => JSON.stringify({
@@ -248,7 +302,7 @@ async function removeRegistryPaths(
 }
 
 function normalizeSourcePath(relativePath: string): string {
-  return relativePath.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+|\/+$/g, "");
+  return relativePath.normalize("NFC").replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+|\/+$/g, "");
 }
 
 export async function getBasicProcessingSummary(
@@ -300,15 +354,7 @@ async function collectSupportedSourcePaths(directory: string, relativeDirectory:
 }
 
 async function readRegistry(registryPath: string): Promise<SourceRegistry> {
-  try {
-    const parsed = JSON.parse(await fs.readFile(registryPath, "utf8")) as SourceRegistry;
-    if (parsed.schemaVersion === 1 && parsed.sources) {
-      return parsed;
-    }
-  } catch {
-    // An absent or invalid local state file starts again; the source remains authoritative.
-  }
-  return { schemaVersion: 1, updatedAt: new Date(0).toISOString(), sources: {} };
+  return await readSourceRegistry(path.resolve(path.dirname(registryPath), "../..")) as SourceRegistry;
 }
 
 function isNotFound(error: unknown): error is NodeJS.ErrnoException {
@@ -320,9 +366,10 @@ async function writeProcessingState(
   logPath: string,
   registry: SourceRegistry,
   logEntry: Record<string, unknown>,
-): Promise<void> {
+): Promise<string | undefined> {
   registry.updatedAt = new Date().toISOString();
   await fs.mkdir(path.dirname(registryPath), { recursive: true });
-  await fs.writeFile(registryPath, `${JSON.stringify(registry, null, 2)}\n`, "utf8");
+  const refreshError = await saveSourceRegistry(path.resolve(path.dirname(registryPath), "../.."), registry);
   await fs.appendFile(logPath, `${JSON.stringify(logEntry)}\n`, "utf8");
+  return refreshError;
 }

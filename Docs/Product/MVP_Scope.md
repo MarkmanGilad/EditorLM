@@ -35,9 +35,9 @@ The user should be able to turn a folder of mixed research material into a sourc
 
 ## In scope
 
-- A TypeScript/Node.js VS Code extension that installs and opens Codex's existing IDE sidebar without a custom Codex protocol integration.
+- A TypeScript/Node.js VS Code extension that installs and verifies the selected agent host — Codex, Claude Code, or both — through signed capability packages, without a custom agent protocol integration.
 - An EditorLM account and narrow embedding gateway. The extension sends authenticated normalized chunk batches; the gateway uses EditorLM-owned provider credentials and returns vectors. It does not store the corpus or vectors.
-- Two required installation or first-run acknowledgements cover ChatGPT-account usage and EditorLM token costs. Invite-only EditorLM beta access then uses a server-configured allowance and rate limit; warnings appear at 75% and exhaustion.
+- Two required installation or first-run acknowledgements cover agent-account usage and EditorLM token costs. Free e-mail self-signup then grants each verified account a server-configured 2,000,000-token allowance with a per-account rate limit; the balance is visible in the panel and on the account page, and warnings appear at 75% and exhaustion.
 - OpenAI `text-embedding-3-large` for MVP embeddings, behind the replaceable EditorLM gateway boundary.
 - A normal local project folder with visible `sources/` and `work/`, plus hidden `.editorlm/` knowledge and state. Optional `sources/starter/`, `sources/examples/`, and `sources/templates/` are reserved non-evidence subtrees.
 - One local `.editorlm/index.sqlite` database for source records, chunks, locations, processing data, and vector BLOBs. The MVP performs exact local dot-product ranking and does not require a SQLite vector-search extension.
@@ -82,20 +82,14 @@ The MVP is ready for a user test when all of the following work in one local pro
 
 - A custom agent, custom chat engine, parallel session history, custom Markdown diff system, custom model/account controls, or wrappers for Codex's normal file-reading/search operations.
 - Persistent version history outside Git.
-- Representative OCR approval; native macOS OCR packaging and validation are deferred to Stage 12.
+- Representative OCR approval; native macOS OCR packaging and validation are deferred to [Stage 23](../Implementation/23_macOS_Feature_Parity.md).
 - Formal citation formatting or reference-manager integrations.
 - A custom EditorLM export engine, conversion workflow, or export UI.
-- Payment collection, a user-facing usage dashboard, or a hosted corpus/vector database. The minimal EditorLM account and embedding gateway are in scope solely to provide EditorLM-paid embeddings securely.
+- Payment collection, a hosted analytics dashboard, or a hosted corpus/vector database. The EditorLM account, embedding gateway and account website are in scope solely to provide EditorLM-paid embeddings securely and to show the user's own balance and usage.
 - A standalone Code - OSS distribution.
 - Legal-specific workflows, legal databases, web connectors, and third-party source connectors.
 - Local embedding models.
 
 ## Dependencies and open decisions
 
-- Validation of Codex's existing PDF, DOCX, and PPTX extraction workflows against representative source files, including documented fallbacks for unsupported variants.
-- Validation that the selected SQLite runtime works across the supported VS Code/Code - OSS environments.
-- EditorLM account/gateway authentication, rate-limit, usage-record, and deletion design.
-- Supported operating systems for the first test release.
-- Exact source-link behavior by source format.
-- Default Codex models and processing prompts where configurable.
-- Codex IDE extension compatibility and operational constraints in VS Code.
+The first test release targets Windows x64 (macOS is deferred to Stage 23); the account/gateway authentication, rate-limit, usage-record and deletion design is settled in the [Accounts, Signup and Billing Policy](../Accounts_and_Billing/00_Accounts_Signup_and_Billing_Plan.md). The remaining open decisions are listed in [Open Technical Decisions](../Future_Plans/Open_Technical_Decisions.md).

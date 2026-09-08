@@ -1,0 +1,56 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
+import { tmpdir } from "node:os";
+import test from "node:test";
+import { ManagedToolService } from "../src/tools/managedToolService.js";
+import { renderedMcpResult, dispatchRenderedRequest, renderedToolArguments } from "../src/tools/renderedSourcePage.js";
+import { installRenderFixture, renderPython } from "./renderFixtures.js";
+
+test("real Python source renderer contract and image geometry", async () => {
+  const result = await promisify(execFile)(renderPython, ["-B", "test/rendered_source_page_test.py"], { timeout: 120_000, maxBuffer: 2_000_000 });
+  assert.match(result.stderr, /OK/);
+});
+
+test("viewing arguments cannot override bridge operation or invoke OCR", () => {
+  assert.throws(() => renderedToolArguments(false, { source: "sources/a.pdf", page: 1, operation: "start_source_ocr" }), { code: "invalid_tool_request" });
+  assert.deepEqual(renderedToolArguments(false, { workspace_root: "project", source: "sources/a.pdf", page: 1, mode: "review" }), { source: "sources/a.pdf", page: 1, mode: "review" });
+  assert.throws(() => renderedToolArguments(true, { source: "sources/a.pdf", page_start: 1, page_end: 10, mode: "review" }), { code: "invalid_tool_request" });
+});
+
+test("managed render launch, lease release and MCP image pairs", async () => {
+  const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-render-bridge-"));
+  try {
+    await installRenderFixture(root);
+    await promisify(execFile)(renderPython, ["-B", "-c", [
+      "import sys,json,hashlib; from pathlib import Path; from PIL import Image",
+      "r=Path(sys.argv[1]); (r/'sources').mkdir(); (r/'.editorlm/state').mkdir()",
+      "p=r/'sources/test.png'; Image.new('RGB',(300,200),'red').save(p)",
+      "(r/'.editorlm/state/source-registry.json').write_text(json.dumps({'sources':{'sources/test.png':{'sourceSha256':hashlib.sha256(p.read_bytes()).hexdigest()}}}))",
+    ].join(";"), root]);
+    const service = new ManagedToolService(root, async () => { throw new Error("Must not open viewer"); });
+    const result = await dispatchRenderedRequest(service, { operation: "get_rendered_source_page", source: "sources/test.png", page: 1, crops: [{ left: 0, top: 0, right: .6, bottom: 1 }, { left: .4, top: 0, right: 1, bottom: 1 }] });
+    assert.equal(result.images.length, 2);
+    const response = renderedMcpResult(result);
+    assert.deepEqual(response.content.map(c => c.type), ["text", "image", "text", "image"]);
+    assert.equal(response.structuredContent.images[0].source, "sources/test.png");
+    assert.ok(Buffer.byteLength(JSON.stringify(response)) < 10_000_000);
+    assert.deepEqual(await fs.readdir(path.join(root, ".editorlm/tmp/render/.leases")), []);
+    const sheet = await dispatchRenderedRequest(service, { operation: "get_source_contact_sheet", source: "sources/test.png", page_start: 1, page_end: 1 });
+    assert.equal(sheet.images[0].mimeType, "image/jpeg");
+    await assert.rejects(service.getRenderedPage("sources/test.png", 1, { rotation: 42 }), { code: "invalid_render_request" });
+    const ocr = path.join(root, ".editorlm/processed/test/ocr");
+    await fs.mkdir(ocr, { recursive: true });
+    const registryPath = path.join(root, ".editorlm/state/source-registry.json");
+    const registry = JSON.parse(await fs.readFile(registryPath, "utf8"));
+    registry.sources["sources/test.png"].lastProcessed = { ocrManifestPath: ".editorlm/processed/test/ocr/manifest.json" };
+    await fs.writeFile(registryPath, JSON.stringify(registry));
+    await fs.writeFile(path.join(ocr, "manifest.json"), JSON.stringify({ sourcePath: "sources/test.png", sourceFingerprint: result.images[0].sourceSha256,
+      pages: [{ page: 1, imagePath: ".editorlm/processed/test/ocr/missing.png" }] }));
+    await assert.rejects(service.getRenderedPage("sources/test.png", 1), { code: "rendered_page_not_found", message: "The OCR snapshot is unavailable. Do not substitute the current source." });
+    await fs.unlink(path.join(ocr, "manifest.json"));
+    await assert.rejects(service.getRenderedPage("sources/test.png", 1), { code: "invalid_ocr_state", message: "The registered OCR manifest is unavailable. Restore the OCR state; do not substitute the current source." });
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});

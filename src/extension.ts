@@ -1,3 +1,4 @@
+import { existingProjectPath } from "./shared/projectPaths.js";
 import * as fs from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import * as path from "node:path";
@@ -411,10 +412,10 @@ async function handlePdfPageUri(uri: vscode.Uri, pdfViewerProvider: EditorLmPdfV
 }
 
 async function openPdfAtPage(
-  target: { absolutePath: string; page: number },
+  target: { absolutePath: string; relativePath: string; projectRoot: string; page: number },
   pdfViewerProvider: EditorLmPdfViewerProvider,
 ): Promise<void> {
-  const resource = vscode.Uri.file(target.absolutePath);
+  const resource = vscode.Uri.file(await existingProjectPath(target.projectRoot, target.relativePath));
   await vscode.workspace.fs.stat(resource);
 
   const requestId = pdfViewerProvider.prepareOpenAtPage(resource, target.page);

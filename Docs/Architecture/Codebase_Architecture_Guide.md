@@ -8,437 +8,220 @@
 - [4. How VS Code loads and runs EditorLM](#4-how-vs-code-loads-and-runs-editorlm)
 - [5. What happens in an EditorLM project](#5-what-happens-in-an-editorlm-project)
 - [6. Source registration and local conversion](#6-source-registration-and-local-conversion)
-- [7. The managed project instructions and skills](#7-the-managed-project-instructions-and-skills)
-- [8. The EditorLM account and embedding gateway](#8-the-editorlm-account-and-embedding-gateway)
+- [7. Managed skills, capability packages and hosts](#7-managed-skills-capability-packages-and-hosts)
+- [8. The EditorLM account, embedding gateway and hosted services](#8-the-editorlm-account-embedding-gateway-and-hosted-services)
 - [9. Files, classes, and modules](#9-files-classes-and-modules)
 - [10. Build, tests, packaging, and release](#10-build-tests-packaging-and-release)
-- [11. What is implemented and what is not](#11-what-is-implemented-and-what-is-not)
+
+This guide describes the codebase as it is at version 2.0.23. Stage documents under `Docs/Implementation/` explain why each part exists; this guide explains where it is and how it runs. Throughout, "the agent" means the selected host — Codex, Claude Code in VS Code, or both.
 
 ## 1. What this application is
 
-EditorLM is a **VS Code extension**, not a separate editor and not a replacement for Codex. Its local code does four main things:
+EditorLM is a **VS Code extension**, not a separate editor and not a replacement for the agent. Its local code does five things:
 
-1. Adds an EditorLM section to VS Code's normal Explorer sidebar and a welcome page.
-2. Creates a predictable local project structure, including `sources/`, user-facing Markdown files, and hidden `.editorlm/` working files.
+1. Adds an EditorLM section to VS Code's Explorer sidebar, a welcome/setup page, an account page and a Getting Started guide.
+2. Creates a predictable local project structure: `sources/`, `work/`, `user Skills/`, the hidden `.editorlm/` working area, and the host routers and skill envelopes.
 3. Watches the workspace so it can register new source files locally and report project status.
-4. Supplies instructions, local tools, and later an optional embedding service so Codex can work through a large corpus in a disciplined way.
+4. Runs a local MCP server that exposes EditorLM's managed operations (source processing, OCR, embedding, semantic search, finalization, evidence packets, capability management, schedule lookup) to the agent through an authenticated bridge into the extension host.
+5. Talks to three hosted services with the user's EditorLM account: the embedding gateway, the managed skill/capability service and the account website.
 
-Codex remains the agent that reads files, talks with the user, makes plans, writes Markdown, and decides when deeper processing or embedding would be useful. EditorLM does **not** programmatically send prompts to Codex or build a competing chat interface.
+The agent remains the program that reads files, talks with the user, makes plans, writes Markdown and decides when processing or embedding is useful. EditorLM never sends prompts to the agent or builds a competing chat.
 
 ## 2. The runtime picture
 
 ```mermaid
 flowchart LR
-  U["User in VS Code"] --> E["VS Code Explorer + EditorLM panel"]
-  E --> X["EditorLM extension\nout/src/extension.js"]
-  X --> P["Local project files\nsources/, PROJECT_SUBJECT.md, .editorlm/"]
-  X --> C["Existing Codex VS Code extension\nchat and agent work"]
-  C --> P
-  C -. "after user approval" .-> T["Local extraction tools\n.editorlm/tools/"]
-  C -. "after installation consent" .-> G["EditorLM embedding gateway\nSupabase Edge Function"]
-  G --> O["OpenAI embeddings API"]
-  G --> S["Supabase Auth + SQL metadata\nno project content"]
+  U["User in VS Code"] --> E["Explorer + EditorLM panel"]
+  E --> X["EditorLM extension host\nout/src/extension.js"]
+  X --> P["Local project\nsources/, work/, .editorlm/"]
+  H["Agent host\nCodex and/or Claude Code"] --> P
+  H -- "stdio MCP" --> M["EditorLM MCP runtime\n(private Node)"]
+  M -- "named-pipe bridge" --> X
+  X -- "session token" --> G["Embedding gateway\nSupabase Edge Function"]
+  X -- "session token" --> S["Managed service\nskills.editorlm.com"]
+  X -- "PKCE / handoff" --> A["Account website\napp.editorlm.com"]
+  G --> O["OpenAI embeddings"]
+  G --> D["Supabase Auth + Postgres\naccounts, ledger, entitlements"]
+  S --> D
+  A --> D
 ```
 
-There are two separate identity systems:
-
-- **ChatGPT/Codex account:** authenticates the user to Codex. EditorLM does not read or manage it.
-- **EditorLM account:** authenticates the user to EditorLM's future embedding service. It is passwordless email sign-in through Supabase. The extension stores the account session only in VS Code Secret Storage and silently renews an expired access token with its refresh token. It contains account and allowance data, not project documents.
-
-The important privacy boundary is that the local project stays on the computer. Under the standing installation consent, the gateway receives only normalized text chunks or focused semantic-query text; it must not receive document paths, filenames, summaries, vectors, plans, or Codex conversations.
+Two separate identity systems exist. The **agent account** (ChatGPT for Codex, Claude for Claude Code) is managed by the host; EditorLM never reads it. The **EditorLM account** is a free passwordless e-mail account (Supabase Auth) that authorizes the three hosted services; its desktop session lives only in VS Code `SecretStorage` and is refreshed silently. The local project stays on the computer: under the standing installation consent the gateway receives only normalized text chunks or focused query text — never paths, filenames, summaries, vectors, plans or conversations.
 
 ## 3. Repository structure
 
-| Path | Purpose | Included in the VSIX? |
+| Path | Purpose | In the VSIX? |
 | --- | --- | --- |
-| `package.json` | VS Code extension manifest, commands, settings, dependencies, build scripts, and package version. | Yes |
-| `src/` | TypeScript source code for the extension. | No; compiled first |
-| `src/gateway/` | **Local extension-side client code**: EditorLM passwordless account/session handling and pure validation rules for the narrow embedding request. It runs inside VS Code and never contains the OpenAI provider key. | Yes, after compilation under `out/src/gateway/` |
-| `src/embedding/` | Deterministic local chunking, fingerprints, SQLite index/quote/job persistence, vector serialization, incremental reuse, query cache, and exact ranking. | Yes, after compilation |
-| `src/mcp/` | Narrow stdio MCP server and local bridge client registered and approved by the single installation/first-run consent gate. | Yes, after compilation |
-| `src/integrations/` | Codex sidebar integration plus explicit MCP configuration and the authenticated extension-host named-pipe bridge. | Yes, after compilation |
-| `out/src/` | JavaScript compiled from `src/`. VS Code runs `out/src/extension.js`. | Yes |
-| `test/` | Node automated tests for workflows, source conversion, and gateway rules. | No |
-| `Docs/` | Product, stage, architecture, and development documentation. | No |
-| `gateway/` | **Server-side deployment material**, not code run by VS Code: Supabase SQL migrations, Edge Function source, and deployment notes. Its Edge Function will hold the provider key and call the embedding API. | No; deployed separately to Supabase |
-| `installer/` | Inno Setup definition, internal Windows launcher/PowerShell installer, and pinned private-runtime requirements. | No in the small VSIX |
-| `scripts/` | Release-building helper scripts. | No |
-| `skills/` | Development-only Codex skills used while building EditorLM. | No |
-| `media/` | EditorLM visual assets, including the Explorer-view icon declared in `package.json`. | Yes |
-| `release/` | Locally built VSIX and installer artifacts. | No |
-| `AGENTS.md` | Instructions for developing this repository. It is not the file generated for an EditorLM user project. | No |
-| `.vscodeignore` | Defines what must stay out of the VSIX. | Packaging input only |
-| `tsconfig.json` | TypeScript compiler configuration. | No |
-| `python-requirements-dev.txt` | Pinned Python libraries used to test local source extraction during development. | No |
+| `package.json` | Extension manifest, commands, settings, scripts, version (the single version input). | Yes |
+| `src/` | TypeScript source; compiled to `out/src/`, which VS Code runs. | Compiled output only |
+| `src/gateway/` | Extension-side clients for the hosted services: account sign-in/refresh/handoff, embedding contract and client, capability, skill, workflow, tool-guide and schedule clients, transport policy. Never contains a provider key. | Yes |
+| `src/capabilities/` | Signed capability-package manager: catalog, resolver, downloads, signatures/trust, owned assets, project state, setup draft and progress. | Yes |
+| `src/integrations/` | Host integration: Codex and Claude MCP configuration/registration/ownership, the authenticated named-pipe bridge, installer activation, private Node/MCP runtimes, setup check, registration inventory, uninstall, PDF viewer and page navigation. | Yes |
+| `src/mcp/` | The stdio MCP server and bridge client (runs in the private Node runtime, not in the extension host). | Yes |
+| `src/embedding/`, `src/sources/`, `src/project/`, `src/usage/`, `src/ui/`, `src/tools/`, `src/impairmentSchedule/`, `src/lawRag/`, `src/shared/`, `src/core/` | Local embedding/index, source discovery and registration, project shell, local usage ledger, webview UI, managed tool wrappers, schedule client, law extraction, shared formats. | Yes |
+| `resources/` | Project-shell Markdown, capability trust ring (`capability-trust.json`), OCR/runtime manifests, PDF viewer assets. | Yes |
+| `gateway/supabase/` | Database baseline (`baseline/001`–`008`), the Edge Function (`functions/embedding-gateway/`), historical migrations (test inputs only), README. | No |
+| `gateway/account-service/` | FastAPI account website (completion, browser handoff, account, usage, admin/MFA, closure). | No |
+| `gateway/skill-service/` | FastAPI managed service: skills, workflow and tool guides, capability routes, impairment schedule, smoke checker, deployment components, law data, capability release assets. | No |
+| `installer/` | Inno Setup definition, PowerShell installer, pinned runtime requirements and manifests. | No |
+| `scripts/` | Release, packaging, signing, publication, baseline assembly, operator setup, test runners and the Sandbox harness. | No |
+| `test/` | Node tests (run from `out/test/`). | No |
+| `Docs/` | Documentation; `Docs/Repository_Context.md` is the index. | No |
+| `skills/` | Development-only agent skills for working on this repository. | No |
+| `release/` | The latest verified VSIX/EXE pair and `capabilities-1.4.0/`. | No |
 
-The installed `.vsix` deliberately contains only `package.json` and the compiled `out/src/` runtime. This keeps development documents, tests, source files, local settings, and repository instructions out of the user installation.
+`.vscodeignore` and `scripts/verify-vsix.py` keep server code, `supabase/**`, `render*.yaml`, operator scripts, medical assets and law payloads out of the package.
 
 ## 4. How VS Code loads and runs EditorLM
 
-### 4.1 The extension manifest: `package.json`
+### 4.1 The manifest
 
-VS Code treats `package.json` as the extension's declaration file. Important fields are:
+- `main: ./out/src/extension.js`; `activationEvents: onStartupFinished, onUri`.
+- `extensionDependencies`: only the Office Open XML viewer and Print. Codex and Claude Code are **not** dependencies; the selected host is installed by capability setup. The PDF viewer is bundled inside EditorLM.
+- `capabilities.untrustedWorkspaces.supported: true`: setup UI and local registration work in Restricted Mode; processing and external actions keep their approvals.
+- Commands: `editorlm.manageCapabilities`, `editorlm.initializeProject`, `editorlm.openWelcome`, `editorlm.gettingStarted`, `editorlm.signOut`, `editorlm.myAccount`, `editorlm.testEmbeddingGateway`, `editorlm.enable/disableCodexTools`, `editorlm.enable/disableClaudeTools`, `editorlm.simplifyProjectStructure`.
+- Settings: `editorlm.supabaseUrl`, `editorlm.supabasePublishableKey`, `editorlm.skillServiceUrl` (default `https://skills.editorlm.com`), `editorlm.suppressMicrosoftWelcome`, PDF zoom/sidebar preferences. The three service settings are machine-scoped; `transportPolicy.ts` pins the production origins so no workspace setting can redirect them.
+- `contributes.views.explorer`: the `editorlm.home` Webview View below the Explorer tree.
 
-- `main: "./out/src/extension.js"`: the JavaScript entry point after compilation.
-- `activationEvents: ["onStartupFinished", "onUri"]`: VS Code activates EditorLM after normal startup or for a registered EditorLM URI, including the nonce-bound single-window installer handoff.
-- `capabilities.untrustedWorkspaces.supported: true`: EditorLM's setup UI and local registration metadata remain available in Restricted Mode. The extension does not disable Workspace Trust for the profile; source processing and external actions retain their normal approvals.
-- `extensionDependencies`: requires Codex, the Hebrew-capable Office viewer, and Print. The PDF viewer is packaged inside EditorLM. The full installer force-reinstalls all three external dependencies so a stale or physically missing dependency cannot block EditorLM activation.
-- `contributes.commands`: declares the internal commands `editorlm.initializeProject` and `editorlm.openWelcome`.
-- `contributes.views.explorer`: declares the `editorlm.home` Webview View that appears as the EditorLM section below Explorer's standard file tree.
-- `contributes.configuration`: declares the public Supabase project URL and publishable key used by the extension during testing and beta deployment, plus the default-on `editorlm.suppressMicrosoftWelcome` preference. These are not secrets.
+### 4.2 Activation (`src/extension.ts`)
 
-VS Code reads this manifest before it executes any EditorLM code.
+`activate(context)` runs once per window after startup and:
 
-### 4.2 Activation: `src/extension.ts`
+1. Starts the background local-usage worker (Stage 24) and tracks which agent extensions are installed.
+2. Suppresses VS Code's Getting Started page when configured, applies the EditorLM-profile Copilot default (`chat.disableAIFeatures`), and closes stray Microsoft welcome tabs.
+3. Creates `EditorLmAccountService` over `context.secrets` and starts the authenticated named-pipe bridge (`startEditorLmBridge`) that the MCP runtime connects to.
+4. In an initialized project, reconciles each selected host's MCP registration against the current private runtime (Codex shared entry, Claude project entry), prunes unreferenced runtimes, and asks Codex to reload if its registration changed.
+5. Registers the panel provider, the URI handler (`auth-callback` for sign-in and browser-link completion, `installer-ready` for the installer handoff, PDF page navigation), the commands and the workspace watchers (source registration with a 750 ms debounce; a separate watcher for `user Skills/`).
+6. Handles a pending installer activation and schedules the welcome/setup page only when setup is still needed.
 
-The exported `activate(context)` function is the extension's starting point. VS Code calls it once for an active window after the `onStartupFinished` event.
+### 4.3 The panel and its messages
 
-`context` is a VS Code object used to manage the extension's lifetime. Every watcher, command registration, and UI registration is placed in `context.subscriptions`. When the extension unloads or VS Code closes, VS Code disposes those subscriptions.
+The Explorer panel is a Webview View rendered by `src/ui/panel.ts`. Its JavaScript posts small messages — `accept-usage-consent`, `editorlm-sign-in`, `sign-in-email-changed`, `open-setup`, `refresh-account`, `my-account`, `sign-out`, `explorer` — and the provider performs the real operation; the HTML has no disk or network access. Routine count and balance updates are patched into the existing document so buttons, focus and disclosure state survive; layout, locale and account-state transitions re-render. The provider reads only initialization state, the account snapshot and registration counts — never `PROJECT_SUBJECT.md`, `CORPUS_MAP.md`, plans or drafts.
 
-During activation EditorLM:
-
-1. Sets VS Code's global `workbench.startupEditor` preference to `none` when `editorlm.suppressMicrosoftWelcome` is enabled (the default), and closes only VS Code's built-in Getting Started tab if VS Code restores it from the last window. This prevents Microsoft’s Welcome page competing with EditorLM’s welcome page. A policy-managed setting may prevent the preference update without blocking the extension.
-2. Creates `EditorLmAccountService`, which knows how to start and finish EditorLM passwordless sign-in.
-2. Creates `EditorLmPanelProvider`, which renders the EditorLM Explorer panel.
-3. Registers URI handling for the passwordless `auth-callback`, PDF-page navigation, and the nonce-bound `installer-ready` activation handoff. The installer route opens Codex and EditorLM setup, then writes a one-use receipt proving that this extension host ran `activate()`.
-4. Registers the panel provider under the manifest's `editorlm.home` view ID.
-5. If a workspace folder is open, performs safe upgrade/migration work and registers already-existing source files.
-6. Creates workspace file watchers.
-7. Registers internal commands.
-8. Opens or installs the existing Codex sidebar extension.
-9. Schedules the EditorLM setup page only when the current folder is not initialized.
-
-### 4.3 Events and callbacks
-
-VS Code is event-driven. EditorLM does not run a permanent loop. Instead, VS Code calls its callback functions when something happens.
-
-| Event source | Registration in code | Callback result |
-| --- | --- | --- |
-| VS Code finished starting | `activationEvents` in `package.json` | Calls `activate(context)`. |
-| Single-window installer sends `installer-ready` | `onUri` plus `installerActivation.ts` | Activates EditorLM, opens Codex and setup, and writes the exact nonce receipt awaited by the installer. |
-| Browser returns from email sign-in | `vscode.window.registerUriHandler(...)` | Reads the returned session, stores it in secure storage, refreshes the panel. |
-| Explorer needs the EditorLM panel | `registerWebviewViewProvider("editorlm.home", provider)` | Calls `EditorLmPanelProvider.resolveWebviewView`. |
-| User clicks a button inside the panel | `webview.onDidReceiveMessage(...)` | Starts sign-in, opens/selects a folder, shows language choices, or creates the project. |
-| User runs an EditorLM command | `registerCommand(...)` | Opens the language picker and initializes, or opens the welcome page. |
-| Any workspace file is created, changed, or deleted | `createFileSystemWatcher("**/*")` | Refreshes file counts; source files under `sources/` are locally registered after a short delay. |
-| Startup delay expires | `setTimeout(...)` | Opens EditorLM welcome only when the folder is uninitialized. |
-
-The 750 ms source delay is a **debounce**. A save or bulk move can produce several filesystem events; waiting briefly coalesces them before the serialized registration queue runs.
-
-### 4.4 The EditorLM panel and Webview messages
-
-The Explorer panel is a VS Code **Webview View**. It is a small HTML page rendered inside VS Code, not a separate browser window.
-
-`src/ui/panel.ts` creates the HTML and JavaScript. Its JavaScript calls `acquireVsCodeApi()` and sends simple messages such as:
-
-```text
-{ command: "start-sign-in" }
-{ command: "open-setup" }
-{ command: "set-conversation", language: "Hebrew" }
-{ command: "create-project" }
-{ command: "set-clean-view" }
-{ command: "show-editorlm-files" }
-```
-
-`EditorLmPanelProvider.resolveWebviewView()` receives those messages in TypeScript and performs the actual VS Code or filesystem operation. The HTML itself has no direct disk or network access.
-
-The provider's `render()` method checks only whether the folder is initialized, reads the EditorLM account state, computes the local source inventory/registration counts, and reads the current workspace-local `files.exclude` state before replacing the panel HTML. It does not read `work/PROJECT_SUBJECT.md`, `CORPUS_MAP.md`, plans, or working documents. After initialization its only workflow direction is **Ask the agent how to continue**; the separate file selector changes only EditorLM-owned Explorer exclusions.
+Other webviews: the welcome/consent/sign-in page (`welcome.ts`, `signInForm.ts`), the capability setup/Settings page (`capabilitySetup.ts`), the account tab (`accountPage.ts`, `accountUsage.ts`) and the Getting Started guide (`gettingStarted.ts`). All are English/Hebrew with RTL; CSP forbids form navigation and direct network calls.
 
 ## 5. What happens in an EditorLM project
 
-### 5.1 Initialization
+### 5.1 Setup
 
-When the user has an active EditorLM account and selects **Set Up EditorLM Project**, the panel collects two settings:
+After sign-in, the setup page collects interface language, agent host(s), optional packages and OCR languages, saves an account-bound two-hour draft, opens VS Code's native folder chooser and reopens in the chosen folder with `forceReuseWindow: true`. The capability manager (`src/capabilities/`) then resolves the signed packages from the managed service, verifies every envelope against `resources/capability-trust.json`, downloads and hash-checks assets, installs the host extension(s), registers the MCP runtime with each host, and writes the project shell through `projectInitializer.ts`:
 
-- Conversation language: English or Hebrew.
-- Artifact language: English or Hebrew.
+- `AGENTS.md` and/or `CLAUDE.md` — host routers generated from one host-neutral source, pointing to `.editorlm/PROJECT_MAP.md`.
+- `.agents/skills/editorlm-*/` and/or `.claude/skills/editorlm-*/` — receipt-owned native activation envelopes; complete bodies stay on the server.
+- `sources/`, `work/`, `user Skills/` (empty), `.editorlm/PROJECT_MAP.md`, `.editorlm/PROJECT_SETTINGS.md` (languages, layout, OCR languages), `.editorlm/WORK_LOG.md`, `.editorlm/tools/`, `.editorlm/state/capabilities.json`, `.editorlm/project-identity.json`, `.vscode/settings.json` (Explorer exclusions, read-only protection, viewer associations) and a merged root `.gitignore`.
 
-`initializeActiveProject()` in `extension.ts` calls `initializeProject()` in `projectInitializer.ts`. The initializer creates the visible `sources/` folder and the internal `.editorlm/` folders, then creates:
-
-- Root `AGENTS.md`: a short route map for Codex.
-- `work/PROJECT_SUBJECT.md` later, once the user and Codex agree it.
-- `.editorlm/PROJECT_MAP.md`: the hidden map from the project purpose to sources, knowledge artifacts, working files, and skills.
-- `.editorlm/WORK_LOG.md`: short agent-maintained handoff record for meaningful artifact changes.
-- `.agents/skills/editorlm-<name>/SKILL.md`: managed native activation envelope; the complete instructions are loaded from the authenticated skill service.
-- `user Skills/`: empty place for user-owned reusable skills.
-- `.editorlm/tools/README.md` and local extraction scripts.
-- `.editorlm/PROJECT_SETTINGS.md`: canonical conversation language, artifact language, and layout compatibility values.
-- `.vscode/settings.json`: Explorer hiding rules and default file viewer associations.
-- Root `.gitignore`: existing rules are preserved and `.editorlm/` is added once so normalized text, vectors, and internal state are not broadly staged by default.
-
-Initialization finishes by scanning `sources/` and registering all supported formats locally. It does not summarize documents, embed them, use the web, or send content to an AI provider.
+Setup completes after an automatic local check: the trusted installed MCP runtime is started, `initialize`, `tools/list` and an authenticated project-bridge reply are verified, and the user is told to open the assistant panel and approve EditorLM's tools. Initialization then registers everything already under `sources/`. It does not summarize, embed, use the web or send content anywhere.
 
 ### 5.2 Initialization state and agent guidance
 
-`src/core/projectWorkflow.ts` contains only the pure decision for whether the setup action is available. The extension considers a folder initialized when root `AGENTS.md` exists. It does not compute a later workflow state.
+A folder is initialized when its capability state and router exist (`core/projectWorkflow.ts` holds only that pure decision). The agent reads the router, `.editorlm/PROJECT_SETTINGS.md`, `.editorlm/PROJECT_MAP.md`, user skills, native envelopes and the canonical artifacts to decide what to recommend. Activating an envelope calls the generic `get_skill(name)` MCP tool, which returns the complete protected server body. Processing readiness is determined from `.editorlm/state/source-registry.json` and validated source/product fingerprints through `projectCorpus.ts`, not Markdown completion markers. `CORPUS_MAP.md` provides navigation; `WORK_LOG.md` is a handoff record. None of this changes the panel.
 
-After initialization, Codex reads the managed `AGENTS.md` router, `.editorlm/PROJECT_SETTINGS.md`, `.editorlm/PROJECT_MAP.md`, relevant local user skills, native `editorlm-*` envelopes, and canonical project artifacts to determine what to recommend. Activating an EditorLM envelope calls the generic `get_skill(name)` MCP tool and receives the complete protected server body in one result. The completion marker in `.editorlm/knowledge/corpus/CORPUS_MAP.md` remains authoritative for Codex; `WORK_LOG.md` is only a handoff record. None of these later artifacts changes the application panel.
+### 5.3 Opening an existing project
 
-### 5.3 Opening an existing folder
-
-When EditorLM activates in a folder that already has root `AGENTS.md`, it treats the folder as an initialized project. It runs safe, idempotent maintenance:
-
-- Migrates old Project Map names when appropriate.
-- Replaces legacy local managed-skill bodies with ownership-tracked native envelopes and refreshes managed extraction tools.
-- Preserves user skills, sources, knowledge, drafts, and user-facing artifacts.
-- Registers sources already in `sources/`.
-- Refreshes the panel.
+Activation in an initialized folder runs idempotent maintenance: migrates old project-map names and legacy settings, refreshes managed assets and envelopes only where ownership receipts prove them, reconciles MCP registrations, preserves user skills, sources, knowledge and work, registers sources and refreshes the panel. It never adopts unowned files or deletes unrelated ones.
 
 ## 6. Source registration and local conversion
 
-### 6.1 What happens automatically
+`src/sources/sourceDiscovery.ts` classifies paths with the shared registry in `src/shared/sourceFormats.ts`: Markdown, text, source code and text configuration, HTML, RTF, CSV, Excel, PDF, DOCX, PPTX and common images, in any subfolder of `sources/`. The direct reserved subtrees `sources/starter/`, `sources/examples/`, `sources/templates/` and `sources/excluded/` are never evidence; `user Skills/` and Office `~$` temporary files are ignored; supported files outside `sources/` raise a placement warning.
 
-`src/sources/sourceDiscovery.ts` determines which files count as supported sources using the shared registry in `src/shared/sourceFormats.ts`. It recognizes Markdown, text, common source-code and text-configuration files, HTML, RTF, CSV, Excel, PDF, DOCX, PPTX, and common image formats. Files under `sources/` may be in any subfolder.
+`src/sources/basicProcessing.ts` performs automatic registration in `.editorlm/state/source-registry.json`, source fingerprinting, UTF-8 validation with character/line/estimated-token counts for directly readable files, and attempt logging in `.editorlm/state/processing-log.jsonl`. `sourceReconciliation.ts` debounces and serializes watcher events. Routine registration skips content reads when size/time and the stored fingerprint baseline match; processing, focused reads, updates and embedding/search still verify content. A detected change refreshes registry/navigation without adopting the new fingerprint for historical products.
 
-It also identifies:
+`src/sources/sourceRegistry.ts` owns the registry contract, version-checked agent navigation updates and the TypeScript corpus generator. There is no registry migration or adoption of historical completion markers; the workflow starts with a new project. `resources/project-shell/tools/registry_state.py` supplies the corresponding Python commit and generator used by extraction and OCR. Both writers use the same cross-process lock, preserve the previous valid file in `source-registry.json.bak` before atomic replacement, and refresh `.editorlm/knowledge/corpus/CORPUS_MAP.md` after every saved change. Generator output is tested for parity. The map contains descriptions, state and product links, including incomplete sources; generation reads only the registry. Failed regeneration retains the last map and does not undo the registry save.
 
-- Unsupported files under `sources/`.
-- Supported files placed outside `sources/`, which produce a placement warning.
-- Files under `sources/excluded/`, which are deliberately ignored.
-- Office temporary files beginning with `~$`, which are ignored.
+`src/tools/managedToolService.ts` exposes `editorlm_get_source_record` and `editorlm_update_source_record` through `src/mcp/server.ts` and the project bridge. Ordinary status polling returns registered versions without source reads; a `source` argument requests a full check of one source. The service also refreshes after registry-writing scripts return and after background OCR finishes. OCR with unresolved pages reports their count and the next resolution tool. `src/embedding/projectCorpus.ts` checks completion and fingerprints and marks invalidated products stale in the registry/map. Embedding and search algorithms are unchanged.
 
-`src/sources/basicProcessing.ts` performs automatic **Basic Source Processing**. For every supported file it records metadata in `.editorlm/state/source-registry.json`. For directly readable documents, source code, and text configuration it also reads locally as UTF-8, rejects null-byte content, and records character, line, and estimated-token counts. Approved special-format extraction adds the same readable-text metrics plus a structural-unit count. These metrics let the managed Source Processing skill recognize possible exceptionally long sources without making byte size the final decision. It does not create AI summaries.
+These registry/corpus changes are implemented locally and tested, not yet released or published to the live skill service. See [document implementation stage 1](../Document_plan/implementation/01_Registry_and_Corpus.md) for validation and the coordinated client/skill publication gate.
 
-Every registration attempt appends a content-free JSON line to `.editorlm/state/processing-log.jsonl`. This is operational history, different from the human-readable `WORK_LOG.md`.
+Approved conversion uses the managed tools under `.editorlm/tools/`: `extract-source.py` handles HTML, RTF, CSV, XLS/XLSX, selectable-text PDF, DOCX and PPTX; `ocr-source.py` handles scanned pages and text-heavy images with queued review. They publish `.editorlm/processed/<source-id>/parsed-text.txt` and `location-map.json` without changing originals. The agent invokes their MCP tools ([Stage 20](../Implementation/20_MCP_Managed_Local_Operations.md)), not the scripts directly.
 
-### 6.2 What happens only with approval
+## 7. Managed skills, capability packages and hosts
 
-The managed Source Processing skill tells Codex to assess the corpus and recommend a scope first. It must wait for explicit approval before it:
-
-- Reads selected source content for AI work.
-- Runs a local extractor.
-- Creates overview or summary artifacts.
-- Uses a provider or changes the environment.
-
-For approved special formats, Codex reads `.editorlm/tools/README.md` and runs the documented local extractor. The generated `extract-source.py` script handles HTML/HTM, RTF, CSV, XLS/XLSX, selectable-text PDF, DOCX, and PPTX. It writes, without changing the original source:
-
-```text
-.editorlm/processed/<source-id>/parsed-text.txt
-.editorlm/processed/<source-id>/location-map.json
-```
-
-The location map lets later work connect an extracted passage back to a page, slide, paragraph, sheet/cell, row, or other original location. Paginated maps retain both the legacy `page[N]` label and typed `sourcePath`/`pageNumber` fields.
-
-Images use two paths after approval: Codex describes non-text visual content, while supported dense-text images use the managed readable-text tool and queued agent review before canonical text is published. In mixed paginated sources, selectable text is preserved and each remaining page can independently use local OCR or agent vision.
-
-## 7. The managed project instructions and skills
-
-Packaged managed Markdown lives under `resources/project-shell/`; complete server-only skill Markdown lives under `gateway/skill-service/skills/`. `src/project/projectAssets.ts` renders only declared layout/platform placeholders, installs ownership-tracked envelopes, and copies the remaining local assets. `src/project/projectInitializer.ts` coordinates setup, restoration, and migration.
-
-There are two ownership areas:
-
-| Location | Owner | Update behavior |
+| Location | Owner | Update behaviour |
 | --- | --- | --- |
-| `.agents/skills/editorlm-*/` | EditorLM | Collision-safe managed native envelopes; hashes and ownership are recorded under `.editorlm/state/`. |
-| `gateway/skill-service/skills/` | EditorLM server | Complete standalone skill bodies and references; excluded from the VSIX. |
-| `user Skills/` | User | Preserved by updates. |
-| `AGENTS.md`, `.editorlm/PROJECT_MAP.md`, `.editorlm/tools/README.md` | EditorLM | Replaced as complete managed assets on update or restoration. |
-| `.editorlm/PROJECT_SETTINGS.md` | Project setup | Preserved during managed refresh; updated only when project settings or layout change. |
-| `.editorlm/tools/` | EditorLM | Managed scripts; Codex should report a product defect rather than silently patch them in a user project. |
-| User-facing files under `work/` and source knowledge | User and Codex | Preserved. |
+| `gateway/skill-service/skills/`, workflow and tool guides | EditorLM server | Complete bodies, fetched fresh on every call; published through the wording publisher. |
+| `.agents/skills/editorlm-*/`, `.claude/skills/editorlm-*/` | EditorLM | Collision-safe envelopes with receipts under `.editorlm/state/`. |
+| `AGENTS.md`, `CLAUDE.md`, `.editorlm/PROJECT_MAP.md`, `.editorlm/tools/` | EditorLM | Replaced as managed assets when unmodified; a user-modified router stops the refresh with a defined collision. |
+| `.editorlm/PROJECT_SETTINGS.md` | Project setup | Preserved; updated only when settings change. |
+| `user Skills/` | User | Preserved; discovery stubs generated per host. |
+| `work/`, `sources/`, `.editorlm/knowledge/` | User and agent; generated corpus map owned by EditorLM | Source and working artifacts preserved; `CORPUS_MAP.md` regenerated from registry saves. |
 
-The meaningful names and descriptions below remain visible in native discovery. Each envelope contains only loader instructions; the matching unchanged complete skill and references are delivered by the authenticated Python service:
+Packages (`editorlm.core`, `provider.codex`, `provider.claude-code`, `medical.il-disability`, `ocr.fra`) are Ed25519-signed release envelopes published in the database and served by the managed service; the client verifies bytes before interpreting anything, caches verified releases under global storage, commits installations through `installed.json` under a machine-wide lock, journals external effects and rolls back on failure. Hosts share one private version-named MCP runtime. Codex is registered by a shared user-level `[mcp_servers.editorlm]` table owned by leases; Claude Code by a project-scoped entry in `<project>/.mcp.json`. Full detail: [Stage 21](../Implementation/21_Capability_Packages_and_Agent_Selection.md) and [Stage 13](../Implementation/13_Server_Skills_and_Protected_Hosted_Assets.md).
 
-- `project-subject`: guides the focused Project Subject conversation.
-- `source-processing`: governs approval, local conversion, summaries, corpus map, and completion marker.
-- `evidence-review`: checks processed evidence and potentially relevant registered-but-unprocessed sources before asking whether to process an existing source, add material, search with permission, or proceed with a stated limitation.
-- `embedding`: automatically indexes completed sources and governs semantic retrieval under installation consent.
-- `evidence-packet`: governs one approved section/source/page selection and the managed creation of a sectioned copied-page PDF, verified one-page covers, and provenance manifest; flat schema-version-1 selections remain supported.
-- `plan`, `draft`, `review`, and `finalize`: concise writing and delivery instructions; `review` also handles verification requests.
-- Finalize's `references/hebrew-docx.md` routes Hebrew or mixed Hebrew/English DOCX creation through the managed `build_hebrew_docx.py` module. It maps supported Markdown without literal list markers, rejects unsupported inline markup, derives direction from actual Hebrew text, validates technical filename fields, reuses template numbering, verifies generated text, and compares protected DOCX structure with the template.
+## 8. The EditorLM account, embedding gateway and hosted services
 
-Existing-project upgrades migrate the old settings record into `.editorlm/PROJECT_SETTINGS.md`, archive the pre-migration root guide once under `.editorlm/migrations/`, remove the legacy `.editorlm/skills/defaults/` body tree, and install managed envelopes only when ownership can be proven. They never delete unrelated native skills, user skills, sources, knowledge, or user-owned work.
+### 8.1 Sign-in
 
-## 8. The EditorLM account and embedding gateway
+`src/gateway/accountService.ts` (`EditorLmAccountService`) implements passwordless e-mail sign-in with PKCE: it creates state and verifier in `SecretStorage`, waits (up to 90 s, only on an explicit user action) for the account website's `/healthz`, asks the account service to send the mail with the originating window's callback (`vscode://editorlm.editorlm/auth-callback?windowId=<n>`), and later exchanges the one-time code returned by the website for a desktop session. Refresh is serialized across windows by a machine-local lock (`accountRefreshTransport.ts`); credentials are removed only on explicit Auth rejection codes. `browserLinkState.ts` and `desktopCallback.ts` implement the purpose-bound browser handoff for My Account. `accountSnapshot.ts` parses the seven-field account RPC strictly and never turns faults into a zero balance.
 
-### 8.1 Why a gateway exists
+### 8.2 Embedding
 
-The MVP embedding provider is OpenAI. Calling OpenAI directly from a VS Code extension would require placing an EditorLM provider key on every user's computer. That key could be copied and abused. The gateway solves this:
+`src/embedding/` chunks sources deterministically, keeps the local `index.sqlite` (Float32 BLOBs, exact cosine ranking, schema 5), and checkpoints every batch. `embeddingInput.ts` is the single normalization and exact `cl100k_base` counting contract shared with the Edge Function (packaged by `scripts/build-embedding-edge.cjs`); `embeddingContract.ts` validates the narrow request (`requestId`, `model`, `chunks`, optional `recoveryOfRequestId`) and `embeddingGatewayClient.ts` sends it with the session token, refreshing and retrying once on 401. Responses carry nullable `usage.totalTokens`, `usage.basis` and `usage.chargedTokens`.
 
 ```mermaid
 sequenceDiagram
-  participant L as Local EditorLM extension
-  participant A as Supabase Auth
+  participant L as Extension
   participant G as Edge Function
-  participant D as Supabase SQL database
-  participant O as OpenAI embeddings API
-
-  L->>A: Passwordless email sign-in
-  A-->>L: User session token
-  L->>G: Approved chunks + session token
-  G->>A: Verify the user
-  G->>D: Reserve allowance tokens
-  G->>O: Send chunks using server-side OPENAI_API_KEY
-  O-->>G: Vectors + actual token usage
-  G->>D: Complete usage record
-  G-->>L: Vectors + usage only
+  participant D as Postgres (worker role)
+  participant O as OpenAI
+  L->>G: chunks + session token
+  G->>D: verify account, rate limit, reserve exact count (attempt UUID)
+  G->>O: embed with server-side OPENAI_API_KEY
+  O-->>G: vectors + usage
+  G->>D: settle measured usage or record anomaly; release hold once
+  G-->>L: vectors + usage (nullable) + basis + charged tokens
 ```
 
-The extension never receives the OpenAI key. The database never receives the source text chunks or vectors. It stores only enough information to decide whether an account may use embeddings and to measure allowed usage.
+End users cannot call the accounting functions; only the Edge Function's server credential settles. Details: [Free Signup and Credit Management](../Accounts_and_Billing/02_Free_Signup_and_Credits.md).
 
-### 8.2 Plain-language SQL model
+### 8.3 Database
 
-The SQL migrations are in `gateway/supasources/starter/migrations/`.
+The consolidated baseline `gateway/supabase/baseline/001`–`008` defines accounts with pending/active provisioning, the credit ledger (`signup_free_grant`, `admin_manual_grant`, `embedding_usage`, `adjustment`, …) as the only balance writer, entitlements as its cache, worker-only request accounting, administrator actions, capability catalog/releases/entitlements, the account website's encrypted store, manual retention, operator controls and direct alerts. There are no columns for project names, paths, source text, summaries, vectors or conversations. `scripts/prepare-accounts-baseline.cjs` assembles it into one transaction; `npm run test:accounts-db` and `npm run test:accounts-auth` run it against real local PostgreSQL, GoTrue and PostgREST. See [Accounts Database Baseline](../Accounts_and_Billing/07_Fresh_Database_Deployment.md).
 
-Think of `auth.users` as Supabase's built-in identity table. EditorLM adds these application tables:
+### 8.4 Managed service and account website
 
-| Table | One row means | Important columns |
-| --- | --- | --- |
-| `editorlm_accounts` | One EditorLM account for one authenticated user. | `id`, `status`, later billing identifiers/status. |
-| `embedding_entitlements` | The current embedding allowance for that account. | allowed, used, and temporarily reserved token counts; optional period dates. |
-| `embedding_requests` | One safe accounting record for one embedding request. | account ID, request UUID, request state, chunk count, reserved/actual tokens. |
-| `embedding_rate_limits` | One short fixed-window beta throttle for one account. | window start, request count, and update time. |
-| `editorlm_invites` | An invite-only beta invitation identified by email. | allowance amount, expiry, redemption time. |
+`src/gateway/skillGatewayClient.ts`, `projectWorkflowGatewayClient.ts`, `projectToolGuideGatewayClient.ts`, `capabilityGatewayClient.ts` and `impairmentScheduleGatewayClient.ts` talk to `skills.editorlm.com` over `managedServiceTransport.ts` (bounded bodies, no redirects, 120-second timeout, shared 150-second read deadline via `managedReadDeadline.ts`, typed outage errors). The account website (`gateway/account-service/`) is reached only through the browser handoff; the extension never calls its account or admin routes directly.
 
-There are intentionally **no columns for project name, source path, filename, source text, summary, vector, or Codex conversation**.
+### 8.5 Deployment state
 
-### 8.3 Why tokens are reserved before the provider call
-
-An embedding request needs a small accounting transaction. If an account has 100 tokens remaining and two requests arrive at the same moment, both must not be allowed to spend 100 tokens.
-
-The SQL functions solve this with a reservation lifecycle:
-
-1. `consume_embedding_rate_limit()` atomically enforces the fixed beta request rate.
-2. `reserve_embedding_request(...)` locks the entitlement row, checks that the account is active and has enough allowance, increments `reserved_tokens`, and creates or safely reactivates a `reserved` request record.
-3. Only a newly created or reactivated reservation may proceed; an in-flight or completed duplicate returns `409` before provider use.
-4. The Edge Function calls OpenAI.
-5. On success, `complete_embedding_request(...)` verifies actual usage does not exceed the conservative UTF-8 byte reservation plus bounded per-chunk padding, moves actual usage into `used_tokens`, and marks the request `completed`.
-6. On failure, `release_embedding_request(...)` subtracts the reserved amount and marks the request `released`.
-
-The request UUID makes the operation safer to retry. The stored state prevents concurrent or completed duplicates from calling the provider, while a released request can proceed only after a new atomic reservation.
-
-The functions use `security definer` because ordinary browser/extension clients are not allowed to read or write the tables directly. The function runs with narrowly defined database permission, but first obtains the current authenticated user with `auth.uid()` and always scopes the operation to that account.
-
-### 8.4 Authentication path
-
-`src/gateway/accountService.ts` contains class `EditorLmAccountService`.
-
-1. The panel asks for an email address.
-2. `startPasswordlessSignIn(email)` calls Supabase Auth's OTP endpoint with a callback URL: `vscode://editorlm.editorlm/auth-callback`.
-3. The email link opens the browser, which forwards the session fragment to VS Code through the registered URI handler.
-4. `completePasswordlessSignIn(uri)` extracts the access and refresh tokens and stores them using VS Code `SecretStorage`, not in the project files.
-5. `state()` calls the SQL RPC `get_current_editorlm_account` to decide whether the signed-in account is `active` or still waiting for an invitation. Embedding calls do not repeat this status request: they obtain or refresh the secure session token, let the gateway check status/allowance, and refresh and retry exactly once after HTTP `401`.
-
-The current beta flow has required Supabase settings (email delivery and redirect configuration) and has encountered test-email rate limits. It is not yet a completed production authentication system.
-
-### 8.5 The Edge Function
-
-`gateway/supasources/starter/functions/embedding-gateway/index.ts` is Deno code intended to run on Supabase, not in VS Code.
-
-It accepts only HTTP `POST` with:
-
-```json
-{
-  "requestId": "a UUID",
-  "model": "text-embedding-3-large",
-  "chunks": ["approved normalized text", "another chunk"]
-}
-```
-
-It rejects extra fields, arbitrary models, empty chunks, oversized chunks, oversized batches, requests without an authenticated Supabase token, accounts above 30 authenticated attempts per minute, and duplicate in-flight/completed request IDs. It reserves a conservative UTF-8 byte upper bound plus eight tokens per chunk, calls OpenAI using the `OPENAI_API_KEY` stored only in Edge Function secrets, records actual usage only within that reservation, and returns vectors plus usage. If OpenAI fails, it releases the reservation so the request ID may be atomically reserved again.
-
-`src/gateway/embeddingContract.ts` is the local TypeScript equivalent of those request and allowance rules. It has unit tests so policy mistakes can be caught before deployment.
-
-### 8.6 Account and gateway deployment state
-
-The account and embedding gateway is deployed and live-verified, including the VS Code redirect URI, beta invitation flow, provider secret, and the `embedding-gateway` Edge Function. The managed skill and impairment-schedule service is deployed separately and reports healthy.
-
-Remaining production work — custom SMTP delivery, monitoring, service policies, operational rate limiting, and support and recovery procedures — belongs to the [Accounts and Billing](../Accounts_and_Billing/01_Overview.md) track.
+All three services are deployed and the beta is live; see [Accounts and Billing — Overview](../Accounts_and_Billing/01_Overview.md) for revisions and [Managed Service Deployment](../Operations/Managed_Service_Deployment.md) for the deployment procedure.
 
 ## 9. Files, classes, and modules
 
-### Extension runtime: `src/`
-
-| File | Main responsibility | Important exported item or class |
-| --- | --- | --- |
-| `extension.ts` | Composition root: activation, VS Code registrations, account callback, panel wiring, and project setup. | `activate(context)`; private `EditorLmPanelProvider` class. |
-| `core/projectWorkflow.ts` | Pure initialization-action decision; no VS Code UI or disk access. | `getPrimaryInitializationAction`. |
-| `integrations/codexSidebar.ts` | Small adapter that finds, installs if missing, activates, and opens the existing Codex sidebar. | `ensureCodexSidebar`. |
-| `integrations/installerActivation.ts` | Validates the single-window installer URI nonce and writes an exclusive temporary activation receipt. | `resolveInstallerActivationRequest`; `writeInstallerActivationReceipt`. |
-| `integrations/codexMcpConfig.ts` and `codexMcpRegistration.ts` | Pure scoped TOML section handling plus explicitly confirmed install/removal of the stable local MCP runtime. | `addEditorLmMcpSection`, `enableEditorLmMcp`, `disableEditorLmMcp`. |
-| `integrations/editorLmBridge.ts` | Authenticated named-pipe boundary that validates the active workspace and keeps SecretStorage/account calls inside VS Code. | `startEditorLmBridge`. |
-| `mcp/server.ts` and `mcp/bridgeClient.ts` | Stdio MCP protocol and the narrow local client for project status, internal quoting, embedding, status, and search. | EditorLM MCP executable. |
-| `embedding/` | Local corpus validation, chunking, fingerprints, SQLite index, quote/job state, stable retries, query cache, vector serialization, and exact cosine ranking. | `EditorLmEmbeddingService`, `EmbeddingIndexStore`, `chunkSource`, `rankByCosine`. |
-| `project/projectInitializer.ts` | Coordinates project-shell creation, restoration, settings migration, managed tools, templates, and work log. | `initializeProject`, `restoreEditorLmWorkflowDefaults`, `upgradeProjectSubjectStartGuidance`. |
-| `project/projectAssets.ts` | Copies and narrowly renders packaged project-shell Markdown assets, replaces the managed default-skill tree, and installs the explicit Python-tool manifest as raw bytes. | `refreshManagedProjectAssets`, `refreshManagedTools`, `renderManagedAsset`. |
-| `project/projectFileVisibility.ts` | Pure merge and state logic for EditorLM's three workspace-local Explorer exclusions. | `applyProjectFileVisibility`, `getProjectFileVisibilityState`. |
-| `sources/sourceDiscovery.ts` | Classifies workspace paths into supported sources, unsupported files, excluded items, and placement warnings without reading contents. | `collectSourceInventory`, `isSupportedSourcePath`. |
-| `sources/basicProcessing.ts` | Records source metadata, validates direct text sources, preserves special-format extraction links, and writes registry/history files. | `processBasicTextSource`, `processExistingBasicTextSources`, `getBasicProcessingSummary`. |
-| `sources/sourceReconciliation.ts` | Debounces and serializes workspace source-file changes before updating the local source registry. | `scheduleSourceReconciliation`, `SourceReconciliationState`. |
-| `shared/sourceFormats.ts` | Defines the shared supported/direct-text extension registry and stable source-format categories used by registration and embedding. | `isSupportedSourcePath`, `isDirectTextSourcePath`, `getSourceFormat`. |
-| `ui/panel.ts` | Produces the EditorLM Explorer webview HTML and its message protocol. | `getEditorLmPanelHtml`; data types `PanelAction`, `EditorLmPanelState`. |
-| `ui/welcome.ts` | Produces the minimal EditorLM setup webview, opened automatically only until the folder is initialized. | `getWelcomeHtml`, `shouldShowWelcome`. |
-| `ui/microsoftWelcome.ts` | Suppresses and closes only VS Code's built-in Getting Started view when configured. | `suppressMicrosoftWelcome`, `closeMicrosoftWelcomeTabs`. |
-| `gateway/accountService.ts` | Passwordless sign-in client and secure session storage for the EditorLM account. | `EditorLmAccountService` class. |
-| `gateway/embeddingContract.ts` | Validates the intentionally narrow embedding request sent to the hosted gateway. Allowance reservation remains authoritative in the gateway transaction. | `parseEmbeddingRequest`, `estimateEmbeddingReservationTokens`, `EditorLmEmbeddingGatewayError` class. |
-| `gateway/embeddingGatewayClient.ts` | Narrow extension-side client for the hosted embedding function; validates chunk-only requests and validates returned vectors/usage. It does not initiate embeddings itself. | `EditorLmEmbeddingGatewayClient` class. |
-
-### Tests: `test/`
-
-| File | What it protects |
+| File or folder | Main responsibility |
 | --- | --- |
-| `projectWorkflow.test.ts` | Project initialization, language behavior, initialization-only UI boundaries, watcher-driven source registration, source conversion, project upgrades, and extension integration boundaries. |
-| `embeddingGatewayContract.test.ts` | Fixed-model request shape, safe allowance decisions, and rejection of unsafe gateway inputs. |
+| `extension.ts` | Composition root: activation, registrations, URI handling, panel provider, installer activation, MCP reconciliation. |
+| `core/projectWorkflow.ts` | Pure initialization-action decision. |
+| `integrations/editorLmBridge.ts`, `bridgeSecurity.ts` | Authenticated named-pipe bridge with workspace/trust/host checks. |
+| `integrations/codexMcp*.ts`, `claudeMcp*.ts`, `registrationInventory.ts`, `uninstall.ts` | Host MCP registration, ownership receipts, inventory and cleanup. |
+| `integrations/mcpRuntime.ts`, `nodeRuntime.ts`, `mcpSetupCheck.ts` | Private runtimes and the setup-time local MCP check. |
+| `integrations/installerActivation.ts` | Nonce-bound installer handoff receipt. |
+| `integrations/pdfViewer.ts`, `pdfPageNavigation.ts` | Bundled PDF viewer and exact-page navigation channel. |
+| `mcp/server.ts`, `mcp/bridgeClient.ts` | Stdio MCP server, tool schemas, public-error boundary, bridge routing by descriptor. |
+| `capabilities/*` | Catalog, resolver, signatures/trust, downloads, owned assets, project state, manager, setup draft/progress. |
+| `embedding/*` | Chunking, exact counting, SQLite index, quotes/jobs, retries, query cache, ranking, query-usage journal. |
+| `project/projectInitializer.ts`, `projectAssets.ts`, `projectStructureMigration.ts`, `setupFolder.ts`, `userSkills.ts`, `projectFileVisibility.ts` | Project shell, managed assets, migrations, folder validation, user-skill stubs, Explorer exclusions. |
+| `sources/*`, `shared/sourceFormats.ts` | Discovery, registration, reconciliation, source/version contract and generated corpus (`sourceRegistry.ts`); Python counterpart in `resources/project-shell/tools/registry_state.py`. |
+| `usage/*` | Local per-project agent/embedding token usage ledger (`.editorlm/usage.sqlite`) and identity. |
+| `ui/*` | Panel, welcome/sign-in form, capability setup/Settings, account tab and usage, Getting Started, locale, sign-out, Copilot default, localized capability messages. |
+| `gateway/*` | Account service client, snapshots, refresh transport, browser link, desktop callback, embedding contract/client/input, capability/skill/workflow/tool-guide/schedule clients, transport policy. |
+| `tools/*`, `impairmentSchedule/*`, `lawRag/*` | Managed tool wrappers (evidence PDF, Hebrew DOCX, OCR), schedule lookup, local law extraction. |
 
-### Gateway: `gateway/supasources/starter/`
-
-| File | What it does |
-| --- | --- |
-| `config.toml` | Supabase local/deployment configuration. |
-| `migrations/202608180001_editorlm_gateway.sql` | Creates account, entitlement, request tables and safe reservation lifecycle functions. |
-| `migrations/202608180002_editorlm_beta_accounts.sql` | Adds invites, creates account/entitlement records after Supabase Auth user creation, and exposes current account status through an RPC function. |
-| `migrations/202608210001_editorlm_gateway_hardening.sql` | Adds safe multilingual reservation, settlement caps, retry-state handling, and the beta rate limit. |
-| `migrations/202608220001_editorlm_embedding_recovery.sql` | Adds one bounded EditorLM-funded lost-response recovery without a second user-allowance charge. |
-| `migrations/202608220002_editorlm_embedding_policy.sql` | Adds server-controlled model/pricing metadata for local account snapshots and quotes. |
-| `functions/embedding-gateway/index.ts` | Deployable Deno Edge Function for authenticated, limited embedding requests. |
-| `README.md` | Manual deployment and extension configuration instructions. |
-
-### Other development folders
-
-| Path | What it does |
-| --- | --- |
-| `Docs/Implementation/` | Stage specifications and the durable implementation handoff log. |
-| `installer/` and installer build scripts | Windows and macOS beta release assembly; this is packaging work, not the normal VSIX runtime. |
-| `skills/` | Skills used by Codex while developing the product, such as planning and review. They are different from skills generated inside a user project. |
-| `python-requirements-dev.txt` | Development dependency list for testing HTML/Office/PDF/etc. extractors; production uses the smaller pinned list under `installer/` in one verified per-user private runtime. |
+Tests under `test/` mirror these areas (`accountBaseline`, `capabilityManager`, `embeddingExactCount`, `mcpStage8`, `panelLiveData`, `projectUsage`, `setupConnectionRegression`, `usageConsent`, `webviewSecurity`, …). Real-service suites live in `scripts/test-accounts-db.cjs`, `test-accounts-auth.cjs`, `test-accounts-reset.cjs` and `test-skill-publisher.cjs`.
 
 ## 10. Build, tests, packaging, and release
 
-The commands in `package.json` are:
-
 | Command | Meaning |
 | --- | --- |
-| `npm run compile` | Runs TypeScript (`tsc`) and writes JavaScript to `out/`. |
-| `npm test` | Compiles, then runs the Node tests in `out/test/`. |
-| `npm run watch` | Keeps TypeScript compiling while code changes. Useful during F5 extension debugging. |
-| `npm run package:vsix` | Tests then creates `release/editorlm-<version>.vsix`. |
-| `npm run install:local` | Tests, packages, and force-installs the VSIX into local VS Code. |
-| `npm run package:installer` | Builds the single-file `EditorLM-Setup-<version>.exe` around the VSIX with Inno Setup 6. |
-| `npm run package:macos` | Builds the unsigned `EditorLM-Setup-<version>-macOS.zip` beta bundle with Unix executable permissions. |
-| `npm run package:release` | Builds the matching VSIX plus Windows and macOS beta installers. |
+| `npm run compile` / `npm run watch` | TypeScript to `out/`. |
+| `npm test` | Compile, then the Node suite (which also runs the managed-service Python suite and, on Windows, the publisher scenarios). Set `EDITORLM_TEST_SERVICE_PYTHON` to `.test-runtime/Scripts/python.exe` for the full Python coverage. |
+| `npm run test:accounts-db`, `test:accounts-auth`, `test:accounts-reset`, `test:skill-publisher` | Real local PostgreSQL/GoTrue/PostgREST/SMTP and Git-remote suites, without Docker. |
+| `npm run build:embedding-edge` / `check:embedding-edge` | Build and verify the Edge Function's generated tokenizer artifacts. |
+| `npm run prepare:accounts-baseline` / `prepare:accounts-reset` | Offline database handoff assembly (see the Accounts track). |
+| `npm run package:vsix`, `package:installer`, `package:macos`, `package:release` | VSIX, Windows EXE, the deferred macOS bundle, or all of them after the test gate. |
+| `npm run install:local` | Test, package and force-install the VSIX locally. |
 
-For development testing, F5 starts an **Extension Development Host**: another VS Code window with the local compiled extension loaded. For persistent testing, install the VSIX. A normal VS Code window only uses the installed extension, not the code currently open in the development repository.
+Increment `package.json` for every local VSIX or installer update; keep only the newest verified pair in `release/`; record hashes in [Release Readiness](../Operations/Release_Readiness.md); commit source, version and evidence (never binaries or private operator data). F5 starts an Extension Development Host for debugging; a normal window uses the installed extension.
 
-Increment `package.json` for real user-visible extension updates. Keep only the newest `editorlm-*.vsix` in `release/`. Development documentation edits alone do not need a new application release.
+## Local combined-summary contract
 
-## 11. What is implemented and what is not
-
-Implemented now:
-
-- VS Code panel, welcome page, project setup, language selection, and project layout.
-- Codex sidebar availability/opening.
-- Source discovery, source placement warnings, local registry, and automatic direct-text validation.
-- Approved local conversion for HTML, RTF, CSV, Excel, selectable-text PDF, DOCX, and PPTX.
-- Universal typed page provenance, coherent cross-page chunk metadata, and page-aware semantic-search results.
-- Per-page selectable/OCR/agent-vision routing and a managed original-page evidence-PDF builder with an auditable manifest.
-- Managed project skills for subject definition, source processing, evidence review, and automatic embedding.
-- Project work log and managed-workflow reset.
-- Account/gateway code and database foundation.
-
-Not complete yet:
-
-- A deployed, end-to-end tested EditorLM gateway.
-- Stage 8 hosted migration/function deployment and packaged real-project acceptance; its local embedding persistence, vector index, MCP tools, and semantic retrieval core are implemented.
-- Detailed Research, Plan, Draft, Review, and Verify workflows.
-- Complete representative OCR evaluation, then finish native macOS packaging and platform validation in Stage 12.
-- Production installer, custom email SMTP, billing, payment webhooks, telemetry, support, and standalone Code - OSS application.
+The unreleased document-summary update keeps one initial `GENERAL_SUMMARY.md` with searchable chapter/topic headings and all initially known contexts. `sourceRegistry.ts` accepts source descriptions and combined-summary completion reports and stores optional later `contextSummary` reports independently. `registry_state.py` renders the same corpus rows. Completion validates the combined-summary hash and canonical source; optional context work does not change embedding readiness or fingerprints. `projectAssets.ts` continues distributing native envelopes and routers that load the managed workflow; no new migration is added. See [Source Summaries](../Document_plan/implementation/03_Source_Summaries.md).

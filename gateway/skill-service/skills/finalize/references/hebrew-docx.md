@@ -1,5 +1,8 @@
 # Hebrew DOCX
 
+- Prepare `.delivery.md` with converted citations using the shared Working references and delivery rules before production.
+
+
 Use this reference for Hebrew or mixed Hebrew/English DOCX output after Finalize selects the template and output path.
 
 Use `editorlm_finalize_word` with the selected managed template. The tool invokes the internal Hebrew renderer, validates filename fields and document structure, and applies directional runs, native lists, and language metadata. Do not import or call the renderer directly.

@@ -1,0 +1,402 @@
+diff --git a/media/editor.ts b/media/editor.ts
+index b8e9fb6..4ea5f68 100644
+--- a/media/editor.ts
++++ b/media/editor.ts
+@@ -4,6 +4,7 @@ import History from '@tiptap/extension-history';
+ import TextAlign from '@tiptap/extension-text-align';
+ import Underline from '@tiptap/extension-underline';
+ import Link from '@tiptap/extension-link';
++import { isSupportedLink } from '../src/utils/linkPolicy';
+ import Image from '@tiptap/extension-image';
+ import Color from '@tiptap/extension-color';
+ import Highlight from '@tiptap/extension-highlight';
+@@ -13,6 +14,18 @@ import TableHeader from '@tiptap/extension-table-header';
+ import TableCell from '@tiptap/extension-table-cell';
+ import { Node, Extension } from '@tiptap/core';
+ 
++// Keep explicit Markdown HTML anchors when importing and saving a document.
++const NamedAnchor = Node.create({
++  name: 'namedAnchor',
++  group: 'inline',
++  inline: true,
++  atom: true,
++  selectable: false,
++  addAttributes() { return { id: { default: null } }; },
++  parseHTML() { return [{ tag: 'a[id]:not([href])' }]; },
++  renderHTML({ HTMLAttributes }) { return ['a', HTMLAttributes]; },
++});
++
+ import { MessageFromWebview, MessageToWebview, EditorConfig } from '../types';
+ import { MathBlock, MathInline, renderMathBlocks, convertMarkdownMath } from './mathExtension';
+ import { WebviewRTLService } from './rtlService';
+@@ -330,6 +343,7 @@ function applySmartDirectionToDoc() {
+   const tr = state.tr;
+   // Disable history so smart-direction updates don't pollute the undo stack.
+   tr.setMeta('addToHistory', false);
++  tr.setMeta('editorlmAutomaticDirection', true);
+   for (const { pos, attrs } of updates) {
+     const node = tr.doc.nodeAt(pos);
+     if (node) tr.setNodeMarkup(pos, undefined, attrs);
+@@ -462,6 +476,7 @@ let currentMermaidEditId: string | null = null;
+ let editorConfig: EditorConfig = WebviewRTLService.getDefaultConfig();
+ let contentHash = '';
+ let userChangesCount = 0; // Track real user changes
++let pendingUserSave = false;
+ let isLoadingContent = false; // Flag to prevent counting initial load as changes
+ let editorInitialized = false; // Flag to ensure editor is only initialized once with correct RTL config
+ 
+@@ -473,6 +488,8 @@ window.addEventListener('message', (event) => {
+   if (message.type === 'setContent' && !editorInitialized && message.config) {
+     editorConfig = message.config;
+     WebviewRTLService.applyConfig(editorConfig);
++    // Initial direction transactions are not user edits.
++    isLoadingContent = true;
+     // Now initialize editor with correct RTL settings
+     initializeEditor();
+     editorInitialized = true;
+@@ -505,9 +522,12 @@ function initializeEditor() {
+       }),
+       Underline,
+       Link.configure({
++        protocols: ['vscode', 'vscode-insiders', 'file'],
++        isAllowedUri: (url) => isSupportedLink(url),
+         openOnClick: false,
+         autolink: true,
+       }),
++      NamedAnchor,
+       Image.configure({
+         allowBase64: false,
+         inline: false,
+@@ -570,7 +590,7 @@ function initializeEditor() {
+       TextDirection,
+     ],
+     content: '<p></p>',
+-    onUpdate: ({ editor: e }) => {
++    onUpdate: ({ editor: e, transaction }) => {
+       const html = e.getHTML();
+       const newHash = hashContent(html);
+ 
+@@ -584,8 +604,10 @@ function initializeEditor() {
+         // FileSystemWatcher and causes images to flicker mid-typing.
+ 
+         // Track user changes (but not during initial content loading)
+-        if (!isLoadingContent) {
++        if (!isLoadingContent && !transaction.getMeta('editorlmAutomaticDirection')) {
++          pendingUserSave = true;
+           userChangesCount++;
++          vscode.postMessage({ type: 'contentEdited', html, mermaidSources } as MessageFromWebview);
+           console.log('[History] User change tracked. Count:', userChangesCount);
+         }
+       }
+@@ -624,7 +646,7 @@ function initializeEditor() {
+   // Handle mermaid diagram clicks
+   setupMermaidHandlers();
+ 
+-  // Setup custom link click handler with https:// auto-prefix
++  // Open document links through the extension host, preserving relative paths.
+   setupLinkClickHandler();
+ 
+   // Setup image resize and drag handlers
+@@ -929,7 +951,7 @@ function attachToolbarEventListeners() {
+ 
+     // Validate URL format
+     if (!isValidUrl(url)) {
+-      alert('URL must start with a protocol (http://, https://, ftp://, etc.)');
++      alert('Enter a local file path, web address, anchor, or EditorLM PDF link.');
+       return;
+     }
+ 
+@@ -1121,6 +1143,7 @@ function setupLinkClickHandler() {
+ 
+     if (link) {
+       e.preventDefault();
++      e.stopPropagation();
+       let url = link.getAttribute('href') || '';
+ 
+       // Handle anchor links (internal page navigation)
+@@ -1146,23 +1169,15 @@ function setupLinkClickHandler() {
+         return;
+       }
+ 
+-      // Prepend https:// if URL doesn't start with http(s):// or other protocol
+-      if (url && !url.match(/^[a-z]+:\/\//i)) {
+-        url = 'https://' + url;
+-      }
+-
+       if (url) {
+-        window.open(url, '_blank');
++        vscode.postMessage({ type: 'openLink', href: url } as MessageFromWebview);
+       }
+     }
+   });
+ }
+ 
+ function isValidUrl(url: string): boolean {
+-  // Check if URL starts with a valid protocol (http://, https://, ftp://, etc.)
+-  // or matches common domain patterns
+-  const urlPattern = /^[a-z]+:\/\//i;
+-  return url.match(urlPattern) !== null;
++  return isSupportedLink(url);
+ }
+ 
+ function updateLinkUrlError(url: string): void {
+@@ -1181,7 +1196,7 @@ function updateLinkUrlError(url: string): void {
+ 
+   if (!isValidUrl(trimmedUrl)) {
+     errorDiv.style.display = 'block';
+-    errorDiv.textContent = '⚠ URL must start with a protocol (http://, https://, ftp://, etc.)';
++    errorDiv.textContent = 'Enter a local file path, web address, anchor, or EditorLM PDF link.';
+     errorDiv.dir = systemIsRTL ? 'rtl' : 'ltr';
+     errorDiv.style.textAlign = systemIsRTL ? 'right' : 'left';
+     saveBtn.disabled = true;
+@@ -1789,7 +1804,7 @@ function setupSaveOnCloseHandlers() {
+ }
+ 
+ function saveContent() {
+-  if (!editor) return;
++  if (!editor || isLoadingContent || !pendingUserSave) return;
+ 
+   const html = editor.getHTML();
+ 
+@@ -1818,6 +1833,7 @@ function saveContent() {
+     html,
+     mermaidSources,
+   } as MessageFromWebview);
++  pendingUserSave = false;
+ }
+ 
+ function notifyReady() {
+@@ -1833,6 +1849,7 @@ function handleMessageFromExtension(message: MessageToWebview) {
+       if (editor && message.html) {
+         // Set loading flag to prevent counting as user changes
+         isLoadingContent = true;
++        pendingUserSave = false;
+         userChangesCount = 0; // Reset counter
+ 
+         // Convert markdown math syntax to custom nodes BEFORE setting content
+@@ -1878,6 +1895,7 @@ function handleMessageFromExtension(message: MessageToWebview) {
+       if (editor && message.html) {
+         // Set loading flag to prevent counting as user changes
+         isLoadingContent = true;
++        pendingUserSave = false;
+         userChangesCount = 0; // Reset counter on external update
+ 
+         // Convert markdown math syntax to custom nodes BEFORE setting content
+diff --git a/src/editors/MarkdownWordEditorProvider.ts b/src/editors/MarkdownWordEditorProvider.ts
+index ad47ab3..4ed140f 100644
+--- a/src/editors/MarkdownWordEditorProvider.ts
++++ b/src/editors/MarkdownWordEditorProvider.ts
+@@ -10,6 +10,7 @@ import { RTLService } from '../services/RTLService';
+ import { exportToHTML, ExportOptions } from '../utils/htmlExporter';
+ import { exportToDOCX } from '../utils/docxExporter';
+ import { exportToPDF } from '../utils/pdfExporter';
++import { openDocumentLink } from '../utils/openLink';
+ 
+ export class MarkdownWordEditorProvider implements vscode.CustomEditorProvider {
+   private readonly context: vscode.ExtensionContext;
+@@ -139,6 +140,9 @@ export class MarkdownWordEditorProvider implements vscode.CustomEditorProvider {
+     panel: vscode.WebviewPanel
+   ) {
+     switch (message.type) {
++      case 'openLink':
++        void openDocumentLink(message.href, document.uri);
++        break;
+       case 'ready':
+         this.sendInitialContent(document, panel);
+         {
+@@ -159,6 +163,11 @@ export class MarkdownWordEditorProvider implements vscode.CustomEditorProvider {
+         }
+         break;
+ 
++      case 'contentEdited':
++        document.updateContent(message.html || '', message.mermaidSources || {});
++        this._onDidChangeCustomDocument.fire({ document });
++        break;
++
+       case 'contentChanged':
+         console.log('[DEBUG] contentChanged received, HTML length:', (message.html || '').length);
+         console.log('[DEBUG] HTML sample:', (message.html || '').substring(0, 1000));
+@@ -839,6 +848,8 @@ class WebviewDocument extends vscode.Disposable implements vscode.CustomDocument
+     try {
+       // Encode with the document's charset (RFC 7763 Section 2)
+       const buffer = iconv.encode(this._documentData, this._metadata.charset);
++      // Unchanged explicit saves must not touch file contents or timestamps.
++      if (fs.existsSync(this._uri.fsPath) && fs.readFileSync(this._uri.fsPath).equals(buffer)) return;
+       // The FileSystemWatcher will fire ~immediately after `writeFileSync`
+       // returns. Suppress it for a short window so the resulting echo can't
+       // round-trip back into the webview as an `externalUpdate`.
+diff --git a/src/types/index.ts b/src/types/index.ts
+index 586ccf2..bf928a8 100644
+--- a/src/types/index.ts
++++ b/src/types/index.ts
+@@ -1,9 +1,10 @@
+ export interface MessageFromWebview {
+-  type: 'ready' | 'contentChanged' | 'requestSaveNow' | 'editMermaid' | 'updateMermaid'
+-      | 'openMermaidInVisualEditor'
++  type: 'ready' | 'contentEdited' | 'contentChanged' | 'requestSaveNow' | 'editMermaid' | 'updateMermaid'
++      | 'openMermaidInVisualEditor' | 'openLink'
+       | 'saveImageFile' | 'mermaidExportReady'
+       | 'exportHTML' | 'exportHTMLSelfContained' | 'exportDOCX' | 'exportPDF';
+   content?: string;
++  href?: string;
+   html?: string;
+   mermaidSources?: Record<string, string>;
+   mermaidId?: string;
+diff --git a/src/utils/htmlProcessor.ts b/src/utils/htmlProcessor.ts
+index 455b61a..e504c67 100644
+--- a/src/utils/htmlProcessor.ts
++++ b/src/utils/htmlProcessor.ts
+@@ -230,10 +230,6 @@ export function htmlToMarkdown(html: string, mermaidSources: Record<string, stri
+     return `${IMAGE_PLACEHOLDER}${index}${IMAGE_PLACEHOLDER}`;
+   });
+ 
+-  // Convert tables to Markdown format
+-  // Convert tables to Markdown format
+-  markdown = convertTablesToMarkdown(markdown);
+-
+   // Convert links EARLY - before other tag replacements that might interfere
+   // Handle various link formats: <a href="url">text</a>, <a href='url'>text</a>, etc.
+   markdown = markdown.replace(/<a\s+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, '[$2]($1)');
+@@ -241,6 +237,16 @@ export function htmlToMarkdown(html: string, mermaidSources: Record<string, stri
+   // Also handle links where href might have attributes before it
+   markdown = markdown.replace(/<a\s+([^>]*?)href=["']([^"']+)["']([^>]*?)>([\s\S]*?)<\/a>/gi, '[$4]($2)');
+ 
++  // Preserve named destinations used by cross-document references.
++  const anchors: string[] = [];
++  markdown = markdown.replace(/<a\b[^>]*\bid=["'][^"']+["'][^>]*>\s*<\/a>/gi, anchor => {
++    anchors.push(anchor);
++    return `EDITORLMANCHOR${anchors.length - 1}END`;
++  });
++
++  // Table conversion strips HTML tags; links must already be Markdown here.
++  markdown = convertTablesToMarkdown(markdown);
++
+   // Convert blockquotes BEFORE other tags to preserve structure
+   markdown = markdown.replace(/<blockquote[^>]*>([\s\S]*?)<\/blockquote>/gi, (match, content) => {
+     // Process the blockquote content to convert inner tags
+@@ -287,6 +293,10 @@ export function htmlToMarkdown(html: string, mermaidSources: Record<string, stri
+     .replace(/<\/ol>/gi, '')
+     .replace(/<[^>]*>/g, ''); // Remove any remaining HTML tags
+ 
++  anchors.forEach((anchor, index) => {
++    markdown = markdown.replace(`EDITORLMANCHOR${index}END`, anchor);
++  });
++
+   // Restore image placeholders
+   imageReplacements.forEach((img, index) => {
+     markdown = markdown.replace(`${IMAGE_PLACEHOLDER}${index}${IMAGE_PLACEHOLDER}`, '\n' + img + '\n');
+diff --git a/src/utils/htmlToMarkdown.ts b/src/utils/htmlToMarkdown.ts
+index 28371b0..75246cd 100644
+--- a/src/utils/htmlToMarkdown.ts
++++ b/src/utils/htmlToMarkdown.ts
+@@ -55,7 +55,7 @@ export async function htmlToMarkdown(html: string, options: { rtl?: boolean } =
+         for (const child of tr.childNodes ?? []) {
+           const name = (child.nodeName ?? '').toLowerCase();
+           if (name === 'th' || name === 'td') {
+-            const text = (child.textContent ?? '')
++            const text = turndownService.turndown(child.innerHTML ?? '')
+               .replace(/\s+/g, ' ')
+               .replace(/\|/g, '\\|')
+               .trim();
+diff --git a/src/utils/markdownProcessor.ts b/src/utils/markdownProcessor.ts
+index fdf3a61..a2c1ae2 100644
+--- a/src/utils/markdownProcessor.ts
++++ b/src/utils/markdownProcessor.ts
+@@ -1,12 +1,14 @@
+ import MarkdownIt from 'markdown-it';
+ import { MermaidBlock } from '../types';
+ import { RTLService } from '../services/RTLService';
++import { isSupportedLink } from './linkPolicy';
+ 
+ const md = new MarkdownIt({
+   html: true,
+   breaks: true,
+   linkify: true,
+ });
++md.validateLink = isSupportedLink;
+ 
+ // Configure markdown-it to not escape HTML
+ md.renderer.rules.html_block = (tokens, idx) => tokens[idx].content;
+diff --git a/src/utils/linkPolicy.ts b/src/utils/linkPolicy.ts
+new file mode 100644
+--- /dev/null
++++ b/src/utils/linkPolicy.ts
+@@ -0,0 +1,16 @@
++/** Shared by the webview and extension host. Never execute arbitrary command URIs. */
++export function isSupportedLink(value: unknown): value is string {
++  if (typeof value !== 'string' || !value.trim() || /[\u0000-\u0020\u007f]/.test(value.trim().replace(/ /g, ''))) return false;
++  const url = value.trim();
++  if (/^[a-z]:[\\/]/i.test(url)) return true;
++  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url)?.[1].toLowerCase();
++  if (!scheme) return true; // Relative files and fragments are not websites.
++  if (['http', 'https', 'mailto', 'tel', 'ftp', 'ftps', 'file'].includes(scheme)) return true;
++  if (scheme === 'vscode' || scheme === 'vscode-insiders') {
++    try {
++      const target = new URL(url);
++      return target.hostname === 'editorlm.editorlm' && target.pathname === '/open-pdf';
++    } catch { return false; }
++  }
++  return false;
++}
+diff --git a/src/utils/openLink.ts b/src/utils/openLink.ts
+new file mode 100644
+--- /dev/null
++++ b/src/utils/openLink.ts
+@@ -0,0 +1,57 @@
++import * as vscode from 'vscode';
++import * as path from 'path';
++import { isSupportedLink } from './linkPolicy';
++
++export async function openDocumentLink(href: unknown, documentUri: vscode.Uri): Promise<void> {
++  try {
++    if (!isSupportedLink(href)) throw new Error('Unsupported or empty link.');
++    const raw = href.trim();
++    if (/^vscode(?:-insiders)?:/i.test(raw)) {
++      const url = new URL(raw);
++      const source = url.searchParams.get('path');
++      const page = Number(url.searchParams.get('page'));
++      if (!source || !Number.isSafeInteger(page) || page < 1) throw new Error('Invalid PDF page link.');
++      // Call the known handler directly, avoiding OS protocol prompts and double decoding.
++      await vscode.commands.executeCommand('editorlm.openPdfAtPage', source, page);
++      return;
++    }
++    if (/^(https?|mailto|tel|ftps?):/i.test(raw)) {
++      if (!await vscode.env.openExternal(vscode.Uri.parse(raw))) throw new Error('Could not open the external link.');
++      return;
++    }
++    let target: vscode.Uri;
++    if (/^file:/i.test(raw)) {
++      target = vscode.Uri.parse(raw);
++    } else {
++      const hash = raw.indexOf('#');
++      const file = decodeURIComponent(hash < 0 ? raw : raw.slice(0, hash));
++      const fragment = hash < 0 ? '' : decodeURIComponent(raw.slice(hash + 1));
++      target = (file ? (path.isAbsolute(file)
++        ? vscode.Uri.file(file)
++        : vscode.Uri.joinPath(documentUri, '..', file.replace(/\\/g, '/')))
++        : documentUri).with({ fragment });
++    }
++    const fileUri = target.with({ fragment: '', query: '' });
++    await vscode.workspace.fs.stat(fileUri);
++    const extension = path.extname(fileUri.path).toLowerCase();
++    const pdfPage = /^page=(\d+)$/i.exec(target.fragment);
++    if (extension === '.pdf' && pdfPage) {
++      const folder = vscode.workspace.getWorkspaceFolder(fileUri);
++      const page = Number(pdfPage[1]);
++      if (folder && page > 0 && vscode.extensions.getExtension('editorlm.editorlm')) {
++        await vscode.commands.executeCommand('editorlm.openPdfAtPage', path.relative(folder.uri.fsPath, fileUri.fsPath).replace(/\\/g, '/'), page);
++        return;
++      }
++    }
++    if (extension === '.html' || extension === '.htm') {
++      if (!await vscode.env.openExternal(target)) throw new Error('Could not open the HTML document.');
++    } else if ((extension === '.md' || extension === '.markdown') && target.fragment) {
++      // Built-in preview understands Markdown headings and explicit HTML anchor IDs.
++      await vscode.commands.executeCommand('markdown.showPreview', target);
++    } else {
++      await vscode.commands.executeCommand('vscode.open', target);
++    }
++  } catch (error) {
++    await vscode.window.showErrorMessage(`Unable to open link: ${error instanceof Error ? error.message : String(error)}`);
++  }
++}

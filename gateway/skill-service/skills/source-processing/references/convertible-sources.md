@@ -4,21 +4,23 @@ Use this route for text, Markdown, code, Office files, HTML, spreadsheets, and P
 
 ## 1. Convert to text
 
-Read text directly. Otherwise use the matching approved tool in the protected project tool guide loaded with `get_project_tool_guide`. Save text and its location map under `.editorlm/processed/<source-id>/`, preserving page, sheet, slide, paragraph, row, or line structure. Never change the original.
+- Direct text needs no copy. Convert other formats with the matching managed tool.
+- Read numbered ranges with `editorlm_read_source_text`; retain its `version` and follow `continuation`.
+- Use returned sheet, slide, block or page locations; do not load the full map.
+- Correct direct text with `editorlm_correct_source_text`, supplying complete text and its read version. It preserves the original; revised lines have no exact original mapping.
+- If `supersededCorrection` is returned, review the retained correction against the changed original before reusing it.
 
 ## 2. Describe embedded images
 
-After conversion, inspect every meaningful image, figure, chart, or scanned text block in the source visually. At its original location in processed text, add a concise `[Visual description: …]` that states only what is visible and retains the original page or location provenance. Do not replace extracted text or guess unreadable image text.
+- Inspect meaningful images, figures and scanned blocks visually; describe only visible content in the summary with its original location.
+- For missing PDF page text, use page review and publication. Never edit canonical text or map files manually.
 
-## 3. Create the summaries
+## 3. Create the combined summary
 
-Create both summaries from that text:
-
-- `.editorlm/knowledge/documents/<source-id>/GENERAL_SUMMARY.md` is neutral and links material facts, structure, and qualifications to original locations.
-- `.editorlm/knowledge/documents/<source-id>/task_summaries/PROJECT_SUBJECT.md` explains what supports, qualifies, contradicts, or leaves gaps in the current Project Subject, with original locations.
-
-For an exceptionally long source, split canonical text at coherent headings or physical boundaries into 5,000–10,000-token files under `.editorlm/processed/<source-id>/sections/`, create `DOCUMENT_MAP.md`, summarize each section in both forms, then synthesize the document summaries.
+- Follow the Combined summary rules in Source Processing.
+- Write `.editorlm/knowledge/documents/<source-id>/GENERAL_SUMMARY.md` with searchable chapter/topic headings and canonical line ranges.
+- Read long sources in ranges; update the same summary and check coverage across range boundaries.
 
 ## 4. Update the corpus
 
-Load `editorlm-corpus`, then update `CORPUS_MAP.md`. Add the per-source marker only after conversion and both summaries are complete. Add the corpus marker only when the approved scope is complete. If no unresolved content remains, immediately activate `editorlm-embedding` and embed the exact completed source paths before replying; do not offer embedding as a choice. Use Resolve Unclear Sources only when unresolved content prevents that continuation.
+Load `editorlm-corpus`, then report description, the combined summary path, context and completion through `editorlm_update_source_record` with the source version. Do not edit the map or completion markers. If no unresolved content remains, immediately activate `editorlm-embedding` and embed the exact completed source paths before replying; do not offer embedding as a choice. Use Resolve Unclear Sources only when unresolved content prevents that continuation.

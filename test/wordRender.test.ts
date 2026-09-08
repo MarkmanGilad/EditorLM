@@ -28,9 +28,9 @@ test("installed Word exports and renders a DOCX without opening it or changing i
   const root = await mkdtemp(join(tmpdir(), "editorlm-word-render-test-"));
   try {
     await initializeProject(root, { conversation: "English", artifact: "English" });
-    await writeFile(join(root, "work/input.html"), '<html><meta charset="utf-8"><body><h1>Visual review</h1><p>English and français.</p></body></html>');
+    await writeFile(join(root, "work/input.delivery.md"), '# Visual review\n\nEnglish and français.');
     const service = new ManagedToolService(root, async () => {});
-    const creation = await service.finalizeWord("work/input.html", undefined, undefined, "none") as { stdout: string };
+    const creation = await service.finalizeWord("work/input.delivery.md", undefined, undefined, "none") as { stdout: string };
     const result = JSON.parse(creation.stdout);
     assert.equal(result.review.status, "ready_for_review");
     assert.equal(result.review.renderer, "Microsoft Word");

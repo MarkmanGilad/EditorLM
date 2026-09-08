@@ -29,7 +29,7 @@ export async function installMcpRuntime(context: RuntimeContext): Promise<{ serv
   const staging = path.join(parent, `.staging-${randomUUID()}`);
   await fs.mkdir(staging);
   try {
-    for (const folder of ["mcp", "embedding", "gateway", "shared", "core", "tools"]) {
+    for (const folder of ["mcp", "embedding", "gateway", "shared", "core", "tools", "sources"]) {
       await fs.cp(path.join(context.extensionPath, "out", "src", folder), path.join(staging, folder), { recursive: true, force: false, errorOnExist: true });
     }
     // Retain a standalone cleanup helper after VS Code removes the extension files.

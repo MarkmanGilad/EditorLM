@@ -11,17 +11,19 @@
 - [Excluded documents](../sources/excluded/) — deliberately outside the active corpus
 - [Source registry](state/source-registry.json) — registered-file status and metadata
 - [Corpus map](knowledge/corpus/CORPUS_MAP.md) — exact processing status and links to knowledge artifacts
+- `.editorlm/knowledge/medical/MEDICAL_REFERENCES_BY_IMPAIRMENT.md` — internal evidence index, created on first approved medical use; classification owns its scope and coverage.
 - [Work log](WORK_LOG.md) — concise handoff and audit record
 
 ## Work
 
-- [Project plan]({{PLAN_LINK}}) — created only when planning is requested
+- Plans: `work/<document-id>.PLAN.md` — only when requested; each names its target document.
 - [Starter documents]({{STARTER_LINK}}) — protected starting documents; not evidence
 - [Examples]({{EXAMPLES_LINK}}) — result examples; not evidence
 - [User templates]({{USER_TEMPLATES_LINK}}) — user-owned formatting templates; not evidence
 - [Work]({{WORK_LINK}}) — user-facing editable and generated documents
-- [Verification record]({{VERIFICATION_LINK}}) — created for a full combined review
-- [Evidence gaps]({{EVIDENCE_GAPS_LINK}}) — created after embedding and before planning
+- Verification: `work/<document-id>.VERIFICATION.md` — only for a requested full review.
+- `work/IMPAIRMENT_SUMMARY.md` — user-facing impairment summary, created after approved medical coverage is complete.
+- [Evidence gaps]({{EVIDENCE_GAPS_LINK}}) — created only when requested
 - [Unclear source pages]({{UNREADABLE_PAGES_LINK}}) — created for the Resolve Unclear Sources stage
 - [Built-in document templates](templates/defaults/) — EditorLM-managed formatting templates
 

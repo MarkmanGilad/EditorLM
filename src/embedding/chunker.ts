@@ -1,6 +1,7 @@
 import { countEmbeddingInputTokens, maximumEmbeddingInputTokens } from "../gateway/embeddingContract.js";
 import { maximumEmbeddingChunkCharacters } from "../gateway/embeddingInput.js";
 import { sha256 } from "./fingerprints.js";
+import { textLines } from "../shared/textLines.js";
 import type { EmbeddableSource, EmbeddingChunk, PageSpan } from "./models.js";
 
 export interface ChunkingOptions {
@@ -105,7 +106,7 @@ function collectPageSpans(
 
 function splitIntoUnits(text: string, maximum: number): TextUnit[] {
   const normalized = text.replace(/\r\n?/g, "\n");
-  const lines = normalized.split("\n");
+  const lines = textLines(normalized);
   const units: TextUnit[] = [];
   let paragraph: string[] = [];
   let startLine = 1;

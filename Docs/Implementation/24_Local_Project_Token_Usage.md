@@ -1,12 +1,6 @@
 # Local Project Token Usage
 
-Status: verified Windows/VSIX candidate 2.0.22 on 2026-09-06; no live installation performed.
-
-Release 2.0.22 makes Refresh usage a filled primary button before hover; its
-behavior and measurements are unchanged. Includes the 2.0.21 guarded migration.
-
-Release 2.0.20 adds project-history prioritization and persistent project identity.
-The earlier 2.0.19 binaries do not contain these fixes.
+Status: **delivered** in the 2.0.19–2.0.22 releases (current source 2.0.23). Native installed-VS Code visual acceptance is a release gate in [Release Readiness](../Operations/Release_Readiness.md).
 
 ## Approved scope
 
@@ -115,23 +109,13 @@ Fixture-only tests cover counter deltas, replay/fork deduplication, independent
 sessions, model changes, timezone/day grouping, incomplete lines, bounded imports,
 durability after log deletion, data minimization, SQLite contention and read-only
 embedding access, concurrent query journaling, query recovery/cache hits, failed
-recording without failed search, text-only bilingual UI and account lifecycle.
-The 60 focused account/embedding/usage tests passed. Release verification passed
-449 Node tests (zero failures, two optional skips) and all 103 Python managed-service
-tests, plus isolated VSIX loading and packaged usage-module byte parity checks.
-
-No running user project, account, installed extension or agent configuration was
-modified during development. Native installed-VS Code acceptance remains pending.
-
-Follow-up fixtures additionally exercise a large unrelated history backlog,
-per-file fairness, metadata probes, mixed-folder histories, UUID durability,
-deletion/recreation, moves and backup restore (including intervening path reuse),
-legacy-ledger preservation, mismatched/invalid IDs and unchanged setup/settings
-behavior. See the implementation log for the follow-up regression result.
-Full follow-up regression passed 464 Node tests (two optional skips) and 103 Python
-tests; after the final worker-coalescing guard, compile and all 52 focused tests
-passed again. These are automated fixture results, not installed-VS Code acceptance.
-Final 2.0.20 release verification passed 465 Node tests (zero failures, two optional
-skips) and all 103 Python tests, isolated VSIX loading, nine-module package byte
-parity and the EXE build. The source/version/docs are included in the owner-requested
-release commit and push; ignored installers are not committed.
+recording without failed search, text-only bilingual UI, account lifecycle, a large
+unrelated history backlog, per-file fairness, metadata probes, mixed-folder
+histories, UUID durability, deletion/recreation, moves and backup restore
+(including intervening path reuse), legacy-ledger preservation, mismatched/invalid
+IDs, the 2.0.21 folder-creation history migration and unchanged setup/settings
+behaviour. The 2.0.20 release regression passed 465 Node tests (two optional skips)
+and 103 Python managed-service tests plus isolated VSIX loading and packaged-module
+byte parity. These are automated fixture results, not installed-VS Code acceptance;
+no running user project, account, installed extension or agent configuration was
+modified during development.

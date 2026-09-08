@@ -15,7 +15,7 @@
 - [What starts a processing run](#what-starts-a-processing-run)
 - [Processing scopes](#processing-scopes)
 - [Project Subject](#project-subject)
-- [Exceptionally long sources](#exceptionally-long-sources)
+- [Long sources and combined summaries](#long-sources-and-combined-summaries)
 - [Processing pipeline](#processing-pipeline)
 - [Format behavior](#format-behavior)
 - [Chunks and source pointers](#chunks-and-source-pointers)
@@ -69,15 +69,15 @@ If a page cannot be converted into reliable text, Source Processing creates or r
 
 Codex reads this compact artifact when creating context-directed summaries and never expands or rewrites it during Source Processing. Detailed requirements remain in their original source and move into `work/PLAN.md` or another working artifact only when later work needs them.
 
-## Exceptionally long sources
+## Long sources and combined summaries
 
-EditorLM does not implement a smart document-splitting algorithm. The registry records source byte size for every source and readable-text character, line, and estimated-token counts when available. Byte size is only a preliminary signal; after an approved local extraction, readable-text metrics determine whether decomposition would prevent inefficient whole-document reading. About 25,000 readable tokens is the initial default threshold, subject to document structure and evaluation evidence.
-
-Codex performs the intelligent part through the managed Source Processing skill. Before reading or summarizing a complete long source, it incrementally inspects the table of contents, headings, location map, and selected ranges with normal workspace tools. It chooses coherent boundaries using chapters or headings first, then pages, slides, paragraphs, sheets, tables, or row ranges as appropriate. Sections normally target about 5,000–10,000 tokens and avoid exceeding about 15,000 when a natural boundary exists.
-
-Codex creates physical exact-text section files by default under `.editorlm/processed/<source-id>/sections/` plus `.editorlm/processed/<source-id>/DOCUMENT_MAP.md`. The original source and complete canonical `parsed-text.txt` remain unchanged. Section ranges are ordered, non-overlapping, cover the complete canonical text, retain original source locations, and remain children of the one registered source rather than becoming separate corpus sources.
-
-Codex then reads and summarizes one section at a time. Section-level neutral and active-context summaries live under the source's knowledge folder. The document-level `GENERAL_SUMMARY.md` and active-context summary are synthesized from those section summaries, and the document map gains concise routing descriptions only after the relevant sections have been read.
+- Keep one canonical text and one `GENERAL_SUMMARY.md`; do not create section files, section summaries or a separate document map.
+- Read numbered ranges with `editorlm_read_source_text`; retain its version and resume from the last covered line after interruptions.
+- Use searchable Markdown headings for chapters, witnesses and topics, with canonical line ranges. Search headings and read only the relevant sections when revisiting a long summary.
+- Include all contexts known during initial processing together under the relevant headings; avoid repeating the same facts.
+- Check full coverage and continuity of testimony/topics crossing ranges before reporting completion.
+- After initial processing is complete, a newly introduced context may receive a separate `contexts/<id>.md` only with user approval. Earlier summaries remain unchanged.
+- Earlier physical-splitting proposals are superseded by this locally implemented policy; no migration is provided.
 
 ## Processing pipeline
 
@@ -90,7 +90,7 @@ Source added or changed under sources/
 Codex assesses ready sources + active Project Subject
   -> user approves AI-processing scope
   -> reuse the ready local text/location artifacts
-  -> Codex creates general summary and high-recall context-directed summary
+  -> Codex creates one combined summary covering all initially known contexts
   -> Codex assesses whether embedding would help; user separately approves its scope
   -> create deterministic document-aware chunks locally and embed only approved processed sources
   -> store records and vector BLOBs in .editorlm/index.sqlite
@@ -112,7 +112,7 @@ The source version is the boundary for reusable global work. If it has not chang
 | PPTX | User-approved local `extract-source.py` extraction with `python-pptx`. | File path, slide, text shape, table row, and speaker notes where available. |
 | Image or scanned page | Codex vision creates labeled descriptions for non-text content; supported text-heavy images use local OCR and mandatory queued review. | File path and image/page; OCR confidence/bounding boxes or an AI-derived visual label. |
 
-Dedicated OCR is implemented for supported text-heavy images and scanned PDF pages on Windows. Unreviewed queued OCR cannot become canonical source text; unreadable content is recorded explicitly, never invented. Native macOS runtime packaging and validation are deferred to Stage 12.
+Dedicated OCR is implemented for supported text-heavy images and scanned PDF pages on Windows. Unreviewed queued OCR cannot become canonical source text; unreadable content is recorded explicitly, never invented. Native macOS runtime packaging and validation are deferred to [Stage 23](../Implementation/23_macOS_Feature_Parity.md).
 
 ## Chunks and source pointers
 
@@ -136,21 +136,20 @@ When `semantic_search_sources(query, scope?, limit?)` returns matches, it return
 Source Processing produces local, inspectable artifacts:
 
 ```text
-docs/PROJECT_MAP.md
-knowledge/
-  corpus/CORPUS_MAP.md
-  documents/<document_id>/GENERAL_SUMMARY.md
-  documents/<document_id>/task_summaries/<context_id>.md
-
 .editorlm/
-  source-registry.json
+  PROJECT_MAP.md
+  knowledge/
+    corpus/CORPUS_MAP.md
+    documents/<document_id>/GENERAL_SUMMARY.md
+    documents/<document_id>/contexts/<context_id>.md  # Only a later approved context
+  state/source-registry.json
+  state/processing-log.jsonl
   processed/<source_id>/parsed-text.*      # Only when a source needs extraction
   processed/<source_id>/location-map.*
-  processing-log.jsonl
   index.sqlite
 ```
 
-Original evidence remains only in `sources/`; generated parsed text and location maps never sit beside it. Markdown, plain text, supported source code, and supported text configuration inputs are already readable text, so Corpus Map entries link directly to the originals instead of duplicating them. Stage 4 keys the single `source-registry.json` directly by source-relative path and uses VS Code watcher status plus persisted file modification time and size for incremental registration. The append-only `processing-log.jsonl` holds compact per-attempt history. Codex does not need these technical records. Stage 5 creates `CORPUS_MAP.md` for directly readable sources, and Stage 6 extends it for extracted formats; `docs/PROJECT_MAP.md` links it alongside the generated source-knowledge root, working-document folders, and skills. The Corpus Map is a generated, path-sorted Markdown index grouped by processing status; it provides the explicit source-to-parsed-text and source-to-location-map links that Codex needs for extracted formats. Later stages may introduce internal artifact IDs only where they are genuinely needed for extracted text, chunks, or vectors. `GENERAL_SUMMARY.md` gives a context-neutral account of each source. Context-directed summaries are intentionally high recall: they preserve potentially relevant evidence, qualifications, counterarguments, gaps, and source pointers for the selected Project Subject.
+Original evidence remains only in `sources/`; generated parsed text and location maps never sit beside it. Markdown, plain text, supported source code, and supported text configuration inputs are already readable text, so Corpus Map entries link directly to the originals instead of duplicating them. Stage 4 keys the single `source-registry.json` directly by source-relative path and uses VS Code watcher status plus persisted file modification time and size for incremental registration. The append-only `processing-log.jsonl` holds compact per-attempt history. Codex does not need these technical records. Stage 5 creates `CORPUS_MAP.md` for directly readable sources, and Stage 6 extends it for extracted formats; `.editorlm/PROJECT_MAP.md` links it alongside the generated source-knowledge root, working-document folders, and skills. The Corpus Map is a generated, path-sorted Markdown index grouped by processing status; it provides the explicit source-to-parsed-text and source-to-location-map links that Codex needs for extracted formats. Later stages may introduce internal artifact IDs only where they are genuinely needed for extracted text, chunks, or vectors. `GENERAL_SUMMARY.md` combines source coverage and all initially known contexts under searchable chapter/topic headings. Later approved context summaries are intentionally high recall: they preserve potentially relevant evidence, qualifications, counterarguments, gaps, and source pointers for the selected Project Subject.
 
 ## Incremental processing and new contexts
 
@@ -202,7 +201,7 @@ The user can pause a run, cancel before the next file/batch begins, or return to
 - A supported source added or changed under `sources/` automatically receives only local Basic Source Processing; no provider or Codex request occurs in that step.
 - A source receives its per-source processing record only after its required overview, summaries, map links, and readable text are complete; assessment or partial work does not qualify it.
 - No source is read for AI Source Processing until Codex proposes the scope and the user approves it. Once processing completes, its normalized chunks may be sent for embedding under the standing installation consent without another prompt.
-- A processed source produces either the original readable text or generated parsed text, a location map where available, chunks, vectors, a general summary, and a context-directed summary.
+- A processed source produces either the original readable text or generated parsed text, a location map where available, chunks, vectors, one combined summary with searchable headings and canonical line ranges.
 - A legal plaintiff/defendant context or a different academic thesis produces distinguishable context-directed summaries from the same unchanged corpus.
 - A semantic result contains a source pointer precise enough for Codex to open the original source itself.
 - A changed source reprocesses without rebuilding unrelated unchanged sources.
@@ -211,8 +210,4 @@ The user can pause a run, cancel before the next file/batch begins, or return to
 
 ## Open decisions
 
-1. Approve or adjust the proposed initial chunking baseline: about 800 tokens, modest overlap, document boundaries preserved where possible.
-2. Define the exact source-version hash method and behavior for renamed or moved source files.
-3. Define the schema/format for normalized text and location maps.
-4. Define the exact process cancellation and resume rules.
-5. Build and evaluate a representative source corpus before finalizing chunk size, overlap, and retrieval-result count.
+The normalized-text and location-map formats are implemented (`parsed-text.txt` plus a versioned `location-map.json` with typed `sourcePath`/`pageNumber` fields). The remaining evaluation-driven decisions — chunking baseline, source-version hashing for moved files, cancellation/resume rules and the representative corpus — are listed in [Open Technical Decisions](../Future_Plans/Open_Technical_Decisions.md).
