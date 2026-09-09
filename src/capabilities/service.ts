@@ -69,7 +69,9 @@ export class CapabilityService {
           }
         }
         await writeProjectCapabilities(this.options.project, receipt.before);
-        await refreshManagedProjectAssets(this.options.project, await readProjectLayoutVersion(this.options.project));
+        await refreshManagedProjectAssets(this.options.project, await readProjectLayoutVersion(this.options.project), {
+          rollbackUninstalledCore: !receipt.before.enabled["editorlm.core"],
+        });
         for (const host of new Set<AgentHost>([...current.hosts, ...(receipt.intendedHosts ?? [])])) if (receipt.beforeInitialized === false || !receipt.before.hosts.includes(host)) await this.options.disableHost?.(host);
         for (const host of receipt.removedHosts ?? []) await this.options.installHost(host);
         if (receipt.beforeInitialized !== false) await this.options.syncHosts?.();

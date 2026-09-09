@@ -18,6 +18,8 @@ import { CapabilityServiceUnavailableError } from "../src/gateway/capabilityGate
 import { ManagedServiceUnavailableError } from "../src/gateway/managedReadDeadline.js";
 import { trackRegistration, removeTrackedRegistration, listTrackedRegistrations } from "../src/integrations/registrationInventory.js";
 import { updateOwnedCodexRegistration } from "../src/integrations/codexMcpOwnership.js";
+import { refreshManagedProjectAssets } from "../src/project/projectAssets.js";
+import { readProjectLayoutVersion } from "../src/core/projectLayout.js";
 
 test("fresh setup and repeated retry retire failed Codex intents without rolling back unrelated configuration", async () => {
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm-setup-foreign-connection-"));
@@ -26,9 +28,16 @@ test("fresh setup and repeated retry retire failed Codex intents without rolling
   const original = '[mcp_servers.editorlm]\ncommand = "user-owned"\n';
   const releases: CapabilityRelease[] = (["claude-code", "codex"] as AgentHost[]).map(host => ({ ...base, id: `provider.${host}`,
     components: [{ type: "provider", handlerVersion: 1, config: { host } }] }));
+  const skills = (await fs.readdir(join(__dirname, "../../resources/project-shell/skills/stubs")))
+    .filter(name => !name.startsWith("medical-"))
+    .map(name => ({ name: `editorlm-${name}`, description: "Core workflow" }));
+  releases.unshift({ ...base, id: "editorlm.core", category: "core", components: [{ type: "managed-skills", handlerVersion: 1, config: { skills } }] });
+  const manifestPath = join(project, ".editorlm/state/managed-skill-stubs.json");
+  let appliedManifest = "";
   const service = new CapabilityService({ root: join(root, "cache"), project, scope: "fixture", keys: new Map(),
     tessdata: join(root, "tessdata"), confirm: async () => true, confirmChange: async () => true,
     installHost: async host => {
+      appliedManifest = await fs.readFile(manifestPath, "utf8");
       if (host === "codex") await trackRegistration({ host, owner, project, extensionPath: join(root, "extension"), configPath: config },
         () => updateOwnedCodexRegistration(config, owner, { command: process.execPath, serverPath: join(root, "server.js"), registryPath: join(root, "registry"), medical: false }), inventory);
     },
@@ -48,6 +57,17 @@ test("fresh setup and repeated retry retire failed Codex intents without rolling
       const receipt = JSON.parse(await fs.readFile(join(project, ".editorlm", "state", "capability-transactions", `${operation.operationId}.json`), "utf8"));
       assert.equal(receipt.beforeInitialized, false, "Retry must retain the original fresh-install baseline");
       assert.equal((await listTrackedRegistrations(inventory)).length, 0, `failed attempt ${attempt} left an intent: ${JSON.stringify(result)}`);
+      assert.equal(JSON.parse(await fs.readFile(manifestPath, "utf8")).skills.length, 0);
+      if (attempt === 0) {
+        // Recreate the old release's interrupted rollback: baseline restored,
+        // but installed envelopes still recorded and recovery required.
+        await fs.writeFile(manifestPath, appliedManifest);
+        await assert.rejects(refreshManagedProjectAssets(project, await readProjectLayoutVersion(project)), /capability_state_repair_required/);
+        const journal = join(root, "cache/transactions", `${operation.operationId}.json`);
+        const saved = JSON.parse(await fs.readFile(journal, "utf8"));
+        saved.externalEffects.push("managed-rollback-requires-repair");
+        await fs.writeFile(journal, JSON.stringify(saved));
+      }
     }
     // Simulate a user-resolved conflict in this isolated fixture, then normal retry.
     await fs.writeFile(config, "");

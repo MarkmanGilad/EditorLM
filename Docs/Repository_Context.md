@@ -1,5 +1,6 @@
 # EditorLM Repository Context
 
+- [Release 2.1.3](Operations/Release_2.1.3.md): failed initial-setup rollback and retry recovery; verified installer pair and local extension update.
 - [Release 2.1.2](Operations/Release_2.1.2.md): resilient shared registry locks, dedicated busy errors, automatic helper refresh, and HTML viewer defaults.
 - [Release 2.1.1](Operations/Release_2.1.1.md): correct metadata-only PDF readiness and actionable extraction/schedule errors from the Osmo 6 user test.
 

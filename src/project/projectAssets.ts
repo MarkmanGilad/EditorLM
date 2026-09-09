@@ -26,7 +26,7 @@ const managedToolAssets = [
 export async function refreshManagedProjectAssets(
   projectRoot: string,
   layoutVersion: ProjectLayoutVersion,
-  options: { archiveLegacyRouter?: boolean } = {},
+  options: { archiveLegacyRouter?: boolean; rollbackUninstalledCore?: boolean } = {},
 ): Promise<void> {
   const agentsTarget = path.join(projectRoot, "AGENTS.md");
   const capabilities = await readProjectCapabilities(projectRoot);
@@ -34,7 +34,7 @@ export async function refreshManagedProjectAssets(
   if (options.archiveLegacyRouter) await archiveLegacyRouterOnce(projectRoot, agentsTarget);
 
   await fs.mkdir(path.join(projectRoot, ".editorlm"), { recursive: true });
-  await replaceManagedSkillsWithEnvelopes(projectRoot, layoutVersion);
+  await replaceManagedSkillsWithEnvelopes(projectRoot, layoutVersion, options.rollbackUninstalledCore);
   await syncUserSkillEnvelopes(projectRoot, capabilities.hosts);
   const baseRouter = renderManagedAsset(await fs.readFile(path.join(assetRoot, "AGENTS.md"), "utf8"), layoutVersion);
   await syncRouter(projectRoot, "codex", capabilities.hosts.includes("codex") ? baseRouter : undefined);
@@ -65,7 +65,7 @@ export async function refreshManagedTools(projectRoot: string): Promise<void> {
 interface ManagedSkillEnvelopeRecord { name: string; path: string; sha256: string; host?: AgentHost; packageId?: string; releaseVersion?: string }
 interface ManagedSkillEnvelopeManifest { schemaVersion: 1 | 2; envelopeFormatVersion: string; skills: ManagedSkillEnvelopeRecord[] }
 
-async function replaceManagedSkillsWithEnvelopes(projectRoot: string, layoutVersion: ProjectLayoutVersion): Promise<void> {
+async function replaceManagedSkillsWithEnvelopes(projectRoot: string, layoutVersion: ProjectLayoutVersion, rollbackUninstalledCore = false): Promise<void> {
   const sourceRoot = path.join(assetRoot, "skills", "stubs");
   const targetRoot = path.join(projectRoot, ".agents", "skills");
   const manifestPath = path.join(projectRoot, ".editorlm", "state", "managed-skill-stubs.json");
@@ -76,7 +76,10 @@ async function replaceManagedSkillsWithEnvelopes(projectRoot: string, layoutVers
     .sort((left, right) => left.name.localeCompare(right.name));
   const declaredCore = new Set((capabilities.enabled["editorlm.core"]?.skills ?? []).map(skill => skill.name));
   const bundledCore = new Set(allSourceEntries.map(entry => `editorlm-${entry.name}`));
-  if (!declaredCore.size && previous?.skills.some(skill => skill.packageId === "editorlm.core")) throw new Error("capability_state_repair_required");
+  // Only transaction rollback can intentionally restore a baseline without core.
+  // Normal refresh must still reject missing capability state. Retirement below
+  // removes only hash-matching managed envelopes and preserves user edits.
+  if (!declaredCore.size && previous?.skills.some(skill => skill.packageId === "editorlm.core") && !rollbackUninstalledCore) throw new Error("capability_state_repair_required");
   if (declaredCore.size && (declaredCore.size !== bundledCore.size || [...declaredCore].some(name => !bundledCore.has(name)))) throw new Error("capability_skill_declaration_mismatch");
   const sourceEntries = declaredCore.size ? allSourceEntries : [];
   const next: Array<ManagedSkillEnvelopeRecord & { content: string; absolutePath: string }> = [];
