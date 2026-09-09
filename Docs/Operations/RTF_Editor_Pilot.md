@@ -35,3 +35,7 @@ The save-lifecycle follow-up was [submitted to the maintainer](https://github.co
 Local `.html` and `.htm` links now use `vscode.openWith` with `workbench.editor.browser`, matching the project Explorer association. The complete target URI, including the section fragment, is passed to the internal viewer. Previously these links called `openExternal`, which could fail through the Windows HTML association.
 
 The maintained source was packaged as RTF 3.3.4 and installed locally through the VS Code CLI. VSIX identity, license, exclusions and isolated module-load checks passed. The regression harness passed 14 host cases (including six handled errors), relative and file-URI HTML targets, encoded Hebrew paths, uppercase HTM, preserved section fragments, and missing HTML files. Browser editing, save/reload and single-dispatch checks passed with zero browser errors. The current VS Code window must reload; actual in-window section scrolling remains to be confirmed after reload.
+
+## Medical evidence navigation and preservation — 3.3.5
+
+The maintained editor now opens Markdown fragments in RTF after content readiness, preserves hidden source comments and metadata through editing, decodes link attributes during Markdown serialization, and blocks overwriting externally changed files. Windows and macOS installer references select 3.3.5. See [Release 2.1.4](Release_2.1.4.md) for validation and outstanding active-window acceptance; the HTML routing fix from 3.3.4 is included.

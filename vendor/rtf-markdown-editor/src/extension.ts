@@ -14,6 +14,8 @@ import { MarkdownExplorerProvider } from './explorer/MarkdownExplorerProvider';
 export function activate(context: vscode.ExtensionContext) {
   const provider = new MarkdownWordEditorProvider(context);
 
+  context.subscriptions.push(vscode.commands.registerCommand('editorlm-rtf-markdown-editor.openAnchor', (uri: vscode.Uri) => provider.openAnchor(uri)));
+
   // Register custom editor provider
   context.subscriptions.push(
     vscode.window.registerCustomEditorProvider(

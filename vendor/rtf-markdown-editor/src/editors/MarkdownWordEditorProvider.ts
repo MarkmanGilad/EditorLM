@@ -16,6 +16,8 @@ export class MarkdownWordEditorProvider implements vscode.CustomEditorProvider {
   private readonly context: vscode.ExtensionContext;
   private documentMap: Map<string, WebviewDocument> = new Map();
   private panelMap: Map<string, vscode.WebviewPanel> = new Map();
+  private readyPanels = new Set<string>();
+  private pendingAnchors = new Map<string, string>();
   private pendingExports: Map<string, { type: 'docx' | 'html' | 'pdf'; options?: ExportOptions }> = new Map();
   private _onDidChangeCustomDocument = new vscode.EventEmitter<vscode.CustomDocumentContentChangeEvent<WebviewDocument>>();
   
@@ -23,6 +25,23 @@ export class MarkdownWordEditorProvider implements vscode.CustomEditorProvider {
 
   constructor(context: vscode.ExtensionContext) {
     this.context = context;
+  }
+
+  async openAnchor(uri: vscode.Uri): Promise<void> {
+    const file = uri.with({ fragment: '', query: '' });
+    const key = file.toString();
+    this.pendingAnchors.set(key, uri.fragment);
+    await vscode.commands.executeCommand('vscode.openWith', file, 'editorlm-rtf-markdown-editor.editor');
+    this.sendPendingAnchor(key);
+  }
+
+  private sendPendingAnchor(key: string): void {
+    const anchor = this.pendingAnchors.get(key);
+    const panel = this.panelMap.get(key);
+    if (anchor && panel && this.readyPanels.has(key)) {
+      this.pendingAnchors.delete(key);
+      void panel.webview.postMessage({ type: 'navigateAnchor', anchor });
+    }
   }
 
   async openCustomDocument(
@@ -78,13 +97,14 @@ export class MarkdownWordEditorProvider implements vscode.CustomEditorProvider {
     webviewPanel.webview.html = this.getWebviewContent(webviewPanel.webview);
 
     this.panelMap.set(document.uri.toString(), webviewPanel);
-    webviewPanel.onDidDispose(() => this.panelMap.delete(document.uri.toString()));
+    webviewPanel.onDidDispose(() => { this.panelMap.delete(document.uri.toString()); this.readyPanels.delete(document.uri.toString()); });
 
     webviewDocument.onDidChange((e: WebviewDocumentChangeEvent) => {
       let { html, mermaidSources } = markdownToHtml(e.content);
       html = this.convertImagePathsToWebviewUris(html, document.uri, webviewPanel.webview);
       webviewPanel.webview.postMessage({
         type: 'externalUpdate',
+        revision: webviewDocument.revision,
         html,
         mermaidSources,
       } as MessageToWebview);
@@ -142,6 +162,13 @@ export class MarkdownWordEditorProvider implements vscode.CustomEditorProvider {
     panel: vscode.WebviewPanel
   ) {
     switch (message.type) {
+      case 'contentReady':
+        this.readyPanels.add(document.uri.toString());
+        this.sendPendingAnchor(document.uri.toString());
+        break;
+      case 'navigationFailed':
+        void vscode.window.showErrorMessage(`The requested section was not found: ${message.content}`);
+        break;
       case 'openLink':
         void openDocumentLink(message.href, document.uri);
         break;
@@ -166,12 +193,14 @@ export class MarkdownWordEditorProvider implements vscode.CustomEditorProvider {
         break;
 
       case 'contentEdited':
+        document.requireRevision(message.revision);
         document.updateContent(message.html || '', message.mermaidSources || {});
         this._onDidChangeCustomDocument.fire({ document });
         break;
 
       case 'contentChanged':
       case 'requestSaveNow':
+        document.requireRevision(message.revision);
         if (message.html !== undefined) {
           document.updateContent(message.html, message.mermaidSources || {});
           this._onDidChangeCustomDocument.fire({ document });
@@ -255,6 +284,7 @@ export class MarkdownWordEditorProvider implements vscode.CustomEditorProvider {
 
     panel.webview.postMessage({
       type: 'setContent',
+      revision: document.revision,
       html,
       mermaidSources,
       config,
@@ -707,13 +737,9 @@ class WebviewDocument extends vscode.Disposable implements vscode.CustomDocument
   private _mermaidSources: Record<string, string> = {};
   private _watcher: vscode.FileSystemWatcher | null = null;
   private _metadata: MarkdownMetadata; // RFC 7763 metadata
-  // Epoch (ms) until which `FileSystemWatcher` events should be ignored
-  // because we just wrote the file ourselves. Without this, the disk
-  // round-trip through `iconv.encode/decode` can produce a slightly
-  // different hash than the in-memory copy and the watcher fires an
-  // `externalUpdate` that rebuilds the whole webview document — visibly
-  // re-fetching every `<img>` and causing flicker while typing.
-  private _suppressWatcherUntil = 0;
+  // Track the last observed disk bytes separately from unsaved editor content.
+  private _diskHash = "";
+  revision = 0;
 
   onDidChange: vscode.Event<WebviewDocumentChangeEvent>;
 
@@ -734,6 +760,7 @@ class WebviewDocument extends vscode.Disposable implements vscode.CustomDocument
     // Decode with detected charset
     this._documentData = iconv.decode(buffer, detectedCharset);
     this._contentHash = hashContent(this._documentData);
+    this._diskHash = hashContent(buffer.toString("base64"));
     
     // Initialize RFC 7763 metadata
     this._metadata = {
@@ -811,10 +838,17 @@ class WebviewDocument extends vscode.Disposable implements vscode.CustomDocument
     return this._documentData;
   }
 
+  requireRevision(revision: number | undefined) {
+    if (revision !== this.revision) throw new Error('The file changed externally. Wait for the refreshed document before editing.');
+  }
+
   reload() {
     const buffer = fs.readFileSync(this._uri.fsPath);
     this._documentData = iconv.decode(buffer, this._metadata.charset);
     this._contentHash = hashContent(this._documentData);
+    this._diskHash = hashContent(buffer.toString('base64'));
+    this.revision++;
+    this._changeEmitter.fire({ content: this._documentData, mermaidSources: this._mermaidSources });
   }
 
   updateContent(html: string, mermaidSources: Record<string, string>) {
@@ -852,11 +886,12 @@ class WebviewDocument extends vscode.Disposable implements vscode.CustomDocument
       const buffer = iconv.encode(this._documentData, this._metadata.charset);
       // Unchanged explicit saves must not touch file contents or timestamps.
       if (fs.existsSync(this._uri.fsPath) && fs.readFileSync(this._uri.fsPath).equals(buffer)) return;
-      // The FileSystemWatcher will fire ~immediately after `writeFileSync`
-      // returns. Suppress it for a short window so the resulting echo can't
-      // round-trip back into the webview as an `externalUpdate`.
-      this._suppressWatcherUntil = Date.now() + 1500;
+      const disk = fs.readFileSync(this._uri.fsPath);
+      if (hashContent(disk.toString('base64')) !== this._diskHash) {
+        throw new Error('The file changed externally. Your edits remain unsaved; use Revert to load the disk version or Save As to preserve your edits separately.');
+      }
       fs.writeFileSync(this._uri.fsPath, buffer);
+      this._diskHash = hashContent(buffer.toString("base64"));
       this._contentHash = hashContent(this._documentData);
     } catch (error) {
       vscode.window.showErrorMessage(`Failed to save file: ${error}`);
@@ -868,26 +903,17 @@ class WebviewDocument extends vscode.Disposable implements vscode.CustomDocument
     this._watcher = vscode.workspace.createFileSystemWatcher(this._uri.fsPath);
 
     this._watcher.onDidChange(() => {
-      // Drop the event if it was triggered by our own write — that's just
-      // the disk echo of the autosave we just performed. Without this guard
-      // the watcher can fire `externalUpdate` on every keystroke and the
-      // webview re-renders all images, causing visible flicker.
-      if (Date.now() < this._suppressWatcherUntil) {
-        return;
-      }
+      try {
+        const buffer = fs.readFileSync(this._uri.fsPath);
+        if (hashContent(buffer.toString('base64')) === this._diskHash) return;
+        const diskBefore = iconv.encode(this._documentData, this._metadata.charset);
+        if (hashContent(diskBefore.toString('base64')) !== this._diskHash) {
+          void vscode.window.showErrorMessage('The file changed externally while you have unsaved edits. Use Save As to preserve your edits, or Revert to load the disk version.');
+          return;
+        }
+        this.reload();
+      } catch (error) { void vscode.window.showErrorMessage(`Unable to reload changed file: ${error}`); }
 
-      const buffer = fs.readFileSync(this._uri.fsPath);
-      const newContent = iconv.decode(buffer, this._metadata.charset);
-      const newHash = hashContent(newContent);
-
-      if (newHash !== this._contentHash) {
-        this._documentData = newContent;
-        this._contentHash = newHash;
-        this._changeEmitter.fire({
-          content: newContent,
-          mermaidSources: this._mermaidSources,
-        });
-      }
     });
   }
 }

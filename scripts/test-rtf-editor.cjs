@@ -12,7 +12,12 @@ const output = fs.mkdtempSync(path.join(require('os').tmpdir(), 'rtf-editor-regr
 const work = process.argv[3] ? path.resolve(process.argv[3]) : undefined;
 fs.mkdirSync(output, { recursive: true });
 for (const name of ['markdownProcessor', 'htmlProcessor', 'openLink']) {
-  esbuild.buildSync({entryPoints:[path.join(root,'src/utils',name+'.ts')],nodePaths:[path.join(dependencyRoot,'node_modules')],outfile:path.join(output,name+'.cjs'),bundle:true,platform:'node',external:['vscode'],logLevel:'silent'});
+  esbuild.buildSync({ absWorkingDir: root, tsconfigRaw: {},entryPoints:[path.join(root,'src/utils',name+'.ts')],nodePaths:[path.join(dependencyRoot,'node_modules')],outfile:path.join(output,name+'.cjs'),bundle:true,platform:'node',external:['vscode'],logLevel:'silent'});
+}
+const testMedia = process.env.EDITORLM_RTF_MEDIA || path.join(output, 'media');
+if (!process.env.EDITORLM_RTF_MEDIA) {
+  fs.cpSync(path.join(root, 'media'), testMedia, {recursive: true});
+  esbuild.buildSync({absWorkingDir:root,tsconfigRaw:{},entryPoints:[path.join(root,'media/editor.ts')],nodePaths:[path.join(dependencyRoot,'node_modules')],outfile:path.join(testMedia,'editor.bundle.js'),bundle:true,platform:'browser',logLevel:'silent'});
 }
 const {markdownToHtml} = require(path.join(output, 'markdownProcessor.cjs'));
 const processor = require(path.join(output, 'htmlProcessor.cjs'));
@@ -41,7 +46,7 @@ async function hostTests() {
   const base = Uri.file('C:\\Project\\work\\draft.md');
   await open('notes.md',base); assert.equal(calls.at(-1)[0],'vscode.open'); assert.equal(calls.at(-1)[1].fsPath,'C:\\Project\\work\\notes.md');
   await open('../sources/%D7%90%20b.pdf#page=7',base); assert.deepEqual(calls.at(-1),['editorlm.openPdfAtPage','sources/א b.pdf',7]);
-  await open('notes.md#impairment-01',base); assert.equal(calls.at(-1)[0],'markdown.showPreview'); assert.equal(calls.at(-1)[1].fragment,'impairment-01');
+  await open('notes.md#impairment-01',base); assert.equal(calls.at(-1)[0],'editorlm-rtf-markdown-editor.openAnchor'); assert.equal(calls.at(-1)[1].fragment,'impairment-01');
   for (const href of ['../sources/rules.html#Seif88', '../sources/%D7%90%20b.HTM#Seif88', 'file:///C:/Project/sources/%D7%90%20b.html#Seif88']) {
     await open(href,base);
     assert.equal(calls.at(-1)[0],'vscode.openWith');
@@ -62,11 +67,13 @@ async function hostTests() {
   const host = await hostTests();
   const pdf = 'vscode://editorlm.editorlm/open-pdf?path=sources%2F%D7%90%20b.pdf&page=7';
   const fixture = '# בדיקת קישורים\n\nטקסט בעברית לעריכה.\n\n[עמוד PDF]('+pdf+')\n\n[מסמך](notes.md#impairment-01)\n\n[תקנות](../sources/rules.html#Seif88)\n\n[אתר](https://example.com/a?x=1&y=2)\n\n[עמוד מקומי](../sources/file.pdf#page=7)\n\n[ייחוס][ref]\n\n[ref]: '+pdf+'\n';
-  const tableFixture = fixture + '\n| סוג | מקור |\n| --- | --- |\n| עברית MRI 123 | [קישור בטבלה]('+pdf+') |\n';
+  const metadata = '<!-- editorlm-source-versions: {"schemaVersion":1,"sources":{}} -->';
+  const hiddenRef = '<!-- editorlm-source-ref: [sources/report.pdf#L1-L3] -->';
+  const tableFixture = metadata + '\n\n' + fixture + hiddenRef + '\n\n<a id="editorlm-arrhythmia-001"></a>\n\n## Arrhythmia\n\n' + '\n| סוג | מקור |\n| --- | --- |\n| עברית MRI 123 | [קישור בטבלה]('+pdf+') |\n';
   let currentHtml = markdownToHtml(tableFixture).html;
   const server = http.createServer((req,res)=>{
     if(req.url==='/fixture') {res.setHeader('Content-Type','application/json');res.end(JSON.stringify({html:currentHtml}));return;}
-    const media = process.env.EDITORLM_RTF_MEDIA || path.join(root,'media');
+    const media = testMedia;
     const file = path.join(media,req.url==='/'?'editor.html':req.url.split('?')[0]);
     if(!file.startsWith(media)||!fs.existsSync(file)){res.statusCode=404;res.end();return;}
     res.setHeader('Content-Type',file.endsWith('.js')?'application/javascript':file.endsWith('.css')?'text/css':'text/html');res.end(fs.readFileSync(file));
@@ -85,7 +92,7 @@ async function hostTests() {
     await page.waitForSelector('.ProseMirror a');
     await new Promise(r=>setTimeout(r,400));
     assert.equal(await page.evaluate(()=>window.sent.filter(m=>['contentEdited','contentChanged'].includes(m.type)).length),0,'initial RTL layout must not dirty the document');
-    const links=await page.$$eval('.ProseMirror a',els=>els.map(e=>e.getAttribute('href')));
+    const links=await page.$$eval('.ProseMirror a[href]',els=>els.map(e=>e.getAttribute('href')));
     assert.equal(links.length,7);assert.equal(links[0],pdf);assert.equal(links[5],pdf);
     await page.click('.ProseMirror td a');
     assert.deepEqual(await page.evaluate(()=>window.sent.filter(m=>m.type==='openLink').at(-1)),{type:'openLink',href:pdf});
@@ -103,10 +110,20 @@ async function hostTests() {
     await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
     assert.equal(await page.evaluate(()=>window.sent.filter(m=>m.type==='contentChanged').length),savesAfterEdit,'repeated blur must not resave');
     const roundtrip=htmlToMarkdown(saved,{});
+    assert.ok(roundtrip.includes(metadata), 'version metadata survives editing');
+    assert.ok(roundtrip.includes(hiddenRef), 'hidden source range survives editing');
+    assert.ok(roundtrip.includes('<a id="editorlm-arrhythmia-001"></a>'), 'stable anchor survives editing');
+    assert.ok(!roundtrip.includes('amp;page'), 'Markdown must retain the page parameter');
+    await page.evaluate(() => {
+      window.scrolledAnchor = false;
+      Element.prototype.scrollIntoView = function() { window.scrolledAnchor = this.textContent.includes('Arrhythmia'); };
+      window.postMessage({type:'navigateAnchor', anchor:'editorlm-arrhythmia-001'}, '*');
+    });
+    await page.waitForFunction(() => window.scrolledAnchor);
     currentHtml=markdownToHtml(roundtrip).html;
     await page.evaluate(html=>window.postMessage({type:'externalUpdate',html,mermaidSources:{}},'*'),currentHtml);
     await page.waitForFunction(()=>document.querySelector('.ProseMirror h1').textContent.includes('נוסף'));
-    const reloaded=await page.$$eval('.ProseMirror a',els=>els.map(e=>e.getAttribute('href')));
+    const reloaded=await page.$$eval('.ProseMirror a[href]',els=>els.map(e=>e.getAttribute('href')));
     assert.deepEqual(reloaded,links);
     await new Promise(r=>setTimeout(r,200));
     await page.click('.ProseMirror h1');await page.keyboard.press('End');await page.keyboard.type(' saved');

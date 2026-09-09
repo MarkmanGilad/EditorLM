@@ -1,7 +1,10 @@
 # Working references and delivery
 
 - Select sources through corpus → summary headings → canonical ranges → original locations. Summaries navigate; original evidence supports claims.
-- In multi-source Markdown use `[sources/path#L12-L25]` or `[sources/path#L12]`. Encode `%`, `[`, `]`, `#` inside paths; leave Hebrew and spaces readable. Use one raw `#L` delimiter.
+- For machine-readable source references in multi-source Markdown use `[sources/path#L12-L25]` or `[sources/path#L12]`. Encode `%`, `[`, `]`, `#` inside paths; leave Hebrew and spaces readable. Use one raw `#L` delimiter.
+- In user-facing working documents, accompany every PDF line citation with a clickable original-page link labeled with the source name and physical page. Place the line citation immediately after its readable link in a reserved hidden comment: `<!-- editorlm-source-ref: [sources/example.pdf#L12-L25] -->`. The model reads this exact source/range from the Markdown and the checker validates it; retain source-version metadata too. Do not put the citation in an ordinary comment or code span, which the checker ignores. Use the matching `locations[].link` and `sourceLocation` returned by `editorlm_read_source_text` for the cited lines: `[Source name, p. 2](vscode://editorlm.editorlm/open-pdf?path=sources%2Fexample.pdf&page=2)`. For citations spanning pages, link each supporting page. Never infer a physical page from line numbers or printed page labels; report missing mappings as unresolved.
+- Visible link labels contain only the readable document name (normally without its file extension) and physical page number, e.g. `אוסמו תיק רפואי, עמ׳ 42`. This is a formatting example, not a verified page for an existing source. Never display `sources/`, URL encoding, `#L`, or a technical line range in the label. Keep paths intact in link targets and reserved comments; use separate page links when needed and separate the link from the preceding sentence with a space.
+- Audit that each PDF citation has its matching page link before handoff, including reused evidence entries. The reference checker validates existing references and page targets; it does not detect a missing link, prove that a page supports a claim, or exercise the viewer. Report structural validation separately from actual click/open testing; claim the latter only when performed in the target app.
 - Keep one `<!-- editorlm-source-versions: {"schemaVersion":1,"sources":{...}} -->` comment. Each decoded NFC source path maps to the exact `{sourceSha256, canonicalTextSha256}` returned when read.
 - Recheck every affected citation before changing a source's recorded version. Never relabel old findings with a fresh hash.
 - Registered source summaries use `[L12-L25]` and their registry version instead; do not duplicate metadata.
@@ -21,7 +24,7 @@
 
 - Prepare `work/<id>.delivery.md` separately; preserve working Markdown and its version metadata. Refresh the delivery copy after substantive changes.
 - Replace citations with source name + checked physical page/location using `editorlm_read_source_text`. Preserve uncertainty when exact original locations are unavailable.
-- Remove internal version metadata. Convert working anchors/links to supported output references, or readable section labels without links.
+- Remove internal version metadata and reserved `editorlm-source-ref` comments after converting their references. Convert working anchors/links to supported output references, or readable section labels without links.
 - Send the prepared copy to the finalizer; it does not resolve citations. Use `render_only` for an existing DOCX.
 - Check output structure, remaining links, footnotes and text boxes; no active reserved references or internal metadata may remain. Literal code examples may remain.
 - Perform available visual checks and state limitations. Report actual content-verification status; do not create a verification report merely to deliver.

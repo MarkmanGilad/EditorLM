@@ -232,12 +232,19 @@ export function htmlToMarkdown(html: string, mermaidSources: Record<string, stri
 
   // Convert links EARLY - before other tag replacements that might interfere
   // Handle various link formats: <a href="url">text</a>, <a href='url'>text</a>, etc.
-  markdown = markdown.replace(/<a\s+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, '[$2]($1)');
+  markdown = markdown.replace(/<a\s+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_match, href, label) => `[${label}](${he.decode(href)})`);
   
   // Also handle links where href might have attributes before it
-  markdown = markdown.replace(/<a\s+([^>]*?)href=["']([^"']+)["']([^>]*?)>([\s\S]*?)<\/a>/gi, '[$4]($2)');
+  markdown = markdown.replace(/<a\s+([^>]*?)href=["']([^"']+)["']([^>]*?)>([\s\S]*?)<\/a>/gi, (_match, _before, href, _after, label) => `[${label}](${he.decode(href)})`);
 
   // Preserve named destinations used by cross-document references.
+  const comments: string[] = [];
+  markdown = markdown.replace(/<span\b[^>]*data-editorlm-comment=["']([^"']*)["'][^>]*>\s*<\/span>/gi, (_match, encoded) => {
+    const comment = decodeURIComponent(he.decode(encoded));
+    if (!/^<!--[\s\S]*-->$/.test(comment)) throw new Error('Invalid preserved Markdown comment.');
+    comments.push(comment);
+    return `EDITORLMCOMMENT${comments.length - 1}END`;
+  });
   const anchors: string[] = [];
   markdown = markdown.replace(/<a\b[^>]*\bid=["'][^"']+["'][^>]*>\s*<\/a>/gi, anchor => {
     anchors.push(anchor);
@@ -293,6 +300,7 @@ export function htmlToMarkdown(html: string, mermaidSources: Record<string, stri
     .replace(/<\/ol>/gi, '')
     .replace(/<[^>]*>/g, ''); // Remove any remaining HTML tags
 
+  comments.forEach((comment, index) => { markdown = markdown.replace(`EDITORLMCOMMENT${index}END`, comment); });
   anchors.forEach((anchor, index) => {
     markdown = markdown.replace(`EDITORLMANCHOR${index}END`, anchor);
   });

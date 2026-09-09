@@ -447,8 +447,11 @@ test("core setup never provisions law; upgrades retain existing law copies", asy
     await mkdir(medical, {recursive: true});
     const index = join(medical, "MEDICAL_REFERENCES_BY_IMPAIRMENT.md");
     await writeFile(index, "Approved internal evidence");
+    const visibleIndex = join(root, "work", "MEDICAL_REFERENCES_BY_IMPAIRMENT.md");
+    await writeFile(visibleIndex, "User-reviewed medical evidence");
     await restoreEditorLmWorkflowDefaults(root);
     assert.equal(await readFile(index, "utf8"), "Approved internal evidence");
+    assert.equal(await readFile(visibleIndex, "utf8"), "User-reviewed medical evidence");
     assert.equal(await readFile(join(target, "DisabilityStatue.html"), "utf8"), "retained original");
   } finally { await rm(root, { recursive: true, force: true }); }
 });

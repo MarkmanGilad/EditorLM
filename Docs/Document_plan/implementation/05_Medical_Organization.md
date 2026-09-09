@@ -7,15 +7,15 @@
 
 ### מסמכים, מיקומים וזהות
 
-- המפתח `.editorlm/knowledge/medical/MEDICAL_REFERENCES_BY_IMPAIRMENT.md` הוא חפץ פנימי המתעדכן במהלך העיבוד. הוא מוחרג במפורש מכלל הסקירה ההדרגתית ואישור שינוי אחד–שניים, כמו סיכומים וחפצי קורפוס; עדכונו נעשה במסגרת ההיקף הרפואי המאושר.
+- `work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md` is a visible user-facing evidence index. Normal document edit rules apply; updates within approved medical processing/classification continue under that approval.
 - `work/IMPAIRMENT_SUMMARY.md` הוא מסמך למשתמש. חלים עליו כללי העריכה של מסמכי עבודה; מסירתו משתמשת ב־`work/IMPAIRMENT_SUMMARY.delivery.md` ובכללי שלב 4. אין ליצור תוכנית או מסמך אימות שלא התבקשו.
 - לכל ליקוי מזהה עצמאי ויציב, למשל `hearing-001`, ועוגן מפורש `<a id="editorlm-hearing-001"></a>`. אותו מזהה ואותו עוגן מופיעים במפתח ובסיכום, פעם אחת בכל קובץ. המזהה אינו נגזר מסעיף לוח הליקויים ואינו משתנה בעת עדכון הכותרת או הסעיף המועמד; אין שימוש חוזר במזהה לליקוי אחר.
-- הכותרת כוללת את המזהה; נתיב הסעיף המועמד הוא שדה נפרד ברשומה. הסיכום מקשר למפתח, למשל `../.editorlm/knowledge/medical/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-hearing-001`; הטיעון מקשר לעוגן המקביל ב־`IMPAIRMENT_SUMMARY.md`. קישורים יחסיים נפתרים מתיקיית המסמך המקשר לפי חוזה 04. בכל רשומת ראיה נשמרים תאריך, זהות המסמך והפניות למיקומים המדויקים, עם ממצאים תומכים, סותרים ומסייגים; תאריך לא ידוע מסומן כך ואינו מומצא. מקור יכול להופיע בכמה ליקויים, פעם אחת בכל ליקוי.
+- הכותרת כוללת שם ליקוי ומונח אנגלי אופציונלי, ללא מזהה או סיומת מספרית; המזהה נשאר בעוגן נסתר. סעיף הליקוי מוצג פעם אחת כקישור לעוגן שהוחזר מהתקנות ב־HTML, והמזהה המדויק של הסעיף נשמר בהערה נסתרת. הסיכום מקשר למפתח, למשל `MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-hearing-001`; הטיעון מקשר לעוגן המקביל ב־`IMPAIRMENT_SUMMARY.md`. קישורים יחסיים נפתרים מתיקיית המסמך המקשר לפי חוזה 04. בכל רשומת ראיה נשמרים תאריך, זהות המסמך והפניות למיקומים המדויקים, עם ממצאים תומכים, סותרים ומסייגים; תאריך לא ידוע מסומן כך ואינו מומצא. מקור יכול להופיע בכמה ליקויים, פעם אחת בכל ליקוי.
 
 ### הפניות, גרסאות וכיסוי
 
 - המפתח והסיכום משתמשים ב־`[sources/<נתיב>#L12-L25]` ובהערת `editorlm-source-versions` לפי שלב 4. מחליפים בסקיל את דרישת קישורי העמוד כחוזה הציטוט; המרה לשם מקור ועמוד/מיקום נעשית רק בעותק המסירה. בדיקת גרסאות ועוגנים בין קבצים נשארת בחוזה `editorlm_check_references` ב־04.
-- הסיכום כולל אסמכתאות ישירות לטענותיו גם כשהוא מקשר למפתח; האיסור להעתיק את רשימת המסמכים אינו מסיר ציטוטים. בעותק המסירה מסירים את הקישורים למפתח הפנימי, שאינו נמסר, או מחליפים אותם בתווית קריאה ללא קישור. אין להמירם להפניה פנימית ב־DOCX; הביסוס נשאר בציטוטי המקורות שבסיכום, לאחר המרתם לפי 04.
+- Keep direct source citations in the summary and working links to the visible index. For standalone delivery, replace cross-file index links with readable document/impairment labels unless their targets are included; never generate unresolved DOCX internal references.
 - בראש המפתח, תחת `Approved scope`, שומרים רשימת תבליטים של נתיבי ראיות מפורשים יחסיים לפרויקט, מפוענחים וב־NFC; כל נתיב ב־code span. אין תיקיות, תבניות glob או תיאור מילולי במקום הרשימה. תוספת מקור לפרויקט אינה מרחיבה אותה; שינוי ההיקף דורש אישור.
 - אישור היקף עיבוד במסגרת משימה רפואית ידועה מאשר גם ארגון רפואי של אותם מקורות: הסקיל יוצר או מרחיב את הרשימה בנתיבי ההיקף שאושר, ללא אישור רפואי נוסף. אם היקף העיבוד תואר כתיקייה, מקבעים את רשימת המקורות הרשומים שנכללו באישור באותו מועד. בבקשה רפואית מאוחרת נדרש אישור מפורש לרשימה; בקשה ישירה המזהה את המקורות חד־משמעית היא עצמה האישור ואין לבקשו שוב. אישור עיבוד קודם שלא ניתן במסגרת משימה רפואית אינו מרחיב את ההיקף הרפואי אוטומטית.
 - הערת הגרסאות במפתח היא גם רשומת כיסוי רפואי, באחריות הסקיל בלבד לפי גבולות הבודק ב־04: היא מכסה רק מקורות מההיקף המאושר שעובדו ומוינו במלואם בגרסה הרשומה, גם אם לא נמצאו בהם ראיות רלוונטיות. מקור מאושר שלא עובד חוזר ל־`source-processing` להשלמת עיבוד והטמעה לפי כללי האישור; אין להוסיף טביעה חסרה או להסתפק בסימון כיסוי חלקי כדי להמשיך לסיכום סופי. מקור מעובד החסר ברשומה דורש השלמת מיון; גרסה מיושנת מחייבת בדיקה מחדש. הערת הגרסאות בסיכום מציינת גרסאות של אסמכתאות, ואינה הוכחת כיסוי.
@@ -27,7 +27,7 @@
 ### מהלך העבודה
 
 - כשהמשתמש מבקש ארגון לפי ליקויים ו־`search_impairment_schedule` אינו זמין, הסקיל מדווח שהיכולת הרפואית אינה פעילה ומפנה את המשתמש להפעלתה ב־EditorLM בפרויקט הנוכחי (`medical.il-disability`). הארגון ממתין לזמינות הכלי; אין ניחוש סעיפים או חיפוש ברשת כתחליף.
-- הסוכן יוצר את `.editorlm/knowledge/medical/` בכלי קבצים בשימוש רפואי מאושר ראשון. ב־`PROJECT_MAP.md` הסטטי מתעדים את נתיב המפתח כ־code span עם ההערה „נוצר בשימוש רפואי ראשון”, ולא כקישור Markdown לקובץ שעשוי לא להתקיים. מיישרים גם את הסקילס והנתב לגבי המיקום וחריג הסקירה ההדרגתית; אין מיגרציה או העברת מסמכים קיימים.
+- Create the index in `work/` on first approved medical use. On resumption, copy a legacy hidden index intact to the visible path, fix relative links and preserve IDs, scope, versions and progress. Retain the old file as a backup; use the visible file thereafter. Compare both files if both exist; never overwrite blindly. The static project map lists the optional path without a broken link.
 - כשהמשימה הרפואית ידועה, `source-processing` מפנה בקצרה ל־`medical-evidence-classification`: באותה קריאה מעדכנים סיכום מקור ומפתח רפואי. הארגון הרפואי אינו תנאי ל־`complete: true` או למוכנות להטמעה.
 - לפני מיון מקור הסקיל בודק את `Duplicate of:` שלו ומחפש במפה רשומות המפנות לנתיב הנציג המדויק, גם כשהמקור הנקרא הוא הנציג עצמו. ההתאמה נעשית מול תוכן ה־code span שאחרי `Duplicate of:`, לפי פורמט סעיף ב, ולא מול תווית קישור או יעד מקודד. הסקיל מסמן את העותקים ומקשר לכולם, בלי לספור אותם כראיות עצמאיות; משמר הבדלים בטקסט המעובד ובמקורות שאינם זהים בטביעתם. גילוי עותק מחוץ להיקף אינו אישור לקרוא או למיין אותו.
 - הסוכן מחפש ועורך את סעיף הליקוי הדרוש; לסיכום ליקוי קורא את מלוא ראיותיו. רק לאחר מיון כל ההיקף המאושר ובדיקת הכיסוי מסכמים ליקוי אחד בכל פעם; אין סיכום סופי כשהאיסוף עדיין חלקי.
@@ -58,8 +58,8 @@
 ## ד. תוצאות המימוש המקומי — 2026-09-08
 
 - **קורפוס:** `sourceRegistry.ts` ו־`registry_state.py` ממיינים נתיבי מקורות לפי code points לאחר NFC ומציגים `Duplicate of:` עם הנתיב המדויק ב־code span. נציג נבחר באותו סדר, ללא ניקוי הנתיב, קריאת מקור נוספת, שינוי רשומות או איחוד טקסטים קנוניים. כשירות דורשת טביעה תקינה שאינה סותרת `lastProcessed.sourceSha256` אם שדה זה קיים, ללא תלות בתוצאת ההמרה. עדכניות סיכום או תיקון קנוני אינה זהות בתים של המקור.
-- **סקילס:** עודכנו classification, committee argument, source processing וההפניות ללוח הליקויים ולסקירת ראיות; נוספו היקף ללא אישור כפול, מפתח פנימי, מזהי ליקויים, כיסוי וחידוש, בדיקה נפרדת של גרסאות הסיכום, כפילויות ומסירה. חוזה ההפניות המשותף נטען בשלמותו גם בשני הסקילס הרפואיים דרך המניפסט.
-- **הנחיות ונתב:** `PROJECT_MAP.md` מתעד את המפתח כנתיב טקסט ללא קישור; המאתחל אינו יוצר את התיקייה. workflow והנחיות המאגר מבחינים בין המפתח הפנימי לסיכום למשתמש. הנתב המחולל ממשיך לטעון workflow מהשירות; לא נוספו אליו הוראות רפואיות כפולות ולא שונו מעטפות משתמש.
+- **סקילס:** עודכנו classification, committee argument, source processing וההפניות ללוח הליקויים ולסקירת ראיות; נוספו היקף ללא אישור כפול, מפתח גלוי, מזהי ליקויים, כיסוי וחידוש, בדיקה נפרדת של גרסאות הסיכום, כפילויות ומסירה. חוזה ההפניות המשותף נטען בשלמותו גם בשני הסקילס הרפואיים דרך המניפסט.
+- **הנחיות ונתב:** `PROJECT_MAP.md` מתעד את המפתח כנתיב טקסט ללא קישור; המאתחל אינו יוצר את התיקייה. workflow והנחיות המאגר מבחינים בין המפתח וסיכום הליקויים כמסמכים למשתמש. הנתב המחולל ממשיך לטעון workflow מהשירות; לא נוספו אליו הוראות רפואיות כפולות ולא שונו מעטפות משתמש.
 - **גילוי יכולת:** הכלי הרפואי כבר הוסתר כשהיכולת אינה פעילה; לא נדרש שינוי בקוד הגילוי. בדיקה דרך שרת MCP מקומי עם גשר מדומה מאמתת היעדר/נוכחות/היעדר בעקבות מצב הפרויקט ואת מצבי `structured`, `source`, `both` ופרמטר מזהה הסעיף.
 - **גרסאות שירות מקומיות:** קטלוג 33, workflow ‏1.0.7, classification ‏1.1.8, committee argument ‏1.1.9, source processing ‏1.0.22. עודכנו גם גרסאות הסקילס שטוענים את חוזה ההפניות המשותף. לא פורסם שירות ולא נבנה מתקין.
 - **בדיקות:** קומפילציית TypeScript ו־193 בדיקות Node ממוקדות עברו. כיסוי חדש כולל סדר BMP מול תווים משלימים עם כפילויות ובלעדיהן, נתיבי NFC ותווים מיוחדים, טביעות פגומות/חסרות/לא עדכניות, שימור רשומות וגרסאות קנוניות שונות, עוגנים בין קבצים וגילוי רפואי. בדיקות האתחול והעדכון הורחבו להיעדר תיקייה רפואית אוטומטית ולשימור מפתח קיים. 10 בדיקות שירות הסקילס עברו, כולל טעינת החוזה המשותף בדיוק פעם אחת בכל סקיל רפואי.
@@ -69,7 +69,7 @@
 
 - **סטייה שתוקנה:** המימוש הראשון דרש המרה/רישום עם `outcome: processed` וטביעת בסיס תואמת כדי להימנע מסימון על בסיס כשל או מידע ישן. זו הייתה החמרה לא נדרשת שהסתירה גם טביעות תקינות אחרי כשל ולפני OCR. כעת שני המחוללים מקבלים טביעה תקינה כל עוד אין טביעת מקור מעובד סותרת; העדר בסיס אינו חוסם, וסתירה נשארת חסם עד לבירור הרישום.
 - `basicProcessing.ts` שומר את הטביעה שכבר חושבה גם כאשר אימות הטקסט נכשל, בלי חישוב נוסף או אימוץ הטביעה במוצר קודם. כשקריאת המקור או חישוב הטביעה נכשלים, נשמרת הטביעה האחרונה שנצפתה; כשל חולף אינו ראיה לשינוי תוכן. בדיקות מכסות כשל ראשון, שינוי מקור שכבר עובד, והיעלמות מקור.
-- הוסרו שני העותקים החוזרים של בלוקי workflow מתוך `AGENTS.md`; נשארו בלוק בחירה ופרק מסירה יחידים בכל מסמך הנחיות. בשני המסמכים הובהר שמיון רפואי פנימי מתקדם לצד הסיכום, שהשלמה נבדקת ברישום ובסטטוס ולא בסמן Markdown, ושסיכום רפואי סופי מחייב כיסוי מלא. הפער אינו נשאר פתוח.
+- הוסרו שני העותקים החוזרים של בלוקי workflow מתוך `AGENTS.md`; נשארו בלוק בחירה ופרק מסירה יחידים בכל מסמך הנחיות. בשני המסמכים הובהר שמיון רפואי מתקדם לצד הסיכום, שהשלמה נבדקת ברישום ובסטטוס ולא בסמן Markdown, ושסיכום רפואי סופי מחייב כיסוי מלא. הפער אינו נשאר פתוח.
 - `Duplicate of:` מתועד גם בסכמת המפה ובסקיל הקורפוס, והסקיל הרפואי מבחין בין חיפוש הפניות אל המקור הנוכחי לקריאת שורת הכפילות שלו אם קיימת. מזהי הקשרים כבר נאכפו כ־ASCII (`[a-z0-9][a-z0-9-]{0,63}`); הסכמה הובהרה ונוספה בדיקת דחייה, ללא שינוי סדר למזהים שאינם מותרים.
 - קומפילציית TypeScript, כל 196 בדיקות Node הממוקדות ו־10 בדיקות שירות הסקילס עברו. קטלוג מקומי 34; corpus ‏1.0.3, source processing ‏1.0.23, classification ‏1.1.9. אין הפצה, מתקין או שינוי במגבלות ניסוי האדם.
 
@@ -85,3 +85,19 @@
 - הוסר תנאי תוצאת הניסיון הקודם מהקיצור שלאחר חישוב הטביעה: התאמה לטביעת המקור ולטביעת `lastProcessed` משמרת את המוצרים גם אחרי כשל חולף. מעדכנים את `lastAttempt` ל־`processed` ואת מטא־נתוני הקובץ לפי הצורך; אין החלפה ברשומת `metadata-recorded` ואין מחיקת קנוני, מפה או מצב סקירת OCR.
 - הבדיקה הורחבה באמצעות רשומת PDF סינתטית עם `parsedTextPath`, `locationMapPath`, טביעת קנוני ומצב סקירת OCR. כשל `stat` או חישוב טביעה ואחריו התאוששות משמרים את מוצרי העיבוד, הסיכום וקישורי המפה. שינוי בתי המקור עדיין מסמן את הסיכום כמיושן. זו בדיקת חוזה הרישום, לא הרצת OCR או בדיקת נעילה במערכת סנכרון אמיתית.
 - קומפילציית TypeScript וכל 59 בדיקות הרישום, הטקסט וההטמעה עברו. לא בוצעה הפצה.
+
+### Original PDF navigation correction (local, not published)
+
+Every PDF citation in the visible index and summary must retain its canonical lines and include a clickable source/physical-page label using the matching location link returned by the source reader. Multi-page citations link each supporting page; missing mappings remain unresolved. Existing entries are audited too. The reference checker validates supplied links but does not detect absent links or exercise the viewer; structural checks must not be reported as successful click/open tests.
+
+### Readable headings and regulation links (local, not published)
+
+Keep technical impairment IDs only in stable hidden anchors. Show the readable impairment name with an optional English term. Present one clickable provision path under `סעיף ליקוי`, using the verified `source_locator.startAnchor` from the selected source lookup and the retained local HTML. Preserve existing anchors. A parent-section target and unavailable click testing must be disclosed; no guessed anchors or duplicate visible IDs.
+
+### Readable source labels (local, not published)
+
+Visible PDF links show the document name and mapped physical page, without `sources/`, file extension or `#L` syntax. Exact source-line references remain immediately adjacent in reserved `<!-- editorlm-source-ref: [sources/path#L1-L3] -->` comments, which the shared parser validates for bounds and versions and blocks from unconverted delivery. Ordinary comments remain ignored. This contract requires client 2.1.3 or later; do not publish the affected guidance before a compatible client release. Existing document links require source mapping, not inferred page numbers or cosmetic reconstruction of a visually scrambled path.
+
+### Permanent integration
+
+See [Release 2.1.4](../../Operations/Release_2.1.4.md). Managed refresh now migrates/reconciles the legacy location through a shared runtime constant, repairs links and preserves a backup. The generic checker now validates unique HTML anchors. RTF 3.3.5 preserves hidden metadata, opens stable anchors and protects external edits. Server deployment and live-window acceptance are still pending.

@@ -227,3 +227,33 @@ test("source discovery reports normalization collisions before registration with
   assert.deepEqual(inventory.pathCollisions, [{path: nfc, physicalPaths: [nfc, nfd].sort()}]);
   assert.deepEqual(inventory.unprocessed, [{path: "sources/normal.md"}]);
 });
+
+
+test("hidden source citations retain offsets, bounds and version checks and cannot leak into delivery", async () => {
+  const root = await fixture();
+  try {
+    const hidden = "<!-- editorlm-source-ref: [sources/report.md#L1-L3] -->";
+    const text = `Readable source and page label. ${hidden}\n<!-- example [sources/report.md#L99] -->`;
+    const refs = lineReferences(text);
+    assert.equal(refs.length, 1);
+    assert.equal(refs[0]!.offset, text.indexOf("[sources/report.md#L1"));
+    const metadata = await versions(root);
+    assert.equal((await check(root, `${metadata}\n${text}`))[0]!.status, "valid");
+    assert.equal((await check(root, `${metadata}\n${hidden.replace("L3", "L99")}`))[0]!.status, "broken");
+    assert.throws(() => assertDeliveryMarkdown(text), /convert active/);
+    assert.equal(lineReferences("```md\n" + hidden + "\n```").length, 0);
+    await fs.writeFile(path.join(root, source), "changed\n");
+    assert.equal((await check(root, `${metadata}\n${hidden}`))[0]!.status, "stale");
+  } finally { await fs.rm(root, {recursive: true, force: true}); }
+});
+
+
+test("HTML references check exact named and ID anchors without claiming viewer navigation", async () => {
+  const root = await fixture();
+  try {
+    await fs.writeFile(path.join(root, 'work/rules.html'), '<a name="Seif88"></a><p id="סעיף&amp;1">Law</p><!-- <a name="hidden"></a> --><script>"<a name=script>"</script><a name="duplicate"></a><p id="duplicate"></p>');
+    const findings = await check(root, '[law](rules.html#Seif88) [unicode](rules.html#%D7%A1%D7%A2%D7%99%D7%A3%261) [missing](rules.html#absent) [duplicate](rules.html#duplicate) [comment](rules.html#hidden) [script](rules.html#script)');
+    assert.deepEqual(findings.map(f => f.status), ['valid', 'valid', 'broken', 'broken', 'broken', 'broken']);
+    assert.match(findings[0]!.reason, /scrolling.*not checked/);
+  } finally { await fs.rm(root, {recursive: true, force: true}); }
+});

@@ -407,7 +407,7 @@ install_libreoffice_renderer
 
 CURRENT_STEP="Installing supporting extensions"
 set_welcome_content 2
-install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-rtf-3.3.3.vsix" "EditorLM RTF Markdown Editor" force
+install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-rtf-3.3.5.vsix" "EditorLM RTF Markdown Editor" force
 install_profile_extension "$CODE_COMMAND" "silurus.office-open-xml-viewer" "Office Open XML Viewer" force
 install_profile_extension "$CODE_COMMAND" "pdconsec.vscode-print" "Print" force
 remove_legacy_profile_extension "$CODE_COMMAND" "imfing.office-viewer-vscode"

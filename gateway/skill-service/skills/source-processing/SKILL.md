@@ -64,7 +64,7 @@ description: Cloud-managed workflow for converting an approved source scope into
 - Follow [Resume a summary](references/corpus-map.md#resume-a-summary) for progress markers, resumption, and mid-summary context changes.
 - Only after initial processing is complete, add a separate summary for a newly introduced context with user approval; preserve prior summaries.
 - A first Project Subject defined after general processing is also a later context; do not create its summary without approval.
-- Under a known medical task, processing approval also approves classification of those exact sources. Load `editorlm-medical-evidence-classification` and update its internal index alongside this summary; it owns the explicit scope and coverage rules. If the skill or lookup is unavailable, direct the user to enable the medical capability in EditorLM for this project and pause classification. Medical organization does not gate source completion or embedding; medical sources alone do not activate it.
+- Under a known medical task, processing approval also approves classification of those exact sources. Load `editorlm-medical-evidence-classification` and update its visible evidence index alongside this summary; it owns the explicit scope and coverage rules. If the skill or lookup is unavailable, direct the user to enable the medical capability in EditorLM for this project and pause classification. Medical organization does not gate source completion or embedding; medical sources alone do not activate it.
 
 ## 4. Respond
 

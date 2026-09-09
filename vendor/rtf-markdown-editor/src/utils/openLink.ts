@@ -46,8 +46,7 @@ export async function openDocumentLink(href: unknown, documentUri: vscode.Uri): 
     if (extension === '.html' || extension === '.htm') {
       await vscode.commands.executeCommand('vscode.openWith', target, 'workbench.editor.browser');
     } else if ((extension === '.md' || extension === '.markdown') && target.fragment) {
-      // Built-in preview understands Markdown headings and explicit HTML anchor IDs.
-      await vscode.commands.executeCommand('markdown.showPreview', target);
+      await vscode.commands.executeCommand('editorlm-rtf-markdown-editor.openAnchor', target);
     } else {
       await vscode.commands.executeCommand('vscode.open', target);
     }
