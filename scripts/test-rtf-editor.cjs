@@ -42,13 +42,20 @@ async function hostTests() {
   await open('notes.md',base); assert.equal(calls.at(-1)[0],'vscode.open'); assert.equal(calls.at(-1)[1].fsPath,'C:\\Project\\work\\notes.md');
   await open('../sources/%D7%90%20b.pdf#page=7',base); assert.deepEqual(calls.at(-1),['editorlm.openPdfAtPage','sources/א b.pdf',7]);
   await open('notes.md#impairment-01',base); assert.equal(calls.at(-1)[0],'markdown.showPreview'); assert.equal(calls.at(-1)[1].fragment,'impairment-01');
-  await open('../sources/rules.html#Seif88',base); assert.equal(calls.at(-1)[0],'external'); assert.equal(calls.at(-1)[1].fragment,'Seif88');
+  for (const href of ['../sources/rules.html#Seif88', '../sources/%D7%90%20b.HTM#Seif88', 'file:///C:/Project/sources/%D7%90%20b.html#Seif88']) {
+    await open(href,base);
+    assert.equal(calls.at(-1)[0],'vscode.openWith');
+    assert.equal(calls.at(-1)[2],'workbench.editor.browser');
+    assert.equal(calls.at(-1)[1].fragment,'Seif88');
+    assert.equal(calls.at(-1)[1].fsPath,href.includes('rules') ? 'C:\\Project\\sources\\rules.html' : 'C:\\Project\\sources\\א b.' + (href.includes('.HTM') ? 'HTM' : 'html'));
+  }
+  assert.equal(calls.some(call => call[0] === 'external'), false);
   await open('https://example.com/a?x=1&y=2',base); assert.equal(calls.at(-1)[1].toString(),'https://example.com/a?x=1&y=2');
   await open('vscode://editorlm.editorlm/open-pdf?path=sources%2F%D7%90%20b.pdf&page=7',base); assert.deepEqual(calls.at(-1),['editorlm.openPdfAtPage','sources/א b.pdf',7]);
   const count = calls.length;
-  for(const bad of ['javascript:alert(1)','command:workbench.action.closeWindow','vscode://other/run','vscode://editorlm.editorlm/open-pdf?path=a.pdf&page=0','missing.md']) await open(bad,base);
-  assert.equal(calls.length,count); assert.equal(errors.length,5);
-  return {cases:11,errorsHandled:errors.length};
+  for(const bad of ['javascript:alert(1)','command:workbench.action.closeWindow','vscode://other/run','vscode://editorlm.editorlm/open-pdf?path=a.pdf&page=0','missing.md','missing.html#Seif88']) await open(bad,base);
+  assert.equal(calls.length,count); assert.equal(errors.length,6);
+  return {cases:14,errorsHandled:errors.length};
 }
 
 (async()=>{
