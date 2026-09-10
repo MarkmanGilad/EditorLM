@@ -7,12 +7,12 @@ description: Cloud-managed workflow for preparing or revising source-grounded ad
 
 ## 1. Prepare
 
-1. Load `editorlm-medical-evidence-classification`; apply its scope, coverage, resumption and unavailable-lookup rules before summarizing impairments. Pause medical work if the lookup is unavailable.
+1. Apply Approval and continuation in the workflow; load `editorlm-medical-evidence-classification` for its scope, coverage, resumption and unavailable-lookup rules.
 2. Load `editorlm-corpus`.
-3. Read the corpus map, `work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md`, and `work/IMPAIRMENT_SUMMARY.md`. Compare approved paths with current coverage versions and progress markers; complete only missing or stale sources before treating organization as final.
-4. Before drafting, check each impairment: distinct candidate schedule path, complete `Relevant documents` list in the index, and a summary reflecting every listed document. For omissions, new impairments or provisions, return to classification; update references before the summary.
-5. Do not duplicate the map or timeline.
-6. Create a partial argument only on explicit request.
+3. Read the corpus map and `work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md`; use an existing current impairment summary only as optional navigation, without creating or updating it unless explicitly requested.
+4. Check current processing, source summaries, embedding, coverage versions and absence of progress markers for the approved paths.
+5. Check each impairment’s distinct candidate schedule path and complete `Relevant documents` list; return missing or stale entries to classification. Draft from the complete index and checked originals.
+6. Do not duplicate the map or timeline; create a partial argument only on explicit request.
 
 ## 2. Define the case
 
@@ -31,7 +31,7 @@ description: Cloud-managed workflow for preparing or revising source-grounded ad
 
 ## 4. Ground and qualify
 
-1. Follow [Working references and delivery](../draft/references/source-references.md) for source-line citations and versions. Link impairment navigation to the summary's stable `editorlm-<id>` anchors; keep direct evidence citations for factual assertions, dates, quotations and criterion mappings.
+1. Follow [Working references and delivery](../draft/references/source-references.md) for source-line citations and versions. Link impairment navigation to a current summary's stable `editorlm-<id>` anchors when available, otherwise to the evidence index's matching anchors; keep direct evidence citations for factual assertions, dates, quotations and criterion mappings.
 2. Cite conditions by provision ID and retain the currency warning.
 3. Never present a candidate percentage as the committee's result.
 4. Separate source text, user transcription, and uncertain interpretation.
@@ -40,7 +40,7 @@ description: Cloud-managed workflow for preparing or revising source-grounded ad
 
 ## 5. Update and deliver
 
-1. Before the argument or annex, update affected evidence entries, then independently recheck the affected summary citations and versions. Do not rewrite unchanged sections or duplicate references lists. Both the evidence index and summary are user-facing documents under normal edit rules; approved processing and classification updates continue within that scope.
+1. Update affected index entries within scope, preserving unchanged sections and normal edit rules. If summary navigation is stale, use the index and originals and report the needed update.
 2. Keep user documents under `work/` and internal records under `.editorlm/`.
 3. Ask approval for an agent-chosen annex/page list; do not ask for a complete user list.
 4. For delivery, load `editorlm-finalize` and its applicable references (`references/hebrew-docx.md` for Hebrew DOCX). Prepare the separate delivery copy; convert cross-file evidence-index links to plain document/impairment labels unless their targets are included in the deliverable, while retaining converted direct citations. Create plans or verification reports only when requested.

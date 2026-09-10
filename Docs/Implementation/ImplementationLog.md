@@ -1,5 +1,31 @@
 # EditorLM Implementation Log
 
+## 2026-09-10 — Release 2.1.9
+
+- Packaged workflow approval-boundary changes and verified VSIX, Windows installer and macOS bundle; retained verified viewer packages. Full suite: 568 passed, four optional skips; all 110 service tests passed.
+- Catalog 51 remains undeployed; behavioral and installed-app acceptance remain open. Package hashes and checks are in [Release 2.1.9](../Operations/Release_2.1.9.md).
+
+
+## 2026-09-10 — Clarify source-scope approval during requested writing
+
+- Writing permission retains the requested document but does not expand processing/classification scope. The workflow now requires one explicit approval for a proposed unapproved scope, then continues to writing without renewed writing approval.
+- Aligned stage 09 and its overview, separated the two acceptance cases and expanded the served-content assertions. All 110 service tests passed; catalog 51 / workflow 1.0.11. Skill bodies and minimum client versions are unchanged; no deployment or behavioral acceptance performed.
+
+
+## 2026-09-10 — Restore and shorten stage 09 guidance after review
+
+- Reproduced two failing skill-store tests after source-processing and classification lost their approval-boundary edits. Restored only those changes; no parallel-summary experiment was restored.
+- Removed repeated shared rules from task skills, clarified unprocessed evidence, and retained content checks at the canonical workflow and skill locations. Catalog 50 / workflow 1.0.10 and all seven affected skill versions now identify the corrected guidance.
+- Fresh validation: 110 service tests and 100 focused client tests passed; TypeScript compiled. The earlier passing result predates the regression and is not evidence for the reverted state. Stage 09 section D records the corrected file hashes; behavioral acceptance and deployment remain open.
+
+## 2026-09-10 — Document stage 09 approval boundaries (local development)
+
+- Implemented the requested processing/writing boundary in the shared workflow, seven skills and the evidence-review legal reference. Medical processing updates the evidence index; impairment-summary writing requires explicit permission, and an argument can proceed from complete indexed evidence without an extra summary file.
+- Preserved automatic embedding, direct writing without unrequested plans, existing writing approval on resumption and latest-user-instruction precedence. Added inquiry continuation records with actual readiness/coverage checks.
+- Incremented guidance catalog/workflow and affected skill versions without changing minimum client versions. Clarified the generated project map and repository medical-document guidance; no new tool, UI gate, installer or deployment.
+- Validation: 110 service tests passed with the existing isolated Python runtime, TypeScript compiled, and 100 focused project-workflow/gateway tests passed. The default Python lacked httpx; no dependencies were installed. Agent behavioral acceptance remains open and is explicitly separate from loading tests in [stage 09](../Document_plan/implementation/09_Workflow_Approval_Boundaries.md).
+
+
 ## 2026-09-09 — Release 2.1.2: shared lock recovery and HTML viewing
 
 - Implemented the owner's lock review requirements in Node and Python: 10-second empty-directory grace, atomic empty-directory recovery, bounded retry of transient owner/directory deletion errors, and cleanup that preserves the action outcome. Added `registry_busy` routing and neutral fallback bridge guidance.

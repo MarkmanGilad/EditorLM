@@ -22,7 +22,7 @@
 - [Work]({{WORK_LINK}}) — user-facing editable and generated documents
 - Verification: `work/<document-id>.VERIFICATION.md` — only for a requested full review.
 - `{{MEDICAL_EVIDENCE_INDEX}}` — visible medical evidence index, created on first approved medical use; classification owns scope and coverage.
-- `work/IMPAIRMENT_SUMMARY.md` — user-facing impairment summary, created after approved medical coverage is complete.
+- `work/IMPAIRMENT_SUMMARY.md` — user-facing impairment summary, created or updated only when explicitly requested or approved, after current processing, embedding and medical coverage are complete.
 - [Evidence gaps]({{EVIDENCE_GAPS_LINK}}) — created only when requested
 - [Unclear source pages]({{UNREADABLE_PAGES_LINK}}) — created for the Resolve Unclear Sources stage
 - [Built-in document templates](templates/defaults/) — EditorLM-managed formatting templates

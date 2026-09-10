@@ -55,6 +55,8 @@ EditorLM/
 
 VS Code remains the **editor and file-management environment** in the first product stage. EditorLM is the project layer that prepares sources and installs optional workflow guidance as skills and artifact templates. The application UI does not offer workflow shortcuts; Codex reads those project instructions and explains the next step when asked. Codex keeps user-facing replies minimal by default—only the outcome, decision-essential information, and one next action—and expands a point only when the user asks; requested project artifacts retain the detail their purpose requires.
 
+The medical evidence index (`work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md`) is a visible user-facing document alongside `work/IMPAIRMENT_SUMMARY.md`; the summary links to its impairment anchors. Approved medical processing updates the index in the same scope. Legacy hidden indexes are preserved and copied to the visible location on resumption with working links repaired.
+
 The project's editable and generated artifacts normally begin as Markdown and all remain under `work/`, including later DOCX, PDF, HTML, or PPTX forms. A protected starter under `sources/starter/` is copied to `work/` before editing; `sources/examples/` and `sources/templates/` provide non-evidence result and formatting guidance. Together with `sources/excluded/`, these are the four direct reserved subtrees under `sources/`; every supported file in any other recursive source folder is evidence. EditorLM processes evidence into local text, source locations, summaries, and retrieval data without changing the originals.
 
 A static, closable Getting Started guide opens after initial setup and through Help (?) at the bottom of the panel. It briefly explains folders and the recommended workflow, without inspecting artifacts or deciding the project's current stage. The agent remains responsible for ongoing guidance.
@@ -94,6 +96,8 @@ Vector database
 The original sources remain available alongside the summaries and embeddings.
 
 ### Two summary layers
+
+**Approved summary-waiver policy (2026-09-09; implementation pending).** Summaries remain required by default. EditorLM automatically waives the verified managed impairment schedule using trusted source version and digest; the agent defaults to a waiver only for the text of laws and regulations identified from content during authorized source preparation. Appendices and schedules within those sources follow the source; they are not separate eligibility categories. The policy does not extend to other legal documents, including judgments, opinions, contracts, pleadings or commentary. User decisions override both defaults and survive re-registration. Record status, decision origin and reason separately from summary completion; retain text/version/location validation and the existing search and embedding tools. A navigation notice is not a content summary and must never be registered as `navigation.generalSummaryPath` for a waived source. Preserve existing summaries and vectors. See [Summary Waiver Policy](../Document_plan/implementation/10_Summary_Waiver_Policy.md) for the planned skill and code changes; they are not yet implemented.
 
 EditorLM keeps two complementary summaries for each document:
 

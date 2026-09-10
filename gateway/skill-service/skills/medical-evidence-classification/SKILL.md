@@ -8,7 +8,7 @@ description: Cloud-managed workflow for organizing approved medical evidence by 
 ## 1. Scope
 
 - Load `editorlm-corpus`. If `search_impairment_schedule` is unavailable, direct the user to enable the medical capability in EditorLM for this project; pause classification without guessed provisions or web fallback.
-- Create `work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md` with ordinary file tools on first approved use. This is a user-facing working document, as is `work/IMPAIRMENT_SUMMARY.md`; normal user-document edit rules apply. Updates within approved source processing or classification continue under that approval.
+- Create `work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md` with ordinary file tools on first approved use. This is a user-facing working document, as is `work/IMPAIRMENT_SUMMARY.md`; normal user-document edit rules apply. Index updates within approved source processing or classification continue under that approval; summary writing follows §3C.
 - On resumption, if only the legacy `.editorlm/knowledge/medical/MEDICAL_REFERENCES_BY_IMPAIRMENT.md` exists, copy it intact to `work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md`, preserving IDs, anchors, scope, coverage and progress; resolve relative links from the new folder and update working-document links to the visible file. Managed refresh normally migrates this file and retains a `.legacy` backup; preserve that backup and use only the visible index for ongoing work. If both exist, compare them and preserve unique content; never overwrite either blindly or assume which is current.
 - At the index top, keep `Approved scope`: one decoded NFC evidence path per bullet, in a code span. No folders or globs; newly registered files do not extend it.
 - Processing approval under a known medical task also approves classification of those exact sources. Add them without another approval; freeze folder scopes to the registered paths included at approval time.
@@ -42,28 +42,31 @@ description: Cloud-managed workflow for organizing approved medical evidence by 
 - Immediately after `Approved scope`, keep one marker per source in progress: `<!-- editorlm-medical-progress: {"source":"sources/example.pdf","version":{"sourceSha256":"<64hex>","canonicalTextSha256":"<64hex>"},"throughLine":245} -->`. Replace placeholders with the read version; each hash is 64 lowercase hexadecimal characters.
 - `throughLine` is the end of the continuously classified canonical range, initially 0, not the highest citation. Resume at the next line with necessary overlap after checking the version; recheck progress if the version changed or the marker is unclear. Do not advance across unread or unclassified gaps.
 - Remove the marker and record the coverage version only after all that source's entries are classified. Never refresh hashes merely to validate intermediate references.
-- Before a final summary, check current processing and summary completion through source status and embedding for the approved scope, current coverage of every listed path, and absence of progress markers. Do not require a Markdown corpus completion marker.
-- Before handoff, audit every PDF reference in the index and summary, including existing entries, for a matching clickable original-page link under the shared contract. Bare line citations do not satisfy this requirement.
+- Before a requested final impairment summary or argument, check current processing and source-summary completion through source status and embedding for the approved scope, current coverage of every listed path, and absence of progress markers. Do not require a Markdown corpus completion marker.
+- Before handoff, audit every PDF reference in the index and any summary created or updated in this approved task, including existing entries, for a matching clickable original-page link under the shared contract. Bare line citations do not satisfy this requirement.
 - This is the skill's check; `editorlm_check_references` does not report missing coverage.
 - Only an explicitly requested partial artifact may bypass completion; label its exact scope and unfinished processing/classification/embedding.
 
-### C. Summarize each impairment
+### C. Summarize each impairment when requested
 
+- Enter this section only when creating or updating `work/IMPAIRMENT_SUMMARY.md` was explicitly requested or approved, under the workflow’s Approval and continuation.
+- For a direct summary request, briefly recommend omitted gap review and proceed without an unrequested review. For an inquiry, follow Returning from an inquiry in the workflow.
 - After the coverage check, read all evidence entries for one impairment and summarize it in `work/IMPAIRMENT_SUMMARY.md`, then continue to the next. Revisit original locations for missing details, contradictions or unclear meaning.
-- Use the same ID and anchor as the index, unique within each file. Link to `MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-hearing-001`; arguments link to the corresponding summary anchor. "All evidence" links must retain the matching impairment anchor, not only the index filename; restore a missing fragment from the same stable impairment ID when revising existing documents.
+- Use the same ID and anchor as the index, unique within each file. Link to `MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-hearing-001`. "All evidence" links must retain the matching impairment anchor, not only the index filename; restore a missing fragment from the same stable impairment ID when revising existing documents.
 - Write an integrated account of condition, course, tests, treatment and response, function, contrary evidence, uncertainty and gaps. Keep direct supporting citations; do not copy the complete document list or chronology. The summary's version comment records cited versions, not coverage.
-- Do not diagnose, select a percentage or infer unmet criteria. Organization and summary writing remain distinct; they may run consecutively without interim approval. Reuse complete current records.
+- Do not diagnose, select a percentage or infer unmet criteria. Reuse complete current records and state remaining limitations and gaps. Offer focused clarification for a new question, not another automatic full gap review.
 
 ## 4. Reuse
 
 - For later requests, navigate existing summaries and revisit sources selectively; do not reread the entire corpus by default.
-- When a source changes, recheck all its entries across impairments and every dependent claim/citation before updating its index version. Independently recheck and refresh its summary version; updating the index does not validate the summary. Preserve unchanged sources and IDs.
+- When a source changes, recheck its affected index entries and citations before updating its index version; preserve unchanged sources and IDs.
+- Updating the index does not validate the impairment summary. Recheck and refresh its claims, citations and version only under §3C approval; otherwise report that it may need updating and offer that action.
 - Obtain approval for an agent-chosen annex list. Create no unrequested plan or verification document.
 - For delivery, use `work/IMPAIRMENT_SUMMARY.delivery.md` and Finalize. Preserve working Markdown links to the visible evidence index. In standalone delivery formats, convert cross-file index links to plain document/impairment labels unless the target is also included in the deliverable; never turn them into unresolved internal references. Keep direct source citations, converted under the shared delivery contract.
 
 ## 5. Hand off
 
 - If blocked, request the exact missing source, wording, or processing approval.
-- When classification is complete, report the evidence index and impairment summary names and their `work/` folder, and ask the user to review them.
-- After review, recommend the next requested medical document or argument.
+- When classification is complete, report the evidence index and its `work/` folder; include the impairment summary only if created or updated under §3C approval.
+- Follow the workflow’s Approval and continuation for the next action; after a requested summary, ask the user to review that file.
 - If classification is a substep of an approved argument, continue that work before replying.

@@ -10,7 +10,7 @@ description: Cloud-managed workflow for writing, revising, expanding, or restruc
 ## 1. Prepare
 
 1. Read the requested document and its plan or gap review when they exist.
-2. Draft directly; do not create or require unrequested planning or verification.
+2. Apply Approval and continuation in the workflow; draft the requested document without creating an unrequested plan, gap review or verification report.
 3. Read one chosen example from `sources/examples/` only after user selection.
 
 ## 2. Draft

@@ -46,6 +46,24 @@ Specialized actions support the requested workflow. A relevant procedure under `
 
 - If requested medical organization is unavailable, direct the user to enable the medical capability in EditorLM for the current project; do not guess provisions or substitute web research.
 
+## Approval and continuation
+
+- Project Subject approval approves direction only, not processing or writing. A project goal such as committee preparation is not an argument request.
+- Processing approval covers the exact approved sources, their source summaries and automatic embedding. In an approved medical task it also covers the evidence index; it does not authorize creating or updating an impairment summary or argument.
+- After that scope is complete, return control and recommend one separate action, normally Evidence Review. For medical work, recommend gap review before impairment-summary writing.
+- Create or update an impairment summary only with an explicit request or approval that includes it. An argument request does not authorize a separate impairment-summary file. When new processing affects an existing summary, report the possible need to update it and recommend that action without editing it.
+- A direct draft, summary or argument request authorizes that writing. Complete prerequisites within the already approved source scope. For required processing or classification outside that scope, propose the smallest useful exact scope once and wait for approval; writing permission alone does not expand it. Once that scope is approved, complete it and continue to the requested document without asking again for writing approval. Briefly note omitted evidence review or planning; create neither unless requested.
+- Approval of a plan's structure, or the existence of a plan file, is not a writing request. Explicit approval to continue writing according to the plan is.
+- Retain writing approval when resuming the same task. The latest instruction to change direction, pause or stop takes precedence.
+- Missing sources, stale versions or incomplete medical coverage remain incomplete. Continue feasible work within the approved scope and report the remaining gap. Only an explicitly requested partial artifact may bypass completion, with its scope and unfinished work clearly labeled.
+
+### Returning from an inquiry
+
+- When an inquiry concerns an impairment summary, record a short continuation entry in `.editorlm/WORK_LOG.md`: purpose, open questions, `work/EVIDENCE_GAPS.md` if created, target `work/IMPAIRMENT_SUMMARY.md`, and whether creating or updating it was explicitly approved or only recommended.
+- At inquiry completion and task resumption, read that entry and check actual results, source readiness, embedding and index coverage. The log preserves intent and approval, not proof of completion.
+- If summary writing was approved and prerequisites are complete, continue without repeated approval. If only recommended, recommend the summary and wait; completing an inquiry does not authorize writing.
+- If gaps remain, report them and the next recovery action. Record whether the summary was written, offered or awaits completion; update the continuation when the user changes direction.
+
 ## Handing control back to the user
 
 - End every reply with one next action, including questions, partial results and failures.
@@ -56,7 +74,6 @@ Specialized actions support the requested workflow. A relevant procedure under `
 - Avoid menus, "let me know", and "ask the agent how to continue".
 - Finish approved automatic work first, including corpus updates and embedding. Do not ask for repeated approval.
 - If blocked, state what remains incomplete and the specific recovery action. Do not guess or promise an unchanged retry.
-- Recommend the next unfinished step: Evidence Review → Plan → Draft → Review and Verify → Finalize.
 - Before the next draft section, ask for review of the current section unless all-at-once work was requested.
 - A recommendation is not permission. Honor direct requests, skipped recommendations, and instructions to pause or stop.
 - Do not repeat completed stages. After delivery, ask for review of the result; do not invent more work.
@@ -66,7 +83,7 @@ Specialized actions support the requested workflow. A relevant procedure under `
 - Ground material claims in original sources. Never invent evidence or claim processing, embedding, review, or verification is complete without performing the required checks.
 - Keep project content local. Ask before web searches, downloads, non-EditorLM provider calls, package installation, or environment changes. Installation consent authorizes EditorLM managed guidance, embedding, and semantic queries.
 - Keep user-facing documents and deliverables under `work/`; put temporary internal artifacts under `.editorlm/tmp/`.
-- The medical evidence index at `work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md` and `work/IMPAIRMENT_SUMMARY.md` are visible user-facing documents governed by normal edit rules. Create the index on first approved medical use; updates within approved processing/classification need no additional approval. Classification owns scope, coverage and reuse of legacy hidden indexes.
+- The medical evidence index at `work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md` and `work/IMPAIRMENT_SUMMARY.md` are visible user-facing documents governed by normal edit rules. Create the index on first approved medical use; index updates within approved processing/classification need no additional approval. Apply the separate summary permission above. Classification owns scope, coverage and reuse of legacy hidden indexes.
 - Do not edit EditorLM-managed local envelopes or tools during project work. Product updates replace them.
 - For exact local-script commands, tool parameters, and file-format rules, use the protected project tool guide loaded at session startup with `get_project_tool_guide`.
 - After creating or updating a user-facing file under `work/`, immediately call `editorlm_open_project_file` with its workspace-relative path. Markdown opens in preview. Tell the user the file is open and report its path.

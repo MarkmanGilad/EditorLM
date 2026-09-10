@@ -13,13 +13,9 @@ lives in [Accounts and Billing — Future Plans](../Accounts_and_Billing/Future_
 
 ## Current release artifacts
 
-| Artifact | Version | Size and SHA-256 |
-| --- | --- | --- |
-| `release/editorlm-2.1.1.vsix` | 2.1.1 | 19,831,113 bytes; `615264b62e8ce43eabcd9f4d13df233c5f39760c4baae48115d07cae076b0ad2` |
-| `release/EditorLM-Setup-2.1.1.exe` | 2.1.1 | 26,156,333 bytes; `d88921fcba43b90b8c10fbcb9e8ad0f243e8dccaf59d04ba1cc0185f1af6fedc` |
-| `release/capabilities-2.1.0/` | 2.1.0 | Five signed releases published; production hashes verified |
+[Release 2.1.9](Release_2.1.9.md) records the verified local Windows EXE, VSIX and macOS ZIP, hashes and checks. Prior main installers are superseded; independently versioned capability and viewer packages are retained. This is a development candidate, not completed installed-app acceptance.
 
-Unsigned Windows development user-test candidate. [Release 2.1.1](Release_2.1.1.md) records checks, packaging exceptions and user-test steps. Both 2.1.0 and 1.4.0 capability assets remain published. The managed service is live at release commit `aa2523c`, catalog 41. Authenticated installed-client acceptance remains open.
+Local managed guidance is catalog 51 / workflow 1.0.11 and has not been deployed by this release. Installing the client does not update hosted instructions.
 
 ## Current gate status
 

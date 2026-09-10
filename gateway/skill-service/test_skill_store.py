@@ -72,6 +72,74 @@ class SkillStoreTests(unittest.TestCase):
                 self.assertEqual(self.store.capability_for(name), "editorlm.core")
         self.assertEqual(self.store.load("editorlm-handwriting-transcription").body.count(handwriting), 1)
 
+    def test_processing_permission_keeps_embedding_but_excludes_extra_writing(self) -> None:
+        # Loading-contract regressions, not a simulation or proof of agent behavior.
+        for capabilities in (set(), {"medical.il-disability"}):
+            body = self.store.load_project_workflow(capabilities).body
+            for requirement in (
+                "Project Subject approval approves direction only",
+                "their source summaries and automatic embedding",
+                "does not authorize creating or updating an impairment summary or argument",
+                "An argument request does not authorize a separate impairment-summary file",
+                "A direct draft, summary or argument request authorizes that writing",
+                "Complete prerequisites within the already approved source scope",
+                "propose the smallest useful exact scope once and wait for approval",
+                "writing permission alone does not expand it",
+                "continue to the requested document without asking again for writing approval",
+                "Approval of a plan's structure",
+                "latest instruction to change direction, pause or stop takes precedence",
+                "Only an explicitly requested partial artifact",
+            ):
+                with self.subTest(capabilities=capabilities, requirement=requirement):
+                    self.assertIn(requirement, body)
+        processing = self.store.load("editorlm-source-processing").body
+        for requirement in ("embed the exact completed source paths under the installation consent",
+                            "medical evidence index", "If writing was already requested",
+                            "Do not create or update an impairment summary or argument",
+                            "Medical organization does not gate source completion or embedding"):
+            self.assertIn(requirement, processing)
+        self.assertIn("apply Approval and continuation in the workflow", self.store.load("editorlm-project-subject").body)
+
+    def test_medical_writing_and_gap_review_have_separate_permissions(self) -> None:
+        classification = self.store.load("editorlm-medical-evidence-classification").body
+        for requirement in ("Enter this section only when creating or updating",
+                            "was explicitly requested or approved",
+                            "include the impairment summary only if created or updated under §3C approval",
+                            "otherwise report that it may need updating",
+                            "absence of progress markers", "current coverage of every listed path"):
+            self.assertIn(requirement, classification)
+        self.assertNotIn("they may run consecutively without interim approval", classification)
+        self.assertNotIn("report the evidence index and impairment summary names", classification)
+        argument = self.store.load("editorlm-medical-committee-argument").body
+        for requirement in ("Draft from the complete index and checked originals",
+                            "Apply Approval and continuation in the workflow",
+                            "without creating or updating it unless explicitly requested",
+                            "otherwise to the evidence index's matching anchors"):
+            self.assertIn(requirement, argument)
+        review = self.store.load("editorlm-evidence-review").body
+        for requirement in ("An impairment summary is not required",
+                            "apply Returning from an inquiry in the workflow",
+                            "when opening, resuming and completing it",
+                            "unexamined information, not proof of missing evidence",
+                            "never a prerequisite or an automatic output of gap review",
+                            "check unprocessed-source metadata"):
+            self.assertIn(requirement, review)
+
+    def test_inquiry_resumption_and_plan_approval_reach_served_guidance(self) -> None:
+        workflow = self.store.load_project_workflow({"medical.il-disability"}).body
+        for requirement in ("`.editorlm/WORK_LOG.md`", "`work/EVIDENCE_GAPS.md` if created",
+                            "explicitly approved or only recommended",
+                            "source readiness, embedding and index coverage",
+                            "not proof of completion", "written, offered or awaits completion",
+                            "completing an inquiry does not authorize writing",
+                            "If summary writing was approved and prerequisites are complete",
+                            "If only recommended, recommend the summary and wait"):
+            self.assertIn(requirement, workflow)
+        self.assertIn("Apply Approval and continuation in the workflow to the plan approval",
+                      self.store.load("editorlm-plan").body)
+        self.assertIn("draft the requested document without creating an unrequested plan",
+                      self.store.load("editorlm-draft").body)
+
     def test_unknown_and_traversal_names_are_not_disclosed(self) -> None:
         for name in ("editorlm-unknown", "../../private", "source-processing"):
             with self.assertRaises(KeyError):

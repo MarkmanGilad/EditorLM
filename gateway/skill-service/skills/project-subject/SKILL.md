@@ -22,6 +22,6 @@ description: Cloud-managed workflow for defining or refining the compact Project
 
 1. Report file and folder.
 2. Ask for review; apply requested changes directly.
-3. When approved, activate Source Processing to propose the scope, including optional disability regulations when relevant to the agreed subject.
+3. After subject approval, apply Approval and continuation in the workflow and activate Source Processing to propose the scope, including relevant optional disability regulations.
 4. At a pause, ask for one missing detail or review of `work/PROJECT_SUBJECT.md`.
 5. After subject approval, ask approval for the exact processing scope. Do not ask to approve the subject again.

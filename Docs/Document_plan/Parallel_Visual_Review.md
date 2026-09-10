@@ -1,5 +1,7 @@
 # Parallel Visual Review for Long Scanned Sources
 
+> Historical proposal: superseded by [stage 11 — native delegation](implementation/11_Subagents_and_Parallel_Processing.md) and [stage 12 — model policy](implementation/12_Model_Routing.md). Retained as background only; instructions below to create section files or section summaries do not apply to the current plan.
+
 > **Not planned.** Moved out of Stage 10 on 2026-09-04. Stage 10 is delivered; this is an
 > unimplemented performance proposal for long scanned sources. If it is revived it becomes a
 > numbered stage in `Docs/Implementation/`.

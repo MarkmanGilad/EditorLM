@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory(prefix="editorlm-vsix-check-") as directory:
             "extension/supabase/", "extension/gateway/", "extension/scripts/",
             "extension/.test-runtime/", "extension/.test-supabase/",
             "extension/.test-postgres/", "extension/.github/",
-            "extension/output/", "extension/Recovery/",
+            "extension/output/", "extension/Recovery/", "extension/Claude outputs/",
         )
         forbidden = [name for name in package.namelist()
                      if name.startswith(forbidden_prefixes)

@@ -52,7 +52,7 @@ At the end of every Codex response in an initialized project, provide one clear 
 
 ## Data and privacy rules
 
-- Medical document roles: `.editorlm/knowledge/medical/MEDICAL_REFERENCES_BY_IMPAIRMENT.md` is an internal corpus index, exempt from incremental edit approvals. `work/IMPAIRMENT_SUMMARY.md` is a user-facing document and retains normal edit rules; the internal-summary exemption does not apply to it. The managed classification skill owns scope and coverage; the project map documents the optional path without a link.
+- Medical document roles: `work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md` and `work/IMPAIRMENT_SUMMARY.md` are visible user-facing working documents under normal edit rules. Approved medical processing/classification includes index updates only; creating or updating the impairment summary requires explicit approval that includes it. A requested argument does not authorize an additional summary file. The managed classification skill owns scope and coverage; the project map documents the optional path without a link.
 
 - Source files, processed text, summaries, project artifacts, and vectors remain local.
 - EditorLM account and provider credentials do not contain project files. Provider keys remain server-side.

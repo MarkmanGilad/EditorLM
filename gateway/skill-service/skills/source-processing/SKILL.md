@@ -71,7 +71,9 @@ description: Cloud-managed workflow for converting an approved source scope into
 1. After successful embedding, report that processing and embedding are complete and state whether local retrieval is ready.
 2. Continue the remaining approved scope without another approval.
 3. For a useful source outside that scope, ask approval to process its exact path.
-4. When the relevant scope is ready, recommend reviewing evidence gaps in the conversation language.
+4. Finish the approved medical evidence index when applicable; report the files and their folders. Apply the workflow’s Approval and continuation to the next action.
+   - Do not create or update an impairment summary or argument from processing approval alone.
+   - If writing was already requested, continue that approved task before replying.
 5. On failure, state what failed, whether originals changed, and the exact recovery action.
 6. For unresolved pages, use `editorlm-resolve-unclear-sources` to prepare the editable completion document with recovered text, marked gaps, and original-page links; ask the user to fill only what is missing.
 7. Do not claim completion while processing or embedding is pending or failed.

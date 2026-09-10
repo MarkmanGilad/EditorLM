@@ -27,4 +27,4 @@ description: Cloud-managed workflow for creating or revising a source-grounded w
 1. Report file and folder.
 2. Apply requested revisions directly.
 3. End by asking the user to review `work/<document-id>.PLAN.md` and approve it or give changes.
-4. After approval, recommend drafting the first section. Continue directly if drafting was already requested.
+4. Apply Approval and continuation in the workflow to the plan approval: recommend drafting the first section or continue already approved writing.
