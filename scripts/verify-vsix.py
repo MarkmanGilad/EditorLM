@@ -1,6 +1,7 @@
 """Load the actual VSIX in isolation, without development node_modules."""
 import pathlib
 import fnmatch
+import json
 import subprocess
 import sys
 import tempfile
@@ -16,15 +17,23 @@ with tempfile.TemporaryDirectory(prefix="editorlm-vsix-check-") as directory:
             "extension/supabase/", "extension/gateway/", "extension/scripts/",
             "extension/.test-runtime/", "extension/.test-supabase/",
             "extension/.test-postgres/", "extension/.github/",
+            "extension/output/", "extension/Recovery/",
         )
         forbidden = [name for name in package.namelist()
                      if name.startswith(forbidden_prefixes)
                      or "editorlm-medical-" in name
+                     or "conflicted copy" in name
                      or fnmatch.fnmatchcase(name, "extension/render*.yaml")]
         if forbidden:
             raise SystemExit("Core VSIX contains optional medical or development-only assets: " + forbidden[0])
         package.extractall(directory)
     root = pathlib.Path(directory) / "extension"
+    manifest = json.loads((root / "package.json").read_text(encoding="utf-8"))
+    expected = json.loads((pathlib.Path(__file__).resolve().parent.parent / "package.json").read_text(encoding="utf-8"))
+    if manifest["version"] != expected["version"]:
+        raise SystemExit("VSIX version does not match the current source manifest.")
+    if "editorlm.office-open-xml-viewer" not in manifest["extensionDependencies"] or "silurus.office-open-xml-viewer" in manifest["extensionDependencies"]:
+        raise SystemExit("VSIX must depend on the maintained EditorLM Office viewer.")
     subprocess.run([
         "node", "-e", r'''
 const assert = require('node:assert/strict');

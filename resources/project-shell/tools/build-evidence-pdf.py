@@ -190,7 +190,7 @@ def _build(root, selection_relative):
                     check(sha256(source['path'], deadline) == source['sha256'], 'evidence_source_changed')
                     check(current.get('sources', {}).get(name, {}).get('sourceSha256') == source['sha256'], 'evidence_source_changed')
                 deadline.check()
-                manifest = {'schemaVersion': 3, 'createdAt': datetime.now(timezone.utc).isoformat(),
+                manifest = {'schemaVersion': selection['schemaVersion'], 'createdAt': datetime.now(timezone.utc).isoformat(),
                     'selectionPath': selection_relative, 'selectionSha256': hashlib.sha256(selection_bytes).hexdigest(),
                     'outputPath': selection['outputPath'], 'outputSha256': sha256(pdf, deadline),
                     'copyMethod': 'generated-front-matter-and-original-pdf-page-objects',
@@ -221,26 +221,49 @@ def assemble(root, selection, groups, sources, directory, renderer, deadline):
     from pypdf import PdfReader, PdfWriter
     covers, cover_counts = {}, {}
     lang = language(root) if renderer else 'English'
-    if 'sections' in selection:
-        rendered = renderer.render(covers_html(groups, directory, lang))
-        covers = {g['id']: PdfReader(p) for g, p in zip(groups, rendered)}
-        cover_counts = {key: len(reader.pages) for key, reader in covers.items()}
-    count, index_reader, passes = 0, None, []
-    targets = target_map(groups, cover_counts, count)
-    if 'index' in selection:
-        for _ in range(4):
+    modern = selection['schemaVersion'] == 4
+    if modern:
+        cover_counts = {g['id']: 1 for g in groups}
+        count, index_reader, passes = 1, None, []
+        for _ in range(6):
             deadline.check()
             targets = target_map(groups, cover_counts, count)
-            source = directory / 'index.html'
-            source.write_text(index_html(selection['index']['title'], groups, targets, sources, lang), encoding='utf-8')
-            index_reader = PdfReader(renderer.render([source])[0])
+            targets['toc'] = 1
+            cover_inputs = covers_html(groups, directory, lang, targets)
+            index_input = directory / 'index.html'
+            index_input.write_text(index_html(selection['index']['title'], groups, targets, sources, lang), encoding='utf-8')
+            rendered = renderer.render([index_input, *cover_inputs])
+            index_reader = PdfReader(rendered[0])
+            covers = {g['id']: PdfReader(p) for g, p in zip(groups, rendered[1:])}
+            actual_covers = {key: len(reader.pages) for key, reader in covers.items()}
             actual = len(index_reader.pages)
-            passes.append({'pageCount': actual, 'usedPageCount': count})
-            if actual == count:
+            passes.append({'pageCount': actual, 'usedPageCount': count, 'coverCounts': actual_covers})
+            if actual == count and actual_covers == cover_counts:
                 break
-            count = actual
+            count, cover_counts = actual, actual_covers
         else:
             renderer.fail('evidence_pagination_unstable')
+    else:
+        if 'sections' in selection:
+            rendered = renderer.render(covers_html(groups, directory, lang))
+            covers = {g['id']: PdfReader(p) for g, p in zip(groups, rendered)}
+            cover_counts = {key: len(reader.pages) for key, reader in covers.items()}
+        count, index_reader, passes = 0, None, []
+        targets = target_map(groups, cover_counts, count)
+        if 'index' in selection:
+            for _ in range(4):
+                deadline.check()
+                targets = target_map(groups, cover_counts, count)
+                source = directory / 'index.html'
+                source.write_text(index_html(selection['index']['title'], groups, targets, sources, lang), encoding='utf-8')
+                index_reader = PdfReader(renderer.render([source])[0])
+                actual = len(index_reader.pages)
+                passes.append({'pageCount': actual, 'usedPageCount': count})
+                if actual == count:
+                    break
+                count = actual
+            else:
+                renderer.fail('evidence_pagination_unstable')
     writer = PdfWriter()
     pages, sections, outlines, signatures = [], [], [], []
     def append(page, record):
@@ -272,7 +295,19 @@ def assemble(root, selection, groups, sources, directory, renderer, deadline):
                              'outputPageStart': start, 'outputPageEnd': len(pages),
                              'coverPageStart': start, 'coverPageEnd': start + cover_counts[sid] - 1,
                              'sourcePageCount': len(group['pages'])})
-    annotations = replace_links(writer, count, targets) if index_reader else {}
+            if modern:
+                sections[-1]['documents'] = [{**doc,
+                    'sourcePath': group['pages'][doc['firstOccurrence']-1]['sourcePath'],
+                    'sourcePages': [p['pageNumber'] for p in group['pages'][doc['firstOccurrence']-1:doc['lastOccurrence']]],
+                    'outputPageStart': targets[f'{sid}/{doc["firstOccurrence"]}'],
+                    'outputPageEnd': targets[f'{sid}/{doc["lastOccurrence"]}']}
+                    for doc in group['documents']]
+    navigation_pages = [p['outputPage'] for p in pages if p['type'] in ('index', 'cover')] if modern else None
+    link_targets = targets
+    if modern:
+        needed = {'toc'} | {f'{g["id"]}/0' for g in groups} | {f'{g["id"]}/{d["firstOccurrence"]}' for g in groups for d in g['documents']}
+        link_targets = {key: targets[key] for key in needed}
+    annotations = (replace_links(writer, count, link_targets, navigation_pages) if modern else replace_links(writer, count, targets)) if index_reader else {}
     pdf = directory / 'packet.pdf'
     writer.write(pdf)
     reader = PdfReader(pdf)
@@ -281,7 +316,10 @@ def assemble(root, selection, groups, sources, directory, renderer, deadline):
         deadline.check()
         check(page_signature(page) == signature, 'evidence_page_order_invalid')
     if index_reader:
-        verify_links(reader, count, targets, annotations)
+        if modern:
+            verify_links(reader, count, link_targets, annotations, navigation_pages)
+        else:
+            verify_links(reader, count, targets, annotations)
     destinations = reader.outline
     check(len(destinations) == len(outlines), 'evidence_link_invalid')
     for dest, record in zip(destinations, outlines):
@@ -292,7 +330,7 @@ def assemble(root, selection, groups, sources, directory, renderer, deadline):
         entries = []
         for group in groups:
             sid = group['id']
-            for n in ([0] if sid in covers else []) + list(range(1, len(group['pages']) + 1)):
+            for n in (([0] + [d['firstOccurrence'] for d in group['documents']]) if modern else ([0] if sid in covers else []) + list(range(1, len(group['pages']) + 1))):
                 key = f'{sid}/{n}'
                 entry = {'targetId': key, 'sectionId': sid, 'occurrence': n, 'outputPage': targets[key],
                          'annotations': annotations[key]}
@@ -300,6 +338,8 @@ def assemble(root, selection, groups, sources, directory, renderer, deadline):
                     item = group['pages'][n - 1]
                     entry.update(sourcePath=item['sourcePath'], sourcePage=item['pageNumber'])
                 entries.append(entry)
+        if modern:
+            entries.append({'targetId': 'toc', 'outputPage': 1, 'annotations': annotations['toc']})
         index = {'title': selection['index']['title'], 'outputPageStart': 1, 'outputPageEnd': count,
                  'passes': passes, 'entries': entries, 'verification': 'passed'}
     return pdf, pages, sections, index, outlines

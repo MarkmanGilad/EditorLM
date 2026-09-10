@@ -152,10 +152,13 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
       buffer = buffer.slice(end + 1);
     }
   });
-  child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })}\n`);
-  child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} })}\n`);
-  await waitFor(() => responses.length === 2);
-  child.kill();
+  try {
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })}\n`);
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} })}\n`);
+    await waitFor(() => responses.length === 2);
+  } finally {
+    child.kill(); // A failed startup must not leave an open stdio server blocking the suite.
+  }
   const initialize = responses[0] as { result?: { serverInfo?: { name?: string } } };
   const listed = responses[1] as { result?: { tools?: Array<{ name?: string; inputSchema?: { properties?: Record<string, unknown> } }> } };
   assert.equal(initialize.result?.serverInfo?.name, "editorlm");

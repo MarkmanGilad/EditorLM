@@ -34,7 +34,10 @@ export function activeMarkdown(text: string): string {
 
 export interface LineReference { offset: number; raw: string; source?: string; start?: number; end?: number; error?: string }
 export function lineReferences(text: string): LineReference[] {
-  const active = activeMarkdown(text).replace(/<!--[\s\S]*?(?:-->|$)/g, value => value.replace(/[^\r\n]/g, " "));
+  // Reserved source-reference comments hide technical citations from readers,
+  // while retaining the same bounds/version validation and source offsets.
+  const active = activeMarkdown(text).replace(/<!--[\s\S]*?(?:-->|$)/g, value =>
+    /^<!--\s*editorlm-source-ref:/.test(value) ? value : value.replace(/[^\r\n]/g, " "));
   const found: LineReference[] = [];
   for (const candidate of active.matchAll(/\[L(?=[0-9\-–—])|\[sources\/(?=[^\]\r\n]*#L[0-9\-–—])/g)) {
     const offset = candidate.index!;

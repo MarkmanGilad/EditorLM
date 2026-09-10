@@ -1641,3 +1641,10 @@ Owner-approved live follow-up: release commit aa2523c passed service CI and reac
 ## 2026-09-09 — Osmo 6 tool diagnostics, release 2.1.1
 
 Corrected metadata-only PDF readiness, exposed actionable no-selectable-text/OCR guidance, and retained schedule validation errors instead of reporting bridge unavailability. Valid structured and exact law-source lookups passed through the installed Osmo 6 bridge. Full regression passed with DPAPI reruns and three optional skips; matching installers verified. See [Release 2.1.1](../Operations/Release_2.1.1.md). User must install and reload before retesting the approved source scope; source OCR/embedding were not run.
+
+## 2026-09-10 — Medical evidence integration 2.1.8
+
+- Done: completed local integration in document-development stage 08 (formerly 11); merged missing conflict-copy changes without reverting setup rollback; verified Office/RTF, added migration and real schema-4 regressions, fixed generated blank navigation pages and built the final package set. See [Release 2.1.8](../Operations/Release_2.1.8.md).
+- Decisions/approvals: user requested development completion and renumbering immediately after stage 07; the user will run application acceptance. Existing later planning changes were preserved and not implemented.
+- Exceptions/open gaps: no active installation, service deployment or user-output rewrite; installed-window and clean-Mac acceptance remain open. Live guidance is not updated by local packaging.
+- Next: user runs the manual checklist in [stage 08](../Document_plan/implementation/08_Medical_Evidence_Integration.md), then approves any required service deployment and user-project updates.

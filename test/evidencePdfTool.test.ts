@@ -219,6 +219,60 @@ async function registerSources(root: string, relativePaths: string[]): Promise<v
   }, null, 2));
 }
 
+test("installed runtime renders schema 4 document tables with numeric links and intact rows", {
+  skip: process.env.EDITORLM_TEST_EVIDENCE_RENDER !== "1",
+}, async () => {
+  const keep = process.env.EDITORLM_EVIDENCE_ACCEPTANCE_DIR;
+  const root = keep ? `${keep}-schema4` : await mkdtemp(path.join(tmpdir(), "editorlm-evidence-schema4-"));
+  if (keep) await mkdir(root, { recursive: false });
+  try {
+    await initializeProject(root, { conversation: "Hebrew", artifact: "Hebrew" });
+    const source = path.join(root, "sources/report.pdf");
+    await createPdf(source, Array.from({ length: 26 }, (_, n): [number, number] => [300 + n, 400]));
+    const original = await readFile(source);
+    await registerSources(root, ["sources/report.pdf"]);
+    const pages = Array.from({ length: 26 }, (_, n) => ({ sourcePath: "sources/report.pdf", pageNumber: n + 1, reason: "Synthetic evidence" }));
+    const documents = pages.map((_, n) => ({ id: `doc${n + 1}`, title: `DOC${String(n + 1).padStart(2, "0")}`,
+      date: "10/09/2026", dateType: "visit", sourceLabel: "תיק בדיקה", kind: "document",
+      summary: `FINDING${String(n + 1).padStart(2, "0")} — תיאור סינתטי מפורט לבדיקת שמירת רשומה שלמה בעת מעבר בין עמודים; אינו ראיה רפואית.`,
+      firstOccurrence: n + 1, lastOccurrence: n + 1, summaryBasis: "Synthetic acceptance fixture" }));
+    await writeFile(path.join(root, ".editorlm/tmp/selection.json"), JSON.stringify({ schemaVersion: 4,
+      outputPath: "work/acceptance.pdf", index: { title: "מפתח ראיות" },
+      sections: [{ id: "s1", title: "חלק ראשון", summary: "תיאור סינתטי", pages, documents },
+        { id: "s2", title: "חלק שני", summary: "חזרה מאושרת בין פרקים", pages, documents }] }));
+    const result = await new ManagedToolService(root, async () => {}).buildEvidencePdf(".editorlm/tmp/selection.json") as { stdout: string };
+    const response = JSON.parse(result.stdout);
+    const manifest = JSON.parse(await readFile(path.join(root, response.manifestPath), "utf8"));
+    assert.equal(manifest.schemaVersion, 4);
+    assert.equal(manifest.verification.links, "passed");
+    assert.equal(manifest.verification.visualReview, "not_performed");
+    assert.equal(manifest.sections[0].documents.length, 26);
+    assert.ok(manifest.sections[0].coverPageEnd > manifest.sections[0].coverPageStart);
+    assert.deepEqual(manifest.pages.filter((p: { type: string }) => p.type === "source").map((p: { sourcePage: number }) => p.sourcePage),
+      [...pages, ...pages].map(p => p.pageNumber));
+    assert.deepEqual(await readFile(source), original);
+    await execFileAsync(renderPython, ["-B", "-c", [
+      "import json,sys; from pathlib import Path; import pypdfium2 as pdfium; from pypdf import PdfReader",
+      "root=Path(sys.argv[1]); m=json.loads((root/sys.argv[2]).read_text(encoding='utf-8')); d=pdfium.PdfDocument(root/m['outputPath']); reader=PdfReader(root/m['outputPath'])",
+      "preview=root/'.editorlm/tmp/acceptance-preview'; preview.mkdir(exist_ok=True); texts=[]",
+      "for n,item in enumerate(m['pages']):",
+      " if item['type'] == 'source': continue",
+      " p=d[n]; t=p.get_textpage(); text=t.get_text_range(); texts.append(text); t.close()",
+      " assert text.strip(), f'Unexpected empty generated navigation page {n+1}'",
+      " assert 'sources/' not in text, text",
+      " for ref in reader.pages[n].get('/Annots',[]):",
+      "  a=ref.get_object()",
+      "  if a.get('/Subtype') == '/Link': assert float(a['/Rect'][2])-float(a['/Rect'][0]) < 50, a['/Rect']",
+      " bitmap=p.render(scale=1.3); bitmap.to_pil().save(preview/f'page-{n+1:03}.png'); bitmap.close(); p.close()",
+      "for i in range(1,27):",
+      " rows=[t for t in texts if f'DOC{i:02}' in t]; assert len(rows)==2, (i,len(rows))",
+      " assert all(f'FINDING{i:02}' in t and '10/09/2026' in t for t in rows), i",
+      "d.close(); print('Schema 4: original occurrences, numeric link rectangles, intact rows and dates passed; navigation rendered.')",
+    ].join("\n"), root, response.manifestPath]);
+    console.log(`Schema 4 evidence acceptance project: ${root}`);
+  } finally { if (!keep) await rm(root, { recursive: true, force: true }); }
+});
+
 test("installed runtime renders Hebrew section covers and a linked multi-page index", {
   skip: process.env.EDITORLM_TEST_EVIDENCE_RENDER !== "1",
 }, async () => {

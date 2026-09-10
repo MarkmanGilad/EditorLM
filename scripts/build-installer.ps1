@@ -11,8 +11,10 @@ $repositoryRoot = Split-Path -Parent $PSScriptRoot
 $installerSource = Join-Path $repositoryRoot "installer"
 $releaseRoot = Join-Path $repositoryRoot "release"
 $vsixPath = Join-Path $releaseRoot "editorlm-$Version.vsix"
-$rtfVsixPath = Join-Path $releaseRoot "rtf-editor\editorlm-rtf-3.3.3.vsix"
+$rtfVsixPath = Join-Path $releaseRoot "rtf-editor\editorlm-rtf-3.3.5.vsix"
 if (-not (Test-Path -LiteralPath $rtfVsixPath -PathType Leaf)) { throw "Build the bundled RTF editor first." }
+$officeVsixPath = Join-Path $releaseRoot "office-viewer\editorlm-office-0.86.3.vsix"
+if (-not (Test-Path -LiteralPath $officeVsixPath -PathType Leaf)) { throw "Build the bundled Office viewer first." }
 $installerDefinition = Join-Path $installerSource "EditorLM.iss"
 $powerShellInstaller = Join-Path $installerSource "Install-EditorLM.ps1"
 $setupFileName = "EditorLM-Setup-$Version.exe"

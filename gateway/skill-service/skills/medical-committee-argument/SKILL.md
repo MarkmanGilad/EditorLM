@@ -9,7 +9,7 @@ description: Cloud-managed workflow for preparing or revising source-grounded ad
 
 1. Load `editorlm-medical-evidence-classification`; apply its scope, coverage, resumption and unavailable-lookup rules before summarizing impairments. Pause medical work if the lookup is unavailable.
 2. Load `editorlm-corpus`.
-3. Read the corpus map, `.editorlm/knowledge/medical/MEDICAL_REFERENCES_BY_IMPAIRMENT.md`, and `work/IMPAIRMENT_SUMMARY.md`. Compare approved paths with current coverage versions and progress markers; complete only missing or stale sources before treating organization as final.
+3. Read the corpus map, `work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md`, and `work/IMPAIRMENT_SUMMARY.md`. Compare approved paths with current coverage versions and progress markers; complete only missing or stale sources before treating organization as final.
 4. Before drafting, check each impairment: distinct candidate schedule path, complete `Relevant documents` list in the index, and a summary reflecting every listed document. For omissions, new impairments or provisions, return to classification; update references before the summary.
 5. Do not duplicate the map or timeline.
 6. Create a partial argument only on explicit request.
@@ -40,10 +40,10 @@ description: Cloud-managed workflow for preparing or revising source-grounded ad
 
 ## 5. Update and deliver
 
-1. Before the argument or annex, update affected evidence entries, then independently recheck the affected summary citations and versions. Do not rewrite unchanged sections or duplicate references lists. The internal index is exempt from incremental edit approvals; user documents retain their normal edit rules.
+1. Before the argument or annex, update affected evidence entries, then independently recheck the affected summary citations and versions. Do not rewrite unchanged sections or duplicate references lists. Both the evidence index and summary are user-facing documents under normal edit rules; approved processing and classification updates continue within that scope.
 2. Keep user documents under `work/` and internal records under `.editorlm/`.
 3. Ask approval for an agent-chosen annex/page list; do not ask for a complete user list.
-4. For delivery, load `editorlm-finalize` and its applicable references (`references/hebrew-docx.md` for Hebrew DOCX). Prepare the separate delivery copy; remove links to the internal index while retaining converted direct citations. Create plans or verification reports only when requested.
+4. For delivery, load `editorlm-finalize` and its applicable references (`references/hebrew-docx.md` for Hebrew DOCX). Prepare the separate delivery copy; convert cross-file evidence-index links to plain document/impairment labels unless their targets are included in the deliverable, while retaining converted direct citations. Create plans or verification reports only when requested.
 
 ## 6. Hand off
 

@@ -112,6 +112,9 @@ export class CapabilityManager {
 
   /** Trusted UI readiness completion. Serializes with installs across profiles. */
   async completeReload(operationId: string, verify: (operation: CapabilityOperation) => Promise<void>): Promise<void> {
+    // The terminal journal entry can be visible before execute's finally releases
+    // our lock. Readiness completion must wait for that local cleanup as well.
+    await this.running.get(operationId);
     const operation = await this.status(operationId);
     requireContract(operation.state === "awaiting_host_reload" || operation.state === "completed", "capability_not_ready");
     const lock = join(this.options.root, "installation.lock");

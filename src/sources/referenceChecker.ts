@@ -127,6 +127,26 @@ export async function checkReferences(root: string, documents: string[]) {
           const target = relative ? path.posix.normalize(path.posix.join(path.posix.dirname(document), relative)) : document;
           const file = await safeProjectFile(root, target);
           if (encodedAnchor === undefined) add(link.offset, link.target, "valid", "Local target exists; this is not evidence verification.");
+          else if (/\.html?$/i.test(target)) {
+            const anchor = decodeURIComponent(encodedAnchor).normalize("NFC");
+            const html = (await fs.readFile(file, "utf8")).replace(/<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "");
+            const decode = (value: string) => value.replace(/&(?:amp|quot|apos|lt|gt|#\d+|#x[0-9a-f]+);/gi, entity => {
+              const named: Record<string, string> = { "&amp;": "&", "&quot;": '"', "&apos;": "'", "&lt;": "<", "&gt;": ">" };
+              if (named[entity.toLowerCase()]) return named[entity.toLowerCase()]!;
+              const code = entity.toLowerCase().startsWith("&#x") ? parseInt(entity.slice(3, -1), 16) : parseInt(entity.slice(2, -1), 10);
+              return code <= 0x10ffff ? String.fromCodePoint(code) : entity;
+            }).normalize("NFC");
+            let count = 0;
+            for (const tag of html.matchAll(/<([a-z][a-z0-9:-]*)\b(?:"[^"]*"|'[^']*'|[^'">])*>/gi)) {
+              const values = [...tag[0].matchAll(/\s(id|name)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)]
+                .filter(m => m[1]!.toLowerCase() === "id" || tag[1]!.toLowerCase() === "a")
+                .map(m => decode(m[2] ?? m[3] ?? m[4]!));
+              if (values.includes(anchor)) count++;
+            }
+            add(link.offset, link.target, count === 1 ? "valid" : "broken", count === 1
+              ? "HTML anchor exists uniquely; viewer scrolling and legal applicability were not checked."
+              : count ? "Duplicate HTML anchor." : "HTML anchor missing.");
+          }
           else if (!target.toLowerCase().endsWith(".md")) add(link.offset, link.target, "not_checked", "Anchor format is not supported.");
           else {
             const anchor = decodeURIComponent(encodedAnchor).normalize("NFC");

@@ -6,12 +6,12 @@ const root = path.resolve(process.argv[2] || 'vendor/rtf-markdown-editor');
 const modules = process.env.EDITORLM_RTF_NODE_MODULES || path.join(root, 'node_modules');
 const dependency = require('node:module').createRequire(path.join(modules, '../package.json'));
 const output = path.join(fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'rtf-save-test-')), 'provider.cjs');
-dependency('esbuild').buildSync({ entryPoints: [path.join(root, 'src/editors/MarkdownWordEditorProvider.ts')], nodePaths: [modules], outfile: output, bundle: true, platform: 'node', external: ['vscode', 'canvas', 'tesseract.js', 'pdfjs-dist'] });
+dependency('esbuild').buildSync({ absWorkingDir: root, tsconfigRaw: {}, entryPoints: [path.join(root, 'src/editors/MarkdownWordEditorProvider.ts')], nodePaths: [modules], outfile: output, bundle: true, platform: 'node', external: ['vscode', 'canvas', 'tesseract.js', 'pdfjs-dist'] });
 (async () => {
   let dirty = false, saving = false, fail = false, writes = 0, saves = 0, content = '', written = '';
-  const document = { uri: { toString: () => 'file:///test.md' }, updateContent: html => { content = html; },
+  const document = { requireRevision: () => {}, uri: { toString: () => 'file:///test.md' }, updateContent: html => { content = html; },
     save: () => { assert.ok(saving, 'writes must run inside VS Code save lifecycle'); if (fail) throw Error('disk write failed'); writes++; written = content; } };
-  const vscode = { Disposable: class {}, EventEmitter: class { event = () => {}; fire() { dirty = true; } },
+  const vscode = { window: {showErrorMessage: async () => {}}, commands: {executeCommand: async () => {}}, Disposable: class {}, EventEmitter: class { event = () => {}; fire() { dirty = true; } },
     workspace: { save: async uri => { assert.equal(uri, document.uri); saves++; saving = true; try { await provider.saveCustomDocument(document, {}); dirty = false; return uri; } finally { saving = false; } } } };
   const module = { exports: {} };
   vm.runInNewContext(fs.readFileSync(output, 'utf8'), { module, exports: module.exports, require: name => name === 'vscode' ? vscode : require(name), console, Buffer, process, __dirname: path.dirname(output), setTimeout, clearTimeout });
@@ -29,5 +29,40 @@ dependency('esbuild').buildSync({ entryPoints: [path.join(root, 'src/editors/Mar
   await provider.handleWebviewMessage({ type: 'requestSaveNow' }, document, {});
   assert.equal(dirty, false); assert.equal(written, '<p>unsaved</p>');
   assert.equal(saves, 4);
+  // Exercise the actual document against disk changes, not just a save mock.
+  let changed;
+  vscode.workspace.getConfiguration = () => ({get: (_key, fallback) => _key === 'detectCharsetAutomatically' ? false : fallback});
+  vscode.workspace.createFileSystemWatcher = () => ({onDidChange: cb => {changed = cb;}, dispose() {}});
+  vscode.window = {showErrorMessage: async () => {}};
+  const file = path.join(path.dirname(output), 'actual.md');
+  fs.writeFileSync(file, '# Original\n');
+  const actual = await provider.openCustomDocument({fsPath:file,fragment:'',toString:()=>file}, {}, {});
+  actual.updateContent('<h1>User edit</h1>', {});
+  fs.writeFileSync(file, '# External edit\n');
+  changed();
+  assert.ok(actual.getContent().includes('User edit'), 'watcher must preserve unsaved edits');
+  assert.throws(() => actual.save(), /changed externally/);
+  assert.equal(fs.readFileSync(file,'utf8'), '# External edit\n');
+  actual.reload();
+  assert.ok(actual.getContent().includes('External edit'));
+  assert.throws(() => actual.requireRevision(0), /changed externally/);
+  actual.requireRevision(1);
+  actual.updateContent('<h1>After reload</h1>', {});
+  actual.save();
+  assert.ok(fs.readFileSync(file,'utf8').includes('After reload'));
+  fs.writeFileSync(file, '# Immediate external change\n');
+  changed();
+  assert.ok(actual.getContent().includes('Immediate external change'), 'no timed watcher suppression');
+  // New panels wait for contentReady; existing panels navigate immediately.
+  const sent = [];
+  const uri = {fragment:'editorlm-a', with:()=>({toString:()=> 'file:///anchor.md'})};
+  vscode.commands = {executeCommand: async () => {}};
+  await provider.openAnchor(uri);
+  provider.panelMap.set('file:///anchor.md', {webview:{postMessage:m=>sent.push(m)}});
+  assert.equal(sent.length,0);
+  await provider.handleWebviewMessage({type:'contentReady'}, {uri:{toString:()=> 'file:///anchor.md'}}, {});
+  assert.equal(sent[0].anchor,'editorlm-a');
+  await provider.openAnchor({...uri,fragment:'editorlm-b'});
+  assert.equal(sent[1].anchor,'editorlm-b');
   console.log('RTF save lifecycle: explicit save, blur save, error remains dirty, retry passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

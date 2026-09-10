@@ -11,8 +11,12 @@ const md = new MarkdownIt({
 md.validateLink = isSupportedLink;
 
 // Configure markdown-it to not escape HTML
-md.renderer.rules.html_block = (tokens, idx) => tokens[idx].content;
-md.renderer.rules.html_inline = (tokens, idx) => tokens[idx].content;
+function preserveComments(html: string): string {
+  return html.replace(/<!--[\s\S]*?-->/g, comment =>
+    `<span data-editorlm-comment="${encodeURIComponent(comment)}" style="display:none"></span>`);
+}
+md.renderer.rules.html_block = (tokens, idx) => preserveComments(tokens[idx].content);
+md.renderer.rules.html_inline = (tokens, idx) => preserveComments(tokens[idx].content);
 
 // Add a custom rule for math expressions to preserve them with special markup
 // This allows them to be styled and potentially rendered by KaTeX later

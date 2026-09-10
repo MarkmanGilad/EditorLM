@@ -2,7 +2,7 @@
 
 This folder holds the delivered implementation stages and the pointer to the Accounts and Billing track. Each stage is a separate document so it can be reviewed, approved, implemented and verified independently. This document is the authoritative completion register; it replaced the former Stage 15 ledger, which is archived.
 
-Current source version: **2.1.1**, packaged as a Windows development user-test candidate with matching EXE and VSIX; see [Release 2.1.1](../Operations/Release_2.1.1.md). Historical local implementation entries below describe their original verification; user acceptance remains open. Release gates that verify delivered behaviour are in [Release Readiness](../Operations/Release_Readiness.md); the dated work record is the [Implementation Log](ImplementationLog.md).
+Current source and locally verified release candidate: **2.1.8**, with RTF 3.3.5 and Office 0.86.3. See [Release 2.1.8](../Operations/Release_2.1.8.md) and [document-development stage 08](../Document_plan/implementation/08_Medical_Evidence_Integration.md). The active-source conflict was resolved by merging the missing integration without reverting setup rollback handling. Automated tests and local packaging are complete; the user will perform application acceptance. No active installation, service deployment or user-document update was performed. Historical entries below retain their original stage numbering; [Release Readiness](../Operations/Release_Readiness.md) holds the remaining gates.
 
 ## How this folder is organized
 

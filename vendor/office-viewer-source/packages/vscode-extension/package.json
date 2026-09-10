@@ -1,0 +1,187 @@
+{
+  "name": "office-open-xml-viewer",
+  "displayName": "Office Viewer — DOCX, XLSX, PPTX",
+  "description": "High-fidelity local viewer for Office files (.docx / .xlsx / .pptx), powered by Rust/WASM and Canvas. Optional MCP integration can share requested context with an AI agent.",
+  "version": "0.86.1",
+  "publisher": "silurus",
+  "license": "MIT",
+  "icon": "icon.png",
+  "engines": {
+    "vscode": "^1.101.0"
+  },
+  "categories": [
+    "Visualization",
+    "Other"
+  ],
+  "keywords": [
+    "ooxml",
+    "docx",
+    "xlsx",
+    "pptx",
+    "office",
+    "viewer",
+    "word",
+    "excel",
+    "powerpoint"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yukiyokotani/office-open-xml-viewer"
+  },
+  "homepage": "https://ooxml.silurus.dev/",
+  "bugs": {
+    "url": "https://github.com/yukiyokotani/office-open-xml-viewer/issues"
+  },
+  "activationEvents": [],
+  "main": "./dist/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Viewing files works in untrusted workspaces. Google Fonts and the MCP server are disabled until you trust the workspace because they perform network or local-process operations.",
+      "restrictedConfigurations": [
+        "ooxmlViewer.useGoogleFonts",
+        "ooxmlViewer.mcpServer.enabled",
+        "ooxmlViewer.mcpServer.binaryPath"
+      ]
+    }
+  },
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "ooxmlViewer.docxEditor",
+        "displayName": "OOXML Viewer (DOCX)",
+        "selector": [
+          {
+            "filenamePattern": "*.docx"
+          }
+        ],
+        "priority": "default"
+      },
+      {
+        "viewType": "ooxmlViewer.xlsxEditor",
+        "displayName": "OOXML Viewer (XLSX)",
+        "selector": [
+          {
+            "filenamePattern": "*.xlsx"
+          }
+        ],
+        "priority": "default"
+      },
+      {
+        "viewType": "ooxmlViewer.pptxEditor",
+        "displayName": "OOXML Viewer (PPTX)",
+        "selector": [
+          {
+            "filenamePattern": "*.pptx"
+          }
+        ],
+        "priority": "default"
+      }
+    ],
+    "commands": [
+      {
+        "command": "ooxmlViewer.find",
+        "title": "Find in Preview",
+        "category": "OOXML Viewer"
+      },
+      {
+        "command": "ooxmlViewer.installMcpServer",
+        "title": "Install / Enable MCP Server",
+        "category": "OOXML Viewer"
+      },
+      {
+        "command": "ooxmlViewer.disableMcpServer",
+        "title": "Disable MCP Server",
+        "category": "OOXML Viewer"
+      }
+    ],
+    "colors": [
+      {
+        "id": "ooxmlViewer.findMatchBackground",
+        "description": "Background of ordinary search matches in Office previews.",
+        "defaults": {
+          "dark": "#FFD6006B",
+          "light": "#FFD6006B",
+          "highContrast": "#FFD60099",
+          "highContrastLight": "#C28A0099"
+        }
+      },
+      {
+        "id": "ooxmlViewer.findActiveMatchBackground",
+        "description": "Background of the active search match in Office previews.",
+        "defaults": {
+          "dark": "#FF8C008C",
+          "light": "#FF8C008C",
+          "highContrast": "#FF8C00CC",
+          "highContrastLight": "#B85E00CC"
+        }
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "ooxmlViewer.find",
+        "key": "ctrl+f",
+        "mac": "cmd+f",
+        "when": "activeCustomEditorId == ooxmlViewer.docxEditor || activeCustomEditorId == ooxmlViewer.xlsxEditor || activeCustomEditorId == ooxmlViewer.pptxEditor"
+      }
+    ],
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "ooxml-mcp",
+        "label": "OOXML (Word / Excel / PowerPoint)"
+      }
+    ],
+    "configuration": {
+      "title": "OOXML Viewer",
+      "properties": {
+        "ooxmlViewer.useGoogleFonts": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine-overridable",
+          "markdownDescription": "Load metric-compatible substitute fonts (Carlito for Calibri, Caladea for Cambria, Noto for Arabic, etc.) from `fonts.googleapis.com` / `fonts.gstatic.com` so text layout matches Word / PowerPoint / Excel on machines without those fonts installed.\n\n**The extension makes no network requests when this is disabled (the default).** Enabling it is the only thing that lets the preview reach the font CDN. The setting is also ignored in untrusted workspaces. Changes apply to already-open previews immediately."
+        },
+        "ooxmlViewer.mcpServer.enabled": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "enumDescriptions": [
+            "Offer to enable when the workspace contains .xlsx / .docx / .pptx files.",
+            "Always register the MCP server (downloading the binary on first use).",
+            "Never register the MCP server."
+          ],
+          "default": "auto",
+          "description": "Controls when the OOXML MCP server is registered with GitHub Copilot Chat in Agent mode through VS Code. The server lets agents read .xlsx / .docx / .pptx files and active Viewer context via dedicated tools. Claude Code and Codex require separate MCP configuration and do not receive active Viewer context."
+        },
+        "ooxmlViewer.mcpServer.binaryPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Optional absolute path to a pre-installed `ooxml-mcp-server` binary (e.g. one installed via `cargo install`). When empty, the extension downloads a prebuilt binary on demand."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "node esbuild.config.mjs",
+    "typecheck": "tsc --noEmit",
+    "watch": "node esbuild.config.mjs --watch",
+    "vscode:prepublish": "node esbuild.config.mjs --production",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@types/node": "^25.6.0",
+    "@types/vscode": "^1.101.0",
+    "@vscode/vsce": "^3.0.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "@silurus/ooxml-core": "workspace:*",
+    "@silurus/ooxml-docx": "workspace:*",
+    "@silurus/ooxml-xlsx": "workspace:*",
+    "@silurus/ooxml-pptx": "workspace:*"
+  }
+}

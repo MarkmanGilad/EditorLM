@@ -1,57 +1,43 @@
 # Selection schema
 
-Use schemaVersion 3 only. Save the selection JSON under `.editorlm/tmp/` and pass its path as `selection_path` to `editorlm_build_evidence_pdf`.
+Use schemaVersion 4 for new sectioned packets. Save the selection under `.editorlm/tmp/` and pass its path as `selection_path` to `editorlm_build_evidence_pdf`. Schema 3 remains supported only for existing or flat selections; do not use its page-by-page index for a new document-based packet.
 
-| Field | Value |
+## Approved page selection
+
+- `schemaVersion`: 4; `outputPath`: a new PDF under `work/`; `index`: `{ "title": "Evidence packet" }`; `sections`: a nonempty ordered array.
+- Each section has unique `id` (letters/digits/underscores/hyphens, not `flat`), readable `title`, grounded `summary`, approved ordered `pages`, and explicit `documents`.
+- Each page retains `sourcePath`, positive physical `pageNumber`, and `reason`. Sources are registered original PDFs under `sources/`, outside reserved non-evidence subtrees. Preserve all approved page occurrences and their order; the same page may repeat across approved sections, never within one section.
+- Do not add or remove evidence during a design change. Group by impairment when requested; grouping does not authorize new occurrences.
+
+## Document records
+
+Each document must provide these separate fields:
+
+| Field | Meaning |
 | --- | --- |
-| `schemaVersion` | `3`; older versions and unknown fields are rejected. |
-| `outputPath` | New PDF under `work/`; existing PDF/manifest pairs are not overwritten. |
-| `pages` or `sections` | Exactly one non-empty array. |
-| `pages[]` | Flat ordered page selection, without covers. |
-| `sections[]` | Ordered objects with `id`, `title`, `summary`, `pages`; the builder renders a cover for each section. |
-| Section `id` | Unique letters/digits/underscores/hyphens; `flat` is reserved. |
-| Section `title`, `summary` | Non-empty plain text; summary grounded in the selected evidence. |
-| Page `sourcePath` | Registered original PDF under `sources/`, outside starter/examples/templates/excluded. |
-| Page `pageNumber` | Positive physical page number, starting at 1. |
-| Page `reason` | Non-empty reason for inclusion, as plain text. |
-| `index` | Optional `{ "title": "Index" }`; omit for no index. |
+| `id` | Stable unique document ID within the section, up to 80 characters. |
+| `title` | Readable short document name, up to 140 characters. |
+| `date` | Known date or range at its actual precision, or an explicit unknown label; up to 80 characters. |
+| `dateType` | `visit`, `test`, `interpretation`, `document`, `followup`, `updated`, or `unknown`. Never substitute print date for visit date. |
+| `summary` | Short finding relevant to this impairment, up to 300 characters. Preserve suspicion, patient report, normal/contrary findings and uncertainty. Do not turn past surgery into a current limitation. |
+| `sourceLabel` | Short source name without a path, up to 100 characters. |
+| `kind` | `document`, `followup`, or `record-sequence`. Explicitly identify grouped visits rather than calling them one document. |
+| `firstOccurrence`, `lastOccurrence` | Inclusive 1-based positions in this section's approved `pages` array, not PDF page numbers. |
+| `summaryBasis` | Exact working evidence-index anchor/source references grounding this summary, up to 1000 characters; recorded in the manifest, not displayed. |
 
-- Paths use `/`, are relative to the project, and contain no empty, `.` or `..` components.
-- No duplicate source/page within one section or flat selection. The same page may appear in different approved sections; each occurrence gets its own destination.
-- The index comes first, followed by each section's complete cover and selected original pages. Covers may span several pages.
-- Each index row shows the source label/path, physical source page, reason and final packet page. Section headings link to covers; evidence rows link to their exact occurrences. Sections also receive PDF bookmarks, even without an index.
-- Write the cover/index text directly; no extra prior approval is needed. The user reviews it after generation. Do not add evidence pages or repeated occurrences beyond the approved selection.
-- Do not create cover PDFs, call a separate finalizer or supply `coverPdfPath`. The builder owns all temporary rendering files.
+Document ranges must partition every occurrence in order, without gaps or overlap. Each range belongs to one original source. Determine actual document/visit boundaries from the approved evidence and existing index; do not infer them merely from adjacent pages or identical descriptions. Report missing continuation pages and obtain approval before adding them. The builder neither invents document boundaries, dates or summaries nor verifies their medical truth.
 
-Flat selection:
+Example document covering the first two selected pages:
 
 ```json
-{
-  "schemaVersion": 3,
-  "outputPath": "work/evidence.pdf",
-  "pages": [{"sourcePath": "sources/report.pdf", "pageNumber": 2, "reason": "Supporting finding"}]
-}
+{"id":"visit1","title":"Imaging report","date":"2019","dateType":"test","summary":"Possible chronic root involvement.","sourceLabel":"Medical record","kind":"document","firstOccurrence":1,"lastOccurrence":2,"summaryBasis":"work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001"}
 ```
 
-Sections with an index:
+## Rendering and verification
 
-```json
-{
-  "schemaVersion": 3,
-  "outputPath": "work/sectioned-evidence.pdf",
-  "index": {"title": "Evidence index"},
-  "sections": [{
-    "id": "s1",
-    "title": "Findings",
-    "summary": "Documented findings relevant to the request.",
-    "pages": [{"sourcePath": "sources/report.pdf", "pageNumber": 2, "reason": "Supporting finding"}]
-  }]
-}
-```
-
-## Result and recovery
-
-- The response names the PDF and `.editorlm/knowledge/evidence/` manifest, with technical verification results. The manifest records source hashes, final page order, link rectangles/destinations and section bookmarks.
-- Changed or missing source hashes require registration refresh and review of the approved pages. Never silently substitute evidence.
-- Rendering/navigation failures include the detected LibreOffice version, or an explicit unknown status. Report the code and supported recovery action; do not retry unchanged input after an unexplained failure.
-- `visualReview: not_performed` is not full verification. Inspect all generated index/cover pages with an available compatible renderer; otherwise open the PDF for the user and report visual review as pending. Source-page viewing tools do not accept PDFs under `work/`.
+- Main contents: one black text label per impairment and a distinct clickable packet-page number. No paths or per-page medical descriptions.
+- Section openings: document title in bold, concise finding, date/type, short source label, original page range(s), and clickable number opening the document's first occurrence. Only page numbers are links. Continuation tables repeat chapter and column headings; document rows stay together. Back links return to contents; sections receive PDF bookmarks.
+- The builder owns navigation rendering, including its internal Writer row-layout pass. Never replace its navigation pages with an ad hoc script or alter managed project tools. If an approved design is unsupported, report the product limitation for development.
+- Final page numbers are recalculated until both contents and section-cover counts stabilize. The local manifest retains original hashes, page occurrences, explicit document ranges, summary basis, final targets and link rectangles. Technical checks reopen the PDF and verify page order, navigation and bookmarks.
+- Output PDF/manifest pairs are not overwritten. Resolve named validation errors without changing approved evidence; report unexplained failures with their code instead of retrying unchanged input.
+- `visualReview: not_performed` remains truthful until every navigation page has been rendered and inspected. Opening or structural checks alone do not verify layout or claim support. Report the PDF name and its `work/` folder; use the existing PDF viewer.

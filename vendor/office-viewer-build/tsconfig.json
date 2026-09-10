@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "ES2022", "module": "ESNext", "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"], "types": ["node", "vscode"],
+    "strict": true, "skipLibCheck": true, "noEmit": true,
+    "noUnusedLocals": true, "noUnusedParameters": true,
+    "baseUrl": ".",
+    "paths": {
+      "jszip": ["node_modules/jszip/index.d.ts"],
+      "@silurus/ooxml-docx": ["node_modules/@silurus/ooxml/dist/types/docx.d.ts"],
+      "@silurus/ooxml-xlsx": ["node_modules/@silurus/ooxml/dist/types/xlsx.d.ts"],
+      "@silurus/ooxml-pptx": ["node_modules/@silurus/ooxml/dist/types/pptx.d.ts"],
+      "@silurus/ooxml-core": ["core-shim.ts"],
+      "@silurus/ooxml-core/internal/*": ["renderers-shim.ts"],
+      "vscode": ["node_modules/@types/vscode/index.d.ts"]
+    }
+  },
+  "include": ["../office-viewer-source/packages/vscode-extension/src/**/*.ts"],
+  "exclude": ["../office-viewer-source/packages/vscode-extension/src/**/*.test.ts"]
+}

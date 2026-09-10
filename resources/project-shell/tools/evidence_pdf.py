@@ -11,6 +11,8 @@ import subprocess
 import tempfile
 import time
 import unicodedata
+import zipfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 URI_PREFIX = 'https://editorlm.invalid/target/'
@@ -53,7 +55,7 @@ def integer(value):
 
 def validate_selection(value):
     fields(value, ('schemaVersion', 'outputPath'), ('pages', 'sections', 'index'))
-    check(integer(value['schemaVersion']) and value['schemaVersion'] == 3)
+    check(integer(value['schemaVersion']) and value['schemaVersion'] in (3, 4))
     value['outputPath'] = relative(value['outputPath'], 'work', '.pdf')
     check(('pages' in value) != ('sections' in value))
     if 'index' in value:
@@ -64,10 +66,12 @@ def validate_selection(value):
         check(isinstance(groups, list) and len(groups) > 0)
     else:
         groups = [{'id': 'flat', 'pages': value['pages']}]
+    if value['schemaVersion'] == 4:
+        check('sections' in value and 'index' in value)
     seen_ids = set()
     for group in groups:
         if 'sections' in value:
-            fields(group, ('id', 'title', 'summary', 'pages'))
+            fields(group, ('id', 'title', 'summary', 'pages'), ('documents',) if value['schemaVersion'] == 4 else ())
             check(isinstance(group['id'], str) and re.fullmatch(r'[A-Za-z0-9_-]+', group['id'])
                   and group['id'] != 'flat' and group['id'] not in seen_ids)
             check(text(group['title']) and text(group['summary']))
@@ -83,6 +87,27 @@ def validate_selection(value):
             key = (page['sourcePath'], page['pageNumber'])
             check(key not in seen, 'duplicate_evidence_page')
             seen.add(key)
+        if value['schemaVersion'] == 4:
+            docs = group.get('documents')
+            check(isinstance(docs, list) and len(docs) > 0)
+            cursor, ids = 1, set()
+            for doc in docs:
+                fields(doc, ('id', 'title', 'date', 'dateType', 'summary', 'sourceLabel', 'kind', 'firstOccurrence', 'lastOccurrence', 'summaryBasis'))
+                for key, limit in [('id', 80), ('title', 140), ('date', 80), ('summary', 300), ('sourceLabel', 100), ('summaryBasis', 1000)]:
+                    check(text(doc[key]) and len(doc[key]) <= limit)
+                check(doc['id'] not in ids and re.fullmatch(r'[A-Za-z0-9_-]+', doc['id']))
+                ids.add(doc['id'])
+                check(not doc['sourceLabel'].startswith('sources/') and '/' not in doc['sourceLabel'] and '\\' not in doc['sourceLabel'])
+                check(doc['dateType'] in ('visit', 'test', 'interpretation', 'document', 'followup', 'updated', 'unknown'))
+                check(doc['kind'] in ('document', 'followup', 'record-sequence'))
+                check(integer(doc['firstOccurrence']) and integer(doc['lastOccurrence']) and doc['firstOccurrence'] == cursor
+                      and cursor <= doc['lastOccurrence'] <= len(group['pages']))
+                doc['firstOccurrence'] = int(doc['firstOccurrence'])
+                doc['lastOccurrence'] = int(doc['lastOccurrence'])
+                selected = group['pages'][cursor - 1:int(doc['lastOccurrence'])]
+                check(len({p['sourcePath'] for p in selected}) == 1)
+                cursor = int(doc['lastOccurrence']) + 1
+            check(cursor == len(group['pages']) + 1)
     return groups
 
 
@@ -183,8 +208,16 @@ class Renderer:
         # Keep the LO profile shallow: its own long nested paths can crash Windows LO.
         # It remains private to this invocation and under the project's .editorlm/tmp/.
         with tempfile.TemporaryDirectory(prefix='lo-', dir=self.directory.parent, ignore_cleanup_errors=True) as profile:
+            modern = any('editorlm-document-navigation' in p.read_text(encoding='utf-8') for p in inputs)
+            render_inputs = inputs
+            if modern:
+                self.run(['-env:UserInstallation=' + Path(profile).as_uri(), '--headless', '--norestore',
+                          '--nodefault', '--convert-to', 'odt', '--outdir', str(folder), *map(str, inputs)])
+                render_inputs = [folder / (p.stem + '.odt') for p in inputs]
+                for odt in render_inputs:
+                    keep_table_rows(odt)
             self.run(['-env:UserInstallation=' + Path(profile).as_uri(), '--headless', '--norestore',
-                      '--nodefault', '--convert-to', 'pdf', '--outdir', str(folder), *map(str, inputs)])
+                      '--nodefault', '--convert-to', 'pdf', '--outdir', str(folder), *map(str, render_inputs)])
         outputs = [folder / (p.stem + '.pdf') for p in inputs]
         try:
             for p in outputs:
@@ -196,6 +229,77 @@ class Renderer:
         except Exception:
             self.fail('evidence_render_failed')
         return outputs
+
+
+def keep_table_rows(path):
+    """Apply Writer's row keep setting explicitly after HTML import."""
+    check(path.is_file(), 'evidence_render_failed')
+    style = 'urn:oasis:names:tc:opendocument:xmlns:style:1.0'
+    table = 'urn:oasis:names:tc:opendocument:xmlns:table:1.0'
+    office = 'urn:oasis:names:tc:opendocument:xmlns:office:1.0'
+    text_ns = 'urn:oasis:names:tc:opendocument:xmlns:text:1.0'
+    fo = 'urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0'
+    with zipfile.ZipFile(path) as source:
+        files = [(info, source.read(info.filename)) for info in source.infolist()]
+    updated = []
+    for info, data in files:
+        if info.filename == 'content.xml':
+            root = ET.fromstring(data)
+            styles = root.find(f'{{{office}}}automatic-styles')
+            check(styles is not None, 'evidence_render_failed')
+            for i, row in enumerate(root.iter(f'{{{table}}}table-row')):
+                name = f'EditorLmKeepRow{i}'
+                node = ET.SubElement(styles, f'{{{style}}}style', {f'{{{style}}}name':name, f'{{{style}}}family':'table-row'})
+                ET.SubElement(node, f'{{{style}}}table-row-properties', {f'{{{fo}}}keep-together':'always'})
+                row.set(f'{{{table}}}style-name', name)
+            import copy
+            existing = {n.get(f'{{{style}}}name'): n for n in styles}
+            for ci, cell in enumerate(root.iter(f'{{{table}}}table-cell')):
+                old_style = existing.get(cell.get(f'{{{table}}}style-name'))
+                new_style = copy.deepcopy(old_style) if old_style is not None else ET.Element(f'{{{style}}}style', {f'{{{style}}}family':'table-cell'})
+                new_style.set(f'{{{style}}}name', f'EditorLmCell{ci}')
+                props = new_style.find(f'{{{style}}}table-cell-properties')
+                if props is None: props = ET.SubElement(new_style, f'{{{style}}}table-cell-properties')
+                props.set(f'{{{fo}}}padding', '0.08in')
+                props.set(f'{{{fo}}}border-bottom', '0.3pt solid #dce2e8')
+                styles.append(new_style)
+                cell.set(f'{{{table}}}style-name', f'EditorLmCell{ci}')
+                paragraphs = [n for n in cell.iter() if n.tag in (f'{{{text_ns}}}p', f'{{{text_ns}}}h')]
+                for pi, paragraph in enumerate(paragraphs):
+                    original_style = existing.get(paragraph.get(f'{{{text_ns}}}style-name'))
+                    paragraph_style = copy.deepcopy(original_style) if original_style is not None else ET.Element(f'{{{style}}}style', {f'{{{style}}}family':'paragraph'})
+                    name = f'EditorLmParagraph{ci}_{pi}'
+                    paragraph_style.set(f'{{{style}}}name', name)
+                    props = paragraph_style.find(f'{{{style}}}paragraph-properties')
+                    if props is None: props = ET.SubElement(paragraph_style, f'{{{style}}}paragraph-properties')
+                    props.set(f'{{{fo}}}keep-together', 'always')
+                    if pi < len(paragraphs) - 1: props.set(f'{{{fo}}}keep-with-next', 'always')
+                    styles.append(paragraph_style)
+                    paragraph.set(f'{{{text_ns}}}style-name', name)
+            # Writer requires an empty paragraph after an imported table. Its
+            # inherited body spacing can overflow an otherwise complete final
+            # page. Minimize only that generated, empty trailing paragraph;
+            # never delete source pages or meaningful document content.
+            body = root.find(f'{{{office}}}body/{{{office}}}text')
+            if body is not None and len(body) >= 2:
+                last = body[-1]
+                if (body[-2].tag == f'{{{table}}}table' and last.tag == f'{{{text_ns}}}p'
+                        and len(last) == 0 and not (last.text or '').strip()):
+                    name = 'EditorLmTrailingParagraph'
+                    node = ET.SubElement(styles, f'{{{style}}}style', {
+                        f'{{{style}}}name': name, f'{{{style}}}family': 'paragraph'})
+                    ET.SubElement(node, f'{{{style}}}paragraph-properties', {
+                        f'{{{fo}}}margin-top': '0in', f'{{{fo}}}margin-bottom': '0in',
+                        f'{{{fo}}}line-height': '1pt', f'{{{fo}}}break-before': 'auto',
+                        f'{{{fo}}}break-after': 'auto'})
+                    ET.SubElement(node, f'{{{style}}}text-properties', {
+                        f'{{{fo}}}font-size': '1pt', f'{{{style}}}font-size-asian': '1pt',
+                        f'{{{style}}}font-size-complex': '1pt'})
+                    last.set(f'{{{text_ns}}}style-name', name)
+            data = ET.tostring(root, encoding='utf-8', xml_declaration=True)
+        updated.append((info, data))
+    with zipfile.ZipFile(path, 'w') as target:
+        for info, data in updated: target.writestr(info, data)
 
 
 def language(root):
@@ -217,15 +321,19 @@ def document(body, lang):
 <style>@page {{size:A4;margin:20mm;}} body {{font-family:Arial;font-size:11pt;direction:{direction};text-align:{align};}}
 h1 {{font-size:20pt;}} p {{margin:0 0 9pt;white-space:pre-wrap;}} table {{width:100%;border-collapse:collapse;}}
 tr {{page-break-inside:avoid;}} td {{vertical-align:top;padding:5pt;}} .num {{width:55pt;text-align:center;}}
-a {{color:#17365d;text-decoration:underline;}} .path {{direction:ltr;unicode-bidi:embed;}}</style></head><body>{body}</body></html>'''
+thead {{display:table-header-group;}} th {{text-align:inherit;border-bottom:1pt solid #b8c2cc;padding:6pt;}} td {{border-bottom:0.5pt solid #dde3e9;}} h1 {{color:#162b42;}} .page-link {{background:#eaf1f9;color:#174879;font-weight:bold;text-decoration:none;padding:5pt;}} .detail {{font-size:10pt;margin:4pt 0;}} a {{color:#17365d;text-decoration:underline;}} .path {{direction:ltr;unicode-bidi:embed;}}</style></head><body>{body}</body></html>'''
 
 
-def covers_html(groups, directory, lang):
+def covers_html(groups, directory, lang, targets=None):
     label = {'English': 'Accompanying text prepared for this packet', 'Hebrew': 'טקסט מלווה שהוכן לאסופה',
              'French': 'Texte d’accompagnement préparé pour ce dossier'}[lang]
     inputs = []
     for n, group in enumerate(groups):
         file = directory / f'cover-{n}.html'
+        if 'documents' in group:
+            file.write_text(section_html(group, targets or {}, lang), encoding='utf-8')
+            inputs.append(file)
+            continue
         file.write_text(document(f'<h1>{html.escape(group["title"])}</h1><p>{label}</p><p>' +
                                  html.escape(group['summary']).replace('\n', '<br>') + '</p>', lang), encoding='utf-8')
         inputs.append(file)
@@ -246,6 +354,9 @@ def target_map(groups, cover_counts, index_count):
 
 
 def index_html(title, groups, targets, sources, lang):
+    if groups and 'documents' in groups[0]:
+        rows = [f'<tr><td>{html.escape(g["title"])}</td><td class="num">{page_link(g["id"] + "/0", targets)}</td></tr>' for g in groups]
+        return document('<!-- editorlm-document-navigation --><h1>' + html.escape(title) + '</h1><table width="100%" cellpadding="7">' + ''.join(rows) + '</table>', lang)
     rows = []
     source_page = {'English': 'source page', 'Hebrew': 'עמוד מקור', 'French': 'page source'}[lang]
     for group in groups:
@@ -264,6 +375,48 @@ def index_html(title, groups, targets, sources, lang):
     return document('<h1>' + html.escape(title) + '</h1><table>' + ''.join(rows) + '</table>', lang)
 
 
+def page_link(key, targets):
+    return f'<a class="page-link" href="{URI_PREFIX}{key}">{targets.get(key, 1)}</a>'
+
+
+def page_ranges(numbers):
+    ranges = []
+    for number in numbers:
+        if ranges and number == ranges[-1][-1] + 1:
+            ranges[-1].append(number)
+        else:
+            ranges.append([number])
+    return ', '.join(str(r[0]) if len(r) == 1 else f'{r[0]}-{r[-1]}' for r in ranges)
+
+
+def section_html(group, targets, lang):
+    labels = {
+        'Hebrew': ['מסמך וממצא', 'תאריך', 'מקור', 'עמודי מקור', 'עמוד בתיק', 'חזרה לתוכן העניינים'],
+        'English': ['Document and finding', 'Date', 'Source', 'Source pages', 'Packet page', 'Contents'],
+        'French': ['Document et constat', 'Date', 'Source', 'Pages source', 'Page du dossier', 'Sommaire'],
+    }[lang]
+    dates = {
+        'Hebrew': ['ביקור', 'בדיקה', 'פענוח', 'מסמך', 'מעקבים', 'עודכן', 'לא ידוע'],
+        'English': ['Visit', 'Test', 'Interpretation', 'Document', 'Follow-up', 'Updated', 'Unknown'],
+        'French': ['Visite', 'Examen', 'Interprétation', 'Document', 'Suivi', 'Mise à jour', 'Inconnue'],
+    }[lang]
+    date_labels = dict(zip(('visit', 'test', 'interpretation', 'document', 'followup', 'updated', 'unknown'), dates))
+    rows = []
+    for doc in group['documents']:
+        selected = group['pages'][int(doc['firstOccurrence'])-1:int(doc['lastOccurrence'])]
+        kind = '' if doc['kind'] == 'document' else ({'Hebrew':'רצף רשומות / מעקבים', 'English':'Record sequence / follow-up', 'French':'Séquence / suivi'}[lang])
+        body = '<strong>' + html.escape(doc['title']) + '</strong><div class="detail">' + html.escape(doc['summary']) + '</div>'
+        if kind: body += '<div class="detail">' + kind + '</div>'
+        date = html.escape(date_labels[doc['dateType']]) + '<br><span dir="ltr" style="white-space:nowrap">' + html.escape(doc['date']) + '</span>'
+        source_pages = page_ranges([p['pageNumber'] for p in selected])
+        link = page_link(f'{group["id"]}/{doc["firstOccurrence"]}', targets)
+        rows.append(f'<tr><td width="43%">{body}</td><td width="20%" nowrap>{date}</td><td width="16%">{html.escape(doc["sourceLabel"])}</td><td width="11%" dir="ltr">{source_pages}</td><td width="10%" class="num">{link}</td></tr>')
+    heading = f'<h1>{html.escape(group["title"])}</h1>'
+    # Repeat the chapter title and table labels on continuation pages.
+    header = '<thead><tr><th colspan="5">' + html.escape(group['title']) + '<br>' + labels[5] + ': ' + page_link('toc', targets) + '</th></tr><tr>' + ''.join('<th>' + label + '</th>' for label in labels[:5]) + '</tr></thead>'
+    return document('<!-- editorlm-document-navigation -->' + heading + '<table width="100%" cellpadding="6" cellspacing="0" frame="hsides" rules="rows">' + header + '<tbody>' + ''.join(rows) + '</tbody></table>', lang)
+
+
 def link_annotations(page):
     return [ref.get_object() for ref in page.get('/Annots', []) if ref.get_object().get('/Subtype') == '/Link']
 
@@ -279,10 +432,11 @@ def rectangle(annotation, page):
         raise EvidenceError('evidence_link_invalid')
 
 
-def replace_links(writer, count, targets):
+def replace_links(writer, count, targets, navigation_pages=None):
     from pypdf.generic import ArrayObject, DictionaryObject, NameObject
     annotations = {key: [] for key in targets}
-    for number, page in enumerate(writer.pages[:count], 1):
+    for number in (navigation_pages if navigation_pages is not None else range(1, count + 1)):
+        page = writer.pages[number - 1]
         for annotation in link_annotations(page):
             action = annotation.get('/A', {})
             uri = action.get('/URI', '')
@@ -298,14 +452,15 @@ def replace_links(writer, count, targets):
     return annotations
 
 
-def verify_links(reader, count, targets, annotations):
+def verify_links(reader, count, targets, annotations, navigation_pages=None):
     expected = {}
     for key, locations in annotations.items():
         for location in locations:
             identity = (location['indexPage'], tuple(location['rect']), targets[key])
             expected[identity] = expected.get(identity, 0) + 1
     actual = {}
-    for number, page in enumerate(reader.pages[:count], 1):
+    for number in (navigation_pages if navigation_pages is not None else range(1, count + 1)):
+        page = reader.pages[number - 1]
         for ann in link_annotations(page):
             try:
                 action = ann['/A']

@@ -1,5 +1,6 @@
 export interface MessageFromWebview {
-  type: 'ready' | 'contentEdited' | 'contentChanged' | 'requestSaveNow' | 'editMermaid' | 'updateMermaid'
+  revision?: number;
+  type: 'contentReady' | 'navigationFailed' | 'ready' | 'contentEdited' | 'contentChanged' | 'requestSaveNow' | 'editMermaid' | 'updateMermaid'
       | 'openMermaidInVisualEditor' | 'openLink'
       | 'saveImageFile' | 'mermaidExportReady'
       | 'exportHTML' | 'exportHTMLSelfContained' | 'exportDOCX' | 'exportPDF';
@@ -16,7 +17,9 @@ export interface MessageFromWebview {
 }
 
 export interface MessageToWebview {
-  type: 'setContent' | 'setConfig' | 'externalUpdate' | 'showConflictPrompt' | 'showError' | 'mermaidRendered' | 'imageSaved' | 'renderMermaidForExport' | 'exportStart' | 'exportDone' | 'openMermaidInModal';
+  revision?: number;
+  anchor?: string;
+  type: 'navigateAnchor' | 'setContent' | 'setConfig' | 'externalUpdate' | 'showConflictPrompt' | 'showError' | 'mermaidRendered' | 'imageSaved' | 'renderMermaidForExport' | 'exportStart' | 'exportDone' | 'openMermaidInModal';
   content?: string;
   html?: string;
   mermaidSources?: Record<string, string>;

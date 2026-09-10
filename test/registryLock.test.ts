@@ -118,6 +118,19 @@ sys.path.insert(0, sys.argv[2])
 import registry_state as r
 root = Path(sys.argv[1]); lock = root/'.editorlm/state/source-registry.lock'
 assert r.OWNERLESS_GRACE_SECONDS == 10
+# Windows pending-delete mkdir denial is retried without reclaiming any lock.
+denied = PermissionError(errno.EACCES, 'pending delete'); denied.winerror = 5
+with patch.object(Path, 'mkdir', side_effect=[denied, None]) as mkdir, patch.object(r.time, 'sleep'):
+    r.create_lock_directory(lock)
+    assert mkdir.call_count == 2
+with patch.object(Path, 'mkdir', side_effect=denied) as mkdir, patch.object(r.time, 'sleep'):
+    try: r.create_lock_directory(lock); raise AssertionError('persistent denial hidden')
+    except PermissionError: pass
+    assert mkdir.call_count == 5
+with patch.object(Path, 'mkdir', side_effect=PermissionError(errno.EACCES, 'permission')) as mkdir:
+    try: r.create_lock_directory(lock); raise AssertionError('permission hidden')
+    except PermissionError: pass
+    assert mkdir.call_count == 1
 # Fresh directory cannot be reclaimed, including after the wait deadline.
 with patch.object(r.time, 'monotonic', side_effect=[0, 31]):
     try:

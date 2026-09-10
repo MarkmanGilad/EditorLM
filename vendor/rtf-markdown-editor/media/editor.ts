@@ -1,3 +1,4 @@
+let documentRevision = 0;
 import { Editor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import History from '@tiptap/extension-history';
@@ -13,6 +14,13 @@ import TableRow from '@tiptap/extension-table-row';
 import TableHeader from '@tiptap/extension-table-header';
 import TableCell from '@tiptap/extension-table-cell';
 import { Node, Extension } from '@tiptap/core';
+
+const PreservedComment = Node.create({
+  name: 'preservedComment', group: 'inline', inline: true, atom: true, selectable: false,
+  addAttributes() { return { 'data-editorlm-comment': { default: null } }; },
+  parseHTML() { return [{ tag: 'span[data-editorlm-comment]' }]; },
+  renderHTML({ HTMLAttributes }) { return ['span', { ...HTMLAttributes, style: 'display:none' }]; },
+});
 
 // Keep explicit Markdown HTML anchors when importing and saving a document.
 const NamedAnchor = Node.create({
@@ -528,6 +536,7 @@ function initializeEditor() {
         autolink: true,
       }),
       NamedAnchor,
+      PreservedComment,
       Image.configure({
         allowBase64: false,
         inline: false,
@@ -607,7 +616,7 @@ function initializeEditor() {
         if (!isLoadingContent && !transaction.getMeta('editorlmAutomaticDirection')) {
           pendingUserSave = true;
           userChangesCount++;
-          vscode.postMessage({ type: 'contentEdited', html, mermaidSources } as MessageFromWebview);
+          vscode.postMessage({ type: 'contentEdited', revision: documentRevision, html, mermaidSources } as MessageFromWebview);
           console.log('[History] User change tracked. Count:', userChangesCount);
         }
       }
@@ -1816,6 +1825,7 @@ function requestManualSave() {
   if (!editor || isLoadingContent) return;
   vscode.postMessage({
     type: 'requestSaveNow',
+    revision: documentRevision,
     ...(pendingUserSave ? { html: editor.getHTML(), mermaidSources } : {}),
   } as MessageFromWebview);
   pendingUserSave = false;
@@ -1850,6 +1860,7 @@ function saveContent() {
 
   vscode.postMessage({
     type: 'contentChanged',
+    revision: documentRevision,
     html,
     mermaidSources,
   } as MessageFromWebview);
@@ -1865,7 +1876,18 @@ function notifyReady() {
 // Handle messages from extension
 function handleMessageFromExtension(message: MessageToWebview) {
   switch (message.type) {
+    case 'navigateAnchor': {
+      const anchor = message.anchor;
+      const target = anchor && editor?.view.dom.querySelector(`[id="${CSS.escape(anchor)}"]`);
+      if (target) {
+        const block = target.closest('p, h1, h2, h3, h4, h5, h6, li') || target;
+        const destination = block.textContent?.trim() ? block : block.nextElementSibling || block;
+        destination.scrollIntoView({ block: 'start' });
+      } else vscode.postMessage({ type: 'navigationFailed', content: anchor });
+      break;
+    }
     case 'setContent':
+      documentRevision = message.revision ?? 0;
       if (editor && message.html) {
         // Set loading flag to prevent counting as user changes
         isLoadingContent = true;
@@ -1898,6 +1920,7 @@ function handleMessageFromExtension(message: MessageToWebview) {
         editorConfig = message.config;
         WebviewRTLService.applyConfig(editorConfig);
       }
+      vscode.postMessage({ type: 'contentReady' });
       setupMermaidHandlers();
       // Delay to ensure DOM is fully rendered by TipTap
       setTimeout(() => renderMermaidDiagrams(), 300);
@@ -1912,6 +1935,7 @@ function handleMessageFromExtension(message: MessageToWebview) {
       break;
 
     case 'externalUpdate':
+      documentRevision = message.revision ?? documentRevision + 1;
       if (editor && message.html) {
         // Set loading flag to prevent counting as user changes
         isLoadingContent = true;

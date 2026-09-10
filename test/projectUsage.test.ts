@@ -187,7 +187,10 @@ test("query journal handles concurrent writers, repeated original requests and u
   assert.equal(summary.totals[0].total, null);
   assert.ok(summary.warnings.some(w => w.includes("no measured token count")));
   const journal = fs.readFileSync(path.join(f.projectRoot, ".editorlm", "query-usage.jsonl"), "utf8");
-  assert.doesNotMatch(journal, /request-1|999|chargedTokens|queryText/);
+  assert.doesNotMatch(journal, /request-1|chargedTokens|queryText/);
+  // A timestamp or digest may legitimately contain the digits 999.
+  const entries = journal.trim().split("\n").map(line => JSON.parse(line));
+  assert.ok(entries.every(entry => entry.tokens === 10 || entry.tokens === null));
 });
 
 test("worker scans only fixture history and returns a summary without blocking the host", async t => {
