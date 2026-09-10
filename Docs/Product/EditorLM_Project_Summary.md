@@ -97,6 +97,8 @@ The original sources remain available alongside the summaries and embeddings.
 
 ### Two summary layers
 
+**Approved summary-waiver policy (2026-09-09; implementation pending).** Summaries remain required by default. EditorLM automatically waives the verified managed impairment schedule using trusted source version and digest; the agent defaults to a waiver only for the text of laws and regulations identified from content during authorized source preparation. Appendices and schedules within those sources follow the source; they are not separate eligibility categories. The policy does not extend to other legal documents, including judgments, opinions, contracts, pleadings or commentary. User decisions override both defaults and survive re-registration. Record status, decision origin and reason separately from summary completion; retain text/version/location validation and the existing search and embedding tools. A navigation notice is not a content summary and must never be registered as `navigation.generalSummaryPath` for a waived source. Preserve existing summaries and vectors. See [Summary Waiver Policy](../Document_plan/Summary_Waiver_Policy.md) for the planned skill and code changes; they are not yet implemented.
+
 EditorLM keeps two complementary summaries for each document:
 
 ```text

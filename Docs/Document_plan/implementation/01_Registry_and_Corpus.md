@@ -56,3 +56,5 @@
 - **בדיקת המדיניות:** קומפילציית TypeScript וכל 148 הבדיקות הממוקדות עברו; נבדקו אפס קריאות תוכן ברישום חוזר, בדיקה חד־פעמית לשינוי נתונים בלבד, וגילוי שינוי בעל אותו גודל ומועד לפני קריאה, עדכון, הטמעה וחיפוש.
 
 - **בדיקות לאחר הסרת המיגרציה:** הקומפילציה וכל 145 בדיקות הרישום, העיבוד, ההטמעה וה־MCP עברו על נתוני בדיקה במבנה הנוכחי. בהרצה הרחבה נותרו כשלי DPAPI ו־`httpx` הידועים; כשל נעילה בבדיקת הגדרות לא קשורה לא חזר בהרצה נפרדת (5 בדיקות עברו). טעינת סקילס ב־Python: 9 עברו, 4 דולגו. לא בוצעה הפצה ולא שונו מנגנוני מעבר מחוץ לשלב 1.
+
+Related design plan: [Summary Waiver Policy](../Summary_Waiver_Policy.md) specifies managed-source and law/regulation-only defaults, user precedence, and the focused readiness changes. The implementation described above does not yet include that policy.

@@ -201,3 +201,5 @@ The service must use HTTPS, bounded inputs and outputs, entitlement checks, requ
 5. Migrate managed project/runtime copies only after the service and paired source release pass health checks.
 6. Run installed Codex parity, privacy, source-extraction, and failure-mode evaluations.
 7. Remove the old local JSON packaging path only after rollback has been proven.
+
+Related design plan: [Summary Waiver Policy](../Document_plan/Summary_Waiver_Policy.md). Planned changes are tracked there separately from this delivered-stage record.

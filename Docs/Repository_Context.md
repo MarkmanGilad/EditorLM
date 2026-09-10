@@ -9,6 +9,8 @@
 
 - Medical evidence visibility: the working index belongs in `work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md`; managed guidance includes safe legacy reuse and mandatory original PDF page links alongside line citations, with explicit limits on link verification, readable headings, selected-provision HTML links, and document/page labels with validated hidden source-line references (requires client 2.1.3; unreleased). Implemented locally, not yet published; see [Medical Organization](Document_plan/implementation/05_Medical_Organization.md).
 
+- [Summary Waiver Policy](Document_plan/Summary_Waiver_Policy.md): standalone English plan for managed, agent law/regulation-default and user decisions; precedence, navigation-notice invariants, and exact skill/code changes. Not implemented.
+
 - [Release 2.1.2](Operations/Release_2.1.2.md): resilient shared registry locks, dedicated busy errors, automatic helper refresh, and HTML viewer defaults.
 - [Release 2.1.1](Operations/Release_2.1.1.md): correct metadata-only PDF readiness and actionable extraction/schedule errors from the Osmo 6 user test.
 
