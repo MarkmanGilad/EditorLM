@@ -13,7 +13,7 @@ description: Cloud-managed workflow for identifying supported, missing, or uncer
 2. Load `editorlm-corpus`, then read the Project Subject, map, required summaries, and originals; follow its Summary policy for waived laws/regulations.
 3. Create `work/EVIDENCE_GAPS.md` only when its creation or update is requested; otherwise answer in chat.
 4. For medical gaps, use the evidence index and source summaries, checking material conclusions against originals. An impairment summary is not required; do not create one for the review.
-5. For a summary-related inquiry, apply Returning from an inquiry in the workflow when opening, resuming and completing it.
+5. For medical gap review or a summary-related inquiry, apply Returning from an inquiry in the workflow when opening, resuming and completing it.
 
 ## 2. Review
 
@@ -26,4 +26,5 @@ description: Cloud-managed workflow for identifying supported, missing, or uncer
 1. Keep every gap concise: needed evidence, linked support, and next action.
 2. For a blocking gap, recommend one action: add a source, approve processing, supply text, or approve focused research.
 3. Explain material gaps; honor a direct writing request with accurate limitations.
-4. For other resolved or explicitly skipped gaps, follow Approval and continuation in the workflow: continue approved writing or recommend Plan.
+4. For medical gaps, apply Returning from an inquiry: name the next document and preserve its approval state.
+5. For other resolved or explicitly skipped gaps, follow Approval and continuation: continue approved writing or recommend Plan.

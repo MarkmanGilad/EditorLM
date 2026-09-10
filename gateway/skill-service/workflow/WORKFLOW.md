@@ -59,10 +59,16 @@ Specialized actions support the requested workflow. A relevant procedure under `
 
 ### Returning from an inquiry
 
+- After medical gap review, recommend a missing impairment summary unless other writing was explicitly requested.
+- At review completion, name that next document explicitly: `work/IMPAIRMENT_SUMMARY.md`.
+- A reply such as “אין השלמות, המשך” or “No additions, continue” to that proposal approves the summary using existing evidence. Preserve remaining gaps and contradictions.
+- Declining additions alone is not writing approval. An unclear “continue” needs a brief target clarification; never infer representative preparation from the Project Subject.
 - When an inquiry concerns an impairment summary, record a short continuation entry in `.editorlm/WORK_LOG.md`: purpose, open questions, `work/EVIDENCE_GAPS.md` if created, target `work/IMPAIRMENT_SUMMARY.md`, and whether creating or updating it was explicitly approved or only recommended.
+- Apply that record to medical gap review before a first summary too; retain any explicitly requested alternative document.
 - At inquiry completion and task resumption, read that entry and check actual results, source readiness, embedding and index coverage. The log preserves intent and approval, not proof of completion.
 - If summary writing was approved and prerequisites are complete, continue without repeated approval. If only recommended, recommend the summary and wait; completing an inquiry does not authorize writing.
-- If gaps remain, report them and the next recovery action. Record whether the summary was written, offered or awaits completion; update the continuation when the user changes direction.
+- Evidence gaps may remain in an approved summary; incomplete processing, embedding or classification still blocks a final artifact.
+- Record whether the summary was written, offered or awaits completion; update the continuation when the user changes direction.
 
 ## Handing control back to the user
 

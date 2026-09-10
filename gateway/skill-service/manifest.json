@@ -1,8 +1,8 @@
 {
-  "skillCatalogRevision": "54",
+  "skillCatalogRevision": "55",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
-    "version": "1.0.13",
+    "version": "1.0.14",
     "minimumClientVersion": "2.1.11"
   },
   "projectToolGuide": {
@@ -45,7 +45,7 @@
     "editorlm-evidence-review": {
       "capability": "editorlm.core",
       "directory": "evidence-review",
-      "version": "1.0.12",
+      "version": "1.0.13",
       "includedReferences": [
         "../draft/references/source-references.md"
       ],

@@ -156,6 +156,30 @@ class SkillStoreTests(unittest.TestCase):
         self.assertIn("draft the requested document without creating an unrequested plan",
                       self.store.load("editorlm-draft").body)
 
+    def test_medical_gap_continuation_contract_reaches_served_guidance(self) -> None:
+        # Delivery regression only; the agent acceptance scenarios remain manual.
+        workflow = self.store.load_project_workflow({"medical.il-disability"}).body
+        returning = workflow.split("### Returning from an inquiry", 1)[1].split(
+            "## Handing control back to the user", 1)[0]
+        for requirement in (
+            "recommend a missing impairment summary unless other writing was explicitly requested",
+            "name that next document explicitly: `work/IMPAIRMENT_SUMMARY.md`",
+            "אין השלמות, המשך", "to that proposal approves the summary",
+            "Preserve remaining gaps and contradictions",
+            "Declining additions alone is not writing approval",
+            "never infer representative preparation from the Project Subject",
+            "medical gap review before a first summary too",
+            "incomplete processing, embedding or classification still blocks a final artifact",
+        ):
+            with self.subTest(requirement=requirement):
+                self.assertIn(requirement, returning)
+        review = self.store.load("editorlm-evidence-review").body
+        self.assertIn("For medical gap review or a summary-related inquiry", review)
+        complete = review.split("## 3. Complete", 1)[1].split(
+            "Included instructional reference:", 1)[0]
+        self.assertIn("For medical gaps, apply Returning from an inquiry", complete)
+        self.assertIn("preserve its approval state", complete)
+
     def test_unknown_and_traversal_names_are_not_disclosed(self) -> None:
         for name in ("editorlm-unknown", "../../private", "source-processing"):
             with self.assertRaises(KeyError):
