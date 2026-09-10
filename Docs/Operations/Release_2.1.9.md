@@ -24,3 +24,5 @@
 | `release/editorlm-2.1.9.vsix` | 19852226 | `a42c7757a57b15aa3b64067a421522a5ac13934bbae4ca9cb06a4a96eab7c329` |
 | `release/EditorLM-Setup-2.1.9.exe` | 31563725 | `56172a121e614fab068d386cece6f4c86f0e1812c0e89b2334ed4bc156158c81` |
 | `release/EditorLM-Setup-2.1.9-macOS.zip` | 31680041 | `fc3fed945856de51cfa017d6f455c461e9518bdb95a80b2513da0055db511c5a` |
+
+Remote integration retained existing planning/security/utility history. Conflict resolution kept the tested 2.1.9 product bytes, including 2.1.8 rollback and PDF fixes; an automatic duplicate import was removed. The local utility copy was retained in the ignored merge backup.

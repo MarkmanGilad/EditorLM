@@ -4,7 +4,7 @@ This folder holds the delivered implementation stages and the pointer to the Acc
 
 Current source and locally verified release candidate: **2.1.9**, with RTF 3.3.5 and Office 0.86.3. See [Release 2.1.9](../Operations/Release_2.1.9.md) and [document-development stage 08](../Document_plan/implementation/08_Medical_Evidence_Integration.md). The active-source conflict was resolved by merging the missing integration without reverting setup rollback handling. Automated tests and local packaging are complete; the user will perform application acceptance. No active installation, service deployment or user-document update was performed. Historical entries below retain their original stage numbering; [Release Readiness](../Operations/Release_Readiness.md) holds the remaining gates.
 
-Document-development [stage 09](../Document_plan/implementation/09_Workflow_Approval_Boundaries.md) now has local workflow/skill approval boundaries and loading tests. Behavioral acceptance and service deployment remain open; no new client release was built for this guidance change.
+Document-development [stage 09](../Document_plan/implementation/09_Workflow_Approval_Boundaries.md) now has local workflow/skill approval boundaries and loading tests. Behavioral acceptance and service deployment remain open; client 2.1.9 packages the corresponding project-map clarification; hosted guidance remains undeployed.
 
 ## How this folder is organized
 
