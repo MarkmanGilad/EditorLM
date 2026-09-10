@@ -1,6 +1,10 @@
 # Managed Service Deployment
 
-## Current deployment
+## Latest deployment — 2026-09-10
+
+Release 2.2.4 commit `43baea4c2f6675ff41701779eae32fe2d06758e0` is Live after manual deployment `dep-dahd2rafngtc739155q0`. CI 34497819284 passed; health and authenticated knee search/source retrieval passed. Full authenticated smoke remains pending. See [Release 2.2.4](Release_2.2.4.md). The previous baseline is retained below for audit.
+
+## Previous deployment baseline
 
 EditorLM's protected skill, workflow, tool-guide, capability and impairment-schedule
 service is the Docker service `editorlm-managed-service` on Render (`0.5c-512mb`,

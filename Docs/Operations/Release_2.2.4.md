@@ -17,3 +17,25 @@ Date: 2026-09-10.
 - Installation in the user's project is left to the user as requested.
 
 - Full release gate passed: 588 Node tests, 584 passed, 4 optional skips, zero failures, including all 114 Python service tests with EDITORLM_TEST_SERVICE_PYTHON set to the existing .test-runtime environment. The first run used system Python without httpx; the corrected environment passed without installing dependencies.
+
+## Packaged artifacts
+
+Packaging and verification completed. VSIX integrity, isolated module loading and tokenizer/WASM execution passed; its package version is 2.2.4 and the compiled checker contains the progress-version fix. Windows Inno compilation succeeded. macOS archive integrity and its embedded main VSIX bytes were checked; no installer was executed.
+
+| Artifact | Bytes | SHA-256 |
+|---|---:|---|
+| editorlm-2.2.4.vsix | 19861157 | 64a46b2d6623a9221f3fb23127d4d1338c276bd1e92b460dd009cd77420661ea |
+| EditorLM-Setup-2.2.4.exe | 31572884 | a6658181b7eeb07837c6b5f21445eb3d9abccfd4f5ac7c51cb7159e281787967 |
+| EditorLM-Setup-2.2.4-macOS.zip | 31689566 | 14c95353495fe6a4c30658e8e5377839c719a8308e7ecba7624616798d05ac75 |
+
+Superseded 2.2.3 installers and VSIX were removed after verification. EditorLM-Setup-2.2.2.exe remains because another process holds it open; deletion was attempted without terminating that process. Independently versioned capability/viewer packages were retained.
+
+Release source commit: `43baea4c2f6675ff41701779eae32fe2d06758e0`, pushed to main. Service CI: https://github.com/MarkmanGilad/EditorLM/actions/runs/34497819284 .
+
+## Production deployment
+
+Both required CI jobs passed on release commit 43baea4c2f6675ff41701779eae32fe2d06758e0 (run 34497819284); the automatic deploy job remained disabled/skipped. Render manual exact-commit deployment `dep-dahd2rafngtc739155q0` reached **Deploy succeeded | Live** on the existing managed service. No plan, environment or auto-deploy setting changed.
+
+Production /healthz returned status ok, catalog 55 and dataset 1.0.0. An authenticated lookup through the existing Osmo8 EditorLM connection returned three knee candidates for query ברך (previously empty). A returned child provision was retrieved with view=both. These are targeted live checks, not the full twelve-request authenticated smoke suite. No patient content was read or submitted, and no source processing or embedding was performed.
+
+Next: user installs 2.2.4 and resumes the synthetic index test through the normal project connection. The installed-client reference checker is not claimed verified until that update is installed.
