@@ -24,6 +24,23 @@ class ScheduleStoreTests(unittest.TestCase):
         self.assertEqual(result["sourceLocator"]["startAnchor"], "Seif51")
         self.assertTrue(result["sourceSha256"])
 
+    def test_parent_anatomy_finds_unique_retrievable_child_provisions(self) -> None:
+        for query in ("ברך", "אי יציבות", "כיפוף", "יישור", "כתף", "סוכרת"):
+            with self.subTest(query=query):
+                results = self.store.lookup(query=query, limit=20)["structuredInterpretation"]["results"]
+                self.assertTrue(results)
+                ids = [item["provisionId"] for item in results]
+                self.assertEqual(len(ids), len(set(ids)))
+                for provision_id in ids:
+                    self.assertIn("sourceLocator", self.store.lookup(provision_id=provision_id, view="both"))
+                if query == "ברך":
+                    self.assertTrue(any(item.startswith("פרק חמישי-48-2-") for item in ids))
+
+    def test_anatomy_search_respects_chapter_filter_and_limit(self) -> None:
+        results = self.store.lookup(query="ברך", chapter="פרק חמישי", limit=2)["structuredInterpretation"]["results"]
+        self.assertEqual(len(results), 2)
+        self.assertTrue(all(item["chapter"] == "פרק חמישי" for item in results))
+
     def test_every_provision_id_has_a_digest_checked_html_range(self) -> None:
         source = (self.root.parent.parent / "resources" / "Law" / "DisabilityStatue.html").read_text(encoding="utf-8")
         self.assertEqual(set(self.store.source_locators), self.store.provision_ids)

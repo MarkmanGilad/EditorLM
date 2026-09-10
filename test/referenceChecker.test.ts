@@ -257,3 +257,30 @@ test("HTML references check exact named and ID anchors without claiming viewer n
     assert.match(findings[0]!.reason, /scrolling.*not checked/);
   } finally { await fs.rm(root, {recursive: true, force: true}); }
 });
+
+test("medical progress validates citations without advancing or declaring coverage", async () => {
+  const root = await fixture();
+  const document = "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md";
+  try {
+    const version = await currentSourceVersion(root, source, (await readSourceRegistry(root)).sources[source]!);
+    const marker = (v = version, throughLine = 1) => `<!-- editorlm-medical-progress: ${JSON.stringify({source, version: v, throughLine})} -->`;
+    const scope = `## Approved scope\n\n- \`${source}\`\n\n`;
+    const citation = `\n[sources/report.md#L2-L3]`;
+    const original = scope + marker() + citation;
+    assert.deepEqual((await check(root, original, document)).map(f => f.status), ["valid"]);
+    assert.equal(await fs.readFile(path.join(root, document), "utf8"), original);
+    assert.equal(original.includes("editorlm-source-versions"), false);
+    for (const invalid of [marker() + marker(), marker(version, -1), "<!-- editorlm-medical-progress: broken -->"]) {
+      const findings = await check(root, scope + invalid + citation, document);
+      assert.ok(findings.every(f => f.status === "unverifiable"));
+    }
+    assert.ok((await check(root, marker() + citation, document)).every(f => f.status === "unverifiable"));
+    const conflicting = {...version, canonicalTextSha256: "0".repeat(64)};
+    assert.ok((await check(root, scope + await versions(root) + marker(conflicting) + citation, document)).every(f => f.status === "unverifiable"));
+    assert.deepEqual((await check(root, scope + await versions(root) + marker() + citation, document)).map(f => f.status), ["valid"]);
+    assert.deepEqual((await check(root, scope + marker() + citation)).map(f => f.status), ["unverifiable"]);
+    assert.deepEqual((await check(root, scope + "```\n" + marker() + "\n```" + citation, document)).map(f => f.status), ["unverifiable"]);
+    await fs.writeFile(path.join(root, source), "changed\n");
+    assert.deepEqual((await check(root, original, document)).map(f => f.status), ["stale"]);
+  } finally { await fs.rm(root, {recursive: true, force: true}); }
+});

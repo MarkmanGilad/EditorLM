@@ -73,19 +73,19 @@ class ScheduleStore:
         if not normalized_query:
             raise ValueError("invalid_query")
         candidates: list[dict[str, Any]] = []
-        for chapter, node in self.navigation.items():
+        for provision_id in sorted(self.provision_ids):
+            path = provision_id.split("-")
+            chapter = path[0]
             if chapter_filter and chapter != chapter_filter:
                 continue
-            for current, path in visit(node, [chapter]):
-                text = f"{node_title(current)} {' '.join(path)}"
-                direct_score = match_score(normalized_query, normalize(text))
-                chapter_score = match_score(normalized_query, normalize(self.chapter_descriptions.get(chapter, "")))
-                score = direct_score * 10 + chapter_score
-                if score == 0:
-                    continue
-                resolved_id = nearest_provision_id(path, self.provision_ids)
-                if resolved_id:
-                    candidates.append({"provisionId": resolved_id, "text": text, "score": score})
+            titles = [node_title(node_at(self.full, "-".join(path[:length])) or {})
+                      for length in range(1, len(path) + 1)]
+            text = f"{' '.join(titles)} {' '.join(path)}"
+            direct_score = match_score(normalized_query, normalize(text))
+            chapter_score = match_score(normalized_query, normalize(self.chapter_descriptions.get(chapter, "")))
+            score = direct_score * 10 + chapter_score
+            if score:
+                candidates.append({"provisionId": provision_id, "text": text, "score": score})
         candidates.sort(key=lambda item: (-item["score"], item["text"]))
         return candidates[:limit]
 

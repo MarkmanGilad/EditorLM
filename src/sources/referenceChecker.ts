@@ -77,11 +77,41 @@ export async function checkReferences(root: string, documents: string[]) {
         }
       } catch (error) { metadataError = String(error); add(metadata[0]!.index!, "source versions", "unverifiable", metadataError); }
     }
+    // Progress supplies citation provenance, never a declaration of coverage.
+    // Keep this fallback local to the medical index; do not mutate its markers.
+    const progressVersions = new Map<string, SourceVersion>();
+    if (document === "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md") {
+      const active = activeMarkdown(text);
+      const scope = /^## Approved scope[^\S\r\n]*\r?\n[\s\S]*?(?=^#{1,2} |$(?![\s\S]))/m.exec(active);
+      // activeMarkdown masks inline code, but scope paths are code spans.
+      // Use original bytes at the active section's offsets, excluding fences.
+      const scopeText = scope ? text.slice(scope.index, scope.index + scope[0].length) : "";
+      const approved = new Set([...scopeText.matchAll(/^- `([^`]+)`[^\S\r\n]*$/gm)]
+        .filter(m => active.slice(scope!.index + m.index!, scope!.index + m.index! + 2) === "- ")
+        .map(m => m[1]!.normalize("NFC")));
+      for (const marker of active.matchAll(/<!--\s*editorlm-medical-progress\s*:([\s\S]*?)(?:-->|$)/g)) {
+        try {
+          const data = JSON.parse(marker[1]!);
+          const source = typeof data.source === "string" ? data.source.normalize("NFC") : "";
+          if (!approved.has(source) || canonicalEvidenceSourcePath(source) !== source || !validVersion(data.version)
+            || !Number.isSafeInteger(data.throughLine) || data.throughLine < 0 || progressVersions.has(source)) {
+            throw new Error("Invalid or duplicate medical progress metadata.");
+          }
+          if (versions.has(source) && !sameVersion(versions.get(source)!, data.version)) {
+            throw new Error("Conflicting medical progress and source versions.");
+          }
+          progressVersions.set(source, data.version);
+        } catch (error) {
+          metadataError = String(error);
+          add(marker.index!, "medical progress", "unverifiable", metadataError);
+        }
+      }
+    }
     const inspect = async (source: string, offset: number, raw: string) => {
       if (canonicalEvidenceSourcePath(source) !== source) { add(offset, raw, "not_evidence", "Path is not an allowed evidence source."); return; }
       if (!Object.hasOwn(registry.sources, source)) { add(offset, raw, "unverifiable", "Source is not registered."); return; }
       const implicit = implied.length === 1 && implied[0]!.source === source ? implied[0]!.version : undefined;
-      const version = versions.get(source) ?? implicit;
+      const version = versions.get(source) ?? progressVersions.get(source) ?? implicit;
       if (metadataError || !validVersion(version) || implied.length > 1 || (implicit && versions.has(source) && !sameVersion(implicit, versions.get(source)!))) {
         add(offset, raw, "unverifiable", "Missing or conflicting source version."); return;
       }

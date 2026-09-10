@@ -8,6 +8,9 @@ Document-development [stage 09](../Document_plan/implementation/09_Workflow_Appr
 
 Release **2.1.11** implements [document-development stage 10](../Document_plan/implementation/10_Summary_Waiver_Policy.md), including all implementation-review fixes and catalog 54. Full release verification: 578 Node tests passed, 4 optional skips, zero failures, including 111 Python service tests. Earlier DPAPI/httpx environment blockers are resolved with the correct test environment. VSIX, Windows EXE and macOS ZIP were packaged and verified; installed behavioral acceptance, including stage 9, remains open.
 
+
+Approved source-workflow fixes implemented locally on 2026-09-10 (not packaged or deployed): parent-title regulation search and technical reference validation from medical progress metadata. TypeScript compilation, 15 reference tests and 7 schedule-store tests passed; 5 API tests skipped. See [medical organization development record](../Document_plan/implementation/05_Medical_Organization.md) and [Osmo8 feasibility evidence](../Document_plan/implementation/11_Codex_Feasibility_Report.md).
+
 ## How this folder is organized
 
 - **Stage numbers are permanent identifiers.** A stage keeps its number wherever the file lives, because roughly 370 references across the documentation name stages by number.
