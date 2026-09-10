@@ -1,6 +1,6 @@
 # EditorLM Repository Context
 
-- [Release 2.1.11](Operations/Release_2.1.11.md): summary policy and review fixes; verified VSIX, Windows EXE and macOS ZIP, full passing Node/Python release checks and artifact hashes. Supersedes 2.1.10 packages; installation and hosted deployment remain open.
+- [Release 2.1.11](Operations/Release_2.1.11.md): summary policy and review fixes; verified VSIX, Windows EXE and macOS ZIP, full passing Node/Python release checks and artifact hashes. Supersedes 2.1.10 packages. Server commit 36511c8 is Live with catalog 54; public health/auth rejection verified, full authenticated smoke and installed acceptance remain open.
 
 - [Release 2.1.10](Operations/Release_2.1.10.md): verified candidate with corrected installer order, one shared extension build, no medical-index migration, regression tests and SHA-256 hashes. No installation or hosted deployment.
 
@@ -14,7 +14,7 @@
 
 - Medical evidence visibility: the working index belongs in `work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md`; managed guidance includes mandatory original PDF page links alongside line citations, with explicit limits on link verification, readable headings, selected-provision HTML links, and document/page labels with validated hidden source-line references (requires client 2.1.3; unreleased). Implemented locally, not yet published; see [Medical Organization](Document_plan/implementation/05_Medical_Organization.md).
 
-- [Summary Waiver Policy](Document_plan/implementation/10_Summary_Waiver_Policy.md): packaged as 2.1.11 with catalog 54. Content-bound policies, signed managed identity, atomic completion, Node-only reconciliation, retired summaries, map parity and all five review fixes. Release checks: 578 Node passed, 4 optional skips, 111 Python passed; earlier environment blockers resolved. Installed behavioral acceptance and deployment remain open. New modules: `src/sources/summaryPolicy.ts`, `src/capabilities/managedSourceIdentities.ts`; coverage in `test/summaryWaiver.test.ts` and `test/regulationsProcessing.test.ts`.
+- [Summary Waiver Policy](Document_plan/implementation/10_Summary_Waiver_Policy.md): packaged as 2.1.11 with catalog 54. Content-bound policies, signed managed identity, atomic completion, Node-only reconciliation, retired summaries, map parity and all five review fixes. Release checks: 578 Node passed, 4 optional skips, 111 Python passed; earlier environment blockers resolved. Server deployed at 36511c8; full authenticated smoke and installed behavioral acceptance remain open. New modules: `src/sources/summaryPolicy.ts`, `src/capabilities/managedSourceIdentities.ts`; coverage in `test/summaryWaiver.test.ts` and `test/regulationsProcessing.test.ts`.
 
 - [Release 2.1.2](Operations/Release_2.1.2.md): resilient shared registry locks, dedicated busy errors, automatic helper refresh, and HTML viewer defaults.
 - [Release 2.1.1](Operations/Release_2.1.1.md): correct metadata-only PDF readiness and actionable extraction/schedule errors from the Osmo 6 user test.

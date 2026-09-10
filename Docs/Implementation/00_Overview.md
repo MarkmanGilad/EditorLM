@@ -2,7 +2,7 @@
 
 This folder holds the delivered implementation stages and the pointer to the Accounts and Billing track. Each stage is a separate document so it can be reviewed, approved, implemented and verified independently. This document is the authoritative completion register; it replaced the former Stage 15 ledger, which is archived.
 
-Latest packaged and locally verified release candidate: **2.1.11**, with verified existing RTF 3.3.5 and Office 0.86.3 packages. See [Release 2.1.11](../Operations/Release_2.1.11.md). Automated tests and local packaging are complete; installed behavioral acceptance and hosted deployment remain open. Historical entries retain their original stage numbering; [Release Readiness](../Operations/Release_Readiness.md) holds the remaining gates.
+Latest packaged and locally verified release candidate: **2.1.11**, with verified existing RTF 3.3.5 and Office 0.86.3 packages. See [Release 2.1.11](../Operations/Release_2.1.11.md). Automated tests and local packaging are complete; server commit 36511c8 is Live with catalog 54; full authenticated smoke and installed behavioral acceptance remain open. Historical entries retain their original stage numbering; [Release Readiness](../Operations/Release_Readiness.md) holds the remaining gates.
 
 Document-development [stage 09](../Document_plan/implementation/09_Workflow_Approval_Boundaries.md) now has local workflow/skill approval boundaries and loading tests. Behavioral acceptance and service deployment remain open; client 2.1.9 packages the corresponding project-map clarification; hosted guidance remains undeployed.
 

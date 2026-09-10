@@ -26,3 +26,9 @@ Summary-waiver policy is bound to source content, with signed managed-source ide
 | `release/EditorLM-Setup-2.1.11-macOS.zip` | 31686372 | `0e576405e35a1c4c145726be5e03b92ede4c44fec8b1beb04f7ea1c4dd47d0d9` |
 
 Next: run behavioral acceptance in a dedicated test project; managed-service deployment remains a separate action.
+
+## Production deployment — 2026-09-10
+
+The user subsequently approved server deployment. Skill-service CI run [34476800078](https://github.com/MarkmanGilad/EditorLM/actions/runs/34476800078) passed, including service tests, container build and Windows publisher checks. The existing Render service was manually deployed at exact commit `36511c881ae1b95a6b9d8ad6d7bb8d05212a3ebd`; [deployment dep-daha5cqjnfac738v8rug](https://dashboard.render.com/web/srv-dach3sifngtc73dfthc0/deploys/dep-daha5cqjnfac738v8rug) reports **Deploy succeeded | Live** (31.8 seconds). The previous live commit was `aa2523c86c24026fe7ca3d0ce405968202046ea8`.
+
+Post-deployment HTTPS checks passed: HTTP 200 with status `ok`, catalog `54`, dataset `1.0.0`; unauthenticated skill access returned HTTP 401. No hosting configuration, deployment trigger, database or Edge Function was changed. The full authenticated content smoke remains pending: no test-account token was supplied for this run. Use the documented hidden-input smoke wrapper; never place a token in chat. Installed behavioral acceptance remains open.
