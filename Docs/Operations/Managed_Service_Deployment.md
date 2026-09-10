@@ -5,9 +5,9 @@
 EditorLM's protected skill, workflow, tool-guide, capability and impairment-schedule
 service is the Docker service `editorlm-managed-service` on Render (`0.5c-512mb`,
 Frankfurt, service `srv-dach3sifngtc73dfthc0`), served at the stable origin
-`https://skills.editorlm.com`. It is Live at commit `36511c881ae1b95a6b9d8ad6d7bb8d05212a3ebd` (2.1.11); `/healthz` reports
-`skillCatalogRevision 54` and `datasetVersion 1.0.0`, and unauthenticated requests
-are refused with HTTP 401. Manual deployment `dep-daha5cqjnfac738v8rug` succeeded on 2026-09-10 after [release CI](https://github.com/MarkmanGilad/EditorLM/actions/runs/34476800078) passed. Public health and unauthenticated rejection were verified; the full authenticated content check remains pending because no test-account token was supplied for this run. The extension ships that origin as the default of
+`https://skills.editorlm.com`. It is Live at commit `3c720a0912bba6199a5f849327b1919b5b16d763` (2.2.1); `/healthz` reports
+`skillCatalogRevision 55` and `datasetVersion 1.0.0`, and unauthenticated requests
+are refused with HTTP 401. Manual deployment `dep-dahbtelbedkc73a0qh4g` succeeded on 2026-09-10 after [release CI](https://github.com/MarkmanGilad/EditorLM/actions/runs/34488998207) passed. Public health and unauthenticated rejection were verified; the full authenticated content check remains pending because no test-account token was supplied for this run. The extension ships that origin as the default of
 `editorlm.skillServiceUrl`; testers configure no hostname or key.
 
 The service holds only `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in Render's

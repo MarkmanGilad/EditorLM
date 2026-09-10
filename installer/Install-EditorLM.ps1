@@ -594,6 +594,13 @@ function Install-ProfileExtension([string]$CodeCommand, [string]$Extension, [str
   }
 }
 
+function Assert-ProfileExtensionVersion([string]$CodeCommand, [string]$Extension, [string]$Version) {
+  $result = Invoke-VsCodeCliCapture $CodeCommand @("--profile", $editorLmProfile, "--list-extensions", "--show-versions")
+  if ($result.ExitCode -ne 0 -or "$Extension@$Version" -notin $result.Output) {
+    throw "Required extension '$Extension' version '$Version' was not installed in the EditorLM profile. Run this installer again; updating only the EditorLM VSIX does not update its bundled viewers."
+  }
+}
+
 function Initialize-EditorLmActivationRequest {
   $script:activationNonce = [Guid]::NewGuid().ToString()
   $script:activationReceiptPath = Join-Path $env:TEMP "EditorLM-extension-activation-$activationNonce.json"
@@ -767,6 +774,7 @@ try {
 
   Install-ProfileExtension $codeCommand $rtfVsix "EditorLM RTF Markdown Editor" -Force
   Install-ProfileExtension $codeCommand $officeVsix "EditorLM Office Viewer" -Force
+  Assert-ProfileExtensionVersion $codeCommand "editorlm.office-open-xml-viewer" "0.86.4"
 
   Remove-LegacyProfileExtension $codeCommand "imfing.office-viewer-vscode"
 

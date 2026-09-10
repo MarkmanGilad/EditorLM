@@ -1951,6 +1951,8 @@ test("the canonical Windows installer opens one setup window and installs the ad
   assert.match(macInstaller, /install_profile_extension "\$CODE_COMMAND" "\$SCRIPT_DIR\/editorlm-office-0\.86\.4\.vsix" "EditorLM Office Viewer" force/);
   assert.ok(macInstaller.indexOf('"EditorLM Office Viewer" force') < macInstaller.indexOf('remove_legacy_profile_extension "$CODE_COMMAND" "silurus.office-open-xml-viewer"'));
   assert.ok(installer.indexOf('Install-ProfileExtension $codeCommand $officeVsix') < installer.indexOf('Remove-LegacyProfileExtension $codeCommand "silurus.office-open-xml-viewer"'));
+  assert.match(installer, /Install-ProfileExtension \$codeCommand \$officeVsix "EditorLM Office Viewer" -Force\s+Assert-ProfileExtensionVersion \$codeCommand "editorlm.office-open-xml-viewer" "0\.86\.4"/);
+  assert.match(macInstaller, /"EditorLM Office Viewer" force\s+verify_profile_extension_version "\$CODE_COMMAND" "editorlm.office-open-xml-viewer" "0\.86\.4"/);
   assert.match(macInstaller, /install_profile_extension "\$CODE_COMMAND" "pdconsec\.vscode-print" "Print" force/);
   assert.match(installer, /Remove-LegacyProfileExtension \$codeCommand "imfing\.office-viewer-vscode"/);
   assert.match(installer, /Required extension '\$requiredExtension' was not verified/);

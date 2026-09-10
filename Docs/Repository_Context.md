@@ -1,10 +1,12 @@
 # EditorLM Repository Context
 
+- [Release 2.2.2](Operations/Release_2.2.2.md): full installers require Office Viewer 0.86.4; version-check regressions and release verification. Catalog 55 deployed at 3c720a0; public health/auth rejection verified, full authenticated smoke and behavioral acceptance open.
+
 - [Release 2.2.1](Operations/Release_2.2.1.md): Office Viewer 0.86.4 parser-asset loading fix; reproduced worker HTTP failure, browser regression, packaging checks and installer hashes.
 
-- [Release 2.2.0](Operations/Release_2.2.0.md): medical gap-review continuation fix, packaging verification and artifact hashes; managed catalog 55 requires separate deployment and behavioral acceptance.
+- [Release 2.2.0](Operations/Release_2.2.0.md): medical gap-review continuation fix, packaging verification and artifact hashes; catalog 55 subsequently deployed at 3c720a0, behavioral acceptance remains open.
 
-- [Release 2.1.11](Operations/Release_2.1.11.md): summary policy and review fixes; verified VSIX, Windows EXE and macOS ZIP, full passing Node/Python release checks and artifact hashes. Supersedes 2.1.10 packages. Server commit 36511c8 is Live with catalog 54; public health/auth rejection verified, full authenticated smoke and installed acceptance remain open.
+- [Release 2.1.11](Operations/Release_2.1.11.md): summary policy and review fixes; verified VSIX, Windows EXE and macOS ZIP, full passing Node/Python release checks and artifact hashes. Historical deployment of catalog 54; superseded by catalog 55 at 3c720a0.
 
 - [Release 2.1.10](Operations/Release_2.1.10.md): verified candidate with corrected installer order, one shared extension build, no medical-index migration, regression tests and SHA-256 hashes. No installation or hosted deployment.
 

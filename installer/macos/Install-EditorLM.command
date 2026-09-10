@@ -379,6 +379,15 @@ install_profile_extension() {
   fi
 }
 
+verify_profile_extension_version() {
+  local code_command="$1" extension="$2" version="$3" installed_versions
+  installed_versions="$("$code_command" --profile "$EDITORLM_PROFILE" --list-extensions --show-versions)" || return 1
+  if ! /usr/bin/grep -Fxq "$extension@$version" <<< "$installed_versions"; then
+    echo "Required extension '$extension' version '$version' was not installed in the EditorLM profile. Run the full installer again."
+    return 1
+  fi
+}
+
 remove_legacy_profile_extension() {
   local code_command="$1" extension="$2"
   if ! "$code_command" --profile "$EDITORLM_PROFILE" --list-extensions | /usr/bin/grep -Fxq "$extension"; then
@@ -409,6 +418,7 @@ CURRENT_STEP="Installing supporting extensions"
 set_welcome_content 2
 install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-rtf-3.3.5.vsix" "EditorLM RTF Markdown Editor" force
 install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-office-0.86.4.vsix" "EditorLM Office Viewer" force
+verify_profile_extension_version "$CODE_COMMAND" "editorlm.office-open-xml-viewer" "0.86.4"
 install_profile_extension "$CODE_COMMAND" "pdconsec.vscode-print" "Print" force
 remove_legacy_profile_extension "$CODE_COMMAND" "imfing.office-viewer-vscode"
 
