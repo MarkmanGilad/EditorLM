@@ -24,3 +24,6 @@ __pycache__/
 # Supabase CLI's local project-link cache
 gateway/supabase/.temp/
 supabase/.temp/
+
+# Dropbox conflict copies are never source inputs
+*conflicted copy*

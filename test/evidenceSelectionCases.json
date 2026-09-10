@@ -919,5 +919,180 @@
         }
       ]
     }
+  },
+  {
+    "name": "v4 mixed sources",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 4,
+      "outputPath": "work/packet.pdf",
+      "index": {
+        "title": "Contents"
+      },
+      "sections": [
+        {
+          "id": "back",
+          "title": "Back",
+          "summary": "Findings",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "Approved evidence"
+            },
+            {
+              "sourcePath": "sources/other.pdf",
+              "pageNumber": 2,
+              "reason": "Approved evidence"
+            }
+          ],
+          "documents": [
+            {
+              "id": "visit1",
+              "title": "Imaging report",
+              "date": "2019",
+              "dateType": "test",
+              "summary": "Possible root involvement.",
+              "sourceLabel": "Medical record",
+              "kind": "document",
+              "firstOccurrence": 1,
+              "lastOccurrence": 2,
+              "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "v4 missing documents",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 4,
+      "outputPath": "work/packet.pdf",
+      "index": {
+        "title": "Contents"
+      },
+      "sections": [
+        {
+          "id": "back",
+          "title": "Back",
+          "summary": "Findings",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "Approved evidence"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 2,
+              "reason": "Approved evidence"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "v4 duplicate document id",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 4,
+      "outputPath": "work/packet.pdf",
+      "index": {
+        "title": "Contents"
+      },
+      "sections": [
+        {
+          "id": "back",
+          "title": "Back",
+          "summary": "Findings",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "Approved evidence"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 2,
+              "reason": "Approved evidence"
+            }
+          ],
+          "documents": [
+            {
+              "id": "visit1",
+              "title": "Imaging report",
+              "date": "2019",
+              "dateType": "test",
+              "summary": "Possible root involvement.",
+              "sourceLabel": "Medical record",
+              "kind": "document",
+              "firstOccurrence": 1,
+              "lastOccurrence": 1,
+              "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001"
+            },
+            {
+              "id": "visit1",
+              "title": "Imaging report",
+              "date": "2019",
+              "dateType": "test",
+              "summary": "Possible root involvement.",
+              "sourceLabel": "Medical record",
+              "kind": "document",
+              "firstOccurrence": 2,
+              "lastOccurrence": 2,
+              "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "v4 unknown document field",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 4,
+      "outputPath": "work/packet.pdf",
+      "index": {
+        "title": "Contents"
+      },
+      "sections": [
+        {
+          "id": "back",
+          "title": "Back",
+          "summary": "Findings",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "Approved evidence"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 2,
+              "reason": "Approved evidence"
+            }
+          ],
+          "documents": [
+            {
+              "id": "visit1",
+              "title": "Imaging report",
+              "date": "2019",
+              "dateType": "test",
+              "summary": "Possible root involvement.",
+              "sourceLabel": "Medical record",
+              "kind": "document",
+              "firstOccurrence": 1,
+              "lastOccurrence": 2,
+              "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001",
+              "unexpected": true
+            }
+          ]
+        }
+      ]
+    }
   }
 ]

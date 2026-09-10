@@ -76,3 +76,5 @@ Publication is offline: `build-capability-packages.cjs` and `build-ocr-language-
 ## Verification
 
 Automated coverage verifies PowerShell parsing, canonical packaging names, absence of hidden-window P/Invoke, consent-before-activation ordering, Workspace Trust safety, fresh request validation, exclusive receipt creation, activation wiring, the profile Copilot default and its guards, sandbox-harness preparation, and both language selectors. The full TypeScript suite and packaging checks must pass before release artifacts are retained. Clean-machine visual acceptance remains a [Release Readiness](Release_Readiness.md) gate.
+
+Packaging reuses one extension build: `npm run package:release` builds RTF, Office and the main VSIX once and assembles Windows. `npm run package:installer` only assembles from those existing packages; it does not refresh them. To also assemble macOS with identical VSIX bytes, run `npm run package:macos` afterward without rebuilding the extensions.

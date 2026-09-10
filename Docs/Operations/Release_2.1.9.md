@@ -1,5 +1,7 @@
 # Release 2.1.9 — Workflow approval boundaries
 
+> **Superseded as an acceptance candidate — 2026-09-10.** The existing 2.1.9 packages predate the installer-order fix, packaging changes and removal of medical-index migration. Do not use them for stage 08 acceptance check 9.1. The verification and hashes below describe those historical packages, not the corrected working tree. The replacement candidate **2.1.10** has now been built and verified from the corrected source; see [Release 2.1.10](Release_2.1.10.md).
+
 ## Changes
 
 - Processing completes source summaries, embedding and the approved medical evidence index. An impairment summary is created or updated only when explicitly requested; an argument can use complete indexed evidence without an extra summary file.

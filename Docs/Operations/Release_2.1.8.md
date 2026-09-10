@@ -42,10 +42,14 @@ Initial sandbox runs could not access DPAPI or resolve esbuild's ancestor paths;
 
 ## User acceptance and deployment
 
-The concrete manual checklist is in [stage 08, section 9](../Document_plan/implementation/08_Medical_Evidence_Integration.md). Check installation/version identity, visible medical-index migration, PDF/HTML/Markdown navigation from Word and RTF, save/reload and a real approved evidence packet.
+The concrete manual checklist is in [stage 08, section 9](../Document_plan/implementation/08_Medical_Evidence_Integration.md). Check installation/version identity, the visible medical-index path in a new project, PDF/HTML/Markdown navigation from Word and RTF, save/reload and a real approved evidence packet.
 
-The local managed-service catalog remains 48; tool guide 1.0.18, evidence-packet 1.0.6 and Finalize 1.0.12 require client 2.1.5 or newer. Client 2.1.8 satisfies that requirement. Service changes remain local and require a separately approved exact-commit deployment after compatible-client acceptance. Do not claim that installing the extension updates hosted instructions. Workflow-approval and summary-waiver plans remain unimplemented.
+At the time of the 2.1.8 build, the local managed-service catalog was 48; tool guide 1.0.18, evidence-packet 1.0.6 and Finalize 1.0.12 require client 2.1.5 or newer. Client 2.1.8 satisfies that requirement. Service changes remain local and require a separately approved exact-commit deployment after compatible-client acceptance. Do not claim that installing the extension updates hosted instructions. Workflow-approval and summary-waiver plans remain unimplemented.
 
 Local `file:` links are not portable to another computer. A regulation subsection without its own HTML anchor cannot receive an exact jump. The historic overnight interruption is not diagnosed by this release. Existing user outputs will be updated only within a separately approved scope after acceptance.
 
 The release source, versions and verification record are retained in a local commit; no push or deployment is part of this release operation.
+
+Review on 2026-09-10 found that legacy Office removal preceded the main extension upgrade. The source fix is recorded in document-plan implementation 08, section 10; the historical binaries and hashes in this report do not include it. A newly versioned and verified installer is required to accept that upgrade fix.
+
+Product decision on 2026-09-10: medical-index migration was removed from current source because the application has not shipped. Migration entries above describe historical 2.1.8 behavior only; current acceptance uses new projects (implementation 08, section 11).

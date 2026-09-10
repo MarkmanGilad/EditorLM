@@ -61,7 +61,7 @@ class EvidenceTest(unittest.TestCase):
               [('office', 'office'), ('style', 'style'), ('table', 'table'), ('text', 'text'), ('fo', 'xsl-fo-compatible')]}
         xml = '''<office:document-content xmlns:office="{office}" xmlns:style="{style}" xmlns:table="{table}" xmlns:text="{text}" xmlns:fo="{fo}" xmlns:xlink="http://www.w3.org/1999/xlink">
         <office:automatic-styles><style:style style:name="Cell" style:family="table-cell"><style:table-cell-properties fo:background-color="#eef4ff"/></style:style></office:automatic-styles>
-        <office:body><table:table><table:table-header-rows><table:table-row><table:table-cell table:style-name="Cell"><text:p>Title</text:p><text:p><text:a xlink:href="https://editorlm.invalid/target/toc/0">1</text:a></text:p></table:table-cell></table:table-row></table:table-header-rows></table:table></office:body></office:document-content>'''.format(**ns)
+        <office:body><office:text><table:table><table:table-header-rows><table:table-row><table:table-cell table:style-name="Cell"><text:p>Title</text:p><text:p><text:a xlink:href="https://editorlm.invalid/target/toc/0">1</text:a></text:p></table:table-cell></table:table-row></table:table-header-rows></table:table><text:p/></office:text></office:body></office:document-content>'''.format(**ns)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'navigation.odt'
             with zipfile.ZipFile(path, 'w') as archive:
@@ -73,10 +73,37 @@ class EvidenceTest(unittest.TestCase):
                 root = ET.fromstring(archive.read('content.xml'))
             self.assertIsNotNone(root.find('.//table:table-header-rows', ns))
             self.assertEqual(root.find('.//text:a', ns).get('{http://www.w3.org/1999/xlink}href'), 'https://editorlm.invalid/target/toc/0')
+            trailing = root.find('office:body/office:text', ns)[-1]
+            self.assertEqual(trailing.get(f'{{{ns["text"]}}}style-name'), 'EditorLmTrailingParagraph')
+            self.assertEqual(len(trailing), 0)
             styles = root.find('office:automatic-styles', ns)
             cell = next(s for s in styles if s.get(f'{{{ns["style"]}}}name') == 'EditorLmCell0')
             self.assertEqual(cell.find('style:table-cell-properties', ns).get(f'{{{ns["fo"]}}}background-color'), '#eef4ff')
             self.assertEqual(root.find('.//style:table-row-properties', ns).get(f'{{{ns["fo"]}}}keep-together'), 'always')
+
+    def test_writer_trailing_paragraph_only_minimizes_empty_content(self):
+        office = 'urn:oasis:names:tc:opendocument:xmlns:office:1.0'
+        style = 'urn:oasis:names:tc:opendocument:xmlns:style:1.0'
+        table = 'urn:oasis:names:tc:opendocument:xmlns:table:1.0'
+        text = 'urn:oasis:names:tc:opendocument:xmlns:text:1.0'
+        fo = 'urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0'
+        for content, minimized in [('', True), ('Meaningful text', False), ('<text:bookmark text:name="anchor"/>', False)]:
+            with self.subTest(content=content), tempfile.TemporaryDirectory() as tmp:
+                xml = f'<office:document-content xmlns:office="{office}" xmlns:style="{style}" xmlns:table="{table}" xmlns:text="{text}"><office:automatic-styles/><office:body><office:text><table:table/><text:p>{content}</text:p></office:text></office:body></office:document-content>'
+                target = Path(tmp) / 'navigation.odt'
+                with zipfile.ZipFile(target, 'w') as archive:
+                    archive.writestr('content.xml', xml)
+                pdf.keep_table_rows(target)
+                with zipfile.ZipFile(target) as archive:
+                    root = ET.fromstring(archive.read('content.xml'))
+                paragraph = root.find(f'{{{office}}}body/{{{office}}}text')[-1]
+                self.assertEqual(paragraph.get(f'{{{text}}}style-name') == 'EditorLmTrailingParagraph', minimized)
+                if minimized:
+                    props = root.find(f'{{{office}}}automatic-styles/{{{style}}}style/{{{style}}}paragraph-properties')
+                    self.assertEqual(props.get(f'{{{fo}}}line-height'), '1pt')
+                else:
+                    original = ET.fromstring(xml).find(f'{{{office}}}body/{{{office}}}text')[-1]
+                    self.assertEqual(ET.tostring(paragraph), ET.tostring(original))
 
     def setUp(self):
         runtime = patch.dict(os.environ, {'EDITORLM_MANAGED_RUNTIME': sys.executable,

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assemble an approved schema-3 selection; render only generated front matter."""
+"""Assemble an approved schema-3 or schema-4 selection; render only generated front matter."""
 import argparse
 from contextlib import contextmanager
 from datetime import datetime, timezone

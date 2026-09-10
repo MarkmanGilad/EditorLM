@@ -767,7 +767,6 @@ try {
 
   Install-ProfileExtension $codeCommand $rtfVsix "EditorLM RTF Markdown Editor" -Force
   Install-ProfileExtension $codeCommand $officeVsix "EditorLM Office Viewer" -Force
-  Remove-LegacyProfileExtension $codeCommand "silurus.office-open-xml-viewer"
 
   Remove-LegacyProfileExtension $codeCommand "imfing.office-viewer-vscode"
 
@@ -780,6 +779,7 @@ try {
 
   Initialize-EditorLmActivationRequest
   Install-ProfileExtension $codeCommand $vsixFiles[0].FullName "EditorLM from $($vsixFiles[0].Name)" -Force
+  Remove-LegacyProfileExtension $codeCommand "silurus.office-open-xml-viewer"
 
   $currentStepName = "Verifying the installed extensions"
   Publish-InstallerStatus -Message $currentStepName

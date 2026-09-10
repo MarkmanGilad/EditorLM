@@ -2190,8 +2190,8 @@ test("the macOS beta installer uses the verified single-window flow and preserve
   assert.match(builder, /0o100755/);
   assert.match(builder, /create_system = 3/);
   assert.match(manifest.scripts["package:macos"], /build-macos-installer\.py/);
-  assert.match(manifest.scripts["package:release"], /build-installer\.ps1/);
-  assert.doesNotMatch(manifest.scripts["package:release"], /build-macos-installer\.py/); // Mac deferred by product decision.
+  assert.match(manifest.scripts["package:release"], /npm run package:installer/);
+  assert.doesNotMatch(manifest.scripts["package:release"], /package:macos/); // Mac remains an explicit packaging step.
 });
 
 test("EditorLM opens its welcome page only until the project is initialized", () => {

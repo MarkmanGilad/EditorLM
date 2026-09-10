@@ -38,3 +38,24 @@ with tempfile.TemporaryDirectory() as directory:
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
   assert.match(result.stdout, /profile-update-passed/);
 });
+
+test("upgrade removes the legacy Office dependency only after replacing EditorLM", async () => {
+  for (const [file, core, removal] of [
+    ["installer/Install-EditorLM.ps1", 'Install-ProfileExtension $codeCommand $vsixFiles[0].FullName', 'Remove-LegacyProfileExtension $codeCommand "silurus.office-open-xml-viewer"'],
+    ["installer/macos/Install-EditorLM.command", 'install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-$EDITORLM_VERSION.vsix"', 'remove_legacy_profile_extension "$CODE_COMMAND" "silurus.office-open-xml-viewer"'],
+  ]) {
+    const text = await (await import("node:fs/promises")).readFile(file!, "utf8");
+    assert.ok(text.indexOf(core!) >= 0);
+    assert.ok(text.indexOf(removal!) > text.indexOf(core!), file);
+  }
+});
+
+test("platform packaging consumes the same prebuilt extension set", async () => {
+  const manifest = JSON.parse(await (await import("node:fs/promises")).readFile("package.json", "utf8"));
+  for (const name of ["package:installer", "package:macos"]) {
+    assert.doesNotMatch(manifest.scripts[name], /package:(rtf|office|vsix)/);
+  }
+  for (const name of ["rtf", "office", "vsix"]) {
+    assert.equal(manifest.scripts["package:release"].split(`npm run package:${name}`).length, 2);
+  }
+});

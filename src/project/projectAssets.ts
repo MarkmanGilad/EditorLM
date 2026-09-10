@@ -6,7 +6,8 @@ import type { ProjectLayoutVersion } from "../core/projectLayout.js";
 import { atomicWrite } from "../shared/atomicWrite.js";
 import { readProjectCapabilities, writeProjectCapabilities, capabilityMapSection, medicalCapabilityId, type AgentHost } from "../capabilities/projectState.js";
 import { syncUserSkillEnvelopes } from "./userSkills.js";
-import { migrateMedicalEvidence, MEDICAL_EVIDENCE_INDEX } from "./medicalEvidence.js";
+
+const MEDICAL_EVIDENCE_INDEX = "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md";
 
 const assetRoot = path.join(__dirname, "..", "..", "..", "resources", "project-shell");
 const managedToolAssets = [
@@ -51,9 +52,7 @@ export async function refreshManagedProjectMap(projectRoot: string, layoutVersio
     path.join(projectRoot, ".editorlm", "PROJECT_MAP.md"),
     layoutVersion,
   );
-  const migration = await migrateMedicalEvidence(projectRoot);
   const target = path.join(projectRoot, ".editorlm", "PROJECT_MAP.md");
-  if (migration === "conflict") await fs.appendFile(target, "\nMedical evidence migration needs review: the visible work index and a legacy hidden copy differ. Keep the visible index active; ask the agent to reconcile the preserved legacy content before continuing classification.\n");
   await fs.appendFile(target, capabilityMapSection(await readProjectCapabilities(projectRoot)), "utf8");
 }
 
