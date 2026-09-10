@@ -8,6 +8,22 @@ import test from "node:test";
 import { restoreEditorLmWorkflowDefaults } from "../src/project/projectInitializer.js";
 import { initializeTestProject as initializeProject } from "./projectFixture.js";
 
+test("summary-waiver guidance keeps required-source gates and tool-owned policy metadata", async () => {
+  const base = "gateway/skill-service";
+  const [corpus, processing, workflow, guide] = await Promise.all([
+    "skills/source-processing/references/corpus-map.md", "skills/source-processing/SKILL.md", "workflow/WORKFLOW.md", "tool-guide/TOOL_GUIDE.md",
+  ].map(file => readFile(join(base, file), "utf8")));
+  assert.match(corpus!, /^## Summary policy$/m);
+  const completion = processing!.split("## 3. Complete")[1]!.split("## 4. Respond")[0]!;
+  assert.match(completion, /Create one combined `GENERAL_SUMMARY.md` only when required/);
+  assert.match(workflow!, /3\. \*\*Source Processing\*\*[^\n]*A valid law\/regulation waiver requires current canonical text, locations and description instead of a summary/);
+  assert.match(guide!, /valid law\/regulation waivers do not/);
+  assert.match(corpus!, /Omit `sourceSha256` and `decidedAt` from the policy input/);
+  assert.match(guide!, /the tool stamps the verified version hash and current time/);
+  assert.match(corpus!, /All decisions are bound to `sourceSha256`/);
+  assert.match(corpus!, /Missing or stale canonical text, locations, OCR review or unresolved pages still block completion/);
+});
+
 test("Python managed service validates skill and impairment-schedule stores", async () => {
   await new Promise<void>((resolve, reject) => {
     const child = spawn(process.env.EDITORLM_TEST_SERVICE_PYTHON ?? "python", ["-m", "unittest", "discover", "-p", "test_*.py"], { cwd: join(process.cwd(), "gateway", "skill-service"), stdio: "inherit" });

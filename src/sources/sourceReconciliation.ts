@@ -3,11 +3,13 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 
 import { processBasicSourcePath, removeBasicSourcePath } from "./basicProcessing.js";
+import type { SourceRegistrationOptions } from "../capabilities/managedSourceIdentities.js";
 
 export interface SourceReconciliationState {
   timer?: ReturnType<typeof setTimeout>;
   run: Promise<void>;
   pending: Map<string, SourceWatcherChange>;
+  registrationOptions?: SourceRegistrationOptions;
 }
 
 type SourceWatcherChange = "upsert" | "remove";
@@ -39,7 +41,7 @@ export function scheduleSourceReconciliation(
     const pending = [...state.pending.entries()];
     state.pending.clear();
     state.run = state.run
-      .then(() => runSourceReconciliation(root, pending, provider))
+      .then(() => runSourceReconciliation(root, pending, provider, state.registrationOptions))
       .catch((error) => reportSourceReconciliationError(error));
   }, 750);
 }
@@ -48,6 +50,7 @@ async function runSourceReconciliation(
   root: vscode.Uri,
   pending: ReadonlyArray<readonly [string, SourceWatcherChange]>,
   provider: SourceReconciliationRefresher,
+  options?: SourceRegistrationOptions,
 ): Promise<void> {
   if (!await pathExists(path.join(root.fsPath, "AGENTS.md"))) {
     return;
@@ -56,7 +59,7 @@ async function runSourceReconciliation(
     if (change === "remove") {
       await removeBasicSourcePath(root.fsPath, relativePath);
     } else {
-      await processBasicSourcePath(root.fsPath, relativePath);
+      await processBasicSourcePath(root.fsPath, relativePath, options);
     }
   }
   provider.refresh();

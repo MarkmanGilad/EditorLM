@@ -1815,7 +1815,7 @@ test("source reconciliation registers moved folders, refreshes changes, and remo
 test("opening an initialized project queues its existing directly readable sources", async () => {
   const extensionSource = await readFile("src/extension.ts", "utf8");
   const reconciliationSource = await readFile("src/sources/sourceReconciliation.ts", "utf8");
-  assert.match(extensionSource, /processExistingBasicTextSources\(existingRoot\.fsPath\)/);
+  assert.match(extensionSource, /processExistingBasicTextSources\(existingRoot\.fsPath, sourceReconciliation\.registrationOptions\)/);
   assert.match(extensionSource, /pathExists\(path\.join\(existingRoot\.fsPath, "AGENTS\.md"\)\)/);
   assert.match(extensionSource, /sourceWatcher\.onDidCreate\(\(uri\) =>/);
   assert.match(extensionSource, /sourceWatcher\.onDidChange\(\(uri\) =>/);
@@ -1824,7 +1824,7 @@ test("opening an initialized project queues its existing directly readable sourc
   assert.match(extensionSource, /scheduleSourceReconciliation\(uri, "remove", provider, sourceReconciliation\)/);
   assert.match(reconciliationSource, /relativePath === "sources" \|\| relativePath\.startsWith\("sources\/"\)/);
   assert.match(reconciliationSource, /state\.run = state\.run/);
-  assert.match(reconciliationSource, /processBasicSourcePath\(root\.fsPath, relativePath\)/);
+  assert.match(reconciliationSource, /processBasicSourcePath\(root\.fsPath, relativePath, options\)/);
   assert.match(reconciliationSource, /removeBasicSourcePath\(root\.fsPath, relativePath\)/);
 });
 

@@ -17,8 +17,8 @@ Use this route for text, Markdown, code, Office files, HTML, spreadsheets, and P
 
 ## 3. Create the combined summary
 
-- Follow the Combined summary rules in Source Processing; write `.editorlm/knowledge/documents/<source-id>/GENERAL_SUMMARY.md`.
+- Check Summary policy in Corpus Map first. For a waived law/regulation, report description and current readiness without a summary. Otherwise follow the Combined summary rules in Source Processing; write `.editorlm/knowledge/documents/<source-id>/GENERAL_SUMMARY.md`. Ordinary HTML and legal commentary still require summaries.
 
 ## 4. Update the corpus
 
-Load `editorlm-corpus`, then report description, the combined summary path, context and completion through `editorlm_update_source_record` with the source version. Do not edit the map or completion markers. If no unresolved content remains, immediately activate `editorlm-embedding` and embed the exact completed source paths before replying; do not offer embedding as a choice. Use Resolve Unclear Sources only when unresolved content prevents that continuation.
+Load `editorlm-corpus`, then report description and completion with the source version and policy-appropriate fields through `editorlm_update_source_record`. Do not edit the map or completion markers. If no unresolved content remains, immediately activate `editorlm-embedding` and embed the exact completed source paths before replying; do not offer embedding as a choice. Use Resolve Unclear Sources only when unresolved content prevents that continuation.

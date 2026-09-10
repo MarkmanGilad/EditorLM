@@ -8,6 +8,7 @@
 - Keep one `<!-- editorlm-source-versions: {"schemaVersion":1,"sources":{...}} -->` comment. Each decoded NFC source path maps to the exact `{sourceSha256, canonicalTextSha256}` returned when read.
 - Recheck every affected citation before changing a source's recorded version. Never relabel old findings with a fresh hash.
 - Registered source summaries use `[L12-L25]` and their registry version instead; do not duplicate metadata.
+- For a waived law/regulation, use the corpus description, bounded canonical search and available retrieval tools, then verify against the original. No summary is required; the description and search results are navigation, not evidence. Follow Corpus Map's Summary policy.
 - Only code spans and fenced blocks are literal examples. Indentation alone does not hide citations; fence indented code examples. A citation used as a link label is checked both as a citation and a link.
 - Run `editorlm_check_references` with `documents` for technical checks. Resolve reported failures; report unchecked or stale items honestly. This does not verify claims.
 - Use explicit working anchors such as `<a id="editorlm-findings"></a>` and `#editorlm-findings`; do not invent heading slugs.

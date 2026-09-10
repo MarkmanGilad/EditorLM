@@ -4,7 +4,7 @@ from uuid import uuid4
 
 try:
     from fastapi.testclient import TestClient
-    from app import app
+    from app import app, store
 except ModuleNotFoundError:
     TestClient = None  # type: ignore[assignment,misc]
     app = None
@@ -17,7 +17,7 @@ class ScheduleAppTests(unittest.TestCase):
         self.client = TestClient(app)
         self.headers = {
             "Authorization": "Bearer test-token",
-            "X-EditorLM-Client-Version": "1.4.0",
+            "X-EditorLM-Client-Version": store.manifest["minimumClientVersion"],
             "X-EditorLM-Capability-Version": "1.0.0",
             "X-Client-Request-Id": str(uuid4()),
         }

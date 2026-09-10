@@ -1,6 +1,6 @@
 import { readSourcePathCollisions, type PathCollisionStatus } from "../sources/sourceDiscovery.js";
 import { existingProjectPath, withProjectPathCache } from "../shared/projectPaths.js";
-import { readSourceRegistry, sourceComplete, currentSourceVersion, sameVersion, type RegistryRecord } from "../sources/sourceRegistry.js";
+import { readSourceRegistry, sourceComplete, registeredComplete, currentSourceVersion, sameVersion, type RegistryRecord } from "../sources/sourceRegistry.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { canonicalEvidenceSourcePath, readProjectLayoutVersion, requireCanonicalEvidenceSourcePaths } from "../core/projectLayout.js";
@@ -46,11 +46,12 @@ export async function readCorpusProcessingStatus(projectRoot: string): Promise<C
   const registeredPaths = validatedRegistryPaths(registry, layoutVersion);
   const complete = await Promise.all(registeredPaths.map(source => sourceComplete(root, source, registry.sources[source]!)));
   const completedPaths = registeredPaths.filter((_, i) => complete[i]);
+  const reconciledRegistry = await readSourceRegistry(root);
   // Map presence is diagnostic only; completion never depends on generated Markdown.
   const corpusMap = await readCorpusMap(root);
   const mappedSourcePaths = registeredPaths.filter(source => corpusMap.includes(source));
   const ready = await Promise.all(completedPaths.map(async source => {
-    try { await loadEmbeddableSourceRecord(root, source, registry.sources[source]); return true; }
+    try { await loadEmbeddableSourceRecord(root, source, reconciledRegistry.sources[source]); return true; }
     catch { return false; }
   }));
   const readyCount = ready.filter(Boolean).length;
@@ -85,14 +86,16 @@ export async function loadEmbeddableSources(projectRoot: string, requestedPaths?
     if (!record || !await sourceComplete(root, relativePath, record)) {
       throw new Error(`Source Processing is not complete or current for the selected source: ${relativePath}`);
     }
-    sources.push(await loadEmbeddableSourceRecord(root, relativePath, record));
   }
+  // One post-reconciliation snapshot for the selected scope, not one registry read per source.
+  const reconciledRegistry = await readSourceRegistry(root);
+  for (const relativePath of selected) sources.push(await loadEmbeddableSourceRecord(root, relativePath, reconciledRegistry.sources[relativePath]));
   return sources;
   });
 }
 
 async function loadEmbeddableSourceRecord(root: string, relativePath: string, record: SourceRecord | undefined): Promise<EmbeddableSource> {
-  if (!record || record.lastAttempt?.outcome !== "processed" || !record.lastProcessed) {
+  if (!record || !registeredComplete(record) || !record.lastProcessed) {
     throw new Error(`Source is not registered and ready: ${relativePath}`);
   }
   const originalPath = await existingProjectPath(root, relativePath);

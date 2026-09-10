@@ -5,6 +5,8 @@
 
 ## Semantic fallback
 
+- Preparation of a registered regulations copy follows Corpus Map's Summary policy. A valid managed waiver requires no summary or extra waiver decision; conversion, embedding, structured lookup and original-wording checks still apply.
+
 - If structured lookup is empty or ambiguous, check whether the regulations are already embedded in this project. If not, recommend processing and embedding them through `editorlm-source-processing`; wait for approval before adding them.
 - Search embedded regulations with `semantic_search_sources`, scoped to their exact registered path under `sources/`.
 - Send minimal diagnosis, anatomy, function, symptom, or deficit terms; never patient identifiers or narratives.

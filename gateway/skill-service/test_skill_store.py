@@ -10,6 +10,22 @@ class SkillStoreTests(unittest.TestCase):
         self.root = Path(__file__).resolve().parent
         self.store = SkillStore(self.root)
 
+    def test_summary_waiver_contract_survives_full_skill_delivery(self) -> None:
+        corpus = self.store.load("editorlm-corpus").body
+        processing = self.store.load("editorlm-source-processing").body
+        workflow = self.store.load_project_workflow("windows").body
+        guide = self.store.load_project_tool_guide("windows").body
+        self.assertIn("## Summary policy", corpus)
+        self.assertIn("Omit `sourceSha256` and `decidedAt` from the policy input", corpus)
+        self.assertIn("Never invent a user request", corpus)
+        complete = processing.split("## 3. Complete", 1)[1].split("## 4. Respond", 1)[0]
+        self.assertIn("Create one combined `GENERAL_SUMMARY.md` only when required", complete)
+        self.assertIn("A valid law/regulation waiver requires current canonical text, locations and description instead of a summary", workflow)
+        self.assertIn("valid law/regulation waivers do not", guide)
+        self.assertIn("the tool stamps the verified version hash and current time", guide)
+        self.assertIn("Judgments, opinions, contracts, pleadings, commentary", corpus)
+        self.assertIn("Missing or stale canonical text, locations, OCR review or unresolved pages still block completion", corpus)
+
     def test_every_skill_delivers_its_complete_current_instructions(self) -> None:
         # Check the actual served payload, not a phrase-matching proxy for agent behavior.
         for name, record in self.store.manifest["skills"].items():

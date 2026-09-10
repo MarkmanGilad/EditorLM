@@ -16,6 +16,7 @@ import { readProjectSettings } from "../core/projectSettings.js";
 import { validateOcrLanguages } from "../core/languages.js";
 import { readSourceText, correctDirectSourceText, type SourceTextRequest } from "../sources/sourceText.js";
 import { sourceSummaryDirectory, validateContextSummaries, registeredComplete, sourceComplete } from "../sources/sourceRegistry.js";
+import { currentSummaryRequirement, summaryWaived, type SummaryRequirement } from "../sources/summaryPolicy.js";
 import { checkReferences } from "../sources/referenceChecker.js";
 import { assertDeliveryMarkdown } from "../shared/markdownReferences.js";
 import { safeProjectFile } from "../sources/sourceRegistry.js";
@@ -44,7 +45,7 @@ export interface SourcePageOpener {
 export class ManagedToolService {
   constructor(private readonly projectRoot: string, private readonly openSourcePage: SourcePageOpener) {}
 
-  async sourceProcessingStatus(source?: string): Promise<{ sources: Array<{ path: string; physicalPaths?: string[]; format?: string; state: string; unresolvedPages?: number | null; supersededCorrection?: unknown; version?: SourceVersion; refreshError?: string; errorCode?: string; error?: string; nextAction?: string }>; excludedCount: number }> {
+  async sourceProcessingStatus(source?: string): Promise<{ sources: Array<{ path: string; physicalPaths?: string[]; format?: string; state: string; unresolvedPages?: number | null; supersededCorrection?: unknown; version?: SourceVersion; summaryRequirement?: SummaryRequirement; refreshError?: string; errorCode?: string; error?: string; nextAction?: string }>; excludedCount: number }> {
     const selected = source === undefined ? undefined : this.evidenceSource(source);
     const files = selected ? [selected] : await collectFiles(this.projectRoot);
     const layoutVersion = await readProjectLayoutVersion(this.projectRoot);
@@ -57,7 +58,7 @@ export class ManagedToolService {
     inventory.unsupported = inventory.unsupported.filter(item => !blocked.has(item.path));
     const registry = await readSourceRegistry(this.projectRoot);
     const records = registry.sources ?? {};
-    const sources: Array<{ path: string; physicalPaths?: string[]; format?: string; state: string; unresolvedPages?: number | null; supersededCorrection?: unknown; version?: SourceVersion; refreshError?: string; errorCode?: string; error?: string; nextAction?: string }> = await Promise.all(inventory.unprocessed.map(async ({ path: sourcePath }) => {
+    const sources: Array<{ path: string; physicalPaths?: string[]; format?: string; state: string; unresolvedPages?: number | null; supersededCorrection?: unknown; version?: SourceVersion; summaryRequirement?: SummaryRequirement; refreshError?: string; errorCode?: string; error?: string; nextAction?: string }> = await Promise.all(inventory.unprocessed.map(async ({ path: sourcePath }) => {
       const job = await this.ocrJob(sourcePath);
       if (job?.status === "running" && job.pid && processExists(job.pid)) {
         return { path: sourcePath, format: getSourceFormat(sourcePath), state: "processing", nextAction: "editorlm_get_source_processing_status" };
@@ -107,15 +108,20 @@ export class ManagedToolService {
         if (expected && (!item.version || sourceVersionMismatch(record, item.version)) && item.state !== "processing") {
           item.state = "stale";
           item.nextAction = isDirectTextSourcePath(item.path)
-            ? "Re-register the changed source, then recheck its summary and report with editorlm_update_source_record."
-            : "Reprocess the changed source with editorlm_extract_source or editorlm_start_source_ocr, then recheck its summary.";
+            ? "Re-register the changed source, then check its current summary policy and report with editorlm_update_source_record."
+            : "Reprocess the changed source with editorlm_extract_source or editorlm_start_source_ocr, then check its current summary policy.";
         } else if (record.lastAttempt?.outcome === "processed" && record.lastProcessed?.canonicalTextSha256
           && !item.nextAction && item.state !== "processing") {
           const complete = selected ? await sourceComplete(this.projectRoot, item.path, record) : registeredComplete(record);
           item.state = complete ? "complete" : "canonically_complete";
           item.nextAction = complete ? "editorlm_embed_sources"
-            : "Read the canonical text and finish or recheck the combined summary and description; report with editorlm_update_source_record.";
+            : summaryWaived(record)
+              ? currentSummaryRequirement(record)?.reason === "managed_source"
+                ? "Check this source with editorlm_get_source_processing_status using source to reconcile managed readiness; no summary is required."
+                : "Check canonical readiness and report a current description, version and complete with editorlm_update_source_record; no summary is required."
+              : "Read the canonical text and finish or recheck the combined summary and description; report with editorlm_update_source_record.";
         }
+        item.summaryRequirement = currentSummaryRequirement(selected ? (await readSourceRegistry(this.projectRoot)).sources[item.path] ?? record : record);
       }
     }
     sources.push(...collisions);
@@ -125,7 +131,7 @@ export class ManagedToolService {
   async extractSource(source: string): Promise<unknown> {
     const sourcePath = this.evidenceSource(source);
     if (await this.hasCanonicalOcr(sourcePath)) {
-      throw new ManagedToolError("source_already_processed", "This source already has verified canonical OCR text. Continue with summaries, corpus mapping, and embedding; do not extract it again.");
+      throw new ManagedToolError("source_already_processed", "This source already has verified canonical OCR text. Continue with its registered summary policy, corpus mapping, and embedding; do not extract it again.");
     }
     return this.run("extract-source.py", ["--source", sourcePath]);
   }
@@ -201,8 +207,9 @@ export class ManagedToolService {
     const version = await currentSourceVersion(this.projectRoot, sourcePath, record);
     const refreshError = await reconcileSourceVersion(this.projectRoot, sourcePath, record, version);
     await validateContextSummaries(this.projectRoot, sourcePath, record);
-    return { source: sourcePath, record: (await readSourceRegistry(this.projectRoot)).sources[sourcePath], version,
-      summaryPaths: { combined: `${sourceSummaryDirectory(sourcePath)}/GENERAL_SUMMARY.md`, contexts: `${sourceSummaryDirectory(sourcePath)}/contexts/<id>.md` },
+    const current = (await readSourceRegistry(this.projectRoot)).sources[sourcePath]!;
+    return { source: sourcePath, record: current, version,
+      summaryPaths: summaryWaived(current) ? {} : { combined: `${sourceSummaryDirectory(sourcePath)}/GENERAL_SUMMARY.md`, contexts: `${sourceSummaryDirectory(sourcePath)}/contexts/<id>.md` },
       ...(refreshError ? { refreshError } : {}) };
   }
 

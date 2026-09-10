@@ -4,6 +4,8 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { Dirent } from "node:fs";
 import { textLines } from "../shared/textLines.js";
+import { readManagedSourceIdentities, type SourceRegistrationOptions } from "../capabilities/managedSourceIdentities.js";
+import { applyManagedSummaryRequirement, type ManagedSourceIdentity } from "./summaryPolicy.js";
 
 import { getSourceFormat, isDirectTextSourcePath, isSupportedSourcePath, type SourceFormat } from "../shared/sourceFormats.js";
 import { canonicalEvidenceSourcePath, isEvidenceSourcePath, readProjectLayoutVersion, type ProjectLayoutVersion } from "../core/projectLayout.js";
@@ -60,6 +62,15 @@ export function isBasicTextSource(relativePath: string): boolean {
 export async function processBasicTextSource(
   projectRoot: string,
   relativePath: string,
+  options?: SourceRegistrationOptions,
+): Promise<BasicProcessingResult> {
+  return processBasicTextSourceWithIdentities(projectRoot, relativePath, await readManagedSourceIdentities(projectRoot, options));
+}
+
+async function processBasicTextSourceWithIdentities(
+  projectRoot: string,
+  relativePath: string,
+  identities: readonly ManagedSourceIdentity[],
 ): Promise<BasicProcessingResult> {
   const layoutVersion = await readProjectLayoutVersion(projectRoot);
   const canonicalPath = canonicalEvidenceSourcePath(relativePath, layoutVersion);
@@ -90,6 +101,7 @@ export async function processBasicTextSource(
       && existingProcessed.sourceSha256 === existing.sourceSha256
       && existingProcessed.sourceSizeBytes === sourceStats.size
       && Math.abs(existingProcessed.sourceModifiedAtMs - sourceStats.mtimeMs) < 1) {
+      if (identities.some(identity => applyManagedSummaryRequirement(existing, identity))) await saveSourceRegistry(projectRoot, registry);
       return { outcome: "processed", relativePath };
     }
     const sourceSha256 = await fileSha256(sourcePath);
@@ -101,8 +113,9 @@ export async function processBasicTextSource(
     if (existing && existingProcessed
       && existing.sourceSha256 === sourceSha256
       && existingProcessed.sourceSha256 === sourceSha256) {
+      const policyChanged = identities.some(identity => applyManagedSummaryRequirement(existing, identity));
       const recovering = existing.lastAttempt.outcome !== "processed";
-      if (recovering || existingProcessed.sourceModifiedAtMs !== sourceStats.mtimeMs || existingProcessed.sourceSizeBytes !== sourceStats.size) {
+      if (policyChanged || recovering || existingProcessed.sourceModifiedAtMs !== sourceStats.mtimeMs || existingProcessed.sourceSizeBytes !== sourceStats.size) {
         existingProcessed.sourceModifiedAtMs = sourceStats.mtimeMs;
         existingProcessed.sourceSizeBytes = sourceStats.size;
         if (recovering) existing.lastAttempt = { at: now, outcome: "processed" };
@@ -149,6 +162,7 @@ export async function processBasicTextSource(
       registry.sources[relativePath].navigation.complete = false;
       registry.sources[relativePath].navigation.stale = true;
     }
+    for (const identity of identities) applyManagedSummaryRequirement(registry.sources[relativePath]!, identity);
     const refreshError = await writeProcessingState(registryPath, logPath, registry, {
       at: now,
       relativePath,
@@ -184,17 +198,18 @@ export async function processBasicTextSource(
   });
 }
 
-export async function processExistingBasicTextSources(projectRoot: string): Promise<BasicProcessingResult[]> {
+export async function processExistingBasicTextSources(projectRoot: string, options?: SourceRegistrationOptions): Promise<BasicProcessingResult[]> {
   const layoutVersion = await readProjectLayoutVersion(projectRoot);
   const sourcesDirectory = path.join(projectRoot, "sources");
   const relativePaths = await collectSupportedSourcePaths(sourcesDirectory, "sources", layoutVersion);
   await removeMissingSourceRecords(projectRoot, new Set(relativePaths));
-  return processBasicSourcePaths(projectRoot, relativePaths);
+  return processBasicSourcePaths(projectRoot, relativePaths, options);
 }
 
 export async function processBasicSourcePath(
   projectRoot: string,
   relativePath: string,
+  options?: SourceRegistrationOptions,
 ): Promise<BasicProcessingResult[]> {
   const layoutVersion = await readProjectLayoutVersion(projectRoot);
   const normalizedPath = relativePath === "sources"
@@ -218,7 +233,7 @@ export async function processBasicSourcePath(
 
   if (sourceStats.isFile()) {
     return isSupportedSourcePath(normalizedPath)
-      ? [await processBasicTextSource(projectRoot, normalizedPath)]
+      ? [await processBasicTextSource(projectRoot, normalizedPath, options)]
       : [];
   }
   if (!sourceStats.isDirectory()) {
@@ -226,7 +241,7 @@ export async function processBasicSourcePath(
   }
 
   const relativePaths = await collectSupportedSourcePaths(absolutePath, normalizedPath, layoutVersion);
-  return processBasicSourcePaths(projectRoot, relativePaths);
+  return processBasicSourcePaths(projectRoot, relativePaths, options);
 }
 
 export async function removeBasicSourcePath(
@@ -250,10 +265,12 @@ export async function removeBasicSourcePath(
 async function processBasicSourcePaths(
   projectRoot: string,
   relativePaths: readonly string[],
+  options?: SourceRegistrationOptions,
 ): Promise<BasicProcessingResult[]> {
   const results: BasicProcessingResult[] = [];
+  const identities = relativePaths.length ? await readManagedSourceIdentities(projectRoot, options) : [];
   for (const relativePath of relativePaths) {
-    results.push(await processBasicTextSource(projectRoot, relativePath));
+    results.push(await processBasicTextSourceWithIdentities(projectRoot, relativePath, identities));
   }
   return results;
 }

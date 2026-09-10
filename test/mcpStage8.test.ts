@@ -327,7 +327,9 @@ test("managed skills preserve the OCR triage, later visual-review, and finalizat
   assert.match(visualSources, /more than 20% low-confidence content tokens/);
   assert.doesNotMatch(visualSources, /Hebrew or handwriting-heavy scans, use .*Agent Vision mode/);
   assert.match(visualSources, /do not call `editorlm_extract_source` or `editorlm_start_source_ocr`/);
-  assert.match(sourceProcessing, /report its path and completion through `editorlm_update_source_record`, then embed it immediately/);
+  assert.match(sourceProcessing, /check Summary policy first/);
+  assert.match(sourceProcessing, /report description\/version\/completion without a summary/);
+  assert.match(sourceProcessing, /Then embed the completed source immediately/);
   assert.match(sourceProcessing, /searchable Markdown headings by chapter, witness or topic/);
   assert.match(sourceProcessing, /all contexts known during initial processing together/);
   assert.match(sourceProcessing, /Only after initial processing is complete/);

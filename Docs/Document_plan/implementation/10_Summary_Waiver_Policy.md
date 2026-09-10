@@ -1,139 +1,180 @@
-# Stage 10 — Summary Waiver Policy
+# שלב 10 — מדיניות פטור מסיכומי חוקים ותקנות
 
-**Status: approved design direction; implementation plan only.** Updated 2026-09-09 after the owner's review. No source code, managed skill, project state, installer or live service has been changed as part of this plan. This document replaces the former `no-summary-reference-plan` appendix in Stage 19.
+- **מצב:** מומש מקומית בקוד ובהנחיות במועמד מקור 2.1.11; בדיקות ותנאי הקבלה מפורטים בסוף המסמך. לא נארז או הופץ. המימוש החל בהוראת המשתמש לפני השלמת הקבלה ההתנהגותית של שלב 9; בדיקה זו נותרה פתוחה.
+- **הפניה:** [מבט־העל](00_Corpus_and_Source_Summaries_Update.md), סעיפים 1–2, 4–5 ו־7; [שלב 3](03_Source_Summaries.md), סעיף ב. החריג מתקן במפורש את דרישת הסיכום הגורפת במסמכים אלה, וממומש כעת בקוד המקומי; הפצה מחייבת לקוח תואם.
+- **סדר:** לאחר [שלב 9](09_Workflow_Approval_Boundaries.md) ולפני [שלב 11](11_Subagents_and_Parallel_Processing.md). אין תלות בהאצלה או בניתוב מודלים.
+- **מטרה:** לוותר על מעבר סיכום מלא של נוסח חוק או תקנות כשהניווט נעשה בטקסט הקנוני, בחיפוש, בהטמעה ובכלים הייעודיים הזמינים. אימות הנוסח וההפניות נשאר במקור.
+- **גבול:** אין מיגרציה או תמיכה בהרגלי ניווט ישנים; אין שינוי במודל ההטמעה, בחיוב, בווקטורים, בחיפוש המובנה או בצופה. אין אישור לעיבוד פרויקט משתמש, להתקנה או לפריסה.
 
-- **Development sequence:** scheduled after [Stage 9 — Workflow Approval Boundaries](09_Workflow_Approval_Boundaries.md), before [Stage 11 — Subagents and Parallel Processing](11_Subagents_and_Parallel_Processing.md). Added to the numbered backlog on 2026-09-10; implementation remains pending.
+## א. מדיניות והנחיות הסוכן
 
-## Purpose and rationale
+### תחולה ומקור ההחלטה
 
-Avoid creating summaries when the text of a law or regulation is better navigated through the existing structured tools, text search and local embeddings. Retain the original for exact wording and citations. General and project-directed summaries remain the default for ordinary sources.
+| מקור ההחלטה | פעולה ומועד | סיבה ברישום |
+| --- | --- | --- |
+| EditorLM | פטור אוטומטי בעת רישום עותק תואם של התקנות המנוהלות תחת `sources/`, לפי digest הנכס של רכיב `project-assets` במניפסט שחרור מאומת בחתימה | `managed_source` |
+| הסוכן | סיווג נוסח חוק או תקנות לאחר המרה ובתוך עיבוד שאושר, ודיווח פטור בכלי העדכון | `law_default` |
+| המשתמש | דרישה מפורשת לסיכום או לפטור עבור חוק או תקנות מזוהים; הסוכן מדווח אותה והיא גוברת על ברירות המחדל | `user_decision` |
 
-Measured in Osmo 5 using `cl100k_base`:
-- Main regulations summary: 13,210 bytes, 977 whitespace-separated words, 6,711 tokens.
-- Eighteen legacy section summaries: 14,138 bytes, 1,121 words, 7,378 tokens.
-- Total summary text: 27,348 bytes and **14,089 tokens**.
-- Canonical regulations text: 433,040 bytes, 46,381 words, **229,641 tokens**.
+- הפטור חל על נוסח חוקים ותקנות עצמם, לרבות תוספת או לוח הכלולים בהם. אין הרחבה אוטומטית לפסקי דין, חוות דעת, חוזים, כתבי טענות, פרשנות או צווים כקטגוריה נפרדת. מסמך מעורב או עמום נשאר חייב בסיכום.
+- הצופה רושם קבצים ומטא־נתונים בלבד; הסוכן אינו רושם מקורות ואינו מפעיל סיווג תוכן בצופה.
+- סיווג הסוכן משתמש בקריאה תחומה לאחר ההמרה: טווח הפתיחה הראשון של עד 200 שורות קנוניות וחיפוש כותרות/סעיפים באמצעות כלי החיפוש הקיים, עם פלט מוגבל. מתעדים את הגרסה וטווחי השורות שעליהם נשען הסיווג. אם אלה אינם מספיקים, אין פטור אוטומטי; המשך קריאה ממוקדת נעשה רק במסגרת ההיקף המאושר. אין מעבר על כל המקור לצורך סיווג.
+- החלטת משתמש מתקבלת כדיווח הסוכן דרך `editorlm_update_source_record`, עם ציטוט מדויק של הבקשה במטא־נתונים. הכלי בודק שדות, היקף וקדימות; הוא אינו מאמת באופן עצמאי שהציטוט אכן נאמר בשיחה. אין ערוץ הסכמה נוסף או הבטחה טכנית להוכחת הסכמה.
+- הפטור מבטל רק חובת סיכום. נשארות בדיקות גרסה, המרה מלאה, קנוני, מיקומים, סקירת OCR וחוסרים, וכן אימות ראיות והפניות. אישור הכללת התקנות בקורפוס נשאר נפרד מהפטור האוטומטי.
+- למקור פטור אין סיכומי הקשר פעילים. בקשה לסיכום, לרבות הקשר חדש, עוברת תחילה ל־`required` ואז למסלול הסיכום המשולב הרגיל; רק אחריו ניתן לדווח הקשר מאוחר. שינוי נושא כשלעצמו אינו מבטל פטור.
 
-These are file token counts, not an audit of billed agent usage. Producing a full-coverage summary requires reading the approximately 230,000-token source; repeated context and incremental updates can add work. This policy avoids that summarization pass, not the local conversion or embedding work.
+### ניווט ללא קובץ הודעה
 
-There is also a source-fidelity reason: summarizing legislation paraphrases wording that must ultimately be checked and cited from the original. Stage 19 distinguishes structured/navigation material from original wording; a summary cannot substitute for the law. This does not mean summaries have no navigation value, but for these sources the owner has chosen existing retrieval routes instead of maintaining an additional paraphrase.
+- לא יוצרים `REFERENCE_GUIDE.md`, הודעה ב־`GENERAL_SUMMARY.md` או שדה `referenceGuidePath`. שורת המדיניות במפת הקורפוס היא התצוגה היחידה הנגזרת מהרישום.
+- למפה מתווספים רק מצב הסיכום וסיבת המדיניות, לצד התיאור וקישורי המקור והקנוני הקיימים. שני המחוללים קוראים את הרישום בלבד; אין להוסיף להם קריאת אינדקס ההטמעה או מצב היכולות. הסוכן בודק מסלולי שליפה זמינים דרך `editorlm_project_status` ומדריך הכלים, ואינו מסיק זמינות או השלמת הטמעה מהפטור.
+- במקור פטור `generalSummaryPath` אינו פעיל; ניסיון לדווח אותו או `contextSummary` נדחה בשגיאה מפורשת. תוצרים קיימים נשמרים ללא שינוי, ורישומם מועבר לשדה ההיסטוריה היחיד `navigation.retiredSummaries`. הוא שומר את נתיבי הסיכומים, גרסאותיהם וטביעותיהם, כולל סיכומי הקשר שהוצאו משימוש פעיל. שני מחוללי המפה, בדיקות המוכנות ו־`referenceChecker` מתעלמים משדה זה כניווט פעיל או כמקור לייחוס אוטומטי של הפניות; הוא אינו נכלל ב־`summaryPaths` הפעילים.
+- ביטול הפטור אינו מוחק סיכומים או וקטורים ואינו מכריז שסיכומים היסטוריים תקפים. הסוכן רשאי לבדוק אותם ולדווח מחדש במסלול הרגיל.
+- ההטמעה כבר קוראת קנוני בלבד; זו תכונה קיימת לשימור בבדיקות, ולא שינוי חדש של החרגת הודעה.
 
-## Policy and eligibility
+### שינויים מתוכננים בסקילס ובהנחיות
 
-Three decision origins share one source-record policy:
+הנתיבים בטבלה יחסיים ל־`gateway/skill-service/`, אלא אם צוין אחרת. ההנחיות עודכנו מקומית; השרת הפעיל לא עודכן.
 
-| Origin | Default decision | Reason |
-|---|---|---|
-| EditorLM | Automatically waive the managed impairment schedule at installation/project upgrade, based on deterministic managed-source identity | `managed_source` |
-| Agent | Waive the identified text of a law or regulation during authorized source preparation/agent registration | `law_default` |
-| User | Explicitly require or waive a summary for an identified law or regulation; overrides defaults | `user_decision` |
+| קובץ | שינוי במימוש |
+| --- | --- |
+| `skills/source-processing/SKILL.md` | מסלול התקנות האופציונלי: העתקה מאושרת, רישום הצופה, בדיקת המדיניות, המרה ותיאור ללא סיכום כשיש פטור; סיווג תחום, קדימות משתמש וחידוש עבודה ללא המצאת סיכום חסר. |
+| `skills/source-processing/references/convertible-sources.md` | בדיקת מדיניות לפני כתיבת סיכום; HTML רגיל ופרשנות נשארים במסלול הרגיל. |
+| `skills/source-processing/references/corpus-map.md` | חוזה השדות, דיווח השלמת מקור פטור, הגרסה והתיאור; עדכון הגדרות `processedSources` ו־`embeddableSources`, מסלול חידוש עבודה וביטול הפטור לפני סיכומי הקשר. |
+| `workflow/WORKFLOW.md`, `tool-guide/TOOL_GUIDE.md` | חריג מפורש לדרישת סיכום משולב, חוזה כלי העדכון וגבול האמון בדיווח המשתמש; הבחנה בין פטור, השלמת המרה ומוכנות להטמעה. |
+| `skills/embedding/SKILL.md` | קבלת מוכנות תקפה לפי המדיניות עם ניווט עדכני. קנוני כקלט וטביעת `fingerprintSource(path, text)` נשמרים בבדיקות רגרסיה; שינוי מדיניות ממילא אינו משנה את טביעת הווקטורים ואינו מצריך שינוי במנגנון שימושם החוזר. |
+| `skills/draft/references/source-references.md` | במקור פטור: מפה וחיפוש/כלים זמינים, קנוני, ואז מקור לאימות. תיאור ותוצאת חיפוש אינם ראיה. |
+| `skills/project-subject/SKILL.md` | שינוי נושא אינו יוצר חובת סיכום למקור פטור; בקשת משתמש לסיכום משנה את המדיניות. |
+| `skills/medical-evidence-classification/SKILL.md`, `skills/medical-evidence-classification/references/impairment-schedule.md` | שימור חיפוש מובנה, חלופה סמנטית ובדיקת נוסח מקור; פטור לתקנות המזוהות אינו דורש אישור פטור נוסף. |
+| `skills/evidence-review/references/legal-and-disability.md` | הבחנה בין נוסח חוק למסמך משפטי אחר; היעדר סיכום פטור אינו פער ראיות. |
+| סקילס `research`, `evidence-review`, `review`, `finalize`, `medical-committee-argument` | תיקון דרישות סיכום עצמאיות ככל שקיימות, ללא החלשת מוכנות רגילה או שכפול המדיניות. |
+| `AGENTS.md`, `CLAUDE.md` במאגר ומקורות ההנחיות ב־`resources/project-shell/` | יישור דרישות הסיכום הגורפות לחריג; שימור רישום ללא קריאת תוכן ומעטפות ניתוב קצרות. |
 
-Proposed record field:
-`summaryRequirement: { status: "required" | "waived", decidedBy: "editorlm" | "agent" | "user", reason: "managed_source" | "law_default" | "user_decision", ...decisionMetadata }`.
+## ב. חוזה הנתונים והשינויים בכלים ובקוד
 
-Decision metadata records a concise explanation, source identity/version used for the decision and, where applicable, the user-decision reference or content locations supporting classification. Fixed reasons map to the corresponding origin; arbitrary combinations are rejected. An absent policy means `required`. This is a recorded policy, not a new search tool and not a summary-completion marker.
+### מיקום המדיניות והזהות
 
-### Managed source
+המדיניות נשמרת דווקא ב־`navigation.summaryRequirement`, ולא ברמת רשומת המקור. הסכמה הבאה מתארת נתונים שמורים: כלי העדכון המקומי משלים `sourceSha256` מתוך ה־`version` המאומת וחותם `decidedAt` בשעת השמירה. הסוכן אינו שולח שני שדות אלה; סכמת MCP אינה כוללת אותם בקלט, ודיווח מפורש שלהם נדחה בהודעה מנחה. האימות המחמיר של הטביעה ופורמט הזמן נשאר לנתונים השמורים.
 
-EditorLM applies the waiver without asking the agent or the user for a waiver decision. Identity must match the trusted managed `SOURCE_VERSION` and expected content digest; filename, directory or a self-authored marker is insufficient. Existing user decisions, including `required`, take precedence even for this source.
+```ts
+summaryRequirement: {
+  status: "required" | "waived",
+  decidedBy: "editorlm" | "agent" | "user",
+  reason: "managed_source" | "law_default" | "user_decision",
+  sourceSha256: string,
+  decidedAt: string,
+  explanation: string,
+  userRequestQuote?: string,
+  classification?: { version: SourceVersion, lineRanges: string[] },
+  managedAsset?: { packageId: string, packageVersion: string, sourceVersion: string, sha256: string }
+}
+```
 
-Installation/upgrade establishes the managed default and applies it to an existing matching registered copy; subsequent registration of a matching managed copy inherits it automatically. Do not create a second corpus source merely to store a policy. If an implementation needs to retain a default before any source is registered, use managed asset metadata and materialize the source-record policy on registration. This does not itself authorize adding a source, conversion or provider work. Keep the established source-inclusion approval boundary separate from the automatic waiver.
+- היעדר מדיניות פירושו `required`. מאמתים צירופי מקור/סיבה קבועים ואת המטא־נתונים המתאימים; החלטת משתמש מחייבת ציטוט, החלטת סוכן מחייבת מיקומי סיווג, והענקת החלטה מנוהלת מחייבת זהות ממניפסט שחרור מאומת בחתימה.
+- **הכרעה מאושרת:** כל החלטה, לרבות `user_decision`, נשמרת ברשומת המקור וקשורה ל־`sourceSha256` שבו נקבעה. שינוי תוכן מבטל אותה וחוזרים לברירות המחדל; החלטת משתמש אינה עוברת למסמך חלופי באותו נתיב. שינוי קנוני בלבד מבטל מוכנות וגרסת ניווט, אך אינו מבטל מדיניות שטביעת המקור שלה לא השתנתה.
+- הסרת קובץ מוחקת את הרשומה ואת ההחלטה באמצעות מסלול ההסרה הקיים. ברישום מחדש, גם של אותם בתים באותו נתיב, מופעלות ברירות המחדל מחדש והמשתמש רשאי להצהיר שוב. אין שימור החלטות לפי נתיב, מאגר החלטות לפי טביעה או רשומות חסרות; אין שינוי בסינון קוראי `registry.sources` לצורך זה.
+- קדימות עבור טביעת מקור תואמת: משתמש, זהות מנוהלת תקפה, סיווג סוכן. עדכון אוטומטי אינו יכול לדרוס החלטת משתמש תקפה. רק מסלול פנימי שאימת את מניפסט השחרור והתאמת טביעת המקור רשאי להעניק `decidedBy: "editorlm"`.
+- ביטול מדיניות בשינוי `sourceSha256` מרוכז בעוזר משותף אחד ב־Node ובמקבילה אחת ב־Python. `markSourceVersionStale`, בדיקת הגרסה ב־`saveSourceRegistry`, הרישום ב־`basicProcessing` ו־`save_registry_state` משתמשים בחוזה זה; אין לשכפל לוגיקת ביטול בכל נקודת כניסה. בודקים את המדיניות העדכנית מול הטביעה שנצפתה לאחר מיזוג, כך שצילום ישן לא ישיב החלטה שבוטלה.
 
-### Laws and regulations only
+### המקור המנוהל — התקנת נכס לעומת רישום מקור
 
-The waiver policy is limited to the text of laws and regulations themselves. An appendix or schedule contained in such a law or regulation, including the impairment schedule, follows that source; it is not a separate eligible document category. Do not extend eligibility to orders or other legal instruments as independent categories. Recognize the document from content such as its official title and provision structure, and record the evidence for that classification. A filename, directory, extension, or a mention of a law is not enough. Ambiguous or mixed commentary/document collections remain `required` until resolved.
+- המנגנון הפעיל הוא `src/capabilities/service.ts`, רכיב `project-assets` של `medical.il-disability`, עם כתיבה מנוהלת ב־`src/capabilities/ownedAssets.ts` וקבלה ב־`.editorlm/state/asset-receipts.json`.
+- הנכס מותקן ב־`.editorlm/law/impairment-schedule/`. הוא מחוץ ל־`sources/` ואינו רשום בקורפוס. התקנה/עדכון יכולת שומרים נכס וזהות בלבד; אינם מעניקים פטור לרשומת מקור ואינם יוצרים מקור נוסף.
+- רק לאחר אישור הכללה והעתקת הקובץ ללא שינוי ל־`sources/regulations/DisabilityStatue.html`, הצופה רושם אותו. עוגן האמון הוא ה־sha256 של הנכס שאליו מפנה רכיב `project-assets` המתאים במניפסט השחרור של `medical.il-disability`, לאחר אימות חתימתו לפי חוזה `verifyCachedRelease` ומפתחות האמון של הלקוח. משווים את טביעת העותק הרשום ישירות לערך החתום; אין צורך לבדוק גם את הנכס המותקן ב־`.editorlm/law/`.
+- `asset-receipts.json` הוא state מקומי ברמת האמון של הרישום ואינו הוכחת זהות עצמאית. גם שם, נתיב או `SOURCE_VERSION` לבדם אינם עוגן אמון; סמן הגרסה נשמר כתיעוד בלבד. הענקת פטור חדש מחייבת מניפסט מאומת והתאמת digest לרכיב הנכון; בכשל אין פטור מנוהל, ועדיין אפשר לסווג תוכן במסגרת עיבוד מאושר.
+- לצופה תיחשף פונקציה קטנה ועצמאית לקריאה בלבד, המקבלת שורש פרויקט ואפשרויות ובהן שורש מטמון היכולות ושורש ההרחבה, ומחזירה זהויות מנוהלות מאומתות. הרישום רץ בתהליך ההרחבה: שורש ההרחבה נלקח מ־`ExtensionContext` ושורש המטמון ממיקום מטמון היכולות הפעיל; הנתיבים מוזרקים דרך `extension.ts` ו־`sourceReconciliation.ts` לנקודות הכניסה `processBasicSourcePath` ו־`processExistingBasicTextSources`, שחתימותיהן יורחבו באובייקט אפשרויות ויעבירו אותו למסלול הרישום הפנימי.
+- הגרסה המופעלת נקראת מ־state הפרויקט; מעטפת השחרור נקראת מ־`<capabilityCacheRoot>/envelopes/<id>@<version>.json`, והמפתחות מ־`resources/capability-trust.json` תחת שורש ההרחבה. מאמתים באמצעות המאמת הטהור `signatures.verifyCapabilityRelease`, ללא מופע `CapabilityService`, רשת, התקנה או שינוי state. אין לקרוא מהצופה ל־`verifyCachedRelease`, שגם קורא ל־`cacheRelease`. state הפרויקט אינו קובע מפתחות אמון או digest מהימן.
+- זהויות מאומתות מחושבות פעם אחת לכל אצוות `processBasicSourcePaths`, לרבות סריקת `processExistingBasicTextSources` ורישום תיקייה, ומועברות לפונקציית הרישום הפנימית. גם אצווה שכל מקורותיה במסלול המהיר מאמתת חתימה פעם אחת בלבד. כל אצווה חדשה טוענת את המצב מחדש; אין מטמון זהויות שחוצה אצוות. רישום קובץ יחיד מחשב אותן פעם אחת עבורו.
+- כשאין `enabled["medical.il-disability"]` בפרויקט, אין גרסה מופעלת לאתר ולכן לא מעניקים `managed_source` חדש. עותק שהועתק ידנית מפרויקט אחר מטופל ככל חוק אחר: אפשר להעניק `law_default` לאחר סיווג תוכן במסגרת עיבוד מאושר. כלל זה אינו מבטל פטור מנוהל שכבר נרשם, כמפורט להלן.
+- פטור מנוהל שכבר נרשם שורד הסרת יכולת כל עוד טביעת המקור לא השתנתה. הזהות המאומתת שנשמרה ב־`managedAsset` בעת ההענקה משמשת להמשך בדיקת הטביעה גם אם הנכס או הקבלה הפעילה הוסרו. אין דרישה להפעיל מחדש יכולת כדי לשמר פטור; רק זמינות כלי השליפה משתנה ונבדקת דרך הסטטוס ומדריך הכלים. הסרת המקור עצמו עדיין מוחקת את ההחלטה.
+- `projectInitializer.refreshManagedImpairmentSchedule` מעתיק מ־`resources/Law` אך אינו נקרא בקוד הנוכחי. הוא אינו נקודת המימוש; אין להחיות אותו או לבסס עליו בדיקות התקנה.
 
-**Judgments/case law, legal opinions, contracts and pleadings are not included in the automatic waiver.** They remain subject to normal summaries, including project context. The owner has approved this boundary; it is not an open question. A document *about* a law is not the law itself. This plan does not define waivers for other legal documents or other source categories.
+### ניווט מינימלי ודיווח השלמה
 
-Automatic filesystem registration remains metadata-only. The agent's content-based classification takes place within authorized source reading/processing, using available canonical text or a narrow approved inspection; it must not introduce an AI call or full-document read into the background watcher. Recording a policy does not require reading all 230,000 tokens for summarization.
+- למקור פטור נדרשים `description` לא ריק, `version` עדכני הכולל טביעת מקור וקנוני, `complete: true`, `stale: false` ומדיניות פטור תקפה. אין דרישה ל־`summaryKind`, ל־`context` או ל־`summaryHashes`, ואין נתיבי סיכום פעילים.
+- הסוכן מדווח תיאור קצר מתוך הכותרת והתוכן שנקרא, גרסה והשלמה דרך כלי העדכון. במסלול המנוהל EditorLM יוצר בעת הרישום תיאור מקבוע תיאורי בקוד עבור נכס התקנות, מדיניות וגרסת ניווט נוכחית, עם `complete: false` עד שיש קנוני תקין. הקבלה ו־`SOURCE_VERSION` אינם מספקים טקסט תיאור; אין קריאת כותרת HTML בצופה. רישום אינו מצהיר שהמרה הסתיימה.
+- התיאור הקבוע מוצב רק אם אין תיאור לא־ריק; שדרוג `law_default` לזהות מנוהלת אינו דורס תיאור שהסוכן כבר כתב.
+- המרה יכולה לשנות את `canonicalTextSha256` לאחר הרישום. הפיוס יהיה עצל ב־Node ורק ב־`sourceComplete`, לפני בדיקת ההשלמה שעלולה לדחות ניווט ישן: למקור `managed_source` שעדיין פטור וטביעתו תואמת לזהות המאומתת שנשמרה ב־`managedAsset`, משתמשים ב־`canonicalValid` ובבדיקות המיקומים וההמרה הקיימות. רק בהצלחתן מעדכנים `navigation.version`, השלמה ועדכניות תחת נעילת הרישום, לאחר קריאה חוזרת ובדיקת הטביעה והקדימות מול הרשומה האחרונה. אין לדרוס החלטת משתמש חדשה; מחזירים ומשתמשים ברשומה המעודכנת גם בטעינת ההטמעה בהמשך אותה פעולה.
+- `checkSourceComplete` נשאר בדיקה ללא פיוס, כתיבה או רכישת נעילה. הוא נקרא גם מתוך `updateSourceNavigation` שכבר מחזיק נעילה. `withRegistryLock` מבוסס `mkdir` ואינו חוזר: נעילה נוספת מאותו תהליך תמתין ותיכשל ב־`RegistryBusyError`. לכן אין לקרוא למסלול הפיוס של `sourceComplete` מתוך קטע שכבר נעול.
+- לפני הכניסה לפיוס המנוהל נבדק קיום `lastProcessed.parsedTextPath` ברשומה. כשההמרה טרם פורסמה, בדיקת סטטוס אינה נועלת או מחשבת שוב את טביעת המקור לצורך פיוס; בדיקות הקנוני המלאות נשארות לאחר הפרסום.
+- Python ממשיך לפרסם תוצאות המרה ולסמן ניווט ישן כלא עדכני במסלול הקיים; אין בו פיוס השלמה מנוהל או שכפול של `canonicalValid`. גם אחרי המרה שפורסמה ב־Python, בדיקת המוכנות הבאה ב־Node מבצעת את הפיוס. עד אז המפה רשאית להציג מצב לא־עדכני מהרישום. למקור שסווג בידי הסוכן, דיווח התיאור וההשלמה בכלי הוא שמעדכן את הגרסה.
+- `updateSourceNavigation` יאפשר לדווח `summaryRequirement` + `description` + `complete: true` בקריאה אחת, עם גרסה וללא `generalSummaryPath` למקור פטור. לאחר אימות המדיניות והקדימות, בודקים השלמה מול המדיניות האפקטיבית באותה פעולה אטומית; איפוס ההשלמה בעקבות שינוי שדות אינו מבטל דיווח מפורש ותקף של `complete: true`. אין לחייב שתי קריאות. עדכון מדיניות ללא דיווח השלמה אינו הוכחת השלמה, והמסלול הרגיל שומר את דרישות הסיכום הקיימות.
+- בעת ביטול פטור ההשלמה מתאפסת; נדרש סיכום משולב תקף ודיווח רגיל לפני `contextSummary`. במעבר לפטור נשמרים הקבצים ומופרדים הרישומים ההיסטוריים מהשדות הפעילים.
+- `registeredComplete` ו־`checkSourceComplete` ידלגו רק על שערי הסיכום וההקשר כאשר הפטור תקף. אין להקל את `validateSummaryCompletion` כדי שיקבל תיאור או הודעה כסיכום.
+- `loadEmbeddableSourceRecord` דורש באופן עצמאי `record.navigation.version` תואם לגרסה הנוכחית. שומרים דרישה זו ומבטיחים שהמסלולים לעיל מספקים אותה; שינוי המוכנות המרכזית לבדו אינו מספיק.
 
-### Precedence and changes
+### מוקדי מימוש
 
-- User decisions override both automatic origins. Re-registration, upgrade and agent classification must not overwrite them.
-- EditorLM's verified managed identity takes precedence over an agent default. Neither origin may label its own decision as a user decision.
-- Source changes still invalidate conversion/readiness and embedding as appropriate. Revalidate automatic classification against the changed content; retain user decisions for the same source identity, without transferring them to an unrelated replacement source.
-- Revoking a waiver restores normal summary requirements. Do not delete existing summaries or vectors.
-- No automatic waiver by broad “legal document” category. No additional waiver confirmation is needed for the approved managed-source and law/regulation defaults.
-- The waiver removes only summary requirements. It does not bypass source version, complete conversion, canonical text, locations, OCR review where applicable, or evidence/citation validation.
+| קובץ/רכיב | שינוי נדרש |
+| --- | --- |
+| `src/sources/sourceRegistry.ts` | טיפוסי המדיניות והניווט המינימלי, אימות ומעברים ב־`updateSourceNavigation`, עוזר ביטול לפי טביעה, קדימות, מוכנות ופיוס מנוהל עצל תחת נעילה, הפרדת היסטוריה ומפת קורפוס הנגזרת מהרישום בלבד. |
+| `src/sources/basicProcessing.ts` | פטור מנוהל ברישום דרך פונקציית הזהויות המאומתות העצמאית ותיאור קבוע, ללא תלות ב־`CapabilityService`; שימוש בעוזר הביטול לפי digest. מחיקת רשומה בהסרת מקור נשארת כרגיל. |
+| `src/extension.ts`, `src/sources/sourceReconciliation.ts` ונקודות הכניסה ב־`basicProcessing.ts` | הזרקת שורש מטמון היכולות ושורש ההרחבה מ־`ExtensionContext` באובייקט אפשרויות ל־`processBasicSourcePath` ול־`processExistingBasicTextSources`, והעברתו למסלול הרישום. |
+| `src/capabilities/signatures.ts`, `src/capabilities/trust.ts` וממשק זהויות עצמאי לצופה | קריאת הגרסה המופעלת מ־state הפרויקט, המעטפה מהמטמון והמפתחות מההרחבה לפי הנתיבים המוזרקים; אימות באמצעות `verifyCapabilityRelease` ללא כתיבה. בהיעדר יכולת מופעלת אין זהות מנוהלת חדשה. אין קריאה ל־`verifyCachedRelease`, אימות נכס מותקן או תלות במופע שירות. |
+| `resources/project-shell/tools/registry_state.py` | שימור `navigation` העדכני במיזוג `{**current, **incoming}`, כולל מדיניות והיסטוריה; מקבילת עוזר הביטול לפי טביעה ורינדור מדיניות/מוכנות זהה ל־Node מתוך הרישום בלבד. אין פיוס השלמה או בדיקות קנוני חדשות ב־Python. |
+| `src/tools/managedToolService.ts` | `sourceProcessingStatus` מסתעף לפי מדיניות גם ללא `source`, כשהוא משתמש ב־`registeredComplete` ללא פיוס. ל־`canonically_complete` פטור אין הוראה לסיים סיכום: מקור מנוהל מופנה לבדיקת מוכנות ממוקדת שתפעיל `sourceComplete`, ומקור פטור בדיווח סוכן להשלמת תיאור/גרסה ודיווח בכלי. אין הכרזת השלמה לפני הבדיקה; `retiredSummaries` אינו נכלל ב־`summaryPaths` הפעילים. |
+| `src/mcp/server.ts` וסכמת כלי העדכון | שדות המדיניות והציטוט דרך הכלי הקיים, שגיאות ברורות ושימור גבול האמון; אין כלי חדש. |
+| `src/embedding/projectCorpus.ts` | שילוב חוזה המוכנות ללא סיכום תוך שמירת בדיקת `navigation.version` וטעינת הרשומה המעודכנת לאחר פיוס מנוהל עצל. |
+| `src/sources/referenceChecker.ts` | בדיקות שרישום היסטורי או תיאור אינם מעניקים ייחוס סיכום פעיל; שינוי לוגיקה רק אם נדרש לשם כך. |
+| `src/project/projectAssets.ts` | הפצת כלי Python והנתבים המעודכנים במנגנון הקיים; אינו מתקין התקנות או מעניק את הפטור. |
 
-## Navigation notice: enforceable invariant
+`src/sources/sourceText.ts` ו־`src/impairmentSchedule/sourceExtractor.ts` נשארים גבולות רגרסיה לקריאה תקפה ולשליפת נוסח; אין שינוי מתוכנן באלגוריתם השליפה.
 
-For a waived source, **`navigation.generalSummaryPath` must remain absent/unset**. A notice stored at `GENERAL_SUMMARY.md` must never be registered there. Use a separate field such as `navigation.referenceGuidePath` for the notice.
+## ג. בדיקות, תיעוד ותנאי סיום
 
-Current code confirms the risk: `src/sources/referenceChecker.ts::checkReferences` treats a registered general-summary path as having implicit source/version attribution; `sourceRegistry.ts::summaryArtifact` and summary validation apply summary-specific path/reference rules. The notice must not be presented as a verified content summary. Precisely, summary validation governs implicit line references; the implementation should not rely on the shorthand claim that every notice fails simply because it lacks a literal `[L1]`.
+### בדיקות נדרשות במימוש
 
-Required safeguards:
-1. Reject an attempt to set `generalSummaryPath` while the source is waived with a clear typed error.
-2. When applying a waiver to a source with an existing summary, preserve the file and retain its former registration as historical metadata, not an active general-summary path. Preserve any context summaries as historical, non-gating artifacts.
-3. If `GENERAL_SUMMARY.md` does not exist, a deterministic notice may occupy that expected path for older agent navigation habits. Register it only as a reference guide.
-4. If a summary already exists, do not overwrite it: write `REFERENCE_GUIDE.md` in the same knowledge directory and route current navigation there.
-5. Neither a notice nor its existence grants a waiver or proves source readiness. A missing notice triggers guide refresh, not summarization.
-6. Do not embed the notice. Embedding input remains the source's canonical text.
+| תחום | בדיקות |
+| --- | --- |
+| `test/sourceRegistry.test.ts` | השלמת מקור פטור עם תיאור וגרסה וללא סיכום/הקשר; חסימת תיאור או גרסה חסרים; מקור רגיל עדיין מחייב סיכום; כשל המרה, מיקומים או OCR ממשיך לחסום. |
+| כלי העדכון וסכמת MCP | דיווח מדיניות, תיאור ו־`complete: true` בקריאה אחת ללא נתיב סיכום; ההשלמה התקפה אינה מתאפסת. דחיית נתיב סיכום וסיכום הקשר פעילים; אימות מקור/סיבה וציטוט משתמש; ביטול פטור מחזיר למסלול הרגיל; אין טענה לאימות הציטוט מול השיחה. |
+| רישום וקדימות | משתמש גובר על שני המקורות האוטומטיים כל עוד הטביעה תואמת; שינוי digest מבטל גם החלטת משתמש, לרבות החלפת חוק בפסק דין באותו נתיב. הסרת מקור מוחקת את החלטתו; החזרה מפעילה ברירות מחדל מחדש. שינוי קנוני בלבד אינו מבטל מדיניות בעלת טביעת מקור תואמת. |
+| מיזוג Node/Python | צילום ישן אינו דורס החלטה חדשה, משיב החלטה שטביעתה אינה תואמת או משחזר סיכום פעיל; שתי מקבילות עוזר הביטול נותנות אותה תוצאה לכל מקור החלטה. סטטוס ומפה זהים עבור אותו רישום, ללא קריאת מצב חיצוני במחוללים. |
+| פיוס מנוהל ב־Node | אחרי פרסום המרה, גם דרך Python, רק `sourceComplete` מפייס גרסת ניווט לאחר בדיקות הקנוני והמיקומים; כשל נשאר חסום, ודיווח משתמש מתחרה אינו נדרס. `checkSourceComplete` מתוך עדכון נעול אינו נועל שוב או כותב. הרשומה המעודכנת זמינה להטמעה ובדיקה חוזרת אינה דורשת כתיבה נוספת. |
+| `test/capabilityService.test.ts` ובדיקות אימות זהות | התקנת `project-assets` אינה יוצרת מקור או פטור ברישום. מניפסט שחתימתו שגויה, רכיב לא מתאים או digest לא תואם אינם מעניקים פטור; קבלה ששונתה אינה יכולה לעקוף זאת. פונקציית הזהויות עובדת ללא מופע שירות וללא שינוי state. עותק תואם למניפסט מאומת אינו דורש בדיקה נוספת של הנכס המותקן. |
+| `test/regulationsProcessing.test.ts` | עותק בעל digest תואם מקבל פטור רק ברישומו; שם דומה אינו מספיק; החלטת משתמש תקפה נשמרת; התיאור מגיע מהקבוע ורישום לפני המרה אינו מסמן מוכנות. הפטור והפיוס נשמרים אחרי הסרת יכולת כל עוד טביעת המקור תואמת לזהות המאומתת שנרשמה; זמינות השליפה נבדקת בנפרד. |
+| אפשרויות הרישום והיעדר יכולת מופעלת | שתי נקודות הכניסה מקבלות ומעבירות את נתיבי המטמון וההרחבה המוזרקים. עותק תואם שהועתק מפרויקט אחר ללא יכולת מופעלת אינו מקבל `managed_source`; סיווג מאושר יכול להעניק לו `law_default`. פטור מנוהל שנרשם לפני הסרת היכולת נשמר כרגיל. |
+| `test/embeddingService.test.ts`, `test/embeddingIndex.test.ts` וכיסוי `projectCorpus` | מקור פטור בעל גרסת ניווט עדכנית נטען; ניווט חסר/ישן נחסם; קנוני בלבד נשאר קלט ההטמעה; שינוי מדיניות בלבד אינו בונה מחדש וקטורים קיימים. |
+| סטטוס ומחוללי המפה | קריאת `sourceProcessingStatus` ללא `source` עבור מקור פטור במצב `canonically_complete` מחזירה פעולה לפי המדיניות, ללא דרישת סיכום וללא השלמה כוזבת. שני המחוללים מתעלמים מ־`navigation.retiredSummaries` כניווט פעיל. |
+| `test/referenceChecker.test.ts` | תיאור ו־`navigation.retiredSummaries` אינם מעניקים ייחוס סיכום פעיל; הפניות למקור ממשיכות להיבדק לפי גרסה ומיקומים. |
+| `test/serverSkillAssets.test.ts` ובדיקות שירות הסקילס | טעינה מלאה, קישורים תקפים, קריאה תחומה לסיווג, אי־פטור למסמכים שאינם נוסח חוק/תקנות, דיווח משתמש והיפוך מדיניות בחידוש עבודה. |
+| פרויקט בדיקה חדש ייעודי | תקנות מנוהלות לאחר הכללה מאושרת, חוק שסווג בתוכן, פסק דין שמסוכם רגיל, חוק שהמשתמש דרש לסכמו, וחידוש עבודה בלי יצירת הודעה או סיכום חסר למקור פטור. |
 
-Example notice:
+- בדיקות `projectWorkflow` ישמשו רק להפצת נתבים/כלים אם השתנו; `impairmentSource` לבדיקת שליפת נוסח. בדיקת התקנת היכולת שייכת למסלול היכולת, לא לפונקציה המתה.
+- לא מוסיפים בדיקות הסבה או תאימות לאחור. שימור תוצרים והחלטות במעברים חוקיים בתוך המבנה החדש נבדק בנפרד.
 
-> No general or project-directed summary is required for this source under the recorded summary policy. Use canonical text search, embeddings when ready, and source-specific tools when available. Verify wording and citations against the original. This is navigation guidance, not a content summary or a statement of legal currency.
+### תיקוני החלטות ותנאי הפצה
 
-Render the actual origin/reason and available retrieval routes. For an agent-classified law, the corpus map should say “Summary: not required (law/regulation default)” and explain that the user can request a summary. Do not claim an embedding or dedicated legal tool exists unless it does. No new settings UI is required; an explicit user request uses the existing agent/source-record workflow.
+- מומלץ להשלים את בדיקת הקבלה ההתנהגותית של שלב 9 לפני תחילת מימוש שלב 10: שניהם משנים את `source-processing`, את `WORKFLOW` ואת `corpus-map`, והפרדת הניסויים מאפשרת להעריך את שינויי ההנחיות בנפרד. זו המלצת סדר עבודה; המשתמש הורה להתחיל במימוש שלב 10, ובדיקת שלב 9 עדיין לא בוצעה במסגרת משימה זו.
+- עדכון תכנון זה מוסיף חריג מפורש ב־[שלב 3, סעיף ב](03_Source_Summaries.md#ב-חוזה-הרישום-העדכניות-והמוכנות) וב־[מבט־העל, סעיף 1](00_Corpus_and_Source_Summaries_Update.md). הכלל הרגיל נשאר בתוקף למקורות שאינם פטורים; המימוש המקומי תומך כעת בחריג; לקוחות קודמים עדיין מחייבים סיכום.
+- בזמן המימוש יש ליישר את `corpus-map.md`, את `TOOL_GUIDE.md` ואת שאר ההנחיות שבסעיף א; שינוי מסמך שלב אינו מחליף עדכון של חוזי הכלים וההנחיות.
+- משלימים בדיקות ממוקדות ובנייה, ומתעדים תוצאות לפני סימון מימוש כהושלם. אין צורך באריזת מתקין עבור עדכון תכנון.
+- פריסת הנחיות תלויי־פטור מחייבת לקוח תואם ושער גרסת לקוח מינימלית; אין לפרסם אותן ללקוח שעדיין חוסם מקור ללא סיכום. גרסאות שחרור ייקבעו בעת השחרור.
 
-## A. Managed skills and guidance changes
+### בסיס החיסכון המתועד
 
-Paths are relative to the repository. These are planned edits, not changes already made.
+בתכנון הקודם תועדה מדידת קבצים ב־Osmo 5 באמצעות `cl100k_base`: סיכום התקנות הראשי — 13,210 בתים, 977 מילים ו־6,711 טוקנים; 18 סיכומי חלקים ישנים — 14,138 בתים, 1,121 מילים ו־7,378 טוקנים. יחד 27,348 בתים ו־14,089 טוקנים. הקנוני — 433,040 בתים, 46,381 מילים ו־229,641 טוקנים. המדידה לא בוצעה מחדש בסקירה זו; היא אינה דוח חיוב. הפטור חוסך מעבר סיכום של המקור הארוך, ללא ביטול המרה או הטמעה; סיכומי החלקים ההיסטוריים אינם חלק מהתכנון הנוכחי.
 
-| File / section | Planned change |
-|---|---|
-| `gateway/skill-service/skills/source-processing/SKILL.md` — Optional disability regulations, Combined summary, resume flow | Define the three origins and precedence. Apply content-based law/regulation default during approved processing. Explicitly exclude case law, opinions, contracts and pleadings. Respect a user-required summary. Prepare canonical text and embed waived sources without a summarization pass. |
-| `gateway/skill-service/skills/source-processing/references/convertible-sources.md` — Create the combined summary | Consult policy before requiring a summary; ordinary HTML and legal commentary retain normal requirements. |
-| `gateway/skill-service/skills/source-processing/references/corpus-map.md` — registry updates/navigation/resume | Document policy metadata, override/revocation, reference-guide path and the prohibition on registering notices as summaries. No line-coverage progress markers for notices. |
-| `gateway/skill-service/workflow/WORKFLOW.md`; `gateway/skill-service/tool-guide/TOOL_GUIDE.md` | Own the shared readiness/policy contract and existing record-update schema; distinguish waived summaries, valid conversion and ready embeddings. |
-| `gateway/skill-service/skills/embedding/SKILL.md` | Accept validated waived-source readiness; embed canonical text only; do not rebuild unchanged vectors because policy/guide metadata changed. |
-| `gateway/skill-service/skills/draft/references/source-references.md` — corpus → summary → canonical → original | Provide a guide/tools/search → canonical/original route for waived sources. A guide or search hit is not substantive evidence. |
-| `gateway/skill-service/skills/project-subject/SKILL.md` | Subject changes do not create a summary obligation for a waived source; honor explicit user overrides. |
-| `gateway/skill-service/skills/medical-evidence-classification/SKILL.md`; `references/impairment-schedule.md` | Preserve structured lookup, semantic fallback and original wording retrieval; preparation of the managed reference does not require a summary or an extra waiver decision. |
-| `gateway/skill-service/skills/evidence-review/references/legal-and-disability.md` | Distinguish laws and regulations themselves from legal documents; absence of a waived summary is not an evidence gap. Keep exact-wording and applicability checks. |
-| `gateway/skill-service/skills/research/SKILL.md`, `evidence-review/SKILL.md`, `review/SKILL.md`, `finalize/SKILL.md`, `medical-committee-argument/SKILL.md` | Audit independent summary requirements and adjust only where necessary; do not weaken ordinary evidence readiness or duplicate the entire policy. |
-| Repository `AGENTS.md`, `CLAUDE.md` | Align blanket summary requirements and metadata-only registration rules with this policy during implementation. Keep native envelopes and project routers concise. |
+**תוצאת המימוש המקומי:** כל ההחלטות קשורות לטביעת המקור ונמחקות עם הרשומה; אין מנגנון רשומות חסרות. מומשו תיאור מנוהל קבוע, פיוס עצל רק ב־`sourceComplete`, שימור פטור בהסרת יכולת, דיווח מדיניות והשלמה באותה קריאה, מחוללי מפה ללא מצב חיצוני ועוזרי ביטול משותפים. לא בוצעו אריזה, התקנה, commit או פריסה.
 
-## B. Focused code changes
+### אימות המימוש המקומי
 
-The existing readiness code requires summaries unconditionally: `registeredComplete` requires summary kind/path/hash, `checkSourceComplete` opens and validates the summary, and `loadEmbeddableSources` relies on those checks. A documentation-only runtime workaround would therefore be inconsistent. The plan changes policy validation/recording and status reporting, not retrieval algorithms.
+- **קוד:** נוספו `src/sources/summaryPolicy.ts` לחוזה, קדימות, ביטול והיסטוריה ו־`src/capabilities/managedSourceIdentities.ts` לקריאת זהויות חתומות ללא כתיבה. עודכנו הרישום, הצופה ונקודות הכניסה, בדיקות המוכנות, כלי הסטטוס והעדכון, סכמת MCP, טעינת ההטמעה ומחולל Python. `referenceChecker` ו־`projectAssets` לא נזקקו לשינוי לוגיקה: הראשון משתמש רק בנתיבים פעילים, והשני כבר מפיץ את `registry_state.py`.
+- **התאמה למיקום המטמון בפועל:** `CapabilityService` משתמש ב־`<applicationData>/EditorLM/capabilities`, ולא ב־`globalStorage` שנכתב בטיוטה. ההרחבה מזריקה לצופה את אותו נתיב קיים ואת `context.extensionPath`; אין מטמון נוסף. `managedAsset.sourceVersion` מתעד את מזהה שחרור היכולת המאומת, ואינו טענה לעדכניות הדין או העתקת סמן מקומי לא מאומת.
+- **הנחיות וגרסאות:** עודכנו הסקילס וה־references שבסעיף א, מסלול המקורות החזותיים, ההנחיות המשותפות ודרישות הסיכום ב־`AGENTS.md`/`CLAUDE.md` של המאגר. נתב הפרויקט נשאר קצר וללא שכפול המדיניות. מועמד המקור הוא 2.1.11, קטלוג ההנחיות 53; ההנחיות והתלויות ששונו דורשות לקוח 2.1.11 לפחות. הגרסאות אינן מעידות על פרסום או מתקין חדש.
+- **אימות אחרון ממוקד:** לאחר חיזוק טעינת snapshot אחד להטמעה ובדיקת מוכנותו, עברו שוב כל 79 הבדיקות הממוקדות של מדיניות, רישום, תקנות, הפניות והטמעה, ללא דילוגים. נבדקו גם שערי הגרסה של סקילס הטוענים את ההפניות ששונו, לרבות Plan, Review ו־Finalize.
+- **בנייה:** `node node_modules/typescript/bin/tsc -p . --pretty false` עבר.
+- **בדיקות Node:** בריצה הסופית הזמינה עברו 572 בדיקות, 4 דולגו, ללא כישלונות. לאחר אבחון בריצה המלאה הראשונה הוחרגו בשורת הפקודה שלוש בדיקות DPAPI שנכשלות בסביבת Windows זו ובדיקת שירות Python הכוללת מודולי פריסה שאינם נטענים ללא `httpx`; הן לא סומנו כעוברות ולא שונו כדי לעקוף כשל. שתי התאמות ציפיות ישנות ב־`mcpStage8` וב־`projectWorkflow` תוקנו לחוזה החדש ונבדקו שוב.
+- **בדיקות Python:** `python -m unittest test_skill_store test_schedule_store test_managed_context` הסתיים בהצלחה: 19 עברו ו־5 דולגו. גילוי כלל בדיקות השירות דיווח על שלושה מודולי פריסה שלא נטענו בגלל `httpx`; לא הותקנה תלות.
+- **כיסוי חדש:** דיווח מדיניות והשלמה אטומי; קדימות וביטול לפי טביעה; הסרה והחזרה; שימור סיכומים ללא ייחוס פעיל; מיזוג snapshot של Python ושוויון המפות; סטטוס לא־ממוקד ללא דרישת סיכום; snapshot מנוהל שאינו דורס החלטת משתמש חדשה; אימות מניפסט חתום ללא שירות או נכס מותקן; שני מסלולי הרישום; אי־מתן פטור מנוהל ללא הפעלה; המרת HTML אמיתית דרך Python ופיוס עצל, עם חסימה לאחר פגיעה במפת המיקומים. וקטורים נשארו מבוססי קנוני בלבד.
+- **גבולות שנותרו:** בדיקות DPAPI ושירות הפריסה בסביבה המתאימה, ניסוי סוכן בפרויקט בדיקה מותקן, בדיקת הקבלה ההתנהגותית של שלב 9, והפצה מתואמת של לקוח והנחיות. בדיקות אוטומטיות של מדיניות אינן הוכחה להתנהגות סיווג התוכן של הסוכן. מקורות משתמש לא עובדו; לא בוצעו קריאות ספק, התקנות או שינויים בשירות הפעיל.
 
-| File / function | Planned change |
-|---|---|
-| `src/sources/sourceRegistry.ts` — `RegistryRecord`, `updateSourceNavigation` | Add the policy and reference-guide fields, validate origin/reason combinations and decision metadata, enforce precedence and existing source-version checks. Prevent an automatic-origin update from overwriting a user decision. The agent route must not grant the trusted `editorlm` origin; managed defaults use an internal verified path. |
-| Same file — `registeredComplete`, `checkSourceComplete`, `validateContextSummaries` | Skip only summary/context-summary gates for a valid waiver. Preserve canonical/version/location and conversion validation; missing policy remains required. Do not relax `validateSummaryCompletion` to accept notices as ordinary summaries. |
-| Same file — `summaryArtifact`, `updateSourceNavigation` | Enforce `generalSummaryPath` absent for waived sources; reject notice registration as a summary with an actionable error. Preserve previous summary metadata separately when transitioning to a waiver. |
-| Same file — `renderCorpus`, `saveSourceRegistry` | Render origin/reason, guide and source routes truthfully. Policy changes do not alter source content fingerprints or reset embeddings. Source changes still invalidate readiness. |
-| `resources/project-shell/tools/registry_state.py` — `render_corpus`, `save_registry_state` | Match Node's policy/readiness rendering and preservation rules. Merge against the latest registry so a stale processing snapshot cannot overwrite a user decision or revive an active summary path for a waived source. |
-| `src/tools/managedToolService.ts` — `sourceProcessingStatus`, `getSourceRecord` | Return policy/guide metadata and correct next actions. Do not request summaries for waived sources or expose a guide as a summary in `summaryPaths`. |
-| `src/embedding/projectCorpus.ts` — `readCorpusProcessingStatus`, `loadEmbeddableSources`, `loadEmbeddableSourceRecord` | Verify central readiness changes suffice; change local conditions only if an independent summary requirement remains. Keep text/location input and vector format unchanged. |
-| `src/sources/basicProcessing.ts` — `SourceRecord`, re-registration | Preserve recorded user decisions and current policy fields without content classification by the watcher. New unrelated sources do not inherit decisions. |
-| `src/project/projectInitializer.ts` — `refreshManagedImpairmentSchedule`, existing-project upgrade paths; `src/project/projectAssets.ts` | Establish/apply the trusted managed default automatically on install/upgrade and later matching registration, respecting user overrides. Refresh Python and notices through existing asset mechanisms. No summary generation, silent source inclusion or provider work during upgrade. |
-| `src/impairmentSchedule/sourceExtractor.ts` and managed source-version/digest metadata | Reuse/expose the trusted identity checks needed to bind the managed waiver. Do not infer identity from filename or change the provision extraction algorithm. |
-| `src/mcp/server.ts` and its tool catalog/schema | Extend the existing record-update contract only as needed. No new MCP tool or search/embedding operation. User-origin updates follow the existing explicit user-instruction workflow; a caller-supplied label alone is not evidence of consent. |
-| `src/sources/referenceChecker.ts` | Add regression coverage for notice exclusion from implicit summary attribution; change logic only if the record invariant alone is insufficient. Keep source/version citation checks. |
+### תיקוני סקירת המימוש
 
-No planned changes to the embedding model, provider billing, vector format, structured search engine or document viewer. `src/sources/sourceText.ts` remains a regression boundary for valid source/version reads.
+- הושלמו חמשת התיקונים: חתימת טביעה וזמן בכלי; בדיקות תוכן להנחיות; חישוב זהויות פעם לאצווה; בדיקת קיום קנוני לפני נעילת פיוס; שמירת תיאור סוכן קיים.
+- נוספו שומרים ב־`test/serverSkillAssets.test.ts` וב־`gateway/skill-service/test_skill_store.py` לסעיף Summary policy, להשלמה רק כשהסיכום נדרש, ולחריג ב־WORKFLOW וב־TOOL_GUIDE, כולל שדות המדיניות שבאחריות הכלי. בדיקות אלה מגנות על החוזה הכתוב ואינן מחליפות ניסוי התנהגות סוכן.
+- הבנייה עברה. 158 בדיקות Node ממוקדות עברו ללא דילוגים, וכן בדיקת שומר ההנחיות ב־Node בנפרד; כל 15 בדיקות skill-store עברו. בדיקות הרישום מונות אימותי חתימה וקריאות זהות באצווה רגילה ומהירה, ובדיקת סטטוס לפני המרה מוודאת שאין נעילה או חישוב טביעה.
+- קטלוג ההנחיות עודכן ל־54; מועמד הלקוח נשאר 2.1.11 שטרם נארז. ההפצה ובדיקות הסביבה שנותרו פתוחות לא בוצעו במסגרת התיקון.
 
-## Acceptance tests
+### אימות ואריזה 2.1.11 — 2026-09-10
 
-| Existing tests to extend | Required cases |
-|---|---|
-| `test/sourceRegistry.test.ts` | Waived valid source ready without summary; required source blocked without summary; bad origin/reason rejected; text/location/version failures remain blocked; user-required survives automatic updates; waiver revocation; source change invalidates readiness. |
-| Same file — summary registration and policy merge | **A notice submitted as `generalSummaryPath` for a waived source is rejected clearly.** Applying a waiver clears the active path without deleting the old summary. A stale Python save cannot overwrite a newer user override. |
-| Same file — ManagedToolService and Node/Python corpus fixtures | Matching readiness/map output, correct origin/reason, no instruction to summarize waived text, and no false embedding completion. |
-| `test/embeddingService.test.ts`, `test/embeddingIndex.test.ts`, project-corpus coverage | Canonical text is embedded without summary; guide excluded; unchanged vectors reused after policy changes; ordinary source gates preserved. |
-| `test/projectWorkflow.test.ts`, `test/impairmentSource.test.ts` | Install/upgrade grants the managed default from trusted version+digest, not a similarly named file; preserves user-required; refreshes helper/guide without overwriting summaries or invoking embedding. |
-| `test/referenceChecker.test.ts` | Notice has no implied summary-source attribution; actual source citations remain checked against version/locations; historical summary preservation does not turn a notice into evidence. |
-| `test/serverSkillAssets.test.ts` and `gateway/skill-service/` skill tests | Full skill loading and valid references. The text of laws and regulations receives the default waiver; case law, opinion, contract, pleading, commentary and ambiguous mixed text do not. User reversal is honored after reload. |
-| Dedicated user-test project | Managed schedule waived with no extra waiver prompt; an approved law or regulation classified from content; a judgment summarized normally; a user-required law stays required after re-registration/upgrade. Resume after context reload without inventing a missing summary. |
-
-## Rollout and non-actions
-
-1. Implement policy/precedence, shared Node/Python validation and guide invariants in a dedicated test project.
-2. Update managed skills to the tested contract; do not introduce background agent reads during registration.
-3. Validate upgrade with existing sources, summaries and vectors, then run build, package and relevant acceptance checks.
-4. Release compatible client and managed guidance with a **minimum-client-version gate**. Do not publish instructions that waive summaries to clients that still require them. Assign versions at release time.
-5. Apply to Osmo projects only through the future supported update/registration path; preserve originals and existing artifacts. This plan does not resume their processing.
-
-The case-law boundary is resolved and approved. No code or skill implementation, packaging, commit, push, or deployment is performed by this documentation update.
+לפי בקשת המשתמש נארזו VSIX, מתקין Windows ו־ZIP ל־macOS. בדיקות השחרור המלאות עברו: 578 בדיקות Node, ארבעה דילוגים אופציונליים, ו־111 בדיקות Python. חסמי DPAPI ו־httpx שתועדו לעיל נפתרו באמצעות סביבת הבדיקה המתאימה; שתי בדיקות נתיבי השירות עודכנו לגרסת המינימום הנוכחית תוך שימור בדיקות דחיית לקוח ישן. מצב זה מחליף את מצב ״טרם נארז״ לעיל. טביעות וגבולות האימות ב־[דוח השחרור](../../Operations/Release_2.1.11.md). התקנה, קבלה התנהגותית ופריסת השירות עדיין פתוחות.

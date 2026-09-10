@@ -11,6 +11,7 @@ import unicodedata
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import quote
+from datetime import datetime
 
 
 def file_fingerprint(path):
@@ -157,6 +158,41 @@ def link(value):
     return "[" + clean(value).replace("[", "").replace("]", "") + "](../../../" + quote(value, safe="/~()*!.'-") + ")"
 
 
+def current_summary_requirement(record):
+    policy = (record.get("navigation") or {}).get("summaryRequirement")
+    nonempty = lambda v, limit=4000: isinstance(v, str) and bool(v.strip()) and len(v) <= limit
+    digest = lambda v: isinstance(v, str) and bool(re.fullmatch(r"[a-f0-9]{64}", v))
+    if not isinstance(policy, dict) or set(policy) - {"status", "decidedBy", "reason", "sourceSha256", "decidedAt", "explanation", "userRequestQuote", "classification", "managedAsset"}:
+        return None
+    if policy.get("status") not in ("required", "waived") or not digest(policy.get("sourceSha256")) or policy["sourceSha256"] != record.get("sourceSha256") or not nonempty(policy.get("explanation")) or not nonempty(policy.get("decidedAt"), 64) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z", policy["decidedAt"]):
+        return None
+    try:
+        datetime.fromisoformat(policy["decidedAt"].replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    origin = policy.get("decidedBy")
+    if origin == "user":
+        valid = policy.get("reason") == "user_decision" and nonempty(policy.get("userRequestQuote")) and "classification" not in policy and "managedAsset" not in policy
+    elif origin == "agent":
+        c = policy.get("classification")
+        version = c.get("version") if isinstance(c, dict) else None
+        ranges = c.get("lineRanges") if isinstance(c, dict) else None
+        valid = policy.get("reason") == "law_default" and policy["status"] == "waived" and "userRequestQuote" not in policy and "managedAsset" not in policy and isinstance(c, dict) and not set(c) - {"version", "lineRanges"} and isinstance(version, dict) and not set(version) - {"sourceSha256", "canonicalTextSha256"} and version.get("sourceSha256") == policy["sourceSha256"] and digest(version.get("canonicalTextSha256")) and isinstance(ranges, list) and 0 < len(ranges) <= 20 and all(isinstance(r, str) and re.fullmatch(r"\[L[1-9][0-9]*(?:-L[1-9][0-9]*)?\]", r) for r in ranges)
+    else:
+        a = policy.get("managedAsset")
+        valid = origin == "editorlm" and policy.get("reason") == "managed_source" and policy["status"] == "waived" and "userRequestQuote" not in policy and "classification" not in policy and isinstance(a, dict) and not set(a) - {"packageId", "packageVersion", "sourceVersion", "sha256"} and a.get("packageId") == "medical.il-disability" and isinstance(a.get("packageVersion"), str) and re.fullmatch(r"\d+\.\d+\.\d+", a["packageVersion"]) and nonempty(a.get("sourceVersion")) and a.get("sha256") == policy["sourceSha256"]
+    return policy if valid else None
+
+
+def invalidate_summary_requirement(record):
+    nav = record.get("navigation") or {}
+    policy = nav.get("summaryRequirement")
+    if isinstance(policy, dict) and policy.get("sourceSha256") != record.get("sourceSha256"):
+        del nav["summaryRequirement"]
+        nav["complete"] = False
+        nav["stale"] = True
+
+
 def render_corpus(registry):
     lines = ["# Corpus Map", "", "Generated from source-registry.json. Do not edit.", ""]
     representatives = {}
@@ -167,10 +203,14 @@ def render_corpus(registry):
         version = nav.get("version") or {}
         current = bool(nav) and version.get("sourceSha256") == record.get("sourceSha256") and version.get("canonicalTextSha256") == processed.get("canonicalTextSha256")
         outcome = record.get("lastAttempt", {}).get("outcome")
-        complete = nav.get("summaryKind") == "combined" and nav.get("complete") and not nav.get("stale") and (nav.get("description") or "").strip() and nav.get("generalSummaryPath") and (nav.get("context") or "").strip() and nav.get("summaryHashes", {}).get(nav.get("generalSummaryPath")) and current and outcome == "processed" and not processed.get("ocrUnresolvedCount") and processed.get("ocrReviewStatus") != "complete-with-limitations"
+        policy = current_summary_requirement(record)
+        waived = policy is not None and policy["status"] == "waived"
+        summary_ready = not nav.get("generalSummaryPath") and not nav.get("contextSummaries") if waived else nav.get("summaryKind") == "combined" and nav.get("generalSummaryPath") and (nav.get("context") or "").strip() and nav.get("summaryHashes", {}).get(nav.get("generalSummaryPath"))
+        complete = summary_ready and nav.get("complete") and not nav.get("stale") and (nav.get("description") or "").strip() and current and outcome == "processed" and not processed.get("ocrUnresolvedCount") and processed.get("ocrReviewStatus") != "complete-with-limitations"
         status = "complete" if complete else "stale" if nav and (not current or nav.get("stale")) else "failed" if outcome == "failed" else "incomplete"
         description = clean(nav["description"]) + ("" if current else " (stale)") if nav.get("description") else "Not yet described"
         lines += ["## " + clean(source), "- Source: " + link(source), "- Status: " + status, "- Description: " + description]
+        lines.append("- Summary requirement: " + (policy["status"] + " (" + policy["reason"] + ")" if policy else "required"))
         fingerprint = record.get("sourceSha256")
         if isinstance(fingerprint, str) and re.fullmatch(r"[a-f0-9]{64}", fingerprint) and ("sourceSha256" not in processed or processed["sourceSha256"] == fingerprint):
             if fingerprint in representatives:
@@ -215,9 +255,12 @@ def save_registry_state(root, supplied, entry):
         # Never replace navigation with a snapshot taken before a long OCR run.
         if "navigation" in current["sources"].get(source, {}):
             record["navigation"] = current["sources"][source]["navigation"]
+        else:
+            record.pop("navigation", None)  # A removed decision cannot return from an old processor snapshot.
         if entry.get("outcome") == "processed":
             record.pop("ocrPending", None)
         record["sourceSha256"] = file_fingerprint(existing_project_path(root, source))
+        invalidate_summary_requirement(record)
         expected = (incoming.get("lastProcessed") or {}).get("sourceSha256") if entry.get("outcome") == "processed" else (incoming.get("ocrPending") or {}).get("sourceFingerprint")
         if entry.get("outcome") != "failed" and expected and expected != record["sourceSha256"]:
             raise ValueError("Source changed during processing; canonical output was not registered as current.")

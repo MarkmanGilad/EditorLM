@@ -347,11 +347,20 @@ const tools = [
     text_origin: { type: "string", enum: ["original_verified", "user_supplied_unverified"] },
     version: { type: "object", additionalProperties: false, properties: { sourceSha256: { type: "string" }, canonicalTextSha256: { type: ["string", "null"] } }, required: ["sourceSha256", "canonicalTextSha256"] },
   }, ["source", "text", "text_origin", "version"]),
-  tool("editorlm_update_source_record", "Report source navigation with the read version; refreshes the corpus. Completion requires canonical readiness, description, context (general without a Project Subject), and the combined summary at summaryPaths.combined with valid [L1] or [L1-L2] references and no progress marker. After rechecking changed text, re-report the same file with its new version. Report an approved later context separately; it never blocks primary readiness.", {
+  tool("editorlm_update_source_record", "Report source navigation with the read version; refreshes the corpus. Completion requires canonical readiness and description. A valid law/regulation summaryRequirement waiver needs no summary or context; report policy, description and complete together, with classification ranges or an exact userRequestQuote. Managed origin is internal. Otherwise completion requires context (general without a Project Subject) and the combined summary at summaryPaths.combined with valid [L1] or [L1-L2] references and no progress marker. After rechecking changed text, re-report the same file with its new version. Report an approved later context separately; it never blocks primary readiness.", {
     source: { type: "string" },
     version: { type: "object", additionalProperties: false, properties: { sourceSha256: { type: "string" }, canonicalTextSha256: { type: ["string", "null"] } }, required: ["sourceSha256", "canonicalTextSha256"] },
     fields: { type: "object", additionalProperties: false, properties: {
       description: { type: "string", maxLength: 2000 }, generalSummaryPath: { type: "string" }, context: { type: "string" }, complete: { type: "boolean" },
+      summaryRequirement: { type: "object", additionalProperties: false, properties: {
+        status: { type: "string", enum: ["required", "waived"] }, decidedBy: { type: "string", enum: ["agent", "user"] },
+        reason: { type: "string", enum: ["law_default", "user_decision"] },
+        explanation: { type: "string", maxLength: 4000 }, userRequestQuote: { type: "string", maxLength: 4000 },
+        classification: { type: "object", additionalProperties: false, properties: {
+          version: { type: "object", additionalProperties: false, properties: { sourceSha256: { type: "string" }, canonicalTextSha256: { type: "string" } }, required: ["sourceSha256", "canonicalTextSha256"] },
+          lineRanges: { type: "array", minItems: 1, maxItems: 20, items: { type: "string", pattern: "^\\[L[1-9][0-9]*(?:-L[1-9][0-9]*)?\\]$" } }
+        }, required: ["version", "lineRanges"] }
+      }, required: ["status", "decidedBy", "reason", "explanation"], description: "The tool stamps sourceSha256 from version and decidedAt from its clock; omit both from the policy input." },
       contextSummary: { type: "object", additionalProperties: false, properties: {
         id: { type: "string", pattern: "^[a-z0-9][a-z0-9-]{0,63}$" }, path: { type: "string" }, context: { type: "string", minLength: 1, maxLength: 4000 }, complete: { type: "boolean" }
       }, required: ["id", "path", "context", "complete"] }

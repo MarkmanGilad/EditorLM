@@ -10,7 +10,7 @@ description: Cloud-managed workflow for identifying supported, missing, or uncer
 ## 1. Prepare
 
 1. Use after the relevant scope is processed and embedded.
-2. Load `editorlm-corpus`, then read the Project Subject, map, summaries, and originals.
+2. Load `editorlm-corpus`, then read the Project Subject, map, required summaries, and originals; follow its Summary policy for waived laws/regulations.
 3. Create `work/EVIDENCE_GAPS.md` only when its creation or update is requested; otherwise answer in chat.
 4. For medical gaps, use the evidence index and source summaries, checking material conclusions against originals. An impairment summary is not required; do not create one for the review.
 5. For a summary-related inquiry, apply Returning from an inquiry in the workflow when opening, resuming and completing it.

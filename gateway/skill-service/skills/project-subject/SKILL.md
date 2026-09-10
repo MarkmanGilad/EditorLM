@@ -20,6 +20,8 @@ description: Cloud-managed workflow for defining or refining the compact Project
 
 ## 3. Respond
 
+- A subject change alone does not create a summary obligation for a waived law/regulation. An explicit summary request follows Corpus Map's policy revocation route.
+
 1. Report file and folder.
 2. Ask for review; apply requested changes directly.
 3. After subject approval, apply Approval and continuation in the workflow and activate Source Processing to propose the scope, including relevant optional disability regulations.

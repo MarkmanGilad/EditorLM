@@ -10,7 +10,7 @@ description: Cloud-managed workflow for embedding completed sources, checking in
 1. Embed completed sources automatically under installation consent.
 2. Use MCP tools only.
 3. Load `editorlm-corpus` before using completion records.
-4. Embed only sources with complete records and knowledge artifacts.
+4. Embed only sources ready under Corpus Map's Summary policy: a valid waiver removes summaries only; current canonical text, locations and description remain required. Embedding reads canonical text; changing policy alone does not change vectors.
 
 ## 2. Embed
 

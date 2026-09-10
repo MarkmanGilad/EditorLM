@@ -10,7 +10,7 @@ description: Cloud-managed workflow for preparing or revising source-grounded ad
 1. Apply Approval and continuation in the workflow; load `editorlm-medical-evidence-classification` for its scope, coverage, resumption and unavailable-lookup rules.
 2. Load `editorlm-corpus`.
 3. Read the corpus map and `work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md`; use an existing current impairment summary only as optional navigation, without creating or updating it unless explicitly requested.
-4. Check current processing, source summaries, embedding, coverage versions and absence of progress markers for the approved paths.
+4. Check current processing, source summaries under Corpus Map's Summary policy, embedding, coverage versions and absence of progress markers for the approved paths. A valid law/regulation waiver removes only source-summary requirements.
 5. Check each impairment’s distinct candidate schedule path and complete `Relevant documents` list; return missing or stale entries to classification. Draft from the complete index and checked originals.
 6. Do not duplicate the map or timeline; create a partial argument only on explicit request.
 

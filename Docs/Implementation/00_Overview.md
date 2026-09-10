@@ -2,9 +2,11 @@
 
 This folder holds the delivered implementation stages and the pointer to the Accounts and Billing track. Each stage is a separate document so it can be reviewed, approved, implemented and verified independently. This document is the authoritative completion register; it replaced the former Stage 15 ledger, which is archived.
 
-Current source and locally verified release candidate: **2.1.10**, with RTF 3.3.5 and Office 0.86.3. See [Release 2.1.10](../Operations/Release_2.1.10.md) and [document-development stage 08](../Document_plan/implementation/08_Medical_Evidence_Integration.md). The active-source conflict was resolved by merging the missing integration without reverting setup rollback handling. Automated tests and local packaging are complete; the user will perform application acceptance. No active installation, service deployment or user-document update was performed. Historical entries below retain their original stage numbering; [Release Readiness](../Operations/Release_Readiness.md) holds the remaining gates.
+Latest packaged and locally verified release candidate: **2.1.11**, with verified existing RTF 3.3.5 and Office 0.86.3 packages. See [Release 2.1.11](../Operations/Release_2.1.11.md). Automated tests and local packaging are complete; installed behavioral acceptance and hosted deployment remain open. Historical entries retain their original stage numbering; [Release Readiness](../Operations/Release_Readiness.md) holds the remaining gates.
 
 Document-development [stage 09](../Document_plan/implementation/09_Workflow_Approval_Boundaries.md) now has local workflow/skill approval boundaries and loading tests. Behavioral acceptance and service deployment remain open; client 2.1.9 packages the corresponding project-map clarification; hosted guidance remains undeployed.
+
+Release **2.1.11** implements [document-development stage 10](../Document_plan/implementation/10_Summary_Waiver_Policy.md), including all implementation-review fixes and catalog 54. Full release verification: 578 Node tests passed, 4 optional skips, zero failures, including 111 Python service tests. Earlier DPAPI/httpx environment blockers are resolved with the correct test environment. VSIX, Windows EXE and macOS ZIP were packaged and verified; installed behavioral acceptance, including stage 9, remains open.
 
 ## How this folder is organized
 

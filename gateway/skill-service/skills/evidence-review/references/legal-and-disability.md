@@ -7,6 +7,6 @@ For a disability or committee issue, use `medical-evidence-classification` first
 For another legal question, check user skills and use the matching legal skill when one exists. Otherwise identify the precise issue and source needed. Do not infer law from medical documents or search the web without the user's explicit approval. Link every legal source and distinguish source text from interpretation.
 
 - If the medical skill or `search_impairment_schedule` is unavailable, direct the user to enable the medical capability in EditorLM for this project; pause the medical route without guessed provisions or web fallback.
-- Reuse `work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md` and source summaries under classification's explicit scope and coverage rules; check material conclusions against originals.
+- Reuse `work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md` and source summaries under classification's explicit scope and coverage rules; check material conclusions against originals. A valid waiver for the text of a law/regulation means no summary is missing; navigate its canonical text and verify exact wording/applicability. Legal commentary and judgments retain normal requirements.
 - `work/IMPAIRMENT_SUMMARY.md` is optional navigation when present and current, never a prerequisite or an automatic output of gap review.
 - Complete approved missing processing first; do not infer medical coverage from the technical reference check. Mere presence of medical sources does not start classification.

@@ -7,7 +7,7 @@ from test_capability_store import fixture
 try:
     from fastapi import HTTPException
     from fastapi.testclient import TestClient
-    from app import app
+    from app import app, store
 except ModuleNotFoundError:
     TestClient = None
 
@@ -16,7 +16,7 @@ except ModuleNotFoundError:
 class CapabilityRouteTests(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)
-        self.headers = {"Authorization": "Bearer test", "X-EditorLM-Client-Version": "1.4.0",
+        self.headers = {"Authorization": "Bearer test", "X-EditorLM-Client-Version": store.manifest["minimumClientVersion"],
                         "X-Client-Request-Id": str(uuid4())}
 
     def test_catalog_requires_authentication(self):
@@ -86,7 +86,7 @@ class CapabilityRouteTests(unittest.TestCase):
                                    ("capability_release_not_found", 404), ({"unexpected": True}, 503)]:
             for path, payload in self.medical_requests():
                 with self.subTest(decision=decision, path=path), patch("app.authorize_skill_request", new=AsyncMock()), patch("app.schedule_store.lookup", return_value={}), patch("capability_routes.rpc", new=AsyncMock(return_value=decision)) as rpc:
-                    result = self.client.post(path, headers={**self.headers, "X-EditorLM-Client-Version": "2.1.3", "X-EditorLM-Capability-Version": "1.0.0"}, json=payload)
+                    result = self.client.post(path, headers={**self.headers, "X-EditorLM-Capability-Version": "1.0.0"}, json=payload)
                     self.assertEqual(result.status_code, expected)
                     rpc.assert_awaited_once_with("Bearer test", "authorize_capability_request", {"requested_capability_id": "medical.il-disability", "requested_version": "1.0.0"})
 

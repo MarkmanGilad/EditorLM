@@ -10,6 +10,10 @@ Use these product tools; do not edit their scripts or make direct gateway calls.
 
 ## MCP tools
 
+- Source completion requires current canonical text, applicable locations, description and the registered summary policy. Required sources need a combined summary; valid law/regulation waivers do not. Follow Corpus Map's Summary policy contract.
+- `editorlm_update_source_record` accepts `summaryRequirement`, `description` and `complete: true` together. Omit policy `sourceSha256` and `decidedAt`; the tool stamps the verified version hash and current time. Agent law classification requires current canonical ranges; a user decision requires the exact request quote. The quote is an agent report, not independent proof of consent. Managed identity is internal; never submit the `editorlm` origin.
+- A waived source has no active summary/context paths. Revoke the waiver before creating a summary. Check scoped status to reconcile a managed source after conversion; unscoped status only reports registered readiness. Use project/embedding status and available tools for retrieval, not the map's waiver line.
+
 | Tool | Use | Approval |
 | --- | --- | --- |
 | `editorlm_project_status` | Check source and embedding readiness. | None |

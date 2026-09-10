@@ -10,7 +10,7 @@ description: Cloud-managed workflow for answering questions from processed sourc
 ## 1. Local sources
 
 1. Answer the requested question from the relevant processed sources; no separate gap review is required.
-2. Load `editorlm-corpus`, then use map, summaries, and semantic search.
+2. Load `editorlm-corpus`, then use map, required summaries, and semantic search; follow its Summary policy for waived laws/regulations.
 3. Verify material findings against originals with direct precise links.
 4. Offer Source Processing for a useful unprocessed source; do not read it automatically.
 

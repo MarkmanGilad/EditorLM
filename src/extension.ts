@@ -189,6 +189,7 @@ export function activate(context: vscode.ExtensionContext): void {
     },
   }));
   const sourceReconciliation: SourceReconciliationState = {
+    registrationOptions: { capabilityCacheRoot: path.join(editorLmApplicationDataRoot(), "EditorLM", "capabilities"), extensionRoot: context.extensionPath },
     run: Promise.resolve(),
     pending: new Map(),
   };
@@ -235,7 +236,7 @@ export function activate(context: vscode.ExtensionContext): void {
         await upgradeProjectSubjectStartGuidance(existingRoot.fsPath);
         await upgradeProjectEditorAssociations(existingRoot.fsPath);
         await ensureCleanProjectFileVisibility(existingRoot);
-        await processExistingBasicTextSources(existingRoot.fsPath);
+        await processExistingBasicTextSources(existingRoot.fsPath, sourceReconciliation.registrationOptions);
       })
       .then(() => provider.refresh())
       .catch((error) => reportSourceReconciliationError(error));
@@ -341,7 +342,7 @@ export function activate(context: vscode.ExtensionContext): void {
       await executeProjectStructureMigration(root.fsPath, migration);
       await restoreEditorLmWorkflowDefaults(root.fsPath);
       await refreshProjectMap(root.fsPath);
-      await processExistingBasicTextSources(root.fsPath);
+      await processExistingBasicTextSources(root.fsPath, sourceReconciliation.registrationOptions);
       provider.refresh();
       void vscode.window.showInformationMessage("EditorLM project structure updated. Ask the agent to update any old paths inside user documents.");
     }),
