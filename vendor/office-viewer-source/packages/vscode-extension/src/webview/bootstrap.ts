@@ -23,6 +23,7 @@ import { XlsxViewer } from '@silurus/ooxml-xlsx';
 import { DocxDocument, DocxScrollViewer } from '@silurus/ooxml-docx';
 import { createDocumentLinkHandler } from './documentLinks';
 import { preserveExternalAnchors } from './docxAnchors';
+import { loadParserAsset } from './parserAsset';
 import { PptxScrollViewer } from '@silurus/ooxml-pptx';
 import { svgExtents, type ZoomableViewer } from '@silurus/ooxml-core';
 import { loadAtContainerFit } from './naturalScale';
@@ -189,6 +190,7 @@ window.addEventListener('message', async (event: MessageEvent) => {
 
 async function initXlsx(buffer: ArrayBuffer, useGoogleFonts: boolean): Promise<void> {
   const viewer = new XlsxViewer(viewerContainer, {
+    wasmUrl: await loadParserAsset('xlsx'),
     math,
     ...fullRenderers,
     useGoogleFonts,
@@ -228,6 +230,7 @@ async function initXlsx(buffer: ArrayBuffer, useGoogleFonts: boolean): Promise<v
 
 async function initDocx(buffer: ArrayBuffer, useGoogleFonts: boolean): Promise<void> {
   const document = await DocxDocument.load(await preserveExternalAnchors(buffer), {
+    wasmUrl: await loadParserAsset('docx'),
     math,
     ...fullRenderers,
     useGoogleFonts,
@@ -282,6 +285,7 @@ async function initDocx(buffer: ArrayBuffer, useGoogleFonts: boolean): Promise<v
 
 async function initPptx(buffer: ArrayBuffer, useGoogleFonts: boolean): Promise<void> {
   const viewer = new PptxScrollViewer(viewerContainer, {
+    wasmUrl: await loadParserAsset('pptx'),
     math,
     ...fullRenderers,
     useGoogleFonts,

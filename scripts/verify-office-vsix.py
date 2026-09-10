@@ -6,10 +6,15 @@ from zipfile import ZipFile
 with ZipFile(sys.argv[1]) as archive:
     names = archive.namelist()
     manifest = json.loads(archive.read('extension/package.json'))
-    assert (manifest['publisher'], manifest['name'], manifest['version']) == ('editorlm', 'office-open-xml-viewer', '0.86.3')
+    assert (manifest['publisher'], manifest['name'], manifest['version']) == ('editorlm', 'office-open-xml-viewer', '0.86.4')
     for name in ('LICENSE.txt', 'JSZIP_LICENSE.md', 'THIRD_PARTY_NOTICES.md', 'dist/extension.js', 'dist/webview.js'):
         assert len(archive.read('extension/' + name)) > 0, name
-    assert any(name.endswith('.wasm') for name in names)
+    for file_type in ('docx', 'xlsx', 'pptx'):
+        wasm = archive.read(f'extension/dist/{file_type}_parser_bg.wasm')
+        assert wasm.startswith(b'\x00asm\x01\x00\x00\x00'), file_type
+    webview = archive.read('extension/dist/webview.js').decode()
+    assert 'Office viewer component could not load' in webview
+    assert 'readAsDataURL' in webview
     assert not any('/node_modules/' in name or name.endswith(('.ts', '.map')) for name in names)
     script = archive.read('extension/dist/extension.js').decode()
     for command in ('editorlm.openPdfAtPage', 'editorlm-rtf-markdown-editor.openAnchor', 'open-document-link'):

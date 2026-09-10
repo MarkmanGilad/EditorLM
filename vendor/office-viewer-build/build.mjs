@@ -8,7 +8,7 @@ const published = path.join(here, 'node_modules/@silurus/ooxml/dist');
 const out = path.join(here, 'extension');
 await fs.mkdir(path.join(out, 'dist'), { recursive: true });
 const packageJson = JSON.parse(await fs.readFile(path.join(source, 'package.json'), 'utf8'));
-packageJson.version = '0.86.3';
+packageJson.version = '0.86.4';
 packageJson.publisher = 'editorlm';
 packageJson.displayName = 'EditorLM Office Viewer';
 delete packageJson.dependencies;
@@ -45,4 +45,4 @@ for (const name of await fs.readdir(published)) {
   if (name.endsWith('.wasm')) await fs.copyFile(path.join(published, name), path.join(out, 'dist', name));
 }
 await fs.cp(path.join(published, 'assets'), path.join(out, 'dist/assets'), { recursive: true });
-console.log('Built EditorLM Office Viewer 0.86.3 from maintained source + pinned 0.86.1 renderer.');
+console.log('Built EditorLM Office Viewer 0.86.4 from maintained source + pinned 0.86.1 renderer.');

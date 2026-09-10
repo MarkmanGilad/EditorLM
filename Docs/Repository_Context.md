@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+- [Release 2.2.1](Operations/Release_2.2.1.md): Office Viewer 0.86.4 parser-asset loading fix; reproduced worker HTTP failure, browser regression, packaging checks and installer hashes.
+
 - [Release 2.2.0](Operations/Release_2.2.0.md): medical gap-review continuation fix, packaging verification and artifact hashes; managed catalog 55 requires separate deployment and behavioral acceptance.
 
 - [Release 2.1.11](Operations/Release_2.1.11.md): summary policy and review fixes; verified VSIX, Windows EXE and macOS ZIP, full passing Node/Python release checks and artifact hashes. Supersedes 2.1.10 packages. Server commit 36511c8 is Live with catalog 54; public health/auth rejection verified, full authenticated smoke and installed acceptance remain open.

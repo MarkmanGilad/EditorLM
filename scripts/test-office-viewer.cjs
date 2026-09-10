@@ -45,6 +45,20 @@ const rel = 'http://schemas.openxmlformats.org/package/2006/relationships';
     args: ['--disable-background-networking', '--no-first-run'] });
   try {
     const page = await browser.newPage();
+    // Model VS Code's webview-only asset routing: parser workers cannot fetch
+    // extension resources themselves. The page must pass self-contained WASM.
+    await page.evaluateOnNewDocument(() => {
+      const createObjectURL = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = blob => {
+        if (blob.type.includes('javascript')) {
+          const denyWorkerWasm = `const originalFetch = self.fetch.bind(self);
+            self.fetch = (input, init) => /_parser_bg\\.wasm(?:$|[?#])/.test(String(input))
+              ? Promise.resolve(new Response('', {status: 404})) : originalFetch(input, init);`;
+          return createObjectURL(new Blob([denyWorkerWasm, blob], { type: blob.type }));
+        }
+        return createObjectURL(blob);
+      };
+    });
     await page.setViewport({ width: 1200, height: 950 });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));

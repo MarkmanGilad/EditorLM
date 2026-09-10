@@ -8,7 +8,7 @@ execFileSync(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', '--conf
 execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '--project', 'tsconfig.json'], { cwd: build, stdio: 'inherit' });
 execFileSync(process.execPath, ['build.mjs'], { cwd: build, stdio: 'inherit' });
 const vsce = process.env.EDITORLM_VSCE_PATH || require.resolve('@vscode/vsce/vsce');
-const output = path.join(root, 'release/office-viewer/editorlm-office-0.86.3.vsix');
+const output = path.join(root, 'release/office-viewer/editorlm-office-0.86.4.vsix');
 fs.mkdirSync(path.dirname(output), { recursive: true });
 execFileSync(process.execPath, [vsce, 'package', '--no-dependencies', '--out', output], { cwd: path.join(build, 'extension'), stdio: 'inherit' });
 execFileSync(process.env.EDITORLM_TEST_SERVICE_PYTHON || 'python', [path.join(root, 'scripts/verify-office-vsix.py'), output], { stdio: 'inherit' });

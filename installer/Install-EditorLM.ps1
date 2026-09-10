@@ -689,7 +689,7 @@ if ($vsixFiles.Count -ne 1) {
 
 $rtfVsix = Join-Path $PSScriptRoot "editorlm-rtf-3.3.5.vsix"
 if (-not (Test-Path -LiteralPath $rtfVsix -PathType Leaf)) { throw "Bundled RTF editor is missing." }
-$officeVsix = Join-Path $PSScriptRoot "editorlm-office-0.86.3.vsix"
+$officeVsix = Join-Path $PSScriptRoot "editorlm-office-0.86.4.vsix"
 if (-not (Test-Path -LiteralPath $officeVsix -PathType Leaf)) { throw "Bundled Office viewer is missing." }
 
 $codeCommand = $null
