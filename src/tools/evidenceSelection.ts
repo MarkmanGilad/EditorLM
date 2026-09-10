@@ -1,4 +1,4 @@
-/** Schema 3 is checked here before launch and independently by evidence_pdf.py. */
+/** Current schema 4 and legacy schema 3 are checked here and independently by evidence_pdf.py. */
 export function evidenceSelectionError(value: unknown): string | undefined {
   const object = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
   const nonempty = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0 && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(v);
@@ -6,7 +6,7 @@ export function evidenceSelectionError(value: unknown): string | undefined {
   const file = (v: unknown, root: string): v is string => typeof v === "string" && v === v.trim() &&
     !/[\\:\x00-\x1f]/.test(v) && v.startsWith(`${root}/`) && /\.pdf$/i.test(v) &&
     v.split("/").every(p => p !== "" && p !== "." && p !== "..");
-  if (!object(value) || value.schemaVersion !== 3) return "schemaVersion must be 3.";
+  if (!object(value) || ![3, 4].includes(Number(value.schemaVersion)) || typeof value.schemaVersion !== "number") return "schemaVersion must be 3 or 4.";
   if (!keys(value, ["schemaVersion", "outputPath", "pages", "sections", "index"])) return "Selection has an unknown field.";
   if (!file(value.outputPath, "work")) return "outputPath must be a project-relative PDF path under work/.";
   if (("pages" in value) === ("sections" in value)) return "Provide exactly one of pages or sections.";
@@ -25,17 +25,39 @@ export function evidenceSelectionError(value: unknown): string | undefined {
       seen.add(identity);
     }
   };
+  if (value.schemaVersion === 4 && (!("sections" in value) || !("index" in value))) return "Schema 4 requires sections and index.";
   if ("pages" in value) return pagesError(value.pages, "pages");
   if (!Array.isArray(value.sections) || !value.sections.length) return "sections must be a non-empty array.";
   const ids = new Set<string>();
   for (const [i, section] of value.sections.entries()) {
     const at = `sections[${i}]`;
-    if (!object(section) || !keys(section, ["id", "title", "summary", "pages"])) return `${at} has invalid or unknown fields (coverPdfPath is no longer supported).`;
+    if (!object(section) || !keys(section, ["id", "title", "summary", "pages", ...(value.schemaVersion === 4 ? ["documents"] : [])])) return `${at} has invalid or unknown fields (coverPdfPath is no longer supported).`;
     if (typeof section.id !== "string" || !/^[A-Za-z0-9_-]+$/.test(section.id) || section.id === "flat" || ids.has(section.id)) return `${at}.id must be unique, use letters, digits, underscores or hyphens, and not be flat.`;
     ids.add(section.id);
     for (const key of ["title", "summary"]) if (!nonempty(section[key])) return `${at}.${key} must be non-empty plain text.`;
     const error = pagesError(section.pages, `${at}.pages`);
     if (error) return error;
+    if (value.schemaVersion === 4) {
+      if (!Array.isArray(section.documents) || !section.documents.length) return `${at}.documents is required.`;
+      let cursor = 1;
+      const documentIds = new Set<string>();
+      const pages = section.pages as Array<{sourcePath: string}>;
+      for (const doc of section.documents) {
+        if (!object(doc) || !keys(doc, ["id", "title", "date", "dateType", "summary", "sourceLabel", "kind", "firstOccurrence", "lastOccurrence", "summaryBasis"])) return `${at}.documents contains invalid fields.`;
+        for (const [key, limit] of Object.entries({id:80,title:140,date:80,summary:300,sourceLabel:100,summaryBasis:1000})) {
+          if (!nonempty(doc[key]) || (doc[key] as string).length > limit) return `${at}.documents.${key} is missing or too long.`;
+        }
+        const id = doc.id as string;
+        if (!/^[A-Za-z0-9_-]+$/.test(id) || documentIds.has(id)) return `${at}.documents.id is invalid or repeated.`;
+        documentIds.add(id);
+        if (/[\\/]/.test(doc.sourceLabel as string)) return `${at}.documents.sourceLabel must be a readable name without a path.`;
+        if (!["visit","test","interpretation","document","followup","updated","unknown"].includes(String(doc.dateType)) || !["document","followup","record-sequence"].includes(String(doc.kind))) return `${at}.documents has an invalid dateType or kind.`;
+        if (!Number.isSafeInteger(doc.firstOccurrence) || !Number.isSafeInteger(doc.lastOccurrence) || doc.firstOccurrence !== cursor || Number(doc.lastOccurrence) < cursor || Number(doc.lastOccurrence) > pages.length) return `${at}.documents must partition all approved occurrences in order.`;
+        if (new Set(pages.slice(cursor-1, Number(doc.lastOccurrence)).map(p => p.sourcePath.normalize("NFC"))).size !== 1) return `${at}.documents cannot merge different sources.`;
+        cursor = Number(doc.lastOccurrence) + 1;
+      }
+      if (cursor !== pages.length + 1) return `${at}.documents leaves approved occurrences unmapped.`;
+    }
   }
 }
 
@@ -43,7 +65,7 @@ const diagnostics: Record<string, string> = {
   wrong_runtime: "EditorLM managed tools require the configured private EditorLM runtime and version.",
   project_settings_invalid: "Check artifact_language in .editorlm/PROJECT_SETTINGS.md; use English, Hebrew or French.",
   evidence_recovery_conflict: "Evidence publication recovery conflicts with existing files. Inspect the output and recovery marker before retrying.",
-  invalid_evidence_selection: "Use schemaVersion 3 with outputPath and exactly one of pages or sections; check the selection reference.",
+  invalid_evidence_selection: "Use schemaVersion 4 for document navigation (3 remains supported) with outputPath and exactly one of pages or sections; check the selection reference.",
   invalid_evidence_path: "Use safe project-relative paths: originals under sources/, output under work/, selection under .editorlm/tmp/.",
   evidence_source_changed: "A selected original changed after registration or during assembly. Refresh registration and verify the approved pages.",
   evidence_source_unregistered: "A selected source lacks current registration metadata.",
@@ -56,7 +78,7 @@ const diagnostics: Record<string, string> = {
   evidence_output_busy: "Another assembly is using this outputPath. Wait for that operation to finish.",
   evidence_renderer_missing: "LibreOffice is unavailable. Repair the EditorLM installation.",
   evidence_render_failed: "LibreOffice could not render valid A4 front matter. Request an EditorLM diagnostic check.",
-  evidence_pagination_unstable: "Index pagination did not stabilize within four passes. Shorten the front matter and retry.",
+  evidence_pagination_unstable: "Index pagination did not stabilize within the allowed passes. Shorten the front matter and retry.",
   evidence_link_invalid: "Evidence navigation validation failed. Request an EditorLM diagnostic check; no verified packet was published.",
   evidence_page_order_invalid: "Evidence page count or order validation failed. No verified packet was published.",
   evidence_timeout: "Evidence assembly exceeded its time budget. Reduce the selection or request a diagnostic check.",

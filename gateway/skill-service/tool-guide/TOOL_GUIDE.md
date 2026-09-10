@@ -59,7 +59,7 @@ Directly readable Markdown, plain text, source code, and supported text configur
 - Use `editorlm_finalize_document` for HTML/PDF outputs under `work/`; it accepts prepared `.delivery.md` inputs, rejects active technical citations and does not resolve sources.
 <!-- editorlm-evidence-pdf-tool: v3 -->
 - For evidence PDFs, follow the active `editorlm-evidence-packet` skill and use `editorlm_build_evidence_pdf` with its approved selection.
-- Use schema 3: exactly one of flat `pages` or `sections`, with optional `index: {title}`. The builder renders section covers and the front index; no separate cover files or finalization call.
+- For new sectioned packets use schema 4 with `sections`, explicit `documents`, and `index: {title}` under the evidence-packet selection contract. The builder renders short section contents and document tables; no separate cover files or finalization call. Schema 3 remains supported for existing/flat selections.
 - Technical checks reopen the written PDF and verify page order, internal links and section bookmarks. The response reports visual review as not performed; inspect generated pages with a compatible renderer or open the PDF for user review.
 - Rendering/navigation errors report the detected LibreOffice version when available. Correct selection errors without changing approved evidence; report unexplained errors instead of repeating unchanged input.
 

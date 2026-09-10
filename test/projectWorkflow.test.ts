@@ -1862,7 +1862,8 @@ test("EditorLM contributes its setup and registration-status view in its own Act
   assert.equal(manifest.extensionDependencies.includes("openai.chatgpt"), false);
   assert.equal(manifest.extensionDependencies.includes("mathematic.vscode-pdf"), false);
   assert.ok(!manifest.extensionDependencies.includes("KunalPathak.safe-pdf-viewer"));
-  assert.ok(manifest.extensionDependencies.includes("silurus.office-open-xml-viewer"));
+  assert.ok(manifest.extensionDependencies.includes("editorlm.office-open-xml-viewer"));
+  assert.ok(!manifest.extensionDependencies.includes("silurus.office-open-xml-viewer"));
   assert.ok(manifest.extensionDependencies.includes("pdconsec.vscode-print"));
   assert.deepEqual(manifest.contributes.customEditors, [{
     viewType: "editorlm.pdfView",
@@ -1947,7 +1948,9 @@ test("the canonical Windows installer opens one setup window and installs the ad
   const macInstaller = await readFile("installer/macos/Install-EditorLM.command", "utf8");
   assert.doesNotMatch(macInstaller, /install_profile_extension "\$CODE_COMMAND" "openai\.chatgpt"/);
   assert.doesNotMatch(macInstaller, /mathematic\.vscode-pdf/);
-  assert.match(macInstaller, /install_profile_extension "\$CODE_COMMAND" "silurus\.office-open-xml-viewer" "Office Open XML Viewer" force/);
+  assert.match(macInstaller, /install_profile_extension "\$CODE_COMMAND" "\$SCRIPT_DIR\/editorlm-office-0\.86\.3\.vsix" "EditorLM Office Viewer" force/);
+  assert.ok(macInstaller.indexOf('"EditorLM Office Viewer" force') < macInstaller.indexOf('remove_legacy_profile_extension "$CODE_COMMAND" "silurus.office-open-xml-viewer"'));
+  assert.ok(installer.indexOf('Install-ProfileExtension $codeCommand $officeVsix') < installer.indexOf('Remove-LegacyProfileExtension $codeCommand "silurus.office-open-xml-viewer"'));
   assert.match(macInstaller, /install_profile_extension "\$CODE_COMMAND" "pdconsec\.vscode-print" "Print" force/);
   assert.match(installer, /Remove-LegacyProfileExtension \$codeCommand "imfing\.office-viewer-vscode"/);
   assert.match(installer, /Required extension '\$requiredExtension' was not verified/);
@@ -2175,7 +2178,7 @@ test("the macOS beta installer uses the verified single-window flow and preserve
   assert.match(installer, /"schemaVersion": 1, "nonce": sys\.argv\[2\], "activated": True/);
   const execution = installer.slice(installer.lastIndexOf('VSCODE_APP="$(install_vscode_if_needed)"'));
   assert.ok(execution.indexOf('ensure_profile "$VSCODE_APP" "$CODE_COMMAND"') < execution.indexOf("install_python_runtime"));
-  assert.ok(execution.indexOf("install_python_runtime") < execution.indexOf('install_profile_extension "$CODE_COMMAND" "silurus.office-open-xml-viewer"'));
+  assert.ok(execution.indexOf("install_python_runtime") < execution.indexOf('install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-office-0.86.3.vsix"'));
   assert.ok(execution.indexOf("initialize_editorlm_activation_request") < execution.indexOf('install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-$EDITORLM_VERSION.vsix"'));
   assert.ok(execution.indexOf('install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-$EDITORLM_VERSION.vsix"') < execution.indexOf("wait_for_editorlm_activation"));
   assert.ok(installer.indexOf('"chatGptAccountAccepted": true') < installer.indexOf('VSCODE_APP="$(install_vscode_if_needed)"'));

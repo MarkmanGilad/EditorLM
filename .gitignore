@@ -7,10 +7,11 @@ node_modules/
 
 # Local browser UI review artifacts
 .playwright-cli/
-output/playwright/
+output/
 
 # TypeScript build output and local extension packages
 out/
+vendor/office-viewer-build/extension/
 release/
 *.vsix
 debug.log

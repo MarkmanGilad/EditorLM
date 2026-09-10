@@ -42,6 +42,14 @@ To reproduce, compile and run `out/test/evidencePdfTool.test.js` with `EDITORLM_
 - LibreOffice page-box precision exceeds pypdf's serialized precision. Geometry comparison uses six decimal places (micro-points); decoded page-content hashes remain exact. A round-trip test covers this case.
 - Renderer version fields are validated before entering user-facing diagnostics; raw subprocess output is never returned as an error explanation.
 
+## Document navigation verification — 2026-09-09
+
+Schema 4 adds explicit document records, section-only contents and numeric-only links. Schema 3 remains supported. Shared Python/TypeScript validation checks document occurrence coverage, boundaries and display metadata; the assembler test preserves repeated evidence across sections while recalculating links after cover pagination changes. An ODT regression test checks retained header rows, links and cell styling after applying row keep settings.
+
+The real Windows builder with existing LibreOffice 26.8.0.3 produced a synthetic 35-page packet: 30 original-page occurrences, 28 document records, two sections and five navigation pages. Reopened page-order, link and bookmark verification passed. All five navigation pages were rendered and visually inspected: short contents, readable Hebrew, numeric link targets, intact dates, unsplit document rows and repeated chapter/table headers. The first HTML-only attempt split dates and rows; the final internal HTML → ODT → PDF pass corrected these observed defects. This is developer fixture QA, not verification of a user's medical content or installed viewer.
+
+TypeScript compilation, the focused evidence tool/selection suite (nine passed, one separately gated legacy render case skipped), and all 107 skill-service tests passed. The focused suite includes Python assembly/schema tests. Updated managed guidance requires client 2.1.5; client packaging and authenticated service deployment remain coordinated release steps. This pass does not update a user project's existing PDF or claim cloud deployment.
+
 ## Remaining limits
 
 - macOS execution, alternative installed LibreOffice versions and heavy real scanned sources still need release acceptance. Synthetic pages test structure and linking, not large-image memory pressure or representative source appearance.

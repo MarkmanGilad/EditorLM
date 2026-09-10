@@ -157,6 +157,39 @@ test("capability manager returns before confirmation and cancellation makes no i
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("readiness completion waits for the terminal journal writer to release its lock", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-reload-cleanup-"));
+  let unlock!: () => void, published!: () => void, verified = false;
+  const cleanup = new Promise<void>(resolve => { unlock = resolve; });
+  const terminal = new Promise<void>(resolve => { published = resolve; });
+  const manager = new CapabilityManager({ root, scope: "account", confirm: async () => true,
+    gateway: { resolve: async () => ({ releases: [release], totalBytes: 0 }), authorize: async () => {}, asset: async () => new Response() },
+    handlers: new Map([["managed-data@1", { validate: async () => {}, apply: async () => ({ restartRequired: true }) }]]) });
+  // Hold execute between its durable terminal journal and finally cleanup.
+  const save = (manager as any).save.bind(manager);
+  (manager as any).save = async (operation: any) => {
+    await save(operation);
+    if (operation.state === "awaiting_host_reload") { published(); await cleanup; }
+  };
+  let id: string | undefined;
+  try {
+    id = (await manager.install([{ id: release.id }], "reload-cleanup")).operationId;
+    await terminal;
+    const completion = manager.completeReload(id, async () => { verified = true; });
+    void completion.catch(() => {});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(verified, false);
+    unlock();
+    await completion;
+    assert.equal(verified, true);
+    assert.equal((await manager.status(id)).state, "completed");
+  } finally {
+    unlock();
+    if (id) await manager.settled(id);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("adding a data package does not reapply an installed core dependency or request reload", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-data-dependency-"));
   const core = { ...release, id: "editorlm.core", category: "core" as const };

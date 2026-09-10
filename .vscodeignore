@@ -8,7 +8,7 @@ resources/project-shell/skills/stubs/medical-*/**
 .test-supabase/**
 .test-postgres/**
 .playwright-cli/**
-output/playwright/**
+output/**
 AGENTS.md
 CLAUDE.md
 .gitignore

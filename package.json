@@ -2,7 +2,7 @@
   "name": "editorlm",
   "displayName": "EditorLM",
   "description": "A source-grounded document-development environment for VS Code.",
-  "version": "2.1.4",
+  "version": "2.1.6",
   "publisher": "editorlm",
   "author": "Gilad Markman",
   "private": true,
@@ -24,7 +24,7 @@
     }
   },
   "extensionDependencies": [
-    "silurus.office-open-xml-viewer",
+    "editorlm.office-open-xml-viewer",
     "pdconsec.vscode-print",
     "editorlm.rtf-markdown-editor"
   ],
@@ -207,11 +207,12 @@
     "build:embedding-edge": "node scripts/build-embedding-edge.cjs",
     "check:embedding-edge": "node scripts/build-embedding-edge.cjs --check",
     "package:vsix": "npm test && powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"New-Item -ItemType Directory -Force -Path release | Out-Null\" && npx.cmd --yes --package=@vscode/vsce vsce package --allow-missing-repository --no-dependencies --out release\\editorlm-%npm_package_version%.vsix && python scripts/verify-vsix.py release/editorlm-%npm_package_version%.vsix",
-    "package:installer": "npm run package:rtf && npm run package:vsix && powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\\build-installer.ps1 -Version %npm_package_version%",
-    "package:macos": "npm run package:rtf && npm run package:vsix && python scripts\\build-macos-installer.py --version %npm_package_version%",
-    "package:release": "npm run package:rtf && npm run package:vsix && powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\\build-installer.ps1 -Version %npm_package_version%",
+    "package:installer": "npm run package:rtf && npm run package:office && npm run package:vsix && powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\\build-installer.ps1 -Version %npm_package_version%",
+    "package:macos": "npm run package:rtf && npm run package:office && npm run package:vsix && python scripts\\build-macos-installer.py --version %npm_package_version%",
+    "package:release": "npm run package:rtf && npm run package:office && npm run package:vsix && powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\\build-installer.ps1 -Version %npm_package_version%",
     "install:local": "npm run package:vsix && code --install-extension release\\editorlm-%npm_package_version%.vsix --force",
-    "package:rtf": "node scripts/build-rtf-editor.cjs"
+    "package:rtf": "node scripts/build-rtf-editor.cjs",
+    "package:office": "node scripts/build-office-viewer.cjs"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

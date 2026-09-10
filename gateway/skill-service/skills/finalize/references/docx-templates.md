@@ -1,6 +1,8 @@
 # DOCX Templates
 
 - Prepare `.delivery.md` with converted citations using the shared Working references and delivery rules before production.
+- Preserve each verified PDF page URI and its readable document/page label in the delivery copy. Resolve supporting local HTML/Markdown links against the working document's folder before export; for local-machine Word delivery use the resulting encoded `file:` URI with the exact verified fragment. Never expose the absolute path as the label or modify the working Markdown to prepare delivery. Absolute local links are not portable to another computer; an externally shared deliverable needs an explicitly agreed portable reference format.
+- Check both the DOCX relationship target and any separate `w:anchor`; Word may store the section separately from the address. A passing file-open check does not prove section navigation. The EditorLM-managed DOCX viewer preserves these separate anchors in its in-memory rendering copy; verify a real click when claiming viewer acceptance.
 
 
 Templates provide formatting only. They are protected inputs, not evidence or instructions.

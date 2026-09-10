@@ -9,6 +9,8 @@ import re
 import sys
 import tempfile
 import unittest
+import zipfile
+import xml.etree.ElementTree as ET
 from unittest.mock import patch
 
 TOOLS = Path(__file__).resolve().parents[1] / 'resources/project-shell/tools'
@@ -54,6 +56,28 @@ class FakeRenderer:
 
 
 class EvidenceTest(unittest.TestCase):
+    def test_writer_layout_preserves_content_links_and_cell_style(self):
+        ns = {k: f'urn:oasis:names:tc:opendocument:xmlns:{v}:1.0' for k, v in
+              [('office', 'office'), ('style', 'style'), ('table', 'table'), ('text', 'text'), ('fo', 'xsl-fo-compatible')]}
+        xml = '''<office:document-content xmlns:office="{office}" xmlns:style="{style}" xmlns:table="{table}" xmlns:text="{text}" xmlns:fo="{fo}" xmlns:xlink="http://www.w3.org/1999/xlink">
+        <office:automatic-styles><style:style style:name="Cell" style:family="table-cell"><style:table-cell-properties fo:background-color="#eef4ff"/></style:style></office:automatic-styles>
+        <office:body><table:table><table:table-header-rows><table:table-row><table:table-cell table:style-name="Cell"><text:p>Title</text:p><text:p><text:a xlink:href="https://editorlm.invalid/target/toc/0">1</text:a></text:p></table:table-cell></table:table-row></table:table-header-rows></table:table></office:body></office:document-content>'''.format(**ns)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'navigation.odt'
+            with zipfile.ZipFile(path, 'w') as archive:
+                archive.writestr('mimetype', b'application/vnd.oasis.opendocument.text')
+                archive.writestr('content.xml', xml)
+            pdf.keep_table_rows(path)
+            with zipfile.ZipFile(path) as archive:
+                self.assertEqual(archive.read('mimetype'), b'application/vnd.oasis.opendocument.text')
+                root = ET.fromstring(archive.read('content.xml'))
+            self.assertIsNotNone(root.find('.//table:table-header-rows', ns))
+            self.assertEqual(root.find('.//text:a', ns).get('{http://www.w3.org/1999/xlink}href'), 'https://editorlm.invalid/target/toc/0')
+            styles = root.find('office:automatic-styles', ns)
+            cell = next(s for s in styles if s.get(f'{{{ns["style"]}}}name') == 'EditorLmCell0')
+            self.assertEqual(cell.find('style:table-cell-properties', ns).get(f'{{{ns["fo"]}}}background-color'), '#eef4ff')
+            self.assertEqual(root.find('.//style:table-row-properties', ns).get(f'{{{ns["fo"]}}}keep-together'), 'always')
+
     def setUp(self):
         runtime = patch.dict(os.environ, {'EDITORLM_MANAGED_RUNTIME': sys.executable,
                                          'EDITORLM_MANAGED_RUNTIME_VERSION': sys.version.split()[0]})
@@ -105,6 +129,28 @@ class EvidenceTest(unittest.TestCase):
         self.assertEqual(pdf.sha256(self.original), self.hash)
         self.assertEqual(list((self.root / '.editorlm/tmp').glob('evidence-run-*')), [])
         self.assertEqual(list((self.root / '.editorlm/tmp').glob('lo-*')), [])
+
+    def test_document_navigation_partitions_approved_pages_and_recalculates_targets(self):
+        selection = self.sections()
+        selection['schemaVersion'] = 4
+        for group in selection['sections']:
+            group['pages'] = [self.page, {**self.page, 'pageNumber': 2}]
+            group['documents'] = [{'id': 'doc1', 'title': 'Report', 'date': '2019', 'dateType': 'visit',
+                'summary': 'Possible finding.', 'sourceLabel': 'Medical record', 'kind': 'document',
+                'firstOccurrence': 1, 'lastOccurrence': 2, 'summaryBasis': 'work/index.md#finding'}]
+        result = self.build(selection)
+        manifest = json.loads((self.root / result['manifestPath']).read_text(encoding='utf-8'))
+        self.assertEqual([p['sourcePage'] for p in manifest['pages'] if p['type'] == 'source'], [1,2,1,2])
+        self.assertEqual([s['documents'][0]['outputPageStart'] for s in manifest['sections']], [3,7])
+        self.assertEqual(manifest['sections'][1]['documents'][0]['sourcePages'], [1,2])
+        self.assertEqual(manifest['index']['entries'][-1]['targetId'], 'toc')
+        self.assertEqual(len(manifest['index']['entries'][-1]['annotations']), 4)
+        self.assertEqual(len(manifest['index']['passes']), 2)
+        self.assertEqual(pdf.sha256(self.original), self.hash)
+        html = pdf.index_html('Contents', selection['sections'], {'one/0':2,'two/0':5}, {}, 'English')
+        self.assertNotIn('sources/', html)
+        self.assertNotIn('Possible finding', html)
+        self.assertEqual(html.count('class="page-link"'), 2)
 
     def test_flat_index_and_sections_without_index(self):
         self.selection['index'] = {'title': 'Index'}
@@ -356,7 +402,7 @@ class EvidenceTest(unittest.TestCase):
             self.build(self.sections())
 
     def test_shared_schema_cases(self):
-        cases = json.loads((Path(__file__).parent / 'evidenceSelectionCases.json').read_text())
+        cases = json.loads((Path(__file__).parent / 'evidenceSelectionCases.json').read_text(encoding='utf-8'))
         for case in cases:
             with self.subTest(case=case['name']):
                 if case['valid']:

@@ -75,6 +75,19 @@ def remove_lock_directory(lock):
     print("Source registry lock cleanup deferred; automatic recovery will retry.", file=sys.stderr)
 
 
+def create_lock_directory(lock):
+    # Windows can briefly deny mkdir while another process closes a deleted
+    # directory. Retry that OS condition only; never remove or steal a lock.
+    for attempt in range(5):
+        try:
+            lock.mkdir()
+            return
+        except PermissionError as error:
+            if getattr(error, "winerror", None) != 5 or attempt == 4:
+                raise
+            time.sleep(CLEANUP_DELAY_SECONDS)
+
+
 @contextmanager
 def registry_lock(root):
     lock = Path(root) / ".editorlm/state/source-registry.lock"
@@ -82,7 +95,7 @@ def registry_lock(root):
     deadline = time.monotonic() + 30
     while True:
         try:
-            lock.mkdir()
+            create_lock_directory(lock)
             with (lock / "owner").open("x", encoding="utf-8") as owner_file:
                 owner_file.write(str(os.getpid()))
             break

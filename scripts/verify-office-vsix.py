@@ -1,0 +1,17 @@
+"""Check the offline viewer package's identity, required assets and exclusions."""
+import json
+import sys
+from zipfile import ZipFile
+
+with ZipFile(sys.argv[1]) as archive:
+    names = archive.namelist()
+    manifest = json.loads(archive.read('extension/package.json'))
+    assert (manifest['publisher'], manifest['name'], manifest['version']) == ('editorlm', 'office-open-xml-viewer', '0.86.3')
+    for name in ('LICENSE.txt', 'JSZIP_LICENSE.md', 'THIRD_PARTY_NOTICES.md', 'dist/extension.js', 'dist/webview.js'):
+        assert len(archive.read('extension/' + name)) > 0, name
+    assert any(name.endswith('.wasm') for name in names)
+    assert not any('/node_modules/' in name or name.endswith(('.ts', '.map')) for name in names)
+    script = archive.read('extension/dist/extension.js').decode()
+    for command in ('editorlm.openPdfAtPage', 'editorlm-rtf-markdown-editor.openAnchor', 'open-document-link'):
+        assert command in script, command
+print('Office VSIX identity, navigation, license and asset checks passed.')

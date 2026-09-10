@@ -1,5 +1,5 @@
 {
-  "skillCatalogRevision": "46",
+  "skillCatalogRevision": "48",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
     "version": "1.0.8",
@@ -7,8 +7,8 @@
   },
   "projectToolGuide": {
     "file": "tool-guide/TOOL_GUIDE.md",
-    "version": "1.0.17",
-    "minimumClientVersion": "2.0.29"
+    "version": "1.0.18",
+    "minimumClientVersion": "2.1.5"
   },
   "minimumClientVersion": "1.4.0",
   "skills": {
@@ -37,8 +37,8 @@
     "editorlm-evidence-packet": {
       "capability": "editorlm.core",
       "directory": "evidence-packet",
-      "version": "1.0.5",
-      "minimumClientVersion": "2.0.29"
+      "version": "1.0.6",
+      "minimumClientVersion": "2.1.5"
     },
     "editorlm-evidence-review": {
       "capability": "editorlm.core",
@@ -52,11 +52,11 @@
     "editorlm-finalize": {
       "capability": "editorlm.core",
       "directory": "finalize",
-      "version": "1.0.11",
+      "version": "1.0.12",
       "includedReferences": [
         "../draft/references/source-references.md"
       ],
-      "minimumClientVersion": "2.1.3"
+      "minimumClientVersion": "2.1.5"
     },
     "editorlm-handwriting-transcription": {
       "capability": "editorlm.core",

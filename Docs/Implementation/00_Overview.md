@@ -2,7 +2,7 @@
 
 This folder holds the delivered implementation stages and the pointer to the Accounts and Billing track. Each stage is a separate document so it can be reviewed, approved, implemented and verified independently. This document is the authoritative completion register; it replaced the former Stage 15 ledger, which is archived.
 
-Current source version: **2.1.4**, a locally verified Windows candidate with RTF 3.3.5. See [Release 2.1.4](../Operations/Release_2.1.4.md) for medical evidence navigation, preservation, migration and verification. Managed-service publication and live-window acceptance remain pending. Historical implementation status below is unchanged.
+Current source and locally verified package version: **2.1.6**, with RTF 3.3.5 and Office 0.86.3. See [Release 2.1.6](../Operations/Release_2.1.6.md) and [the integration register](../Document_plan/implementation/Medical_Evidence_Changes_Summary_2026-09-10.md) for implementation, tests, packages and remaining acceptance. The active installation and server are unchanged. The main branch history has been recovered and verified; release changes remain local, while installation and service deployment require separate approval. Older development-branch gaps are recorded in the release report. Historical implementation status below is unchanged.
 
 ## How this folder is organized
 
