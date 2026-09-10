@@ -1,4 +1,5 @@
 import { existingProjectPath } from "./shared/projectPaths.js";
+import { registerMedicalSource } from "./capabilities/medicalSource.js";
 import * as fs from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import * as path from "node:path";
@@ -236,6 +237,7 @@ export function activate(context: vscode.ExtensionContext): void {
         await upgradeProjectSubjectStartGuidance(existingRoot.fsPath);
         await upgradeProjectEditorAssociations(existingRoot.fsPath);
         await ensureCleanProjectFileVisibility(existingRoot);
+        await registerMedicalSource(existingRoot.fsPath, sourceReconciliation.registrationOptions!);
         await processExistingBasicTextSources(existingRoot.fsPath, sourceReconciliation.registrationOptions);
       })
       .then(() => provider.refresh())

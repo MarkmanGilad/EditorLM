@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { registerMedicalSource } from "../capabilities/medicalSource.js";
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
 import { getInterfaceLocale, setInterfaceLocale } from "../ui/interfaceLocale.js";
@@ -95,6 +96,9 @@ export async function capabilityService(context: vscode.ExtensionContext, accoun
   const gateway = await capabilityGateway(context, account, subject);
   const service = new CapabilityService({
     root: join(editorLmApplicationDataRoot(), "EditorLM", "capabilities"), project, scope, keys, gateway,
+    registerMedicalSource: () => registerMedicalSource(project, {
+      capabilityCacheRoot: join(editorLmApplicationDataRoot(), "EditorLM", "capabilities"), extensionRoot: context.extensionPath,
+    }),
     tessdata: join(editorLmApplicationDataRoot(), "EditorLM", "runtime", "ocr", "tesseract-5.5.3", "tessdata"),
     verifyOcrLanguage: async language => {
       const runtime = join(editorLmApplicationDataRoot(), "EditorLM", "runtime", "ocr", "tesseract-5.5.3");

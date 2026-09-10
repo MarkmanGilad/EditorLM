@@ -173,9 +173,11 @@ test("chronological setup of published packages verifies each host after restart
       const installed: string[] = [];
       const ready = new Set<AgentHost>();
       let authorizationCalls = 0;
+      let sourcesReady = false;
       const options = { root: join(root, "cache"), project, scope: "real-core", keys: new Map<string, string>(trust.keys.map((key: { id: string; publicKey: string }) => [key.id, key.publicKey])), tessdata: join(root, "tessdata"),
         confirm: async () => { throw Error("Setup must use inline confirmation"); }, confirmChange: async () => false, installHost: async (host: AgentHost) => { installed.push(host); },
         isHostConfigured: async (host: AgentHost) => ready.has(host),
+        registerMedicalSource: async () => { if (!sourcesReady) throw Error("medical_source_registration_failed"); },
         gateway: { catalog: async () => releases, resolve: async () => ({ releases, envelopes, totalBytes: 0 }), authorize: async () => { authorizationCalls++; }, asset: async () => { throw Error("No core/provider assets expected"); } },
       };
       let service = new CapabilityService(options);
@@ -191,6 +193,9 @@ test("chronological setup of published packages verifies each host after restart
         ready.add(host);
         if (ready.size < hosts.length) await assert.rejects(service.completeSetup(operation.operationId), /capability_setup_check_failed/);
       }
+      await assert.rejects(service.completeSetup(operation.operationId), /medical_source_registration_failed/);
+      assert.equal((await readProjectCapabilities(project)).pendingReload, true);
+      sourcesReady = true;
       await service.completeSetup(operation.operationId);
       assert.equal((await readProjectCapabilities(project)).pendingReload, false);
       assert.equal((await service.dispatch({ action: "resume", operation_id: operation.operationId }) as any).state, "completed");

@@ -33,6 +33,7 @@ export interface CapabilityServiceOptions {
   disableHost?(host: AgentHost): Promise<void>;
   syncHosts?(): Promise<void>;
   verifyOcrLanguage?(language: string): Promise<void>;
+  registerMedicalSource?(): Promise<unknown>;
 }
 
 /** No URLs, commands, paths, code or approval booleans are accepted at this boundary. */
@@ -213,6 +214,7 @@ export class CapabilityService {
         }
       }
       if (failures.length) throw Error(failures.join("\n"));
+      await this.options.registerMedicalSource?.();
       state.pendingReload = false;
       await writeProjectCapabilities(this.options.project, state);
       await refreshManagedProjectAssets(this.options.project, await readProjectLayoutVersion(this.options.project));

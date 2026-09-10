@@ -1,5 +1,6 @@
 # EditorLM Repository Context
 
+- [Release 2.2.3](Operations/Release_2.2.3.md): publish and register the installed medical regulations under sources; repair existing projects without overwriting sources.
 - [Release 2.2.2](Operations/Release_2.2.2.md): full installers require Office Viewer 0.86.4; version-check regressions and release verification. Catalog 55 deployed at 3c720a0; public health/auth rejection verified, full authenticated smoke and behavioral acceptance open.
 
 - [Release 2.2.1](Operations/Release_2.2.1.md): Office Viewer 0.86.4 parser-asset loading fix; reproduced worker HTTP failure, browser regression, packaging checks and installer hashes.
