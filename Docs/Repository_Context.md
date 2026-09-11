@@ -69,7 +69,7 @@ Stage numbers are permanent identifiers: a stage keeps its number wherever its f
 | `Docs/Product/` | The enduring product definition | Changes rarely; not a status record. |
 | `Docs/Architecture/` | How the system is designed and built | Describes the system as it is, not a plan. |
 | `Docs/Project_Book/` | Maintainer-oriented current-state product and technical book | Reconciles documentation with code; use its numbered contents for onboarding and maintenance. |
-| `Docs/Project_Book_Hebrew/` | Hebrew edition of the first three project-book chapters | Keeps the product overview, user workflow, and architecture chapter in RTL Markdown; the complete book remains in `Docs/Project_Book/`. |
+| `Docs/Project_Book_Hebrew/` | Complete Hebrew edition of the project book | Mirrors all eleven numbered chapters in RTL Markdown, with right-aligned tables and wider explanation columns. |
 | `Docs/Implementation/` | Delivered stages, the pointer to the accounts track, the retained macOS scope, and the work log | Only delivered work lives here (Stage 23 is the retained deferred scope). |
 | `Docs/Operations/` | Installing, deploying, and releasing | Standing procedures and gates, never "finished". |
 | `Docs/Accounts_and_Billing/` | The deployed account, credit and hosted-operations layer | Current state only; its open items are in its own `Future_Plans.md`. |
@@ -127,10 +127,18 @@ Project layout in a user project: `sources/`, `work/`, a visible root-level `use
 
 | Document | Purpose |
 | --- | --- |
-| [Hebrew Project Book Contents](Project_Book_Hebrew/00_README.md) | RTL entry point for the translated edition, currently limited to Chapters 1–3. |
+| [Hebrew Project Book Contents](Project_Book_Hebrew/00_README.md) | RTL entry point and complete navigation for the translated edition. |
 | [1 — Product Overview (Hebrew)](Project_Book_Hebrew/01_סקירת_המוצר.md) | RTL Hebrew translation of the non-technical product overview. |
 | [2 — User Workflow (Hebrew)](Project_Book_Hebrew/02_תהליך_העבודה_של_המשתמש.md) | RTL Hebrew translation of the end-to-end user workflow. |
 | [3 — Technical Architecture and Repository Structure (Hebrew)](Project_Book_Hebrew/03_הארכיטקטורה_הטכנית_ומבנה_המאגר.md) | RTL Hebrew translation of the architecture, repository, and local-data chapter. |
+| [4 — Managed Skills and Agent Hosts (Hebrew)](Project_Book_Hebrew/04_מיומנויות_מנוהלות_ומארחי_סוכנים.md) | RTL Hebrew translation of agent-host integration and managed Skills. |
+| [5 — VS Code Extension (Hebrew)](Project_Book_Hebrew/05_הרחבת_VS_Code.md) | RTL Hebrew translation of the extension lifecycle and source-file map. |
+| [6 — MCP and Local Tools (Hebrew)](Project_Book_Hebrew/06_MCP_וכלים_מקומיים.md) | RTL Hebrew translation of the MCP surface and managed local tools. |
+| [7 — Hosted Services, Authentication, and Data (Hebrew)](Project_Book_Hebrew/07_שירותים_מתארחים_אימות_ונתונים.md) | RTL Hebrew translation of hosted-service, account, authentication, and database boundaries. |
+| [8 — Testing, Build, Installation, and Operations (Hebrew)](Project_Book_Hebrew/08_בדיקות_בנייה_התקנה_ותפעול.md) | RTL Hebrew translation of testing, packaging, installation, release, and operations. |
+| [9 — Future Planning and Known Gaps (Hebrew)](Project_Book_Hebrew/09_תכנון_עתידי_ופערים_ידועים.md) | RTL Hebrew translation of deferred work, acceptance gates, and evidence-driven decisions. |
+| [10 — File Catalog (Hebrew)](Project_Book_Hebrew/10_קטלוג_הקבצים.md) | RTL Hebrew translation of the repository-wide file and ownership catalog. |
+| [11 — Current-State Verification (Hebrew)](Project_Book_Hebrew/11_אימות_המצב_הנוכחי.md) | RTL Hebrew translation of the verification, reconciliation, and coverage record. |
 
 ## Implementation
 
