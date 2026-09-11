@@ -69,6 +69,7 @@ Stage numbers are permanent identifiers: a stage keeps its number wherever its f
 | `Docs/Product/` | The enduring product definition | Changes rarely; not a status record. |
 | `Docs/Architecture/` | How the system is designed and built | Describes the system as it is, not a plan. |
 | `Docs/Project_Book/` | Maintainer-oriented current-state product and technical book | Reconciles documentation with code; use its numbered contents for onboarding and maintenance. |
+| `Docs/Project_Book_Hebrew/` | Hebrew edition of the first three project-book chapters | Keeps the product overview, user workflow, and architecture chapter in RTL Markdown; the complete book remains in `Docs/Project_Book/`. |
 | `Docs/Implementation/` | Delivered stages, the pointer to the accounts track, the retained macOS scope, and the work log | Only delivered work lives here (Stage 23 is the retained deferred scope). |
 | `Docs/Operations/` | Installing, deploying, and releasing | Standing procedures and gates, never "finished". |
 | `Docs/Accounts_and_Billing/` | The deployed account, credit and hosted-operations layer | Current state only; its open items are in its own `Future_Plans.md`. |
@@ -121,6 +122,15 @@ Project layout in a user project: `sources/`, `work/`, a visible root-level `use
 | [9 — Future Planning and Known Gaps](Project_Book/09_Future_Planning_and_Known_Gaps.md) | Consolidated acceptance work, deferred features, evidence-driven decisions, and non-goals. |
 | [10 — File Catalog](Project_Book/10_File_Catalog.md) | Repository-wide code, test, documentation, resource, generated-file, and hygiene inventory. |
 | [11 — Current-State Verification](Project_Book/11_Current_State_Verification.md) | Requirement matrix, code/document reconciliation, file-coverage audit, build/test evidence, and resolved working-tree contract checks. |
+
+## Hebrew project book
+
+| Document | Purpose |
+| --- | --- |
+| [Hebrew Project Book Contents](Project_Book_Hebrew/00_README.md) | RTL entry point for the translated edition, currently limited to Chapters 1–3. |
+| [1 — Product Overview (Hebrew)](Project_Book_Hebrew/01_סקירת_המוצר.md) | RTL Hebrew translation of the non-technical product overview. |
+| [2 — User Workflow (Hebrew)](Project_Book_Hebrew/02_תהליך_העבודה_של_המשתמש.md) | RTL Hebrew translation of the end-to-end user workflow. |
+| [3 — Technical Architecture and Repository Structure (Hebrew)](Project_Book_Hebrew/03_הארכיטקטורה_הטכנית_ומבנה_המאגר.md) | RTL Hebrew translation of the architecture, repository, and local-data chapter. |
 
 ## Implementation
 
