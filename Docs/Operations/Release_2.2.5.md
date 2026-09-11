@@ -26,7 +26,14 @@ Date: 2026-09-12. Scope: the user-approved evidence-packet tool correction and c
 
 Superseded 2.2.4 VSIX, Windows and macOS installers and the formerly locked 2.2.2 EXE were removed after verification. They can be rebuilt from their source commits. Independently versioned capability and viewer packages were preserved.
 
-Git and live deployment results will be recorded after the exact release commit passes hosted CI.
+Release commit `68cafb3e022e76fbfb578baeb3164c1c72c33d5e` was pushed to `main`. [CI 34653526780](https://github.com/MarkmanGilad/EditorLM/actions/runs/34653526780) passed both required jobs: service tests/production container and Windows wording-publisher tests. The automatic deployment job remained disabled/skipped.
+
+## Production deployment
+
+- Exact-commit manual deployment `dep-dai7u68jo6nc73bp8u60` on existing Render service `srv-dach3sifngtc73dfthc0` reached **Deploy succeeded | Live**. Render reports 30.1 seconds, completed 2026-09-12 at 01:22:47 Asia/Jerusalem. The displayed source is the release commit above.
+- `https://skills.editorlm.com/healthz` returned `status: ok`, catalog `60` and dataset `1.0.0`. An unauthenticated Evidence Packet request with client version 2.2.5 returned HTTP 401. The initial sandboxed socket was denied; the same bounded checks passed with approved network access.
+- No plan, environment, Blueprint or automatic-deployment setting changed. The service remains on the existing Docker/0.5c-512mb configuration.
+- Authenticated exact-content read-back remains pending: dedicated smoke credentials are not configured and no test-account access token was supplied. Public health and exact-commit deployment do not substitute for that check or actual Osmo12 packet acceptance.
 
 ## Release boundaries
 

@@ -176,7 +176,7 @@ Project layout in a user project: `sources/`, `work/`, a visible root-level `use
 | [Windows Installer](Operations/Windows_Installer.md) | The canonical Windows installer: product flow, prerequisites, safety, packaging, uninstall, the clean-machine Sandbox harness, signing key and publication tooling. |
 | [Windows Beta Handoff](Operations/Windows_Beta_Handoff.md) | Tester notes to send with the installer: scope, sign-in steps, privacy, support. |
 | [macOS Installer](Operations/macOS_Installer.md) | The deferred, unverified macOS bundle and what Stage 23 must do before a Mac release. |
-| [Managed Service Deployment](Operations/Managed_Service_Deployment.md) | Catalog 59 deployed Live from `6b348e93dde4a020f100f0b84d77c352f2d8608d` on 2026-09-12 after CI passed; public health and unauthenticated 401 verified. Authenticated smoke remains pending. Manual deployment, wording publisher, rollback and disabled controller procedures are retained. |
+| [Managed Service Deployment](Operations/Managed_Service_Deployment.md) | Catalog 60 deployed Live from release 2.2.5 commit `68cafb3e022e76fbfb578baeb3164c1c72c33d5e` after CI and client packaging passed; public health and unauthenticated 401 verified. Authenticated smoke remains pending. Manual deployment, wording publisher, rollback and disabled controller procedures are retained. |
 
 ## Accounts and Billing
 
@@ -278,4 +278,4 @@ Delivered-then-superseded plans, dated audits and logs. Read-only history; never
 - [Medical Evidence Integration](Document_plan/implementation/08_Medical_Evidence_Integration.md), section 11: user decision on 2026-09-10 removes medical-index migration because the app has not shipped. Map refresh only advertises the visible index path; migration code, warnings, compatibility tests and managed migration instructions were removed. Local catalog 52 changes are not deployed.
 
 - [Release 2.2.4](Operations/Release_2.2.4.md): parent-title regulation search and partial medical-index reference validation; verification, packaging and deployment record.
-- [Release 2.2.5](Operations/Release_2.2.5.md): shared-page evidence document rows, section-specific links and coordinated client/skill release; verification, package hashes and deployment record.
+- [Release 2.2.5](Operations/Release_2.2.5.md): shared-page evidence rows and section-specific links; verified packages, 585 passing release tests, green hosted CI and exact-commit Render deployment Live on catalog 60. Installation and authenticated smoke remain separate.

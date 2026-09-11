@@ -2,6 +2,12 @@
 
 ## Latest deployment — 2026-09-12
 
+Release 2.2.5 commit `68cafb3e022e76fbfb578baeb3164c1c72c33d5e` is **Deploy succeeded | Live** as `dep-dai7u68jo6nc73bp8u60` (30.1 seconds). [CI 34653526780](https://github.com/MarkmanGilad/EditorLM/actions/runs/34653526780) passed both required jobs before the manual exact-commit deployment; the automatic deploy job remained disabled. `/healthz` reports `status: ok`, catalog `60`, dataset `1.0.0`; unauthenticated skill access returns 401.
+
+Evidence Packet 1.0.7 supports separate rows sharing source pages and requires client 2.2.5. Compatible Windows, macOS and VSIX packages were built and verified before deployment; hashes and checks are in [Release 2.2.5](Release_2.2.5.md). No hosting configuration or installed user-project files changed. Authenticated content read-back and actual user-project acceptance remain pending; use the protected smoke procedure below with a supplied test identity.
+
+## Earlier deployment — 2026-09-12
+
 Managed-guidance commit `6b348e93dde4a020f100f0b84d77c352f2d8608d` was pushed to `main` and manually deployed as `dep-dai7chgae00c73fiboo0`. [CI 34650681812](https://github.com/MarkmanGilad/EditorLM/actions/runs/34650681812) passed both the service/container and Windows wording-publisher jobs; the disabled deployment job was skipped. Render reports the exact commit **Deploy succeeded | Live**, with a 30.3-second deployment duration.
 
 `https://skills.editorlm.com/healthz` returned `status: ok`, catalog `59` and dataset `1.0.0`. An unauthenticated POST to `/v1/skills/get` returned HTTP 401. Source Processing is version `1.0.39`; Medical Evidence Classification is `1.1.21`. This is a server-guidance update, not a new client installer. No hosting settings, environment, plan, Blueprint or automatic deployment triggers were changed.
