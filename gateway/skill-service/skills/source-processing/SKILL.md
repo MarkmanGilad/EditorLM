@@ -53,16 +53,36 @@ description: Cloud-managed workflow for converting an approved source scope into
 - These rules apply only when the registered policy requires a summary; follow Summary policy for laws and regulations.
 
 - Use a short introduction, then searchable Markdown headings by chapter, witness or topic in source order.
-- Under each heading, record findings, qualifications and context with `[L120-L245]` or `[L120]` references to this source's read version.
+- Under each heading, summarize all distinct evidence relevant to the approved task.
+- Do not select only principal findings or representative examples.
+- Include supporting, contrary, qualifying and uncertain findings.
+- Preserve material normal results, measurements, changes over time and treatment response.
+- Keep context and `[L120-L245]` or `[L120]` references to this source's read version.
 - Beside affected references, identify user-supplied unverified text and unresolved OCR uncertainty.
-- Keep detail proportional to relevance; avoid copying the source. There is no fixed word limit.
+- Keep detail proportional to relevance; avoid copying the source.
+- Preserve unique evidentiary information without repeating identical copies.
+- There is no fixed word limit.
 - Include all contexts known during initial processing together in this one summary; create no separate context summary then.
 - Create no section files, section summaries or separate document map.
-- Before reporting completion, check continuous full-source coverage, including testimony or topics that cross internal reading boundaries.
+- Before reporting completion, check continuous full-source coverage.
+- Include testimony or topics that cross internal reading boundaries.
+- Preserve the relevant evidence from each range; reaching its last line or naming its topics is insufficient.
 - Follow [Resume a summary](references/corpus-map.md#resume-a-summary) for progress markers, resumption, and mid-summary context changes.
 - Only after initial processing is complete, add a separate summary for a newly introduced context with user approval; preserve prior summaries.
 - A first Project Subject defined after general processing is also a later context; do not create its summary without approval.
-- Under a known medical task, processing approval also approves classification of those exact sources. Load `editorlm-medical-evidence-classification` and update its visible evidence index alongside this summary; it owns the explicit scope and coverage rules. If the skill or lookup is unavailable, direct the user to enable the medical capability in EditorLM for this project and pause classification. Medical organization does not gate source completion or embedding; medical sources alone do not activate it.
+
+### Medical index during summarization
+
+- Under a known medical task, processing approval also approves classification of those exact sources.
+- Load `editorlm-medical-evidence-classification` and follow its recording and coverage rules.
+- After each summarized canonical range, save its relevant evidence in the visible index.
+- A scaffold alone is not an index update.
+- Do not defer substantive entries until all source summaries are finished.
+- If the skill or lookup is unavailable:
+  - Pause classification.
+  - Ask the user to enable the medical capability in EditorLM for this project.
+- Medical organization does not gate source completion or embedding.
+- Medical sources alone do not activate classification.
 
 ## 4. Respond
 

@@ -26,11 +26,29 @@ description: Cloud-managed workflow for organizing approved medical evidence by 
 
 ### A. Organize the evidence
 
-- Review the entire approved processed scope. During approved medical source processing, update this index alongside the same source's combined summary; medical organization does not gate source completion or embedding.
+- Review the entire approved processed scope.
+- During approved medical source processing, save substantive index entries after each summarized canonical range.
+- Update the index alongside the same source's combined summary.
+- Do not leave only a scaffold or defer entries until all summaries are finished.
+- Advance classification progress only after the range's entries are saved.
+- A range with no relevant evidence needs no invented entry.
+- Medical organization does not gate source completion or embedding.
 - Give each impairment a stable hidden anchor such as `<a id="editorlm-hearing-001"></a>`. Headings contain only the human-readable impairment name, optionally followed by the English term, e.g. `## הפרעות קצב — arrhythmia`; never display the technical numeric suffix or full ID. Preserve existing anchors when cleaning up headings so incoming links keep working. Keep the candidate provision separate; changing a title or provision never changes or reuses the anchor.
 - Present the provision once as `סעיף ליקוי: [<readable provision path>](<verified local HTML anchor link>)` under the Impairment Schedule reference. Do not show duplicate path/ID fields or labels such as "verified path" or "verified identifier". Preserve the exact provision ID in a hidden Markdown comment for subsequent lookups. A link identifies the provision; it does not establish applicability or entitlement.
-- Preserve unaffected index sections. Keep all materially supporting, contrary, qualifying and clarifying documents, once per impairment; a source may belong to several impairments.
-- Keep a chronological `Relevant documents` list: date (or explicitly unknown), document identity, exact source-line citations, clickable original PDF page links under the shared reference contract, and factual digest. Preserve uncertain and contrary findings.
+- Preserve unaffected index sections.
+- Keep all distinct relevant evidence, not only principal findings or representative documents.
+- Include supporting, contrary, qualifying and uncertain findings.
+- Preserve material normal results, measurements, changes over time and treatment response.
+- A source may belong to several impairments; keep its unique evidence for each.
+- Do not treat copies as independent evidence.
+- Keep a chronological `Relevant documents` list of material visits, tests and events.
+- Identify each event's date, or state that it is unknown.
+- Include document identity and a factual digest.
+- Add exact source-line citations and clickable original PDF page links under the shared reference contract.
+- Consolidate copies of the same event.
+- Do not merge distinct events into a period digest that loses their dates or findings.
+- If events share an entry, retain each material event's date, unique findings and references.
+- A list of pages for a period does not replace this chronology.
 - Find map entries whose `Duplicate of:` code span equals the current source's exact NFC path. Also read the current source's own `Duplicate of:` line if present, and find entries naming that representative. The representative itself has no such line.
 - Do not match cleaned link labels or encoded URLs. Mark and link each approved copy; do not count copies as independent evidence. Preserve differing canonical corrections and each version's unique facts.
 - A discovered copy outside the scope is not approved for reading.
@@ -40,7 +58,13 @@ description: Cloud-managed workflow for organizing approved medical evidence by 
 - The index's `editorlm-source-versions` comment also records full classification coverage. Add a source only after its processing and classification are complete at that version, even when it has no relevant findings. Missing processed entries need classification; unprocessed approved sources return to Source Processing and automatic Embedding under existing approval rules.
 - Immediately after `Approved scope`, keep one marker per source in progress: `<!-- editorlm-medical-progress: {"source":"sources/example.pdf","version":{"sourceSha256":"<64hex>","canonicalTextSha256":"<64hex>"},"throughLine":245} -->`. Replace placeholders with the read version; each hash is 64 lowercase hexadecimal characters.
 - `throughLine` is the end of the continuously classified canonical range, initially 0, not the highest citation. Check the version and do not advance across unread or unclassified gaps.
-- Remove the marker and record the coverage version only after all that source's entries are classified. Never refresh hashes merely to validate intermediate references.
+- Before marking a source's classification complete, reconcile its summary's relevant evidence with its index entries.
+- Restore omitted findings, measurements, qualifications and dated changes from their original locations.
+- Topic headings, line coverage and valid links alone do not establish evidence coverage.
+- Reuse this coverage check at final integration to check cross-source duplicates and chronology.
+- Do not repeat a full review after every incremental save.
+- Remove the marker and record the coverage version only after classification and this coverage check are complete.
+- Never refresh hashes merely to validate intermediate references.
 - Before a requested final impairment summary or argument, check current processing and source-summary completion under Corpus Map's Summary policy through source status and embedding for the approved scope, current coverage of every listed path, and absence of progress markers. A valid law/regulation waiver removes only source-summary requirements. Do not require a Markdown corpus completion marker.
 - Before handoff, audit every PDF reference in the index and any summary created or updated in this approved task, including existing entries, for a matching clickable original-page link under the shared contract. Bare line citations do not satisfy this requirement.
 - This is the skill's check; `editorlm_check_references` does not report missing coverage.
