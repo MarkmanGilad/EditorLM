@@ -119,7 +119,8 @@ class SkillStoreTests(unittest.TestCase):
         visual = processing.split("# Visual Sources", 1)[1]
 
         for requirement in ("actually inspect the source at a useful level of detail",
-                            "report what was inspected", "context never justifies guessing"):
+                            "report what was inspected", "context never justifies guessing",
+                            "cover all page content, including margins, additions and continuation"):
             self.assertIn(requirement, handwriting)
         for requirement in ("Creating an image is not reviewing it",
                             "contact sheet is navigation only"):
@@ -176,27 +177,23 @@ class SkillStoreTests(unittest.TestCase):
         )
         self.assertEqual(all_guidance.count("Older clients without these tools require an EditorLM update."), 1)
 
-    def test_cleanup_versions_match_all_changed_payloads(self) -> None:
-        expected = {
-            "editorlm-corpus": "1.0.7",
-            "editorlm-embedding": "1.0.7",
-            "editorlm-finalize": "1.0.14",
-            "editorlm-handwriting-transcription": "1.0.5",
-            "editorlm-medical-committee-argument": "1.1.18",
-            "editorlm-medical-evidence-classification": "1.1.20",
-            "editorlm-plan": "1.0.12",
-            "editorlm-project-subject": "1.0.7",
-            "editorlm-resolve-unclear-sources": "1.0.11",
-            "editorlm-review": "1.0.14",
-            "editorlm-source-processing": "1.0.37",
-        }
-        self.assertEqual(self.store.manifest["skillCatalogRevision"], "57")
-        self.assertEqual(self.store.manifest["projectWorkflow"]["version"], "1.0.15")
-        self.assertEqual(self.store.manifest["projectToolGuide"]["version"], "1.0.21")
-        for name, version in expected.items():
+    def test_served_asset_versions_and_hashes_are_derived_from_manifest(self) -> None:
+        self.assertRegex(str(self.store.manifest["skillCatalogRevision"]), r"^[1-9][0-9]*$")
+        assets = (
+            (self.store.load_project_workflow(), self.store.manifest["projectWorkflow"]),
+            (self.store.load_project_tool_guide("windows"), self.store.manifest["projectToolGuide"]),
+        )
+        for loaded, record in assets:
+            with self.subTest(file=record["file"]):
+                self.assertRegex(loaded.version, r"^[0-9]+\.[0-9]+\.[0-9]+$")
+                self.assertEqual(loaded.version, record["version"])
+                self.assertEqual(loaded.sha256, hashlib.sha256(loaded.body.encode("utf-8")).hexdigest())
+
+        for name, record in self.store.manifest["skills"].items():
             with self.subTest(skill=name):
                 loaded = self.store.load(name)
-                self.assertEqual(loaded.version, version)
+                self.assertRegex(loaded.version, r"^[0-9]+\.[0-9]+\.[0-9]+$")
+                self.assertEqual(loaded.version, record["version"])
                 self.assertEqual(loaded.sha256, hashlib.sha256(loaded.body.encode("utf-8")).hexdigest())
 
     def test_parallel_ocr_remains_optional_and_source_scoped(self) -> None:

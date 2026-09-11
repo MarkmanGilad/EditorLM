@@ -1686,7 +1686,7 @@ Corrected metadata-only PDF readiness, exposed actionable no-selectable-text/OCR
 ## 2026-09-11 — Managed skill guidance cleanup
 
 - Done: removed agent-method instructions and prose copies of tool schemas from the managed workflow, tool guide and affected skills; retained approval, evidence, result, version, internal-file, cost and progressive-review contracts. Corrected Finalize to rely on managed DOCX structural validation. Added the one-recheck stop for unchanged `automatic_processing_pending` state.
-- Versions: local catalog 57, workflow 1.0.15 and tool guide 1.0.21; all eleven changed skill payloads received new versions. Minimum client and package versions are unchanged.
-- Verification: all 120 managed-service tests and Python compilation passed; TypeScript compiled; 114 focused Node tests passed. Session-start guidance decreased by 7,337 bytes (27.0%); measured task scenarios decreased by 15.9%–21.8%.
+- Versions: local catalog 58, workflow 1.0.15 and tool guide 1.0.21; all eleven changed skill payloads received new versions. Minimum client and package versions are unchanged.
+- Verification: all 120 managed-service tests and Python compilation passed; TypeScript compiled; 114 focused Node tests passed. Session-start guidance decreased by 7,337 bytes (27.0%); measured task scenarios decreased by 15.7%–21.4%.
 - Exceptions/open gaps: behavioral acceptance in dedicated Codex and Claude Code test projects remains open. No commit, push, publication, deployment, VSIX or installer build was performed.
 - Next: review the local diff, then run the nine behavioral scenarios before separately approving publication and deployment.

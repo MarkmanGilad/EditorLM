@@ -154,8 +154,8 @@
 
 ### גרסאות מקומיות
 
-- קטלוג `57`; תהליך עבודה `1.0.15`; מדריך כלים `1.0.21`.
-- Corpus `1.0.7`; Embedding `1.0.7`; Finalize `1.0.14`; Handwriting Transcription `1.0.5`; Medical Committee Argument `1.1.18`; Medical Evidence Classification `1.1.20`; Plan `1.0.12`; Project Subject `1.0.7`; Resolve Unclear Sources `1.0.11`; Review `1.0.14`; Source Processing `1.0.37`.
+- קטלוג `58`; תהליך עבודה `1.0.15`; מדריך כלים `1.0.21`.
+- Corpus `1.0.7`; Embedding `1.0.7`; Finalize `1.0.14`; Handwriting Transcription `1.0.6`; Medical Committee Argument `1.1.18`; Medical Evidence Classification `1.1.20`; Plan `1.0.12`; Project Subject `1.0.7`; Resolve Unclear Sources `1.0.12`; Review `1.0.15`; Source Processing `1.0.38`.
 - גרסאות Draft, Evidence Packet, Evidence Review ו־Research לא השתנו, משום שה־payloads שלהם נשארו זהים. רשימת השינויים חושבה דרך `SkillStore`; בדיקות הטעינה אימתו את גרסת manifest ואת SHA-256 של כל payload.
 
 ### מדידת גודל
@@ -172,24 +172,24 @@
 | Evidence Packet payload | 7,934 / 1,104 | 7,934 / 1,104 | 0 / 0 |
 | Evidence Review payload | 10,500 / 1,453 | 10,500 / 1,453 | 0 / 0 |
 | Finalize payload | 14,837 / 2,068 | 14,629 / 2,032 | −208 / −36 |
-| Handwriting Transcription payload | 4,802 / 666 | 3,569 / 504 | −1,233 / −162 |
+| Handwriting Transcription payload | 4,802 / 666 | 3,711 / 523 | −1,091 / −143 |
 | Medical Committee Argument payload | 10,663 / 1,473 | 10,604 / 1,464 | −59 / −9 |
 | Medical Evidence Classification payload | 22,275 / 3,081 | 21,606 / 2,980 | −669 / −101 |
 | Plan payload | 7,735 / 1,080 | 7,669 / 1,069 | −66 / −11 |
 | Project Subject payload | 2,381 / 354 | 2,331 / 346 | −50 / −8 |
 | Research payload | 7,981 / 1,123 | 7,981 / 1,123 | 0 / 0 |
-| Resolve Unclear Sources payload | 8,176 / 1,138 | 6,981 / 980 | −1,195 / −158 |
-| Review payload | 12,588 / 1,737 | 11,267 / 1,565 | −1,321 / −172 |
-| Source Processing payload | 35,606 / 4,882 | 32,950 / 4,546 | −2,656 / −336 |
+| Resolve Unclear Sources payload | 8,176 / 1,138 | 7,123 / 999 | −1,053 / −139 |
+| Review payload | 12,588 / 1,737 | 11,409 / 1,584 | −1,179 / −153 |
+| Source Processing payload | 35,606 / 4,882 | 33,092 / 4,565 | −2,514 / −317 |
 
 תרחישי הטעינה נמדדו עם workflow ו־tool guide מלאים וביכולת הרפואית מופעלת:
 
 | תרחיש | לפני | אחרי | הפחתה |
 | :--- | ---: | ---: | ---: |
 | תחילת סשן | 27,131 | 19,794 | 7,337 bytes ‏(27.0%) |
-| Source Processing רגיל | 62,737 | 52,744 | 9,993 bytes ‏(15.9%) |
-| Source Processing עם כתב יד | 62,737 | 52,744 | 9,993 bytes ‏(15.9%) |
-| Review | 39,719 | 31,061 | 8,658 bytes ‏(21.8%) |
+| Source Processing רגיל | 62,737 | 52,886 | 9,851 bytes ‏(15.7%) |
+| Source Processing עם כתב יד | 62,737 | 52,886 | 9,851 bytes ‏(15.7%) |
+| Review | 39,719 | 31,203 | 8,516 bytes ‏(21.4%) |
 | Finalize | 41,968 | 34,423 | 7,545 bytes ‏(18.0%) |
 | מיון רפואי | 49,406 | 41,400 | 8,006 bytes ‏(16.2%) |
 
@@ -203,4 +203,5 @@ Source Processing כבר כולל את גוף סקיל כתב היד פעם אח
 - `git diff --check` עבר לאחר הסרת רווח סופי שנמצא בבדיקה החדשה.
 - הרצה מוקדמת אחת עם Python המערכתי נכשלה מפני שאין בו `httpx`; הריצה המחייבת עברה בסביבת `.test-runtime` הקיימת, ללא התקנת תלות או שינוי סביבה.
 - ניסויי ההתנהגות בסעיף ה׳ טרם בוצעו בפרויקט בדיקה ייעודי ב־Codex וב־Claude Code. הם נשארים שער קבלה נפרד ואינם מוצגים כבדיקות שעברו.
-- לא בוצעו commit, push, פרסום, פריסה, בניית VSIX או בניית מתקין. השירות הפעיל עדיין אינו מכיל את קטלוג 57.
+- לא בוצעו commit, push, פרסום, פריסה, בניית VSIX או בניית מתקין. השירות הפעיל עדיין אינו מכיל את קטלוג 58.
+- משימת `EditorLM: publish server skill changes` אינה מתאימה לשינוי זה: המפרסם אינו מקבל את `TOOL_GUIDE.md` או את `test_skill_store.py`, ואינו מעדכן את `projectToolGuide` במניפסט. שלב 12 ייכנס ב־commit ו־push רגילים של תהליך הפיתוח; פריסת Render ובדיקת קריאה חוזרת נשארות פעולות נפרדות.

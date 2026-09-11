@@ -35,6 +35,7 @@ Do not obscure readable passages, silently fill gaps, or invent confidence perce
 
 - Before leaving a passage `unresolved`, actually inspect the source at a useful level of detail and report what was inspected. Reuse resolved checks.
 - Report technical limitations separately from genuinely unreadable source content.
+- The returned transcription must cover all page content, including margins, additions and continuation; keep unreadable parts marked inline.
 - Return the recovered transcription, precise inline uncertainty markers, source/page identification, and the inspection actually performed to the calling workflow.
 - Preserve completed reviews. Thumbnail inspection is not content verification; do not claim completeness while gaps remain.
 - Use approved local tools. This skill does not authorize software installation, external uploads, or modification of originals.

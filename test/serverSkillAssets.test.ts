@@ -60,6 +60,7 @@ test("managed guidance cleanup removes method prose and preserves product contra
   assert.match(guide!, /one close-up call per value/);
   assert.match(guide!, /review image may represent an older source version/);
   assert.match(handwriting!, /`unresolved`[\s\S]*useful level of detail[\s\S]*report what was inspected/);
+  assert.match(handwriting!, /cover all page content, including margins, additions and continuation/);
   assert.match(processing!, /continuous full-source coverage/);
   assert.match(corpus!, /`automatic_processing_pending`[\s\S]*check once more[\s\S]*instead of polling indefinitely/);
   assert.match(visual!, /Do not use `editorlm_project_status\.processedSources`/);

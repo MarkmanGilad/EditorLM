@@ -69,7 +69,7 @@ and submits no project data.
 
 ## Publishing a skill wording update
 
-1. Edit Markdown under `gateway/skill-service/skills/` (or the workflow/tool-guide files).
+1. Edit Markdown under `gateway/skill-service/skills/` or `gateway/skill-service/workflow/WORKFLOW.md`.
 2. Optionally run **Tasks: Run Task → EditorLM: validate managed service**.
 3. Run **Tasks: Run Task → EditorLM: publish server skill changes** and enter a short commit message.
 
@@ -84,6 +84,11 @@ following. A rejected or uncertain push keeps the local commit; inspect the remo
 before retrying. The final message confirms only the Git push — the manual Render
 deployment and the authenticated check still follow. Fourteen isolated Windows
 scenarios cover the publisher against disposable local bare remotes.
+
+The wording publisher does not accept `tool-guide/TOOL_GUIDE.md`, Python service
+tests or other service files, and it does not version `projectToolGuide`. A change
+set containing any of those files must use the normal reviewed development commit
+and push flow; Render deployment and authenticated read-back remain separate.
 
 Service-code, law-data, Blueprint, dependency and database changes go through the
 normal reviewed development and release flow, not the wording publisher.
