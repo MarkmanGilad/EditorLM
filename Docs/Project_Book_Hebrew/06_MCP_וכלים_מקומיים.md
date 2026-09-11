@@ -7,7 +7,7 @@
 <p><bdi dir="ltr">MCP</bdi> הוא הממשק המבוקר בין Codex או Claude Code לבין EditorLM. הוא חושף פעולות מקומיות במסמכים וקריאות מצומצמות לשירות המנוהל בלי לתת לסוכן פרטי הזדהות, הפעלת תהליך שרירותית או גישה בלתי מוגבלת למצב היישום.</p>
 <p>שרת stdio MCP פועל בסביבת Node פרטית הנשמרת בידי EditorLM. כלי Python מקומיים פועלים רק דרך <code dir="ltr">ManagedToolService</code>, עם Python 3.12.10 הפרטי והתלויות המותקנות. הסוכן קורא לכלים בעלי שם ואינו מפעיל ישירות סקריפטים בפרויקט.</p>
 <h2 id="connection">תהליך החיבור</h2>
-<pre dir="ltr" align="left"><code>Agent host
+<pre dir="ltr" align="left"><code dir="ltr">Agent host
   -&gt; stdio JSON-RPC (`src/mcp/server.ts`)
       -&gt; validate method, tool, arguments, workspace, host
       -&gt; bridge client reads live descriptors
