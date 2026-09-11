@@ -22,7 +22,7 @@ A starter supplies project-specific content or structure; it is not a formatting
 - `editorlm_finalize_word` defaults to `open_in: "word"`: open the validated result in Word and leave it open.
 - If the user requests no opening, pass `open_in: "none"` and do not call a separate file-opening tool. Existing user Word windows are untouched.
 
-For the Word route, Word creates a DOCX from the selected DOTX and places the parsed, formatted HTML at the explicit template marker. For the no-Word route, Pandoc creates the DOCX with the DOCX reference template. In both cases, inspect available styles and preserve existing paragraph or character styles.
+Inspect available styles and preserve existing paragraph or character styles.
 
 Do not create styles or set direct fonts, alignment, sizes, indentation, spacing, line spacing, or `w:jc`. The Hebrew tool may add its permitted bidi, language, and native-list metadata. If a needed style or destination is missing, ask the user. Report any requested custom-style exception.
 
@@ -30,6 +30,6 @@ Keep technical filename/path fields LTR and left-aligned. Do not alter headers o
 
 ## Validate
 
-Always validate structure against the template: styles, abstract numbering, theme, section layout, headers, and footers stay unchanged unless requested. New list instances may reference only an existing abstract numbering definition and may only restart at 1. For Hebrew, run the managed tool's `validate_structure(template_path, output_path)`.
+`editorlm_finalize_word` performs managed structural validation against the template. Check its result: styles, abstract numbering, theme, section layout, headers, and footers stay unchanged unless requested. New list instances may reference only an existing abstract numbering definition and may only restart at 1. Never read or run `build_hebrew_docx.py` directly.
 
 The managed tool first attempts PDF export through local Word and returns page images under `.editorlm/tmp/word-review/`. Inspect every returned image with the native image viewer, including styles, mixed-language text, lists, page numbers, and references. For an existing DOCX use `render_only: true`; do not recreate it. `review.visualVerified` remains false until the agent actually reviews the images. If rendering fails, report `review.reason` and retain the DOCX. Do not install a renderer or stop user-owned Word sessions.

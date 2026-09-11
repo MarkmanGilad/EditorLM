@@ -318,13 +318,13 @@ test("completed OCR reads legacy location-map pointers without changing saved re
   }
 });
 
-test("managed skills preserve the OCR triage, later visual-review, and finalization contracts", async () => {
+test("managed skills preserve the OCR recovery, later visual-review, and finalization contracts", async () => {
   const sourceProcessing = await readFile("gateway/skill-service/skills/source-processing/SKILL.md", "utf8");
   const visualSources = await readFile("gateway/skill-service/skills/source-processing/references/visual-sources.md", "utf8");
   const resolveUnclear = await readFile("gateway/skill-service/skills/resolve-unclear-sources/SKILL.md", "utf8");
   const finalize = await readFile("gateway/skill-service/skills/finalize/SKILL.md", "utf8");
   assert.match(sourceProcessing, /Image or scanned PDF/);
-  assert.match(visualSources, /more than 20% low-confidence content tokens/);
+  assert.match(visualSources, /starts a local managed OCR job and returns immediately/);
   assert.doesNotMatch(visualSources, /Hebrew or handwriting-heavy scans, use .*Agent Vision mode/);
   assert.match(visualSources, /do not call `editorlm_extract_source` or `editorlm_start_source_ocr`/);
   assert.match(sourceProcessing, /check Summary policy first/);

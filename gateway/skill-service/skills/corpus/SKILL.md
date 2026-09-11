@@ -12,8 +12,7 @@ description: Cloud-managed workflow for maintaining the source-to-artifact corpu
 3. Use `editorlm_get_source_record` only when one full record is needed; do not load the full registry.
 4. The map refreshes after registry changes. Do not edit it, add completion markers, or refresh on every read.
 5. `Duplicate of:` rules: see Navigation in the map reference.
-6. Follow Navigation in the included map reference when revisiting summary headings and canonical ranges.
-7. Read ranges per “Focused source reading” in the tool guide; retain `version`.
+6. Retain the returned source `version` and exact locations used.
 
 ## 2. Update one source
 

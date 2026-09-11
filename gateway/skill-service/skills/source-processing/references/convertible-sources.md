@@ -5,8 +5,7 @@ Use this route for text, Markdown, code, Office files, HTML, spreadsheets, and P
 ## 1. Convert to text
 
 - Direct text needs no copy. Convert other formats with the matching managed tool.
-- Read ranges per “Focused source reading” in the tool guide; retain `version`.
-- Use returned sheet, slide, block or page locations; do not load the full map.
+- Retain the returned `version` and exact sheet, slide, block or page locations; do not load the full location map.
 - Correct direct text with `editorlm_correct_source_text`, supplying complete text and its read version. It preserves the original; revised lines have no exact original mapping.
 - If `supersededCorrection` is returned, review the retained correction against the changed original before reusing it.
 

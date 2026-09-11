@@ -9,7 +9,6 @@ description: Cloud-managed workflow for defining or refining the compact Project
 
 1. Use after source registration.
 2. Ask what the user will write and how sources should support it.
-3. Ask one focused follow-up only when needed.
 
 ## 2. Write
 

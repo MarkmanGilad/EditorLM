@@ -16,11 +16,10 @@ description: Cloud-managed workflow for creating or revising a source-grounded w
 
 ## 2. Write
 
-1. Ask for structure or offer one from subject and evidence.
-2. Create `work/<document-id>.PLAN.md` when planning is requested.
-3. Include audience, purpose, structure, evidence/citation needs, decisions, and format.
-4. Record each starter/example: path, role, preservation, and prohibited copying.
-5. Distinguish evidence, assumptions, and gaps.
+1. Create `work/<document-id>.PLAN.md` when planning is requested.
+2. Include audience, purpose, structure, evidence/citation needs, decisions, and format.
+3. Record each starter/example: path, role, preservation, and prohibited copying.
+4. Distinguish evidence, assumptions, and gaps.
 
 ## 3. Respond
 

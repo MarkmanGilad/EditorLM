@@ -11,7 +11,7 @@ Terra הפיק תוצרים מהר יותר ובצריכת מודל נמוכה �
 - פרויקט: `C:/Users/Gilad/Markman Dropbox/Gilad Markman/EditorLm/אוסמו 9`.
 - דוח הריצה: `work/OSMO_TERRA_SERIAL_BENCHMARK.md`.
 - יומן: `C:/Users/Gilad/.codex/sessions/2026/09/10/rollout-2026-09-10T21-28-47-01a08c94-5a88-7001-b2c6-26c4c67fc33b.jsonl`.
-- השוואה: [בסיס אוסמו 7](Osmo7_Codex_Timing_and_Cost_Baseline.md), דוח אוסמו 8 בפרויקט הניסוי ו[ניתוח ההיתכנות](implementation/12_Codex_Feasibility_Report.md).
+- השוואה: [בסיס אוסמו 7](Osmo7_Codex_Timing_and_Cost_Baseline.md), דוח אוסמו 8 בפרויקט הניסוי ו[ניתוח ההיתכנות](implementation/13_Codex_Feasibility_Report.md).
 - שני קובצי PDF באוסמו 9 נבדקו ב־SHA-256 מול הרישום ונמצאו זהים למקורות הניסויים הקודמים: 111 ו־185 עמודים.
 - המודל ביומן הוא `gpt-5.6-terra`, מאמץ `medium`, לקוח `0.153.4`; הדוח המקורי לא זיהה אותו.
 - באוסמו 9 הסיכומים מצהירים על הקשר כללי ללא נושא פרויקט מאושר; אוסמו 8 עבד בהקשר ראייתי לוועדה. זהו הבדל נוסף בין התצורות.

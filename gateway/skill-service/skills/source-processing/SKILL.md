@@ -27,22 +27,19 @@ description: Cloud-managed workflow for converting an approved source scope into
 
 ## 2. Process
 
-- Read ranges per “Focused source reading” in the tool guide; retain `version`.
-
 - For scanned sources, source language is independent of conversation/output language.
 - Use the source-only `languages` override on `editorlm_start_source_ocr` when needed, such as `["fra"]` for French.
 - If data is missing, offer `editorlm_add_ocr_language` with the catalog locale and a stable idempotency key, then wait for native approval and terminal status.
 - Never pass an approval flag, download directly, change Hebrew defaults, or expand processing scope.
 - A French output request alone does not require French OCR.
-- Older clients without capability tools require an EditorLM update.
 
 1. Use EditorLM MCP tools for managed processing and review records. Never edit canonical text or review records directly.
 2. Choose one route per source:
    - Text, Office, HTML, spreadsheet, or selectable-text PDF: [Convertible sources](references/convertible-sources.md)
    - Image or scanned PDF: [Visual sources](references/visual-sources.md)
-3. Process one scanned source at a time.
+3. Background OCR may overlap for separate approved sources; scheduling and delegation are up to the agent.
 
-- Follow “Source images and close-ups” in the tool guide; before leaving handwriting unresolved, including additions in printed or selectable-text documents, follow the included Handwriting Transcription skill.
+- Apply the tool guide's visual version and cost contracts. Before leaving handwriting unresolved, including additions in printed or selectable-text documents, apply the included Handwriting Transcription skill.
 
 ## 3. Complete
 
@@ -60,9 +57,8 @@ description: Cloud-managed workflow for converting an approved source scope into
 - Beside affected references, identify user-supplied unverified text and unresolved OCR uncertainty.
 - Keep detail proportional to relevance; avoid copying the source. There is no fixed word limit.
 - Include all contexts known during initial processing together in this one summary; create no separate context summary then.
-- Follow [Navigation](references/corpus-map.md#navigation) when revisiting a summary.
-- For long sources, read canonical ranges and update this same summary incrementally; create no section files, section summaries or separate document map.
-- Before reporting completion, check full coverage and testimony or topics crossing reading ranges.
+- Create no section files, section summaries or separate document map.
+- Before reporting completion, check continuous full-source coverage, including testimony or topics that cross internal reading boundaries.
 - Follow [Resume a summary](references/corpus-map.md#resume-a-summary) for progress markers, resumption, and mid-summary context changes.
 - Only after initial processing is complete, add a separate summary for a newly introduced context with user approval; preserve prior summaries.
 - A first Project Subject defined after general processing is also a later context; do not create its summary without approval.

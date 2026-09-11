@@ -168,7 +168,7 @@
 ## מקורות וגבולות
 
 - [דוח בסיס אוסמו 7](Osmo7_Codex_Timing_and_Cost_Baseline.md).
-- [דוח אוסמו 8](<C:/Users/Gilad/Markman Dropbox/Gilad Markman/EditorLm/אוסמו 8/work/OSMO_PARALLEL_BENCHMARK.md>) ו[ניתוח הריצה בסביבת הפיתוח](implementation/12_Codex_Feasibility_Report.md).
+- [דוח אוסמו 8](<C:/Users/Gilad/Markman Dropbox/Gilad Markman/EditorLm/אוסמו 8/work/OSMO_PARALLEL_BENCHMARK.md>) ו[ניתוח הריצה בסביבת הפיתוח](implementation/13_Codex_Feasibility_Report.md).
 - [דוח Terra באוסמו 9](Osmo9_Terra_Comparison.md).
 - [דוח Sol וההשוואה המפורטת של המפתח לפני ההרחבה](Osmo10_Sol_High_Comparison.md).
 - יומן ההרחבה: `C:/Users/Gilad/.codex/sessions/2026/09/10/rollout-2026-09-10T22-20-42-01a08cc3-e241-72b3-8ec4-e86ea7397ad0.jsonl`.

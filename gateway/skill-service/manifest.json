@@ -1,13 +1,13 @@
 {
-  "skillCatalogRevision": "55",
+  "skillCatalogRevision": "57",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
-    "version": "1.0.14",
+    "version": "1.0.15",
     "minimumClientVersion": "2.1.11"
   },
   "projectToolGuide": {
     "file": "tool-guide/TOOL_GUIDE.md",
-    "version": "1.0.20",
+    "version": "1.0.21",
     "minimumClientVersion": "2.1.11"
   },
   "minimumClientVersion": "2.1.11",
@@ -15,7 +15,7 @@
     "editorlm-corpus": {
       "capability": "editorlm.core",
       "directory": "corpus",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "includedReferences": [
         "../source-processing/references/corpus-map.md"
       ],
@@ -33,7 +33,7 @@
     "editorlm-embedding": {
       "capability": "editorlm.core",
       "directory": "embedding",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "minimumClientVersion": "2.1.11"
     },
     "editorlm-evidence-packet": {
@@ -54,7 +54,7 @@
     "editorlm-finalize": {
       "capability": "editorlm.core",
       "directory": "finalize",
-      "version": "1.0.13",
+      "version": "1.0.14",
       "includedReferences": [
         "../draft/references/source-references.md"
       ],
@@ -63,13 +63,13 @@
     "editorlm-handwriting-transcription": {
       "capability": "editorlm.core",
       "directory": "handwriting-transcription",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "minimumClientVersion": "2.0.29"
     },
     "editorlm-medical-committee-argument": {
       "capability": "medical.il-disability",
       "directory": "medical-committee-argument",
-      "version": "1.1.17",
+      "version": "1.1.18",
       "includedReferences": [
         "../draft/references/source-references.md"
       ],
@@ -78,7 +78,7 @@
     "editorlm-medical-evidence-classification": {
       "capability": "medical.il-disability",
       "directory": "medical-evidence-classification",
-      "version": "1.1.19",
+      "version": "1.1.20",
       "includedReferences": [
         "../draft/references/source-references.md"
       ],
@@ -87,7 +87,7 @@
     "editorlm-plan": {
       "capability": "editorlm.core",
       "directory": "plan",
-      "version": "1.0.11",
+      "version": "1.0.12",
       "includedReferences": [
         "../draft/references/source-references.md"
       ],
@@ -96,7 +96,7 @@
     "editorlm-project-subject": {
       "capability": "editorlm.core",
       "directory": "project-subject",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "minimumClientVersion": "2.1.11"
     },
     "editorlm-research": {
@@ -111,7 +111,7 @@
     "editorlm-resolve-unclear-sources": {
       "capability": "editorlm.core",
       "directory": "resolve-unclear-sources",
-      "version": "1.0.10",
+      "version": "1.0.11",
       "includedReferences": [
         "../handwriting-transcription/SKILL.md"
       ],
@@ -120,7 +120,7 @@
     "editorlm-review": {
       "capability": "editorlm.core",
       "directory": "review",
-      "version": "1.0.13",
+      "version": "1.0.14",
       "includedReferences": [
         "../handwriting-transcription/SKILL.md",
         "../draft/references/source-references.md"
@@ -130,7 +130,7 @@
     "editorlm-source-processing": {
       "capability": "editorlm.core",
       "directory": "source-processing",
-      "version": "1.0.35",
+      "version": "1.0.37",
       "includedReferences": [
         "../handwriting-transcription/SKILL.md",
         "../draft/references/source-references.md"

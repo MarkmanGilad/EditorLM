@@ -1,10 +1,10 @@
 # Visual Sources
 
-Use this route for an image, a scanned PDF, or a PDF with material scanned pages. It completes the whole source-processing workflow; do not return to another route.
+Use this route for an image, a scanned PDF, or a PDF with material scanned pages. Complete that source through this route; do not switch it to the convertible route.
 
 ## 1. Create page text
 
-- Call `editorlm_start_source_ocr` in default OCR mode. It routes only empty/noisy pages or pages with more than 20% low-confidence content tokens to review. It starts a local managed OCR job and returns immediately. Poll `editorlm_get_source_processing_status` until that source is `awaiting_review`; do not start it again while it is `processing`. Then read its `editorlm_get_source_review_queue` result.
+- Call `editorlm_start_source_ocr` in default OCR mode. It starts a local managed OCR job and returns immediately. You may start OCR for another separate approved source before polling. Poll `editorlm_get_source_processing_status` until that source is `awaiting_review`; do not start it again while it is `processing`. Then read its `editorlm_get_source_review_queue` result.
 
 - Do not use `editorlm_project_status.processedSources` to decide whether OCR artifacts exist: that field counts sources complete under the registered summary policy at current versions; map presence is not completion. A source in `awaiting_review` has valid OCR artifacts and must continue to its review queue.
 
@@ -15,7 +15,7 @@ Use this route for an image, a scanned PDF, or a PDF with material scanned pages
 ## 2. Review queued pages
 
 - Review every queued page with `editorlm_get_rendered_source_page`, `mode: "review"`. Use the stored OCR version; check returned source/page/SHA-256 and retain `source_sha256` on follow-up crops. A missing snapshot must not be replaced by the current source.
-- Inspect the full page first, then follow “Source images and close-ups” in the tool guide; handwriting follows the included Handwriting Transcription skill.
+- Check the returned source, page and stored OCR version. For handwriting, apply the included Handwriting Transcription skill.
 - Work in batches of at most ten pages.
 - Source Processing approval covers all required visual review.
 - Continue through all batches without another approval.
@@ -30,7 +30,6 @@ Use this route for an image, a scanned PDF, or a PDF with material scanned pages
 - Submit each result with `editorlm_submit_source_page_review`.
 - Call `editorlm_complete_source_review` only after every queued item has been submitted.
 - Do not edit OCR artifacts or canonical text directly.
-- Read ranges per “Focused source reading” in the tool guide; retain `version`.
 - The review queue contains pending reviews; `editorlm_get_source_unresolved_pages` contains gaps remaining after review.
 - For user completions, submit full page text with `text_origin: "user_supplied_unverified"`; publication preserves that qualification.
 - Reuse completed page reviews and resolved readings.
@@ -45,7 +44,7 @@ Use this route for an image, a scanned PDF, or a PDF with material scanned pages
 - For an unreviewed page, call `editorlm_start_source_ocr` with `mode: "agent_vision_pages"` and the selected `pages`; review the queued page, submit its complete result with `editorlm_submit_source_page_review`, then call `editorlm_complete_source_review`.
 - After a correction, reread affected canonical ranges with `editorlm_read_source_text`, retain the new `version`, and recheck affected summary units and line references. Report the summary through `editorlm_update_source_record` against that new publication version.
 - State unresolved page limitations in the combined summary; do not present unresolved content as verified.
-- Apply the tool-guide rule referenced above before citing a conclusion-changing scanned value, including its exemptions for immaterial, independently corroborated or already-resolved values and its distinction between corroboration and visual verification; handwriting retains its full-coverage workflow.
+- Before citing a conclusion-changing scanned value, visually inspect it under the tool guide's one-call-per-value cost rule, including its exemptions for immaterial, independently corroborated or already-resolved values. Corroboration does not visually verify unreadable text; handwriting has no per-value budget.
 
 ## 5. Update the corpus
 

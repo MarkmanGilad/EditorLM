@@ -24,6 +24,52 @@ test("summary-waiver guidance keeps required-source gates and tool-owned policy 
   assert.match(corpus!, /Missing or stale canonical text, locations, OCR review or unresolved pages still block completion/);
 });
 
+test("managed guidance cleanup removes method prose and preserves product contracts", async () => {
+  const base = "gateway/skill-service";
+  const files = await Promise.all([
+    "workflow/WORKFLOW.md",
+    "tool-guide/TOOL_GUIDE.md",
+    "skills/handwriting-transcription/SKILL.md",
+    "skills/source-processing/SKILL.md",
+    "skills/source-processing/references/corpus-map.md",
+    "skills/source-processing/references/visual-sources.md",
+    "skills/medical-evidence-classification/SKILL.md",
+    "skills/medical-evidence-classification/references/impairment-schedule.md",
+    "skills/finalize/references/docx-templates.md",
+  ].map(file => readFile(join(base, file), "utf8")));
+  const [workflow, guide, handwriting, processing, corpus, visual, medical, schedule, docx] = files;
+  const joined = files.join("\n");
+
+  for (const removed of [
+    "Read visually before consulting OCR", "Work line by line",
+    "read canonical ranges and update this same summary incrementally",
+    "Search headings first when revisiting", "Use workspace search for exact wording and citations",
+    "Ask one focused follow-up only when needed", "Ask for structure or offer one",
+    "more than 20% low-confidence content tokens",
+    "`long_edge_px`", "`reductionReasons`", "`rangeClipped`", "`context_lines`",
+  ]) assert.doesNotMatch(joined, new RegExp(removed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+
+  assert.match(workflow!, /^## Default stages$/m);
+  assert.match(workflow!, /^## Handing control back to the user$/m);
+  assert.match(workflow!, /Before the next draft section, ask for review/);
+  assert.match(guide!, /^## Original PDF links$/m);
+  assert.match(guide!, /PDF links/);
+  assert.match(guide!, /`path_collision`[\s\S]*rename one file[\s\S]*Do not select one spelling silently/);
+  assert.match(guide!, /editorlm-hebrew-docx-tool: v1/);
+  assert.match(guide!, /editorlm-evidence-pdf-tool: v3/);
+  assert.match(guide!, /one close-up call per value/);
+  assert.match(guide!, /review image may represent an older source version/);
+  assert.match(handwriting!, /`unresolved`[\s\S]*useful level of detail[\s\S]*report what was inspected/);
+  assert.match(processing!, /continuous full-source coverage/);
+  assert.match(corpus!, /`automatic_processing_pending`[\s\S]*check once more[\s\S]*instead of polling indefinitely/);
+  assert.match(visual!, /Do not use `editorlm_project_status\.processedSources`/);
+  assert.match(visual!, /`canonically_complete`[\s\S]*do not call `editorlm_extract_source` or `editorlm_start_source_ocr`/);
+  assert.match(medical!, /its own candidate provision path[\s\S]*mark that issue explicitly \*\*to complete\*\*/);
+  assert.match(schedule!, /Do not read the large HTML directly[\s\S]*Do not load original-law text for discarded candidates|do not load original-law text for discarded candidates[\s\S]*Do not read the large HTML directly/);
+  assert.doesNotMatch(docx!, /validate_structure\(template_path, output_path\)/);
+  assert.match(docx!, /`editorlm_finalize_word` performs managed structural validation/);
+});
+
 test("Python managed service validates skill and impairment-schedule stores", async () => {
   await new Promise<void>((resolve, reject) => {
     const child = spawn(process.env.EDITORLM_TEST_SERVICE_PYTHON ?? "python", ["-m", "unittest", "discover", "-p", "test_*.py"], { cwd: join(process.cwd(), "gateway", "skill-service"), stdio: "inherit" });

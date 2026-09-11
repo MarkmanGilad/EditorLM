@@ -24,7 +24,6 @@ description: Cloud-managed workflow for embedding completed sources, checking in
 
 1. Use `semantic_search_sources` with the smallest useful scope.
 2. Treat results as navigation only; verify against originals.
-3. Use workspace search for exact wording and citations.
 
 ## 4. Hand off
 

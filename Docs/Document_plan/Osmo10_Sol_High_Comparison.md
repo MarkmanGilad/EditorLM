@@ -216,5 +216,5 @@ Sol עבר לקריאה בטווחים קטנים, הציג שורות ממוס�
 
 - [ניתוח Terra באוסמו 9](Osmo9_Terra_Comparison.md).
 - [בסיס אוסמו 7](Osmo7_Codex_Timing_and_Cost_Baseline.md).
-- [אוסמו 8 והיתכנות סוכני משנה](implementation/12_Codex_Feasibility_Report.md).
+- [אוסמו 8 והיתכנות סוכני משנה](implementation/13_Codex_Feasibility_Report.md).
 - [תוכנית OCR מקבילי הנפרדת](implementation/11_Parallel_OCR.md).

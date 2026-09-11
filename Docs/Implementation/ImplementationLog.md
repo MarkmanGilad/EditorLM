@@ -1674,3 +1674,19 @@ Corrected metadata-only PDF readiness, exposed actionable no-selectable-text/OCR
 - Decisions/approvals: user requested development completion and renumbering immediately after stage 07; the user will run application acceptance. Existing later planning changes were preserved and not implemented.
 - Exceptions/open gaps: no active installation, service deployment or user-output rewrite; installed-window and clean-Mac acceptance remain open. Live guidance is not updated by local packaging.
 - Next: user runs the manual checklist in [stage 08](../Document_plan/implementation/08_Medical_Evidence_Integration.md), then approves any required service deployment and user-project updates.
+
+## 2026-09-11 — Parallel OCR guidance
+
+- Done: removed mandatory serial scanned-source processing and added two short, source-scoped instructions permitting overlapping background OCR for separate approved sources. Scheduling and native delegation remain the agent environment's judgment; no product code or agent-management logic changed.
+- Decisions/approvals: the user approved implementation and required concise guidance without extra instructions.
+- Exceptions/open gaps: local catalog 56 and Source Processing 1.0.36 are not published or deployed.
+- Verification: all 115 managed-service tests, TypeScript compilation and focused managed-skill/MCP tests passed.
+- Next: review the local diff, then separately approve publication and deployment if desired.
+
+## 2026-09-11 — Managed skill guidance cleanup
+
+- Done: removed agent-method instructions and prose copies of tool schemas from the managed workflow, tool guide and affected skills; retained approval, evidence, result, version, internal-file, cost and progressive-review contracts. Corrected Finalize to rely on managed DOCX structural validation. Added the one-recheck stop for unchanged `automatic_processing_pending` state.
+- Versions: local catalog 57, workflow 1.0.15 and tool guide 1.0.21; all eleven changed skill payloads received new versions. Minimum client and package versions are unchanged.
+- Verification: all 120 managed-service tests and Python compilation passed; TypeScript compiled; 114 focused Node tests passed. Session-start guidance decreased by 7,337 bytes (27.0%); measured task scenarios decreased by 15.9%–21.8%.
+- Exceptions/open gaps: behavioral acceptance in dedicated Codex and Claude Code test projects remains open. No commit, push, publication, deployment, VSIX or installer build was performed.
+- Next: review the local diff, then run the nine behavioral scenarios before separately approving publication and deployment.

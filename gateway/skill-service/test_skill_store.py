@@ -59,25 +59,155 @@ class SkillStoreTests(unittest.TestCase):
             "editorlm_submit_source_page_review", "editorlm_complete_source_review",
             "editorlm_read_source_text", "new `version`", "affected summary units",
             "editorlm_update_source_record", "new publication version",
-            "unresolved page limitations", "tool-guide rule referenced above",
+            "unresolved page limitations", "one-call-per-value cost rule",
+            "handwriting has no per-value budget",
         ):
             with self.subTest(requirement=requirement):
                 self.assertIn(requirement, summary)
 
         # Shared rules live in their canonical sections; the visual route points there.
         combined = payload.split("### Combined summary", 1)[1].split("## 4. Respond", 1)[0]
-        for requirement in ("searchable Markdown headings", "[L120-L245]", "read canonical ranges",
-                            "update this same summary incrementally", "full coverage",
-                            "topics crossing reading ranges"):
+        for requirement in ("searchable Markdown headings", "[L120-L245]",
+                            "continuous full-source coverage",
+                            "topics that cross internal reading boundaries"):
             with self.subTest(combined_requirement=requirement):
                 self.assertIn(requirement, combined)
+        for removed_method in ("read canonical ranges", "update this same summary incrementally"):
+            self.assertNotIn(removed_method, combined)
         guide = self.store.load_project_tool_guide("windows").body
-        images = guide.split("## Source images and close-ups", 1)[1].split("## Summary reporting", 1)[0]
-        for requirement in ("before citing a conclusion-changing scanned value", "even on a reviewed page",
+        images = guide.split("## Source images and close-ups", 1)[1]
+        for requirement in ("Before citing a conclusion-changing scanned value", "even on a reviewed page",
                             "skip immaterial, independently corroborated or already-resolved values",
-                            "corroboration does not visually verify unreadable text"):
+                            "Corroboration does not visually verify unreadable text",
+                            "no per-value call budget", "sourceSha256",
+                            "review image may represent an older source version"):
             with self.subTest(image_requirement=requirement):
                 self.assertIn(requirement, images)
+
+    def test_guidance_cleanup_removes_agent_method_and_schema_duplication(self) -> None:
+        payloads = {
+            name: self.store.load(name).body
+            for name in self.store.manifest["skills"]
+        }
+        guide = self.store.load_project_tool_guide("windows", {"medical.il-disability"}).body
+        workflow = self.store.load_project_workflow({"medical.il-disability"}).body
+        removed = (
+            "Read visually before consulting OCR", "Work line by line",
+            "overlapping crops covering the page", "up to six crops per call",
+            "Search headings first when revisiting", "read only the relevant sections",
+            "resume with necessary overlap", "retry with equivalent clinical",
+            "If useful, narrow by the returned chapter",
+            "Use workspace search for exact wording and citations",
+            "Ask one focused follow-up only when needed",
+            "Ask for structure or offer one", "Do not repeat completed stages",
+            "do not invent more work", "tool-guide rule referenced above",
+        )
+        joined = "\n".join((*payloads.values(), guide, workflow))
+        for phrase in removed:
+            with self.subTest(removed=phrase):
+                self.assertNotIn(phrase, joined)
+        for schema_detail in ("`long_edge_px`", "`reductionReasons`", "`scaleUnit`",
+                              "`rangeClipped`", "`context_lines`", "40,000"):
+            with self.subTest(schema_detail=schema_detail):
+                self.assertNotIn(schema_detail, guide)
+
+    def test_cleanup_preserves_visual_state_and_source_boundaries(self) -> None:
+        processing = self.store.load("editorlm-source-processing").body
+        handwriting = self.store.load("editorlm-handwriting-transcription").body
+        corpus = self.store.load("editorlm-corpus").body
+        guide = self.store.load_project_tool_guide("windows").body
+        visual = processing.split("# Visual Sources", 1)[1]
+
+        for requirement in ("actually inspect the source at a useful level of detail",
+                            "report what was inspected", "context never justifies guessing"):
+            self.assertIn(requirement, handwriting)
+        for requirement in ("Creating an image is not reviewing it",
+                            "contact sheet is navigation only"):
+            self.assertIn(requirement, handwriting)
+        for requirement in ("Do not use `editorlm_project_status.processedSources`",
+                            "When status is `canonically_complete`",
+                            "do not call `editorlm_extract_source` or `editorlm_start_source_ocr`"):
+            self.assertIn(requirement, visual)
+        self.assertIn("do not load the full registry", corpus)
+        self.assertIn("load the full location map", guide)
+        self.assertIn("Register the summary path with the first `complete: false` report before checking references", corpus)
+        self.assertIn("Retain the returned `sourceSha256` for follow-up views", guide)
+        self.assertIn("viewing does not update registration or permit review submission against that stale version", guide)
+
+    def test_cleanup_preserves_status_and_medical_outcome_contracts(self) -> None:
+        corpus = self.store.load("editorlm-corpus").body
+        classification = self.store.load("editorlm-medical-evidence-classification").body
+        for state, outcome in (
+            ("`registered`", "existing canonical content"),
+            ("`automatic_processing_pending`", "instead of polling indefinitely"),
+            ("`unsupported`", "supported source or conversion"),
+            ("`incorrectly_placed`", "ordinary source folder"),
+        ):
+            with self.subTest(state=state):
+                self.assertIn(state, corpus)
+                self.assertIn(outcome, corpus)
+        for requirement in ("its own candidate provision path", "Do not merge separate impairments",
+                            "mark that issue explicitly **to complete**",
+                            "Do not read the large HTML directly",
+                            "do not load original-law text for discarded candidates"):
+            self.assertIn(requirement, classification)
+
+    def test_cleanup_preserves_tool_and_approval_contracts(self) -> None:
+        guide = self.store.load_project_tool_guide("windows").body
+        workflow = self.store.load_project_workflow({"medical.il-disability"}).body
+        finalize = self.store.load("editorlm-finalize").body
+        for requirement in ("`path_collision`", "rename one file",
+                            "editorlm-hebrew-docx-tool: v1", "editorlm-evidence-pdf-tool: v3"):
+            self.assertIn(requirement, guide)
+        self.assertNotIn("validate_structure(template_path, output_path)", finalize)
+        self.assertIn("`editorlm_finalize_word` performs managed structural validation", finalize)
+        self.assertIn("Never read or run `build_hebrew_docx.py` directly", finalize)
+        self.assertIn("Inspect every returned image", finalize)
+        for requirement in ("without creating unrequested plans, gap reviews or verification reports",
+                            "does not authorize creating or updating an impairment summary or argument",
+                            "An argument request does not authorize a separate impairment-summary file",
+                            "Do not ask for repeated approval",
+                            "one or two approved changes unless asked to complete all"):
+            self.assertIn(requirement, workflow if "one or two" not in requirement else self.store.load("editorlm-review").body)
+
+        all_guidance = "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in self.root.rglob("*.md")
+        )
+        self.assertEqual(all_guidance.count("Older clients without these tools require an EditorLM update."), 1)
+
+    def test_cleanup_versions_match_all_changed_payloads(self) -> None:
+        expected = {
+            "editorlm-corpus": "1.0.7",
+            "editorlm-embedding": "1.0.7",
+            "editorlm-finalize": "1.0.14",
+            "editorlm-handwriting-transcription": "1.0.5",
+            "editorlm-medical-committee-argument": "1.1.18",
+            "editorlm-medical-evidence-classification": "1.1.20",
+            "editorlm-plan": "1.0.12",
+            "editorlm-project-subject": "1.0.7",
+            "editorlm-resolve-unclear-sources": "1.0.11",
+            "editorlm-review": "1.0.14",
+            "editorlm-source-processing": "1.0.37",
+        }
+        self.assertEqual(self.store.manifest["skillCatalogRevision"], "57")
+        self.assertEqual(self.store.manifest["projectWorkflow"]["version"], "1.0.15")
+        self.assertEqual(self.store.manifest["projectToolGuide"]["version"], "1.0.21")
+        for name, version in expected.items():
+            with self.subTest(skill=name):
+                loaded = self.store.load(name)
+                self.assertEqual(loaded.version, version)
+                self.assertEqual(loaded.sha256, hashlib.sha256(loaded.body.encode("utf-8")).hexdigest())
+
+    def test_parallel_ocr_remains_optional_and_source_scoped(self) -> None:
+        payload = self.store.load("editorlm-source-processing").body
+        self.assertNotIn("Process one scanned source at a time", payload)
+        self.assertIn("Background OCR may overlap for separate approved sources", payload)
+        self.assertIn("scheduling and delegation are up to the agent", payload)
+        visual = payload.split("# Visual Sources", 1)[1]
+        self.assertIn("another separate approved source before polling", visual)
+        self.assertIn("do not start it again while it is `processing`", visual)
+        self.assertNotIn("It completes the whole source-processing workflow", visual)
 
     def test_handwriting_instructions_reach_existing_workflows_without_new_local_envelopes(self) -> None:
         handwriting = (self.root / "skills" / "handwriting-transcription" / "SKILL.md").read_bytes().decode("utf-8")

@@ -19,8 +19,8 @@ description: Cloud-managed workflow for organizing approved medical evidence by 
 1. Read [Impairment Schedule](references/impairment-schedule.md) and begin from its short, no-percentage impairment navigation.
 2. Create separate impairment headings from that navigation, never from a medical-topic or body-system grouping.
 3. For each documented issue, search `search_impairment_schedule` with diagnosis, anatomy, function, symptom, or deficit terms and `view: structured`. Never send identifiers, narratives, or document text.
-4. If direct wording has no result, retry with equivalent clinical, functional, and anatomical terms and select the closest applicable existing schedule path. Do not merge separate impairments or leave one without a candidate provision path.
-5. If structured search remains empty or ambiguous, follow the reference's semantic fallback: search the approved embedded regulations using their exact source path, then verify candidate provision IDs with `search_impairment_schedule`. Explain adapted matches; request source wording when needed.
+4. Each documented issue must have its own candidate provision path. Do not merge separate impairments; if no candidate has been found, mark that issue explicitly **to complete**.
+5. If structured search is empty or ambiguous, the reference's semantic fallback may navigate the approved embedded regulations. Verify every selected candidate by `provision_id` with `search_impairment_schedule`, explain adapted matches, and request source wording when needed.
 
 ## 3. Record
 
@@ -29,7 +29,7 @@ description: Cloud-managed workflow for organizing approved medical evidence by 
 - Review the entire approved processed scope. During approved medical source processing, update this index alongside the same source's combined summary; medical organization does not gate source completion or embedding.
 - Give each impairment a stable hidden anchor such as `<a id="editorlm-hearing-001"></a>`. Headings contain only the human-readable impairment name, optionally followed by the English term, e.g. `## הפרעות קצב — arrhythmia`; never display the technical numeric suffix or full ID. Preserve existing anchors when cleaning up headings so incoming links keep working. Keep the candidate provision separate; changing a title or provision never changes or reuses the anchor.
 - Present the provision once as `סעיף ליקוי: [<readable provision path>](<verified local HTML anchor link>)` under the Impairment Schedule reference. Do not show duplicate path/ID fields or labels such as "verified path" or "verified identifier". Preserve the exact provision ID in a hidden Markdown comment for subsequent lookups. A link identifies the provision; it does not establish applicability or entitlement.
-- Search and edit the relevant impairment section, without rewriting the entire index. Keep all materially supporting, contrary, qualifying and clarifying documents, once per impairment; a source may belong to several impairments.
+- Preserve unaffected index sections. Keep all materially supporting, contrary, qualifying and clarifying documents, once per impairment; a source may belong to several impairments.
 - Keep a chronological `Relevant documents` list: date (or explicitly unknown), document identity, exact source-line citations, clickable original PDF page links under the shared reference contract, and factual digest. Preserve uncertain and contrary findings.
 - Find map entries whose `Duplicate of:` code span equals the current source's exact NFC path. Also read the current source's own `Duplicate of:` line if present, and find entries naming that representative. The representative itself has no such line.
 - Do not match cleaned link labels or encoded URLs. Mark and link each approved copy; do not count copies as independent evidence. Preserve differing canonical corrections and each version's unique facts.
@@ -39,7 +39,7 @@ description: Cloud-managed workflow for organizing approved medical evidence by 
 
 - The index's `editorlm-source-versions` comment also records full classification coverage. Add a source only after its processing and classification are complete at that version, even when it has no relevant findings. Missing processed entries need classification; unprocessed approved sources return to Source Processing and automatic Embedding under existing approval rules.
 - Immediately after `Approved scope`, keep one marker per source in progress: `<!-- editorlm-medical-progress: {"source":"sources/example.pdf","version":{"sourceSha256":"<64hex>","canonicalTextSha256":"<64hex>"},"throughLine":245} -->`. Replace placeholders with the read version; each hash is 64 lowercase hexadecimal characters.
-- `throughLine` is the end of the continuously classified canonical range, initially 0, not the highest citation. Resume at the next line with necessary overlap after checking the version; recheck progress if the version changed or the marker is unclear. Do not advance across unread or unclassified gaps.
+- `throughLine` is the end of the continuously classified canonical range, initially 0, not the highest citation. Check the version and do not advance across unread or unclassified gaps.
 - Remove the marker and record the coverage version only after all that source's entries are classified. Never refresh hashes merely to validate intermediate references.
 - Before a requested final impairment summary or argument, check current processing and source-summary completion under Corpus Map's Summary policy through source status and embedding for the approved scope, current coverage of every listed path, and absence of progress markers. A valid law/regulation waiver removes only source-summary requirements. Do not require a Markdown corpus completion marker.
 - Before handoff, audit every PDF reference in the index and any summary created or updated in this approved task, including existing entries, for a matching clickable original-page link under the shared contract. Bare line citations do not satisfy this requirement.
@@ -50,14 +50,13 @@ description: Cloud-managed workflow for organizing approved medical evidence by 
 
 - Enter this section only when creating or updating `work/IMPAIRMENT_SUMMARY.md` was explicitly requested or approved, under the workflow’s Approval and continuation.
 - For a direct summary request, briefly recommend omitted gap review and proceed without an unrequested review. For an inquiry, follow Returning from an inquiry in the workflow.
-- After the coverage check, read all evidence entries for one impairment and summarize it in `work/IMPAIRMENT_SUMMARY.md`, then continue to the next. Revisit original locations for missing details, contradictions or unclear meaning.
+- After the coverage check, ensure `work/IMPAIRMENT_SUMMARY.md` integrates the complete evidence for every impairment in scope. Revisit original locations for missing details, contradictions or unclear meaning.
 - Use the same ID and anchor as the index, unique within each file. Link to `MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-hearing-001`. "All evidence" links must retain the matching impairment anchor, not only the index filename; restore a missing fragment from the same stable impairment ID when revising existing documents.
 - Write an integrated account of condition, course, tests, treatment and response, function, contrary evidence, uncertainty and gaps. Keep direct supporting citations; do not copy the complete document list or chronology. The summary's version comment records cited versions, not coverage.
 - Do not diagnose, select a percentage or infer unmet criteria. Reuse complete current records and state remaining limitations and gaps. Offer focused clarification for a new question, not another automatic full gap review.
 
 ## 4. Reuse
 
-- For later requests, navigate existing summaries and revisit sources selectively; do not reread the entire corpus by default.
 - When a source changes, recheck its affected index entries and citations before updating its index version; preserve unchanged sources and IDs.
 - Updating the index does not validate the impairment summary. Recheck and refresh its claims, citations and version only under §3C approval; otherwise report that it may need updating and offer that action.
 - Obtain approval for an agent-chosen annex list. Create no unrequested plan or verification document.

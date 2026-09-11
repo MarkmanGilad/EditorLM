@@ -3,7 +3,6 @@
 ## Navigation
 
 - Read `.editorlm/knowledge/corpus/CORPUS_MAP.md` to select sources.
-- Search headings first when revisiting a long summary; read only the relevant sections, then their canonical line ranges.
 - It lists registered originals, descriptions, status and available product links; a row is not proof of completion. Routine registration checks size/time. Use `editorlm_get_source_processing_status` for state and `version`: unscoped polling returns registered versions only without reading originals, so pass `source` before reading it to verify its current content version (`sourceSha256`, `canonicalTextSha256`, null before canonical text). Updates, processing and retrieval still verify content hashes.
 - Do not edit generated Markdown or the registry. Use the update tool; it refreshes the map automatically.
 - `Duplicate of:` identifies identical original bytes by a valid registered source hash that does not conflict with a recorded processed-source hash, even before successful conversion. Its code span contains the exact NFC representative path; it does not merge evidence or waive classification of each approved copy.
@@ -12,19 +11,14 @@
 
 - Summary requirements follow the policy below; a waived summary is not missing evidence. The map shows registry state only. Check `editorlm_project_status` and the tool guide for available retrieval routes.
 
-- Read ranges per “Focused source reading” in the tool guide; retain `version`.
 - After a correction, recheck affected content and references; edit only what changed and re-report the same file with the new version. Refresh the primary summary before later contexts.
 
-- `editorlm_get_source_processing_status`: follow Navigation above for polling and checks before reading.
-- `processing`: OCR running; poll status. `awaiting_review`: queue exists; continue review without restarting OCR.
-- `canonically_complete`: reviewed text published, not necessarily ready for embedding. If `nextAction` points to `editorlm_get_source_unresolved_pages`, resolve the remaining gaps first; `unresolvedPages` gives their count (null when the count is unavailable). Otherwise follow the summary policy and returned next action; do not summarize a waived source.
-- `registered`: source registered; inspect its required processing route.
-- `editorlm_project_status.registeredSources`: registered originals.
-- `corpusMappedSources`: sources represented in the generated map, including incomplete sources.
-- `processedSources` and `embeddableSources`: identical counts of current complete sources with valid canonical text, locations, description and either a combined summary or a valid summary waiver, without unresolved gaps.
-- `sourceProcessingComplete`: every registered source is complete and current.
-- This whole-corpus count does not block an explicitly selected completed scope; search uses indexed sources, not unprocessed registrations.
-- OCR progress comes from per-source status, not corpus counts. Explicit completed-source embedding remains available for a partial corpus.
+- Follow a returned `nextAction` when present. These states currently have no `nextAction`:
+  - `registered`: continue from the existing canonical content to the required description and summary.
+  - `automatic_processing_pending`: wait for automatic registration and check once more without starting extraction or OCR. If the state is unchanged, report it to the user instead of polling indefinitely.
+  - `unsupported`: report the unsupported format and request a supported source or conversion.
+  - `incorrectly_placed`: ask the user to move the file to an ordinary source folder before including it.
+- A whole-corpus incomplete count does not block an explicitly selected completed scope. Explicit completed-source embedding remains available for a partial corpus.
 
 ## Update one source
 
@@ -57,7 +51,7 @@ Example fields for a required summary (pass the source's returned version separa
 
 - Register the summary path with the first `complete: false` report before checking references, so the checker knows its source and version.
 - Report `complete: false`; end the file with one `<!-- editorlm-summary-progress: L245 -->` for the last continuously read and summarized line (`L0` initially), not the highest citation.
-- Check `version` and resume with necessary overlap; recheck missing or unclear progress. The summary is the progress record; do not add a JSON coverage field.
+- Check `version` and do not skip missing or unclear progress. The summary is the progress record; do not add a JSON coverage field.
 - Before completion, check coverage and any pending context review, then remove the marker. Apply these rules to later context summaries too.
 - If context changes mid-summary, record the pending context review in the partial summary and revisit earlier units before completion; update the description and registered contexts too.
 

@@ -10,19 +10,17 @@ description: Cloud-managed workflow for reviewing a draft against registered ori
 ## 1. Review
 
 1. Review the requested scope against available subject, plan, requirements and original evidence.
-2. Check reasoning, structure, completeness, clarity, consistency, claims, and citations.
-3. Within that scope, verify every material item against originals with direct precise links.
+2. Within that scope, verify every material item against originals with direct precise links.
 
 - For visual checks, use `editorlm_get_rendered_source_page` with `mode: "current"` and the expected `source_sha256`; resolve version mismatches before treating an image as support. Contact sheets navigate only. Viewing does not submit an OCR review or correct canonical text.
-- Follow “Source images and close-ups” in the tool guide; handwriting follows the included Handwriting Transcription skill.
+- Apply the tool guide's visual version and cost contracts. For handwriting, apply the included skill's inspection, faithful-transcription and uncertainty contracts.
 
 - Return any remaining source gaps to `editorlm-resolve-unclear-sources` for its general user-completion procedure; do not create a separate handwriting correction document.
 
 ## 2. Record
 
 1. Classify: **verified**, **verified with qualification**, **unsupported**, or **not verifiable from available sources**.
-2. Prioritize required corrections.
-3. For full review, create `work/<document-id>.VERIFICATION.md`.
+2. For full review, create `work/<document-id>.VERIFICATION.md`.
 
 ## 3. Correct
 

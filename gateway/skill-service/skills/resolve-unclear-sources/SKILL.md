@@ -12,7 +12,7 @@ description: Cloud-managed workflow for presenting unresolved source pages and r
 3. Return pending review items to visual Source Processing.
 4. Continue to Embedding if no unresolved records exist.
 
-- Follow “Source images and close-ups” in the tool guide; handwriting follows the included Handwriting Transcription skill.
+- Apply the tool guide's visual version and cost contracts. For handwriting, apply the included skill's inspection, faithful-transcription and uncertainty contracts.
 
 A technical display failure is not evidence that the source is unreadable. The completion-document procedure below applies equally to printed, handwritten, and mixed sources.
 
