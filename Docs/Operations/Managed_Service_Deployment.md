@@ -1,6 +1,14 @@
 # Managed Service Deployment
 
-## Latest deployment — 2026-09-11
+## Latest deployment — 2026-09-12
+
+Managed-guidance commit `6b348e93dde4a020f100f0b84d77c352f2d8608d` was pushed to `main` and manually deployed as `dep-dai7chgae00c73fiboo0`. [CI 34650681812](https://github.com/MarkmanGilad/EditorLM/actions/runs/34650681812) passed both the service/container and Windows wording-publisher jobs; the disabled deployment job was skipped. Render reports the exact commit **Deploy succeeded | Live**, with a 30.3-second deployment duration.
+
+`https://skills.editorlm.com/healthz` returned `status: ok`, catalog `59` and dataset `1.0.0`. An unauthenticated POST to `/v1/skills/get` returned HTTP 401. Source Processing is version `1.0.39`; Medical Evidence Classification is `1.1.21`. This is a server-guidance update, not a new client installer. No hosting settings, environment, plan, Blueprint or automatic deployment triggers were changed.
+
+Authenticated content read-back remains **pending**: no dedicated smoke identity was configured in the local environment and no test-account access token was supplied. Public health and the exact deployed commit do not substitute for that check or behavioral acceptance. Use the existing hidden-input smoke procedure below before treating authenticated content delivery as verified.
+
+## Previous deployment — 2026-09-11
 
 Managed-guidance commit `4e377a7c0a6e531f6a209489fd485d2019178e6a` is Live after manual deployment `dep-dai5vdrm8hqs73eg9480`. [CI 34642416522](https://github.com/MarkmanGilad/EditorLM/actions/runs/34642416522) passed, Render reports the exact commit Live, and `/healthz` reports catalog 58 and dataset 1.0.0. Authenticated skill, workflow and tool-guide read-back remains pending; run it before behavioral acceptance. The previous baseline is retained below for audit.
 
