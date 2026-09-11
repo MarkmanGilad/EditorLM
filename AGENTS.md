@@ -66,6 +66,7 @@ At the end of every Codex response in an initialized project, provide one clear 
 - Keep changes focused and preserve user-authored content.
 - Treat managed skill envelopes, server skill files, and managed tools as product code. A user may customize a workflow only through user skills, not by silently changing managed assets during project work.
 - Do not initialize or install the EditorLM project shell in this development repository. Run EditorLM only in dedicated test projects created for that purpose.
+- Do not activate or load any `editorlm-*` managed workflow skill for work on this development repository, including source-code changes, code review, tests, product specifications, implementation plans, or repository documentation. Those skills govern source-grounded work inside initialized EditorLM user projects only. Use normal repository-development tools and instructions here unless the user explicitly asks to test a managed skill in a dedicated test project.
 - Keep internal implementation-stage labels out of user-facing UI, skills, and prompts.
 - Do not claim a source, citation, link, or deliverable is verified unless it was checked.
 
