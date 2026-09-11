@@ -7,6 +7,9 @@
 <p><bdi dir="ltr">MCP</bdi> הוא הממשק המבוקר בין Codex או Claude Code לבין EditorLM. הוא חושף פעולות מקומיות במסמכים וקריאות מצומצמות לשירות המנוהל בלי לתת לסוכן פרטי הזדהות, הפעלת תהליך שרירותית או גישה בלתי מוגבלת למצב היישום.</p>
 <p>שרת stdio MCP פועל בסביבת Node פרטית הנשמרת בידי EditorLM. כלי Python מקומיים פועלים רק דרך <code dir="ltr">ManagedToolService</code>, עם Python 3.12.10 הפרטי והתלויות המותקנות. הסוכן קורא לכלים בעלי שם ואינו מפעיל ישירות סקריפטים בפרויקט.</p>
 <h2 id="connection">תהליך החיבור</h2>
+</div>
+
+<div dir="ltr" align="left" lang="en">
 <pre dir="ltr" align="left"><code dir="ltr">Agent host
   -&gt; stdio JSON-RPC (`src/mcp/server.ts`)
       -&gt; validate method, tool, arguments, workspace, host
@@ -14,6 +17,9 @@
           -&gt; authenticated named pipe / Unix socket
               -&gt; extension bridge validates secret, workspace, trust, host
                   -&gt; TypeScript service, Python tool, or pinned HTTPS client</code></pre>
+</div>
+
+<div dir="rtl" align="right" lang="he">
 <p>כל חלון VS Code כותב מתאר גשר הכולל סוד אקראי, PID, שורש סביבת עבודה, שם צינור, זמן יצירה ותפוגה, ומבקש הרשאות 0600 במערכות POSIX. תהליך MCP בוחר מתאר חי ותואם; מתארים מתים מוסרים בזהירות. תשובה שאבדה אינה נשלחת שוב באופן עיוור לחלון אחר אם ייתכן שהפעולה כבר השפיעה.</p>
 <h2 id="catalog">קטלוג כלי MCP</h2>
 <h3>יכולות ומצב פרויקט</h3>
