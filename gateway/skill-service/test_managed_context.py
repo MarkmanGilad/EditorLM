@@ -16,12 +16,15 @@ class ManagedContextTests(unittest.TestCase):
         version = store.load_project_tool_guide('windows').minimum_client_version
         self.headers = {"Authorization": "Bearer test", "X-EditorLM-Client-Version": version, "X-Client-Request-Id": str(uuid4())}
 
-    def test_evidence_packet_requires_client_with_schema_three(self):
+    def test_evidence_packet_requires_client_with_shared_document_pages(self):
         with patch('app.authorize_skill_request', new=AsyncMock()):
-            old = self.client.post('/v1/skills/get', headers={**self.headers, 'X-EditorLM-Client-Version': '2.0.28'},
-                                   json={'name': 'editorlm-evidence-packet'})
-            self.assertEqual(old.status_code, 409)
-            current = self.client.post('/v1/skills/get', headers=self.headers, json={'name': 'editorlm-evidence-packet'})
+            for version in ('2.0.28', '2.1.5', '2.2.4'):
+                with self.subTest(version=version):
+                    old = self.client.post('/v1/skills/get', headers={**self.headers, 'X-EditorLM-Client-Version': version},
+                                           json={'name': 'editorlm-evidence-packet'})
+                    self.assertEqual(old.status_code, 409)
+            current = self.client.post('/v1/skills/get', headers={**self.headers, 'X-EditorLM-Client-Version': '2.2.5'},
+                                       json={'name': 'editorlm-evidence-packet'})
             self.assertEqual(current.status_code, 200)
 
     def test_context_is_core_only_by_default_and_medical_requires_authorization(self):

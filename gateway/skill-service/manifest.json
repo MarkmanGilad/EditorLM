@@ -1,5 +1,5 @@
 {
-  "skillCatalogRevision": "59",
+  "skillCatalogRevision": "60",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
     "version": "1.0.15",
@@ -39,8 +39,8 @@
     "editorlm-evidence-packet": {
       "capability": "editorlm.core",
       "directory": "evidence-packet",
-      "version": "1.0.6",
-      "minimumClientVersion": "2.1.5"
+      "version": "1.0.7",
+      "minimumClientVersion": "2.2.5"
     },
     "editorlm-evidence-review": {
       "capability": "editorlm.core",

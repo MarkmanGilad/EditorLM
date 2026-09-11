@@ -25,13 +25,22 @@ Each document must provide these separate fields:
 | `firstOccurrence`, `lastOccurrence` | Inclusive 1-based positions in this section's approved `pages` array, not PDF page numbers. |
 | `summaryBasis` | Exact working evidence-index anchor/source references grounding this summary, up to 1000 characters; recorded in the manifest, not displayed. |
 
-Document ranges must partition every occurrence in order, without gaps or overlap. Each range belongs to one original source. Determine actual document/visit boundaries from the approved evidence and existing index; do not infer them merely from adjacent pages or identical descriptions. Report missing continuation pages and obtain approval before adding them. The builder neither invents document boundaries, dates or summaries nor verifies their medical truth.
+- Keep one row per distinct document or visit, even when several share a physical page.
+- Order rows by `firstOccurrence`, allowing equal starts. Ranges may overlap or be nested.
+- Together, the ranges must cover every approved occurrence without gaps. Each range belongs to one original source.
+- Include a shared page only once in the section's `pages`. Each document row links to its own first occurrence; several rows may link to the same packet page.
+- Repeat a source page in another section only when that occurrence is approved. Its links target the copy in that section.
+- Determine boundaries from the approved evidence and existing index, not adjacent pages or identical descriptions alone.
+- Report missing continuation pages and obtain approval before adding them.
+- The builder checks structure and links, not the medical truth of boundaries, dates or summaries.
 
 Example document covering the first two selected pages:
 
 ```json
 {"id":"visit1","title":"Imaging report","date":"2019","dateType":"test","summary":"Possible chronic root involvement.","sourceLabel":"Medical record","kind":"document","firstOccurrence":1,"lastOccurrence":2,"summaryBasis":"work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001"}
 ```
+
+Shared-page example: if visit A occupies selected page 1 and visit B starts there and continues on selected page 2, use separate rows with ranges `1..1` and `1..2`. Keep just two entries in `pages`, not three. Both row links lead to the first selected page in this section.
 
 ## Rendering and verification
 

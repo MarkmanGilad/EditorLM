@@ -21,6 +21,7 @@ description: Cloud-managed workflow for creating a verified PDF packet from a us
 ## 3. Safeguards
 
 1. Preserve originals.
+   - Keep separate rows for distinct documents sharing a page. Use overlapping document ranges, not duplicate page entries within a section.
 2. Disclose omissions or uncertainty.
 3. For medical material, distinguish facts from context; never infer a diagnosis.
 4. Cover/index wording needs no extra prior approval; the user reviews it after generation. It never authorizes additional evidence pages or repeated occurrences.

@@ -1,5 +1,822 @@
 [
   {
+    "name": "v4 separate documents on one page",
+    "valid": true,
+    "selection": {
+      "schemaVersion": 4,
+      "outputPath": "work/packet.pdf",
+      "index": {
+        "title": "Contents"
+      },
+      "sections": [
+        {
+          "id": "one",
+          "title": "Section",
+          "summary": "Findings",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "Approved"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc1",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 1,
+              "lastOccurrence": 1,
+              "summaryBasis": "work/index.md#visit"
+            },
+            {
+              "id": "doc2",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 1,
+              "lastOccurrence": 1,
+              "summaryBasis": "work/index.md#visit"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "v4 shared start and continuation",
+    "valid": true,
+    "selection": {
+      "schemaVersion": 4,
+      "outputPath": "work/packet.pdf",
+      "index": {
+        "title": "Contents"
+      },
+      "sections": [
+        {
+          "id": "one",
+          "title": "Section",
+          "summary": "Findings",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "Approved"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 2,
+              "reason": "Approved"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc1",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 1,
+              "lastOccurrence": 1,
+              "summaryBasis": "work/index.md#visit"
+            },
+            {
+              "id": "doc2",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 1,
+              "lastOccurrence": 2,
+              "summaryBasis": "work/index.md#visit"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "v4 shared boundary",
+    "valid": true,
+    "selection": {
+      "schemaVersion": 4,
+      "outputPath": "work/packet.pdf",
+      "index": {
+        "title": "Contents"
+      },
+      "sections": [
+        {
+          "id": "one",
+          "title": "Section",
+          "summary": "Findings",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "Approved"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 2,
+              "reason": "Approved"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 3,
+              "reason": "Approved"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc1",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 1,
+              "lastOccurrence": 2,
+              "summaryBasis": "work/index.md#visit"
+            },
+            {
+              "id": "doc2",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 2,
+              "lastOccurrence": 3,
+              "summaryBasis": "work/index.md#visit"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "v4 nested range retains full coverage",
+    "valid": true,
+    "selection": {
+      "schemaVersion": 4,
+      "outputPath": "work/packet.pdf",
+      "index": {
+        "title": "Contents"
+      },
+      "sections": [
+        {
+          "id": "one",
+          "title": "Section",
+          "summary": "Findings",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "Approved"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 2,
+              "reason": "Approved"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 3,
+              "reason": "Approved"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc1",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 1,
+              "lastOccurrence": 3,
+              "summaryBasis": "work/index.md#visit"
+            },
+            {
+              "id": "doc2",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 2,
+              "lastOccurrence": 2,
+              "summaryBasis": "work/index.md#visit"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "v4 shared page across approved sections",
+    "valid": true,
+    "selection": {
+      "schemaVersion": 4,
+      "outputPath": "work/packet.pdf",
+      "index": {
+        "title": "Contents"
+      },
+      "sections": [
+        {
+          "id": "one",
+          "title": "Section",
+          "summary": "Findings",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "Approved"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 2,
+              "reason": "Approved"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc1",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 1,
+              "lastOccurrence": 1,
+              "summaryBasis": "work/index.md#visit"
+            },
+            {
+              "id": "doc2",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 1,
+              "lastOccurrence": 2,
+              "summaryBasis": "work/index.md#visit"
+            }
+          ]
+        },
+        {
+          "id": "two",
+          "title": "Section",
+          "summary": "Findings",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "Approved"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 2,
+              "reason": "Approved"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc1",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 1,
+              "lastOccurrence": 1,
+              "summaryBasis": "work/index.md#visit"
+            },
+            {
+              "id": "doc2",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 1,
+              "lastOccurrence": 2,
+              "summaryBasis": "work/index.md#visit"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "v4 overlap does not cover gap",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 4,
+      "outputPath": "work/packet.pdf",
+      "index": {
+        "title": "Contents"
+      },
+      "sections": [
+        {
+          "id": "one",
+          "title": "Section",
+          "summary": "Findings",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "Approved"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 2,
+              "reason": "Approved"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 3,
+              "reason": "Approved"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc1",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 1,
+              "lastOccurrence": 1,
+              "summaryBasis": "work/index.md#visit"
+            },
+            {
+              "id": "doc2",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 1,
+              "lastOccurrence": 1,
+              "summaryBasis": "work/index.md#visit"
+            },
+            {
+              "id": "doc3",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 3,
+              "lastOccurrence": 3,
+              "summaryBasis": "work/index.md#visit"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "v4 overlap leaves trailing gap",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 4,
+      "outputPath": "work/packet.pdf",
+      "index": {
+        "title": "Contents"
+      },
+      "sections": [
+        {
+          "id": "one",
+          "title": "Section",
+          "summary": "Findings",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "Approved"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 2,
+              "reason": "Approved"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc1",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 1,
+              "lastOccurrence": 1,
+              "summaryBasis": "work/index.md#visit"
+            },
+            {
+              "id": "doc2",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 1,
+              "lastOccurrence": 1,
+              "summaryBasis": "work/index.md#visit"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "v4 descending starts",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 4,
+      "outputPath": "work/packet.pdf",
+      "index": {
+        "title": "Contents"
+      },
+      "sections": [
+        {
+          "id": "one",
+          "title": "Section",
+          "summary": "Findings",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "Approved"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 2,
+              "reason": "Approved"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 3,
+              "reason": "Approved"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc1",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 1,
+              "lastOccurrence": 3,
+              "summaryBasis": "work/index.md#visit"
+            },
+            {
+              "id": "doc2",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 3,
+              "lastOccurrence": 3,
+              "summaryBasis": "work/index.md#visit"
+            },
+            {
+              "id": "doc3",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 2,
+              "lastOccurrence": 2,
+              "summaryBasis": "work/index.md#visit"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "v4 reversed shared range",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 4,
+      "outputPath": "work/packet.pdf",
+      "index": {
+        "title": "Contents"
+      },
+      "sections": [
+        {
+          "id": "one",
+          "title": "Section",
+          "summary": "Findings",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "Approved"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 2,
+              "reason": "Approved"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc1",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 1,
+              "lastOccurrence": 2,
+              "summaryBasis": "work/index.md#visit"
+            },
+            {
+              "id": "doc2",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 2,
+              "lastOccurrence": 1,
+              "summaryBasis": "work/index.md#visit"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "v4 shared range crosses sources",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 4,
+      "outputPath": "work/packet.pdf",
+      "index": {
+        "title": "Contents"
+      },
+      "sections": [
+        {
+          "id": "one",
+          "title": "Section",
+          "summary": "Findings",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "Approved"
+            },
+            {
+              "sourcePath": "sources/b.pdf",
+              "pageNumber": 2,
+              "reason": "Approved"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc1",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 1,
+              "lastOccurrence": 1,
+              "summaryBasis": "work/index.md#visit"
+            },
+            {
+              "id": "doc2",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 1,
+              "lastOccurrence": 2,
+              "summaryBasis": "work/index.md#visit"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "v4 distinct sources after shared rows",
+    "valid": true,
+    "selection": {
+      "schemaVersion": 4,
+      "outputPath": "work/packet.pdf",
+      "index": {
+        "title": "Contents"
+      },
+      "sections": [
+        {
+          "id": "one",
+          "title": "Section",
+          "summary": "Findings",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "Approved"
+            },
+            {
+              "sourcePath": "sources/b.pdf",
+              "pageNumber": 2,
+              "reason": "Approved"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc1",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 1,
+              "lastOccurrence": 1,
+              "summaryBasis": "work/index.md#visit"
+            },
+            {
+              "id": "doc2",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 1,
+              "lastOccurrence": 1,
+              "summaryBasis": "work/index.md#visit"
+            },
+            {
+              "id": "doc3",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 2,
+              "lastOccurrence": 2,
+              "summaryBasis": "work/index.md#visit"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "v4 sharing does not allow duplicate page copies",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 4,
+      "outputPath": "work/packet.pdf",
+      "index": {
+        "title": "Contents"
+      },
+      "sections": [
+        {
+          "id": "one",
+          "title": "Section",
+          "summary": "Findings",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "Approved"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "Approved"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc1",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 1,
+              "lastOccurrence": 1,
+              "summaryBasis": "work/index.md#visit"
+            },
+            {
+              "id": "doc2",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 1,
+              "lastOccurrence": 2,
+              "summaryBasis": "work/index.md#visit"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "v4 sharing does not allow duplicate document IDs",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 4,
+      "outputPath": "work/packet.pdf",
+      "index": {
+        "title": "Contents"
+      },
+      "sections": [
+        {
+          "id": "one",
+          "title": "Section",
+          "summary": "Findings",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "Approved"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc1",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 1,
+              "lastOccurrence": 1,
+              "summaryBasis": "work/index.md#visit"
+            },
+            {
+              "id": "doc1",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "kind": "document",
+              "firstOccurrence": 1,
+              "lastOccurrence": 1,
+              "summaryBasis": "work/index.md#visit"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
     "name": "flat",
     "valid": true,
     "selection": {

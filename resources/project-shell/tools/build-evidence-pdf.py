@@ -330,7 +330,7 @@ def assemble(root, selection, groups, sources, directory, renderer, deadline):
         entries = []
         for group in groups:
             sid = group['id']
-            for n in (([0] + [d['firstOccurrence'] for d in group['documents']]) if modern else ([0] if sid in covers else []) + list(range(1, len(group['pages']) + 1))):
+            for n in (dict.fromkeys([0] + [d['firstOccurrence'] for d in group['documents']]) if modern else ([0] if sid in covers else []) + list(range(1, len(group['pages']) + 1))):
                 key = f'{sid}/{n}'
                 entry = {'targetId': key, 'sectionId': sid, 'occurrence': n, 'outputPage': targets[key],
                          'annotations': annotations[key]}

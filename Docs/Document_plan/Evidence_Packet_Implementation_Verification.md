@@ -2,6 +2,16 @@
 
 Date: 2026-09-08. Scope: local implementation of [stage 07](implementation/07_Evidence_Packets.md), following the [rendering feasibility trial](Evidence_Packet_Rendering_Trial.md). The pre-implementation checkpoint is `19e7fb3`. No installer or service release was produced.
 
+## Shared-page document correction — 2026-09-12
+
+- Schema 4 now permits overlapping/nested document ranges in nondecreasing start order. Their union must cover all approved occurrences; each range must belong to one source. Existing schema-3 and disjoint schema-4 selections remain valid.
+- Separate rows can share a first-page target. The manifest records each target once with all link rectangles, while retaining every document's source/output range. Pages remain unique within a section and may repeat across approved sections.
+- Added 13 shared TypeScript/Python selection cases: same-page rows, continuations, shared boundaries, nested ranges, cross-section reuse, source boundaries, gaps, reversed/out-of-order ranges, duplicate page copies and duplicate document IDs.
+- Verification passed: TypeScript compilation; 24 Python assembly/regression tests; 9 focused Node tests (two opt-in rendering tests skipped in that run); 97 project workflow/asset and gateway tests; 120 managed-service tests; skill validation. Service gating rejects clients through 2.2.4 and accepts 2.2.5.
+- The opt-in schema-4 managed-tool rendering test passed separately in 22.20 seconds with the installed Windows runtime. It produced 61 pages: 52 original occurrences and nine navigation pages. Each of two sections has 27 document rows over 26 unique selected pages. Two separate rows link to source page 1; one continues onto page 2. Their packet targets are 6 in the first section and 36 in the second.
+- All nine navigation PNGs were visually inspected: separate shared-page rows, readable Hebrew, numeric-only links, intact rows and repeated headers. Source bytes remained unchanged; reopened GoTo links and page order passed. This synthetic fixture does not verify an actual user packet or medical claims. The manifest truthfully retains `visualReview: not_performed`; this report records the subsequent agent visual inspection.
+- The initial correction prepared local code and companion evidence-packet skill 1.0.7/catalog 60 without changing installed user-project tools, originals or user packets. The user subsequently approved packaging, commit/push and deployment; version 2.2.5 packages are built and verified. See [Release 2.2.5](../Operations/Release_2.2.5.md) for the coordinated release record and remaining installation/authenticated-smoke boundaries.
+
 ## Implemented contract
 
 - One schemaVersion 3 selection, validated in TypeScript and Python using 37 shared positive and negative fixtures. Flat pages and sections are mutually exclusive; the front index is optional. External cover PDFs and schemas 1/2 are rejected.

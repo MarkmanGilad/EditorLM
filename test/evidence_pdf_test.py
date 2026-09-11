@@ -179,6 +179,32 @@ class EvidenceTest(unittest.TestCase):
         self.assertNotIn('Possible finding', html)
         self.assertEqual(html.count('class="page-link"'), 2)
 
+    def test_shared_document_rows_keep_unique_pages_and_all_link_rectangles(self):
+        selection = self.sections()
+        selection['schemaVersion'] = 4
+        for group in selection['sections']:
+            group['pages'] = [self.page, {**self.page, 'pageNumber': 2}]
+            group['documents'] = [
+                {'id': f'doc{i}', 'title': f'Visit {i}', 'date': '2019', 'dateType': 'visit',
+                 'summary': 'Finding', 'sourceLabel': 'Record', 'kind': 'document',
+                 'firstOccurrence': first, 'lastOccurrence': last, 'summaryBasis': 'work/index.md#visit'}
+                for i, (first, last) in enumerate([(1, 1), (1, 2), (2, 2)], 1)]
+        result = self.build(selection)
+        manifest = json.loads((self.root / result['manifestPath']).read_text(encoding='utf-8'))
+        self.assertEqual([p['sourcePage'] for p in manifest['pages'] if p['type'] == 'source'], [1, 2, 1, 2])
+        entries = manifest['index']['entries']
+        self.assertEqual(len({e['targetId'] for e in entries}), len(entries))
+        by_id = {e['targetId']: e for e in entries}
+        for section, start in zip(manifest['sections'], [3, 7]):
+            docs = section['documents']
+            self.assertEqual([d['outputPageStart'] for d in docs], [start, start, start + 1])
+            self.assertEqual([d['outputPageEnd'] for d in docs], [start, start + 1, start + 1])
+            self.assertEqual([d['sourcePages'] for d in docs], [[1], [1, 2], [2]])
+            self.assertEqual(len(by_id[f'{section["id"]}/1']['annotations']), 4)
+            self.assertEqual(len(by_id[f'{section["id"]}/2']['annotations']), 2)
+        self.assertEqual(manifest['verification']['links'], 'passed')
+        self.assertEqual(pdf.sha256(self.original), self.hash)
+
     def test_flat_index_and_sections_without_index(self):
         self.selection['index'] = {'title': 'Index'}
         result = self.build()

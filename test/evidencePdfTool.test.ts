@@ -236,6 +236,8 @@ test("installed runtime renders schema 4 document tables with numeric links and 
       date: "10/09/2026", dateType: "visit", sourceLabel: "תיק בדיקה", kind: "document",
       summary: `FINDING${String(n + 1).padStart(2, "0")} — תיאור סינתטי מפורט לבדיקת שמירת רשומה שלמה בעת מעבר בין עמודים; אינו ראיה רפואית.`,
       firstOccurrence: n + 1, lastOccurrence: n + 1, summaryBasis: "Synthetic acceptance fixture" }));
+    documents.splice(1, 0, { ...documents[0], id: "doc27", title: "DOC27",
+      summary: documents[0].summary.replace("FINDING01", "FINDING27"), lastOccurrence: 2 });
     await writeFile(path.join(root, ".editorlm/tmp/selection.json"), JSON.stringify({ schemaVersion: 4,
       outputPath: "work/acceptance.pdf", index: { title: "מפתח ראיות" },
       sections: [{ id: "s1", title: "חלק ראשון", summary: "תיאור סינתטי", pages, documents },
@@ -246,7 +248,14 @@ test("installed runtime renders schema 4 document tables with numeric links and 
     assert.equal(manifest.schemaVersion, 4);
     assert.equal(manifest.verification.links, "passed");
     assert.equal(manifest.verification.visualReview, "not_performed");
-    assert.equal(manifest.sections[0].documents.length, 26);
+    assert.equal(manifest.sections[0].documents.length, 27);
+    for (const section of manifest.sections) {
+      assert.equal(section.documents[0].outputPageStart, section.documents[1].outputPageStart);
+      assert.deepEqual(section.documents[1].sourcePages, [1, 2]);
+      const shared = manifest.index.entries.filter((e: { targetId: string }) => e.targetId === `${section.id}/1`);
+      assert.equal(shared.length, 1);
+      assert.equal(shared[0].annotations.length, 2, "Both separate rows must retain their numeric link");
+    }
     assert.ok(manifest.sections[0].coverPageEnd > manifest.sections[0].coverPageStart);
     assert.deepEqual(manifest.pages.filter((p: { type: string }) => p.type === "source").map((p: { sourcePage: number }) => p.sourcePage),
       [...pages, ...pages].map(p => p.pageNumber));
@@ -269,7 +278,7 @@ test("installed runtime renders schema 4 document tables with numeric links and 
       "  a=ref.get_object()",
       "  if a.get('/Subtype') == '/Link': assert float(a['/Rect'][2])-float(a['/Rect'][0]) < 50, a['/Rect']",
       " bitmap=p.render(scale=1.3); bitmap.to_pil().save(preview/f'page-{n+1:03}.png'); bitmap.close(); p.close()",
-      "for i in range(1,27):",
+      "for i in range(1,28):",
       " rows=[t for t in texts if f'DOC{i:02}' in t]; assert len(rows)==2, (i,len(rows))",
       " assert all(f'FINDING{i:02}' in t and '10/09/2026' in t for t in rows), i",
       "d.close(); print('Schema 4: original occurrences, numeric link rectangles, intact rows and dates passed; navigation rendered.')",

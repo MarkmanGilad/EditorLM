@@ -90,7 +90,7 @@ def validate_selection(value):
         if value['schemaVersion'] == 4:
             docs = group.get('documents')
             check(isinstance(docs, list) and len(docs) > 0)
-            cursor, ids = 1, set()
+            covered_through, previous_first, ids = 0, 1, set()
             for doc in docs:
                 fields(doc, ('id', 'title', 'date', 'dateType', 'summary', 'sourceLabel', 'kind', 'firstOccurrence', 'lastOccurrence', 'summaryBasis'))
                 for key, limit in [('id', 80), ('title', 140), ('date', 80), ('summary', 300), ('sourceLabel', 100), ('summaryBasis', 1000)]:
@@ -100,14 +100,16 @@ def validate_selection(value):
                 check(not doc['sourceLabel'].startswith('sources/') and '/' not in doc['sourceLabel'] and '\\' not in doc['sourceLabel'])
                 check(doc['dateType'] in ('visit', 'test', 'interpretation', 'document', 'followup', 'updated', 'unknown'))
                 check(doc['kind'] in ('document', 'followup', 'record-sequence'))
-                check(integer(doc['firstOccurrence']) and integer(doc['lastOccurrence']) and doc['firstOccurrence'] == cursor
-                      and cursor <= doc['lastOccurrence'] <= len(group['pages']))
+                check(integer(doc['firstOccurrence']) and integer(doc['lastOccurrence'])
+                      and previous_first <= doc['firstOccurrence'] <= covered_through + 1
+                      and doc['firstOccurrence'] <= doc['lastOccurrence'] <= len(group['pages']))
                 doc['firstOccurrence'] = int(doc['firstOccurrence'])
                 doc['lastOccurrence'] = int(doc['lastOccurrence'])
-                selected = group['pages'][cursor - 1:int(doc['lastOccurrence'])]
+                selected = group['pages'][doc['firstOccurrence'] - 1:doc['lastOccurrence']]
                 check(len({p['sourcePath'] for p in selected}) == 1)
-                cursor = int(doc['lastOccurrence']) + 1
-            check(cursor == len(group['pages']) + 1)
+                covered_through = max(covered_through, doc['lastOccurrence'])
+                previous_first = doc['firstOccurrence']
+            check(covered_through == len(group['pages']))
     return groups
 
 

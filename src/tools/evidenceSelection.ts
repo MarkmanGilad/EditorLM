@@ -39,7 +39,8 @@ export function evidenceSelectionError(value: unknown): string | undefined {
     if (error) return error;
     if (value.schemaVersion === 4) {
       if (!Array.isArray(section.documents) || !section.documents.length) return `${at}.documents is required.`;
-      let cursor = 1;
+      let coveredThrough = 0;
+      let previousFirst = 1;
       const documentIds = new Set<string>();
       const pages = section.pages as Array<{sourcePath: string}>;
       for (const doc of section.documents) {
@@ -52,11 +53,14 @@ export function evidenceSelectionError(value: unknown): string | undefined {
         documentIds.add(id);
         if (/[\\/]/.test(doc.sourceLabel as string)) return `${at}.documents.sourceLabel must be a readable name without a path.`;
         if (!["visit","test","interpretation","document","followup","updated","unknown"].includes(String(doc.dateType)) || !["document","followup","record-sequence"].includes(String(doc.kind))) return `${at}.documents has an invalid dateType or kind.`;
-        if (!Number.isSafeInteger(doc.firstOccurrence) || !Number.isSafeInteger(doc.lastOccurrence) || doc.firstOccurrence !== cursor || Number(doc.lastOccurrence) < cursor || Number(doc.lastOccurrence) > pages.length) return `${at}.documents must partition all approved occurrences in order.`;
-        if (new Set(pages.slice(cursor-1, Number(doc.lastOccurrence)).map(p => p.sourcePath.normalize("NFC"))).size !== 1) return `${at}.documents cannot merge different sources.`;
-        cursor = Number(doc.lastOccurrence) + 1;
+        if (!Number.isSafeInteger(doc.firstOccurrence) || !Number.isSafeInteger(doc.lastOccurrence)) return `${at}.documents occurrence bounds must be integers.`;
+        const first = doc.firstOccurrence as number, last = doc.lastOccurrence as number;
+        if (first < previousFirst || first > coveredThrough + 1 || last < first || last > pages.length) return `${at}.documents must cover all approved occurrences in start order without gaps; shared pages are allowed.`;
+        if (new Set(pages.slice(first-1, last).map(p => p.sourcePath.normalize("NFC"))).size !== 1) return `${at}.documents cannot merge different sources.`;
+        coveredThrough = Math.max(coveredThrough, last);
+        previousFirst = first;
       }
-      if (cursor !== pages.length + 1) return `${at}.documents leaves approved occurrences unmapped.`;
+      if (coveredThrough !== pages.length) return `${at}.documents leaves approved occurrences unmapped.`;
     }
   }
 }
