@@ -1,10 +1,10 @@
 # Managed Service Deployment
 
-## Latest deployment — 2026-09-10
+## Latest deployment — 2026-09-11
 
-Release 2.2.4 commit `43baea4c2f6675ff41701779eae32fe2d06758e0` is Live after manual deployment `dep-dahd2rafngtc739155q0`. CI 34497819284 passed; health and authenticated knee search/source retrieval passed. Full authenticated smoke remains pending. See [Release 2.2.4](Release_2.2.4.md). The previous baseline is retained below for audit.
+Managed-guidance commit `4e377a7c0a6e531f6a209489fd485d2019178e6a` is Live after manual deployment `dep-dai5vdrm8hqs73eg9480`. [CI 34642416522](https://github.com/MarkmanGilad/EditorLM/actions/runs/34642416522) passed, Render reports the exact commit Live, and `/healthz` reports catalog 58 and dataset 1.0.0. Authenticated skill, workflow and tool-guide read-back remains pending; run it before behavioral acceptance. The previous baseline is retained below for audit.
 
-## Previous deployment baseline
+## Previous deployment baseline — 2026-09-10
 
 EditorLM's protected skill, workflow, tool-guide, capability and impairment-schedule
 service is the Docker service `editorlm-managed-service` on Render (`0.5c-512mb`,

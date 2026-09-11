@@ -58,7 +58,7 @@ Approved source-workflow fixes released as [2.2.4](../Operations/Release_2.2.4.m
 
 ## Deployment status
 
-- Managed skill and impairment-schedule service: `https://skills.editorlm.com`, catalog revision 25, dataset 1.0.0.
+- Managed skill and impairment-schedule service: `https://skills.editorlm.com`, catalog revision 58, dataset 1.0.0.
 - Accounts database, account website (`https://app.editorlm.com`) and embedding Edge Function v13: deployed; signup and the 2,000,000-token grant enabled, checkout disabled.
 - Details and receipts: [Accounts and Billing — Overview](../Accounts_and_Billing/01_Overview.md) and [Managed Service Deployment](../Operations/Managed_Service_Deployment.md).
 
@@ -91,4 +91,4 @@ Approved source-workflow fixes released as [2.2.4](../Operations/Release_2.2.4.m
 
 - [Visual Reading Aids](../Document_plan/implementation/06_Visual_Reading_Aids.md): implemented locally, not released. Version-aware PDF/image region rendering, OCR snapshots, absolute rotation, bounded leased cache and numbered navigation sheets; MCP and managed guidance updated. TypeScript compilation, 180 focused Node tests (including 22 renderer Python cases) and 10 skill-store tests passed. Synthetic page/crop/sheet visual checks passed; installed-MCP and macOS acceptance remain open. Broader server deployment tests could not load without httpx; no dependency installation or deployment.
 
-- [Managed Skill Guidance Cleanup](../Document_plan/implementation/12_Managed_Skill_Guidance_Cleanup.md): implemented locally in catalog 58. Removed agent-method guidance and tool-schema duplication while preserving approval, result, version, cost and progressive-review contracts; corrected the DOCX managed-validation instruction. All 120 service tests, TypeScript compilation and 114 focused Node tests passed. Behavioral acceptance in Codex and Claude Code, publication and deployment remain open.
+- [Managed Skill Guidance Cleanup](../Document_plan/implementation/12_Managed_Skill_Guidance_Cleanup.md): catalog 58 is Live from commit `4e377a7c0a6e531f6a209489fd485d2019178e6a`. Removed agent-method guidance and tool-schema duplication while preserving approval, result, version, cost and progressive-review contracts; corrected the DOCX managed-validation instruction. All 120 service tests, TypeScript compilation, 114 focused Node tests, CI and public health passed. Authenticated read-back and behavioral acceptance in Codex and Claude Code remain open.

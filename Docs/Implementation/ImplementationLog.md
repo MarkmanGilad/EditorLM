@@ -1688,5 +1688,6 @@ Corrected metadata-only PDF readiness, exposed actionable no-selectable-text/OCR
 - Done: removed agent-method instructions and prose copies of tool schemas from the managed workflow, tool guide and affected skills; retained approval, evidence, result, version, internal-file, cost and progressive-review contracts. Corrected Finalize to rely on managed DOCX structural validation. Added the one-recheck stop for unchanged `automatic_processing_pending` state.
 - Versions: local catalog 58, workflow 1.0.15 and tool guide 1.0.21; all eleven changed skill payloads received new versions. Minimum client and package versions are unchanged.
 - Verification: all 120 managed-service tests and Python compilation passed; TypeScript compiled; 114 focused Node tests passed. Session-start guidance decreased by 7,337 bytes (27.0%); measured task scenarios decreased by 15.7%–21.4%.
-- Exceptions/open gaps: behavioral acceptance in dedicated Codex and Claude Code test projects remains open. No commit, push, publication, deployment, VSIX or installer build was performed.
-- Next: review the local diff, then run the nine behavioral scenarios before separately approving publication and deployment.
+- Deployment: commits were pushed through the normal development flow; CI 34642416522 passed. Commit `4e377a7c0a6e531f6a209489fd485d2019178e6a` is Live on Render as deployment `dep-dai5vdrm8hqs73eg9480`; public health reports catalog 58 and dataset 1.0.0.
+- Exceptions/open gaps: authenticated skill/workflow/tool-guide read-back and behavioral acceptance in dedicated Codex and Claude Code test projects remain open. No VSIX or installer build was performed.
+- Next: complete authenticated read-back, then run the nine behavioral scenarios.
