@@ -5,9 +5,53 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { withRegistryLock, RegistryBusyError } from "../src/sources/sourceRegistry.js";
+import { withRegistryLock, RegistryBusyError, saveSourceRegistry } from "../src/sources/sourceRegistry.js";
 import { publicError } from "../src/shared/publicError.js";
-import { sourceProcessingDiagnostic } from "../src/tools/managedToolService.js";
+import { sourceProcessingDiagnostic, ManagedToolService } from "../src/tools/managedToolService.js";
+
+for (const code of ["EPERM", "EACCES", "EBUSY", "ENOSPC"]) {
+  test(`registry replacement handles ${code} without removing the previous registry`, async t => {
+    const { root } = await fixture(t);
+    const target = path.join(root, ".editorlm/state/source-registry.json");
+    const previous = JSON.stringify({ schemaVersion: 1, sources: {}, updatedAt: "previous" });
+    await fs.writeFile(target, previous);
+    const nodeFs = require("node:fs/promises");
+    const original = nodeFs.rename;
+    let calls = 0;
+    t.mock.method(nodeFs, "rename", async (from: string, to: string) => {
+      if (to === target && ++calls <= 2) {
+        assert.equal(await fs.readFile(target, "utf8"), previous);
+        throw Object.assign(new Error(code), { code });
+      }
+      return original(from, to);
+    });
+    const operation = saveSourceRegistry(root, { schemaVersion: 1, sources: {} });
+    if (code === "ENOSPC") {
+      await assert.rejects(operation, { code });
+      assert.equal(calls, 1);
+      assert.equal(await fs.readFile(target, "utf8"), previous);
+    } else {
+      await operation;
+      assert.equal(calls, 3);
+      assert.notEqual(await fs.readFile(target, "utf8"), previous);
+    }
+    assert.equal(await fs.readFile(target + ".bak", "utf8"), previous);
+    assert.equal((await fs.readdir(path.dirname(target))).some(name => name.endsWith(".tmp")), false);
+  });
+}
+
+test("image extraction returns an actionable diagnostic before launching Python", async t => {
+  const { root } = await fixture(t);
+  await fs.mkdir(path.join(root, "sources"));
+  await fs.writeFile(path.join(root, "sources/image.jpg"), "fixture");
+  const service = new ManagedToolService(root, async () => {});
+  await assert.rejects(service.extractSource("sources/image.jpg"), { code: "source_ocr_required" });
+  const status = await service.sourceProcessingStatus("sources/image.jpg");
+  assert.equal(status.sources[0].nextAction, "editorlm_start_source_ocr");
+  const diagnostic = sourceProcessingDiagnostic("PermissionError: [WinError 5] private path");
+  assert.equal(diagnostic?.code, "source_file_access_failed");
+  assert.doesNotMatch(diagnostic!.message, /private path/);
+});
 
 async function fixture(t: any) {
   const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-lock-"));

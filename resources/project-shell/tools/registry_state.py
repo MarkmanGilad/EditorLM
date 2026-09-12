@@ -32,7 +32,15 @@ def atomic_text(path, text):
     temporary = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
     try:
         temporary.write_text(text, encoding="utf-8", newline="")
-        os.replace(temporary, path)
+        # Retry sharing/access contention without deleting the previous file.
+        for attempt in range(20):
+            try:
+                os.replace(temporary, path)
+                break
+            except OSError as error:
+                if attempt == 19 or error.errno not in (errno.EACCES, errno.EPERM, errno.EBUSY):
+                    raise
+                time.sleep(0.05)
     finally:
         temporary.unlink(missing_ok=True)
 

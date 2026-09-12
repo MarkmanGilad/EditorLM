@@ -80,9 +80,10 @@ export class ManagedToolService {
         const diagnostic = sourceProcessingDiagnostic(record?.lastAttempt?.error ?? "");
         return { path: sourcePath, format: getSourceFormat(sourcePath), state: "failed",
           ...(diagnostic ? { errorCode: diagnostic.code, error: diagnostic.message } : {}),
-          nextAction: diagnostic?.code === "source_ocr_required" ? "editorlm_start_source_ocr" : "editorlm_extract_source" };
+          nextAction: diagnostic?.code === "source_ocr_required" || getSourceFormat(sourcePath) === "image" ? "editorlm_start_source_ocr" : "editorlm_extract_source" };
       }
       if (isDirectTextSourcePath(sourcePath)) return { path: sourcePath, format: getSourceFormat(sourcePath), state: "automatic_processing_pending" };
+      if (getSourceFormat(sourcePath) === "image") return { path: sourcePath, format: "image", state: "extractable_or_ocr_required", nextAction: "editorlm_start_source_ocr" };
       if ([".pdf", ".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"].some((suffix) => sourcePath.toLowerCase().endsWith(suffix))) {
         return { path: sourcePath, format: getSourceFormat(sourcePath), state: "extractable_or_ocr_required", nextAction: "editorlm_extract_source" };
       }
@@ -109,7 +110,9 @@ export class ManagedToolService {
           item.state = "stale";
           item.nextAction = isDirectTextSourcePath(item.path)
             ? "Re-register the changed source, then check its current summary policy and report with editorlm_update_source_record."
-            : "Reprocess the changed source with editorlm_extract_source or editorlm_start_source_ocr, then check its current summary policy.";
+            : getSourceFormat(item.path) === "image"
+              ? "Reprocess the changed image with editorlm_start_source_ocr, then check its current summary policy."
+              : "Reprocess the changed source with editorlm_extract_source or editorlm_start_source_ocr, then check its current summary policy.";
         } else if (record.lastAttempt?.outcome === "processed" && record.lastProcessed?.canonicalTextSha256
           && !item.nextAction && item.state !== "processing") {
           const complete = selected ? await sourceComplete(this.projectRoot, item.path, record) : registeredComplete(record);
@@ -130,6 +133,9 @@ export class ManagedToolService {
 
   async extractSource(source: string): Promise<unknown> {
     const sourcePath = this.evidenceSource(source);
+    if (getSourceFormat(sourcePath) === "image") {
+      throw new ManagedToolError("source_ocr_required", "Images require editorlm_start_source_ocr with OCR or agent vision, followed by visual review; editorlm_extract_source does not support images.");
+    }
     if (await this.hasCanonicalOcr(sourcePath)) {
       throw new ManagedToolError("source_already_processed", "This source already has verified canonical OCR text. Continue with its registered summary policy, corpus mapping, and embedding; do not extract it again.");
     }
@@ -334,24 +340,23 @@ export class ManagedToolService {
       if (script === "render-source-page.py") {
         let diagnostic: { code?: unknown; message?: unknown } = {};
         try { diagnostic = JSON.parse(stderr.trim()); } catch { /* Runtime failures use a bounded generic message. */ }
-        throw new ManagedToolError(typeof diagnostic.code === "string" ? diagnostic.code : "render_failed",
-          typeof diagnostic.message === "string" ? diagnostic.message : "Source viewing failed. Check the source and managed runtime.");
+        if (typeof diagnostic.code === "string" && typeof diagnostic.message === "string") {
+          throw new ManagedToolError(diagnostic.code, diagnostic.message);
+        }
+        const fallback = managedProcessDiagnostic(script, error);
+        throw new ManagedToolError(fallback.code, fallback.message);
       }
       let refreshError: string | undefined;
       if (changesRegistry) {
         try { refreshError = (await withRegistryLock(this.projectRoot, () => refreshCorpus(this.projectRoot))).refreshError; }
         catch { refreshError = "Corpus refresh failed; the last map was retained."; }
       }
-      const diagnostic = sourceProcessingDiagnostic(stderr);
-      if (diagnostic) throw new ManagedToolError(diagnostic.code, diagnostic.message + (refreshError ? ` ${refreshError}` : ""));
-      if (refreshError) throw new ManagedToolError("source_processing_and_refresh_failed", "Source operation failed and corpus refresh also failed. Check source status before retrying.");
-      if (/wrong_runtime/i.test(stderr)) throw new ManagedToolError("wrong_runtime", "EditorLM managed tools require the private EditorLM runtime.");
       if (script === "build-evidence-pdf.py") {
         const diagnostic = evidencePdfDiagnostic(stderr);
         if (diagnostic) throw new ManagedToolError(diagnostic.code, diagnostic.message);
-        throw new ManagedToolError("evidence_pdf_failed", "Evidence PDF assembly failed unexpectedly. Request an EditorLM diagnostic check; do not retry unchanged input.");
       }
-      throw new ManagedToolError("managed_tool_failed", "The managed EditorLM operation could not be completed.");
+      const diagnostic = managedProcessDiagnostic(script, error);
+      throw new ManagedToolError(diagnostic.code, diagnostic.message + (refreshError ? ` ${refreshError}` : ""));
     }
   }
 
@@ -381,7 +386,7 @@ export class ManagedToolService {
         let refreshError: string | undefined;
         try { refreshError = (await withRegistryLock(this.projectRoot, () => refreshCorpus(this.projectRoot))).refreshError; }
         catch { refreshError = "Corpus refresh failed; check the registry before retrying generation."; }
-        const diagnostic = code === 0 ? undefined : sourceProcessingDiagnostic(stderrTail);
+        const diagnostic = code === 0 ? undefined : managedProcessDiagnostic("ocr-source.py", { code, stderr: stderrTail });
         await fs.writeFile(jobPath, JSON.stringify({ source, status: code === 0 ? "completed" : "failed", ...(stderrTail ? { stderrTail } : {}), ...(diagnostic ? { errorCode: diagnostic.code, error: diagnostic.message } : {}), ...(refreshError ? { refreshError } : {}) }) + "\n", "utf8");
       })().catch(() => console.warn("Could not save OCR completion status."));
     });
@@ -466,6 +471,21 @@ export class ManagedToolService {
 }
 
 export function sourceProcessingDiagnostic(stderr: string): { code: string; message: string } | undefined {
+  if (/wrong_runtime/i.test(stderr)) {
+    return { code: "wrong_runtime", message: "The tool rejected its Python runtime. Repair the EditorLM private runtime before retrying." };
+  }
+  if (/ModuleNotFoundError:|ImportError:/m.test(stderr)) {
+    return { code: "managed_dependency_unavailable", message: "A Python dependency could not be loaded. Repair the EditorLM runtime; repeating source processing will not install the missing dependency." };
+  }
+  if (/FileNotFoundError:/m.test(stderr)) {
+    return { code: "managed_file_missing", message: "A file required by the operation was not found. Check that the requested source still exists at its registered path and that managed tool files are installed. A registry entry alone does not prove the source exists." };
+  }
+  if (/This source format has no local extractor\./.test(stderr)) {
+    return { code: "source_extraction_unsupported", message: "This source format is not supported by the local extractor. For images use editorlm_start_source_ocr with OCR or agent vision; do not repeat the same extraction request." };
+  }
+  if (/PermissionError:|\[WinError (?:5|32|33)\]/i.test(stderr)) {
+    return { code: "source_file_access_failed", message: "A local source or processing file could not be accessed or replaced. Check file permissions and applications holding the file open before retrying; processing completion has not been confirmed." };
+  }
   if (/registry_busy:|Source registry is busy;/i.test(stderr)) {
     return { code: "registry_busy", message: "The source registry is busy. Wait for the current operation, then retry; existing processing results are preserved." };
   }
@@ -476,6 +496,29 @@ export function sourceProcessingDiagnostic(stderr: string): { code: string; mess
     return { code: "source_changed_during_processing", message: "The source changed during processing. Check the source version and repeat only the affected approved processing; do not report the old output as current." };
   }
   return undefined;
+}
+
+/** Report actionable causes without returning source text or raw Python tracebacks. */
+export function managedProcessDiagnostic(script: string, error: unknown): { code: string; message: string } {
+  const failure = (typeof error === "object" && error !== null ? error : {}) as { code?: unknown; killed?: unknown; stderr?: unknown };
+  const stderr = typeof failure.stderr === "string" ? failure.stderr : "";
+  let diagnostic: { code: string; message: string };
+  if (failure.code === "ENOENT") {
+    diagnostic = { code: "private_runtime_missing", message: "The Python process could not start because its executable or working directory was not found. Check the project folder and repair the EditorLM runtime." };
+  } else if (failure.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
+    diagnostic = { code: "managed_output_limit", message: "The process exceeded the captured-output limit. Completion is unconfirmed; check source status before retrying and request an EditorLM diagnostic check." };
+  } else if (failure.killed === true) {
+    diagnostic = { code: "managed_process_terminated", message: "The process was terminated, possibly after reaching its time limit. Check processing status before retrying; completion has not been confirmed." };
+  } else if (["EPERM", "EACCES", "EBUSY"].includes(String(failure.code))) {
+    diagnostic = { code: "source_file_access_failed", message: "The operation was denied access to a local file or process. Check permissions and applications holding files open before retrying." };
+  } else {
+    diagnostic = sourceProcessingDiagnostic(stderr) ?? {
+      code: "managed_tool_failed",
+      message: `The process failed${typeof failure.code === "number" ? ` with exit code ${failure.code}` : ""}; no recognized cause was reported. Check processing status and request an EditorLM diagnostic check before repeating the operation.`,
+    };
+  }
+  // The operation name is authored by the caller, never copied from stderr.
+  return { code: diagnostic.code, message: `${script}: ${diagnostic.message}` };
 }
 
 function processExists(pid: number): boolean {

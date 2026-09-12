@@ -95,7 +95,18 @@ function parseSourceRegistry(text: string): SourceRegistry {
 async function publish(target: string, content: string): Promise<void> {
   await fs.mkdir(path.dirname(target), { recursive: true });
   const temporary = `${target}.${randomUUID()}.tmp`;
-  try { await fs.writeFile(temporary, content, "utf8"); await fs.rename(temporary, target); }
+  try {
+    await fs.writeFile(temporary, content, "utf8");
+    // Windows readers (including sync clients) can briefly deny replacement.
+    // Retry the same atomic rename; never remove the current registry first.
+    for (let attempt = 0; ; attempt++) {
+      try { await fs.rename(temporary, target); break; }
+      catch (error) {
+        if (attempt >= 19 || !["EPERM", "EACCES", "EBUSY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+    }
+  }
   finally { await fs.unlink(temporary).catch(() => {}); }
 }
 

@@ -1,5 +1,14 @@
 # EditorLM Implementation Log
 
+## 2026-09-12 — Local registry replacement recovery and image routing
+
+- Follow-up: managed process errors now distinguish missing files, unsupported extraction, dependency/runtime failures, access errors, terminated processes and output limits. Messages include the operation and an actionable next step; unknown failures retain the exit code when available. Background OCR and unstructured rendering failures use the same diagnostics. Secondary corpus-refresh failures no longer replace the original processing cause, and raw source text/tracebacks are not exposed through public errors. Compilation and 56 focused tests passed, with two optional evidence-rendering tests skipped; a real Python failure test verified preservation through both refresh failure and the public error boundary. This remains a local source change, not an installed release.
+
+- User-project diagnostic logs showed repeated EPERM failures replacing the source registry, plus EBUSY failures opening sources. A subsequent read-only reproduction with the installed tools returned `FileNotFoundError` for all three reported PDF/PPTX paths: `SGD - Cognition.pptx`, `חזרה למבחן.pptx`, and `Exsercize.pdf`. Those paths remain in the registry but the files are currently absent; this establishes the current failure, not when or why the files disappeared. The installed JPG extractor failed on an isolated copy with `ValueError: This source format has no local extractor.`
+- All nine pending converted OU notebooks registered successfully on isolated copies using the installed 2.2.4 registration code, without the local fixes. Original hashes/content were preserved. Their absence from the live registry is confirmed; the original watcher/reconciliation failure remains undetermined. The logged access failures do not identify which process held the files, so Dropbox causation is not established.
+- Both registry writers now retry transient replacement failures for a bounded interval without deleting the current file. Images receive OCR/agent-vision guidance instead of being routed to the unsupported image extraction path. Python access failures receive a bounded diagnostic without exposing raw stderr.
+- Validation: TypeScript compilation and 47 focused Node tests passed; the Python atomic-publication test passed transient, persistent and non-retryable failure cases. No user-project files or managed tools were modified; no installer was built or installed. Live recovery and registration of pending sources remain unverified.
+
 ## 2026-09-10 — Release 2.1.9
 
 - Packaged workflow approval-boundary changes and verified VSIX, Windows installer and macOS bundle; retained verified viewer packages. Full suite: 568 passed, four optional skips; all 110 service tests passed.
