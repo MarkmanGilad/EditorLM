@@ -1,6 +1,14 @@
 # Managed Service Deployment
 
-## Latest deployment — 2026-09-14
+## Latest deployment — 2026-09-14: PPTX interim protection
+
+Commit `40168b34c9e85ec45b359f9a3f6bbee01a7e0d55` was pushed to main and manually deployed as `dep-dak5cndg1s2s7389r5og`: **Deploy succeeded | Live**, 31.6 seconds. [CI 34891837863](https://github.com/MarkmanGilad/EditorLM/actions/runs/34891837863) passed service/container and Windows publisher jobs; 126 local service tests passed. Hosting settings and client installers were unchanged.
+
+At 2026-09-14 20:18 UTC, health returned catalog 63, dataset 1.0.0 and status ok; anonymous skill access returned 401. Authenticated Source Processing reads through the existing extension connection in both Codex and Claude Code host contexts matched version 1.0.40, minimum client 2.1.11 and actual body SHA-256 `61d44075eae9a36489714f4e059abbbe201964753afd1a8a64006f819ae31643`. Request IDs and expiry were also checked. The complete payload matched the committed text with LF line endings. This is delivery verification, not behavioral acceptance.
+
+The 126-word PPTX reference reports processing as partial, prevents completed-source embedding in guidance and warns that an old complete flag does not prove visual coverage. The visual contract, rendering and computed completion gate remain implementation work in 16+17.
+
+## Earlier deployment — 2026-09-14
 
 Plan-15 commit `7e2c399872638a1254ab64defa04237200000ee8` is **Deploy succeeded | Live** as `dep-dajvv7h5efls73ai9ee0` (30.2 seconds). [CI 34853339034](https://github.com/MarkmanGilad/EditorLM/actions/runs/34853339034) passed both required jobs before manual exact-commit deployment; the automatic deployment job stayed disabled. `/healthz` returned `status: ok`, catalog `62`, dataset `1.0.0`; unauthenticated skill access returned HTTP 401.
 
@@ -12,7 +20,7 @@ The existing authenticated extension connection completed 12 managed-service rea
 
 Verified versions: workflow 1.0.16; guide 1.0.22; Draft 1.0.11; Plan 1.0.13; Review 1.0.16; Source Processing 1.0.39; minimum client 2.1.11. The checker now includes the four readiness/processing skill bodies and permits only exact local text or its CRLF-to-LF representation, while verifying the actual wire-body digest.
 
-Catalog 63 / Source Processing 1.0.40 is prepared locally for the PPTX interim rule. It is not yet deployed. Local service tests pass; the rule reports PPTX as partial until managed visual coverage exists, including the limitation of historical complete records.
+Catalog 63 / Source Processing 1.0.40 was subsequently deployed and verified as recorded above. Local service tests pass; the rule reports PPTX as partial until managed visual coverage exists, including the limitation of historical complete records.
 
 ## Earlier deployment — 2026-09-12
 
