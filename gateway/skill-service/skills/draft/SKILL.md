@@ -9,13 +9,16 @@ description: Cloud-managed workflow for writing, revising, expanding, or restruc
 
 ## 1. Prepare
 
-1. Read the requested document and its plan or gap review when they exist.
-2. Apply Approval and continuation in the workflow; draft the requested document without creating an unrequested plan, gap review or verification report.
-3. Read one chosen example from `sources/examples/` only after user selection.
+1. At each new writing or revision request, check `editorlm_project_status` or `editorlm_get_source_processing_status` for every source the request relies on, including the plan's per-section sources. List any incomplete or stale sources.
+2. Read the requested document and its plan or gap review when they exist.
+3. Apply Approval and continuation in the workflow; draft the requested document without creating an unrequested plan, gap review or verification report.
+4. Read one chosen example from `sources/examples/` only after user selection.
+5. An outline is sufficient when the requested section’s purpose, scope and expected depth are clear from the document and user instructions; do not require a separate section plan.
+6. If a material writing decision is unclear, ask one focused question; recommend further planning only when needed to resolve it.
 
 ## 2. Draft
 
-1. Read relevant originals, the document, and approved starters or examples.
+1. Read the document, approved starters or examples, and the canonical text and locations of complete sources through the source tools.
 2. Create or update a named Markdown file under `work/`; never use `DRAFT.md`.
 3. Draft one section or propose one or two broad revisions unless the user requests all-at-once work.
 4. Preserve requested structure and style; examples and starters are not evidence.
@@ -30,3 +33,4 @@ description: Cloud-managed workflow for writing, revising, expanding, or restruc
 4. For a partial draft, ask review of the current section before the next section.
 5. For a complete draft, recommend Review and Verify.
 6. Honor approved all-at-once work; do not add section-by-section pauses.
+7. Report any source the section needed that remained unprocessed and was therefore not used.

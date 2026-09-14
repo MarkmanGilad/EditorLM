@@ -125,6 +125,8 @@ External research is never automatic. If the gap needs web or third-party materi
 
 ## 10. Plan, draft, review, and finalize
 
+Local catalog 62 (not deployed) checks source readiness at each new writing request, applies existing processing approvals without requesting them again, and checks completion separately during review. An outline suffices when purpose, scope and depth are clear; material ambiguity gets a focused question. Deferred actions, return points and approval status live in WORK_LOG and are resumed only at the agreed point. Real-host behavioral acceptance remains open in document-development plan 15.
+
 ### Plan
 
 When requested, the agent creates `work/<document-id>.PLAN.md` for one target document. It records purpose, audience, structure, evidence needs, assumptions, and decisions. A draft request does not create a plan automatically.

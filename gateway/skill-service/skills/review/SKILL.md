@@ -9,8 +9,11 @@ description: Cloud-managed workflow for reviewing a draft against registered ori
 
 ## 1. Review
 
-1. Review the requested scope against available subject, plan, requirements and original evidence.
-2. Within that scope, verify every material item against originals with direct precise links.
+1. Check the current processing status of every cited source using `editorlm_project_status` or `editorlm_get_source_processing_status`. If a source is incomplete or stale, report its path and status, leave its citations and claims unverified, and propose its exact processing scope under the existing approval rules.
+2. Review the requested scope against available subject, plan, requirements and original evidence. Continue with complete sources; do not claim full verification while gaps remain.
+3. Within that scope, verify every material item against originals with direct precise links.
+
+- A successful `editorlm_check_references` result does not establish source-processing completion.
 
 - For visual checks, use `editorlm_get_rendered_source_page` with `mode: "current"` and the expected `source_sha256`; resolve version mismatches before treating an image as support. Contact sheets navigate only. Viewing does not submit an OCR review or correct canonical text.
 - Apply the tool guide's visual version and cost contracts. For handwriting, apply the included skill's inspection, faithful-transcription and uncertainty contracts.

@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+- [15 — Draft Readiness Gate](Document_plan/implementation/15_Draft_Readiness_Gate.md): implemented locally 2026-09-14 in catalog 62, with concise readiness, outline and deferred-action guidance and passing service contract tests. No reference-checker code change or client release; real Codex/Claude behavior and deployment remain unverified. Project-book chapters 2, 4 and 11 in both languages record this local scope.
+
 - [Release 2.2.6](Operations/Release_2.2.6.md): actionable local processing errors, bounded registry replacement recovery, package verification and installed-project recovery checks.
 
 - [Release 2.2.3](Operations/Release_2.2.3.md): publish and register the installed medical regulations under sources; repair existing projects without overwriting sources.

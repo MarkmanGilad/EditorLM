@@ -1700,3 +1700,11 @@ Corrected metadata-only PDF readiness, exposed actionable no-selectable-text/OCR
 - Deployment: commits were pushed through the normal development flow; CI 34642416522 passed. Commit `4e377a7c0a6e531f6a209489fd485d2019178e6a` is Live on Render as deployment `dep-dai5vdrm8hqs73eg9480`; public health reports catalog 58 and dataset 1.0.0.
 - Exceptions/open gaps: authenticated skill/workflow/tool-guide read-back and behavioral acceptance in dedicated Codex and Claude Code test projects remain open. No VSIX or installer build was performed.
 - Next: complete authenticated read-back, then run the nine behavioral scenarios.
+
+## 2026-09-14 — Plan 15 local guidance implementation
+
+- Done: implemented the approved concise request-readiness, outline, deferred-action and review-status guidance in WORKFLOW, TOOL_GUIDE, Draft, Plan and Review; updated catalog 62 and project-book chapters 2, 4 and 11 in both languages.
+- Decisions/approvals: local implementation only; the user explicitly deferred commit and push until review. No checker code, shared reference, client minimum, installer or live-service change. Preserved the pre-existing PPTX guidance and other working-tree edits.
+- Verification: 123 Python service tests and TypeScript compilation passed. Contract checks cover both host filters and preserve the distinction between source completion and technical reference checks. Real-host behavior is not verified by these tests.
+- Exceptions/open gaps: dedicated Codex/Claude Code acceptance, including interruption/compaction and deferred planning, remains open. The Node integration runner initially selected global Python without httpx; rerun passed all 17 Node integration tests (including 14 isolated publisher scenarios) using the existing private test runtime without installing dependencies.
+- Next: review the local implementation, then complete dedicated host acceptance before any separately approved publication.

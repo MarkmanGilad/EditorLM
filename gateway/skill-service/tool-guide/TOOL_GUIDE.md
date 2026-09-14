@@ -27,7 +27,7 @@ Use these product tools; do not edit their scripts or make direct gateway calls.
 | `editorlm_open_project_file` | Open an existing project file; open every changed `work/` file. | None |
 | `editorlm_get_source_processing_status` | Current registered processing state and version. | None |
 | `editorlm_get_source_record` | One registered source record when status is insufficient. | None |
-| `editorlm_read_source_text` | Approved canonical text with locations and version. | Approved source scope |
+| `editorlm_read_source_text` | Approved canonical text with locations and version. | Approved source scope; as writing evidence: complete sources only |
 | `editorlm_correct_source_text` | Publish a complete direct-text correction without changing the original. | Approved correction |
 | `editorlm_update_source_record` | Report versioned navigation and completion. | Approved source scope |
 | `editorlm_update_corpus_map` | Retry a failed map refresh. | None |
@@ -65,6 +65,7 @@ Follow the active `editorlm-source-processing` skill. Use EditorLM managed tools
 
 ## Focused source reading
 
+- For writing, review and research, source content comes only from `editorlm_read_source_text` and `editorlm_get_rendered_source_page`. A file under `sources/` opened with host file tools is not evidence; an incomplete registered source requires Source Processing first.
 - Read only approved canonical source content. Retain the returned `version` and exact locations; never invent a location, load the full location map or write a replacement lookup script.
 - A version mismatch requires rereading the affected scope. Check returned direct-text provenance and any superseded correction before reuse.
 - Submit complete user page transcriptions with `text_origin: "user_supplied_unverified"`; use `original_verified` only after checking the original. Publish through `editorlm_complete_source_review`, then update affected summaries.

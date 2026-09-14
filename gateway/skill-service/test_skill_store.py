@@ -10,6 +10,50 @@ class SkillStoreTests(unittest.TestCase):
         self.root = Path(__file__).resolve().parent
         self.store = SkillStore(self.root)
 
+    def test_request_readiness_and_deferred_actions_survive_host_filtering(self) -> None:
+        # Served instruction contracts only; real host behavior needs separate acceptance.
+        for host in ("codex", "claude-code"):
+            for capabilities in (set(), {"medical.il-disability"}):
+                with self.subTest(host=host, capabilities=capabilities):
+                    workflow = self.store.load_project_workflow(capabilities, host).body
+                    for clause in (
+                        "At each such request, check the processing status",
+                        "Complete prerequisites within the already approved source scope",
+                        "without asking again for approval of that scope",
+                        "sources outside the approved scope, or a requested review point",
+                        "does not waive the check at the next request",
+                        "do not repeat the notice for an agreed outline-led workflow",
+                        "record it in WORK_LOG with its agreed return point and approval status",
+                        "only once the agreed return point is reached",
+                        "resume the deferred action if authorized, otherwise propose it",
+                        "Update the entry after the action is done or cancelled",
+                        "latest instruction to change direction, pause or stop takes precedence",
+                    ):
+                        self.assertIn(clause, workflow)
+                    guide = self.store.load_project_tool_guide("windows", capabilities, host).body
+                    self.assertIn("as writing evidence: complete sources only", guide)
+                    self.assertIn("For writing, review and research", guide)
+                    self.assertNotIn("| Complete sources only |", guide)
+
+    def test_writing_and_review_readiness_remain_distinct_from_technical_checks(self) -> None:
+        draft = self.store.load("editorlm-draft").body
+        prepare = draft.split("## 1. Prepare", 1)[1].split("## 2. Draft", 1)[0]
+        for clause in ("At each new writing or revision request", "editorlm_project_status",
+                       "editorlm_get_source_processing_status", "incomplete or stale",
+                       "An outline is sufficient", "do not require a separate section plan",
+                       "ask one focused question"):
+            self.assertIn(clause, prepare)
+        self.assertNotIn("Read relevant originals", draft)
+        plan = self.store.load("editorlm-plan").body
+        self.assertIn("an outline-only request does not require a detailed plan", plan)
+        self.assertIn("per-section source scope and its current processing status", plan)
+        review = self.store.load("editorlm-review").body
+        self.assertIn("Check the current processing status of every cited source", review)
+        self.assertIn("leave its citations and claims unverified", review)
+        self.assertIn("do not claim full verification while gaps remain", review)
+        self.assertIn("A successful `editorlm_check_references` result does not establish source-processing completion", review)
+        self.assertNotIn("source_not_complete", review)
+
     def test_summary_waiver_contract_survives_full_skill_delivery(self) -> None:
         corpus = self.store.load("editorlm-corpus").body
         processing = self.store.load("editorlm-source-processing").body
@@ -228,7 +272,7 @@ class SkillStoreTests(unittest.TestCase):
                 "Complete prerequisites within the already approved source scope",
                 "propose the smallest useful exact scope once and wait for approval",
                 "writing permission alone does not expand it",
-                "continue to the requested document without asking again for writing approval",
+                "complete it and the requested writing without asking again for approval of that scope",
                 "Approval of a plan's structure",
                 "latest instruction to change direction, pause or stop takes precedence",
                 "Only an explicitly requested partial artifact",

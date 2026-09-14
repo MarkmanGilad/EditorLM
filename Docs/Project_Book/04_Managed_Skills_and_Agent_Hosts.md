@@ -1,5 +1,7 @@
 # 4. Managed Skills and Agent Hosts
 
+Local plan-15 update, not deployed: catalog 62; workflow 1.0.16, tool guide 1.0.22, Draft 1.0.11, Plan 1.0.13 and Review 1.0.16. Readiness checks use existing tools; outline scope and deferred-action guidance are concise. Minimum client remains 2.1.11; envelopes and shared references are unchanged. Historical reviewed snapshots below retain their dates.
+
 ## Contents
 
 - [Purpose](#purpose)

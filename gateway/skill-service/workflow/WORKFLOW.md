@@ -2,6 +2,8 @@
 
 Apply this workflow to all EditorLM-managed project work. Read `.editorlm/PROJECT_SETTINGS.md` and `.editorlm/PROJECT_MAP.md` before acting; when resuming material work, also read `.editorlm/WORK_LOG.md`.
 
+- When the user defers an action, record it in WORK_LOG with its agreed return point and approval status. After an interruption, and when the interim step completes, check that entry; only once the agreed return point is reached, resume the deferred action if authorized, otherwise propose it. Update the entry after the action is done or cancelled.
+
 ## Default stages
 
 These actions are recommendations. Fulfill a direct request without creating unrequested plans, gap reviews or verification reports; state material evidence limitations accurately.
@@ -52,7 +54,8 @@ Specialized actions support the requested workflow. A relevant procedure under `
 - Processing approval covers the exact approved sources, their source summaries and automatic embedding. In an approved medical task it also covers the evidence index; it does not authorize creating or updating an impairment summary or argument.
 - After that scope is complete, return control and recommend one separate action, normally Evidence Review. For medical work, recommend gap review before impairment-summary writing.
 - Create or update an impairment summary only with an explicit request or approval that includes it. An argument request does not authorize a separate impairment-summary file. When new processing affects an existing summary, report the possible need to update it and recommend that action without editing it.
-- A direct draft, summary or argument request authorizes that writing. Complete prerequisites within the already approved source scope. For required processing or classification outside that scope, propose the smallest useful exact scope once and wait for approval; writing permission alone does not expand it. Once that scope is approved, complete it and continue to the requested document without asking again for writing approval. Briefly note omitted evidence review or planning; create neither unless requested.
+- A direct draft, summary or argument request authorizes that writing. At each such request, check the processing status of the sources it relies on; a registered source that is not complete or is stale is not evidence for writing. Complete prerequisites within the already approved source scope. For required processing or classification outside that scope, propose the smallest useful exact scope once and wait for approval; writing permission alone does not expand it. Once that scope is approved, complete it and the requested writing without asking again for approval of that scope; stop only for user clarification, sources outside the approved scope, or a requested review point. Approval given for an earlier request does not waive the check at the next request.
+- Mention omitted evidence review or planning once when relevant; do not repeat the notice for an agreed outline-led workflow. Create neither unless requested.
 - Approval of a plan's structure, or the existence of a plan file, is not a writing request. Explicit approval to continue writing according to the plan is.
 - Retain writing approval when resuming the same task. The latest instruction to change direction, pause or stop takes precedence.
 - Missing sources, stale versions or incomplete medical coverage remain incomplete. Continue feasible work within the approved scope and report the remaining gap. Only an explicitly requested partial artifact may bypass completion, with its scope and unfinished work clearly labeled.
@@ -84,7 +87,7 @@ Specialized actions support the requested workflow. A relevant procedure under `
 
 ## Project rules
 
-- Ground material claims in original sources. Never invent evidence or claim processing, embedding, review, or verification is complete without performing the required checks.
+- Ground material claims in original sources. Read source content for writing only through the canonical text and page-rendering tools; do not open files under `sources/` with host file tools. Never invent evidence or claim processing, embedding, review, or verification is complete without performing the required checks.
 - Keep project content local. Ask before web searches, downloads, non-EditorLM provider calls, package installation, or environment changes. Installation consent authorizes EditorLM managed guidance, embedding, and semantic queries.
 - Keep user-facing documents and deliverables under `work/`; put temporary internal artifacts under `.editorlm/tmp/`.
 - The medical evidence index at `work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md` and `work/IMPAIRMENT_SUMMARY.md` are visible user-facing documents governed by normal edit rules. Create the index on first approved medical use; index updates within approved processing/classification need no additional approval. Apply the separate summary permission above. Classification owns scope and coverage.

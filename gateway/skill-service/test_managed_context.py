@@ -16,6 +16,24 @@ class ManagedContextTests(unittest.TestCase):
         version = store.load_project_tool_guide('windows').minimum_client_version
         self.headers = {"Authorization": "Bearer test", "X-EditorLM-Client-Version": version, "X-Client-Request-Id": str(uuid4())}
 
+    def test_readiness_guidance_reaches_both_hosts_without_client_version_increase(self):
+        with patch('app.authorize_skill_request', new=AsyncMock()):
+            for host in ('codex', 'claude-code'):
+                with self.subTest(host=host):
+                    workflow = self.client.post('/v1/project-workflow/get', headers=self.headers,
+                                                json={'host': host})
+                    self.assertEqual(workflow.status_code, 200)
+                    self.assertIn('At each such request, check the processing status', workflow.json()['body'])
+                    self.assertIn('only once the agreed return point is reached', workflow.json()['body'])
+                    guide = self.client.post('/v1/project-tools/get', headers=self.headers,
+                                             json={'host': host, 'platform': 'windows'})
+                    self.assertEqual(guide.status_code, 200)
+                    self.assertIn('as writing evidence: complete sources only', guide.json()['body'])
+            for name in ('editorlm-draft', 'editorlm-plan', 'editorlm-review'):
+                response = self.client.post('/v1/skills/get', headers=self.headers, json={'name': name})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(store.load(name).minimum_client_version, '2.1.11')
+
     def test_evidence_packet_requires_client_with_shared_document_pages(self):
         with patch('app.authorize_skill_request', new=AsyncMock()):
             for version in ('2.0.28', '2.1.5', '2.2.4'):

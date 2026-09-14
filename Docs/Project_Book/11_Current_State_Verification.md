@@ -1,5 +1,7 @@
 # 11. Current-State Verification
 
+Plan-15 local verification, 2026-09-14: all 123 Python service tests passed using the existing private test runtime, including served readiness/outline/deferred-action contracts and both host filters; TypeScript compilation and all 17 focused Node integration tests passed using that runtime. These are loading/content and API tests, not behavioral acceptance. Catalog 62 is not deployed; dedicated Codex and Claude Code experiments remain open. No installer, commit or push was performed.
+
 ## Contents
 
 - [Purpose](#purpose)

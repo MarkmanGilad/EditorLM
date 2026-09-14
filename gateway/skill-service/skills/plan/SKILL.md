@@ -17,9 +17,11 @@ description: Cloud-managed workflow for creating or revising a source-grounded w
 ## 2. Write
 
 1. Create `work/<document-id>.PLAN.md` when planning is requested.
-2. Include audience, purpose, structure, evidence/citation needs, decisions, and format.
+2. Include audience, purpose, structure, evidence/citation needs, decisions, format, and per-section source scope and its current processing status; a plan may schedule processing before each section.
 3. Record each starter/example: path, role, preservation, and prohibited copying.
 4. Distinguish evidence, assumptions, and gaps.
+
+- Fit the plan to the requested scope; an outline-only request does not require a detailed plan.
 
 ## 3. Respond
 
