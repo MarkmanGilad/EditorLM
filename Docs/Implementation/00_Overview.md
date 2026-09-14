@@ -1,6 +1,6 @@
 # EditorLM Implementation Stages
 
-Document-development [plan 15](../Document_plan/implementation/15_Draft_Readiness_Gate.md) is implemented locally in catalog 62 (2026-09-14): request-level source readiness, outline scope, deferred actions and review completion checks through existing tools. All 123 service tests and TypeScript compilation passed. Real Codex/Claude behavioral acceptance and deployment remain open; no client build, commit or push.
+Document-development [plan 15](../Document_plan/implementation/15_Draft_Readiness_Gate.md) is implemented and deployed in catalog 62 at `7e2c399` (2026-09-14): request-level source readiness, outline scope, deferred actions and review completion checks through existing tools. All 123 service tests and TypeScript compilation passed. CI, public health and unauthenticated rejection passed; authenticated read-back and real Codex/Claude behavioral acceptance remain open. No client build.
 
 This folder holds the delivered implementation stages and the pointer to the Accounts and Billing track. Each stage is a separate document so it can be reviewed, approved, implemented and verified independently. This document is the authoritative completion register; it replaced the former Stage 15 ledger, which is archived.
 

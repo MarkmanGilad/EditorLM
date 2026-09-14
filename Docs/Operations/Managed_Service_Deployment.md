@@ -1,6 +1,12 @@
 # Managed Service Deployment
 
-## Latest deployment — 2026-09-12
+## Latest deployment — 2026-09-14
+
+Plan-15 commit `7e2c399872638a1254ab64defa04237200000ee8` is **Deploy succeeded | Live** as `dep-dajvv7h5efls73ai9ee0` (30.2 seconds). [CI 34853339034](https://github.com/MarkmanGilad/EditorLM/actions/runs/34853339034) passed both required jobs before manual exact-commit deployment; the automatic deployment job stayed disabled. `/healthz` returned `status: ok`, catalog `62`, dataset `1.0.0`; unauthenticated skill access returned HTTP 401.
+
+The owner explicitly authorized commit, push and publication after implementation review. Codex/Claude behavioral acceptance and authenticated content read-back remain pending; no smoke identity was configured. Publication does not claim those gates passed. Hosting configuration, environment and plan were unchanged. Pre-existing local PPTX guidance and future plans were excluded; deployed Source Processing remains 1.0.39. No new installer was built.
+
+## Earlier deployment — 2026-09-12
 
 Release 2.2.5 commit `68cafb3e022e76fbfb578baeb3164c1c72c33d5e` is **Deploy succeeded | Live** as `dep-dai7u68jo6nc73bp8u60` (30.1 seconds). [CI 34653526780](https://github.com/MarkmanGilad/EditorLM/actions/runs/34653526780) passed both required jobs before the manual exact-commit deployment; the automatic deploy job remained disabled. `/healthz` reports `status: ok`, catalog `60`, dataset `1.0.0`; unauthenticated skill access returns 401.
 

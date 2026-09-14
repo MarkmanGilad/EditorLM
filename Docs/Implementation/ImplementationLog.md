@@ -1708,3 +1708,10 @@ Corrected metadata-only PDF readiness, exposed actionable no-selectable-text/OCR
 - Verification: 123 Python service tests and TypeScript compilation passed. Contract checks cover both host filters and preserve the distinction between source completion and technical reference checks. Real-host behavior is not verified by these tests.
 - Exceptions/open gaps: dedicated Codex/Claude Code acceptance, including interruption/compaction and deferred planning, remains open. The Node integration runner initially selected global Python without httpx; rerun passed all 17 Node integration tests (including 14 isolated publisher scenarios) using the existing private test runtime without installing dependencies.
 - Next: review the local implementation, then complete dedicated host acceptance before any separately approved publication.
+
+## 2026-09-14 — Catalog 62 publication
+
+- Done: pushed `7e2c399872638a1254ab64defa04237200000ee8` to main; both [required CI jobs](https://github.com/MarkmanGilad/EditorLM/actions/runs/34853339034) passed; exact-commit Render deployment `dep-dajvv7h5efls73ai9ee0` reached Live in 30.2 seconds. Health returned catalog 62 / dataset 1.0.0 / ok; unauthenticated skill request returned 401.
+- Approval: owner requested commit, push and publication after review, with behavioral acceptance still open.
+- Gaps: authenticated read-back lacks a configured smoke identity; dedicated Codex/Claude experiments remain unperformed. Pre-existing PPTX and future-plan changes remain local.
+- Next: authenticated content check and dedicated host acceptance.

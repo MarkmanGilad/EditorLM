@@ -1,6 +1,6 @@
 # EditorLM Repository Context
 
-- [15 — Draft Readiness Gate](Document_plan/implementation/15_Draft_Readiness_Gate.md): implemented locally 2026-09-14 in catalog 62, with concise readiness, outline and deferred-action guidance and passing service contract tests. No reference-checker code change or client release; real Codex/Claude behavior and deployment remain unverified. Project-book chapters 2, 4 and 11 in both languages record this local scope.
+- [15 — Draft Readiness Gate](Document_plan/implementation/15_Draft_Readiness_Gate.md): implemented and deployed 2026-09-14 as catalog 62 at 7e2c399; CI, public health and unauthenticated rejection passed. Authenticated read-back and real Codex/Claude behavior remain unverified. No reference-checker change or client release; deployment receipts are in Operations/Managed_Service_Deployment.md.
 
 - [Release 2.2.6](Operations/Release_2.2.6.md): actionable local processing errors, bounded registry replacement recovery, package verification and installed-project recovery checks.
 
