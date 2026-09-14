@@ -54,6 +54,18 @@ class SkillStoreTests(unittest.TestCase):
         self.assertIn("A successful `editorlm_check_references` result does not establish source-processing completion", review)
         self.assertNotIn("source_not_complete", review)
 
+    def test_pptx_interim_guidance_is_in_full_payload_without_new_client_dependency(self) -> None:
+        loaded = self.store.load("editorlm-source-processing")
+        reference = (self.root / "skills/source-processing/references/pptx-sources.md").read_bytes().decode("utf-8")
+        self.assertEqual(loaded.body.count(reference), 1)
+        self.assertLessEqual(len(reference.split()), 250)
+        self.assertIn("Report processing as partial", loaded.body)
+        self.assertIn("Do not report `complete: true` or embed", loaded.body)
+        self.assertIn("An existing `complete` status does not establish PPTX visual coverage", loaded.body)
+        self.assertNotIn("Inspect selected content through the tool guide's viewing route", reference)
+        self.assertNotIn("OCR-queued", reference)
+        self.assertEqual(loaded.minimum_client_version, "2.1.11")
+
     def test_summary_waiver_contract_survives_full_skill_delivery(self) -> None:
         corpus = self.store.load("editorlm-corpus").body
         processing = self.store.load("editorlm-source-processing").body

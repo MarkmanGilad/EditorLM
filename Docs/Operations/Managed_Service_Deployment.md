@@ -4,7 +4,15 @@
 
 Plan-15 commit `7e2c399872638a1254ab64defa04237200000ee8` is **Deploy succeeded | Live** as `dep-dajvv7h5efls73ai9ee0` (30.2 seconds). [CI 34853339034](https://github.com/MarkmanGilad/EditorLM/actions/runs/34853339034) passed both required jobs before manual exact-commit deployment; the automatic deployment job stayed disabled. `/healthz` returned `status: ok`, catalog `62`, dataset `1.0.0`; unauthenticated skill access returned HTTP 401.
 
-The owner explicitly authorized commit, push and publication after implementation review. Codex/Claude behavioral acceptance and authenticated content read-back remain pending; no smoke identity was configured. Publication does not claim those gates passed. Hosting configuration, environment and plan were unchanged. Pre-existing local PPTX guidance and future plans were excluded; deployed Source Processing remains 1.0.39. No new installer was built.
+The owner explicitly authorized commit, push and publication after implementation review. At publication, Codex/Claude behavioral acceptance and authenticated content read-back were pending; the later core read-back is recorded below. No dedicated smoke identity was configured. Publication does not claim those gates passed. Hosting configuration, environment and plan were unchanged. Pre-existing local PPTX guidance and future plans were excluded; deployed Source Processing remains 1.0.39. No new installer was built.
+
+### Authenticated catalog-62 read-back — 2026-09-14 20:14 UTC
+
+The existing authenticated extension connection completed 12 managed-service reads: Workflow, Windows Tool Guide, Draft, Plan, Review and Source Processing in both Codex and Claude Code host contexts. Bodies matched commit `7e2c399872638a1254ab64defa04237200000ee8` with LF line endings; each response's actual body SHA-256, version, minimum client version, request ID and future expiry were checked. No bearer token or protected body was printed, and no source documents were read. This verifies core guidance delivery, not agent behavior or the full medical-entitlement/schedule smoke matrix.
+
+Verified versions: workflow 1.0.16; guide 1.0.22; Draft 1.0.11; Plan 1.0.13; Review 1.0.16; Source Processing 1.0.39; minimum client 2.1.11. The checker now includes the four readiness/processing skill bodies and permits only exact local text or its CRLF-to-LF representation, while verifying the actual wire-body digest.
+
+Catalog 63 / Source Processing 1.0.40 is prepared locally for the PPTX interim rule. It is not yet deployed. Local service tests pass; the rule reports PPTX as partial until managed visual coverage exists, including the limitation of historical complete records.
 
 ## Earlier deployment — 2026-09-12
 
@@ -78,10 +86,10 @@ only through a private child-process pipe; never put the token in chat, an argum
 or a file. The checker (`gateway/skill-service/smoke_service.py`) accepts only
 `https://skills.editorlm.com`, refuses redirects, reads the client version from
 `package.json`, bounds response sizes and waits, and prints only a concise result
-or fixed failure code. Its twelve requests verify the exact health catalog and
+or fixed failure code. Its sixteen requests verify the exact health catalog and
 dataset versions; workflow and Windows tool guidance for Codex and Claude Code,
 each with core-only and medical-enabled context, with exact bodies, versions,
-request IDs, expiry, digests and package context; a core and a medical skill body;
+request IDs, expiry, digests and package context; Project Subject, Draft, Plan, Review, Source Processing and a medical skill body;
 and a fixed schedule lookup whose entire deterministic response matches the local
 law store. The test account must have base-skill and medical entitlement; normal
 rate counters apply. The checker changes no account state, performs no embedding

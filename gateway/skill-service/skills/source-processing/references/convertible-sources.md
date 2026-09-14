@@ -11,6 +11,7 @@ Use this route for text, Markdown, code, Office files, HTML, spreadsheets, and P
 
 ## 2. Describe embedded images
 
+- For PPTX, follow [PPTX sources](pptx-sources.md) before summarizing or reporting completion.
 - Inspect meaningful images, figures and scanned blocks visually; describe only visible content in the summary with its original location.
 - For missing PDF page text, use page review and publication. Never edit canonical text or map files manually.
 

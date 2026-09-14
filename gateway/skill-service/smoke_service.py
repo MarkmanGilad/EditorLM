@@ -66,8 +66,10 @@ def verify_body(value, expected, request_id, now):
     require(value.get("version") == expected.version and value.get("minimumClientVersion") == expected.minimum_client_version,
             "smoke_version_mismatch")
     body = value.get("body")
-    require(isinstance(body, str) and body == expected.body, "smoke_body_mismatch")
-    require(value.get("sha256") == expected.sha256 == hashlib.sha256(body.encode("utf-8")).hexdigest(), "smoke_body_digest")
+    # Windows checkouts can retain CRLF; the Linux service serves LF. Allow only
+    # that exact transport representation, never other whitespace/content drift.
+    require(isinstance(body, str) and body in (expected.body, expected.body.replace("\r\n", "\n")), "smoke_body_mismatch")
+    require(value.get("sha256") == hashlib.sha256(body.encode("utf-8")).hexdigest(), "smoke_body_digest")
     try:
         expiry = datetime.fromisoformat(value["expiresAt"].replace("Z", "+00:00"))
         fresh = now - timedelta(minutes=5) < expiry <= now + timedelta(hours=24)
@@ -104,7 +106,8 @@ def run_smoke(client, access_token: str, client_version: str, medical_version: s
                 verify_body(value, expected, request_id, now)
                 require(value.get("context") == context and value.get("droppedCapabilities") == [], "smoke_context_mismatch")
                 checks += 1
-    for name in ("editorlm-project-subject", "editorlm-medical-committee-argument"):
+    for name in ("editorlm-project-subject", "editorlm-draft", "editorlm-plan", "editorlm-review",
+                 "editorlm-source-processing", "editorlm-medical-committee-argument"):
         request_id = str(uuid4())
         skill_headers = {**headers, "X-Client-Request-Id": request_id}
         if store.capability_for(name) != "editorlm.core":

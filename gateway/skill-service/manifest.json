@@ -1,5 +1,5 @@
 {
-  "skillCatalogRevision": "62",
+  "skillCatalogRevision": "63",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
     "version": "1.0.16",
@@ -130,7 +130,7 @@
     "editorlm-source-processing": {
       "capability": "editorlm.core",
       "directory": "source-processing",
-      "version": "1.0.39",
+      "version": "1.0.40",
       "includedReferences": [
         "../handwriting-transcription/SKILL.md",
         "../draft/references/source-references.md"

@@ -54,15 +54,15 @@ class SmokeServiceTests(unittest.TestCase):
     def run_smoke(self, client=None, **kwargs):
         return smoke.run_smoke(client or self.client, "synthetic-test-token", self.version, "1.4.0", **kwargs)
 
-    def test_all_twelve_checks_use_real_routes_both_hosts_and_both_package_contexts(self):
+    def test_all_sixteen_checks_use_real_routes_both_hosts_and_both_package_contexts(self):
         client = ObservedClient(self.client)
         result = self.run_smoke(client)
         self.assertEqual(result["status"], "passed")
-        self.assertEqual(result["checks"], 12)
-        self.assertEqual(len(client.calls), 12)
+        self.assertEqual(result["checks"], 16)
+        self.assertEqual(len(client.calls), 16)
         self.assertEqual(result["clientVersion"], self.version)
         self.assertEqual(result["skillCatalogRevision"], store.manifest["skillCatalogRevision"])
-        self.assertEqual(self.authorization.await_count, 11)
+        self.assertEqual(self.authorization.await_count, 15)
         self.assertNotIn("Authorization", client.calls[0][2]["headers"])
         contexts = set()
         for method, url, options in client.calls:
@@ -77,6 +77,29 @@ class SmokeServiceTests(unittest.TestCase):
         self.assertEqual(contexts, {("codex", False), ("codex", True), ("claude-code", False), ("claude-code", True)})
         self.assertNotIn("synthetic-test-token", json.dumps(result))
         self.assertNotIn("body", result)
+
+    def test_readiness_and_processing_bodies_are_individually_verified(self):
+        for name in ("editorlm-draft", "editorlm-plan", "editorlm-review", "editorlm-source-processing"):
+            def corrupt(body):
+                if body.get("name") == name:
+                    body["body"] = "stale served instructions"
+            with self.subTest(name=name), self.assertRaisesRegex(smoke.SmokeFailure, "^smoke_body_mismatch$"):
+                self.run_smoke(ObservedClient(self.client, "/v1/skills/get", corrupt))
+
+    def test_linux_line_endings_are_allowed_but_other_content_changes_are_not(self):
+        from types import SimpleNamespace
+        import hashlib
+        now = datetime.now(timezone.utc)
+        expected = SimpleNamespace(version="1.0.0", minimum_client_version="2.1.11", body="first\r\nsecond\r\n")
+        for body, valid in (("first\r\nsecond\r\n", True), ("first\nsecond\n", True),
+                            ("first \nsecond\n", False), ("first\nchanged\n", False)):
+            response = dict(requestId="request", version="1.0.0", minimumClientVersion="2.1.11", body=body,
+                            sha256=hashlib.sha256(body.encode()).hexdigest(), expiresAt=(now + timedelta(minutes=10)).isoformat())
+            if valid:
+                smoke.verify_body(response, expected, "request", now)
+            else:
+                with self.assertRaisesRegex(smoke.SmokeFailure, "smoke_body_mismatch"):
+                    smoke.verify_body(response, expected, "request", now)
 
     def test_origin_is_pinned_before_any_request_or_secret_prompt(self):
         for target in ("https://example.invalid", smoke.ORIGIN + ".example.invalid", smoke.ORIGIN + "/redirect",
@@ -181,7 +204,7 @@ class SmokeServiceTests(unittest.TestCase):
                 return value
             with patch("smoke_service.httpx.Client", return_value=self.client), patch.object(Path, 'read_text', release_read), contextlib.redirect_stdout(io.StringIO()) as output:
                 self.assertEqual(smoke.main(["--medical-capability-version", "1.4.0", "--token-stdin"]), 0)
-                self.assertEqual(json.loads(output.getvalue())["checks"], 12)
+                self.assertEqual(json.loads(output.getvalue())["checks"], 16)
                 self.assertNotIn("synthetic-test-token", output.getvalue())
         console = Mock()
         console.isatty.return_value = True
