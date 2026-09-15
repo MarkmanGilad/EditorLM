@@ -48,6 +48,10 @@ const execFileAsync = promisify(execFile);
 const managedPythonAssets = [
   "extract-html.py",
   "extract-source.py",
+  "notebook_source.py",
+  "pptx_source.py",
+  "visual_source_contract.py",
+  "office_renderer.py",
   "ocr-source.py",
   "render-source-page.py",
   "build-evidence-pdf.py",
@@ -613,6 +617,36 @@ test("managed project guidance comes from packaged assets while project settings
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("prebundled GitHub skill activates only with a core declaration in both hosts", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-deferred-github-"));
+  try {
+    await initializeProject(root, { conversation: "English", artifact: "English" });
+    const state = await readProjectCapabilities(root);
+    state.hosts = ["codex", "claude-code"];
+    await writeProjectCapabilities(root, state);
+    await restoreEditorLmWorkflowDefaults(root);
+    const paths = [".agents", ".claude"].map(host => join(root, host, "skills", "editorlm-github-projects", "SKILL.md"));
+    for (const target of paths) await assert.rejects(access(target));
+    state.enabled["editorlm.core"].skills!.push({ name: "editorlm-github-projects", description: "Inspect public repositories." });
+    await writeProjectCapabilities(root, state);
+    await restoreEditorLmWorkflowDefaults(root);
+    for (const target of paths) {
+      assert.equal(await readFile(target, "utf8"), await readFile(join("resources", "project-shell", "skills", "stubs", "github-projects", "SKILL.md"), "utf8"));
+    }
+    state.enabled["editorlm.core"].skills!.pop();
+    await writeProjectCapabilities(root, state);
+    await restoreEditorLmWorkflowDefaults(root);
+    for (const target of paths) await assert.rejects(access(target));
+    // Deferral must not allow a broken mandatory declaration or unknown skill.
+    const mandatory = state.enabled["editorlm.core"].skills!.pop()!;
+    await writeProjectCapabilities(root, state);
+    await assert.rejects(restoreEditorLmWorkflowDefaults(root), /capability_skill_declaration_mismatch/);
+    state.enabled["editorlm.core"].skills!.push(mandatory, { name: "editorlm-unknown", description: "Unknown." });
+    await writeProjectCapabilities(root, state);
+    await assert.rejects(restoreEditorLmWorkflowDefaults(root), /capability_skill_declaration_mismatch/);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 test("managed refresh refuses a missing core skill declaration instead of retiring core envelopes", async () => {
@@ -1672,7 +1706,8 @@ test("Stage 6.6 extracts PPTX slide text, tables, and speaker notes with locatio
     assert.match(extracted.text, /Slide evidence/);
     assert.match(extracted.text, /Party \| Position/);
     assert.match(extracted.text, /Speaker note/);
-    assert.match(JSON.stringify(extracted.locations), /slide\[1\]\/notes/);
+    assert.match(JSON.stringify(extracted.locations), /slide\[1\]\/part\[ppt\/notesSlides\//);
+    assert.match(JSON.stringify(extracted.locations), /"unitKind":"slide"/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

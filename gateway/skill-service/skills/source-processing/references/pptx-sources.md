@@ -1,7 +1,8 @@
 # PPTX Sources
 
-- Extract approved PPTX sources with `editorlm_extract_source`; retain slide locations and distinguish speaker notes from slide text.
-- The managed visual-review route is not yet available for PPTX. Report processing as partial; text extraction alone does not establish visual coverage. Do not report `complete: true` or embed the presentation as a completed source.
-- An existing `complete` status does not establish PPTX visual coverage. Explain this limitation before using the presentation for writing; do not claim that it passed visual review.
-- Continue supported extraction and summarization within the approved scope, with the missing visual coverage explicit.
-- Preserve originals. Do not invent viewing parameters, run rendering scripts, install software or require manual PDF conversion. Completing visual processing requires an EditorLM product update.
+- Extract the approved presentation with `editorlm_extract_source`; retain slide, component and speaker-note locations.
+- Impress rendering has limited fidelity. Take text and table values from canonical extraction; use images to inspect visual components and relationships. Materially obscured content, conflicting labels or meaningful color differences remain unresolved.
+- When inspecting candidates, follow **Slide and cell assets** in Visual Sources. Slide viewing uses `page` as the original slide number, including hidden slides; contact sheets are navigation only. Retain the returned source hash and report limited rendering fidelity; a successful render is not verification.
+- Classify every candidate, including inherited graphics, diagrams, equations and unknown objects. Reuse valid readings for identical assets, but check changed crop, transform or context. Extracted text alone does not establish visual coverage.
+- Render failures, active/external content and material animation or media that static rendering cannot resolve remain explicit gaps. Never execute media, fetch links, install a renderer or request a PDF as a compulsory substitute.
+- Summarize supported canonical content with its slide locations and open limitations. Complete only after current extraction, required summaries and all material visual coverage are resolved. Legacy completion reports without coverage are insufficient.

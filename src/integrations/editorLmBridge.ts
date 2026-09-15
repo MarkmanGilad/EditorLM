@@ -260,7 +260,7 @@ async function dispatchManagedTool(service: ManagedToolService, params: Record<s
     case "correct_source_text": return service.correctDirectSourceText(requiredBridgeString(params.source, "source"), params.version as import("../sources/sourceRegistry.js").SourceVersion, requiredBridgeString(params.text, "text"), requiredBridgeString(params.text_origin, "text_origin"));
     case "update_source_record": return service.updateSourceRecord(requiredBridgeString(params.source, "source"), params.version as import("../sources/sourceRegistry.js").SourceVersion, params.fields as Record<string, unknown>);
     case "source_processing_status": return service.sourceProcessingStatus(params.source === undefined ? undefined : requiredBridgeString(params.source, "source"));
-    case "extract_source": return service.extractSource(requiredBridgeString(params.source, "source"));
+    case "extract_source": return service.extractSource(requiredBridgeString(params.source, "source"), params.notebook_output_limits);
     case "start_source_ocr": return service.startSourceOcr(
       requiredBridgeString(params.source, "source"),
       params.mode === undefined ? "ocr" : requiredOcrMode(params.mode),
@@ -268,6 +268,11 @@ async function dispatchManagedTool(service: ManagedToolService, params: Record<s
       params.languages,
     );
     case "get_source_review_queue": return service.getSourceReviewQueue(requiredBridgeString(params.source, "source"));
+    case "get_source_visual_review": return service.getSourceVisualReview(requiredBridgeString(params.source, "source"), params.cursor, params.limit);
+    case "submit_source_visual_review": {
+      const { operation, source, ...request } = params;
+      return service.submitSourceVisualReview(requiredBridgeString(source, "source"), request);
+    }
     case "get_source_unresolved_pages": return service.getSourceUnresolvedPages(requiredBridgeString(params.source, "source"));
     case "open_source_page": return service.openPage(requiredBridgeString(params.source, "source"), requiredBridgeInteger(params.page, "page"));
     case "get_rendered_source_page":

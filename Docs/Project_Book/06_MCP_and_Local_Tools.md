@@ -192,3 +192,9 @@ HTML/PDF finalization starts from Markdown under `work/`. Word finalization can 
 6. If a Python asset changes, keep `projectAssets.ts`, private-runtime guards, Node/Python registry contracts, and package tests synchronized.
 7. Add negative tests for path traversal, workspace mismatch, stale versions, untrusted workspaces, malformed output, interruption, and repeated calls.
 8. Update managed guidance versions/catalog and release documentation.
+
+## Local notebook and visual-source candidate (2.2.7)
+
+The unshipped candidate registers `.ipynb` as a converted source and extracts stored cells, bounded text outputs and image assets without execution. `editorlm_extract_source.notebook_output_limits` controls re-extraction limits. `editorlm_get_rendered_source_page` accepts either a page/slide or a registered `asset_id`; the visual queue and submission tools record occurrence-specific decisions and publish qualified visual readings into versioned canonical text.
+
+Notebook completion requires current visual coverage and the existing summary policy. Truncated text remains visibly marked and does not itself block completion; omitted content is not evidence. PPTX remains partial because the Impress/PowerPoint Hebrew comparison has not passed fidelity acceptance. SVG viewing is explicitly unavailable pending a safe Draw route. Slide/cell citations open the original file with a readable unit label, without invented fragments. These behaviors await installed-host acceptance and publication; the live service still uses catalog 63's interim PPTX rule.

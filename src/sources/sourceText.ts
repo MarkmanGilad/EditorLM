@@ -96,6 +96,8 @@ export async function readSourceText(root: string, source: string, request: Sour
       link: source.toLowerCase().endsWith(".pdf") && /^page\[\d+\]$/.test(e.sourceLocation)
         ? `vscode://editorlm.editorlm/open-pdf?path=${encodeURIComponent(source)}&page=${e.sourceLocation.slice(5, -1)}` : source,
       ...(e.textOrigin ? { textOrigin: e.textOrigin } : {}),
+      ...(e.unitKind ? { unitKind: e.unitKind, unitIndex: e.unitIndex, elementId: e.elementId,
+        ...(e.outputIndex ? { outputIndex: e.outputIndex } : {}), ...(e.cellId ? { cellId: e.cellId } : {}) } : {}),
     }));
     const prefix = request.numbered === false ? "" : `${n}: `;
     const overhead = JSON.stringify(locations).length + 100 + prefix.length;

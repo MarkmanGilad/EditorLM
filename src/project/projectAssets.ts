@@ -13,6 +13,10 @@ const assetRoot = path.join(__dirname, "..", "..", "..", "resources", "project-s
 const managedToolAssets = [
   "extract-html.py",
   "extract-source.py",
+  "notebook_source.py",
+  "pptx_source.py",
+  "office_renderer.py",
+  "visual_source_contract.py",
   "ocr-source.py",
   "render-source-page.py",
   "build-evidence-pdf.py",
@@ -78,12 +82,15 @@ async function replaceManagedSkillsWithEnvelopes(projectRoot: string, layoutVers
     .sort((left, right) => left.name.localeCompare(right.name));
   const declaredCore = new Set((capabilities.enabled["editorlm.core"]?.skills ?? []).map(skill => skill.name));
   const bundledCore = new Set(allSourceEntries.map(entry => `editorlm-${entry.name}`));
+  // Prebundled for a later service release; activate only when signed core
+  // metadata declares it. Existing mandatory core declarations remain strict.
+  const deferredCore = new Set(["editorlm-github-projects"]);
   // Only transaction rollback can intentionally restore a baseline without core.
   // Normal refresh must still reject missing capability state. Retirement below
   // removes only hash-matching managed envelopes and preserves user edits.
   if (!declaredCore.size && previous?.skills.some(skill => skill.packageId === "editorlm.core") && !rollbackUninstalledCore) throw new Error("capability_state_repair_required");
-  if (declaredCore.size && (declaredCore.size !== bundledCore.size || [...declaredCore].some(name => !bundledCore.has(name)))) throw new Error("capability_skill_declaration_mismatch");
-  const sourceEntries = declaredCore.size ? allSourceEntries : [];
+  if (declaredCore.size && ([...bundledCore].some(name => !deferredCore.has(name) && !declaredCore.has(name)) || [...declaredCore].some(name => !bundledCore.has(name)))) throw new Error("capability_skill_declaration_mismatch");
+  const sourceEntries = allSourceEntries.filter(entry => declaredCore.has(`editorlm-${entry.name}`));
   const next: Array<ManagedSkillEnvelopeRecord & { content: string; absolutePath: string }> = [];
 
   for (const host of capabilities.hosts) for (const entry of sourceEntries) {

@@ -1,6 +1,6 @@
 # Visual Sources
 
-Use this route for an image, a scanned PDF, or a PDF with material scanned pages. Complete that source through this route; do not switch it to the convertible route.
+Use the page route below for an image, a scanned PDF, or a PDF with material scanned pages. Complete that source through this route; do not switch it to the convertible route. PPTX and notebook assets use the separate section at the end.
 
 ## 1. Create page text
 
@@ -51,3 +51,10 @@ Use this route for an image, a scanned PDF, or a PDF with material scanned pages
 - Report description and completion with policy-appropriate fields through `editorlm_update_source_record`; follow [Registry updates](corpus-map.md). The corpus refreshes automatically.
 - If unresolved pages remain, report `complete: false` and use Resolve Unclear Sources.
 - Otherwise immediately activate `editorlm-embedding` and embed the completed exact source paths. Do not report processing as finished or offer embedding as a choice before that call completes.
+
+## Slide and cell assets
+
+- Read `editorlm_get_source_visual_review` through its cursors. View material candidates with the existing viewer: slide `page` or registered `asset_id`, never both; assets require the current source hash. Viewing alone records no review.
+- Submit occurrences with `editorlm_submit_source_visual_review` (up to 50 in `items`, one queue version): `reviewed` with transcription/description and its origin, `not_material` with a contextual reason, or `unresolved`. Reuse valid readings; identical bytes do not automatically share materiality across contexts.
+- The tool publishes visual readings alongside extracted text, preserving their distinct origin. Retain the returned version and reread affected canonical ranges; refresh affected summaries and embedding. Never edit canonical text, locations or review records manually.
+- Resolve all material gaps before reporting completion. The aggregate source status is authoritative; embedding follows processing completion. Do not apply the PDF OCR queue to slides or cells.

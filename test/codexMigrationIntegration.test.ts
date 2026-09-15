@@ -19,7 +19,7 @@ test("real registration entry point passes old VS Code locations while selecting
       const storage = profile ? join(userRoot, "profiles", "fixture", "globalStorage", "editorlm.editorlm") : oldStorage;
       const oldRegistry = join(oldStorage, "mcp-bridges"), newRegistry = join(root, "Local", "EditorLM", "mcp-bridges");
       const serverPath = join(root, "new-runtime", "mcp", "server.js");
-      const tools: string[] = config.editorLmMcpTools.filter(tool => !["editorlm_manage_capabilities", "editorlm_add_ocr_language", "editorlm_get_source_record", "editorlm_update_source_record", "editorlm_read_source_text", "editorlm_check_references", "editorlm_correct_source_text", "editorlm_get_source_contact_sheet"].includes(tool));
+      const tools: string[] = config.editorLmMcpTools.filter(tool => !["editorlm_manage_capabilities", "editorlm_add_ocr_language", "editorlm_get_source_record", "editorlm_update_source_record", "editorlm_read_source_text", "editorlm_check_references", "editorlm_correct_source_text", "editorlm_get_source_contact_sheet", "editorlm_get_source_visual_review", "editorlm_submit_source_visual_review"].includes(tool));
       tools.splice(5, 0, "search_impairment_schedule");
       const original = `[mcp_servers.editorlm]\ncommand = ${JSON.stringify(process.execPath)}\nargs = ${JSON.stringify([join(oldStorage, "mcp-runtime", "mcp", "server.js"), "--bridge-registry", oldRegistry])}\nstartup_timeout_sec = 30\n`
         + tools.map(tool => `\n[mcp_servers.editorlm.tools.${tool}]\napproval_mode = "approve"\n`).join("");

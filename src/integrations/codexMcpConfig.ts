@@ -72,6 +72,8 @@ export const editorLmMcpTools = [
   "editorlm_open_source_page",
   "editorlm_get_rendered_source_page",
   "editorlm_get_source_contact_sheet",
+  "editorlm_get_source_visual_review",
+  "editorlm_submit_source_visual_review",
   "editorlm_submit_source_page_review",
   "editorlm_complete_source_review",
   "editorlm_update_corpus_map",

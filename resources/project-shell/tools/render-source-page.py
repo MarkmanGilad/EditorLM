@@ -13,12 +13,14 @@ import re
 import shutil
 import sys
 import time
+import tempfile
 import warnings
 
 from project_layout import existing_project_path, require_evidence_source
 from runtime_guard import verify_managed_runtime
+from visual_source_contract import valid_visual_map
 
-VERSION = 2
+VERSION = 3
 CACHE_BYTES = 256_000_000
 IMAGE_BYTES = 4_000_000
 TOTAL_BYTES = 7_000_000
@@ -102,7 +104,15 @@ class Source:
         self.origin = 'current_source'
         self.rotation = 0
         self.image_path = None
-        if mode != 'current':
+        self.asset = None
+        self.pptx = self.original is not None and self.original.suffix.lower() == '.pptx'
+        self.cache_entries = []
+        if 'asset_id' in request:
+            self.load_asset(record, request)
+            return
+        if mode == 'review' and self.pptx:
+            fail('rendered_page_not_found', 'Use auto or current for the current presentation; no stored review snapshot was requested.')
+        if mode != 'current' and not self.pptx:
             pending = record.get('ocrPending') or {}
             processed = record.get('lastProcessed') or {}
             manifest = None
@@ -155,8 +165,44 @@ class Source:
             self.tracked.append((self.original, self.current))
         self.path = self.image_path or self.original
         self.pdf = self.origin == 'current_source' and self.path.suffix.lower() == '.pdf'
-        if not self.pdf and self.path.suffix.lower() not in ('.png', '.jpg', '.jpeg', '.bmp', '.tif', '.tiff', '.webp'):
+        if not self.pdf and not self.pptx and self.path.suffix.lower() not in ('.png', '.jpg', '.jpeg', '.bmp', '.tif', '.tiff', '.webp'):
             fail('unsupported_render_format', 'Viewing supports PDF and registered OCR image formats only.')
+
+    def load_asset(self, record, request):
+        processed = record.get('lastProcessed') or {}
+        if self.current is None or self.current != self.registered or processed.get('sourceSha256') != self.current:
+            fail('source_version_mismatch', 'Extract the current source before viewing its visual assets.')
+        if request.get('source_sha256') != self.current:
+            fail('source_version_mismatch', 'Asset viewing requires the current source SHA-256.')
+        location_path = managed_path(self.root, processed.get('locationMapPath'))
+        self.track(location_path)
+        location = json.loads(location_path.read_text(encoding='utf-8'))
+        if (self.tracked[-1][1] != processed.get('locationMapSha256') or not valid_visual_map(location)
+                or location.get('sourcePath') != self.source or location.get('sourceSha256') != self.current):
+            fail('invalid_visual_state', 'Visual asset locations are missing, changed or stale. Re-extract this source.')
+        matches = [a for a in location['visualAssets'] if a['id'] == request['asset_id']]
+        if len(matches) != 1:
+            fail('visual_asset_not_found', 'This asset does not belong to the registered source version.')
+        asset = matches[0]
+        if asset.get('renderOnly'):
+            fail('unsupported_visual_asset', 'View this registered candidate by its slide number.' if location.get('format') == 'pptx' else 'Decide this occurrence from its cell context; it has no viewable image.')
+        asset_path = inside(location_path.parent / asset['path'], location_path.parent)
+        self.track(asset_path)
+        if self.tracked[-1][1] != asset['sha256'] or asset_path.stat().st_size != asset['sizeBytes']:
+            fail('invalid_visual_state', 'Visual asset bytes changed. Re-extract this source.')
+        if asset['mimeType'] == 'image/svg+xml':
+            fail('unsupported_visual_asset', 'SVG visual review requires an available verified safe Draw renderer.')
+        from PIL import Image
+        with Image.open(asset_path) as image:
+            if image.format != {'image/png': 'PNG', 'image/jpeg': 'JPEG'}[asset['mimeType']]:
+                fail('invalid_visual_state', 'Visual asset MIME does not match its decoded image.')
+            image.verify()
+        self.asset = asset
+        self.sha = self.current
+        self.origin = 'visual_asset'
+        self.path = self.image_path = asset_path
+        self.pdf = False
+        self.tracked.append((self.original, self.current))
 
     def track(self, path):
         self.tracked.append((path, digest(path)))
@@ -179,12 +225,19 @@ class Source:
     def metadata(self):
         def match(a, b):
             return 'unknown' if a is None or b is None else ('match' if a == b else 'mismatch')
-        return dict(source=self.source, sourceSha256=self.sha, origin=self.origin,
+        result = dict(source=self.source, sourceSha256=self.sha, origin=self.origin,
                     currentSourceSha256=self.current, registeredSourceSha256=self.registered,
                     representedMatchesCurrent=match(self.sha, self.current),
                     representedMatchesRegistered=match(self.sha, self.registered),
                     currentMatchesRegistered=match(self.current, self.registered),
                     currentSourceError=self.current_error)
+        if self.asset:
+            result.update(assetId=self.asset['id'], assetSha256=self.asset['sha256'], page=None,
+                          unitKind=self.asset['occurrences'][0]['unitKind'],
+                          occurrenceCount=len(self.asset['occurrences']))
+        if self.pptx:
+            result.update(unitKind='slide', officeRendererVersion=getattr(self, 'office_version', None), renderer='impress', visualFidelity='limited')
+        return result
 
 
 def render_region(source, page_number, crop, rotation, edge):
@@ -261,7 +314,41 @@ def render_region(source, page_number, crop, rotation, edge):
                 width=image.width, height=image.height, scale=scale, scaleUnit=unit,
                 requestedLongEdgePx=edge, reduced=reduced, reductionReasons=['target_size'] if reduced else [],
                 detailLimited=limited)
+    if getattr(source, 'pptx', False):
+        meta.update(unitKind='slide', unitIndex=page_number)
     return image, meta
+
+
+def prepare_presentation(source, cache):
+    """Called under the existing render-cache lock; one derivative per source/version."""
+    from office_renderer import PresentationRenderer
+    def office_fail(code):
+        fail(code, 'Presentation rendering is unavailable or unsafe, or slide mapping failed. Keep this source partial; inspect the diagnostic code.')
+    renderer = PresentationRenderer(cache.parent, office_fail)
+    identity = dict(kind='impress-pdf', version=2, sourceSha256=source.sha, renderer=renderer.version, options=renderer.OPTIONS, themePolicy=renderer.theme_policy)
+    key = hashlib.sha256(json_bytes(identity)).hexdigest()
+    name = f'{source.sha[:12]}/{key}'
+    entry = cache/name
+    pdf, manifest = entry/'slides.pdf', entry/'office.json'
+    if manifest.exists():
+        state = json.loads(manifest.read_text(encoding='utf-8'))
+        if state.get('identity') != identity or not pdf.is_file() or digest(pdf) != state.get('sha256'):
+            fail('render_cache_corrupt', 'Presentation derivative changed. Remove its disposable cache and retry.')
+    else:
+        with tempfile.TemporaryDirectory(prefix='.office-', dir=cache) as temporary:
+            output = renderer.render(source.original, Path(temporary))
+            state = dict(identity=identity, sha256=digest(output))
+            source.verify()
+            state_bytes = json_bytes(state)
+            # The temporary output already occupies its bytes; reserve the small manifest.
+            prune(cache, len(state_bytes), protected_extra=[name])
+            entry.mkdir(parents=True, exist_ok=True)
+            output.replace(pdf)
+            manifest.write_bytes(state_bytes)
+    source.path, source.pdf = pdf, True
+    source.office_version = renderer.version
+    source.cache_entries = [name]
+    source.track(pdf)
 
 
 def encode(image, meta, mime, limit):
@@ -402,7 +489,8 @@ def contact_sheet(source, start, end):
     sheet = Image.new('RGB', (width, height), 'white')
     draw = ImageDraw.Draw(sheet)
     font = ImageFont.load_default(size=26)
-    source_label = f'Source {source.sha[:12]} | pages {start}-{end}'
+    label = 'Slide' if getattr(source, 'pptx', False) else 'Page'
+    source_label = f'Source {source.sha[:12]} | {label.lower()}s {start}-{end}'
     draw.text((12, 12), source_label, font=font, fill='black')
     cells = []
     try:
@@ -412,7 +500,7 @@ def contact_sheet(source, start, end):
             x, y = (i % cols)*600, 80+(i//cols)*540
             sheet.paste(image, (x+(600-image.width)//2, y+45))
             image.close()
-            draw.text((x+15, y+5), f'Page {number}', font=font, fill='black')
+            draw.text((x+15, y+5), f'{label} {number}', font=font, fill='black')
             cells.append(dict(page=number, source=source.source, sourceSha256=source.sha,
                               box=dict(left=x/width, top=y/height, right=(x+600)/width, bottom=(y+540)/height)))
         meta = dict(page=None, pages=list(range(start, end+1)), cells=cells, rotation=0, crop=FULL,
@@ -428,7 +516,7 @@ def execute(root, request, lease_id, owner_pid):
     if not isinstance(request, dict):
         fail('invalid_render_request', 'Expected a render request.')
     sheet = request.get('kind') == 'sheet'
-    allowed = {'source', 'source_sha256', 'kind', 'page_start', 'page_end'} if sheet else {'source', 'source_sha256', 'kind', 'page', 'mode', 'rotation', 'long_edge_px', 'crop', 'crops'}
+    allowed = {'source', 'source_sha256', 'kind', 'page_start', 'page_end'} if sheet else {'source', 'source_sha256', 'kind', 'page', 'asset_id', 'mode', 'rotation', 'long_edge_px', 'crop', 'crops'}
     if set(request) - allowed or request.get('kind', 'page') not in ('page', 'sheet'):
         fail('invalid_render_request', 'Unknown render argument.')
     mode = 'current' if sheet else request.get('mode', 'auto')
@@ -437,7 +525,10 @@ def execute(root, request, lease_id, owner_pid):
     expected = request.get('source_sha256')
     if expected is not None and (not isinstance(expected, str) or not re.fullmatch('[a-f0-9]{64}', expected)):
         fail('invalid_render_request', 'source_sha256 must be a SHA-256 hex digest.')
-    start = integer(request.get('page_start') if sheet else request.get('page'), 1, 2_147_483_647, 'page')
+    asset = 'asset_id' in request
+    if asset and ('page' in request or not isinstance(request['asset_id'], str) or not re.fullmatch(r'asset-[a-f0-9]{64}', request['asset_id'])):
+        fail('invalid_render_request', 'Use either page or one registered asset_id.')
+    start = 1 if asset else integer(request.get('page_start') if sheet else request.get('page'), 1, 2_147_483_647, 'page')
     end = integer(request.get('page_end'), start, start+9, 'page_end') if sheet else start
     edge = integer(request.get('long_edge_px', 1600), 256, 3200, 'long_edge_px')
     if 'rotation' in request and (type(request['rotation']) is not int or request['rotation'] not in (0, 90, 180, 270)):
@@ -459,14 +550,16 @@ def execute(root, request, lease_id, owner_pid):
     cache.mkdir(parents=True, exist_ok=True)
     if cache.resolve() != cache.absolute():
         fail('unsafe_render_path', 'Render cache must not be redirected.')
-    identity = dict(version=VERSION, renderer=package_version('pypdfium2'), pillow=package_version('Pillow'), request=request, sha=source.sha, origin=source.origin,
-                    rotation=rotation, inputs=[sha for _, sha in source.tracked])
-    key = hashlib.sha256(json_bytes(identity)).hexdigest()
-    entry_name = f'{source.sha[:12]}/{key}'
-    entry = cache / entry_name
     lease = cache / '.leases' / f'{lease_id}.json'
     with cache_lock(cache):
         prune(cache)
+        if source.pptx:
+            prepare_presentation(source, cache)
+        identity = dict(version=VERSION, renderer=package_version('pypdfium2'), pillow=package_version('Pillow'), request=request, sha=source.sha, origin=source.origin,
+                        rotation=rotation, inputs=[sha for _, sha in source.tracked], office=getattr(source, 'office_version', None))
+        key = hashlib.sha256(json_bytes(identity)).hexdigest()
+        entry_name = f'{source.sha[:12]}/{key}'
+        entry = cache / entry_name
         data = None
         if (entry / 'result.json').exists():
             data = json.loads((entry / 'result.json').read_text())
@@ -491,8 +584,8 @@ def execute(root, request, lease_id, owner_pid):
                 outputs.append((filename, content))
             data = dict(images=metadata, identity=identity)
             result_bytes = json_bytes(data)
-            lease_bytes = json_bytes(dict(pid=owner_pid, entries=[entry_name]))
-            prune(cache, sum(len(b) for _, b in outputs)+len(result_bytes)+len(lease_bytes))
+            lease_bytes = json_bytes(dict(pid=owner_pid, entries=[entry_name, *source.cache_entries]))
+            prune(cache, sum(len(b) for _, b in outputs)+len(result_bytes)+len(lease_bytes), protected_extra=source.cache_entries)
             source.verify()
             entry.mkdir(parents=True, exist_ok=True)
             try:
@@ -506,8 +599,8 @@ def execute(root, request, lease_id, owner_pid):
         source.verify()
         os.utime(entry, None)
         lease.parent.mkdir(exist_ok=True)
-        lease_bytes = json_bytes(dict(pid=owner_pid, entries=[entry_name]))
-        prune(cache, len(lease_bytes), protected_extra=[entry_name])
+        lease_bytes = json_bytes(dict(pid=owner_pid, entries=[entry_name, *source.cache_entries]))
+        prune(cache, len(lease_bytes), protected_extra=[entry_name, *source.cache_entries])
         lease.write_bytes(lease_bytes)
         return dict(images=[{**m, **source.metadata()} for m in data['images']])
 

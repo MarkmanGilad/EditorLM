@@ -31,12 +31,14 @@ Use these product tools; do not edit their scripts or make direct gateway calls.
 | `editorlm_correct_source_text` | Publish a complete direct-text correction without changing the original. | Approved correction |
 | `editorlm_update_source_record` | Report versioned navigation and completion. | Approved source scope |
 | `editorlm_update_corpus_map` | Retry a failed map refresh. | None |
-| `editorlm_extract_source` | Managed conversion. | Source Processing scope |
+| `editorlm_extract_source` | Managed conversion, including optional notebook output limits. | Source Processing scope |
 | `editorlm_start_source_ocr` | Managed OCR or selected-page visual review. | Source Processing scope |
 | `editorlm_get_source_review_queue` | Pending page reviews. | Source Processing scope |
 | `editorlm_get_source_unresolved_pages` | Completed unresolved-page records. | Resolve Unclear Sources scope |
 | `editorlm_open_source_page` | Open an original PDF page. | None |
-| `editorlm_get_rendered_source_page` | View a registered source page or close-up. | Existing requested source scope; no processing changes |
+| `editorlm_get_rendered_source_page` | View a registered page, slide or asset; page and asset_id are alternatives. | Existing requested source scope; no processing changes |
+| `editorlm_get_source_visual_review` | Bounded slide/cell asset queue with current versions. | Source Processing scope |
+| `editorlm_submit_source_visual_review` | Record one occurrence or up to 50 items atomically; publish qualified visual readings. | Source Processing scope |
 | `editorlm_get_source_contact_sheet` | Page-navigation sheet; not transcription evidence. | Existing requested source scope; no processing changes |
 | `editorlm_submit_source_page_review` | Submit a reviewed page. | Source Processing scope |
 | `editorlm_complete_source_review` | Publish reviewed canonical text. | Source Processing scope |

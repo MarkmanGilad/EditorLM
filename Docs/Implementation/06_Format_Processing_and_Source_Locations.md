@@ -42,6 +42,8 @@ Implemented. `extract-source.py` uses `python-docx` to preserve heading level, p
 
 Implemented. `extract-source.py` uses `python-pptx` to preserve slide headings, text shapes, tables, speaker notes, and slide/shape/note locations. Automated coverage includes each of those text-bearing elements. Visual diagrams and images are handled by the Stage 6.8 Codex-vision rule rather than a local text extractor.
 
+The managed [PPTX procedure](../../gateway/skill-service/skills/source-processing/references/pptx-sources.md) defines complete slide coverage, direct use of application rendering, targeted visual inspection, preserved slide provenance, and summary/embedding completion. The source-viewing MCP currently accepts only PDF and OCR images: connecting PPTX application rendering to that route remains an implementation gap. Do not ask users to convert originals or claim visual completion when this integration blocks required inspection. This guidance change is local and has not been deployed.
+
 ### Stage 6.7 — RTF
 
 Implemented. `extract-source.py` locally converts RTF without an additional dependency. It omits formatting-only groups such as font and colour tables, preserves readable paragraphs, tabs, escaped characters, and standard RTF Unicode escapes, and provides paragraph locations. The original RTF remains unchanged. Embedded objects, images, and unusual legacy character encodings remain follow-up evaluation cases.
@@ -77,3 +79,7 @@ The map is a grouped Markdown list, not a table. For each extracted source it li
 ```
 
 Stage 5 extends the same source entry with links to its general summary and context-directed summaries after the source has usable text. Codex begins with `docs/PROJECT_MAP.md`, then opens this map when it needs the relationship between original sources, extracted text, and generated knowledge.
+
+## Local candidate update — 2026-09-14
+
+Client 2.2.7 adds notebook extraction, typed schema-5 locations, stored image assets, visual review publication and coverage-aware readiness. Text truncation limits remain visible and do not independently block completion. PPTX extraction and the shared Impress path are implemented locally, but PPTX completion remains disabled after the native PowerPoint comparison exposed Hebrew fidelity differences. Installed-host acceptance and publication remain open; see [the local verification record](../Document_plan/implementation/16_17_Local_Implementation_Verification.md).

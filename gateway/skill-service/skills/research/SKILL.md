@@ -10,9 +10,10 @@ description: Cloud-managed workflow for answering questions from processed sourc
 ## 1. Local sources
 
 1. Answer the requested question from the relevant processed sources; no separate gap review is required.
-2. Load `editorlm-corpus`, then use map, required summaries, and semantic search; follow its Summary policy for waived laws/regulations.
+2. Load `editorlm-corpus`; choose how to find and read relevant sources under Working references and delivery, following Corpus Map's Summary policy for waived laws/regulations.
 3. Verify material findings against originals with direct precise links.
 4. Offer Source Processing for a useful unprocessed source; do not read it automatically.
+5. Approved notebook processing, including public Colab acquisition, follows Source Processing's Notebook sources reference; raw notebook inspection does not make its contents evidence.
 
 ## 2. Research note
 

@@ -9,6 +9,7 @@ import io
 import json
 import re
 import sys
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from project_layout import require_evidence_source, existing_project_path
@@ -19,7 +20,7 @@ verify_managed_runtime()
 
 SUPPORTED = {
     ".html": "html", ".htm": "html", ".rtf": "rtf", ".csv": "csv", ".xlsx": "excel", ".xls": "excel",
-    ".pdf": "pdf", ".docx": "docx", ".pptx": "pptx",
+    ".pdf": "pdf", ".docx": "docx", ".pptx": "pptx", ".ipynb": "notebook",
 }
 HTML_BLOCKS = {"h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "blockquote", "pre", "table"}
 
@@ -327,26 +328,6 @@ def extract_docx(path):
     return "\n".join(lines) + "\n", entries
 
 
-def extract_pptx(path):
-    from pptx import Presentation
-    presentation = Presentation(path)
-    lines, entries = [], []
-    for slide_number, slide in enumerate(presentation.slides, start=1):
-        append_block(lines, entries, f"slide[{slide_number}]", "slide", f"# Slide {slide_number}")
-        for shape_number, shape in enumerate(slide.shapes, start=1):
-            location = f"slide[{slide_number}]/shape[{shape_number}]"
-            if getattr(shape, "has_table", False):
-                for row_number, row in enumerate(shape.table.rows, start=1):
-                    values = [clean(cell.text) for cell in row.cells]
-                    append_block(lines, entries, f"{location}/row[{row_number}]", "table-row", " | ".join(values))
-            elif getattr(shape, "has_text_frame", False):
-                append_block(lines, entries, location, "shape-text", clean(shape.text))
-        notes = slide.notes_slide
-        if notes and notes.notes_text_frame:
-            append_block(lines, entries, f"slide[{slide_number}]/notes", "speaker-notes", clean(notes.notes_text_frame.text))
-    return "\n".join(lines) + "\n", entries
-
-
 def extract(path, format_name):
     if format_name == "html":
         return extract_html(path)
@@ -360,8 +341,6 @@ def extract(path, format_name):
         return extract_pdf(path)
     if format_name == "docx":
         return extract_docx(path)
-    if format_name == "pptx":
-        return extract_pptx(path)
     raise ValueError("No local extractor is available for this source format.")
 
 
@@ -383,6 +362,7 @@ def main():
     parser = argparse.ArgumentParser(description="Extract one approved local source for EditorLM.")
     parser.add_argument("--project-root", default=".", help="EditorLM project root (defaults to current folder).")
     parser.add_argument("--source", required=True, help="Relative source path beneath sources/.")
+    parser.add_argument("--notebook-output-limits", help="Optional JSON object of notebook text output limits.")
     args = parser.parse_args()
     project_root = Path(args.project_root).resolve()
     relative_path = source_path(project_root, args.source)
@@ -398,19 +378,85 @@ def main():
     now = utc_now()
     input_sha256 = file_fingerprint(original)
     try:
+        prior_visual_map = None
+        if format_name in ("notebook", "pptx"):
+            from visual_source_contract import valid_visual_map
+            previous = registry["sources"].get(relative_path, {})
+            processed = previous.get("lastProcessed") or {}
+            if (previous.get("lastAttempt", {}).get("outcome") == "processed" and processed.get("processorVersion") == 2
+                    and processed.get("sourceSha256") == input_sha256):
+                try:
+                    previous_map_path = existing_project_path(project_root, processed["locationMapPath"])
+                    previous_map = json.loads(previous_map_path.read_text(encoding="utf-8"))
+                    unchanged = (valid_visual_map(previous_map) and previous_map.get("sourcePath") == relative_path
+                                 and previous_map.get("sourceSha256") == input_sha256
+                                 and previous_map.get("canonicalTextSha256") == processed.get("canonicalTextSha256")
+                                 and file_fingerprint(previous_map_path) == processed.get("locationMapSha256")
+                                 and file_fingerprint(existing_project_path(project_root, processed["parsedTextPath"])) == processed.get("canonicalTextSha256"))
+                    if unchanged:
+                        prior_visual_map = {"path": processed["locationMapPath"], "sha256": processed["locationMapSha256"]}
+                    unchanged = unchanged and previous_map.get("extractionRevision") == 2
+                    if format_name == "notebook":
+                        from notebook_source import output_limits
+                        unchanged = unchanged and previous_map.get("notebookOutputLimits") == output_limits(json.loads(args.notebook_output_limits) if args.notebook_output_limits else None)
+                    elif args.notebook_output_limits is not None:
+                        unchanged = False
+                    for asset in previous_map.get("visualAssets", []):
+                        if "path" in asset:
+                            asset_path = previous_map_path.parent / asset["path"]
+                            asset_path.resolve().relative_to(previous_map_path.parent.resolve())
+                            unchanged = unchanged and file_fingerprint(asset_path) == asset["sha256"]
+                    if unchanged and file_fingerprint(original) == input_sha256:
+                        print(f"Current extraction and visual reviews retained for {console_safe(relative_path)}")
+                        return
+                except (OSError, KeyError, ValueError):
+                    pass  # Missing or changed publications must be extracted again.
         metadata = {}
-        text, entries = extract_pdf(original, metadata) if format_name == "pdf" else extract(original, format_name)
+        asset_files = {}
+        if format_name == "notebook":
+            from notebook_source import extract_notebook
+            text, metadata, asset_files = extract_notebook(original, json.loads(args.notebook_output_limits) if args.notebook_output_limits else None)
+            entries = metadata.pop("entries")
+        elif format_name == "pptx":
+            if args.notebook_output_limits is not None:
+                raise ValueError("Notebook output limits require a notebook source.")
+            from pptx_source import extract_pptx as extract_visual_pptx
+            text, metadata, asset_files = extract_visual_pptx(original)
+            entries = metadata.pop("entries")
+        else:
+            if args.notebook_output_limits is not None:
+                raise ValueError("Notebook output limits require a notebook source.")
+            text, entries = extract_pdf(original, metadata) if format_name == "pdf" else extract(original, format_name)
+        if prior_visual_map:
+            metadata["priorVisualMap"] = prior_visual_map
         for entry in entries:
             page_match = re.fullmatch(r"page\[(\d+)\]", str(entry.get("sourceLocation", "")))
             if page_match:
                 entry["sourcePath"] = relative_path
                 entry["pageNumber"] = int(page_match.group(1))
         identifier = artifact_id(relative_path)
-        parsed_relative = f".editorlm/processed/{identifier}/parsed-text.txt"
-        map_relative = f".editorlm/processed/{identifier}/location-map.json"
+        # New immutable publication names keep a failed/restarted extraction from
+        # overwriting the canonical snapshot still referenced by the registry.
+        revision = "." + uuid.uuid4().hex if format_name in ("notebook", "pptx") else ""
+        parsed_relative = f".editorlm/processed/{identifier}/parsed-text{revision}.txt"
+        map_relative = f".editorlm/processed/{identifier}/location-map{revision}.json"
         parsed_path = project_root / Path(*PurePosixPath(parsed_relative).parts)
         map_path = project_root / Path(*PurePosixPath(map_relative).parts)
+        parsed_path.parent.resolve().relative_to(project_root)
         parsed_path.parent.mkdir(parents=True, exist_ok=True)
+        parsed_path.parent.resolve().relative_to(project_root)
+        for asset_relative, asset_bytes in asset_files.items():
+            target = parsed_path.parent / asset_relative
+            target.resolve().relative_to(parsed_path.parent.resolve())
+            target.parent.mkdir(exist_ok=True)
+            if target.exists():
+                if target.read_bytes() != asset_bytes:
+                    raise ValueError("Registered visual asset bytes changed.")
+            else:
+                with target.open("xb") as output:
+                    output.write(asset_bytes)
+        if file_fingerprint(original) != input_sha256:
+            raise ValueError("Source changed during extraction.")
         parsed_path.write_text(text, encoding="utf-8")
         map_path.write_text(json.dumps({
             "schemaVersion": 4,
@@ -428,7 +474,7 @@ def main():
                 "sourceModifiedAtMs": stats.st_mtime_ns / 1_000_000,
                 "sourceSizeBytes": stats.st_size,
                 "processedAt": now,
-                "processorVersion": 1,
+                "processorVersion": 2 if format_name in ("notebook", "pptx") else 1,
                 "kind": f"{format_name}-extracted",
                 "characterCount": len(text),
                 "lineCount": len(text.splitlines()),

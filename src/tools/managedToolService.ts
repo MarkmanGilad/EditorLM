@@ -1,3 +1,5 @@
+import { notebookOutputLimits, visualCoverageComplete } from "../shared/visualSourceContract.js";
+import { getVisualReview, submitVisualReview } from "../sources/visualReview.js";
 import { sourceVersionMismatch, reconcileSourceVersion, readSourceRegistry, refreshCorpus, withRegistryLock, updateSourceNavigation, currentSourceVersion, type SourceVersion, fileSha256, type RegistryRecord } from "../sources/sourceRegistry.js";
 import { execFile, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -113,6 +115,10 @@ export class ManagedToolService {
             : getSourceFormat(item.path) === "image"
               ? "Reprocess the changed image with editorlm_start_source_ocr, then check its current summary policy."
               : "Reprocess the changed source with editorlm_extract_source or editorlm_start_source_ocr, then check its current summary policy.";
+        } else if (["pptx", "notebook"].includes(record.format) && record.lastProcessed?.canonicalTextSha256
+          && !visualCoverageComplete(record) && item.state !== "processing") {
+          item.state = record.format === "pptx" ? "partial" : "awaiting_visual_review";
+          item.nextAction = record.lastProcessed.visualCoverage ? "editorlm_get_source_visual_review" : "editorlm_extract_source";
         } else if (record.lastAttempt?.outcome === "processed" && record.lastProcessed?.canonicalTextSha256
           && !item.nextAction && item.state !== "processing") {
           const complete = selected ? await sourceComplete(this.projectRoot, item.path, record) : registeredComplete(record);
@@ -131,7 +137,7 @@ export class ManagedToolService {
     return { sources, excludedCount: inventory.excludedCount };
   }
 
-  async extractSource(source: string): Promise<unknown> {
+  async extractSource(source: string, limits?: unknown): Promise<unknown> {
     const sourcePath = this.evidenceSource(source);
     if (getSourceFormat(sourcePath) === "image") {
       throw new ManagedToolError("source_ocr_required", "Images require editorlm_start_source_ocr with OCR or agent vision, followed by visual review; editorlm_extract_source does not support images.");
@@ -139,7 +145,15 @@ export class ManagedToolService {
     if (await this.hasCanonicalOcr(sourcePath)) {
       throw new ManagedToolError("source_already_processed", "This source already has verified canonical OCR text. Continue with its registered summary policy, corpus mapping, and embedding; do not extract it again.");
     }
-    return this.run("extract-source.py", ["--source", sourcePath]);
+    if (limits !== undefined && getSourceFormat(sourcePath) !== "notebook") {
+      throw new ManagedToolError("invalid_notebook_limits", "notebook_output_limits requires a notebook source.");
+    }
+    let args: string[] = [];
+    if (getSourceFormat(sourcePath) === "notebook") {
+      try { args = ["--notebook-output-limits", JSON.stringify(notebookOutputLimits(limits))]; }
+      catch { throw new ManagedToolError("invalid_notebook_limits", "Invalid notebook output limits."); }
+    }
+    return this.run("extract-source.py", ["--source", sourcePath, ...args]);
   }
 
   async startSourceOcr(source: string, mode: "ocr" | "agent_vision" | "agent_vision_pages", pages?: string, languages?: unknown): Promise<unknown> {
@@ -296,8 +310,16 @@ export class ManagedToolService {
     catch (error) { throw new ManagedToolError("invalid_delivery_input", String(error)); }
   }
 
-  async getRenderedPage(source: string, page: number, options: Record<string, unknown> = {}): Promise<RenderedSourcePage> {
-    return this.renderSource({ ...options, kind: "page", source: this.evidenceSource(source), page });
+  async getRenderedPage(source: string, page: number | undefined, options: Record<string, unknown> = {}): Promise<RenderedSourcePage> {
+    return this.renderSource({ ...options, kind: "page", source: this.evidenceSource(source), ...(page === undefined ? {} : { page }) });
+  }
+
+  async getSourceVisualReview(source: string, cursor?: unknown, limit?: unknown): Promise<unknown> {
+    return getVisualReview(this.projectRoot, this.evidenceSource(source), cursor, limit);
+  }
+
+  async submitSourceVisualReview(source: string, request: Record<string, unknown>): Promise<unknown> {
+    return submitVisualReview(this.projectRoot, this.evidenceSource(source), request);
   }
 
   async getSourceContactSheet(source: string, pageStart: number, pageEnd: number, options: Record<string, unknown> = {}): Promise<RenderedSourcePage> {

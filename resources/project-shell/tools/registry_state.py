@@ -1,4 +1,5 @@
 from project_layout import existing_project_path
+from visual_source_contract import valid_visual_map, visual_coverage_complete
 """Small shared registry commit used by local processors (not an agent tool)."""
 import hashlib
 import errno
@@ -214,7 +215,7 @@ def render_corpus(registry):
         policy = current_summary_requirement(record)
         waived = policy is not None and policy["status"] == "waived"
         summary_ready = not nav.get("generalSummaryPath") and not nav.get("contextSummaries") if waived else nav.get("summaryKind") == "combined" and nav.get("generalSummaryPath") and (nav.get("context") or "").strip() and nav.get("summaryHashes", {}).get(nav.get("generalSummaryPath"))
-        complete = summary_ready and nav.get("complete") and not nav.get("stale") and (nav.get("description") or "").strip() and current and outcome == "processed" and not processed.get("ocrUnresolvedCount") and processed.get("ocrReviewStatus") != "complete-with-limitations"
+        complete = visual_coverage_complete(record) and summary_ready and nav.get("complete") and not nav.get("stale") and (nav.get("description") or "").strip() and current and outcome == "processed" and not processed.get("ocrUnresolvedCount") and processed.get("ocrReviewStatus") != "complete-with-limitations"
         status = "complete" if complete else "stale" if nav and (not current or nav.get("stale")) else "failed" if outcome == "failed" else "incomplete"
         description = clean(nav["description"]) + ("" if current else " (stale)") if nav.get("description") else "Not yet described"
         lines += ["## " + clean(source), "- Source: " + link(source), "- Status: " + status, "- Description: " + description]
@@ -284,6 +285,21 @@ def save_registry_state(root, supplied, entry):
                 location_map["canonicalTextSha256"] = processed["canonicalTextSha256"]
                 atomic_json(map_path, location_map)
                 processed["locationMapSha256"] = file_fingerprint(map_path)
+                if record.get("format") in ("pptx", "notebook"):
+                    processed.pop("visualCoverage", None)
+                    if location_map.get("schemaVersion") == 5:
+                        if not valid_visual_map(location_map):
+                            raise ValueError("Invalid visual source location map.")
+                        items = [item for asset in location_map["visualAssets"] for item in asset["occurrences"]]
+                        states = [(item.get("review") or {}).get("status", "pending") for item in items]
+                        processed["visualCoverage"] = {
+                            "sourceSha256": record["sourceSha256"], "canonicalTextSha256": processed["canonicalTextSha256"],
+                            "locationMapSha256": processed["locationMapSha256"], "occurrenceCount": len(items),
+                            "resolvedCount": sum(state in ("reviewed", "not_material") for state in states),
+                            "pendingCount": sum(state not in ("reviewed", "not_material", "unresolved") for state in states),
+                            "unresolvedCount": states.count("unresolved"),
+                        }
+
             navigation = record.get("navigation")
             if navigation and navigation.get("version") != {"sourceSha256": record["sourceSha256"], "canonicalTextSha256": processed["canonicalTextSha256"]}:
                 navigation["complete"] = False

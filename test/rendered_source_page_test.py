@@ -95,7 +95,7 @@ class RenderTests(unittest.TestCase):
     def call(self, source, **options):
         lease = str(uuid.uuid4())
         self.leases.append(lease)
-        return r.execute(self.root, dict(source=source, page=1, **options), lease, os.getpid())['images']
+        return r.execute(self.root, {'source': source, 'page': 1, **options}, lease, os.getpid())['images']
 
     def sheet(self, source, start, end):
         lease = str(uuid.uuid4())
@@ -116,6 +116,92 @@ class RenderTests(unittest.TestCase):
         for path, content in before.items():
             self.assertEqual(path.read_bytes(), content)
         self.assertFalse((self.root/'.editorlm/processed').exists())
+
+    def test_notebook_asset_is_version_bound_read_only_and_not_a_page(self):
+        from visual_source_contract import VisualAssets
+        source = self.register('lesson.ipynb', b'{"nbformat":4,"cells":[]}')
+        png = self.png()
+        assets = VisualAssets()
+        assets.add((self.root/png).read_bytes(), 'image/png', dict(unitKind='cell', unitIndex=2,
+                   elementId='cell[2]/output[1]', sourceLocation='cell[2]/output[1]', outputIndex=1))
+        directory = self.root/'.editorlm/processed/notebook'
+        directory.mkdir(parents=True)
+        for name, data in assets.files.items():
+            (directory/name).parent.mkdir(exist_ok=True)
+            (directory/name).write_bytes(data)
+        sha = self.records[source]['sourceSha256']
+        location = dict(schemaVersion=5, format='notebook', cellCount=2, entries=[],
+                        sourcePath=source, sourceSha256=sha, visualAssets=list(assets.records.values()))
+        map_path = directory/'location-map.json'
+        map_path.write_text(json.dumps(location))
+        self.records[source]['lastProcessed'] = dict(sourceSha256=sha, locationMapSha256=r.digest(map_path),
+                        locationMapPath=map_path.relative_to(self.root).as_posix())
+        self.save()
+        asset = location['visualAssets'][0]
+        request = dict(source=source, source_sha256=sha, asset_id=asset['id'], mode='review')
+        before = {p: p.read_bytes() for p in self.root.rglob('*') if p.is_file()}
+        result = r.execute(self.root, request, str(uuid.uuid4()), os.getpid())['images'][0]
+        self.assertEqual((result['origin'], result['unitKind'], result['page']), ('visual_asset', 'cell', None))
+        self.assertEqual(result['assetSha256'], asset['sha256'])
+        for p, data in before.items():
+            self.assertEqual(p.read_bytes(), data)
+        for changes, code in ((dict(page=1), 'invalid_render_request'),
+                              (dict(asset_id='asset-'+'0'*64), 'visual_asset_not_found'),
+                              (dict(source_sha256='0'*64), 'source_version_mismatch')):
+            with self.assertRaises(r.RenderError) as caught:
+                r.execute(self.root, {**request, **changes}, str(uuid.uuid4()), os.getpid())
+            self.assertEqual(caught.exception.code, code)
+        (directory/asset['path']).write_bytes(b'changed')
+        with self.assertRaises(r.RenderError) as caught:
+            r.execute(self.root, request, str(uuid.uuid4()), os.getpid())
+        self.assertEqual(caught.exception.code, 'invalid_visual_state')
+
+    def test_impress_hidden_slide_once_without_notes_and_reuses_derivative(self):
+        from office_renderer import find_soffice, PresentationRenderer
+        if not find_soffice():
+            self.skipTest('Installed LibreOffice is required for the Impress acceptance fixture.')
+        from pptx import Presentation
+        from pptx.dml.color import RGBColor
+        from pptx.util import Inches
+        deck = Presentation()
+        for n, color in enumerate(((255, 0, 0), (0, 255, 0), (0, 0, 255)), 1):
+            slide = deck.slides.add_slide(deck.slide_layouts[6])
+            slide.background.fill.solid()
+            slide.background.fill.fore_color.rgb = RGBColor(*color)
+            slide.shapes.add_textbox(Inches(1), Inches(1), Inches(6), Inches(1)).text = f'Slide {n} — שלום'
+            slide.notes_slide.notes_text_frame.text = f'NOTES MUST NOT BE A PAGE {n}'
+            if n == 2:
+                slide._element.set('show', '0')
+        data = io.BytesIO()
+        deck.save(data)
+        source = self.register('slides.pptx', data.getvalue())
+        original = (self.root/source).read_bytes()
+        real_render = PresentationRenderer.render
+        calls = []
+        def render(renderer, *args):
+            calls.append(1)
+            return real_render(renderer, *args)
+        with patch.object(PresentationRenderer, 'render', render):
+            for n in (1, 2, 3):
+                result = self.call(source, page=n)[0]
+                self.assertEqual((result['unitKind'], result['unitIndex']), ('slide', n))
+                self.assertTrue(result['officeRendererVersion'].startswith('26.'))
+                self.assertEqual(result['renderer'], 'impress')
+                self.assertEqual(result['visualFidelity'], 'limited')
+                with self.pixels(result) as image:
+                    pixel = image.getpixel((image.width-20, image.height-20))
+                    self.assertGreater(pixel[n-1], 240)
+            self.assertEqual(len(calls), 1)
+            with patch('office_renderer.theme_font_policy', return_value={'version': 99, 'fonts': {}}):
+                self.call(source, page=1)
+            self.assertEqual(len(calls), 2)
+        self.assertEqual((self.root/source).read_bytes(), original)
+        pdf = next((self.root/'.editorlm/tmp/render').glob('*/*/slides.pdf'))
+        pages = PdfReader(pdf).pages
+        self.assertEqual(len(pages), 3)
+        for n, page in enumerate(pages, 1):
+            self.assertIn(f'Slide {n}', page.extract_text())
+            self.assertNotIn('NOTES MUST', page.extract_text())
 
     def test_pdf_region_allocates_only_crop(self):
         source = self.pdf()

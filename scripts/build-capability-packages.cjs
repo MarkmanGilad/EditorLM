@@ -2,15 +2,18 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { createHash } = require("node:crypto");
-const { validateRelease, versionParts } = require("../out/src/capabilities/contracts.js");
+const { validateRelease, versionParts, compareVersions } = require("../out/src/capabilities/contracts.js");
 
 function buildPackages(repository, output, keyId, version) {
   versionParts(version);
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(keyId)) throw Error("Invalid signing key identifier");
   const target = path.resolve(output);
   if (fs.existsSync(target)) throw Error("Output must be a new directory");
+  const service = JSON.parse(fs.readFileSync(path.join(repository, "gateway/skill-service/manifest.json"), "utf8"));
+  const github = service.skills?.["editorlm-github-projects"];
+  if (github && (github.capability !== "editorlm.core" || github.directory !== "github-projects" || !fs.existsSync(path.join(repository, "gateway/skill-service/skills/github-projects/SKILL.md")))) throw Error("GitHub skill must have a core manifest entry and service body before activation");
   const skills = fs.readdirSync(path.join(repository, "resources/project-shell/skills/stubs"), { withFileTypes: true })
-    .filter(entry => entry.isDirectory()).map(entry => {
+    .filter(entry => entry.isDirectory() && (entry.name !== "github-projects" || github)).map(entry => {
       const markdown = fs.readFileSync(path.join(repository, "resources/project-shell/skills/stubs", entry.name, "SKILL.md"), "utf8");
       const name = markdown.match(/^name:\s*(.+)$/m)?.[1].trim();
       const description = markdown.match(/^description:\s*(.+)$/m)?.[1].trim();
@@ -30,6 +33,12 @@ function buildPackages(repository, output, keyId, version) {
       { type: "node-handler", handlerVersion: 1, config: { handler: "medical-source-extractor", asset: "sourceExtractor.js" } },
     ] },
   ];
+  // Earlier clients require exact bundled/core equality and cannot activate
+  // this prebundled envelope. Publication still requires service acceptance.
+  if (github) {
+    const minimum = github.minimumClientVersion ?? service.minimumClientVersion;
+    releases[0].minimumClientVersion = compareVersions(minimum, "2.2.8") > 0 ? minimum : "2.2.8";
+  }
   const files = new Map([
     ["DisabilityStatue.html", path.join(repository, "resources/Law/DisabilityStatue.html")],
     ["SOURCE_VERSION", path.join(repository, "resources/Law/SOURCE_VERSION")],

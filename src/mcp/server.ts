@@ -173,7 +173,7 @@ async function callTool(call: ToolCall): Promise<unknown> {
         result = await bridge.managedTool(projectRoot, "source_processing_status", { ...(args.source === undefined ? {} : { source: requiredString(args.source, "source") }) });
         break;
       case "editorlm_extract_source":
-        result = await bridge.managedTool(projectRoot, "extract_source", { source: requiredString(args.source, "source") });
+        result = await bridge.managedTool(projectRoot, "extract_source", { source: requiredString(args.source, "source"), notebook_output_limits: args.notebook_output_limits });
         break;
       case "editorlm_start_source_ocr":
         result = await bridge.managedTool(projectRoot, "start_source_ocr", {
@@ -184,6 +184,14 @@ async function callTool(call: ToolCall): Promise<unknown> {
       case "editorlm_get_source_review_queue":
         result = await bridge.managedTool(projectRoot, "get_source_review_queue", { source: requiredString(args.source, "source") });
         break;
+      case "editorlm_get_source_visual_review":
+        result = await bridge.managedTool(projectRoot, "get_source_visual_review", { source: requiredString(args.source, "source"), cursor: args.cursor, limit: args.limit });
+        break;
+      case "editorlm_submit_source_visual_review": {
+        const { workspace_root, ...request } = args;
+        result = await bridge.managedTool(projectRoot, "submit_source_visual_review", { ...request, source: requiredString(args.source, "source") });
+        break;
+      }
       case "editorlm_get_source_unresolved_pages":
         result = await bridge.managedTool(projectRoot, "get_source_unresolved_pages", { source: requiredString(args.source, "source") });
         break;
@@ -323,7 +331,7 @@ const tools = [
     scope: { type: "array", items: { type: "string" } },
     limit: { type: "integer", minimum: 1, maximum: 20, default: 8 },
   }, ["query"]),
-  tool("search_impairment_schedule", "Search the protected Israeli impairment schedule, or retrieve one provision as structured data, exact local source text, or both. Send only a diagnosis, function, symptom, or finding—never a patient name, identifier, narrative, or document. This is navigation support, not a disability determination.", {
+  tool("search_impairment_schedule", "Search the protected Israeli impairment schedule, or retrieve one provision as structured data, exact local source text, or both. Send only a diagnosis, function, symptom, or findingâ€”never a patient name, identifier, narrative, or document. This is navigation support, not a disability determination.", {
     query: { type: "string", minLength: 1, maxLength: 500, description: "Hebrew or English impairment, condition, or criterion term." },
     chapter: { type: "string", minLength: 1, maxLength: 200, description: "Optional exact Hebrew schedule chapter." },
     provision_id: { type: "string", minLength: 1, maxLength: 500, description: "Optional managed provision ID returned by an earlier search." },
@@ -351,6 +359,11 @@ const tools = [
     source: { type: "string" },
     version: { type: "object", additionalProperties: false, properties: { sourceSha256: { type: "string" }, canonicalTextSha256: { type: ["string", "null"] } }, required: ["sourceSha256", "canonicalTextSha256"] },
     fields: { type: "object", additionalProperties: false, properties: {
+      acquisition: { type: "object", additionalProperties: false, required: ["sourceUrl", "acquiredSourceSha256"], properties: {
+        sourceUrl: { type: "string", maxLength: 4000 }, repositoryUrl: { type: "string", maxLength: 4000 },
+        commitSha: { type: "string", pattern: "^[0-9a-f]{40}$" }, repositoryPath: { type: "string", maxLength: 2000 },
+        acquiredSourceSha256: { type: "string", pattern: "^[0-9a-f]{64}$" }
+      }, description: "Immutable acquisition provenance, not processing evidence. GitHub requires a commit-pinned source URL, repository URL and relative repository path; Colab Drive has no commit." },
       description: { type: "string", maxLength: 2000 }, generalSummaryPath: { type: "string" }, context: { type: "string" }, complete: { type: "boolean" },
       summaryRequirement: { type: "object", additionalProperties: false, properties: {
         status: { type: "string", enum: ["required", "waived"] }, decidedBy: { type: "string", enum: ["agent", "user"] },
@@ -369,6 +382,11 @@ const tools = [
   tool("editorlm_get_source_processing_status", "Report processing state and registered versions without reading source content. Reports path_collision with physical spellings and a user rename action, including scoped requests. Pass source to verify the current version of one source before reading it.", { source: { type: "string" } }, []),
   tool("editorlm_extract_source", "Extract one supported source beneath sources/ into EditorLM managed processed artifacts.", {
     source: { type: "string", minLength: 1, maxLength: 1000 },
+    notebook_output_limits: { type: "object", additionalProperties: false, properties: {
+      max_output_lines: { type: "integer", minimum: 1, maximum: 1000000 },
+      max_output_bytes: { type: "integer", minimum: 1, maximum: 64000000 },
+      max_total_output_bytes: { type: "integer", minimum: 1, maximum: 128000000 }
+    }, description: "Optional notebook text-output limits; re-extracts unchanged notebooks with these limits. Defaults: 2000 lines and 256000 UTF-8 bytes per output, 2000000 bytes total. Truncation is marked and does not waive visual review." },
   }, ["source"]),
   tool("editorlm_start_source_ocr", "Start OCR or prepare pages for agent vision for one PDF or image source.", {
     source: { type: "string", minLength: 1, maxLength: 1000 },
@@ -385,15 +403,40 @@ const tools = [
   tool("editorlm_open_source_page", "Open one exact original PDF page for source review or verification.", {
     source: { type: "string", minLength: 1, maxLength: 1000 }, page: { type: "integer", minimum: 1 },
   }, ["source", "page"]),
-  tool("editorlm_get_rendered_source_page", "View a registered PDF page/image frame or up to six close-ups. Use review for the stored OCR version, current for the current source; auto prefers an OCR snapshot. Viewing never changes processing or review state. Check returned versions and reduced/detailLimited before relying on the image.", {
+  tool("editorlm_get_rendered_source_page", "View a registered PDF page/image frame or a registered visual asset, with up to six close-ups. Supply either page or asset_id; assets require source_sha256. Use review for a stored snapshot, current for the current source; auto prefers an OCR snapshot for pages. Viewing never changes processing or review state. Check returned versions and reduced/detailLimited before relying on the image.", {
     source: { type: "string", minLength: 1, maxLength: 1000 }, page: { type: "integer", minimum: 1 },
+    asset_id: { type: "string", pattern: "^asset-[a-f0-9]{64}$" },
     mode: { type: "string", enum: ["auto", "current", "review"] },
     source_sha256: { type: "string", pattern: "^[a-f0-9]{64}$" },
     long_edge_px: { type: "integer", minimum: 256, maximum: 3200 },
     rotation: { type: "integer", enum: [0, 90, 180, 270], description: "Absolute clockwise rotation after intrinsic PDF/EXIF orientation." },
     crop: renderCropSchema(),
     crops: { type: "array", minItems: 1, maxItems: 6, items: renderCropSchema(), description: "Overlapping boxes in returned orientation; cannot be combined with crop." },
-  }, ["source", "page"]),
+  }, ["source"]),
+  tool("editorlm_get_source_visual_review", "Read a bounded, version-bound visual review queue for an extracted notebook or presentation. Returns occurrence-specific decisions and counts; viewing an asset alone does not resolve it.", {
+    source: { type: "string", minLength: 1, maxLength: 1000 },
+    cursor: { type: "string", maxLength: 80 }, limit: { type: "integer", minimum: 1, maximum: 50 },
+  }, ["source"]),
+  tool("editorlm_submit_source_visual_review", "Record one visual occurrence or a batch of up to 50 as reviewed, not material (with reason), or unresolved. Reviewed text is published as agent visual transcription/description alongside extracted text and invalidates affected summaries. Use the current queue version and location-map hash. The tool validates provenance and coverage, not semantic truth.", {
+    source: { type: "string", minLength: 1, maxLength: 1000 },
+    version: { type: "object", additionalProperties: false, required: ["sourceSha256", "canonicalTextSha256"], properties: {
+      sourceSha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, canonicalTextSha256: { type: "string", pattern: "^[a-f0-9]{64}$" },
+    } },
+    location_map_sha256: { type: "string", pattern: "^[a-f0-9]{64}$" },
+    element_id: { type: "string", minLength: 1, maxLength: 512 },
+    status: { type: "string", enum: ["reviewed", "not_material", "unresolved"] },
+    note: { type: "string", minLength: 1, maxLength: 4000 },
+    reviewed_text: { type: "string", minLength: 1, maxLength: 16000 },
+    text_origin: { type: "string", enum: ["visual_transcription", "visual_description"] },
+    items: { type: "array", minItems: 1, maxItems: 50, items: { type: "object", additionalProperties: false,
+      required: ["element_id", "status", "note"], properties: {
+        element_id: { type: "string", minLength: 1, maxLength: 512 },
+        status: { type: "string", enum: ["reviewed", "not_material", "unresolved"] },
+        note: { type: "string", minLength: 1, maxLength: 4000 },
+        reviewed_text: { type: "string", minLength: 1, maxLength: 16000 },
+        text_origin: { type: "string", enum: ["visual_transcription", "visual_description"] },
+      } } },
+  }, ["source", "version", "location_map_sha256"]),
   tool("editorlm_get_source_contact_sheet", "Return a numbered JPEG contact sheet of up to ten current-source pages/frames. Navigation only, not transcription or OCR review.", {
     source: { type: "string", minLength: 1, maxLength: 1000 },
     page_start: { type: "integer", minimum: 1 }, page_end: { type: "integer", minimum: 1 },
@@ -434,7 +477,7 @@ const tools = [
 
 function renderCropSchema() {
   return { type: "object", additionalProperties: false, required: ["left", "top", "right", "bottom"],
-    description: "Fractions 0–1 of the full rotated page; origin top left; positive area required.",
+    description: "Fractions 0â€“1 of the full rotated page; origin top left; positive area required.",
     properties: Object.fromEntries(["left", "top", "right", "bottom"].map(key => [key, { type: "number", minimum: 0, maximum: 1 }])) };
 }
 

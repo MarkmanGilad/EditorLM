@@ -126,7 +126,20 @@ export async function checkReferences(root: string, documents: string[]) {
       const source = ref.source ?? (implied.length === 1 ? implied[0]!.source : undefined);
       if (!source) { add(ref.offset, ref.raw, "unverifiable", "No unambiguous registered source for this line reference."); continue; }
       const actual = await inspect(source, ref.offset, ref.raw);
-      if (actual) add(ref.offset, ref.raw, ref.end! <= actual.lines ? "valid" : "broken", ref.end! <= actual.lines ? "Current canonical line range exists; claim support was not checked." : `Range exceeds totalLines=${actual.lines}.`);
+      if (actual) {
+        if (ref.end! > actual.lines) add(ref.offset, ref.raw, "broken", `Range exceeds totalLines=${actual.lines}.`);
+        else if (["pptx", "notebook"].includes(registry.sources[source]!.format)) {
+          if (!actual.mapCurrent || actual.map?.schemaVersion !== 5 || actual.map.entries.some((e: any) => e.parsedTextLineEnd > actual.lines)) {
+            add(ref.offset, ref.raw, "stale", "Current typed slide/cell locations are required.");
+          } else {
+            const units = [...new Set(actual.map.entries.filter((e: any) => e.parsedTextLineStart <= ref.end! && e.parsedTextLineEnd >= ref.start!)
+              .map((e: any) => `${e.unitKind} ${e.unitIndex}`))];
+            add(ref.offset, ref.raw, units.length ? "valid" : "not_checked", units.length
+              ? `Canonical range maps to ${units.slice(0, 20).join(", ")}; claim support and the visible citation label were not checked.`
+              : "The range contains no mapped slide/cell evidence.");
+          }
+        } else add(ref.offset, ref.raw, "valid", "Current canonical line range exists; claim support was not checked.");
+      }
     }
     for (const link of markdownLinks(text)) {
       try {

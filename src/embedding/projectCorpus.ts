@@ -1,3 +1,4 @@
+import { validPageBounds } from "../shared/locationMap.js";
 import { readSourcePathCollisions, type PathCollisionStatus } from "../sources/sourceDiscovery.js";
 import { existingProjectPath, withProjectPathCache } from "../shared/projectPaths.js";
 import { readSourceRegistry, sourceComplete, registeredComplete, currentSourceVersion, sameVersion, type RegistryRecord } from "../sources/sourceRegistry.js";
@@ -21,7 +22,7 @@ interface SourceRegistry {
 type SourceRecord = RegistryRecord;
 
 interface LocationMap {
-  schemaVersion?: 1 | 2 | 3 | 4;
+  schemaVersion?: 1 | 2 | 3 | 4 | 5;
   sourcePath?: string;
   entries?: SourceLocation[];
 }
@@ -176,7 +177,7 @@ function resolveInside(root: string, relativePath: string): string {
 
 async function readLocations(target: string): Promise<SourceLocation[]> {
   const value = await readJson<LocationMap>(target);
-  if (![1, 2, 3, 4].includes(value.schemaVersion ?? -1) || !Array.isArray(value.entries)) throw new Error("Source location map is invalid.");
+  if (!validPageBounds(value) || !Array.isArray(value.entries)) throw new Error("Source location map is invalid.");
   return value.entries
     .filter((entry) => typeof entry.sourceLocation === "string"
       && Number.isInteger(entry.parsedTextLineStart) && Number.isInteger(entry.parsedTextLineEnd))

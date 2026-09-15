@@ -110,6 +110,7 @@ test("package builder keeps optional law and executable code out of core and pro
     const core = releases.find(release => release.id === "editorlm.core")!;
     assert.equal(core.assets.length, 0);
     assert.equal(core.components[0].config?.skills?.length, 12);
+    assert.ok(!core.components[0].config?.skills?.some(skill => skill.name === "editorlm-github-projects"));
     assert.ok(core.components[0].config?.skills?.every(skill => !skill.name.startsWith("editorlm-medical-")));
     const medical = releases.find(release => release.id === "medical.il-disability")!;
     assert.equal(medical.components[0].config?.skills?.length, 2);
@@ -117,6 +118,33 @@ test("package builder keeps optional law and executable code out of core and pro
     for (const asset of medical.assets) {
       const bytes = await fs.readFile(join(root, "packages", medical.id, medical.version, asset.path));
       assert.equal(createHash("sha256").update(bytes).digest("hex"), asset.sha256);
+    }
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("GitHub core packaging requires its service body and raises the client floor", async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), "editorlm-github-package-"));
+  try {
+    const fixture = join(root, "repository");
+    for (const relative of ["resources/project-shell/skills/stubs", "resources/Law", "out/src/impairmentSchedule"]) {
+      await fs.cp(resolve(relative), join(fixture, relative), { recursive: true });
+    }
+    const serviceRoot = join(fixture, "gateway/skill-service");
+    await fs.mkdir(serviceRoot, { recursive: true });
+    const manifest = { skills: { "editorlm-github-projects": { directory: "github-projects", capability: "editorlm.core", minimumClientVersion: "2.2.8" } } };
+    await fs.writeFile(join(serviceRoot, "manifest.json"), JSON.stringify(manifest));
+    const { buildPackages } = createRequire(resolve("package.json"))("./scripts/build-capability-packages.cjs");
+    assert.throws(() => buildPackages(fixture, join(root, "missing"), "test-key", "3.0.0"), /service body before activation/);
+    await fs.mkdir(join(serviceRoot, "skills/github-projects"), { recursive: true });
+    await fs.writeFile(join(serviceRoot, "skills/github-projects/SKILL.md"), "Test service body only.");
+    for (const minimum of ["2.1.11", "2.3.0"]) {
+      manifest.skills["editorlm-github-projects"].minimumClientVersion = minimum;
+      await fs.writeFile(join(serviceRoot, "manifest.json"), JSON.stringify(manifest));
+      const releases = buildPackages(fixture, join(root, minimum), "test-key", "3.0.0") as CapabilityRelease[];
+      const core = releases.find(item => item.id === "editorlm.core")!;
+      assert.equal(core.minimumClientVersion, minimum === "2.1.11" ? "2.2.8" : minimum);
+      assert.equal(core.components[0].config?.skills?.length, 13);
+      assert.ok(core.components[0].config?.skills?.some(skill => skill.name === "editorlm-github-projects"));
     }
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });

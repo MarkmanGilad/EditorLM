@@ -12,6 +12,7 @@ export type SourceFormat =
   | "pdf"
   | "docx"
   | "pptx"
+  | "notebook"
   | "image";
 
 const markdownExtensions = new Set([".md", ".markdown"]);
@@ -33,7 +34,7 @@ const structuredTextExtensions = new Set([
   ".tex", ".bib",
 ]);
 const specialFormatExtensions = new Set([
-  ".html", ".htm", ".rtf", ".csv", ".xls", ".xlsx", ".pdf", ".docx", ".pptx",
+  ".html", ".htm", ".rtf", ".csv", ".xls", ".xlsx", ".pdf", ".docx", ".pptx", ".ipynb",
   ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff",
 ]);
 
@@ -71,6 +72,7 @@ export function getSourceFormat(relativePath: string): SourceFormat {
     case ".pdf": return "pdf";
     case ".docx": return "docx";
     case ".pptx": return "pptx";
+    case ".ipynb": return "notebook";
     default: return "image";
   }
 }

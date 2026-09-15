@@ -16,7 +16,7 @@ export interface RenderedSourcePage { images: RenderedImage[] }
 export function renderedToolArguments(sheet: boolean, args: Record<string, unknown>): Record<string, unknown> {
   const { workspace_root, ...request } = args;
   const allowed = sheet ? ["source", "source_sha256", "page_start", "page_end"]
-    : ["source", "source_sha256", "page", "mode", "rotation", "long_edge_px", "crop", "crops"];
+    : ["source", "source_sha256", "page", "asset_id", "mode", "rotation", "long_edge_px", "crop", "crops"];
   if (Object.keys(request).some(key => !allowed.includes(key))) {
     throw Object.assign(new Error("Unknown source-viewing argument."), { code: "invalid_tool_request", publicMessage: true });
   }
@@ -25,7 +25,7 @@ export function renderedToolArguments(sheet: boolean, args: Record<string, unkno
 
 /** Strip bridge routing fields before sending the strict Python request. */
 export function dispatchRenderedRequest(service: {
-  getRenderedPage(source: string, page: number, options: Record<string, unknown>): Promise<RenderedSourcePage>;
+  getRenderedPage(source: string, page: number | undefined, options: Record<string, unknown>): Promise<RenderedSourcePage>;
   getSourceContactSheet(source: string, start: number, end: number, options: Record<string, unknown>): Promise<RenderedSourcePage>;
 }, params: Record<string, unknown>): Promise<RenderedSourcePage> {
   const { operation, source, ...request } = params;
@@ -36,6 +36,10 @@ export function dispatchRenderedRequest(service: {
   };
   if (operation === "get_rendered_source_page") {
     const { page, ...options } = request;
+    if (Object.hasOwn(options, "asset_id")) {
+      if (page !== undefined || typeof options.asset_id !== "string" || !/^asset-[a-f0-9]{64}$/.test(options.asset_id)) throw new Error("Use either page or one registered asset_id.");
+      return service.getRenderedPage(source, undefined, options);
+    }
     return service.getRenderedPage(source, pageNumber(page), options);
   }
   if (operation === "get_source_contact_sheet") {

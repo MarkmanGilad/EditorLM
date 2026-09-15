@@ -5,15 +5,13 @@ import json
 import math
 import os
 import re
-import shutil
-import signal
-import subprocess
 import tempfile
 import time
 import unicodedata
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from office_renderer import find_soffice, run_office
 
 URI_PREFIX = 'https://editorlm.invalid/target/'
 
@@ -135,15 +133,6 @@ class Deadline:
         return min(limit, self.end - time.monotonic())
 
 
-def find_soffice():
-    candidates = [shutil.which('soffice'), shutil.which('soffice.exe')]
-    candidates += [str(p / 'LibreOffice/program/soffice.exe') for p in
-                   (Path.home() / 'AppData/Local/Programs', Path('C:/Program Files'), Path('C:/Program Files (x86)'))]
-    candidates += ['/Applications/LibreOffice.app/Contents/MacOS/soffice']
-    exe = next((Path(p) for p in candidates if p and Path(p).is_file()), None)
-    if exe and os.name == 'nt' and exe.with_suffix('.com').is_file():
-        exe = exe.with_suffix('.com')
-    return exe
 
 
 class Renderer:
@@ -169,38 +158,8 @@ class Renderer:
         raise EvidenceError(code, self.version, self.version_status)
 
     def run(self, args, limit=30):
-        try:
-            timeout = self.deadline.remaining(limit)
-            with subprocess.Popen([str(self.exe), *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                  text=True, encoding='utf-8', errors='replace', start_new_session=os.name != 'nt',
-                                  creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0) as process:
-                try:
-                    stdout, stderr = process.communicate(timeout=timeout)
-                except subprocess.TimeoutExpired:
-                    # soffice.com starts soffice.bin; killing only the launcher leaves
-                    # the child holding the profile and possibly writing after failure.
-                    try:
-                        if os.name == 'nt':
-                            subprocess.run(['taskkill.exe', '/PID', str(process.pid), '/T', '/F'],
-                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5,
-                                           creationflags=subprocess.CREATE_NO_WINDOW, check=True)
-                        else:
-                            os.killpg(process.pid, signal.SIGKILL)
-                    except (OSError, subprocess.SubprocessError):
-                        process.kill()
-                    try:
-                        process.communicate(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                        process.stdout.close()
-                        process.stderr.close()
-                    self.fail('evidence_timeout')
-                result = subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr)
-        except OSError:
-            self.fail('evidence_render_failed')
-        if result.returncode:
-            self.fail('evidence_render_failed')
-        return result
+        return run_office(self.exe, args, self.deadline.remaining(limit), self.fail, "evidence")
+
 
     def render(self, inputs):
         from pypdf import PdfReader

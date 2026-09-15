@@ -1,8 +1,16 @@
 # EditorLM Repository Context
 
-- [15 — Draft Readiness Gate](Document_plan/implementation/15_Draft_Readiness_Gate.md): implemented and deployed 2026-09-14 as catalog 62 at 7e2c399; CI, public health and unauthenticated rejection passed. Authenticated read-back and real Codex/Claude behavior remain unverified. No reference-checker change or client release; deployment receipts are in Operations/Managed_Service_Deployment.md.
+- [Plans 15–17 verification](Document_plan/implementation/16_17_Local_Implementation_Verification.md): coordinated catalog-68 route-neutral guidance, compatible client 2.2.9 candidate, static behavioral walkthrough and explicit pending live-host acceptance.
 
 - [Release 2.2.6](Operations/Release_2.2.6.md): actionable local processing errors, bounded registry replacement recovery, package verification and installed-project recovery checks.
+
+- [15 — Draft Readiness Gate](Document_plan/implementation/15_Draft_Readiness_Gate.md): catalog 62 deployed at 7e2c399; core authenticated read-back passed in both host contexts; real host behavior remains unverified. Added planned PPTX integration with 16 and corrected the local-reference loading note; the local 2.2.7 candidate also blocks PPTX completion pending renderer fidelity acceptance. Deployment receipts are in Operations/Managed_Service_Deployment.md.
+- [16 — PPTX Source Processing](Document_plan/implementation/16_PPTX_Source_Processing.md): joint implementation with 17: one visual contract, client and catalog; notebook extraction first, then PPTX/rendering and shared completion. Includes legacy readiness, file-only citations, installer-version acceptance and a conditional notebook release if Impress fails. Plan-15 follow-ups are implemented with 16; publish guidance-only interim protection after authenticated catalog-62 read-back, before the client. Shared guidance stays in visual-sources.md with explicit payload budgets.
+- [17 — Jupyter/Colab Notebooks](Document_plan/implementation/17_Jupyter_Colab_Notebooks.md): joint round with 16; notebook reference within Source Processing, bounded decoded text outputs with visible truncation markers that do not block completion or embedding; no omission-approval mechanism, shared Draw experiment for SVG and file-only cell citations. Local notebooks and direct Colab do not wait for GitHub integration.
+- [18 — GitHub Projects](Document_plan/implementation/18_GitHub_Projects.md): separate repository-reading/acquisition skill release after the narrow acquisition-provenance client extension in 16+17; explicit host-network acceptance, downstream readiness and no duplicate format processing.
+- [Colab Notebook Agent Access](Future_Plans/Colab_Notebook_Agent_Access.md): retained experiment and script reference; product notebook integration is in plan 17.
+
+- [PPTX source procedure](../gateway/skill-service/skills/source-processing/references/pptx-sources.md): deployed and authenticated catalog-63 interim rule reporting PPTX partial until managed visual coverage is available; no completed-source embedding. Published from 40168b3; the managed PPTX rendering connection remains open in [Format Processing](Implementation/06_Format_Processing_and_Source_Locations.md).
 
 - [Release 2.2.3](Operations/Release_2.2.3.md): publish and register the installed medical regulations under sources; repair existing projects without overwriting sources.
 - [Release 2.2.2](Operations/Release_2.2.2.md): full installers require Office Viewer 0.86.4; version-check regressions and release verification. Catalog 55 deployed at 3c720a0; public health/auth rejection verified, full authenticated smoke and behavioral acceptance open.
@@ -283,3 +291,9 @@ Delivered-then-superseded plans, dated audits and logs. Read-only history; never
 
 - [Release 2.2.4](Operations/Release_2.2.4.md): parent-title regulation search and partial medical-index reference validation; verification, packaging and deployment record.
 - [Release 2.2.5](Operations/Release_2.2.5.md): shared-page evidence rows and section-specific links; verified packages, 585 passing release tests, green hosted CI and exact-commit Render deployment Live on catalog 60. Installation and authenticated smoke remain separate.
+
+- [Local notebook/visual implementation verification](Document_plan/implementation/16_17_Local_Implementation_Verification.md): verified local VSIX client 2.2.9 and unpublished local catalog 67. Limited Impress theme repair, coverage-based completion, notebook unsupported-output gaps and atomic batch review. Records the actual real-deck pending gate; host acceptance and publication remain open.
+- [Notebook source reference](../gateway/skill-service/skills/source-processing/references/notebook-sources.md): short Source Processing reference for stored notebook cells, bounded text outputs, registered assets and approved public Colab acquisition; local candidate, not published yet.
+- [GitHub activation envelope](../resources/project-shell/skills/stubs/github-projects/SKILL.md): prebundled client asset, hidden until a signed core release declares it; authenticated body and activation remain in plan 18.
+
+- [PPTX limited Impress rendering](Document_plan/implementation/16_PPTX_Source_Processing.md), sections 4 and 6–9: scoped Latin-theme repair on temporary copies and coverage-based completion; PowerPoint deferred. Grouped layout candidates, SmartArt text and bounded batch review are implemented locally; installed-host acceptance remains pending.

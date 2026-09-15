@@ -54,17 +54,25 @@ class SkillStoreTests(unittest.TestCase):
         self.assertIn("A successful `editorlm_check_references` result does not establish source-processing completion", review)
         self.assertNotIn("source_not_complete", review)
 
-    def test_pptx_interim_guidance_is_in_full_payload_without_new_client_dependency(self) -> None:
+    def test_visual_format_guidance_is_short_and_in_full_payload_with_matching_client(self) -> None:
         loaded = self.store.load("editorlm-source-processing")
         reference = (self.root / "skills/source-processing/references/pptx-sources.md").read_bytes().decode("utf-8")
         self.assertEqual(loaded.body.count(reference), 1)
         self.assertLessEqual(len(reference.split()), 250)
-        self.assertIn("Report processing as partial", loaded.body)
-        self.assertIn("Do not report `complete: true` or embed", loaded.body)
-        self.assertIn("An existing `complete` status does not establish PPTX visual coverage", loaded.body)
+        notebook = (self.root / "skills/source-processing/references/notebook-sources.md").read_bytes().decode("utf-8")
+        self.assertEqual(loaded.body.count(notebook), 1)
+        self.assertLessEqual(len(notebook.split()), 250)
+        self.assertIn("Legacy completion reports without coverage are insufficient", loaded.body)
+        self.assertIn("Truncation alone does not block completion or embedding", loaded.body)
+        self.assertIn("omitted text has no canonical evidence lines", loaded.body)
+        common = (self.root / "skills/source-processing/references/visual-sources.md").read_text(encoding="utf-8").split("## Slide and cell assets", 1)[1]
+        self.assertLessEqual(len(common.split()) + 20, 200)
+        self.assertIn("editorlm_submit_source_visual_review", common)
+        self.assertNotIn("outputOmissions", loaded.body)
+        self.assertNotIn("omitted_by_user", loaded.body)
         self.assertNotIn("Inspect selected content through the tool guide's viewing route", reference)
         self.assertNotIn("OCR-queued", reference)
-        self.assertEqual(loaded.minimum_client_version, "2.1.11")
+        self.assertEqual(loaded.minimum_client_version, "2.2.9")
 
     def test_summary_waiver_contract_survives_full_skill_delivery(self) -> None:
         corpus = self.store.load("editorlm-corpus").body

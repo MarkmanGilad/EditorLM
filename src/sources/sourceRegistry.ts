@@ -1,6 +1,8 @@
+import { validatedAcquisition } from "./acquisition.js";
 import { activeMarkdown, lineReferences } from "../shared/markdownReferences.js";
 import { existingProjectPath } from "../shared/projectPaths.js";
 import { validPageBounds } from "../shared/locationMap.js";
+import { visualCoverageComplete } from "../shared/visualSourceContract.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -217,7 +219,7 @@ export function registeredComplete(record: RegistryRecord): boolean {
     && nav.version.sourceSha256 === record.sourceSha256
     && nav.version.canonicalTextSha256 === (record.lastProcessed?.canonicalTextSha256 ?? null)
     && record.lastAttempt?.outcome === "processed" && !record.lastProcessed?.ocrUnresolvedCount
-    && record.lastProcessed?.ocrReviewStatus !== "complete-with-limitations");
+    && record.lastProcessed?.ocrReviewStatus !== "complete-with-limitations" && visualCoverageComplete(record));
 }
 
 export function renderCorpus(registry: SourceRegistry): string {
@@ -295,7 +297,7 @@ export async function canonicalValid(root: string, source: string, record: Regis
   try {
     const processed = record.lastProcessed;
     if (!processed || record.lastAttempt?.outcome !== "processed" || processed.ocrUnresolvedCount
-      || processed.ocrReviewStatus === "complete-with-limitations") return false;
+      || processed.ocrReviewStatus === "complete-with-limitations" || !visualCoverageComplete(record)) return false;
     const canonical = processed.parsedTextPath ?? (isDirectTextSourcePath(source) ? source : undefined);
     if (!canonical || (!isDirectTextSourcePath(source) && !processed.locationMapPath)) return false;
     const text = await fs.readFile(await safeProjectFile(root, canonical), "utf8");
@@ -478,10 +480,10 @@ export async function updateSourceNavigation(root: string, source: string, versi
   source = source.normalize("NFC");
   const layout = await readProjectLayoutVersion(root);
   if (canonicalEvidenceSourcePath(source, layout) !== source) throw new RegistryError("Use an exact registered evidence source path.");
-  const allowed = new Set(["description", "generalSummaryPath", "context", "complete", "contextSummary", "summaryRequirement"]);
+  const allowed = new Set(["description", "generalSummaryPath", "context", "complete", "contextSummary", "summaryRequirement", "acquisition"]);
   if (!fields || typeof fields !== "object" || Array.isArray(fields) || !Object.keys(fields).length || Object.keys(fields).some(key => !allowed.has(key))) throw new RegistryError("Unsupported navigation fields.");
   for (const [key, value] of Object.entries(fields)) {
-    if (key === "contextSummary" || key === "summaryRequirement") continue;
+    if (key === "contextSummary" || key === "summaryRequirement" || key === "acquisition") continue;
     if (key === "complete" ? typeof value !== "boolean" : typeof value !== "string" || value.length > (key === "description" ? 2000 : 4000) || !value.trim()) throw new RegistryError(`Invalid ${key}.`);
   }
   if (!version || !/^[a-f0-9]{64}$/.test(version.sourceSha256) || (version.canonicalTextSha256 !== null && !/^[a-f0-9]{64}$/.test(version.canonicalTextSha256))) throw new RegistryError("Invalid source version.");
@@ -496,6 +498,21 @@ export async function updateSourceNavigation(root: string, source: string, versi
       throw new RegistryError("Source version changed; recheck the relevant source before updating." + (refreshError ? ` ${refreshError}` : ""));
     }
     if (!sameVersion(version, actual)) throw new RegistryError("Source version changed; recheck the relevant source before updating.");
+    if (fields.acquisition !== undefined) {
+      let acquisition;
+      try { acquisition = validatedAcquisition(fields.acquisition, actual.sourceSha256); }
+      catch (error) { throw new RegistryError((error as Error).message); }
+      if (record.acquisition && JSON.stringify(record.acquisition) !== JSON.stringify(acquisition)) {
+        throw new RegistryError("Acquisition provenance is immutable; preserve the previous source and register a separate acquired file.");
+      }
+      record.acquisition = acquisition;
+      const { acquisition: ignored, ...remaining } = fields;
+      fields = remaining;
+      if (!Object.keys(fields).length) {
+        const refreshError = await saveSourceRegistry(root, registry);
+        return { source, version, acquisition, complete: registeredComplete(record), ...(refreshError ? { refreshError } : {}) };
+      }
+    }
     const previous = record.navigation;
     invalidateSummaryRequirement(record);
     if (fields.summaryRequirement !== undefined) {

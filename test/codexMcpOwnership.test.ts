@@ -7,7 +7,7 @@ import { updateOwnedCodexRegistration, ownedCodexSection } from "../src/integrat
 import { editorLmMcpTools, isLegacyEditorLmMcpSection, legacyEditorLmBridgeRegistryPaths } from "../src/integrations/codexMcpConfig.js";
 
 function legacySection(registry: string, server = join(registry, "..", "mcp-runtime", "mcp", "server.js")): string {
-  const tools: string[] = editorLmMcpTools.filter(tool => !["editorlm_manage_capabilities", "editorlm_add_ocr_language", "editorlm_get_source_record", "editorlm_update_source_record", "editorlm_read_source_text", "editorlm_check_references", "editorlm_correct_source_text", "editorlm_get_source_contact_sheet"].includes(tool));
+  const tools: string[] = editorLmMcpTools.filter(tool => !["editorlm_manage_capabilities", "editorlm_add_ocr_language", "editorlm_get_source_record", "editorlm_update_source_record", "editorlm_read_source_text", "editorlm_check_references", "editorlm_correct_source_text", "editorlm_get_source_contact_sheet", "editorlm_get_source_visual_review", "editorlm_submit_source_visual_review"].includes(tool));
   tools.splice(5, 0, "search_impairment_schedule");
   return `[mcp_servers.editorlm]\ncommand = ${JSON.stringify(process.execPath)}\nargs = ${JSON.stringify([server, "--bridge-registry", registry])}\nstartup_timeout_sec = 30\n`
     + tools.map(tool => `\n[mcp_servers.editorlm.tools.${tool}]\napproval_mode = "approve"\n`).join("");

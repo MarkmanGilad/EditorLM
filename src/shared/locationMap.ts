@@ -1,4 +1,7 @@
+import { validVisualMap } from "./visualSourceContract.js";
+
 export function validPageBounds(map: {schemaVersion?: number; format?: string; pageCount?: unknown; entries?: any[]}): boolean {
+  if (map.schemaVersion === 5) return validVisualMap(map);
   if (![1, 2, 3, 4].includes(map.schemaVersion ?? 0) || !Array.isArray(map.entries)) return false;
   const paginated = map.format === "pdf" || map.format === "image";
   if (map.schemaVersion === 4 && paginated && map.pageCount === undefined) return false;
