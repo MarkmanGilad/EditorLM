@@ -1,6 +1,16 @@
 # Managed Service Deployment
 
-## Latest deployment — 2026-09-14: PPTX interim protection
+## Latest deployment — 2026-09-16: coordinated processing and neutral navigation
+
+Commit `8aa5030806f103e47e401f7b2f01f3370c059f54` was pushed to main after explicit owner authorization for the coordinated change set. [CI 35024455093](https://github.com/MarkmanGilad/EditorLM/actions/runs/35024455093) passed both service/container and Windows wording-publisher jobs. Manual exact-commit deployment `dep-dakrbqlbedkc73c7vt3g` on the existing Render service reported **Deploy succeeded | Live**, 32.5 seconds.
+
+At 2026-09-15 21:18:18 UTC (September 16 locally), `/healthz` returned status `ok`, catalog `68` and dataset `1.0.0`; an anonymous POST to `/v1/skills/get` returned HTTP 401. Hosting configuration, Blueprint and deployment triggers were unchanged.
+
+Catalog 68 integrates PPTX/notebook visual processing with task-dependent source navigation: summaries, semantic search, canonical text and original locations have no preferred reading route. Source Processing 1.0.45 and Tool Guide 1.0.24 require client 2.2.9. The compatible local VSIX candidate already exists; this publication did not install it or produce a full installer pair. Local validation and remaining acceptance are recorded in [Plans 15–17 verification](../Document_plan/implementation/16_17_Local_Implementation_Verification.md).
+
+Authenticated catalog-68 body read-back and live Codex/Claude behavioral acceptance remain **pending**. No reusable authenticated read-back runner or supplied test identity was available in this publication session. The earlier catalog-63 authenticated results below do not verify catalog 68. Complete the protected smoke procedure and dedicated-project client acceptance before claiming end-to-end verification.
+
+## Earlier deployment — 2026-09-14: PPTX interim protection
 
 Commit `40168b34c9e85ec45b359f9a3f6bbee01a7e0d55` was pushed to main and manually deployed as `dep-dak5cndg1s2s7389r5og`: **Deploy succeeded | Live**, 31.6 seconds. [CI 34891837863](https://github.com/MarkmanGilad/EditorLM/actions/runs/34891837863) passed service/container and Windows publisher jobs; 126 local service tests passed. Hosting settings and client installers were unchanged.
 

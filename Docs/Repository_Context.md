@@ -1,6 +1,6 @@
 # EditorLM Repository Context
 
-- [Plans 15–17 verification](Document_plan/implementation/16_17_Local_Implementation_Verification.md): coordinated catalog-68 route-neutral guidance, compatible client 2.2.9 candidate, static behavioral walkthrough and explicit pending live-host acceptance.
+- [Plans 15–17 verification](Document_plan/implementation/16_17_Local_Implementation_Verification.md): coordinated catalog-68 route-neutral guidance published from 8aa5030; compatible client 2.2.9 candidate, static behavioral walkthrough and pending authenticated read-back/live-host acceptance. [Deployment receipt](Operations/Managed_Service_Deployment.md) records successful CI, exact-commit deployment and public checks.
 
 - [Release 2.2.6](Operations/Release_2.2.6.md): actionable local processing errors, bounded registry replacement recovery, package verification and installed-project recovery checks.
 
@@ -10,7 +10,7 @@
 - [18 — GitHub Projects](Document_plan/implementation/18_GitHub_Projects.md): separate repository-reading/acquisition skill release after the narrow acquisition-provenance client extension in 16+17; explicit host-network acceptance, downstream readiness and no duplicate format processing.
 - [Colab Notebook Agent Access](Future_Plans/Colab_Notebook_Agent_Access.md): retained experiment and script reference; product notebook integration is in plan 17.
 
-- [PPTX source procedure](../gateway/skill-service/skills/source-processing/references/pptx-sources.md): deployed and authenticated catalog-63 interim rule reporting PPTX partial until managed visual coverage is available; no completed-source embedding. Published from 40168b3; the managed PPTX rendering connection remains open in [Format Processing](Implementation/06_Format_Processing_and_Source_Locations.md).
+- [PPTX source procedure](../gateway/skill-service/skills/source-processing/references/pptx-sources.md): catalog 68 replaces the catalog-63 interim blanket partial rule with managed visual processing and computed coverage. Requires the compatible 2.2.9 client; authenticated delivery and dedicated-project acceptance remain pending.
 
 - [Release 2.2.3](Operations/Release_2.2.3.md): publish and register the installed medical regulations under sources; repair existing projects without overwriting sources.
 - [Release 2.2.2](Operations/Release_2.2.2.md): full installers require Office Viewer 0.86.4; version-check regressions and release verification. Catalog 55 deployed at 3c720a0; public health/auth rejection verified, full authenticated smoke and behavioral acceptance open.
