@@ -299,3 +299,5 @@ Delivered-then-superseded plans, dated audits and logs. Read-only history; never
 - [PPTX limited Impress rendering](Document_plan/implementation/16_PPTX_Source_Processing.md), sections 4 and 6–9: scoped Latin-theme repair on temporary copies and coverage-based completion; PowerPoint deferred. Grouped layout candidates, SmartArt text and bounded batch review are implemented locally; installed-host acceptance remains pending.
 
 - [Release 2.2.9](Operations/Release_2.2.9.md): verified Windows EXE/VSIX packaging and local installation receipt; clean-install, authenticated service and two-host acceptance remain pending.
+
+- [Release 2.2.10](Operations/Release_2.2.10.md): Office Viewer 0.86.5 tab-restoration fix, packaged-asset verification and Windows build/acceptance record.

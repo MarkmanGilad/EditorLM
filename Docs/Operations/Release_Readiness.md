@@ -13,9 +13,33 @@ lives in [Accounts and Billing — Future Plans](../Accounts_and_Billing/Future_
 
 ## Current release artifacts
 
-[Release 2.1.9](Release_2.1.9.md) records the verified local Windows EXE, VSIX and macOS ZIP, hashes and checks. Prior main installers are superseded; independently versioned capability and viewer packages are retained. This is a development candidate, not completed installed-app acceptance.
+[Release 2.2.10](Release_2.2.10.md) records the verified local Windows EXE and VSIX, hashes and checks, with Office 0.86.5 and reused RTF 3.3.5. Superseded main EXE/VSIX installers are removed after verification; independently versioned viewer packages are retained. This is a development candidate, not completed installed-app acceptance. No new macOS package was built.
 
-Local managed guidance is catalog 51 / workflow 1.0.11 and has not been deployed by this release. Installing the client does not update hosted instructions.
+This client build does not deploy managed guidance. In-progress GitHub Projects service work remains separate.
+
+## Office viewer restoration candidate (2026-09-16)
+
+The maintained Office viewer under `vendor/office-viewer-source` now initializes
+each recreated webview runtime when returning to a hidden tab. This fixes a
+general tab-restoration defect; changing the interface language is not required
+to trigger it. Duplicate initialization is prevented inside each runtime, while
+the host still rejects stale HTML sessions and disposed panels.
+
+Local verification: 24 viewer tests passed, including DOCX/XLSX/PPTX restoration
+and recovery after `postMessage` returns false; TypeScript and the viewer build
+passed. Browser checks passed for duplicate init and same-session reload using a
+test ZIP populated from the rebuilt assets. The packaging script now compares
+all packaged dist bytes with the fresh build and, on Windows, runs that browser
+check directly against the output VSIX. The existing released Office VSIX was
+correctly rejected by the fresh-build comparison. Subsequent release packaging is recorded in [Release 2.2.10](Release_2.2.10.md):
+Office 0.86.5 was rebuilt and the browser gate passed against its output VSIX.
+The Windows installer is built; installation and host acceptance remain pending.
+
+Client 2.2.10 and Office 0.86.5 versioning, installer references and packaging
+gates are complete. Before acceptance, verify leaving and returning to a
+document tab in VS Code. Browser reload is not installed-host
+acceptance. Failed loads still need a new runtime to retry, and zoom/scroll state
+is not preserved across recreated runtimes; neither behavior is changed here.
 
 ## Current gate status
 

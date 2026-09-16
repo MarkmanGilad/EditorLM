@@ -18,13 +18,13 @@ test("Windows installer rejects missing or outdated Office viewers even after a 
     foreach ($scenario in @('current','old','missing','wrong-publisher','cli-error')) {
       $script:code=0; $script:lines=@('editorlm.editorlm@2.2.2')
       switch ($scenario) {
-        'current' {$script:lines += 'editorlm.office-open-xml-viewer@0.86.4'}
+        'current' {$script:lines += 'editorlm.office-open-xml-viewer@0.86.5'}
         'old' {$script:lines += 'editorlm.office-open-xml-viewer@0.86.3'}
-        'wrong-publisher' {$script:lines += 'silurus.office-open-xml-viewer@0.86.4'}
-        'cli-error' {$script:code=1; $script:lines += 'editorlm.office-open-xml-viewer@0.86.4'}
+        'wrong-publisher' {$script:lines += 'silurus.office-open-xml-viewer@0.86.5'}
+        'cli-error' {$script:code=1; $script:lines += 'editorlm.office-open-xml-viewer@0.86.5'}
       }
       $failed=$false
-      try { Assert-ProfileExtensionVersion 'fixture' 'editorlm.office-open-xml-viewer' '0.86.4' } catch { $failed=$true }
+      try { Assert-ProfileExtensionVersion 'fixture' 'editorlm.office-open-xml-viewer' '0.86.5' } catch { $failed=$true }
       if ($failed -eq ($scenario -eq 'current')) { throw "Unexpected result: $scenario" }
     }
   `], { env: { ...process.env, EDITORLM_INSTALLER_SOURCE: resolve("installer/Install-EditorLM.ps1") }, encoding: "utf8" });
@@ -41,15 +41,15 @@ verify_profile_extension_version() {${fn}
 fixture() {
   [[ "$*" == '--profile EditorLM --list-extensions --show-versions' ]] || return 9
   case "$scenario" in
-    current) echo editorlm.office-open-xml-viewer@0.86.4 ;;
+    current) echo editorlm.office-open-xml-viewer@0.86.5 ;;
     old) echo editorlm.office-open-xml-viewer@0.86.3 ;;
     missing) echo editorlm.editorlm@2.2.2 ;;
-    wrong-publisher) echo silurus.office-open-xml-viewer@0.86.4 ;;
+    wrong-publisher) echo silurus.office-open-xml-viewer@0.86.5 ;;
     cli-error) return 1 ;;
   esac
 }
 for scenario in current old missing wrong-publisher cli-error; do
-  if verify_profile_extension_version fixture editorlm.office-open-xml-viewer 0.86.4; then
+  if verify_profile_extension_version fixture editorlm.office-open-xml-viewer 0.86.5; then
     [[ "$scenario" == current ]] || exit 1
   else
     [[ "$scenario" != current ]] || exit 1

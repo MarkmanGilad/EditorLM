@@ -696,7 +696,7 @@ if ($vsixFiles.Count -ne 1) {
 
 $rtfVsix = Join-Path $PSScriptRoot "editorlm-rtf-3.3.5.vsix"
 if (-not (Test-Path -LiteralPath $rtfVsix -PathType Leaf)) { throw "Bundled RTF editor is missing." }
-$officeVsix = Join-Path $PSScriptRoot "editorlm-office-0.86.4.vsix"
+$officeVsix = Join-Path $PSScriptRoot "editorlm-office-0.86.5.vsix"
 if (-not (Test-Path -LiteralPath $officeVsix -PathType Leaf)) { throw "Bundled Office viewer is missing." }
 
 $codeCommand = $null
@@ -774,7 +774,7 @@ try {
 
   Install-ProfileExtension $codeCommand $rtfVsix "EditorLM RTF Markdown Editor" -Force
   Install-ProfileExtension $codeCommand $officeVsix "EditorLM Office Viewer" -Force
-  Assert-ProfileExtensionVersion $codeCommand "editorlm.office-open-xml-viewer" "0.86.4"
+  Assert-ProfileExtensionVersion $codeCommand "editorlm.office-open-xml-viewer" "0.86.5"
 
   Remove-LegacyProfileExtension $codeCommand "imfing.office-viewer-vscode"
 
