@@ -1,10 +1,25 @@
 import { publishFixtureCoverage } from "./coverageFixture.js";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { execFileSync } from "node:child_process";
 import { notebookOutputLimits, validVisualMap, visualCoverageComplete } from "../src/shared/visualSourceContract.js";
 import { getSourceFormat, isDirectTextSourcePath, isSupportedSourcePath } from "../src/shared/sourceFormats.js";
 import { validPageBounds } from "../src/shared/locationMap.js";
 import { registeredComplete } from "../src/sources/sourceRegistry.js";
+
+test("PDF visual completion requires a current inventory even with a renewed coverage adapter", () => {
+  const digest = "a".repeat(64);
+  const processed = { sourceSha256: digest, canonicalTextSha256: digest, locationMapSha256: digest,
+    coverage: { adapter: "pdf:3" },
+    visualCoverage: { sourceSha256: digest, canonicalTextSha256: digest, locationMapSha256: digest,
+      occurrenceCount: 1, resolvedCount: 1, pendingCount: 0, unresolvedCount: 0 } };
+  const records = [undefined, 0, 2, "1", true, 1].map(pdfInventoryVersion => ({ format: "pdf", sourceSha256: digest,
+    lastProcessed: { ...processed, pdfInventoryVersion } }));
+  const expected = [false, false, false, false, false, true];
+  assert.deepEqual(records.map(record => visualCoverageComplete(record)), expected);
+  const script = "import json,sys;sys.path.insert(0,'resources/project-shell/tools');from visual_source_contract import visual_coverage_complete;print(json.dumps([visual_coverage_complete(r) for r in json.loads(sys.argv[1])]))";
+  assert.deepEqual(JSON.parse(execFileSync("python", ["-c", script, JSON.stringify(records)], { encoding: "utf8" })), expected);
+});
 
 test("notebooks register as converted sources, never raw JSON evidence", () => {
   assert.equal(getSourceFormat("sources/book.IPYNB"), "notebook");
@@ -52,7 +67,7 @@ test("legacy PPTX complete flags cannot pass the writing or embedding readiness 
   assert.equal(registeredComplete(record), true); // Embedding is intentionally not a prerequisite.
   record.lastProcessed.visualCoverage.sourceSha256 = "e".repeat(64);
   assert.equal(registeredComplete(record), false);
-  assert.equal(visualCoverageComplete({ format: "pdf" }), true);
+  assert.equal(visualCoverageComplete({ format: "pdf" }), false); // Legacy PDF records require current inventory.
 });
 
 test("notebook limits are optional, bounded and reject unknown fields", () => {

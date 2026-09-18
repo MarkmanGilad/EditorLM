@@ -256,6 +256,20 @@ class RenderTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), content)
         self.assertFalse((self.root/'.editorlm/processed').exists())
 
+    def test_navigation_sheet_does_not_change_review_or_processing_state(self):
+        source = self.pdf()
+        review = self.root/'.editorlm/processed/fixture/ocr'
+        review.mkdir(parents=True)
+        (review/'review-queue.json').write_text('{"items":[{"id":"page-0001"}]}')
+        (review/'corrections.jsonl').write_text('')
+        def snapshot():
+            return {p.relative_to(self.root): p.read_bytes() for p in self.root.rglob('*')
+                    if p.is_file() and not p.is_relative_to(self.root/'.editorlm/tmp')}
+        before = snapshot()
+        result = self.sheet(source, 1, 1)
+        self.assertTrue(result['navigationOnly'])
+        self.assertEqual(snapshot(), before)
+
     def test_notebook_asset_is_version_bound_read_only_and_not_a_page(self):
         from visual_source_contract import VisualAssets
         source = self.register('lesson.ipynb', b'{"nbformat":4,"cells":[]}')

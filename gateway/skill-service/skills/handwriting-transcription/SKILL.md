@@ -10,7 +10,7 @@ Transcribe from the original or the stored review image at a useful level of det
 ## 1. Inspect the original
 
 - Use `editorlm_get_rendered_source_page`: `mode: "review"` for the OCR snapshot and `mode: "current"` for the current PDF or scan. Check the returned source, version and physical page; a version mismatch must not be treated as current evidence.
-- Creating an image is not reviewing it, and a contact sheet is navigation only. Never use generative reconstruction as transcription evidence.
+- Creating an image is not reviewing it, and a navigation sheet is navigation only. Never use generative reconstruction as transcription evidence.
 
 ## 2. Transcribe faithfully
 

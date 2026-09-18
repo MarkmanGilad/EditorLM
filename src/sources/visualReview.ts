@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { canonicalEvidenceSourcePath, readProjectLayoutVersion } from "../core/projectLayout.js";
 import { docxMappingEvidence, validVisualMap } from "../shared/visualSourceContract.js";
-import { createWriterEnvironmentValidator } from "../shared/writerEnvironment.js";
+import { createWriterEnvironmentValidator, writerEnvironmentPlatformIssue } from "../shared/writerEnvironment.js";
 import { currentSourceVersion, fileSha256, readSourceRegistry, RegistryError, safeProjectFile, saveSourceRegistry, withRegistryLock } from "./sourceRegistry.js";
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -48,7 +48,7 @@ async function prepareVisualMapping(root: string, mapping: any, sourceSha256: st
     || state.sourceSha256 !== sourceSha256 || state.derivativeId !== mapping.derivative_id || state.pdfSha256 !== mapping.derivative_sha256
     || !Array.isArray(state.pages) || !state.pages.length || mapping.page_end > state.pages.length
     || !state.pages.every((p: any, i: number) => p.page === i + 1)) reject("DOCX derivative identity or page range does not match this source.");
-  if (!await environmentCurrent(state)) reject("Writer environment changed or could not be verified; inspect a fresh derivative before submitting this mapping.");
+  if (!await environmentCurrent(state)) reject(writerEnvironmentPlatformIssue()?.message ?? "Writer environment changed or could not be verified; inspect a fresh derivative before submitting this mapping.");
   const stat = await fs.stat(pdf);
   if (!stat.isFile() || stat.size > 128000000 || await fileSha256(pdf) !== mapping.derivative_sha256) reject("DOCX derivative changed before review.");
   const target = path.join(directory, `review-derivative-${mapping.derivative_id}.pdf`);
@@ -85,7 +85,7 @@ async function load(root: string, source: string) {
         entry.staleReview = item.review;
         // Read-only queue projection. Publication later rebuilds canonical text
         // without stale visual conclusions, preserving the original history.
-        item.review = { status: "pending", note: "Writer environment changed or is unavailable; inspect a fresh derivative and resubmit." };
+        item.review = { status: "pending", note: writerEnvironmentPlatformIssue()?.message ?? "Writer environment changed or is unavailable; inspect a fresh derivative and resubmit." };
       }
     }
   }
@@ -147,7 +147,7 @@ export async function getVisualReview(root: string, source: string, cursor?: unk
       ...(state.p.sourceContainer === 'xlsx' ? { visualKind: state.map.xlsxInventory.visuals.find((v: any) => v.elementId === item.elementId)?.kind,
         embeddedImageReviewEligible: asset.renderOnly !== true && state.map.xlsxInventory.visuals.some((v: any) => v.elementId === item.elementId && v.embeddedImageReviewEligible === true),
         anchorBasis: 'Original worksheet anchor; not a verified full object extent or printed page.' } : {}),
-      ...(staleReview ? { previousReview: { ...staleReview, requiresContextCheck: true, reason: "writer_environment_changed_or_unavailable" } } : {}),
+      ...(staleReview ? { previousReview: { ...staleReview, requiresContextCheck: true, reason: writerEnvironmentPlatformIssue()?.code ?? "writer_environment_changed_or_unavailable" } } : {}),
       ...(state.record.format === "docx" ? { embeddedImageReviewEligible: asset.renderOnly !== true
         && state.map.docxInventory.visuals.some((v: any) => v.elementId === item.elementId && v.embeddedImageReviewEligible === true) } : {}),
       ...(reusable && !item.review ? { previousReview: { ...old.item.review, canonicalTextSha256: old.canonicalTextSha256, requiresContextCheck: true } } : {}) };

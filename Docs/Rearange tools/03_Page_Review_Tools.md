@@ -97,3 +97,13 @@ fixture: עמוד pending, עמוד unresolved ועמוד corrected מחזירי
 תיקוני רגרסיה: fixture תצורת Codex ההיסטורית קובע קטלוג קפוא במקום לגזור אותו מהקטלוג הנוכחי; נשמרו סיומות LF של נכס Python. לא הורחבה מדיניות אימוץ תצורות. קבוצת 03 סגורה לפיתוח וקבלה מקומיים; בדיקת המארחים המותקנים, שדרוג/אריזה ופרסום נשארים בשער ההפצה המשותף. לא נוצר מתקין ולא בוצעו commit או פרסום.
 
 המשך: קבוצה 01 — איחוד רינדור עמוד ודף ניווט, ולאחריה 02.
+
+## סקירת מימוש — 2026-09-18 (Claude)
+
+1. `src/tools/managedToolService.ts:702-725` (`readCorrections`) — אינו מאמת `textOrigin`, בעוד ההגשה (`:379`) והשלמת הסקירה ב־Python (`ocr-source.py:700-702`) מאמתים. שורה עם `status: confirmed` ו־`textOrigin: user_supplied_unverified` מתקבלת בשני הקוראים, הפריט נעלם מהתור, ו־`--complete-review` נכשל ב־"invalid text origin" — בדיוק מצב "פריט שנעלם מהעבודה" שחלק 1 נועד למנוע. לאמת `textOrigin` ב־`readCorrections` וב־`read_corrections` לפי כלל ההגשה (שגיאת `invalid_ocr_state` או השארה כפריט לטיפול), ולהוסיף מקרה ב־`test/ocrReviewState.test.ts`.
+
+## תיקון בעקבות הסקירה — 2026-09-18
+
+קוראי corrections.jsonl ב־TypeScript וב־Python מאמתים כעת textOrigin לפני החזרת מצב הסקירה. מקור לא מוכר או user_supplied_unverified שאינו corrected נדחה במפורש; מקור חסר נשאר original_verified בהתאם לחוזה הקיים. ההיסטוריה אינה משתנה בזמן הקריאה.
+
+אימות: npm run compile עבר; node --test out/test/ocrReviewState.test.js עבר עם 8 בדיקות, ללא כישלונות או דילוגים. הבדיקה החדשה מכסה את שני מצבי העמוד, שלושת המצבים, שני מקורות הטקסט התקינים וערכים לא תקינים, בשני הקוראים, ומאמתת שהיסטוריית התיקונים נשמרת ללא שינוי. זהו תיקון מקומי שטרם נארז או נפרס; הגרסה המותקנת נשארה 2.2.48.

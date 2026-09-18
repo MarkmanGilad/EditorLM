@@ -5,9 +5,17 @@ import * as path from "node:path";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 import test from "node:test";
-import { createWriterEnvironmentValidator } from "../src/shared/writerEnvironment.js";
+import { createWriterEnvironmentValidator, probeWriterEnvironment, writerEnvironmentPlatformIssue } from "../src/shared/writerEnvironment.js";
 import { writerEnvironmentProbe } from "../src/shared/writerEnvironmentProbe.js";
 const exec = promisify(execFile);
+
+test("unsupported rendering platforms report a distinct diagnostic before launching a probe", async () => {
+  for (const platform of ["linux", "freebsd"] as const) {
+    assert.equal(writerEnvironmentPlatformIssue(platform)?.code, "writer_environment_unsupported_platform");
+    await assert.rejects(probeWriterEnvironment(platform), { code: "writer_environment_unsupported_platform", message: /only on Windows and macOS/ });
+  }
+  for (const platform of ["win32", "darwin"] as const) assert.equal(writerEnvironmentPlatformIssue(platform), undefined);
+});
 
 test("Writer environment checks reject changed/unknown inputs and probe only once per check scope", async () => {
   const environment = { rendererEnvironment: { schemaVersion: 1, basis: "file-metadata-v1", sha256: "a".repeat(64) },
@@ -57,9 +65,14 @@ test("The isolated probe matches canonical helpers and does not import or write 
   try {
     await fs.writeFile(path.join(root, "platform.py"), "raise RuntimeError('project import forbidden')\n");
     await fs.writeFile(path.join(root, "json.py"), "raise RuntimeError('project import forbidden')\n");
-    const result = await exec("python", ["-I", "-B", "-c", writerEnvironmentProbe], { cwd: root, timeout: 60000, maxBuffer: 4 * 1024 * 1024 });
-    const state = JSON.parse(result.stdout);
-    assert.ok(state === null || state.rendererEnvironment.basis === "file-metadata-v1");
+    try {
+      const result = await exec("python", ["-I", "-B", "-c", writerEnvironmentProbe], { cwd: root, timeout: 60000, maxBuffer: 4 * 1024 * 1024 });
+      const state = JSON.parse(result.stdout);
+      assert.ok(state === null || state.rendererEnvironment.basis === "file-metadata-v1");
+    } catch (error) {
+      // Directory aliases are explicitly unsupported; still verify no project files changed.
+      assert.match(String((error as { stderr?: string }).stderr), /ValueError: writer_environment_directory_link/);
+    }
     assert.deepEqual((await fs.readdir(root)).sort(), ["json.py", "platform.py"]);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });

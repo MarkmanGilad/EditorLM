@@ -61,3 +61,15 @@
 npm run compile עבר. 44 בדיקות Node עברו בקובצי renderedSourcePage, mcpStage8, codexMcpOwnership, codexMigrationIntegration, claudeMcpConfig, visualReview ו־pdfPageNavigation. בדיקת הרינדור מריצה גם 27 בדיקות Python הכוללות עמוד/נכס/crops/sheet, גרסאות, מגבלות, כשלי מטמון ו־leases. 34 בדיקות skill_store/managed_context עברו בסביבת Python הקיימת, כולל דחיית מדריך חדש ללקוח 2.2.12. ללא דילוגים. תצורת ההגירה ההיסטורית נקבעה גם ב־fixture האינטגרציה ולא נגזרת עוד מהקטלוג המשתנה.
 
 קבלת מארחים מותקנים, שדרוג ופרסום נשארים בשער ההפצה; לא נארז או הותקן מוצר. המשך: קבוצה 02.
+
+## סקירת מימוש — 2026-09-18 (Claude)
+
+1. `gateway/skill-service/skills/review/SKILL.md:18`, `skills/handwriting-transcription/SKILL.md:13`, `skills/source-processing/references/pptx-sources.md:5`, `tool-guide/TOOL_GUIDE.md:88` — עדיין "contact sheet", בעוד הכלי והמדריך (TOOL_GUIDE:37, server.ts) קוראים לזה navigation sheet / `view_kind: "sheet"`. ליישר לשם המוגש ולעדכן את `test_skill_store.py:218` שמקבע את הנוסח הישן.
+2. `test/rendered_source_page_test.py` — תנאי הקבלה "דף ניווט אינו מסמן סקירה שבוצעה" (סעיף תנאי הקבלה) נבדק רק לרינדור `page` (`test_current_without_ocr_and_no_state_changes`). להוסיף אותה השוואת לפני/אחרי של קובצי `.editorlm` גם לקריאת `view_kind: sheet`.
+3. `src/tools/renderedSourcePage.ts:64-66` — שגיאת `render_payload_limit` אינה מכוסה באף בדיקה (`renderedSourcePage.test.ts:65` בודק רק שהתשובה קטנה מ־10MB). להוסיף מקרה שמאמת את הזריקה עם הקוד.
+
+## תיקון בעקבות הסקירה — 2026-09-18
+
+שלוש ההערות טופלו: המונח navigation sheet יושר בהנחיות ובבדיקת השירות; נוספה בדיקת Python שמשווה את כל הקבצים מחוץ למטמון הזמני לפני ואחרי דף ניווט, לרבות תור סקירה והיסטוריית תיקונים; נוספה בדיקת מגבלת תגובת MCP בגבול המדויק של 10,000,000 בתים, בחריגה של בית אחד ובמטא־נתונים רב־בתיים.
+
+קומפילציה וחמש בדיקות renderedSourcePage עברו (כולל חבילת Python המלאה של הרינדור), ללא דילוגים. 28 בדיקות skill_store עברו. קטלוג הפיתוח 113; מדריך 1.0.58, סקירה 1.0.21, כתב יד 1.0.7, עיבוד 1.0.81 ופענוח חוסרים 1.0.18, האחרון משום שהוא כולל את גוף כתב היד. שינויי הנוסח אינם דורשים העלאת גרסת לקוח מינימלית. השינויים מקומיים וטרם פורסמו.

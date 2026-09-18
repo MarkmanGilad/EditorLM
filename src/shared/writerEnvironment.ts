@@ -9,7 +9,16 @@ const stable = (value: any): string => JSON.stringify(value, (_key, item) => ite
   ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
 
 /** Fixed, isolated Python code: no project imports, Office launch, rendering or writes. */
-export async function probeWriterEnvironment(): Promise<Environment> {
+export function writerEnvironmentPlatformIssue(platform: NodeJS.Platform = process.platform) {
+  return platform === "win32" || platform === "darwin" ? undefined : {
+    code: "writer_environment_unsupported_platform",
+    message: "Writer/Calc review mapping is supported only on Windows and macOS. This platform cannot verify the rendering environment.",
+  };
+}
+
+export async function probeWriterEnvironment(platform: NodeJS.Platform = process.platform): Promise<Environment> {
+  const issue = writerEnvironmentPlatformIssue(platform);
+  if (issue) throw Object.assign(new Error(issue.message), { code: issue.code, publicMessage: true });
   const base = process.platform === "win32" ? process.env.LOCALAPPDATA
     : process.platform === "darwin" ? path.join(process.env.HOME ?? "", "Library", "Application Support") : undefined;
   if (!base) return null;

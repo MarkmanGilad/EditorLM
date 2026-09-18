@@ -1,7 +1,7 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { coverageAdapter, coverageDomains, validCoverage, sourceCoverageComplete, currentXlsxInventoryBinding } from "../shared/sourceCoverage.js";
+import { currentExtractionVersion, coverageAdapter, coverageDomains, validCoverage, sourceCoverageComplete, currentXlsxInventoryBinding } from "../shared/sourceCoverage.js";
 import { canonicalEvidenceSourcePath, readProjectLayoutVersion } from "../core/projectLayout.js";
 import { currentSourceVersion, fileSha256, readSourceRegistry, RegistryError, safeProjectFile, saveSourceRegistry, withRegistryLock } from "./sourceRegistry.js";
 import { validPageBounds } from "../shared/locationMap.js";
@@ -61,6 +61,7 @@ export async function submitSourceCoverage(root: string, source: string, request
     if (record.format === "docx" && !validDocxInventory(map.docxInventory, actual.sourceSha256)) {
       reject("Re-extract DOCX with editorlm_extract_source before submitting coverage; a current valid DOCX inventory is required.");
     }
+    if (!currentExtractionVersion(record)) reject(`Re-extract ${record.format.toUpperCase()} with editorlm_extract_source before submitting coverage; current extraction is required.`);
     if (record.format === "html" && previous && previous.adapter !== coverageAdapter("html")) {
       reject("Re-extract HTML with editorlm_extract_source before submitting coverage from an obsolete adapter.");
     }

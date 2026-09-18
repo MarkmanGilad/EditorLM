@@ -703,6 +703,10 @@ test("PDF recovery preserves published OCR products after stat or hash failure",
         kind: "ocr", parsedTextPath: canonical, locationMapPath: locations,
         canonicalTextSha256: canonicalHash, locationMapSha256: await fileSha256(path.join(root, locations)),
         ocrReviewStatus: "complete", ocrUnresolvedCount: 0,
+        pdfInventoryVersion: 1,
+        visualCoverage: { sourceSha256: record.sourceSha256, canonicalTextSha256: canonicalHash,
+          locationMapSha256: await fileSha256(path.join(root, locations)),
+          occurrenceCount: 1, resolvedCount: 1, pendingCount: 0, unresolvedCount: 0 },
       });
       const summary = `${sourceSummaryDirectory(pdf)}/GENERAL_SUMMARY.md`;
       await mkdir(path.dirname(path.join(root, summary)), {recursive: true});

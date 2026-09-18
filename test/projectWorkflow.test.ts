@@ -1340,8 +1340,11 @@ test("user completion republishes immutable OCR text and shifted locations witho
     const completionPath = join(root, "work/UNREADABLE_PAGES.md");
     await writeFile(completionPath, "Readable portion\nUser completion\nExtra line", "utf8");
     await service.submitSourcePageReview(source, id, "corrected", await readFile(completionPath, "utf8"), undefined, "user_supplied_unverified");
-    await runOcrSource(root, source, true);
-    const after = await service.getSourceRecord(source) as any;
+    const after = await service.completeSourceReview(source) as any;
+    assert.equal(typeof after.result.stdout, "string");
+    assert.deepEqual(after.version, after.result.version);
+    assert.equal(typeof after.summaryPaths, "object");
+    assert.ok(Array.isArray(after.refreshChanges));
     assert.equal(after.record.navigation.complete, false);
     assert.equal(after.record.navigation.stale, true);
     assert.equal(after.record.navigation.description, "Preserved description");

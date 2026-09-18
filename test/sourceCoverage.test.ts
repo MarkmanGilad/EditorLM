@@ -100,6 +100,34 @@ async function request(root: string, source: string, id = "review-1") {
   return { submission_id: id, version: await currentSourceVersion(root, source, record), location_map_sha256: record.lastProcessed?.locationMapSha256 ?? null,
     scope, tool, domains: coverageDomains[record.format]!.map(d => row(d)), results: [] as any[] };
 }
+
+for (const [format, content, currentVersion] of [["csv", "name,value\na,1", 2], ["rtf", String.raw`{\rtf1\ansi Current text}`, 3]] as const) {
+  test(`${format} obsolete extraction cannot renew coverage even without an old coverage record`, async () => {
+    const source = `sources/legacy.${format}`, root = await fixture(source, content);
+    try {
+      const extract = () => exec("python", [path.join(root, ".editorlm/tools/extract-source.py"), "--project-root", root, "--source", source]);
+      await extract();
+      const current = (await readSourceRegistry(root)).sources[source]!;
+      for (const processorVersion of [undefined, currentVersion - 1]) {
+        for (const keepCoverage of [false, true]) {
+          const registry = await readSourceRegistry(root);
+          registry.sources[source] = structuredClone(current);
+          registry.sources[source]!.lastProcessed.processorVersion = processorVersion;
+          if (!keepCoverage) delete registry.sources[source]!.lastProcessed.coverage;
+          await saveSourceRegistry(root, registry);
+          const before = await fs.readFile(path.join(root, ".editorlm/state/source-registry.json"));
+          const status = await new ManagedToolService(root, async () => {}).sourceProcessingStatus(source);
+          assert.match(status.sources[0]!.nextAction!, /Re-extract.*editorlm_extract_source/);
+          await assert.rejects(submitSourceCoverage(root, source, await request(root, source)), /Re-extract/);
+          assert.deepEqual(await fs.readFile(path.join(root, ".editorlm/state/source-registry.json")), before);
+        }
+      }
+      await extract();
+      assert.equal((await readSourceRegistry(root)).sources[source]!.lastProcessed.processorVersion, currentVersion);
+      await submitSourceCoverage(root, source, await request(root, source));
+    } finally { await fs.rm(root, { recursive: true, force: true }); }
+  });
+}
 async function summarize(root: string, source: string) {
   const record = (await readSourceRegistry(root)).sources[source]!;
   const folder = sourceSummaryDirectory(source), summary = `${folder}/GENERAL_SUMMARY.md`;
@@ -371,6 +399,13 @@ d.save(sys.argv[1])`, path.join(root, source)]);
         const map = JSON.parse(await fs.readFile(path.join(root, r.lastProcessed.locationMapPath), 'utf8'));
         assert.equal(map.docxInventory.scanComplete, true);
         assert.equal(map.docxInventory.visuals.length, 1);
+        const objects = r.lastProcessed.coverage.domains.find((d: any) => d.id === "objects");
+        assert.equal(objects.inventoryLocation, "docxInventory.visuals");
+        assert.equal(objects.occurrenceCount, map.docxInventory.visuals.length);
+        assert.deepEqual(objects.capabilities, ["detect"]);
+        for (const id of ["text", "structure"]) {
+          assert.equal(r.lastProcessed.coverage.domains.find((d: any) => d.id === id).inventoryLocation, "docxInventory");
+        }
         assert.ok(map.docxInventory.gaps.some((g: any) => g.reason === 'unsupported_semantic_component:instrText'));
         assert.equal(r.lastProcessed.processorVersion, 4);
       }

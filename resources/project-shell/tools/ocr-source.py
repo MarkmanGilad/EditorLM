@@ -643,6 +643,9 @@ def read_corrections(path):
             raise ValueError(f"Invalid correction on line {line_number}.")
         item_id = item.get("itemId")
         status = item.get("status")
+        origin = item.get("textOrigin", "original_verified")
+        if origin not in ("original_verified", "user_supplied_unverified") or (origin == "user_supplied_unverified" and status != "corrected"):
+            raise ValueError(f"OCR correction on line {line_number} has invalid text origin.")
         if not isinstance(item_id, str) or item_id not in modes or modes[item_id] == "selectable":
             raise ValueError(f"OCR review contains invalid or unknown page items on line {line_number}.")
         if status not in {"confirmed", "corrected", "unresolved"} or (status == "corrected" and not clean(item.get("reviewedText", ""))) or (status == "unresolved" and not clean(item.get("note", ""))):

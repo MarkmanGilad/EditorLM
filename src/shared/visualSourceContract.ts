@@ -174,6 +174,7 @@ export function notebookOutputLimits(value?: unknown): typeof defaultNotebookOut
 }
 
 export function visualCoverageComplete(record: Record<string, any>, source = ""): boolean {
+  if (record.format === "pdf" && record.lastProcessed?.pdfInventoryVersion !== 1) return false;
   if (!["pptx", "notebook", "docx"].includes(record.format) && record.lastProcessed?.pdfInventoryVersion !== 1 && record.lastProcessed?.sourceContainer !== "xlsx" && !source.toLowerCase().endsWith('.xlsx')) return true;
   const p = record.lastProcessed, c = p?.visualCoverage;
   return Boolean(c && c.sourceSha256 === record.sourceSha256 && c.canonicalTextSha256 === p.canonicalTextSha256

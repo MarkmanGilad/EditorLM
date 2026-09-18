@@ -1,5 +1,5 @@
 {
-  "skillCatalogRevision": "112",
+  "skillCatalogRevision": "113",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
     "version": "1.0.17",
@@ -7,7 +7,7 @@
   },
   "projectToolGuide": {
     "file": "tool-guide/TOOL_GUIDE.md",
-    "version": "1.0.57",
+    "version": "1.0.58",
     "minimumClientVersion": "2.2.47"
   },
   "minimumClientVersion": "2.1.11",
@@ -63,7 +63,7 @@
     "editorlm-handwriting-transcription": {
       "capability": "editorlm.core",
       "directory": "handwriting-transcription",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "minimumClientVersion": "2.0.29"
     },
     "editorlm-medical-committee-argument": {
@@ -111,7 +111,7 @@
     "editorlm-resolve-unclear-sources": {
       "capability": "editorlm.core",
       "directory": "resolve-unclear-sources",
-      "version": "1.0.17",
+      "version": "1.0.18",
       "includedReferences": [
         "../handwriting-transcription/SKILL.md"
       ],
@@ -120,7 +120,7 @@
     "editorlm-review": {
       "capability": "editorlm.core",
       "directory": "review",
-      "version": "1.0.20",
+      "version": "1.0.21",
       "includedReferences": [
         "../handwriting-transcription/SKILL.md",
         "../draft/references/source-references.md"
@@ -130,7 +130,7 @@
     "editorlm-source-processing": {
       "capability": "editorlm.core",
       "directory": "source-processing",
-      "version": "1.0.80",
+      "version": "1.0.81",
       "includedReferences": [
         "../handwriting-transcription/SKILL.md",
         "../draft/references/source-references.md"

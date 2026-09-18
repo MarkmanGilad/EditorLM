@@ -3,6 +3,7 @@ import hashlib
 import re
 
 SCHEMA_VERSION = 5
+DOCX_INVENTORY_VERSION = 5
 HEX = re.compile(r"^[0-9a-f]{64}$")
 MIMES = {"image/png": "png", "image/jpeg": "jpg", "image/svg+xml": "svg"}
 
@@ -46,7 +47,7 @@ def valid_docx_inventory(value, source_sha256):
     """Structural validation only; no claim of rendering or coverage."""
     text = lambda v: isinstance(v, str) and bool(v)
     digest = lambda v: isinstance(v, str) and HEX.fullmatch(v) is not None
-    if (not isinstance(value, dict) or type(value.get('inventoryVersion')) is not int or value['inventoryVersion'] != 5
+    if (not isinstance(value, dict) or type(value.get('inventoryVersion')) is not int or value['inventoryVersion'] != DOCX_INVENTORY_VERSION
         or value.get('scanComplete') is not True or not digest(source_sha256) or value.get('sourceSha256') != source_sha256
         or value.get('targetView') != 'current-text-without-deletions'
         or any(not isinstance(value.get(k), list) for k in ('parts', 'paragraphs', 'visuals', 'gaps', 'excluded', 'alternateChoices'))): return False
@@ -238,6 +239,8 @@ class VisualAssets:
 
 
 def visual_coverage_complete(record, source=''):
+    if record.get('format') == 'pdf' and (type((record.get('lastProcessed') or {}).get('pdfInventoryVersion')) is not int or (record.get('lastProcessed') or {}).get('pdfInventoryVersion') != 1):
+        return False
     if record.get("format") not in ("pptx", "notebook", "docx") and (record.get('lastProcessed') or {}).get('pdfInventoryVersion') != 1 and (record.get('lastProcessed') or {}).get('sourceContainer') != 'xlsx' and not source.lower().endswith('.xlsx'):
         return True
     p = record.get("lastProcessed") or {}

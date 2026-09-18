@@ -1,4 +1,4 @@
-import { sourceCoverageComplete, currentXlsxInventoryBinding, coverageDomains, coverageAdapter } from "../shared/sourceCoverage.js";
+import { currentExtractionVersion, sourceCoverageComplete, currentXlsxInventoryBinding, coverageDomains, coverageAdapter } from "../shared/sourceCoverage.js";
 import { submitSourceCoverage } from "../sources/sourceCoverage.js";
 import { notebookOutputLimits, visualCoverageComplete } from "../shared/visualSourceContract.js";
 import { getVisualReview, submitVisualReview } from "../sources/visualReview.js";
@@ -155,6 +155,9 @@ export class ManagedToolService {
         } else if (!currentXlsxInventoryBinding(record, item.path) && item.state !== "processing") {
           item.state = "partial";
           item.nextAction = "Re-extract this XLSX source with editorlm_extract_source to rebuild its current visual inventory before reporting completion or submitting coverage.";
+        } else if (!currentExtractionVersion(record) && item.state !== "processing") {
+          item.state = "partial";
+          item.nextAction = `Re-extract this ${record.format.toUpperCase()} source with editorlm_extract_source before submitting coverage; its canonical text was produced by an obsolete extractor.`;
         } else if (outdatedHtml && item.state !== "processing") {
           item.state = "partial";
           item.nextAction = "Re-extract this HTML source with editorlm_extract_source to rebuild its current compact coverage inventory; do not resubmit the obsolete coverage rows.";
@@ -704,8 +707,12 @@ export class ManagedToolService {
     const corrections = new Map<string, { status?: string; note?: string; reviewedText?: string }>();
     for (const line of content.split(/\r?\n/)) {
       if (!line.trim()) continue;
-      let value: { itemId?: unknown; status?: unknown; note?: unknown; reviewedText?: unknown; replacesInvalidConfirmed?: unknown };
+      let value: { itemId?: unknown; status?: unknown; note?: unknown; reviewedText?: unknown; replacesInvalidConfirmed?: unknown; textOrigin?: unknown };
       try { value = JSON.parse(line) as typeof value; } catch { throw new ManagedToolError("invalid_ocr_state", "OCR review state is invalid."); }
+      const origin = value?.textOrigin === undefined ? "original_verified" : value.textOrigin;
+      if (!["original_verified", "user_supplied_unverified"].includes(origin as string)
+        || origin === "user_supplied_unverified" && value.status !== "corrected")
+        throw new ManagedToolError("invalid_ocr_state", "OCR correction has invalid text origin.");
       if (!value || typeof value.itemId !== "string" || !pages.has(value.itemId)
         || !["confirmed", "corrected", "unresolved"].includes(value.status as string)
         || value.status === "corrected" && !(typeof value.reviewedText === "string" && value.reviewedText.trim())

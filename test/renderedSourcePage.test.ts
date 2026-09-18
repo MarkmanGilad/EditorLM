@@ -20,6 +20,17 @@ test("viewing arguments cannot override bridge operation or invoke OCR", () => {
   assert.throws(() => renderedToolArguments({ view_kind: "sheet", source: "sources/a.pdf", page_start: 1, page_end: 10, mode: "review" }), { code: "invalid_tool_request" });
 });
 
+test("MCP image transfer limit includes serialized metadata and rejects oversized responses", () => {
+  const image = { imageBase64: "", imageId: "fixture", source: "sources/test.pdf", sourceSha256: "a".repeat(64), page: 1, mimeType: "image/png" as const };
+  const overhead = Buffer.byteLength(JSON.stringify(renderedMcpResult({ images: [image] })));
+  const exact = { ...image, imageBase64: "a".repeat(10_000_000 - overhead) };
+  assert.equal(Buffer.byteLength(JSON.stringify(renderedMcpResult({ images: [exact] }))), 10_000_000);
+  assert.throws(() => renderedMcpResult({ images: [{ ...exact, imageBase64: exact.imageBase64 + "a" }] }),
+    { code: "render_payload_limit", publicMessage: true });
+  assert.throws(() => renderedMcpResult({ images: [{ ...image, label: "א".repeat(2_500_000) }] }),
+    { code: "render_payload_limit", publicMessage: true });
+});
+
 test("unified view dispatch strips its selector and rejects mixed requests before rendering", async () => {
   const calls: unknown[][] = [];
   const service = {
