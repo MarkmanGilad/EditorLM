@@ -1,5 +1,9 @@
 # EditorLM Implementation Log
 
+## 2026-09-18 — 2.3.0 version milestone
+
+Raised the client version at the owner’s request, without changing catalog 113 or product behavior. Closed the documented Claude review comments while retaining their original text and historical checkpoints; remaining host/platform acceptance stays explicit. Full regression passed (701/702, one optional skip; 138 service tests). VSIX isolated loading and 606 file comparisons passed; Windows EXE compiled as 2.3.0. New packages were not installed. Source commit/push targets codex/rearrange-tools; this is not main deployment or GitHub Release publication. See [release verification](../Operations/Release_2.3.0.md).
+
 ## 2026-09-18 — Review fixes released as 2.2.49
 
 - Addressed group-review findings, checked each affected group, then passed the full 702-test regression (701 passed, one optional live-accounting skip) and 138 service tests.

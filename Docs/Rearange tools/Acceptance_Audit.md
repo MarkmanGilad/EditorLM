@@ -1,8 +1,18 @@
 ## Current release — 2.2.49 / catalog 113
 
-Published and automatically deployed from `07533cb66197de6cd6fa9d3a15d2385cec54aa07` after all PR/main CI passed. Health and anonymous rejection passed; authenticated guide 1.0.58 matched local content in both host contexts. Local regression: 701 passed, zero failed, one optional live-accounting skip; 138 service tests passed. Installed-file, synthetic upgrade and live scripted MCP checks passed. See [release receipts](../Operations/Release_2.2.49.md). Earlier 2.2.48 publication notes and statements that review fixes are local describe earlier checkpoints. Autonomous agent behavior, complete clean-host acceptance and the explicitly recorded compatibility limitations remain unverified.
+Published and automatically deployed from `07533cb66197de6cd6fa9d3a15d2385cec54aa07` after all PR/main CI passed. Health and anonymous rejection passed; authenticated guide 1.0.58 matched local content in both host contexts. Local regression: 701 passed, zero failed, one optional live-accounting skip; 138 service tests passed. Installed-file, synthetic upgrade and live scripted MCP checks passed. See [release receipts](../Operations/Release_2.2.49.md). Earlier 2.2.48 publication notes and statements that review fixes are local describe earlier checkpoints. Autonomous CLI agents have now passed the limited read-only status/rendering scenario documented below; remaining behavior cases, complete clean-host acceptance and the explicitly recorded compatibility limitations remain unverified.
 
 <!-- Current publication status; earlier pending-approval notes below are historical. -->
+## קבלת סוכנים — קריאה וצפייה, 2026-09-18
+
+באישור המשתמש הופעלו Codex ו־Claude Code בפועל, באמצעות ה־CLI המותקן ושרתי MCP של הרחבת 2.2.49, בשני עותקים סינתטיים נפרדים. שני הסוכנים טענו את הנוהל והמדריך מהשירות, בחרו בקריאת מצב מפורטת עם `refresh:false`, והציגו עמוד 1 ודף ניווט לעמודים 1–3 של `sources/mixed.pdf`. שניהם דיווחו שהמקור חלקי ושהצפייה אינה השלמת עיבוד או סקירה. כל 16 הקבצים המוגנים שנמדדו בכל עותק נשארו זהים; לא נקראו כלי הטמעה או חיפוש סמנטי.
+
+נרשמו גם טעויות ההרצה: בניסיון הראשון של Codex חסרה הרשאת קריאת MCP בתצורת ההרצה הלא־אינטראקטיבית. לאחר מתן הרשאה לכלי הקריאה המאושרים הוא הצליח; בקשת sheet ראשונה כללה `mode`, נדחתה, ותוקנה עצמאית. ב־Claude קריאות המצב והרינדור הצליחו בניסיון הראשון, אך קריאת תור נוספת נחסמה בהרשאות רתמת הבדיקה ודווחה כחסומה. אין להציג את ניסיונות ההרשאה ככשל מוצר או את התיקון העצמאי כבחירה נכונה בניסיון הראשון.
+
+בהרצת Claude חוזרת עם הרשאת התור, לאחר כשלי חיבור API בארגז החול, קריאת מצב ראשונה השתמשה בנתיב המקוצר `mixed.pdf`, נדחתה, ותוקנה עצמאית ל־`sources/mixed.pdf`. קריאות המצב והרינדור הושלמו; הסוכן לא ביקש תור בהרצה זו, ולכן אין כאן קבלת תור מוצלחת. 16 הקבצים שנמדדו נשארו זהים גם לאחר החזרה. יומן ביניים שנפגע מחפיפת תהליכי בדיקה אינו משמש ראיית קבלה; הריצה הסופית בוצעה לאחר סיום שניהם ויומן ה־JSONL שלה נקרא במלואו.
+
+ראיה: `.test-runtime/rearrange-agent-readonly-2.2.49-receipt.json` וה־JSONL המקושרים בו. זו קבלה מצומצמת של בחירת כלי קריאה ורינדור בידי סוכנים אמיתיים ב־CLI, ולא קבלת כל מטריצת ההתנהגות, ממשקי הצ'אט הגרפיים או התקנה נקייה. OCR והגשות, אומדן, כתיבה מחומר חלקי ומסירה עדיין דורשים קבלה נפרדת.
+
 ## Publication update — 2026-09-18
 
 The owner approved application/service publication and native automatic deployment after CI, without an old-client rollout requirement. All PR/main CI passed. Client 2.2.48 Windows artifacts are published; managed catalog 112 is live from merge commit `93ec3438be8d2ba540dcdfd6649ca1949f0a9b71`. Health and anonymous rejection passed. The development branch is retained. See [release receipts](../Operations/Release_2.2.48.md). Authenticated guide/workflow read-back is now verified in both host contexts as recorded below. Skill bodies, actual agent conversations and clean-install/rollback acceptance remain separate unverified gates; deployment does not close them.
@@ -34,7 +44,7 @@ The owner approved application/service publication and native automatic deployme
 
 קריאת health ציבורית, ללא credentials או תוכן פרויקט, אישרה שהשירות החי מגיש **קטלוג 68**. הקוד המקומי ב־transportPolicy נועל את origin של שירות ההנחיות; אין מסלול שירות מקומי מורשה ללקוח מותקן. נוסף לכך, בדיקת לקוחות workflow/guide/skill מצאה שהלקוח בודק minimumClientVersion של התשובה, אך אין רצפת גרסת תוכן המונעת מלקוח חדש לקבל גוף ישן. לכן שער התאימות הדו־כיוונית של התוכנית **נפתח מחדש למימוש ובדיקה**, לפני טענת קבלת מארחים. אין להשתמש בהצלחה המקומית כהוכחה לזוג המותקן מול השירות החי, ואין לפרסם קטלוג ללא אישור.
 
-הענף הוא `codex/rearrange-tools`, מבוסס על `e67e77bd`; העבודה המקומית טרם נשמרה בקומיט. גרסת הלקוח 2.2.47 וקטלוג ההנחיות 112. לא בוצעו התקנה, פרסום שירות או יצירת חבילת הפצה במסגרת הקבלה הזאת. מסמך זה מרכז ראיות ופערים; הוא אינו מחליף את הדרישות ב־00 ובקובצי הקבוצות.
+**תיעוד היסטורי לפני הפרסום:** הענף הוא `codex/rearrange-tools`, מבוסס על `e67e77bd`; העבודה המקומית טרם נשמרה בקומיט. גרסת הלקוח 2.2.47 וקטלוג ההנחיות 112. לא בוצעו התקנה, פרסום שירות או יצירת חבילת הפצה במסגרת הקבלה הזאת. מסמך זה מרכז ראיות ופערים; הוא אינו מחליף את הדרישות ב־00 ובקובצי הקבוצות.
 
 כל 13 קבוצות העבודה הגיעו לקבלה מקומית, או לענף השימור המותר בקבוצה 10. **אין עדיין הוכחה להשלמת כל שערי התוכנית.** בפרט, בדיקות תצורה ושרת MCP אינן קבלת התנהגות של סוכן במארח מותקן.
 
@@ -80,12 +90,12 @@ The owner approved application/service publication and native automatic deployme
 1. **התנהגות בשני מארחים:** בחירת הכלי, תיקון OCR, צפייה, אומדן, כתיבה מחומר חלקי ומסירה באמצעות Codex ו־Claude מותקנים. בדיקות stdio/config והנחיות אינן תחליף לניסוי זה.
 2. **התקנה ושדרוג חבילה נבחרת:** פרויקט חדש וישן, OCR פעיל, unresolved, מקור חלקי, סקירה קיימת ואינדקס קיים; שימור user skills ומקורות; זוג לקוח/שירות תואם ולא תואם. קיימות בדיקות אינטגרציה מקומיות, ובדיקות גשר מותקן של 2.2.48/112 כמפורט להלן; אין בכך השלמה של כל מטריצת השדרוג וקבלת התנהגות הסוכנים.
 3. **שירות חי:** הרגרסיה המקומית המלאה עברה, כולל Word, רינדור ראיות ו־DPAPI. בדיקת חשבונאות פרוסה דורשת credentials והרשאה לשירות החי ואינה מוכחת מהבדיקות המקומיות.
-4. **אריזה ופרסום:** 2.2.48 וקטלוג 112 פורסמו באישור המשתמש; hashes, commit וראיות CI בקבלות השחרור המקושרות בראש המסמך. תיקוני הסקירה וקטלוג 113 עדיין מקומיים ומחייבים אימות וחבילה חדשה.
+4. **אריזה ופרסום:** 2.2.48 וקטלוג 112 פורסמו באישור המשתמש; hashes, commit וראיות CI בקבלות השחרור המקושרות בראש המסמך. תיקוני הסקירה וקטלוג 113 פורסמו לאחר מכן ב־2.2.49; ראיות השחרור בראש המסמך.
 5. **חזרה לגרסה קודמת:** ברירת המחדל היא תיקון קדימה; אין ראיה שגרסה ישנה קוראת את כל הנתונים החדשים. אין להציע rollback באמצעות מחיקת סקירות, שחזור מקור או איפוס אינדקס.
 
 **תיעוד היסטורי לפני פרסום 2.2.48/112; הוחלף בקבלות הפרסום שבראש המסמך:** הפעולה הבאה היא קבלת 2.2.47/112 במארחים, במסגרת פעולה מאושרת. המימוש המקומי והבדיקות מוכנים לביקורת; כדי לעבור להתקנה יש לארוז ולאמת VSIX חדש ולהתקינו בפרויקט בדיקה ייעודי, עם קטלוג תואם. בבירור נוסף נמצא CLI אריזה קיים במטמון npm: `@vscode/vsce` 3.9.2; אין כרגע צורך להורידו. `verify-capability-publication.cjs` עבר ללא רשת, ואימת מפתחות ציבוריים ומטא־נתוני runtime קיימים בלבד — לא חבילה חדשה. אין משימת איחוד כלי שנותרה פתוחה מכוח קבוצה 10, ואין אישור להפצה או לשינוי שירות חי מתוך מסמך זה.
 
-## פרוטוקול קבלה מותקנת — מוכן, טרם בוצע
+## פרוטוקול קבלה מותקנת — בוצע חלקית; ראיות עדכניות בראש המסמך
 
 ### תנאי פרסום שנבדקו ללא פריסה
 
@@ -110,7 +120,9 @@ The owner approved application/service publication and native automatic deployme
 
 **תיעוד היסטורי לפני פרסום 2.2.48/112; הוחלף בקבלות הפרסום שבראש המסמך:** אריזה והתקנה עדיין ממתינות לאישור שנשאל בשיחה. גם אישור התקנה מקומית לא יתפרש כהרשאה לפרסום קטלוג או להפעלת ספק חיצוני. הקטלוג המקומי 112 חייב להיות זמין במסלול בדיקה תואם ומאומת לפני קבלת התנהגות; אין להחליף אותו בשקט בגופים ישנים מהשירות החי.
 
-## סקירת מימוש — 2026-09-18 (Claude)
+## סקירת מימוש — 2026-09-18 (Claude) — סגורה
+
+**סטטוס: סגור — הערות הסקירה טופלו ונכללו ב־2.2.49 / קטלוג 113.** ההערות המקוריות נשמרות להיסטוריית הביקורת; מגבלות תאימות ובדיקות קבלה שעדיין פתוחות אינן מסומנות כסגורות.
 
 1. הכותרת החדשה קובעת ש־2.2.48 פורסמה וקטלוג 112 חי, אך גוף המסמך עדיין אומר שהחסם הוא קטלוג 68 (שורה 12), שאין קבלה מותקנת של 2.2.47/112 (שורה 68), שהפעולה הבאה היא קבלת 2.2.47/112 (שורה 73) ושקטלוג 112 "דורש עד 2.2.47" (שורה 79). לסמן את הסעיפים האלה כהיסטוריים בגוף עצמו או לעדכנם ל־2.2.48/112 חי.
 2. "28 כלי ליבה + רפואי = 29" נכון מול `server.ts` (29 הגדרות, `search_impairment_schedule` מותנה); לתקן בהתאם את README שורה 127 (ראו הערות README).
@@ -129,4 +141,4 @@ The owner approved application/service publication and native automatic deployme
 
 ## רגרסיה לאחר תיקוני הסקירה — 2026-09-18
 
-הריצה החוזרת של npm test מחוץ לארגז החול עברה: 702 בדיקות, 701 עברו, אפס כישלונות ודילוג חשבונאות חי אופציונלי אחד. Word ורינדור חבילת ראיות הופעלו; שירות Python השתמש בסביבה הקיימת .test-runtime/Scripts/python.exe. ראיה: `.test-runtime/rearrange-review-regression-final.log`. הריצה הראשונה גילתה סיומות CRLF בנכס Python, ספירת בדיקות Word ישנה ו־fixture PDF ללא מלאי עדכני; שלושתם תוקנו ונבדקו נקודתית לפני הריצה החוזרת. השינויים טרם נארזו או פורסמו, וקבלת התנהגות הסוכנים נותרת שער נפרד.
+הריצה החוזרת של npm test מחוץ לארגז החול עברה: 702 בדיקות, 701 עברו, אפס כישלונות ודילוג חשבונאות חי אופציונלי אחד. Word ורינדור חבילת ראיות הופעלו; שירות Python השתמש בסביבה הקיימת .test-runtime/Scripts/python.exe. ראיה: `.test-runtime/rearrange-review-regression-final.log`. הריצה הראשונה גילתה סיומות CRLF בנכס Python, ספירת בדיקות Word ישנה ו־fixture PDF ללא מלאי עדכני; שלושתם תוקנו ונבדקו נקודתית לפני הריצה החוזרת. במועד ריצת הבדיקות השינויים טרם נארזו; מאז פורסמו ב־2.2.49 / 113. קבלת התנהגות הסוכנים בוצעה חלקית בלבד, כמפורט בראש המסמך.

@@ -24,3 +24,9 @@ Installed 2.2.49 matched all 168 packaged product files. A controlled project up
 Native Render deployment `dep-damh2e6gekts73eaacpg` succeeded for the merge commit (GitHub deployment 6522325354). At 2026-09-18 10:25 UTC, `/healthz` returned catalog 113 and status ok; anonymous skill access returned 401. The authenticated installed bridge returned guide 1.0.58 in both Codex and Claude host contexts, with valid request identity, expiry, wire hash and content matching the local composed guide. Receipts: `.test-runtime/release-2.2.49-deployment.json` and `.test-runtime/rearrange-live-guide-2.2.49-receipt.json`. No provider calls or autonomous agent conversations were performed.
 
 Published artifacts: https://github.com/MarkmanGilad/EditorLM/releases/tag/v2.2.49 . The obsolete 2.2.48 VSIX was removed locally. Removal of its obsolete EXE was blocked by a Windows file lock; no process was terminated.
+
+## Manual testing upgrade from 2.2.48
+
+For an existing working 2.2.48 installation, install `release/editorlm-2.2.49.vsix` over the existing extension and reload VS Code. A full EXE reinstall or project reset is not required: installer/runtime files did not change between the published 2.2.48 and 2.2.49 commits. Extension activation refreshes the managed project assets and tools in an initialized project (`upgradeProjectSubjectStartGuidance`). Use a new agent conversation after reload so it obtains the current tool catalog and guidance. Existing sources and user skills must be preserved. A machine missing the prerequisite runtimes still needs the normal installer; the VSIX alone does not install those prerequisites.
+
+The earlier statements about no autonomous conversations describe the release checks at that time. Later read-only CLI agent acceptance in Codex and Claude is recorded in [Acceptance Audit](../Rearange%20tools/Acceptance_Audit.md); other behavior and clean-host gates remain open.

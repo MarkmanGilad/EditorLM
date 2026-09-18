@@ -1,5 +1,7 @@
 # EditorLM Implementation Stages
 
+Client **2.3.0** is built and verified on `codex/rearrange-tools`, with unchanged catalog 113 and product behavior from 2.2.49. Regression: 701 passed, zero failed, one optional skip; 138 service tests passed. [Release record](../Operations/Release_2.3.0.md). This source version/build is distinct from the published 2.2.49 release below. CLI agents have passed limited status/rendering acceptance; other behavior and clean-host gates remain open.
+
 Current release **2.2.49 / catalog 113** is installed, published and automatically deployed after passing PR/main CI; see [release receipts](../Operations/Release_2.2.49.md). Final regression: 701 passed, zero failed, one optional live-accounting skip; 138 service tests passed. Installed files matched the verified VSIX; synthetic upgrade preserved 12 protected files and the stored vector. Authenticated guide 1.0.58 and scripted MCP status/page/sheet calls passed in both host contexts. Autonomous agent tool selection and complete clean-host acceptance remain open; see the [acceptance audit](<../Rearange tools/Acceptance_Audit.md>). Earlier entries below are historical.
 
 Group 13 PDF is now locally accepted, with its requirement/evidence matrix in `Docs/Rearange tools/13_PDF_Visual_Tools.md`. The full-run exceptions and 116 passing post-fix integration checks are recorded separately. Host acceptance and release gates remain open; the overall Rearange tools audit is next. Earlier progress entries below are historical.
