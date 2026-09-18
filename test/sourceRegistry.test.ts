@@ -1,3 +1,4 @@
+import { publishFixtureCoverage } from "./coverageFixture.js";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, writeFile, rm, stat, utimes, rename, link, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -12,10 +13,76 @@ import { processBasicTextSource } from "../src/sources/basicProcessing.js";
 import { ManagedToolService, sourceProcessingDiagnostic } from "../src/tools/managedToolService.js";
 import { writeProjectSettings } from "../src/core/projectSettings.js";
 import { readCorpusProcessingStatus, loadEmbeddableSources } from "../src/embedding/projectCorpus.js";
-import { corpusRelative, registryRelative, readSourceRegistry, currentSourceVersion, updateSourceNavigation, fileSha256, renderCorpus, saveSourceRegistry, withRegistryLock, sourceSummaryDirectory } from "../src/sources/sourceRegistry.js";
+import { corpusRelative, registryRelative, readSourceRegistry, currentSourceVersion, updateSourceNavigation, fileSha256, renderCorpus, saveSourceRegistry, withRegistryLock, sourceSummaryDirectory, inspectSourceReadiness, refreshSourceReadiness } from "../src/sources/sourceRegistry.js";
 import { readSourceText, correctDirectSourceText } from "../src/sources/sourceText.js";
 
 const source = "sources/a.md";
+
+test("readiness inspection projects invalidation without changing registry, backup, map or caller record", async () => {
+  const root = await fixture();
+  try {
+    await complete(root);
+    const original = (await readSourceRegistry(root)).sources[source]!;
+    const originalJson = JSON.stringify(original);
+    const tracked = [registryRelative, `${registryRelative}.bak`, corpusRelative];
+    const snapshot = () => Promise.all(tracked.map(async relative => ({
+      bytes: await readFile(path.join(root, relative), "utf8"),
+      modified: (await stat(path.join(root, relative))).mtimeMs,
+    })));
+    const before = await snapshot();
+    await writeFile(path.join(root, source), "changed source\n");
+    const result = await inspectSourceReadiness(root, source, original);
+    assert.equal(result.complete, false);
+    assert.equal(result.changed, true);
+    assert.equal(result.record.navigation?.stale, true);
+    assert.equal(result.record.lastProcessed.coverage.invalidated, true);
+    assert.equal(JSON.stringify(original), originalJson);
+    assert.deepEqual(await snapshot(), before);
+    const service = new ManagedToolService(root, async () => {});
+    for (const detail of ["summary", "record"]) {
+      const status = await service.sourceProcessingStatus(source, { detail });
+      assert.equal(status.sources[0]!.state, "stale");
+      assert.equal(Boolean(status.sources[0]!.record), detail === "record");
+      assert.deepEqual(await snapshot(), before);
+    }
+    const refreshed = await refreshSourceReadiness(root, source, original);
+    assert.equal(refreshed.complete, false);
+    assert.equal(refreshed.changed, true);
+    assert.deepEqual((await readSourceRegistry(root)).sources[source], result.record);
+    assert.equal((await refreshSourceReadiness(root, source, result.record)).changed, false);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("status record validates optional and primary summaries without writes and reports refresh failure", async () => {
+  const root = await fixture();
+  try {
+    await complete(root);
+    const contextPath = `${sourceSummaryDirectory(source)}/contexts/later.md`;
+    await mkdir(path.dirname(path.join(root, contextPath)), { recursive: true });
+    await writeFile(path.join(root, contextPath), "Later context [L1]");
+    const version = await currentSourceVersion(root, source, (await readSourceRegistry(root)).sources[source]!);
+    await updateSourceNavigation(root, source, version, { contextSummary: { id: "later", path: contextPath, context: "Later", complete: true } });
+    await writeFile(path.join(root, contextPath), "changed optional summary");
+    const service = new ManagedToolService(root, async () => {});
+    const before = await readFile(path.join(root, registryRelative), "utf8");
+    const record = (await service.sourceProcessingStatus(source, { detail: "record" })).sources[0]!;
+    assert.equal(record.state, "complete", "optional context does not gate primary readiness");
+    assert.equal(record.record!.navigation!.contextSummaries!.later.complete, false);
+    assert.equal(await readFile(path.join(root, registryRelative), "utf8"), before);
+    await writeFile(path.join(root, record.summaryPaths!.combined!), "changed primary summary");
+    assert.notEqual((await service.sourceProcessingStatus(source)).sources[0]!.state, "complete");
+    assert.equal(await readFile(path.join(root, registryRelative), "utf8"), before);
+    const mapDir = path.dirname(path.join(root, corpusRelative));
+    await rename(mapDir, `${mapDir}-saved`);
+    await writeFile(mapDir, "block map refresh");
+    const refreshed = (await service.sourceProcessingStatus(source, { detail: "record", refresh: true })).sources[0]!;
+    assert.match(refreshed.refreshError!, /Corpus refresh failed/);
+    assert.equal(refreshed.record!.navigation!.complete, false);
+    assert.ok(refreshed.refreshChanges!.includes("navigation"));
+    await assert.rejects(service.sourceProcessingStatus(undefined, { detail: "record" }), /requires one source/);
+    await assert.rejects(service.sourceProcessingStatus(source, { refresh: "true" }), /boolean refresh/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
 
 test("readiness stats stay linear and scoped embedding never inspects unrelated summaries", async t => {
   const root = await fixture();
@@ -316,7 +383,12 @@ test("full read, update and embedding checks invalidate metadata-hidden changes 
       assert.equal((await readSourceRegistry(root)).sources[source]!.sourceSha256, old.sourceSha256,
         "routine registration may defer a change hidden by matching metadata");
       if (boundary === "read") {
-        assert.equal((await new ManagedToolService(root, async () => {}).sourceProcessingStatus(source)).sources[0]!.state, "stale");
+        const service = new ManagedToolService(root, async () => {});
+        assert.equal((await service.sourceProcessingStatus(source)).sources[0]!.state, "stale");
+        assert.equal((await readSourceRegistry(root)).sources[source]!.sourceSha256, old.sourceSha256);
+        const refreshed = (await service.sourceProcessingStatus(source, { refresh: true })).sources[0]!;
+        assert.equal(refreshed.state, "stale");
+        assert.ok(refreshed.refreshChanges!.includes("sourceSha256"));
       } else if (boundary === "update") {
         await assert.rejects(updateSourceNavigation(root, source, old, { description: "old reading" }), /version changed/);
       } else {
@@ -382,9 +454,9 @@ test("OCR status distinguishes unresolved published text and points to the resol
       await writeFile(path.join(root, registryRelative), JSON.stringify(registry));
       for (const scope of [undefined, source]) {
         const item = (await service.sourceProcessingStatus(scope)).sources[0]!;
-        assert.equal(item.state, "canonically_complete");
+        assert.equal(item.state, count === 0 ? "partial" : "canonically_complete");
         assert.equal(item.unresolvedPages, count ?? null);
-        assert.equal(item.nextAction, count === 0 ? "Read the canonical text and finish or recheck the combined summary and description; report with editorlm_update_source_record." : "editorlm_get_source_unresolved_pages");
+        assert.equal(item.nextAction, count === 0 ? "Inspect missing coverage with an available local tool and submit editorlm_submit_source_coverage; registration is not format support." : "editorlm_get_source_review_queue");
       }
     }
   } finally { await rm(root, { recursive: true, force: true }); }
@@ -638,6 +710,8 @@ test("PDF recovery preserves published OCR products after stat or hash failure",
       record.navigation = {version: {sourceSha256: record.sourceSha256!, canonicalTextSha256: canonicalHash},
         summaryKind: "combined", complete: true, description: "Scanned evidence", context: "general",
         generalSummaryPath: summary, summaryHashes: {[summary]: await fileSha256(path.join(root, summary))}};
+      await saveSourceRegistry(root, registry);
+      publishFixtureCoverage(record);
       await saveSourceRegistry(root, registry);
       const before = structuredClone(record);
       const info = await stat(target);

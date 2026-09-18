@@ -28,5 +28,7 @@ test("Word finalization defaults to viewing, honors no-open, and rejects unknown
   assert.equal(calls.length, 3);
   await service.finalizeWord("work/existing.docx", undefined, undefined, "none", true);
   assert.ok(calls[3].args.includes("--render-only"));
+  await service.finalizeWord("work/existing.docx", undefined, "sources/templates/chosen.docx", "none", true);
+  assert.ok(calls[4].args.includes("--template"));
   await assert.rejects(service.finalizeWord("work/existing.docx", "work/new.docx", undefined, "none", true));
 });

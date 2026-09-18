@@ -43,7 +43,7 @@ description: Cloud-managed workflow for converting an approved source scope into
 
 ## 3. Complete
 
-1. Produce canonical text and follow [Summary policy](references/corpus-map.md#summary-policy). Create one combined `GENERAL_SUMMARY.md` only when required.
+1. Produce canonical text, resolve the reported coverage gaps using the [Convertible sources](references/convertible-sources.md) fallback procedure, and follow [Summary policy](references/corpus-map.md#summary-policy). Coverage must be explicitly published for the checked source version and approved scope; status reads never create or renew it. Create one combined `GENERAL_SUMMARY.md` only when required.
 2. Use `editorlm_get_source_processing_status` for the version; submit description and completion with the policy-appropriate fields through `editorlm_update_source_record` as described in [Registry updates](references/corpus-map.md). Do not edit the registry or generated map.
 3. Immediately activate `editorlm-embedding` and embed the exact completed source paths under the installation consent; do this before reporting source processing as finished.
 4. If pages remain unresolved: record them, use Resolve Unclear Sources, and do not mark the source complete.

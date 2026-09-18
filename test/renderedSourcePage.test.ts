@@ -15,9 +15,35 @@ test("real Python source renderer contract and image geometry", async () => {
 });
 
 test("viewing arguments cannot override bridge operation or invoke OCR", () => {
-  assert.throws(() => renderedToolArguments(false, { source: "sources/a.pdf", page: 1, operation: "start_source_ocr" }), { code: "invalid_tool_request" });
-  assert.deepEqual(renderedToolArguments(false, { workspace_root: "project", source: "sources/a.pdf", page: 1, mode: "review" }), { source: "sources/a.pdf", page: 1, mode: "review" });
-  assert.throws(() => renderedToolArguments(true, { source: "sources/a.pdf", page_start: 1, page_end: 10, mode: "review" }), { code: "invalid_tool_request" });
+  assert.throws(() => renderedToolArguments({ source: "sources/a.pdf", page: 1, operation: "start_source_ocr" }), { code: "invalid_tool_request" });
+  assert.deepEqual(renderedToolArguments({ workspace_root: "project", source: "sources/a.pdf", page: 1, mode: "review" }), { source: "sources/a.pdf", page: 1, mode: "review" });
+  assert.throws(() => renderedToolArguments({ view_kind: "sheet", source: "sources/a.pdf", page_start: 1, page_end: 10, mode: "review" }), { code: "invalid_tool_request" });
+});
+
+test("unified view dispatch strips its selector and rejects mixed requests before rendering", async () => {
+  const calls: unknown[][] = [];
+  const service = {
+    getRenderedPage: async (...args: [string, number | undefined, Record<string, unknown>]) => { calls.push(args); return { images: [] }; },
+    getSourceContactSheet: async (...args: [string, number, number, Record<string, unknown>]) => { calls.push(args); return { images: [] }; },
+  };
+  const base = { operation: "get_rendered_source_page", source: "sources/a.pdf" };
+  await dispatchRenderedRequest(service, { ...base, page: 2, mode: "review" });
+  await dispatchRenderedRequest(service, { ...base, view_kind: "page", asset_id: `asset-${"a".repeat(64)}`, source_sha256: "b".repeat(64) });
+  await dispatchRenderedRequest(service, { ...base, view_kind: "sheet", page_start: 1, page_end: 3, source_sha256: "b".repeat(64) });
+  assert.deepEqual(calls, [
+    [base.source, 2, { mode: "review" }],
+    [base.source, undefined, { asset_id: `asset-${"a".repeat(64)}`, source_sha256: "b".repeat(64) }],
+    [base.source, 1, 3, { source_sha256: "b".repeat(64) }],
+  ]);
+  for (const invalid of [
+    { view_kind: "other", page: 1 }, { page: 1, page_start: 1 },
+    { view_kind: "sheet", page_start: 1, page_end: 3, page: 1 },
+    { view_kind: "sheet", page_start: 1, page_end: 3, asset_id: `asset-${"a".repeat(64)}` },
+    { view_kind: "sheet", page_start: 1, page_end: 3, crop: {} },
+    { view_kind: "sheet", page_start: 1 },
+    { page: 1, asset_id: `asset-${"a".repeat(64)}` },
+  ]) assert.throws(() => dispatchRenderedRequest(service, { ...base, ...invalid }));
+  assert.equal(calls.length, 3);
 });
 
 test("managed render launch, lease release and MCP image pairs", async () => {
@@ -38,7 +64,7 @@ test("managed render launch, lease release and MCP image pairs", async () => {
     assert.equal(response.structuredContent.images[0].source, "sources/test.png");
     assert.ok(Buffer.byteLength(JSON.stringify(response)) < 10_000_000);
     assert.deepEqual(await fs.readdir(path.join(root, ".editorlm/tmp/render/.leases")), []);
-    const sheet = await dispatchRenderedRequest(service, { operation: "get_source_contact_sheet", source: "sources/test.png", page_start: 1, page_end: 1 });
+    const sheet = await dispatchRenderedRequest(service, { operation: "get_rendered_source_page", view_kind: "sheet", source: "sources/test.png", page_start: 1, page_end: 1 });
     assert.equal(sheet.images[0].mimeType, "image/jpeg");
     await assert.rejects(service.getRenderedPage("sources/test.png", 1, { rotation: 42 }), { code: "invalid_render_request" });
     const ocr = path.join(root, ".editorlm/processed/test/ocr");

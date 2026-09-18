@@ -36,7 +36,9 @@ Implemented. `extract-source.py` extracts selectable text locally with `pypdf` a
 
 ### Stage 6.5 — DOCX
 
-Implemented. `extract-source.py` uses `python-docx` to preserve heading level, paragraphs, document-order tables, and paragraph/table-row locations. Automated coverage includes headings, a paragraph, a table, and row locations. Footnotes, comments, and complex Word features remain follow-up evaluation cases.
+The original basic DOCX extractor is superseded locally by `docx_source.py`, called by `extract-source.py`. It inventories OOXML parts, preserves paragraph/table/story locations (including nested/merged tables, text boxes and referenced notes), and records unsupported components as explicit coverage gaps. Current-view extraction excludes deleted content and comments while retaining their inventory decisions. Image assets and visual occurrences have separate identities; Writer or original-image review publishes verified content through the shared visual queue. Plain text with zero visual assets still requires a valid inventory and explicit coverage, but does not require rendering.
+
+The binding specification is [plan 19](../Document_plan/implementation/19_DOCX_Visual_Coverage.md); implementation, experiments and remaining acceptance gates are tracked in [group 11](<../Rearange tools/11_DOCX_Visual_Tools.md>). Inventory/binding v5, coverage `docx:7` and Writer policy v6 are local development contracts, not a claim of installed-host acceptance or release. Legacy records require approved reprocessing; setup does not convert sources automatically.
 
 ### Stage 6.6 — PPTX
 

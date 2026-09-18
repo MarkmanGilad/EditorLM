@@ -1,6 +1,7 @@
 import { ManagedServiceUnavailableError, managedServiceOutageMessage } from "../gateway/managedServiceTransport.js";
 
 const publicMessages: Record<string, string> = {
+  managed_service_update_required: "The EditorLM service is returning guidance older than this client's tool contract. Contact the EditorLM operator to update the matching guidance or capability release, then retry. Do not use the obsolete instructions; existing project data is unchanged.",
   internal_error: "EditorLM could not complete the request. Retry, and contact support if the problem continues.",
   tool_error: "The EditorLM tool request failed. Retry, and contact support if the problem continues.",
   bridge_error: "The EditorLM operation failed. Check its status before retrying; the cause could not be determined.",

@@ -780,7 +780,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       ? await discoverSourceInventory(root)
       : undefined;
     const basicProcessing = sourceInventory && root
-      ? await getBasicProcessingSummary(root.fsPath, sourceInventory.unprocessed.map((source) => source.path))
+      ? await getBasicProcessingSummary(root.fsPath, [...sourceInventory.unprocessed, ...sourceInventory.unsupported].map((source) => source.path))
       : undefined;
     const primaryAction = getPrimaryInitializationAction(snapshot);
 

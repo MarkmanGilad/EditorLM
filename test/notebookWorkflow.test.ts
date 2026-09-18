@@ -45,12 +45,10 @@ test("notebook extraction, asset viewing, publication, readiness and embedding u
     const summary = `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`;
     await fs.mkdir(path.dirname(path.join(root, summary)), { recursive: true });
     await fs.writeFile(path.join(root, summary), `Stored code and red rectangle; output 1 truncated in cell 1. [L1-L${read.totalLines}]`);
-    await updateSourceNavigation(root, source, read.version, { description: "Notebook", generalSummaryPath: summary, context: "Test", complete: true });
-    assert.equal((await service.sourceProcessingStatus(source)).sources[0].state, "complete");
-    const embedded = await loadEmbeddableSources(root, [source]);
-    assert.equal(embedded.length, 1);
-    assert.match(embedded[0].text, /A red rectangle/);
-    assert.doesNotMatch(embedded[0].text, /second|base64/);
+    await assert.rejects(updateSourceNavigation(root, source, read.version, { description: "Notebook", generalSummaryPath: summary, context: "Test", complete: true }));
+    await updateSourceNavigation(root, source, read.version, { description: "Notebook", generalSummaryPath: summary, context: "Test", complete: false });
+    assert.equal((await service.sourceProcessingStatus(source)).sources[0].state, "partial");
+    await assert.rejects(loadEmbeddableSources(root, [source]), /not complete/);
     const before = (await readSourceRegistry(root)).sources[source]!.lastProcessed;
     await service.extractSource(source, { max_output_lines: 1 });
     assert.deepEqual((await readSourceRegistry(root)).sources[source]!.lastProcessed, before);
@@ -63,6 +61,13 @@ test("notebook extraction, asset viewing, publication, readiness and embedding u
     assert.equal(changedQueue.pendingCount, 1);
     assert.equal(changedQueue.items[0].previousReview.text, "A red rectangle");
     assert.equal(changedQueue.items[0].previousReview.requiresContextCheck, true);
+    await service.submitSourceVisualReview(source, { version: changedQueue.version, location_map_sha256: changedQueue.locationMapSha256,
+      element_id: changedQueue.items[0].elementId, status: "reviewed", note: "Rechecked unchanged image context", reviewed_text: "A red rectangle", text_origin: "visual_description" });
+    const final = await readSourceText(root, source, { max_lines: 300, max_chars: 40000 });
+    await fs.writeFile(path.join(root, summary), `Complete stored code, outputs and red rectangle. [L1-L${final.totalLines}]`);
+    await updateSourceNavigation(root, source, final.version, { description: "Notebook", generalSummaryPath: summary, context: "Test", complete: true });
+    const embedded = await loadEmbeddableSources(root, [source]);
+    assert.match(embedded[0].text, /second/); assert.match(embedded[0].text, /A red rectangle/);
     assert.deepEqual(await fs.readFile(path.join(root, source)), original);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });

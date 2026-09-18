@@ -47,10 +47,10 @@ Each VS Code window writes a bridge descriptor containing a random secret, PID, 
 
 | Tool | Purpose and behavior |
 | --- | --- |
-| `editorlm_quote_embedding` | Creates a local 15-minute quote for exact current sources/chunks; no provider request. |
+| `editorlm_quote_embedding` | `mode: estimate` counts all selected complete input without account/index/quote creation; `mode: quote` saves a quote for changed input with allowance and expiry. Neither calls the provider. |
 | `editorlm_embed_sources` | Executes one saved quote, sends only changed chunk text, checkpoints batches, recovers uncertain completion, and stores vectors locally. |
 | `editorlm_embedding_status` | Reports indexed source/chunk counts, stale sources, model, and cached account snapshot. |
-| `semantic_search_sources` | Embeds a bounded query when not cached, ranks local vectors, and returns compact source/location pointers and excerpts. |
+| `semantic_search_sources` | Filters ineligible/stale chunks before ranking, embeds a bounded query when needed, rechecks currentness, and returns results plus explicit excluded-source diagnostics. |
 
 ### Optional medical lookup
 
@@ -63,8 +63,7 @@ Each VS Code window writes a bridge descriptor containing a random secret, PID, 
 | Tool | Purpose and behavior |
 | --- | --- |
 | `editorlm_open_project_file` | Opens an existing safe workspace-relative file; Markdown uses the maintained RTF editor. |
-| `editorlm_get_source_processing_status` | Reconciles and returns current registered state for one source or aggregate readiness. |
-| `editorlm_get_source_record` | Returns one validated registry record when status is insufficient. |
+| `editorlm_get_source_processing_status` | Read-only readiness inspection by default; `refresh` explicitly reconciles state. `detail` selects summary or full record. |
 | `editorlm_read_source_text` | Reads bounded canonical line ranges or searches within one approved source, with exact locations, version, and continuation. |
 | `editorlm_correct_source_text` | Publishes a complete approved correction for a direct-text source, preserving the original and invalidating derived summaries. |
 | `editorlm_update_source_record` | Atomically reports versioned description, summary policy, summary paths/coverage, medical progress, and completion; tool stamps protected metadata and refreshes corpus. |
@@ -75,21 +74,19 @@ Each VS Code window writes a bridge descriptor containing a random secret, PID, 
 
 | Tool | Purpose and behavior |
 | --- | --- |
-| `editorlm_extract_source` | Converts one approved supported non-visual source into canonical text and location map. |
+| `editorlm_extract_source` | Converts an approved source into canonical text, typed locations and format inventories; writes processing state and invalidates affected derived artifacts. Extraction does not approve coverage. |
+| `editorlm_submit_source_coverage` | Publishes explicit version-bound coverage and alternative text with provenance; unknown content remains a gap. |
 | `editorlm_start_source_ocr` | Starts asynchronous OCR, whole-source agent vision, or selected-page agent vision with validated page/language scope. |
-| `editorlm_get_source_review_queue` | Returns the pending page-review manifest after OCR/vision preparation. |
-| `editorlm_get_source_unresolved_pages` | Returns unresolved records after completed review for user completion. |
+| `editorlm_get_source_review_queue` | Unified page/visual queue with pending/unresolved filters and resolved history. Each occurrence retains its own decision and source identity. |
 | `editorlm_open_source_page` | Opens an exact original PDF page in the local custom viewer. |
-| `editorlm_get_rendered_source_page` | Returns one registered source page/region image with source/page/version/hash metadata. |
-| `editorlm_get_source_contact_sheet` | Returns a page-navigation sheet; it is not transcription evidence. |
-| `editorlm_submit_source_page_review` | Records one complete confirmed, corrected, or unresolved reviewed page, optionally qualified as user-supplied. |
+| `editorlm_get_rendered_source_page` | Returns a page/crop or `view_kind: sheet` navigation image; supports original assets and DOCX Writer derivatives with separate identities. Viewing records no review. |
+| `editorlm_submit_source_page_review` | Records page review or up to 50 visual occurrence decisions atomically. `confirmed` is allowed only for OCR-mode pages; agent vision requires complete transcription or unresolved. |
 | `editorlm_complete_source_review` | Requires every queue item, then atomically publishes reviewed canonical text and locations. |
 
 ### Estimates and delivery
 
 | Tool | Purpose and behavior |
 | --- | --- |
-| `editorlm_estimate_embedding_tokens` | Counts deterministic chunks/tokens for completed sources without sending provider data. |
 | `editorlm_build_evidence_pdf` | Builds an evidence packet and mapping from a validated approved selection file under the project. |
 | `editorlm_finalize_document` | Converts delivery Markdown to managed HTML or PDF under `work/`. |
 | `editorlm_finalize_word` | Creates or render-checks a DOCX using Word when available or the validated fallback; supports controlled open destination. |
@@ -102,7 +99,7 @@ Each VS Code window writes a bridge descriptor containing a random secret, PID, 
 | `get_project_tool_guide` | Fetches the complete platform-specific tool contract. |
 | `get_skill` | Fetches one exact authorized complete managed skill and its declared references. |
 
-The MCP server advertises 32 tools when the medical capability is enabled and 31 otherwise.
+The current local MCP server advertises 29 tools when the medical capability is enabled and 28 otherwise. Local acceptance and release/host acceptance are tracked separately.
 
 ## Managed Python tools
 
@@ -113,7 +110,11 @@ These source files live under `resources/project-shell/tools/` and are copied by
 | `project_layout.py` | Shared layout-version and canonical evidence-path checks used by Python tools; kept in parity with TypeScript. |
 | `runtime_guard.py` | Requires the configured private EditorLM runtime and rejects unsupported direct/source-tree execution. |
 | `registry_state.py` | Python side of shared registry locking, fingerprinting, summary-policy invalidation, corpus rendering, and atomic state publication. |
-| `extract-html.py` | Specialized deterministic HTML extraction with cleaned text, link destinations, headings/anchors, locations, registry/log publication. |
+| `html_source.py` | HTML extraction and bounded component inventory used by the shared extraction entry point. |
+| `docx_source.py` | DOCX OOXML inventory, selected-view text, logical locations, visual occurrences and dependency identities; unrecognized content remains explicit. |
+| `notebook_source.py` / `pptx_source.py` | Notebook/slide extraction and visual inventories; notebook code is never executed. |
+| `office_renderer.py` | Isolated LibreOffice rendering with format-specific policies, source/environment provenance and private-copy preparation. |
+| `visual_source_contract.py` / `source_coverage.py` | Versioned visual/coverage contracts and explicit completion gates, paired with TypeScript validators. |
 | `extract-source.py` | Main converter for HTML, RTF, CSV, XLSX/XLS, PDF, DOCX, and PPTX; emits canonical text and format-aware locations, validates source version, and publishes state. |
 | `ocr-source.py` | OCR/vision preparation and completion engine: renders pages, runs private Tesseract, parses TSV, scores anomalies, builds review queue, consumes corrections, and publishes canonical text only after complete review. |
 | `render-source-page.py` | Renders safe page/crop/contact-sheet images from registered source snapshots; validates bounds, manages cache/leases, and limits output. |
@@ -121,7 +122,9 @@ These source files live under `resources/project-shell/tools/` and are copied by
 | `evidence_pdf.py` | Validates schema 3/4 selection, renders cover/index HTML, invokes LibreOffice, copies original pages, adds bookmarks/internal links, and verifies annotations/page signatures. |
 | `finalize-document.py` | Validates `work/` Markdown, removes internal managed HTML, renders safe HTML, and converts to PDF with available managed renderer. |
 | `finalize-word.py` | Uses Windows Word automation when available, otherwise Pandoc fallback; validates DOCX, template, open mode, PDF export, and review rendering. |
-| `build_hebrew_docx.py` | Builds mixed Hebrew/English DOCX content from Markdown into a template, preserving styles, bidirectional runs, numbering, and package structure. |
+| `docx_creation.py` | Private Pandoc-output normalization used by active Word finalization; never a general in-place document repair tool. |
+| `docx_validation.py` / `document_validation.py` | Read-only structural validation for existing/generated DOCX and HTML/PDF deliverables. |
+| `local_document_links.py` | Bounded local reference inspection shared by delivery validators. |
 
 ## Source conversion details
 
@@ -132,7 +135,7 @@ These source files live under `resources/project-shell/tools/` and are copied by
 - CSV records row/column locations and normalized cell text.
 - XLSX/XLS records workbook sheet/cell/row/column locations and stable displayed values.
 - Selectable PDF records page ranges and text.
-- DOCX records paragraphs/headings/tables and document locations.
+- DOCX records body/table/textbox/story text, selected chart/diagram labels, component gaps and distinct visual occurrences with original logical locations. Writer pages are derivative locations, never original PDF pages. Resolved reviews require a verified occurrence mapping or eligible original-image review; changed evidence or Writer environment blocks readiness.
 - PPTX records slides and element text.
 
 Conversion publishes `parsed-text.txt`, `location-map.json`, registry state, and processing log. It does not summarize or embed; those remain agent/tool orchestration steps.
@@ -141,7 +144,7 @@ Conversion publishes `parsed-text.txt`, `location-map.json`, registry state, and
 
 OCR is deliberately asynchronous. `start_source_ocr` launches a detached managed job and returns a processing state. The agent may start another separately approved source, then polls status. When ready, every queued page is visually inspected in batches of at most ten.
 
-The queue is tied to a source SHA-256 and immutable page snapshots. Render requests must retain that version; a changed current source cannot replace the reviewed snapshot. Corrections are append-only JSONL records with unique item IDs, except a previously unresolved item may receive one later full correction. Completion requires each queued item to be resolved as confirmed, corrected, or unresolved.
+The queue is tied to a source SHA-256 and immutable page snapshots. Render requests must retain that version; a changed current source cannot replace the reviewed snapshot. Unknown item IDs are errors. Completion records every item; confirmed resolves OCR-mode items only, corrected supplies complete transcription, and unresolved preserves a limitation that blocks full readiness. Visual decisions use the same queue with separate occurrence IDs and publication contracts.
 
 Tesseract output is a draft. The agent, not OCR confidence alone, decides the reviewed text. Handwriting uses the specialized transcription guidance. Unresolved content remains qualified and blocks full source completion/embedding until handled.
 
@@ -149,7 +152,7 @@ Tesseract output is a draft. The agent, not OCR confidence alone, decides the re
 
 Evidence selection is a user-approved JSON manifest. The tool verifies every source hash and page, rejects duplicates and output outside `work/`, snapshots originals, creates cover/index pages, assembles original PDF pages without modifying them, adds internal navigation, and publishes a mapping under `.editorlm/knowledge/evidence/`. A PDF plus mapping is one transactional pair.
 
-HTML/PDF finalization starts from Markdown under `work/`. Word finalization can use a protected starter/template and Windows Word's HTML import, then save/export and render for review. The fallback produces DOCX through Pandoc and the managed Hebrew builder. Every path and format is validated; temporary files stay under `.editorlm/tmp/`.
+HTML/PDF finalization creates from Markdown or validates an existing supported deliverable without modifying it. Word finalization uses the active Word/Pandoc paths, private normalization and structural validation before publication; render-only validation does not repair the original. The retired Hebrew builder is no longer installed. Temporary files stay under `.editorlm/tmp/`; visual verification requires actual inspection of available rendered output.
 
 ## Safety and recovery
 
@@ -198,3 +201,7 @@ HTML/PDF finalization starts from Markdown under `work/`. Word finalization can 
 The unshipped candidate registers `.ipynb` as a converted source and extracts stored cells, bounded text outputs and image assets without execution. `editorlm_extract_source.notebook_output_limits` controls re-extraction limits. `editorlm_get_rendered_source_page` accepts either a page/slide or a registered `asset_id`; the visual queue and submission tools record occurrence-specific decisions and publish qualified visual readings into versioned canonical text.
 
 Notebook completion requires current visual coverage and the existing summary policy. Truncated text remains visibly marked and does not itself block completion; omitted content is not evidence. PPTX remains partial because the Impress/PowerPoint Hebrew comparison has not passed fidelity acceptance. SVG viewing is explicitly unavailable pending a safe Draw route. Slide/cell citations open the original file with a readable unit label, without invented fragments. These behaviors await installed-host acceptance and publication; the live service still uses catalog 63's interim PPTX rule.
+
+## Public repository inspection and acquisition
+
+The managed `editorlm-github-projects` skill uses existing Git/network tools for approved public-repository inspection and acquisition. Inspection stays under `.editorlm/tmp/`; approved evidence files retain relative paths under `sources/retrieved/github.com/<owner>-<repo>/` and record pinned provenance through `editorlm_update_source_record.fields.acquisition`. Source Processing owns conversion, summaries and embedding. The 2.2.9 client already bundles the envelope; local catalog 69 and signed core 2.2.0 activate it only after coordinated publication. Live-host/network acceptance and publication are still pending.

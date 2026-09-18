@@ -22,6 +22,8 @@ description: Cloud-managed workflow for answering questions from processed sourc
 
 ## 3. External material
 
+- For public repository questions or acquisition, use `editorlm-github-projects` when available; otherwise report that capability unavailable.
+
 1. Ask approval for focused web search or download.
 2. Save candidates under `work/retrieved/<site>/`; they are not evidence.
 3. Move an approved original to `sources/retrieved/<site>/`, then wait for registration and processing.

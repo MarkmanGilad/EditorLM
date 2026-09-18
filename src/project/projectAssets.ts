@@ -11,18 +11,26 @@ const MEDICAL_EVIDENCE_INDEX = "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md";
 
 const assetRoot = path.join(__dirname, "..", "..", "..", "resources", "project-shell");
 const managedToolAssets = [
-  "extract-html.py",
+  "html_source.py",
+  "pdf_source.py",
+  "docx_source.py",
+  "xlsx_source.py",
+  "xlsx_inventory_contract.py",
   "extract-source.py",
   "notebook_source.py",
   "pptx_source.py",
   "office_renderer.py",
   "visual_source_contract.py",
+  "source_coverage.py",
   "ocr-source.py",
   "render-source-page.py",
   "build-evidence-pdf.py",
   "evidence_pdf.py",
   "finalize-document.py",
-  "build_hebrew_docx.py",
+  "docx_validation.py",
+  "document_validation.py",
+  "local_document_links.py",
+  "docx_creation.py",
   "finalize-word.py",
   "project_layout.py",
   "runtime_guard.py",
@@ -63,6 +71,26 @@ export async function refreshManagedProjectMap(projectRoot: string, layoutVersio
 export async function refreshManagedTools(projectRoot: string): Promise<void> {
   const targetDirectory = path.join(projectRoot, ".editorlm", "tools");
   await fs.mkdir(targetDirectory, { recursive: true });
+  // Retire only the known shipped implementation; preserve edits and links.
+  const retiredTools: Record<string, string[]> = {
+    "extract-html.py": ["fef4f19065b347fbe61822736bec1dfdc90fa4e569adf2b7471becb3c35075ff",
+      "3e51d0ac4f2418fafaf3ef983d3a14e759ca8af05e9daf3796afab38c891f7fa",
+      "8d2e43bf7f3aee71ba5caebfd23717861b32c5b2e3ec86f47897ee07817aac94"],
+    "build_hebrew_docx.py": ["19624e74a9ddf1b5918da98f66a208faa99a60fb2776d9bfcd870bb3220ace5c"],
+  };
+  for (const [name, hashes] of Object.entries(retiredTools)) {
+    const retired = path.join(targetDirectory, name);
+    const old = await fs.lstat(retired).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+      return undefined;
+    });
+    if (old?.isFile() && !old.isSymbolicLink()
+      && await fs.realpath(targetDirectory) === path.join(await fs.realpath(projectRoot), ".editorlm", "tools")) {
+      const content = (await fs.readFile(retired, "utf8")).replace(/\r\n/g, "\n");
+      // Explicit implementations from Git history; never infer ownership from a name.
+      if (hashes.includes(sha256(content))) await fs.unlink(retired);
+    }
+  }
   await Promise.all(managedToolAssets.map((fileName) =>
     fs.copyFile(path.join(assetRoot, "tools", fileName), path.join(targetDirectory, fileName)),
   ));

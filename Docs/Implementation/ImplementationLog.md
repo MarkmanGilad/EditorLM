@@ -1,5 +1,611 @@
 # EditorLM Implementation Log
 
+## 2026-09-18 — Read-only managed deployment preflight
+
+- Inspected deployment_main/release_skill guards. Normal protected CI requires a clean exact main/origin commit; the limited wording publisher cannot accept this already-versioned mixed change set. Recorded both constraints and the requirement to make a compatible client available before catalog 112 forces old clients to update.
+- No state-changing deployment/Git action. Existing approval covers local installation only; publication remains pending.
+
+## 2026-09-18 — Compatibility fix verified and installed
+
+- Full regression after the compatibility change: 695 tests, 694 passed, zero failures, one optional deployed-accounting skip; 137 service tests passed. Word/evidence-render flags enabled outside sandbox; no policy change.
+- Verified and installed `.test-runtime/editorlm-2.2.48.vsix` under existing local-install approval. SHA-256 `fbbccbdc320e034b2f59c886cc6a1c955331c8359cb6d887ac4f145eea5bdabb`. Installed-code smoke passed PDF extraction/status/queue and 28-tool listing under both host arguments. Installed guide client rejected obsolete content and accepted matching content with injected test transport.
+- Catalog bodies remain 112 locally; last public health read was 68. No service publication, live agent acceptance, EXE release or release commit claimed. Matching service availability is now the remaining host-acceptance prerequisite.
+
+## 2026-09-18 — Reject obsolete managed bodies on a newer client
+
+- Added body-version floors for workflow, guide and known skills in all three gateway clients, after existing response-integrity checks. The curated error identifies the required service/capability update without returning obsolete body text. Newer compatible bodies remain accepted; client-too-old rejection is preserved.
+- Bumped local client/lock to 2.2.48 for the next approved VSIX update. No managed-body or catalog change. Compilation and ten focused tests passed; full host-session regression is running before reinstallation. Installed client remains 2.2.47 for now; no service publication.
+
+## 2026-09-18 — Approved local installation and live-catalog mismatch
+
+- After explicit approval, used cached vsce 3.9.2 to package client 2.2.47 into `.test-runtime/editorlm-2.2.47.vsix`; isolated VSIX checks passed. Verified and installed the existing Office viewer 0.86.5 dependency, then installed the client. No downloads, publication or release-installer replacement.
+- SHA-256 `26b01e563119431c3165dbf72bbbf372015c02ef3971ee24f9f95e720b1227f1`; all 612 installed files matched (VS Code manifest metadata excluded). Installed-module extraction/status/queue smoke and MCP listing under both host arguments passed in a synthetic project, without providers or actual agent conversations.
+- Public `/healthz` reports catalog 68; local catalog is 112. Inspection found no reverse managed-body version floor in the installed clients. Reopened the mismatch acceptance requirement for implementation; no publication to hide this gap, no claim that live host acceptance passed.
+
+## 2026-09-18 — Installed-host protocol and packaging preflight
+
+- Prepared nine concrete host scenarios in Acceptance_Audit.md, including source-state preservation, mismatched client/catalog, OCR/visual review, estimate, partial evidence and delivery. Actual host execution remains unperformed.
+- Capability publication metadata check passed. Found existing cached vsce 3.9.2 and ran `vsce ls --no-dependencies` without downloading or packaging. Checked exclusion of development/private paths and retired tools, and inclusion of current PDF/DOCX/XLSX/HTML/coverage modules. No installation or publication; the separate approval request remains pending.
+
+## 2026-09-18 — Full local regression passed outside sandbox
+
+- `npm test` with the existing service Python and Word/evidence-render flags: 690 tests, 689 passed, zero failed, one optional deployed-accounting check skipped. All 137 service tests passed. Log: `.test-runtime/rearrange-host-regression.log`.
+- The same product code passed Word/DPAPI in the host logon session; no execution-policy change, installation or provider call was needed. Local implementation is ready for installed-host acceptance. EditorLM 2.2.9 remains installed; packaging/installation of 2.2.47 with catalog 112 and live-service acceptance are separate, unperformed actions.
+
+## 2026-09-18 — Windows runtime restrictions isolated
+
+- Verified Word is installed and registered; the sandbox COM probe fails with `0x80070520`. Re-ran the existing Word export/render test outside the sandbox: passed with unchanged DOCX input. Re-ran all 11 DPAPI/account/embedding-key setup tests there: all passed. No execution-policy change or dependency installation.
+- VS Code reports EditorLM 2.2.9 and both agent extensions; this does not validate 2.2.47 in either host. Full local regression with both optional rendering flags enabled is running outside the sandbox. Previous restricted-run failures remain historical evidence, not current product-failure claims.
+
+## 2026-09-18 — Overall local acceptance register
+
+- Added `Docs/Rearange tools/Acceptance_Audit.md`, mapping all 35 tool sections to implementation/test evidence and separating local acceptance from installed-host, upgrade, rollback and release gates. Corrected stale planning-status prose in 00, README and group 05 without changing requirements.
+- Final full regression after the PDF fallback fix: 690 tests, 683 passed, three known DPAPI failures, four skips; 137 service tests passed. Separately enabled the two optional installed evidence-packet render tests: both passed, including schema-4 tables/links and Hebrew covers/index. This was automated render validation, not a new visual inspection.
+- Word and deployed-accounting tests remain unrun; installed-host and release gates remain unverified. No environment-policy change, installation, publication or commit.
+
+## 2026-09-18 — PDF local acceptance audit
+
+- Matched group 13's four implementation steps and acceptance cases to inventory/review/publication code, focused tests, physical render inspection and the fixture pipeline. Added an evidence matrix and recorded local closure in the group plan, map and completion register.
+- No claim of engine OCR accuracy, automatic semantic coverage of arbitrary PDFs, installed-host acceptance or release. Three known DPAPI failures and four full-suite skips remain explicit. Overall Rearange tools audit is still required; no commit, installation or publication.
+
+## 2026-09-18 — PDF fallback transcription projection
+
+- Fixed accepted alternative text remaining falsely queued as missing transcription. Require physical-page location, current hash-bound whole text coverage and the original publication receipt. Reopening text coverage revokes the claim without deleting text; unrelated coverage refresh preserves it. Existing OCR obligations still override it.
+- Compilation and 28 PDF/coverage checks passed. After adding the public queue assertion, all 116 PDF/OCR/workflow checks passed without failures or skips (`group13-alternative-integration.log`). No schema, managed-body, package or release change; local client remains 2.2.47. Full requirement audit remains open.
+
+## 2026-09-18 — PDF independent coverage gaps and fixture acceptance
+
+- PDF adapter 3 prevents old coverage from hiding uninterpreted annotations/resources. The submission guard derives required gaps from the hash-bound inventory, independently of old report contents. Client 2.2.47/catalog 112; processing 1.0.80 and guide 1.0.57.
+- Compilation and 32 focused checks passed, including the eight-case Python wrapper. The previously inspected physical-page/crop/sheet fixture completed the current public processing-to-embedding-input pipeline again; original unchanged, no provider calls. OCR preparation is controlled and attachment closure is specific to the fully known fixture.
+- Full regression completed: 689 tests, 682 passed, three existing DPAPI failures, four skipped; all 137 service tests passed (`.test-runtime/group13-pdf3-regression.log`). The prior vision-review compatibility failure no longer occurs. `git diff --check` passed with line-ending conversion warnings only. Requirement audit remains pending; no group closure, release or commit is claimed.
+
+## 2026-09-18 — Public PDF review and OCR retention
+
+- Connected the existing queue/submission tools to physical PDF appearance review, using source/page/whole-page mapping and shared OCR-before-registry lock order. Transcription and appearance are distinct obligations in one row, with pagination, history and unresolved notes. Kept old OCR registry-pointer reading compatible.
+- OCR completion inventories PDF and retains explicitly verified same-source appearance decisions/text and alternative results. Canonical OCR output uses LF for cross-language range fidelity. Bound PDF visual counts gate completion and survive coverage publication; attachments remain separate.
+- Client 2.2.46/catalog 111; processing 1.0.79, resolve-unclear 1.0.17, guide 1.0.56. Compilation and 64 core checks passed, followed by nine PDF checks after projection refinements, including seven Python cases. The earlier wider run passed 137 service tests and exposed the two old-pointer regressions that the core rerun then verified fixed.
+- The installed mixed-PDF path passed appearance/OCR publication and preserved three unique history pages with attachment coverage still pending. Actual render inspection and full group acceptance remain next; no release or commit.
+
+## 2026-09-18 — Internal PDF page projection and appearance publication
+
+- Added shared physical-page identity and independent transcription/appearance obligations. Same-version OCR confirmed cannot close appearance; legacy vision confirmed remains pending. Explicit whole-page basis is required for resolved appearance, and unresolved notes survive mixed pending states.
+- Added committed-state loader and immutable generation publisher. It verifies source/canonical/map hashes and published review text; write failure preserves the prior registry. Renewals retain independent canonical results, remap unaffected coverage ranges and reopen coverage that depended on replaced text.
+- Compilation and 15 focused Node checks passed, including OCR regressions; eight affected PDF checks passed after range handling. Real PDFs and installed extraction were used; failure, stale-input and no-write-read cases were checked. Public routing and OCR completion integration remain unfinished, so versions/guidance remain 2.2.45/110 and the group is open. No release or commit.
+
+## 2026-09-18 — PDF extraction regression and blank-page fix
+
+- Updated explicit fixture coverage to use the current adapter and aligned service version assertions, with checks that PDF appearance/transcription separation reaches the complete managed payload.
+- Replaced the PDF text-reader mock with a real three-page file. This exposed `/Contents` being optional: the installed pypdf layout reader raised on a blank physical page. Extraction now retains the page inventory and skips text parsing only when no content stream exists; appearance/annotation obligations remain pending.
+- Full run `.test-runtime/group13-extraction-regression-verified.log`: 673/681 passed, four failed, four skipped; 137 service tests passed. Three failures are known DPAPI failures; the fourth is the subsequently fixed blank-page case. Then 76 affected Node tests passed, including installed extraction, reference checks, coverage, source-registry recovery and OCR. Full/release gate is not claimed green. No commit or release.
+
+## 2026-09-18 — PDF inventory connected to extraction and coverage
+
+- Installed `pdf_source.py` and added inventory to PDF selectable extraction (processor 2). Coverage adapter `pdf:2` invalidates old automatic appearance approval: OCR transcription completion alone leaves PDF appearance pending, while image behavior is unchanged. Missing physical-page text and catalog attachments remain explicit gaps.
+- Installed-extractor fixture preserved original bytes and selectable text, retained three page/image occurrences, left the scanned page and attachment incomplete and rejected embedding. Compilation and 31 focused checks passed, including six Python cases. Full regression is recorded separately after completion.
+- Client 2.2.45/catalog 110; source-processing 1.0.78 and guide 1.0.55 explain current coverage behavior without claiming the unfinished visual queue. Next: coordinate OCR/page appearance tasks in the unified queue and publication; group 13 and release gates remain open.
+
+## 2026-09-18 — Group 13 PDF inventory foundation
+
+- Added an uninstalled read-only physical inventory and controlled mixed PDF fixture. Repeated images and Forms retain separate occurrence identities; every physical page requires appearance review, independent of counted graphics/text operators. Cyclic/missing resources and annotations retain explicit gaps. Empty Form resources do not fall back to page resources.
+- Catalog attachment declarations are inventoried without reading their payloads. Name-tree cycles and associated-file declarations preserve independent gaps; catalog-only coverage never asserts absence elsewhere. Bounded traversal and encrypted-input rejection preserve the original.
+- Five Python cases and 13 Node checks passed, including OCR review identity/mode and original PDF navigation. No active product integration or version increment yet; client/catalog remain 2.2.44/109. Next: integrate physical-page appearance and OCR obligations into the unified queue, publication and coverage contracts, followed by full group acceptance.
+
+## 2026-09-18 — Group 12 local acceptance
+
+- Aligned Calc private-copy AlternateContent handling with inventory Fallback selection, including nested branches; missing/duplicate fallbacks reject rendering. Calc derivative identity is version 2; the old real version-1 receipt was rejected. Fresh two-page rendering was visually inspected and the full four-occurrence/coverage/summary/embedding-input probe passed again with unchanged original and no provider calls.
+- Client 2.2.44/catalog 109; source-processing 1.0.77 and guide 1.0.54. Compilation, 20 affected Node checks with 13 XLSX Python checks, managed Python asset installation and 137 service tests passed. The preceding full run had 672/679 passes, three known DPAPI failures and four skips; affected paths and real acceptance were rerun after this change.
+- Group 12 marked locally accepted with bounded renderer/format guarantees. No release or installed-host acceptance; those gates stay open. Group 13 PDF is next.
+
+## 2026-09-18 — XLSX acceptance fixture and broad regression
+
+- Prevented grouped charts from being classified/approved as standalone charts. Active extraction/queue tests preserve absolute-anchor uncertainty and unsupported group decisions; missing-renderer case preserves originals. Eight focused Node checks passed, including eleven Python cases.
+- Actual inspected workbook pipeline completed all four occurrences, independent stored-cell/formula/comment checks, coverage and summary, and produced one embedding input with no provider calls. Original unchanged; receipt is .test-runtime/group12-active-calc-probe/acceptance-result.json. Initial coverage report lacked explicit canonical ranges and was rejected; corrected the fixture report without changing product gates.
+- First full run: 679 tests, 671 passes, four failures, four skips. Corrected CRLF in three managed Python assets; focused install test passed. Full rerun: 672 passes, three known DPAPI failures, four skips (.test-runtime/group12-final-regression-verified.log). Release gate remains open.
+- Group 12 is not yet closed: inventory explicitly selects AlternateContent Fallback while Calc preparation retains alternatives. Confirm and enforce matching branch semantics, then complete the fidelity audit before group 13.
+
+## 2026-09-18 — Legacy XLSX readiness and failed publication
+
+- Passed original source paths into coverage/completion checks, both corpus writers and embedding readiness. XLSX requires its current processor/container/inventory binding even when an old record omitted those fields. Status directs re-extraction without saving; coverage submission cannot renew obsolete XLSX metadata. XLS behavior is preserved.
+- Migration fixture checks legacy complete flags, Python/TypeScript parity, corpus status, read-only status, rejected coverage/embedding and successful re-extraction with four pending occurrences and unchanged source. Chart review fault injection confirms write failure and source mutation leave the previous registry intact.
+- Client 2.2.43/catalog 108; processing 1.0.76 and guide 1.0.53 aligned. Compilation, 84 regression tests, then 26 focused XLSX/MCP tests and 137 service tests passed. Full group acceptance remains open; no release or deployment.
+
+## 2026-09-18 — Active Calc viewing and mapped visual publication
+
+- Existing viewing route now renders XLSX through Calc, labels derivative locations, caches by source/environment/options, and preserves navigation-only sheets. Chart/image submissions require Calc identity and inspected page mapping; Writer identity is rejected. Durable PDF/manifest snapshots and environment checks preserve provenance and project stale reviews read-only. Unsupported objects remain unresolved.
+- Active probe produced two inspected images in .test-runtime/group12-active-calc-probe; first view 11,781ms, source/registry unchanged. Real environment validation and chart submission passed; publication-result.json records canonical Evidence!H2 text, matching retained snapshot and three pending image occurrences. A minimal probe seed initially lacked schemaVersion; fixed only that synthetic seed/harness, not product recovery policy.
+- Client 2.2.42/catalog 107; source-processing 1.0.75 and guide 1.0.52 aligned. Compilation, 59 Node tests with 31 renderer and 10 XLSX Python cases, and 137 service tests passed. No release/group completion; legacy readiness, publication/version/uncertain-location cases and full acceptance remain.
+
+## 2026-09-18 — Controlled Calc rendering of frozen XLSX results
+
+- Added private-copy preparation and SpreadsheetRenderer in the existing Office module. Freeze cell formulas to stored values; preserve string results literally; remove passive hyperlinks and calculation chain; expose hidden sheets in the derivative. Reject missing caches, active/nonpassive external content and unsupported formula/chart-reference contexts before Office.
+- Existing LibreOffice rendered the synthetic workbook in 9,640ms: two pages with chart Alpha=12/Beta=7 and deliberately inconsistent cached result 0.875, plus three image occurrences. Source bytes unchanged; two images inspected. Hidden-sheet A1 is visibly clipped by adjacent B1, so full stored text remains authoritative. First probe asserted full PDF text and failed; inspection identified/documented actual display clipping. Receipt: .test-runtime/group12-calc-probe/result.json.
+- Compilation, nine focused Node tests with Python wrappers, and 11 Writer tests passed; three Calc preparation tests reran successfully after adding unsupported formula/reference cases. No active Calc viewing/mapping yet, no group completion or release. Next: connect versioned derivative viewing and occurrence review, then legacy-record and full acceptance checks.
+
+## 2026-09-18 — XLSX direct-image occurrence mapping
+
+- Added conservative plain-image eligibility; seven structural mutations reject crop/effects/transforms/unknown extensions without merging repeated occurrences. Direct embedded-image submission binds source, occurrence/context and exact asset evidence, publishes canonical text and checks evidence on reads and publication. Both map validators accept the positive pipeline and reject eight corrupted review variants.
+- Integration resolves only the hidden-sheet occurrence, retains two pending copies and an unresolved chart, preserves originals and rejects stale queue versions and modified evidence. Coverage gates remain independent. Guidance/schema updated: client 2.2.41/catalog 106, source-processing 1.0.74, guide 1.0.51; XLSX processor 2, XLS unchanged.
+- Compilation, 51 Node, 30 renderer and 137 service tests passed. Two intermediate failures were stale message/count expectations, corrected and rerun. No group acceptance or release: chart rendering, legacy records and full publication/acceptance cases remain.
+
+## 2026-09-18 — XLSX queue and original-asset viewing
+
+- Connected unified XLSX queue and unresolved publication with binding updates. Original shared-image viewing reports individual occurrence locations without claiming layout/mapping verification; chart XML is rejected as visual evidence, changed asset bytes are rejected and originals remain unchanged. Added a real renderer fixture test.
+- Corrected guide table placement and aligned MCP/processing guidance with interim capabilities. Client 2.2.40/catalog 105; source-processing 1.0.73 and guide 1.0.50. Compilation, 28 Node, 30 renderer and 137 service tests passed. Initial general-Python renderer invocation lacked pypdfium2; the existing managed rendering runtime passed without installation.
+- Group 12 remains open: resolved occurrence evidence/publication, chart rendering, legacy readiness and full acceptance. No release or deployment.
+
+## 2026-09-18 — Active XLSX extraction and initial readiness gates
+
+- Registered both XLSX modules as managed assets and connected the CLI's XLSX-only path to schema-7 inventory/markers/assets. Publication validates the initial map and writes a source-container discriminator, hash binding and pending visual counts. XLS binary retains its earlier route.
+- Both readiness runtimes enforce the new binding and visual counts for new XLSX publications. Coverage publication updates hashes without resolving pending visuals, and alternative text uses existing source locations or document provenance. The existing chart test now preserves XML-derived data while rejecting completion/embedding until visual review.
+- Compilation passed. The initial 118-test run had 117 passes and one old chart-coverage expectation failure; after integration correction all 20 coverage/inventory tests passed. No release or group completion. Remaining work includes queue/view/submission evidence, legacy XLSX invalidation and guidance alignment before acceptance.
+
+## 2026-09-18 — XLSX initial extraction-map contract
+
+- Added paired initial-map validators requiring exact inventory occurrence locations/context, complete marker/asset and stored-label coverage, no duplicate identities, supported asset paths/hashes, known-sheet cell rows and bounded canonical line spans. Initial maps cannot carry resolved reviews; review evidence remains a separate contract to integrate.
+- The parity test uses real generated extraction output and 14 malformed variants, including missing/duplicate labels, removed occurrences, mismatched context and invented paths. Compilation and three Node tests passed, including six Python fixture/inventory cases.
+- Active CLI publication/readiness remains unchanged until the complete contract is connected. Next: register modules and integrate the active extraction, coverage and visual-review routes without bypassing completion gates.
+
+## 2026-09-18 — XLSX extraction payload with shared image assets
+
+- Added an explicitly selected metadata/assets path to `extract_xlsx`: validates inventory, preserves existing cell output, emits per-occurrence markers and attributed stored chart labels, deduplicates original PNG/JPEG bytes and retains complex/unsupported objects as render candidates. Source and media identities are rechecked.
+- The CLI still calls the prior extraction contract until the new map validator and coverage gates are integrated. This prevents publishing a schema that downstream readiness cannot yet validate. No new active product support or release is claimed.
+- The new fixture checks one media file, three image markers, one chart marker, four identities, original label attribution, hidden-sheet text, unchanged formula-expression behavior and unchanged source. Compilation and 21 focused Node tests passed, including six XLSX Python cases. Next: shared visual-map validation and active publication/readiness integration.
+
+## 2026-09-18 — XLSX alternate branches and attributed stored labels
+
+- A failing inventory test reproduced traversal of an inactive Choice relationship. The walker now selects one Fallback consistently across sheet/drawing/object and label traversal, records the original part/address, leaves missing fallback as an explicit gap and rejects ambiguity.
+- Stored drawing/chart labels retain their original part/address and occurrence parent; they are explicitly unverified visual meaning. Both validators require matching dependency hashes and label identity. Compilation and the paired-contract/fixture Node tests passed, including five Python cases.
+- XLSX integration remains pending; no managed installation, active extraction change, new completion claim or release. Next: connect inventory and canonical markers to the versioned visual contract and coverage gates.
+
+## 2026-09-18 — Paired XLSX inventory validators
+
+- Added structural validators in Python and TypeScript for source/version, unique package parts and occurrences, sheet identity, bounded cells or explicit uncertain locations, dependency hashes and unresolved initial mapping. Inventories do not assert visual approval.
+- A shared fixture matrix accepts the valid inventory and rejects 21 missing/malformed variants in both runtimes; Python also validates the uncertain-anchor/external-image fixture. Compilation and both Node tests passed, including four Python fixture/inventory cases.
+- Product publication/readiness is not yet connected to these validators. Next: finish component/branch handling and integrate inventory, canonical markers and shared visual contracts before enabling XLSX review.
+
+## 2026-09-18 — XLSX OOXML occurrence inventory under development
+
+- Added the uninstalled `xlsx_source.py` inventory module: bounded local ZIP/XML, worksheet/drawing relationships, hidden-sheet metadata, separate anchor/object identities, signed dependencies and explicit uncertain/external-content gaps. Chart identities conservatively include workbook cell/style/shared-string inputs without calculation; unrelated-cell changes may also invalidate them.
+- Four Python cases verify the controlled package, repeated media occurrences, chart data changes preserving cached formula bytes, uncertain anchors and external images. Source bytes remain unchanged. Compilation and eight focused Node tests passed, including the existing DOCX and tabular regressions.
+- The module is not yet installed or connected to extraction, visual schemas, review publication or readiness. Further component/alternate-branch coverage and shared validators are required before integration; group 12 stays open. No version/catalog change or release.
+
+## 2026-09-18 — Group-12 controlled workbook and occurrence contract
+
+- Added a synthetic workbook producer and independent OOXML fixture assertions: one shared media part across three anchors, a chart, hidden-sheet evidence, percent formatting, a comment, a passive external link and an explicitly stored formula result. Existing extraction retains cell text but publishes no visual markers; the test records that baseline without asserting visual support.
+- Documented source-part/drawing/anchor identity, cell versus layout provenance, chart dependencies and publication/coverage separation before schema expansion. Updated group 12, README and Repository Context; XLS binary remains outside this visual extension.
+- Compilation and all three focused fixture/tabular Node tests passed. No product capability or catalog/version change. Next: XLSX OOXML inventory implementation and tests, then extractor/shared-contract integration.
+
+## 2026-09-18 — Group-11 local acceptance closed, release gates retained
+
+- Current-contract measured visual pipeline passed; full `npm test` finished with 671 tests: 664 passed, 3 known Windows DPAPI failures, 4 skipped. All 137 service tests passed within this run. Output: `.test-runtime/group11-final-regression.log`. The same DPAPI paths failed previously when child Windows PowerShell script execution was blocked; no execution-policy change was made.
+- Closed local DOCX acceptance using the requirement/evidence table, supported mapping routes and explicit unresolved behavior. Updated group checklist, README and completion register. Native SmartArt generality, actual font choice, installed-host/upgrade checks and release gate are not claimed complete. No release, deployment or installation.
+- Next: group 12 XLSX inventory, visual queue and publication contracts, preserving group-11 regressions.
+
+## 2026-09-18 — Measured current-contract DOCX acceptance
+
+- Instrumented the two-phase acceptance probe with command timings, render-cache bytes and produced/inspected image counts. Ran a fresh dedicated project under `.test-runtime/group11-measured-acceptance` and actually inspected both full Writer pages and both distinct original images before completion.
+- Extraction 353ms; first/second page requests 12,713/2,530ms; image requests 237/245ms; cache 277,944 bytes. These are command durations including environment checks, not isolated conversion timings or general performance claims.
+- The complete phase passed: five occurrence decisions reached one local embedding input, corrupted retained evidence was rejected, and no provider was called. Resource and acceptance receipts retained with source/derivative identity. Full regression is being rerun before local closure; no release or installation.
+
+## 2026-09-18 — DOCX malformed-package, unsupported-media and font-loss cases
+
+- Added independent malformed-package cases for non-ZIP input, traversal part paths, malformed XML, entity declarations and missing relationship targets. Every rejection preserves the exact input bytes. Unsupported embedded media remains two separate pathless render candidates for its repeated occurrences, with no invented image or review.
+- Extended Writer freshness tests for a removed font and an unavailable font directory. These establish invalidation of previously retained evidence; they do not prove that Writer selected a requested font or avoided substitution during initial rendering.
+- Corrected the new fixture assertion to use the canonical map's absence of a review, rather than the queue's derived status field. Compilation and all seven focused Node tests passed, including 25 Python inventory/fixture cases and 11 Writer cases. No product change or release.
+- Next: consolidate local group-11 acceptance and resource-measurement evidence, retaining host/install gates separately before advancing to group 12.
+
+## 2026-09-17 — DOCX indexed-evidence readiness regression
+
+- Added a dedicated integration test that generates and extracts a real plain DOCX, explicitly publishes synthetic coverage/summary, embeds through a local fake bridge, then independently invalidates the inventory binding, coverage adapter and visual pending count. Each condition excludes the DOCX before ranking, preserves the healthy source result, rejects embedding quotes and preserves original bytes and existing vectors. Direct canonical reading remains available; an all-ineligible scope makes no query-provider call.
+- The test initially lacked the required account-status snapshot; added the ordinary projectStatus call before quoting. Compilation and all 25 embedding-service tests passed without skips. Fixture reporting now uses the current format coverage adapter. No product behavior change, network/provider call or release.
+- Updated group-11 evidence table; remaining local audit concerns failure cases before closure and group 12.
+
+## 2026-09-17 — Group-11 requirement audit and surrounding regressions
+
+- Compared the binding plan-19 requirements with inventory, publication, visual experiments and the current-contract pipeline receipt. Added a requirement/evidence/gap table in group 11. Remaining local proof includes DOCX-specific retrieval with old vectors and precise failure-case coverage; host/install acceptance remains separate and unverified.
+- All 133 focused embedding/notebook/visual-contract/view/project-workflow tests passed without skips; output is `.test-runtime/group11-audit-regression.log`. This does not prove the missing DOCX-specific retrieval case.
+- Replaced the outdated basic DOCX description in format-processing documentation and clarified plan 19's historical baseline versus current implementation. Repository Context updated. No release or deployment; next is the targeted retrieval test before group-11 closure.
+
+## 2026-09-17 — Status checks retained canonical evidence before claiming readiness
+
+- A failing DOCX batch fixture reproduced `canonically_complete` after the Writer environment became invalid even though `canonicalValid` correctly rejected it. Read-only readiness now computes canonical validity independently of navigation completion, reusing that result within the evaluation. Status routes invalid DOCX evidence to visual review and other invalid canonical artifacts to repair instead of summary completion.
+- Extended both 40- and 50-item fixtures to persist controlled coverage, verify the current baseline, invalidate the mocked Writer environment, assert the recovery action and confirm registry bytes remain unchanged. This tests status routing, not actual renderer fidelity.
+- Compilation and all 89 focused registry/coverage/visual/summary/MCP tests passed. No release/version bump or deployment. Group 11 remains open for the final requirements audit before group 12.
+
+## 2026-09-17 — Resolve unclear visual content through the unified queue
+
+- Resolve Unclear Sources now queries page and visual items together, follows cursors and checks aggregate readiness rather than treating an empty unresolved page queue as permission to embed. DOCX/PPTX/notebook items retain original logical locations and route to Source Processing and visual submission; user descriptions cannot verify unseen content or use OCR completion to close a visual gap.
+- Preserved the completion document and page correction origin/history rules. Local catalog 104, resolve-unclear-sources 1.0.16, minimum client 2.2.39. All 137 service tests passed, including the served-payload regression. No deployment or release; work continues on codex/rearrange-tools.
+- Next: correct source-status handling of stale saved visual evidence and finish group-11 acceptance before group 12.
+
+## 2026-09-17 — Reject ambiguous DOCX extraction fallback
+
+- Reproduced silent selection of the first of two AlternateContent Fallback branches with a failing fixture. The extractor now rejects this ambiguous package consistently in text, linked-label and visual-dependency traversal; missing fallback retains the existing explicit-gap behavior. Original source bytes remain unchanged.
+- TypeScript compilation and all 28 focused Node tests passed, including 23 Python inventory/fixture tests and 11 Writer tests. This is a local extractor correction, not completion of group 11 or a release.
+- Next: continue the remaining group-11 acceptance audit before group 12.
+
+## 2026-09-17 — Positive diagram fallback and documentation audit
+
+- Extended the controlled diagram fixture with a stored VML fallback. Inspected all three pages in `.test-runtime/group11-diagram-fallback-acceptance`: page 3 shows FIRST NODE and SECOND NODE in separate blue boxes with a rightward arrow. Source bytes are unchanged; observations and hashes are recorded in `acceptance.json`. This positively verifies the supported stored-fallback route, not native SmartArt layout-engine fidelity. The previous no-fallback negative case remains unresolved.
+- Added an inventory regression for one grouped fallback occurrence with two distinct original text locations and no inactive diagram dependencies. Compilation and ten focused Node tests passed, including 22 Python inventory fixtures and ten Writer tests.
+- Audited both project-book MCP catalogs against the current server: each now lists exactly the same 29 names. Removed obsolete tool/module entries, documented unified view/queue/status/estimate contracts, current DOCX evidence gates and active delivery modules. Original sources and existing-asset validation remain read-only.
+- Added the required focused `docx-sources.md` managed reference and routed Convertible sources to it, replacing accumulated DOCX paragraphs with coherent inventory/view/publication/policy/completion guidance. Existing service composition loads references whole. Catalog 103/source-processing 1.0.72, minimum client unchanged at 2.2.39; 136 service tests passed before the version-only manifest update. No release.
+- Remaining group-11 audit includes all acceptance requirements, current-contract end-to-end rerun, broad regression and separate host/release gates. Positive fallback acceptance does not erase native-diagram limitations.
+
+## 2026-09-17 — Diagram dependency and negative rendering acceptance
+
+- Added `test/docx_smartart_fixture.py`, a controlled diagram package with data, layout, style, colors and a cached drawing. Inventory retains labels from data and drawing as separate original-part locations and binds all five parts. Changing cached drawing color or layout changes the candidate identity even when labels stay identical.
+- Inspected all three Writer pages in `.test-runtime/group11-smartart-acceptance`. Page 3 contains the explanatory caption but no visible diagram. The original remains unchanged. `acceptance.json` records an unresolved decision and hashes. This is a negative controlled-OOXML case: schema/Word interoperability of this handcrafted fixture was not independently established, so it is not evidence that all valid SmartArt fails and is not positive SmartArt fidelity acceptance.
+- Added installed-extractor/queue integration: stored labels do not resolve the visual candidate, direct-image review is ineligible, reviewed without mapping is rejected, and unresolved has no mapping and cannot produce embedding input. Compilation and ten focused Node tests passed, including 21 Python inventory fixtures and ten Writer tests. No product/version change or release in this increment.
+- Group 11 remains open for a representative positive diagram/fallback case and the remaining requirements audit/current-contract acceptance. The negative case is retained rather than silently treating a successful PDF export as visual verification.
+
+## 2026-09-17 — Writer and extraction select the same alternate view
+
+- A failing renderer fixture showed the private Writer copy retained inactive Choice content while extraction selected Fallback. Current-view preparation now unwraps exactly one supported fallback before rendering and records its original address. Missing/ambiguous fallback fails with `writer_alternate_fallback_unavailable`; inactive branches cannot silently define a different rendered view.
+- Writer cache identity v6 and the persisted-environment validator reject prior-policy mappings. Source inventory remains v5/docx:7; original bytes remain unchanged. Client 2.2.39/catalog 102; source-processing 1.0.71 and guide 1.0.49 require the matching client.
+- Inspected both actual pages in `.test-runtime/group11-alternate-view-acceptance`: VISIBLE FALLBACK TEXT appears on page 1, INACTIVE CHOICE TEXT is absent, and baseline images/VML remain visible. Original source and derivative identities are recorded in `acceptance.json`. This verifies branch agreement, not an untested full SmartArt layout.
+- Ten Python Writer tests, compilation, 15 focused Node tests (including 20 inventory fixtures and 29 Python viewing cases) and 136 service tests passed. No release. Actual SmartArt layout acceptance and the remaining group-11 audit remain open before group 12.
+
+## 2026-09-17 — SmartArt/chart label branch consistency
+
+- A failing SmartArt fixture proved linked-label extraction merged inactive Choice text with the supported Fallback. Linked diagram/chart label traversal now uses the same AlternateContent selection as the main document, records the selected part/address, and exposes a missing-fallback gap without inventing labels. This corrects stored-label extraction; it does not claim visual SmartArt rendering acceptance.
+- Inventory/binding v5, docx:7 and DOCX processor revision 4 reject previous approvals in Python and TypeScript. Client 2.2.38/catalog 101, source-processing 1.0.70 and guide 1.0.48 have matching minimums and guidance. No release or automatic reprocessing.
+- All 20 Python inventory/fixture tests passed. Compilation and 29 of 30 focused Node tests passed initially; a broad test-expectation edit had incorrectly changed the unchanged RTF processor expectation. Restored that expectation; all 16 coverage tests then passed. All 136 service tests passed.
+- Remaining group-11 work includes actual SmartArt rendering acceptance and the requirement audit, followed by final acceptance under the revised contract. Earlier baseline/chart/multipage experiments remain evidence for their recorded versions, not proof of this entire revised contract. No transition to group 12.
+
+## 2026-09-17 — Multipage and repeated-caption mapping acceptance
+
+- Added a controlled mapping fixture: one 58-line paragraph with a floating image, followed by one 45-row table with identical image/caption occurrences in rows 1 and 41. Original logical addresses remain paragraph[1] and table[1]; no page numbers are inferred by inventory or queue.
+- Inspected all three actual Writer pages in `.test-runtime/group11-mapping-acceptance`. Paragraph lines 1–48 are on page 1 and 49–58 on page 2; its floating C FLOAT image appears on page 2. The table spans pages 2–3. Both repeated blue images are clipped to strips by exact paragraph line spacing, so their original image bytes do not prove full visible content in the page context. They remain unresolved for layout-sensitive use. `acceptance.json` binds observations to source/derivative/PDF hashes; source bytes stayed unchanged.
+- Added a publication-contract regression proving identical assets/captions keep independent decisions. A synthetic decision on one occurrence does not resolve its twin; remaining ambiguous items retain no mapping, and readiness/embedding reject completion. The initial assertion incorrectly expected the inventory-only mappingStatus field in the queue; it was corrected to assert the actual pending/no-page/no-review contract.
+- Compilation and all four DOCX visual batch/integration tests passed. This increment adds fixtures/evidence only; no client/catalog change or release. SmartArt and the remaining group-11 acceptance audit are next, before group 12.
+
+## 2026-09-17 — Current-contract DOCX pipeline and real chart acceptance
+
+- Repeated the two-phase pipeline in `.test-runtime/group11-current-contract-acceptance` with inventory/binding v4, docx:6, processor revision 3 and Writer environment identity v5. Inspected both full pages and both distinct eligible original images before submitting three direct-image and two Writer mappings. Independently inspected the seven property roots and pinned their canonical XML hashes; empty bibliography parts still require their separate exact checks.
+- All five distinct occurrences reached canonical text, the summary and one local embedding input. Corrupting a retained image blocked readiness; restoring bytes did not silently renew completion. Explicit renewal restored the one-source input. No embedding provider was called. `acceptance-result.json` records success.
+- Added `build_chart_fixture`: a real clustered-column chart with embedded XLSX transplanted into Word OOXML. Inspected all three Writer pages in `.test-runtime/group11-chart-acceptance`; page 3 showed CONTROLLED CHART, Alpha 12 and Beta 7, two blue columns, value labels and a zero-based axis. Independently read the workbook cells; they agree. Original bytes stayed unchanged. `acceptance.json` binds observations to source/derivative/PDF hashes.
+- A new inventory regression confirms the workbook is part of the candidate hash: changing B2 while leaving cached chart labels unchanged changes the candidate identity. Nineteen Python inventory/fixture tests, compilation and 26 focused Node tests passed. This increment changes acceptance fixtures only, with no client/catalog bump or release.
+- Group 11 remains open for SmartArt and remaining ambiguous/multipage mapping cases, plus remaining acceptance gates; the successful baseline and chart experiments do not prove those cases. Groups 12–13 remain unstarted.
+
+## 2026-09-17 — Unknown Word block components remain explicit gaps
+
+- A failing inventory fixture proved that unknown Word-namespace components outside runs could pass without a component gap. The walker now records those components, including empty objects, while preserving readable descendants and original structural addresses. Property subtree roots are explicit appearance/semantic review gaps; their contents are not claimed fully interpreted.
+- Inventory/binding v4, docx:6 coverage and DOCX processor revision 3 invalidate previous extraction approvals in both runtimes. Source bytes remain untouched; no setup-time reprocessing is added. Client 2.2.37/catalog 100, source-processing 1.0.69 and guide 1.0.47 carry matching guidance/minimums.
+- All 18 Python inventory/fixture tests passed. Compilation and 28 of 29 focused Node tests passed initially; the remaining coverage test expected the old processor revision. After updating both revision and adapter expectations, all 16 coverage tests passed. All 136 service tests passed. No release.
+- Group 11 still requires remaining component/render fidelity, ambiguous mapping fixtures and final acceptance under the current contract; no transition to group 12.
+
+## 2026-09-17 — Persisted Writer review environment validation
+
+- Saved Writer mappings require a matching current renderer installation and font environment at submission and canonical readiness. The isolated fixed Python probe imports no project code, launches no Office process and writes no files; generated code is checked against the canonical renderer helpers. One fresh probe is shared within each validation scope.
+- Queue reads project changed/unavailable-environment reviews as pending in memory and retain the previous decision as context. Registry and canonical bytes remain unchanged. Publication rechecks the environment before replacing the registry pointer; direct embedded-image reviews remain independent of Writer.
+- Compilation and 30 focused Node tests passed, including 40/50-item batches, late environment-change rollback, read-only stale projection, readiness rejection and isolated Python import safety. Included Python suites cover nine Writer tests, 17 inventory fixtures and 29 viewing tests. The installed private Python probe read 13,850 renderer files and 634 fonts with no unavailable font roots. All 136 service tests passed.
+- Client 2.2.36/catalog 99; source-processing 1.0.68 and guide 1.0.46 require the matching client. No release/install. Group 11 remains open for component census, ambiguous mapping and final current-contract end-to-end acceptance; groups 12–13 have not started.
+- Follow-up: queue cursors now bind the projected review statuses, so an environment change between pages rejects the old cursor instead of skipping newly pending occurrences. Compilation and seven DOCX/shared visual-review tests passed after this change. MCP and asset checks passed except the service wrapper initially selected system Python without httpx; rerunning that wrapper with the existing dedicated test interpreter passed all 136 service tests. The other 31 checks, including all 14 isolated publisher checks, passed without retry.
+
+## 2026-09-17 — Writer installation identity in derivative cache
+
+- Writer now records a bounded installation fingerprint covering file paths, sizes, modification/creation times and file identities, alongside its actual version and existing font-content hashes. Cache identity v5 includes this fingerprint; changing a library/resource without changing the version creates a new derivative cache entry. A change during conversion rejects publication.
+- The fingerprint explicitly uses `file-metadata-v1`, not a claim of hashing every installation byte. A full-content experiment was stopped because it was too slow for each view. The metadata probe completed in 1.375 seconds for 13,850 files / 738,732,337 bytes; `.test-runtime/group11-renderer-environment.json` records the result. Source/PDF/font content hashes remain unchanged. Inaccessible directories and directory links are rejected rather than silently omitted.
+- Compilation and nine focused Node tests passed, covering nine Writer tests, 17 inventory fixtures and 29 Python viewing tests. Cache regressions exercise changed libraries with fixed version text and changed fonts. No release/version change in this increment.
+- This is the cache/producer portion only. Persisted visual mappings still need a read-only current-environment check in submission/readiness paths; do not treat that requirement or group 11 as complete. Remaining component/ambiguity and final current-contract acceptance also remain open.
+
+## 2026-09-17 — Consistent current revision/comment view
+
+- Writer's private copy now retains inserted/moved-to content and removes deleted/moved-from content, comments, previous property revisions and markup-display settings before freezing surviving fields. Original addresses are captured before normalization so field provenance still points into the source. The inventory also excludes old property revisions rather than interpreting old section metadata as current sections.
+- Deleted paragraph/row markers, cell revisions and custom-XML revision ranges remain blocked with an explicit structural-revision diagnostic. Inventory gaps remain until review; no automatic claim of verified revision semantics or source modification is made. Writer cache identity is v4.
+- Inspected both actual pages of `.test-runtime/group11-revisions-acceptance`. Current inserted/moved text, bold formatting, the comment anchor and a frozen field within an insertion remained; deleted text and comment content did not appear. Original bytes were unchanged; nine view changes and original field locations are recorded in `acceptance.json`.
+- Seventeen Python inventory fixtures, eight Writer tests, compilation, 28 Node inventory/batch/coverage/viewing tests and 136 service tests passed. Client 2.2.35/catalog 98, source-processing 1.0.67 and guide 1.0.45 with matching minimums. No release.
+- Group 11 remains open for the remaining component census, ambiguous mapping and renderer-environment invalidation cases, then final acceptance under the current contract before groups 12–13.
+
+## 2026-09-17 — DOCX section inheritance and mixed-page acceptance
+
+- A failing fixture proved inherited headers were inventoried only once. Headers/footers now receive separate logical section/default/first/even contexts, with inheritance, eligibility, page-size metadata and explicit inactive-variant exclusions. Eligible does not mean physically printed; page mapping remains unresolved until inspection.
+- Inventory and publication binding v3 plus docx:5 coverage require the section-variant contract in both validators. Older records cannot pass current completeness without approved re-extraction/review. Paired tests reject missing/malformed variants and legacy inventory/bindings.
+- Inspected all four pages of `.test-runtime/group11-section-acceptance`: two first-section portrait pages with shared header, a distinct first-page header in section 2, and a landscape section 3. Section 2's one page did not print its eligible default header/footer. Inactive even variants were absent. The original stayed unchanged; the three-section inventory also passed TypeScript validation.
+- Compilation, 28 Node inventory/batch/coverage/viewing tests (including 16 Python inventory fixtures and six Writer tests) and 136 service tests passed. Client 2.2.34/catalog 97, source-processing 1.0.66 and guide 1.0.44 with matching minimums. No release.
+- Group 11 stays open for remaining component and revision/comment fidelity, ambiguous mappings and renderer-environment acceptance, followed by final current-contract end-to-end acceptance before groups 12–13.
+
+## 2026-09-17 — DOCX extraction agrees with nested field visibility
+
+- A failing fixture proved nested field results inside an outer instruction leaked into canonical body text. The inventory now tracks complex-field phases across runs/paragraphs, suppresses instruction-only text/visuals/note references, and retains typed locations for the actual stored result.
+- Simple-field context and text-box stacks are isolated; malformed/unclosed boundaries remain explicit gaps. An unfinished text-box field cannot hide later body/header/footer text. Suppressed components are recorded as excluded, not silently discarded. Semantic field-review gates remain open until explicit review.
+- Fifteen Python inventory/fixture tests, compilation and 24 Node inventory/coverage/batch tests passed; the Node run also includes six Writer tests. Originals were preserved. No version or release change in this corrective increment.
+- Group 11 remains open for remaining Word stories/components, revisions/comments and renderer-environment/ambiguous-mapping acceptance.
+
+## 2026-09-17 — Frozen Word field results in Writer input
+
+- Replaced the blanket field-instruction block with a private-copy transformation: simple and balanced complex fields retain stored results and run formatting; instructions/controls are removed before Writer. Nested results inside an outer instruction are suppressed. Field stacks are separate for notes and text boxes; absent results, malformed boundaries and deleted revision instructions remain explicit failures.
+- Provenance records original field locations and stored-content-only status. Writer cache identity is v3. This does not assert that cached values are current or that fields are semantically verified; original inventory gaps and source-coverage gates remain.
+- Actual LibreOffice output in `.test-runtime/group11-stored-fields-acceptance` was inspected on both pages. The saved PAGE result stayed 77 on derivative page 2; saved external text retained bold styling and the nested result remained visible. Four field records were captured, instructions were absent from private input, and original bytes were unchanged.
+- Six Writer tests (including nested instruction suppression and cross-note boundary rejection), compilation, 28 Node inventory/batch/coverage/viewing tests and 136 service tests passed. Client 2.2.33/catalog 96, source-processing 1.0.65 and guide 1.0.43 with matching minimums. No release.
+- Group 11 stays open. Next includes alignment of extraction for nested field-instruction results, remaining stories/components, revisions/comments and renderer-environment/ambiguous-mapping acceptance before groups 12–13.
+
+## 2026-09-17 — Passive DOCX hyperlinks in Writer rendering
+
+- Writer now removes passive Word hyperlink destinations and relationship references only in its private copy, preserving displayed text and recording removed relationship identities plus the render-input hash. The sanitized copy must pass the original strict package check; the shared PPTX path remains strict.
+- External image/template links, hyperlink relationships reused by active components, invalid internal package references and field instructions are blocked before document conversion. Field-result rendering remains an explicit unfinished item; no field updates are enabled. Writer cache identity advanced to v2.
+- Four Writer tests verify neutralization, source preservation, unchanged generic protection, active-reference/field rejection and renderer isolation. Compilation and 107 Node tests passed, including the inventory and real Python viewing suites. All 136 service tests passed.
+- Actual LibreOffice 26.8.0.3 produced two pages from `.test-runtime/group11-passive-link-acceptance/fixture.docx`; both PNGs were visually inspected. VISIBLE LINK TEXT and all controlled visuals remained; PDF inspection found no URI annotations. Original bytes were unchanged. `acceptance.json` records provenance; no external destination was passed in a relationship to Writer.
+- Client 2.2.32/catalog 95, source-processing 1.0.64 and guide 1.0.42 with matching minimums. No release. Group 11 stays open for fields, remaining Word stories/components, revisions/comments and renderer-environment/ambiguity acceptance.
+
+## 2026-09-17 — DOCX direct embedded-image review
+
+- Added a separate review-evidence contract for plain inline embedded images: source/occurrence/context plus retained image hash, explicit visual basis and context basis. Floating/transformed/cropped/hidden/effect-bearing/unknown components require Writer. Queue exposes eligibility; it never asserts semantic completion.
+- Both validators, review publication and source-readiness checks support retained image evidence. Mixed invalid batches and changed images are rejected; a late image mutation preserves the previous registry. Shared image bytes retain distinct occurrence decisions.
+- Inspected two Writer pages and two original PNGs in `.test-runtime/group11-direct-image-acceptance`. Three direct-image and two Writer decisions reached one embedding input after explicit coverage and summary. Corrupted retained image blocked readiness; byte restoration alone did not restore completion. No provider call.
+- Compilation, 56 Node tests (including 13 Python inventory and 29 viewing tests), a subsequent three-test batch rerun with late-mutation injection, and 136 service tests passed. Client 2.2.31/catalog 94, source-processing 1.0.63 and tool guide 1.0.41 with matching minimums. No release.
+- Group 11 remains open for remaining component/story, link/revision, ambiguity and renderer-environment acceptance cases before groups 12–13.
+
+## 2026-09-17 — DOCX run-character extraction regression
+
+- A failing fixture reproduced silently dropped `w:cr`, `w:noBreakHyphen` and `w:softHyphen`: separate text became concatenated. Extraction now preserves newline, U+2011 and U+00AD through inventory and canonical publication, with the original logical location.
+- Unknown Word-namespace children directly inside a run now produce `uninterpreted_run_component` gaps while retaining readable descendants. This does not claim exhaustive interpretation of all Word components.
+- The regression failed before the fix. Afterward, 12 Python inventory/fixture tests, compilation and 23 Node inventory/coverage/batch tests passed. Source bytes remained unchanged. No release or package version change.
+- Group 11 remains open; next is direct embedded-image review acceptance and the remaining Plan 19 fidelity cases before groups 12–13.
+
+## 2026-09-17 — Tool group 11 embedded image publication
+
+- DOCX extraction publishes shared PNG/JPEG bytes with per-occurrence image markers; complex/unsupported components retain visual candidates. Markers carry typed logical locations. Validators bind image assets to matching inventory media.
+- Raw DOCX asset viewing bypasses Writer, returns embedded-image-only provenance and no derivative-page claim. Shared bytes remain distinct occurrences requiring context/layout review. Resolved mapping still uses Writer; direct-image-only acceptance remains to finish.
+- Eleven Python inventory tests, 29 Python viewing tests via Node, compilation, 27 combined Node tests and 136 service tests passed. Targeted raw DOCX view rerun passed after metadata adjustment. Client 2.2.30/catalog 93, source-processing 1.0.62 with matching minimum; no release.
+- Next: remaining unknown Word components, links/revisions, renderer-environment and ambiguity cases, then final end-to-end acceptance. Group 11 stays open.
+
+## 2026-09-17 — Tool group 11 mandatory package inventory
+
+- Inventory/binding v2 and docx:4 coverage now require bounded unique package parts, safe part paths, hashes/sizes/dispositions, source-location membership, dependency/image hash consistency and explicit gaps for unknown parts. Older inventory/bindings cannot pass readiness.
+- Parity regressions cover missing/empty/duplicate/legacy inventory, wrong media hash and removed unknown-part gap. Compilation, 23 Node tests (including ten Python inventory fixtures and DOCX batch tests) and 136 service tests passed.
+- Client 2.2.29/catalog 92; source-processing 1.0.61 requires current client and approved re-extraction for old records. No automatic migration/release. Next: media/marker publication and remaining Word component/renderer cases; repeat final end-to-end acceptance on the completed contract.
+
+## 2026-09-17 — Tool group 11 package/component inventory
+
+- Inventory now enumerates every ZIP member with hash/size/disposition. Unknown parts and component namespaces remain explicit gaps; orphan media does not become evidence. Alternative descriptions/titles stay metadata, while anchor/crop/transform geometry is retained.
+- New fixture verifies unknown binary/component, retained nested text, orphan media, alt metadata and floating anchor without source mutation. Ten Python inventory tests, compilation and 23 Node inventory/batch/coverage tests passed.
+- Independently inspected python-docx's empty bibliography custom parts; the manual pipeline probe now verifies their exact structure before approving fixture coverage. No blanket customXml waiver or fresh rendering claim.
+- Group 11 remains open: make package inventory mandatory in the versioned contract, finish unknown Word components and remaining renderer-fidelity cases. No release/version change.
+
+## 2026-09-17 — Tool group 11 DOCX batch publication failures
+
+- Added actual-extractor fixtures with 51 DOCX occurrences; 40/50-item submissions preserve per-occurrence decisions and deduplicate derivative snapshots. Oversize/duplicate/bad-page batches leave registry unchanged.
+- Failure injection covers map writes, changing source and changing reviewed snapshot during publication. Added final snapshot hash recheck before registry publication; previous canonical text/registry/history remain intact. Two batch tests and compilation passed; combined review/coverage/inventory/batch suite passed 27 tests.
+- No version/release change. Remaining Plan 19 component/unknown-part, revision/comment, passive-link, renderer-environment and ambiguous-mapping cases keep group 11 open. Next: component inventory and renderer fidelity cases.
+
+## 2026-09-17 — Tool group 11 real visual-to-embedding acceptance
+
+- Added paired mapping validators for source/occurrence/context/snapshot/page/crop identity; schema rejects resolved DOCX reviews without valid mappings. Compilation and 25 focused Node tests passed.
+- New two-phase manual probe rendered the controlled fixture, paused for actual image inspection, then submitted five separately mapped visual occurrences. Full explicit fixture coverage and summary yielded one embedding input containing all five descriptions; no provider called. Exact hashes recorded in group 11.
+- Corrupting the reviewed snapshot blocked embedding inputs. Restoring bytes correctly retained stale completion until explicitly renewed. Probe resume logic now respects persistent invalidation and already-used coverage submission IDs. Final acceptance result passed.
+- Group 11 remains open for larger DOCX batches/failure injection and the remaining Plan 19 component, revision, external-link, ambiguity and renderer-environment cases. No new release/version change.
+
+## 2026-09-17 — Tool group 11 mapping submission
+
+- Resolved DOCX submissions now require derivative identity/path/hash, inspected page range and occurrence-identification basis (optional single-page crop). All batch items validate before publication. PDF/manifest snapshots persist under processed source artifacts; queue/canonical readiness check their hashes.
+- Synthetic contract acceptance covers resolved publication, wrong pages, atomic unknown-item rejection, cache eviction and changed snapshot rejection. 39 Node tests passed, followed by passing added corruption regression; compilation and 136 service tests passed. One transient out-cleanup EPERM cleared on retry.
+- Client 2.2.28/catalog 91; MCP single/batch schema, bridge routing and guidance updated. No release. Group 11 still needs real visual-to-embedding acceptance, larger DOCX batches/failure injection, paired mapping validation and remaining Plan 19 component/renderer cases.
+
+## 2026-09-17 — Tool group 11 DOCX visual schema and queue
+
+- Added paired DOCX/schema-6 map validation in both runtimes; schema-5 PPTX/notebooks remain unchanged. Inventory occurrences become pathless VisualAssets candidates with logical source provenance and context hashes. Completeness requires DOCX visualCoverage.
+- Unified queue/status now accepts DOCX. Unresolved publication preserves the inventory binding and immutable publication contract. Reviewed/not-material is temporarily rejected pending verified derivative-mapping submission; this is an unfinished implementation, not a scope decision.
+- Installed-extractor/queue integration, filters and rejection covered. Compilation, 29 Node inventory/coverage/review/contract tests and 136 service tests passed. Client 2.2.27/catalog 90; guidance reflects the interim limitation. Next: implement mapping submission and its atomic/stale identity acceptance cases.
+
+## 2026-09-17 — Tool group 11 DOCX viewing route
+
+- Connected Writer to existing page/contact-sheet viewing. Responses distinguish temporary writer-page from original PDF locations and retain unresolved mapping. Source/renderer/options/font-keyed cache reuses one derivative; leases protect PDF/manifest and corruption fails closed. Review mode does not silently substitute a current render.
+- Real execute-path page/sheet experiment reused the same derivative; sheet visually inspected. Provenance recorded in group 11. Compilation, 28 Python rendering tests, 23 MCP/inventory Node tests and 136 service tests passed.
+- Client 2.2.26/catalog 89; tool description/guide/source-processing guidance updated together. No publication. Next: DOCX visual queue and component-to-derivative review submission; remaining inventory and mapping experiments stay open.
+
+## 2026-09-17 — Tool group 11 Writer renderer
+
+- Added separate DocumentRenderer with private source/profile/output, Writer export and shared process cleanup; no Impress theme patch. Publication records source/PDF hashes, renderer/options, font-file hashes and per-page dimensions. Stale PDF reuse and mid-render source/font changes fail. Mapping remains unresolved.
+- Real LibreOffice 26.8.0.3 render used 634 accessible font files and produced two pages. Both images inspected: shared image twice, floating image, table image, VML group and header/footer visible. Exact hashes/identity recorded in group 11. This is fixture evidence, not general mapping acceptance.
+- Two new process-contract Python tests cover isolation, stale output, changed fonts and external-reference rejection. No dependency installed or release made. Next: connect derivative identity and mapping to the DOCX viewing/review workflow; group 11 remains open.
+
+## 2026-09-17 — Tool group 11 inventory readiness gate
+
+- Added Python/TypeScript structural inventory validation and publication bindings for source/canonical/map hashes. Extraction rejects invalid inventory; alternative coverage submission requires a valid current inventory. Completeness requires the binding in both runtimes.
+- Malformed/duplicate identity parity fixtures and binding invalidation tests pass. Compilation and 24 Node inventory/coverage/visual-contract tests passed; added missing-inventory submission regression verifies rejection without registry mutation. Nine Python inventory fixtures remain included.
+- No new version/release. Group 11 still requires complete component inventory, renderer mapping and visual queue integration. Next: derivative/mapping contract and visual review.
+
+## 2026-09-17 — Tool group 11 active DOCX extraction
+
+- Installed docx_source.py and wired OOXML inventory to approved extraction, publishing source-attributed paragraphs/cells/stories and stored visual labels. Heading semantics retained; cell locations replace flattened row text. Inventory persists in the map. Field/symbol semantics remain explicit gaps.
+- DOCX coverage adapter 3 rejects old approvals; processor version 2. No coverage domain auto-completes from this scan. Guidance reflects the available extractor and unavailable DOCX queue. Client 2.2.25/catalog 88; source-processing 1.0.57 requires 2.2.25. No release/install.
+- Compilation, nine Python inventory tests and 136 service tests passed. Node run: 114/115 passed; the failure was an accidentally broadened PPTX test expectation, restored and verified with both DOCX/PPTX tests (2/2). DOCX integration retains VML/header/footer and blocks summary/embedding for unresolved text.
+- Group 11 remains open: complete unknown-component inventory, enforce inventory on all completion paths, derivative mapping and visual queue/contracts. Next: mapping/visual integration, retaining existing coverage gates.
+
+## 2026-09-17 — Tool group 11 logical source locations
+
+- Added scoped paragraph/table/row/cell/visual/textbox locations, including empty paragraphs and physical cells without properties. Shared stories and linked labels retain occurrence-specific locations; no derivative page number is inferred.
+- Nested-table/merged-cell fixture verifies exact locations and no duplicated cell text. Nine Python tests, compilation and 17 Node inventory/coverage tests passed without skips. Product extraction and visual-contract integration remain pending; group 11 stays open. Next: remaining inventory gaps and product contract integration.
+
+## 2026-09-17 — Tool group 11 visual labels and selected dependencies
+
+- Inventory retains stored chart/SmartArt labels and values under their visual occurrence, with linked-part provenance and occurrence-specific identities. Shape labels stay attached to the visual, not flattened into body text. Uninterpreted or external dependencies remain explicit gaps.
+- Fixed nested AlternateContent image/dependency scans to respect the same selected fallback as text; inactive images no longer create false missing-resource gaps. Repeated uses of one chart retain distinct label identities.
+- Eight Python inventory/fixture tests, compilation and 17 Node inventory/coverage tests passed without skips. This is development inventory work; managed extraction, mapping and readiness integration remain open. Client/catalog unchanged. Next: finish component/location contracts and integrate the extractor with explicit coverage gates.
+
+## 2026-09-17 — Tool group 11 referenced DOCX stories
+
+- Inventory now follows active header/footer and footnote/endnote references with per-reference identity. Repeated references retain distinct occurrences; unused/deleted-view notes are explicitly excluded. Missing/ambiguous references remain gaps; story cycles/depth overflow fail. Comments remain excluded with a renderer-view verification gap.
+- Five Python fixture/inventory tests, compilation and 17 inventory/coverage Node tests passed without skips. Input bytes preserved. Product extraction/readiness integration is still pending; no version/deployment change. Next: remaining components/labels, location contract and visual-assets integration.
+
+## 2026-09-17 — Tool group 11 initial OOXML inventory module
+
+- Added development inventory module retaining physical part/path/story identity, VML/header/footer text, distinct visual occurrences and transitive dependency hashes. AlternateContent fallback is selected once; revision and unimplemented linked-story cases remain explicit gaps. No external relationship is fetched.
+- Four fixture/inventory Python tests run through the Node suite. Compilation and 17 inventory/coverage Node tests passed without skips. Module is not yet installed or wired to extraction/readiness; this does not declare current DOCX processing fixed or complete.
+- Next: remaining story/component inventory and location contract, then managed visual-assets/queue/coverage integration after mapping checks. Group 11 stays open; client/catalog unchanged.
+
+## 2026-09-17 — Tool group 11 first DOCX fixture and Writer experiment
+
+- Built a controlled fixture with four image occurrences/three assets, inline/anchor/table placements, a VML text group and header/footer. Independent fixture test passed. Current extraction omits VML/header/footer text.
+- Existing LibreOffice 26.8.0.3 rendered two pages in 7.75 seconds using an isolated profile and temporary source copy; source bytes unchanged. Both images inspected: repeated A image is on both pages, floating C on page 1, table B/VML group on page 2. Automatic mapping remains unresolved; this is not a generalized mapping proof.
+- Group 11 is in progress: numbering contract recorded, inventory/renderer identity/review integration and remaining mapping experiments still required. No user source, installation, product-version change or release.
+
+## 2026-09-17 — Tool group 10 retains opening tools
+
+- Followed the approved retain branch: neither project-file opening nor exact PDF-page opening was removed. Codex has a native panel-opening tool, but no complete two-host acceptance exists; this session exposes no Claude control alternative and claude is absent from PATH. No claim that Claude is globally uninstalled or that live host acceptance passed.
+- All 25 PDF navigation/Word opening/MCP tests passed without skips. Catalog remains 29 tools including optional medical (28 core). No code/version/release change. Proceed to group 11; any later removal must reopen the live two-host acceptance gate.
+
+## 2026-09-17 — Tool group 09 local acceptance and cross-document references
+
+- Added shared bounded local target checks to DOCX/HTML/PDF validators: project file existence and work/ HTML anchors, DOCX bookmarks, explicit PDF page bounds. Word's separate anchor and final delivery path are respected. External/out-of-project/linked/unsupported targets and protected-source fragments remain unchecked; no network or evidence-verification claim.
+- Compilation, 127 Node tests and 136 service tests passed with one live-Word skip. Evidence packet/selection/opening regression added 10 passes and two optional rendering skips. Target/input hash preservation is covered; prior actual PDF visual fixture and Pandoc acceptance remain separately documented.
+- Client 2.2.24/catalog 87. Group 09 passed local checks with stated limits; host/release and unavailable visual gates stay open. Next is group 10's conditional decision, not automatic removal of its tool.
+
+## 2026-09-17 — Tool group 09 legacy DOCX builder retired
+
+- Removed the unused builder asset and direct-API test after covering template/RTL/list/table/FILENAME guarantees on active validation and creation paths. Installation migrates only known historical hashes, preserves edits and symlinks, and no product guidance invokes the retired module. A compressed historical fixture supports migration tests only.
+- Compilation, 105 focused regression tests and 136 service tests passed; one live-Word skip. Added package-rejection test then reran seven focused tests successfully with the same Word skip. Real symlink preservation passed on this host. No release VSIX was built; the local packaging CLI is absent and no dependency was installed.
+- Client 2.2.23/catalog 86. Cross-document references and remaining visual/host/release-package acceptance stay open; group 09 is not closed.
+
+## 2026-09-17 — Tool group 09 available-generator guidance
+
+- Updated Finalize and shared format/delivery references to allow suitable available generators. Delivery Markdown is required only for managed Markdown creation; existing artifacts go to read-only validation without conversion back to Markdown. Template/RTL, citation conversion, source protection and external approvals remain required.
+- Bumped all ten affected payload owners (guide plus nine skills), catalog 85, gated on existing client 2.2.22. All 136 service tests passed, including old-client rejection and both-host tool-guide delivery. No live-agent behavior claim, deployment or group closure. Cross-document references, legacy retirement and remaining acceptance gates are open.
+
+## 2026-09-17 — Tool group 09 existing HTML/PDF validation
+
+- Added create/default and validate modes across MCP/bridge/service/CLI. Validation forbids output, requires matching work/ input, preserves its hash, and reports structure/references/template/visual separately. Local HTML anchors and PDF destinations are checked; external targets remain unchecked and unopened.
+- Added managed document_validation.py with existing pypdf/PDFium libraries. Four Python tests passed under both global and managed Python; 26 focused Node tests and 134 service tests passed, with one live-Word skip. A real one-page PDF rendered with managed PDFium and its image was inspected; HTML isolated rendering is explicitly unavailable.
+- Client 2.2.22/catalog 84. Group remains open for broader reference acceptance, alternate-creation policy, old-tool retirement and remaining visual/host/package gates. No install or release.
+
+## 2026-09-17 — Tool group 09 generated-DOCX validation and normalization
+
+- Connected validation before DOCX publication; converter output is normalized only in private staging to existing template styles/list definitions and explicit bidi/language metadata. Selected templates are honored by fallback too. External render-only input remains read-only. XML comparison ignores serialization-only attribute ordering and indentation, retaining semantic checks.
+- Real installed Pandoc regression covers Hebrew/Latin, headings, emphasis, links, tables, independent native lists, protected-template hashes and rejection of missing styles/non-1 restarts. Replaced the old invalid ZIP routing fixture; malformed packages are still explicitly rejected.
+- Compilation, 105 Word/project-workflow tests and 134 service tests passed; one live-Word test skipped in the suite. Explicit live attempt returned word_unavailable, so visual acceptance remains open. Client 2.2.21/catalog 83. HTML/PDF validation, alternative-creation guidance, old-tool retirement and host/package gates remain unfinished. No installation, packaging or deployment.
+
+## 2026-09-17 — Tool group 09 existing-DOCX validation in progress
+
+- Found active finalizer lacked its documented template comparison. Extracted read-only structural/FILENAME validators into an installed module and connected render_only with optional project-relative template, separate validation/review results, and input-hash preservation. Updated dispatch validation, guidance and client gate 2.2.20/catalog 82.
+- Compilation, 103 Word/project-workflow tests and 39 service tests passed; one installed-Word visual test explicitly skipped. Group remains open: directionality/list/reference acceptance, creation integration, HTML/PDF existing-artifact validation and safe old-tool retirement. No packaging or deployment.
+
+## 2026-09-17 — Tool group 08 local acceptance
+
+- Added per-source semantic eligibility, source/chunk/location checks before top-k and after query embedding. Incomplete/stale sources are excluded with reasons; storage errors remain errors. Empty eligible scopes make no query provider call. Existing estimate/quote/embed gates and vectors are preserved.
+- Replaced search array output with status/results/searchedSourcePaths/excludedSources; updated MCP description, guide and embedding skill, gated on client 2.2.19/catalog 81.
+- Compilation, 125 focused Node tests and 134 service tests passed without skips. Fixtures cover stale high score vs valid lower score, explicit scope, partial local passage usability, mid-query changes, stale locations, corrupt maps, EACCES, cache/recovery and strict embedding gates. No real provider call, benchmark, release or host-install claim. Next: group 09.
+
+## 2026-09-17 — Tool group 07 local acceptance after approved RTF repair
+
+- User chose repair of the existing RTF extractor. Preserved notes, annotations, headers/footers and stored field results with logical destination/byte provenance; added strict declared encoding, scoped Unicode fallback/code pages, surrogate and binary handling. Unsupported destinations/objects/layout remain explicit coverage gaps. Processor/adapter rtf:3 invalidates old approval; client 2.2.18/catalog 80 gates updated source-processing guidance.
+- Compilation and 163 focused Node tests passed, including five RTF and four tabular Python cases; all 133 service tests passed without skips. Two RTF integration cases were rerun after adding failed-extraction snapshot preservation. The local comparison now retains all ten expected text items; no dependency installation or converter adoption.
+- Group 07 locally accepted; no installed-host, package or release claim. Next: group 08 semantic eligibility/ranking, preserving strict embedding gates.
+
+## 2026-09-17 — Tool group 07 CSV/XLS local acceptance, RTF decision pending
+
+- Fixed CSV BOM decoding and multiline record preservation; strict encoding, malformed-record and size rejection replace silent Latin-1 guessing. CSV processor/coverage version 2 invalidates old coverage; original bytes remain untouched. Updated source-processing guidance, client 2.2.17/catalog 79, and service-context tests to use the actual client version independently of the guide's minimum.
+- Added UTF-16 extraction → mapped reading → coverage/summary → embedding-input acceptance, including rejection of legacy csv:1 approval. Added genuine binary XLS fixtures and independent XF/date-mode inspection; existing gaps block completion until checked presentation results and explicit coverage are published. No OOXML assumptions, formula execution or generic XLS rendering claim.
+- Compilation, 15 sourceCoverage tests, four CSV/XLS Python tests and 38 focused service tests passed. Broader selection: 188/189 Node tests passed initially; the service subprocess failed for missing global-Python httpx. Rechecking that test with the existing service venv passed all 133 service tests without skips, completing the 189 selected cases across two runs. No dependencies installed. Prior HTML regression passed seven checks; HTML remains html:4 from plan 20 section 13.7.
+- RTF comparison found existing parser omissions and Pandoc cp1255 corruption. Requested the plan-required choice between repairing the existing parser and explicitly deferring RTF. Group 07 remains open; no release, installation or commit. Next: resolve that route before proceeding in order.
+- Added a reproducible local RTF probe and ran it against existing Pandoc 3.10.2. Managed parser missed five of ten text expectations; converter missed four, including cp1255 Hebrew. Both preserve Unicode Hebrew and source bytes, neither proves complete fidelity or object interpretation. Group 07 records the proposed repair scope and exact gaps; the route decision remains pending.
+
+## 2026-09-17 — Tool group 06 local acceptance
+
+- Completed unified page/visual submissions with strict routing validation, 1–50 same-version visual batches and retained separate OCR publication. Removed both visual MCP names, migrated nextAction and guidance. Client 2.2.16/catalog 78 gates changed guide/skills.
+- Compilation, 163 Node tests and 38 service tests passed without skips. Batch tests include 1/40/50, rejected 51/duplicates/foreign/mixed-source/stale items, injected write/source-change failures, and unresolved repair preserving prior reviews. Existing alternative coverage content survives later visual publication.
+- Local acceptance only; host/upgrade/release gates and DOCX/XLSX/PDF visual extensions remain open. Next: group 07.
+
+## 2026-09-17 — Tool group 06 queue adapters in progress
+
+- Added independent item-type/status filters, bounded paging and resolved-only history. Page cursors bind correction state; visual cursors bind map version and filters. Kept current internal adapters until submission/caller migration completes.
+- Compilation and 34 focused queue/visual/notebook/MCP tests passed. Unified submission, batch acceptance, old-name removal, guidance and version gates remain pending; group 06 stays open.
+
+## 2026-09-17 — Tool group 05 local contract acceptance
+
+- Added shared valid-passages policy; aligned writing/review/medical/resolution guidance, corpus-map, legal reference, guide and repository AGENTS. Preserved distinct completion/embedding gates and separate medical-summary/external-action permissions. No reader code gate needed removal. Catalog 77; client remains 2.2.15.
+- Compilation, 81 Node and 37 service tests passed. New regression verifies readable current mapped content from an incomplete source, embedding refusal and stale-version rejection. Served contracts checked in both host contexts; live-agent behavior and group 08 search integration still require acceptance. Next: group 06.
+
+## 2026-09-17 — Tool group 04 local acceptance
+
+- Unified status/record with separate detail and refresh, read-only default, explicit changes/error reporting and one-source detailed records. Shared readiness projection drives both reads and locked publication. OCR completion and embedding gates retain refresh; no coverage approval is manufactured. Removed record MCP/bridge exposure, retained internal compatibility adapter.
+- Updated corpus and shared reference, tool guide and client gates (2.2.15/catalog 76). Compilation, 207 Node tests and 36 service tests passed without skips, including no-write snapshots, optional versus primary summaries and map publication failure. No package/deployment. Next: group 05.
+
+## 2026-09-17 — Tool group 04 readiness separation in progress
+
+- Selected the recommended separate detail/refresh contract under the full implementation instruction. Added read-only readiness projection and explicit locked refresh sharing the same checks; existing embedding gates remain refreshing. API/exposure/guidance migration is still pending.
+- Compilation, 73 readiness/coverage/waiver/embedding regressions and one new no-write/equivalent-refresh test passed. No release. Next: finish group 04 API and acceptance before group 05.
+
+## 2026-09-17 — Tool group 02 local acceptance
+
+- Unified estimate/quote modes, preserving local no-account/no-index estimate and explicit scope readiness; tagged total versus changed tokens. Removed standalone estimate exposure, retained internal bridge calculation and historical migration templates. Updated embedding skill/guide gates for client 2.2.14/catalog 75.
+- Compilation, 77 focused Node tests, 21 final coverage/waiver rechecks and 35 service tests passed without skips. Constructor spy proves no index creation for estimate. No external provider, package, deployment or commit. Next: group 04.
+
+## 2026-09-17 — Tool group 01 local acceptance
+
+- Unified page/sheet rendering with strict view_kind dispatch and unchanged mode, image metadata, cache and leases. Removed contact-sheet exposure and updated guide compatibility (client 2.2.13/catalog 74).
+- Compilation, 44 Node tests (including 27 renderer Python cases), and 34 service tests passed. Old clients cannot receive the new guide. No host installation, package or deployment. Next: group 02.
+
+## 2026-09-17 — Tool group 03 local acceptance
+
+- Completed unified pending/unresolved/all queue and all current MCP/bridge/config/guidance callers; retained historical migration recognition and internal service adapter. Development client 2.2.12/catalog 73 gates changed guidance.
+- Compilation, 171 focused Node tests, 26 final contract rechecks, 25 skill-store tests and eight service-context tests passed. Verified old-client rejection and matching-client delivery; used existing Python test environment without installation.
+- Local group acceptance only; host, upgrade and release gates remain open. No package, deployment or commit. Next: group 01 rendering consolidation, then group 02.
+
+## 2026-09-17 — Tool group 03, mode and identity repair
+
+- Implemented mode-aware page review, explicit identity failures, append-only repair of invalid historical vision confirmations, and a shared per-source Python/TypeScript lock. Existing unrelated working-tree changes were preserved.
+- Compilation, six new review-state tests and 13 selected OCR/vision workflow regressions passed. Group 03 queue consolidation, complete integration/host acceptance and rollout remain pending. No commit, branch change, package or deployment.
+- Next: implement and test group 03 filtered queue consolidation before groups 01–02.
+
+## 2026-09-17 — HTML real-document coverage and canonical-text corrections
+
+- Approved compact presentation/resource coverage rows with detailed, deduplicated map inventories; html:4 rejects obsolete reports and status directs re-extraction without returning oversized rows. The real statute produces nine valid rows (~4KB coverage); 600 Word-style paragraphs can complete after explicit review.
+- Preserved paragraph/link continuity, deferred attribute labels, aliased duplicate titles, kept URLs in map references, and restored row/cell grouping including empty cells. Uninterpreted code/CSS/resources cannot prove absent objects.
+- Excluded/deleted obsolete Python bytecode, hardened the VSIX verifier, removed dead dispatch and tested all three historical extractor hashes with edited-copy protection. Actual local VSCE listing contains neither old extractor nor bytecode.
+- Validation: compilation; full suite 618 passed, four optional skips, zero failures, including 127 service tests and seven HTML Python tests. Plan 20 section 13.7 records receipts and limits. Local catalog 72 / source-processing 1.0.49; no installer, deployment or installed-host acceptance. Next: authorized packaging and install/update acceptance.
+
+## 2026-09-17 — Tool-plan review corrections (documentation only)
+
+- Updated planning baseline to local client 2.2.11/catalog 71 and treated HTML extraction as implemented. Group 07 retains RTF/CSV/XLS follow-up and HTML integration acceptance.
+- Split format work from group 06 into groups 11–13, each gated on group 06 completion and with independent acceptance. Start order is group 03 mode/identity repair, then the remaining queue work and groups 01–02.
+- Recorded planned removal of unused build_hebrew_docx.py and dependent asset/tests/guidance updates; preserved estimate scope behavior and identified managedToolService as its implementation. Search now requires both pre-limit eligibility and isolation of unready sources without weakening embedding gates. Aligned master counts and completeSourceReview's group-04 dependency.
+- Verified local code references and documentation links; no product code, tests, versions, commits or branches changed. Next: review the corrected plan while plan 20 acceptance continues.
+
+## 2026-09-17 — Approved HTML extraction correction (plan 20 section 13)
+
+- Implemented static DOM text/attribute traversal with ordered occurrence provenance, fixed-expectation normalization tests and explicit code/conditional/resource inventory. HTML now uses adapter :3 and independent objects coverage; DOCX/RTF remain :2.
+- Removed the duplicate HTML extractor, migrated callers/tests and added hash-checked retirement that preserves edited files. Updated local source-processing guidance (catalog 71 / skill 1.0.48) and the historical tool-count wording.
+- Validation: compilation; 616 full-suite passes, four optional skips and no failures, including 127 service tests. Final coverage recheck: 11 passed, including four Python tests. Receipts and acceptance scope are recorded in plan 20 section 13.6.
+- No package, dependency installation, service deployment or installed-host acceptance. Existing unrelated work was preserved. Next: authorized packaging and dedicated-project install/update acceptance.
+
+## 2026-09-17 — Staged tool-reorganization plan
+
+- Renamed the main per-tool requirements file from 21 to 00 in `Docs/Rearange tools/`, preserving its 35 sections and RTL table. Added a roadmap and one file for each of 10 tool-based implementation groups (reorganized per user clarification), with dependencies, code/guidance scope, acceptance and rollout conditions. Each group completes all affected tools, skills and tests together; the earlier 16-stage split was replaced before implementation.
+- Kept source-coverage plan 20 and DOCX plan 19 as their respective authorities. Refresh semantics and native file opening retain explicit decision/acceptance gates. No product code, tests, versions or deployment changed.
+- Verified stage coverage, document links, ordering and unchanged product files. Next: review the staged plan before authorizing implementation.
+
+## 2026-09-17 — Plan 21 folder and review corrections
+
+- Moved plan 21 into `Docs/Rearange tools/` (final location per user clarification), retaining plan 20 in its original folder. Updated incoming and outgoing links and the repository index.
+- Moved section 35 before closing sections and linked it with section 1. Verified the TypeScript/Python mode mismatch and silent unmapped-correction omission by code inspection; documented required fixes and acceptance cases without changing product code. Restored the requirement for DOCX/XLSX/PDF visual queues and the plan-19 dependency.
+- Validated document links, section order and preserved RTL tables. Next: prepare the staged implementation plan; implementation is explicitly deferred.
+
+## 2026-09-17 — Corrected plan numbering
+
+- Per user clarification, restored plan 20 (Source Coverage and Fallback) to the implementation folder with all implementation and review records intact. Renamed the combined 21A/21 follow-up to plan 21, preserving its structure and content. Only the historical audit remains archived.
+- Updated incoming and relocated-document links, indexes and current-status wording. Documentation only; no product changes. Verified preserved content, heading order and local links. Next: review plan 21.
+
+## 2026-09-17 — Source-coverage review corrections
+
+- HTML, DOCX and RTF text now remains pending with explicit extraction limits; removed the blanket text-coverage basis. Adapter version 2 invalidates older approvals in Python and TypeScript without changing other formats.
+- Actual extraction fixtures reproduce missing container/alt text, VML textbox text and RTF footnotes; closing other domains still blocks completion and embedding. The managed-law fixture now explicitly reports checked text and canonical ranges.
+- Validation: compilation passed; 76 focused tests and 11 Windows security tests passed after the full run identified the outdated fixture and sandbox-only DPAPI failures. All 127 Python service tests passed using the existing runtime with httpx; no dependencies installed. Full-run/focused receipts are recorded in the archived source-coverage implementation record.
+- Corrected the tool baseline to 35 and consolidation targets to 31/30/28; concurrent documentation consolidation retained these changes in the active tool plan and archived audit. No packaging or deployment. Next: installed-host acceptance in a dedicated test project.
+
+## 2026-09-17 — Tool-plan consolidation and renumbering
+
+- Preserved all 34 numbered sections and RTL tables of 21A; incorporated unique audit contracts, acceptance tests, rollout and evidence limits within its structure. Initially numbered it 20, corrected to [active plan 21](<../Rearange tools/00_Tool_Changes_Explained.md>).
+- Archived audit 21 and the previous source-coverage plan/implementation record; updated links and indexes. The new plan distinguishes locally implemented coverage from pending consolidations and policy changes. No product code, versions, packaging or deployment changed in this documentation task.
+- Verification: section order, table preservation, archive body preservation and local Markdown links checked. Next: review active plan 21 before its implementation (numbering corrected below).
+
+## 2026-09-17 — Plan 20 local implementation
+
+- Implemented only approved [plan 20 — source coverage](../Document_plan/implementation/20_Source_Coverage_and_Fallback.md): format-specific coverage, opaque local registration, version-bound alternative ingestion, immutable publication and shared readiness. Read paths invalidate stale coverage but never issue or renew it. Existing visual review retains alternative content; notebook truncation now remains a coverage gap.
+- Validation: TypeScript compilation; full suite 610 passed, four optional skips, zero failures (including 127 Python service tests); final focused recheck 114 passed after file-count and provenance refinements. Existing local Python environment; DPAPI checks passed with approved sandbox escalation.
+- Client 2.2.11 and catalog 70 are local candidates. No plan-21 tool consolidation, plan-19 DOCX renderer, migration, installer, deployment or live-host acceptance. Existing unrelated workspace changes were preserved.
+
 ## 2026-09-12 — Local registry replacement recovery and image routing
 
 - Follow-up: managed process errors now distinguish missing files, unsupported extraction, dependency/runtime failures, access errors, terminated processes and output limits. Messages include the operation and an actionable next step; unknown failures retain the exit code when available. Background OCR and unstructured rendering failures use the same diagnostics. Secondary corpus-refresh failures no longer replace the original processing cause, and raw source text/tracebacks are not exposed through public errors. Compilation and 56 focused tests passed, with two optional evidence-rendering tests skipped; a real Python failure test verified preservation through both refresh failure and the public error boundary. This remains a local source change, not an installed release.

@@ -134,10 +134,10 @@ def pandoc():
     return executable
 
 
-def fallback(root, html, output, text):
-    template = root / ".editorlm" / "templates" / "defaults" / "Hebrew-Template.docx"
+def fallback(root, html, output, text, selected_template=None):
+    template = selected_template or root / ".editorlm" / "templates" / "defaults" / "Hebrew-Template.docx"
     command = [pandoc(), str(html), "--from=html", "--to=docx", "--output", str(output)]
-    if artifact_is_hebrew(root) or contains_hebrew(text):
+    if selected_template is not None or artifact_is_hebrew(root) or contains_hebrew(text):
         if not template.is_file(): raise RuntimeError("The managed Hebrew DOCX template is missing.")
         command += ["--reference-doc", str(template)]
     result = subprocess.run(command, capture_output=True, text=True, timeout=90)
@@ -249,22 +249,31 @@ def main():
     source = existing_project_path(root, work_path(args.source, {".docx"} if args.render_only else {".md", ".html"}).as_posix())
     if not source.is_file(): raise ValueError("Source does not exist.")
     if args.render_only:
-        if args.output or args.template or args.force_fallback: raise ValueError("render-only accepts source and open-in only.")
+        if args.output or args.force_fallback: raise ValueError("render-only accepts source, optional template and open-in only.")
         if not is_valid_docx(source): raise ValueError("Source is not a valid DOCX.")
-        review = render_for_review(root, source)
+        from docx_validation import validate_docx
+        template = existing_project_path(root, args.template) if args.template else None
+        if template is not None and template.suffix.lower() not in (".docx", ".dotx"):
+            raise ValueError("Validation templates must be DOCX or DOTX files.")
+        validation = validate_docx(source, template, root)
+        failed = any(item.get("status") == "failed" for item in validation.values() if isinstance(item, dict))
+        review = ({"status": "unavailable", "reason": "structural_validation_failed", "visualVerified": False}
+                  if failed else render_for_review(root, source))
+        if hashlib.sha256(source.read_bytes()).hexdigest() != validation["sourceSha256"]:
+            raise ValueError("DOCX changed during review rendering.")
         viewing = {"requested": args.open_in, "status": "not_opened"}
         if args.open_in == "word":
             try:
                 open_in_word(source)
                 viewing["status"] = "opened" if os.name == "nt" else "unavailable"
             except RuntimeError: viewing["status"] = "failed"
-        print(json.dumps({"outputPath": args.source, "review": review, "viewing": viewing}, ensure_ascii=False))
+        print(json.dumps({"outputPath": args.source, "validation": validation, "review": review, "viewing": viewing}, ensure_ascii=False))
         return
     output_relative = work_path(args.output, {".docx"}) if args.output else PurePosixPath(args.source.removesuffix(".delivery.md") + ".docx") if args.source.endswith(".delivery.md") else PurePosixPath(args.source).with_suffix(".docx")
     output = project_path(root, output_relative)
     if output.exists(): raise ValueError("Output already exists; choose a new DOCX filename.")
     text = source.read_text(encoding="utf-8")
-    template = Path(args.template).resolve() if args.template else default_template(root, text)
+    template = existing_project_path(root, args.template) if args.template else default_template(root, text)
     if template is not None and (template.suffix.lower() != ".dotx" or not template.is_file()): raise ValueError("Word templates must be existing DOTX files.")
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="editorlm-word-") as directory:
@@ -272,16 +281,26 @@ def main():
         html = html_from_source(root, source, temporary)
         staged = temporary / "finalized.docx"
         if args.force_fallback:
-            fallback(root, html, staged, text)
+            fallback(root, html, staged, text, template)
         else:
             try:
                 powershell_word(html, staged, template)
             except WordUnavailable:
-                fallback(root, html, staged, text)
+                fallback(root, html, staged, text, template)
         if not is_valid_docx(staged):
             raise RuntimeError("DOCX validation failed; no output was published.")
+        from docx_creation import normalize_generated_docx
+        normalize_generated_docx(staged, template)
+        from docx_validation import validate_docx
+        validation = validate_docx(staged, template, root, output)
+        failures = {name: item for name, item in validation.items()
+                    if isinstance(item, dict) and item.get("status") == "failed"}
+        if failures:
+            raise RuntimeError("DOCX validation failed; no output was published: " + json.dumps(failures, ensure_ascii=False))
         shutil.move(str(staged), output)
     review = render_for_review(root, output)
+    if hashlib.sha256(output.read_bytes()).hexdigest() != validation["sourceSha256"]:
+        raise ValueError("DOCX changed during review rendering.")
     viewing = {"requested": args.open_in, "status": "not_opened"}
     if args.open_in == "word":
         try:
@@ -289,7 +308,7 @@ def main():
             viewing["status"] = "opened" if os.name == "nt" else "unavailable"
         except RuntimeError:
             viewing["status"] = "failed"
-    print(json.dumps({"outputPath": output_relative.as_posix(), "review": review, "viewing": viewing}, ensure_ascii=False))
+    print(json.dumps({"outputPath": output_relative.as_posix(), "validation": validation, "review": review, "viewing": viewing}, ensure_ascii=False))
 
 
 if __name__ == "__main__": main()

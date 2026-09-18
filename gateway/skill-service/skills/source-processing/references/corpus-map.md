@@ -3,7 +3,7 @@
 ## Navigation
 
 - Read `.editorlm/knowledge/corpus/CORPUS_MAP.md` to select sources.
-- It lists registered originals, descriptions, status and available product links; a row is not proof of completion. Routine registration checks size/time. Use `editorlm_get_source_processing_status` for state and `version`: unscoped polling returns registered versions only without reading originals, so pass `source` before reading it to verify its current content version (`sourceSha256`, `canonicalTextSha256`, null before canonical text). Updates, processing and retrieval still verify content hashes.
+- It lists registered originals, descriptions, status and available product links; a row is not proof of completion. Routine registration checks size/time. Use `editorlm_get_source_processing_status` for state and `version`: readiness checks may inspect current source/artifact bytes, but do not save by default. Pass `source` for a specific current content version (`sourceSha256`, `canonicalTextSha256`, null before canonical text). Use `detail: "record"` with one source for computed record details, or `refresh: true` to persist readiness changes. Updates, processing and retrieval still verify content hashes.
 - Do not edit generated Markdown or the registry. Use the update tool; it refreshes the map automatically.
 - `Duplicate of:` identifies identical original bytes by a valid registered source hash that does not conflict with a recorded processed-source hash, even before successful conversion. Its code span contains the exact NFC representative path; it does not merge evidence or waive classification of each approved copy.
 
@@ -16,9 +16,11 @@
 - Follow a returned `nextAction` when present. These states currently have no `nextAction`:
   - `registered`: continue from the existing canonical content to the required description and summary.
   - `automatic_processing_pending`: wait for automatic registration and check once more without starting extraction or OCR. If the state is unchanged, report it to the user instead of polling indefinitely.
-  - `unsupported`: report the unsupported format and request a supported source or conversion.
+  - `unsupported` or coverage `partial`: inspect the reported gap using a suitable tool already available to the agent, within the approved local scope. An opaque registration is not format support. Submit checked content and coverage through `editorlm_submit_source_coverage`; use the Convertible Sources fallback procedure. If no suitable tool is available, preserve progress and request one specific conversion or missing input.
   - `incorrectly_placed`: ask the user to move the file to an ordinary source folder before including it.
 - A whole-corpus incomplete count does not block an explicitly selected completed scope. Explicit completed-source embedding remains available for a partial corpus.
+
+For later writing and verification, follow Valid portions of sources in the workflow. Current processed passages with valid locations can be used while another portion remains incomplete; this does not satisfy source-completion or embedding gates.
 
 ## Update one source
 
@@ -59,7 +61,7 @@ Example fields for a required summary (pass the source's returned version separa
 
 - A waived source cannot receive a context summary. An explicit request for a summary revokes its waiver via `user_decision: required`; finish and register the combined summary first, then follow the normal later-context rules.
 
-- Get required source-specific paths from `editorlm_get_source_record.summaryPaths`.
+- Get required source-specific paths from `editorlm_get_source_processing_status` with `source` and `detail: "record"`; read `sources[0].summaryPaths`.
 - Only after initial processing is complete and a new context is approved, choose a lowercase ID (letters, digits, hyphens; at most 64 characters). Use `contexts/<id>.md`; check for an existing file before creating it.
 - Preserve earlier summaries. A registered ID keeps its topic and path; resubmit the identical context text for the same ID.
 - Report separately: `fields: {"contextSummary": {"id": "appeal", "path": "<source-summary-directory>/contexts/appeal.md", "context": "Approved appeal question", "complete": false}}` with the read `version`.

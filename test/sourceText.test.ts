@@ -10,6 +10,7 @@ import { readSourceText, correctDirectSourceText } from "../src/sources/sourceTe
 import { processBasicTextSource } from "../src/sources/basicProcessing.js";
 import { readSourceRegistry, saveSourceRegistry, fileSha256 } from "../src/sources/sourceRegistry.js";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
+import { loadEmbeddableSources } from "../src/embedding/projectCorpus.js";
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 async function fixture(t: any, mapped = true) {
   const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-text-"));
@@ -45,6 +46,24 @@ test("exact locations map both ways, including empty lines and cross-page ranges
   assert.deepEqual((await readSourceText(root, source, { line_start: 5, line_end: 5 })).lines[0]!.locations, read.lines[4]!.locations);
   await assert.rejects(readSourceText(root, source, { location: "page[99]" }), /not found/);
   await assert.rejects(readSourceText(root, source, { line_start: 9 }), /outside/);
+});
+
+test("an incomplete source permits current mapped passages without opening its embedding gate", async t => {
+  const { root, source } = await fixture(t);
+  await fs.writeFile(path.join(root, "AGENTS.md"), "Test project");
+  await fs.writeFile(path.join(root, ".editorlm/PROJECT_MAP.md"), "Test project map");
+  const registry = await readSourceRegistry(root);
+  registry.sources[source]!.lastProcessed.ocrReviewStatus = "complete-with-limitations";
+  registry.sources[source]!.lastProcessed.ocrUnresolvedCount = 1;
+  await saveSourceRegistry(root, registry);
+  const match = await readSourceText(root, source, { location: "page[1]", query: "alpha" });
+  assert.equal(match.lines[0]!.text, "1: alpha");
+  assert.equal((match.lines[0]!.locations[0] as any).sourceLocation, "page[1]");
+  const checked = await readSourceText(root, source, { line_start: 1, line_end: 1, version: match.version });
+  assert.deepEqual(checked.version, match.version);
+  await assert.rejects(loadEmbeddableSources(root, [source]), /not complete or current/);
+  await fs.writeFile(path.join(root, source), "changed original");
+  await assert.rejects(readSourceText(root, source, { line_start: 1, line_end: 1, version: match.version }), /version changed/);
 });
 test("bounded search retains context across continuations and stays within source range", async t => {
   const { root, source } = await fixture(t);
@@ -176,7 +195,7 @@ test("converter blocks normalize boundary whitespace before mapping; blank OCR p
 from pathlib import Path
 root=Path(sys.argv[1]);sys.path.insert(0,str(root))
 results=[]
-for name in ['extract-source','extract-html','ocr-source']:
+for name in ['extract-source','ocr-source']:
  spec=importlib.util.spec_from_file_location(name,root/(name+'.py'));m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
  lines=[];entries=[]
  if name=='ocr-source':
@@ -195,7 +214,7 @@ for name in ['extract-source','extract-html','ocr-source']:
  results.append(name)
 print(json.dumps(results))`;
   const result = await promisify(execFile)("python", ["-c", script, path.resolve("resources/project-shell/tools")]);
-  assert.deepEqual(JSON.parse(result.stdout), ["extract-source", "extract-html", "ocr-source"]);
+  assert.deepEqual(JSON.parse(result.stdout), ["extract-source", "ocr-source"]);
 });
 
 test("OCR publication retains blank edge pages without shifting the middle page map", async t => {
@@ -205,6 +224,10 @@ from pathlib import Path
 tools=Path(sys.argv[1]);sys.path.insert(0,str(tools))
 spec=importlib.util.spec_from_file_location('ocr',tools/'ocr-source.py');m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 root=Path(sys.argv[2]);source=sys.argv[3];original=root/source
+from pypdf import PdfWriter
+writer=PdfWriter()
+for _ in range(3): writer.add_blank_page(width=612,height=792)
+writer.write(original);writer.close()
 ocr=root/'.editorlm/processed'/m.artifact_id(source)/'ocr';ocr.mkdir(parents=True)
 pages=[]
 for page,text in enumerate(['','Visible middle page',''],1):

@@ -1,6 +1,7 @@
 import { trustedServiceUrl, transportOptions, requireFreshManagedBody, managedProjectContext, requireReturnedContextWithDrops, type ManagedProjectContext } from "./transportPolicy.js";
 import { managedContentFetch, managedContentJson } from "./managedServiceTransport.js";
 import { createHash } from "node:crypto";
+import { requireCompatibleManagedContent } from "./managedContentCompatibility.js";
 
 import type { SkillGatewaySessionProvider } from "./skillGatewayClient.js";
 
@@ -72,6 +73,7 @@ function validateResponse(value: unknown, request: ProjectToolGuideGatewayReques
   if (compareVersions(request.clientVersion, result.minimumClientVersion) < 0) throw new Error("EditorLM received an incompatible project-tool-guide response.");
   if (createHash("sha256").update(result.body, "utf8").digest("hex") !== result.sha256) throw new Error("EditorLM received a project-tool-guide response with an invalid digest.");
   requireFreshManagedBody(result.expiresAt);
+  requireCompatibleManagedContent("guide", result.version);
   return result;
 }
 

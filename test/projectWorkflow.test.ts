@@ -6,6 +6,7 @@ import { access, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { gunzipSync } from "node:zlib";
 import test from "node:test";
 
 import {
@@ -20,7 +21,7 @@ import {
   upgradeProjectEditorAssociations,
   upgradeProjectSubjectStartGuidance,
 } from "../src/project/projectInitializer.js";
-import { renderManagedAsset } from "../src/project/projectAssets.js";
+import { renderManagedAsset, refreshManagedTools } from "../src/project/projectAssets.js";
 import { editorLmFileExclusionKeys } from "../src/project/projectFileVisibility.js";
 import {
   executeProjectStructureMigration,
@@ -46,18 +47,26 @@ import { ManagedToolService } from "../src/tools/managedToolService.js";
 const execFileAsync = promisify(execFile);
 
 const managedPythonAssets = [
-  "extract-html.py",
+  "html_source.py",
+  "pdf_source.py",
+  "docx_source.py",
+  "xlsx_source.py",
+  "xlsx_inventory_contract.py",
   "extract-source.py",
   "notebook_source.py",
   "pptx_source.py",
   "visual_source_contract.py",
+  "source_coverage.py",
   "office_renderer.py",
   "ocr-source.py",
   "render-source-page.py",
   "build-evidence-pdf.py",
   "evidence_pdf.py",
   "finalize-document.py",
-  "build_hebrew_docx.py",
+  "docx_validation.py",
+  "document_validation.py",
+  "local_document_links.py",
+  "docx_creation.py",
   "finalize-word.py",
   "project_layout.py",
 ] as const;
@@ -144,11 +153,21 @@ if args == ["--version"]:
 source = open(args[0], encoding="utf-8").read()
 output = args[args.index("--output") + 1]
 if "--to=docx" in args:
-    import zipfile
-    body = html.escape(re.sub(r"<[^>]+>", "", source))
-    with zipfile.ZipFile(output, "w") as package:
-        package.writestr("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>')
-        package.writestr("word/document.xml", '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>' + body + "</w:t></w:r></w:p></w:body></w:document>")
+    import io, zipfile
+    from docx import Document
+    # Valid package fixture for subprocess routing, not converter fidelity.
+    reference = args[args.index("--reference-doc") + 1]
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(reference) as template, zipfile.ZipFile(buffer, "w") as package:
+        for entry in template.infolist():
+            data = template.read(entry.filename)
+            if entry.filename == "[Content_Types].xml":
+                data = data.replace(b"wordprocessingml.template.main+xml", b"wordprocessingml.document.main+xml")
+            package.writestr(entry, data)
+    buffer.seek(0)
+    document = Document(buffer)
+    document.add_paragraph(html.unescape(re.sub(r"<[^>]+>", "", source)))
+    document.save(output)
     raise SystemExit(0)
 template = open(args[args.index("--template") + 1], encoding="utf-8").read()
 title = args[args.index("--metadata") + 1].split("=", 1)[1]
@@ -740,7 +759,7 @@ test("restoring EditorLM workflow defaults preserves sources, knowledge, user sk
     assert.match(restoredSourceSkill, /Call the MCP tool `get_skill`/);
     await assert.rejects(access(join(root, ".editorlm", "skills", "defaults")));
     assert.match(await readFile(join(root, ".editorlm", "tools", "extract-source.py"), "utf8"), /def extract_pdf/);
-    assert.equal(await readFile(join(root, ".editorlm", "tools", "build_hebrew_docx.py"), "utf8"), await readFile(join("resources", "project-shell", "tools", "build_hebrew_docx.py"), "utf8"));
+    await assert.rejects(stat(join(root, ".editorlm", "tools", "build_hebrew_docx.py")), { code: "ENOENT" });
     assert.equal(await readFile(join(root, ".editorlm", "tools", "build-evidence-pdf.py"), "utf8"), await readFile(join("resources", "project-shell", "tools", "build-evidence-pdf.py"), "utf8"));
     assert.equal(await readFile(join(root, ".editorlm", "tools", "finalize-document.py"), "utf8"), await readFile(join("resources", "project-shell", "tools", "finalize-document.py"), "utf8"));
     await stat(join(root, "user Skills"));
@@ -995,7 +1014,7 @@ test("Stage 6.1 provides an approval-gated local HTML extractor with parsed text
     await writeFile(join(root, "sources", "article.html"), source, "utf8");
     await processBasicTextSource(root, "sources/article.html");
 
-    const toolPath = join(root, ".editorlm", "tools", "extract-html.py");
+    const toolPath = join(root, ".editorlm", "tools", "extract-source.py");
     await stat(toolPath);
     await execFileAsync("python", [toolPath, "--project-root", root, "--source", "sources/article.html"]);
 
@@ -1023,15 +1042,16 @@ test("Stage 6.1 provides an approval-gated local HTML extractor with parsed text
     assert.match(parsedText, /Example evidence/);
     assert.match(parsedText, /# Main issue/);
     assert.match(parsedText, /linked source/);
-    assert.match(parsedText, /Party \| Position/);
+    assert.match(parsedText, /Party/);
+    assert.match(parsedText, /Position/);
     assert.doesNotMatch(parsedText, /ignored\(\)/);
     const locations = JSON.parse(await readFile(join(root, ...processed.locationMapPath.split("/")), "utf8")) as {
       sourcePath: string;
       entries: Array<{ sourceLocation: string; parsedTextLineStart: number }>;
     };
     assert.equal(locations.sourcePath, "sources/article.html");
-    assert.ok(locations.entries.some((entry) => entry.sourceLocation === "h1[1]"));
-    assert.ok(locations.entries.some((entry) => entry.sourceLocation === "table[1]/row[2]"));
+    assert.ok(locations.entries.some((entry) => entry.sourceLocation === "document/html[1]/body[1]/h1[1]"));
+    assert.ok(locations.entries.some((entry) => entry.sourceLocation === "document/html[1]/body[1]/table[1]/tr[2]"));
     assert.equal(await readFile(join(root, "sources", "article.html"), "utf8"), source);
     const log = await readFile(join(root, ".editorlm", "state", "processing-log.jsonl"), "utf8");
     assert.match(log, /"operation":\s*"html-extraction"/);
@@ -1049,7 +1069,7 @@ test("Stage 6.1 tolerates malformed local HTML without changing the source", asy
     await writeFile(join(root, "sources", "broken.htm"), source, "utf8");
 
     await execFileAsync("python", [
-      join(root, ".editorlm", "tools", "extract-html.py"),
+      join(root, ".editorlm", "tools", "extract-source.py"),
       "--project-root", root,
       "--source", "sources/broken.htm",
     ]);
@@ -1105,7 +1125,7 @@ test("Stage 6.3 extracts XLSX and XLS workbook sheet, cell, and formula location
     const xlsx = await readExtractedText(root, "sources/evidence.xlsx");
     const xls = await readExtractedText(root, "sources/legacy.xls");
     assert.match(xlsx.text, /## Sheet: Findings/);
-    assert.match(xlsx.text, /Smith \| 2 \| =B2\*2/);
+    assert.match(xlsx.text, /Smith \| 2 \| Formula expression: =B2\*2 \[cached result not extracted\]/);
     assert.match(JSON.stringify(xlsx.locations), /Findings!C2/);
     assert.match(xls.text, /## Sheet: Legacy/);
     assert.match(xls.text, /Jones/);
@@ -1625,6 +1645,16 @@ test("explicit vision selection queues selectable pages and completed reviews re
     await writeFile(correctionPath, priorReview);
     await runOcrSource(root, source, true, environment);
 
+    const service = new ManagedToolService(root, async () => undefined);
+    const appearance = await service.getSourceReviewQueue(source, "all", { item_type: "visual" });
+    assert.deepEqual(appearance.items.map((item: any) => item.page), [1, 2, 3]);
+    await service.submitSourceReview(source, { item_type: "visual", version: appearance.version,
+      location_map_sha256: appearance.locationMapSha256, items: appearance.items.map((item: any) => ({
+        element_id: item.elementId, status: "not_material", note: "Controlled plain-text/blank-page fixture has no additional graphic meaning",
+        mapping: { kind: "original_pdf", page: item.page, source_sha256: appearance.version.sourceSha256,
+          review_scope: "whole_physical_page", basis: "All original fixture page content is known; appearance adds no meaning beyond its text" },
+      })) });
+
     // A later, explicit request must override usable extraction on only page 2.
     await runOcrSource(root, source, false, environment, false, "2");
     const manifest = JSON.parse(await readFile(join(artifact, "ocr/manifest.json"), "utf8"));
@@ -1633,7 +1663,6 @@ test("explicit vision selection queues selectable pages and completed reviews re
     assert.equal(await readFile(join(artifact, "ocr/raw/page-0001.txt"), "utf8"), rawFirst);
     assert.equal(await readFile(join(artifact, "ocr/raw/page-0002.txt"), "utf8"), rawSecond);
     assert.equal(await readFile(correctionPath, "utf8"), priorReview);
-    const service = new ManagedToolService(root, async () => undefined);
     const queued = await service.getSourceReviewQueue(source) as { items: Array<{ page: number }> };
     assert.deepEqual(queued.items.map(item => item.page), [2]);
     await assert.rejects(runOcrSource(root, source, true, environment), /review is incomplete/);
@@ -1684,7 +1713,7 @@ test("Stage 6.5 extracts DOCX headings, paragraphs, and table locations", async 
     const extracted = await readExtractedText(root, "sources/evidence.docx");
     assert.match(extracted.text, /# Issue/);
     assert.match(extracted.text, /Evidence paragraph/);
-    assert.match(extracted.text, /Party \| Position/);
+    assert.match(extracted.text, /Party\s+Position/);
     assert.match(JSON.stringify(extracted.locations), /table\[1\]\/row\[1\]/);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -2403,8 +2432,8 @@ test("the EditorLM panel shows source and possible-misplacement counts without l
     ]),
   });
 
-  assert.match(html, /Source files<\/span><strong>1<\/strong>/);
-  assert.match(html, /Unsupported files<\/span><strong>1<\/strong>/);
+  assert.match(html, /Source files<\/span><strong>2<\/strong>/);
+  assert.match(html, /No built-in converter<\/span><strong>1<\/strong>/);
   assert.match(html, /Possible files outside <code>sources<\/code><\/span><strong>1<\/strong>/);
   assert.doesNotMatch(html, /incoming\/other-paper\.docx/);
 });
@@ -2698,11 +2727,11 @@ test("an existing project replaces local workflow bodies with native skill envel
     const manifest = JSON.parse(await readFile(join(root, ".editorlm", "state", "managed-skill-stubs.json"), "utf8")) as { skills: unknown[] };
     assert.equal(manifest.skills.length, managedSkillNames.filter(name => !name.startsWith("medical-")).length);
     await stat(join(root, ".editorlm", "templates", "defaults", "Hebrew-Template.docx"));
-    await stat(join(root, ".editorlm", "tools", "extract-html.py"));
+    await stat(join(root, ".editorlm", "tools", "html_source.py"));
     await stat(join(root, ".editorlm", "tools", "extract-source.py"));
     await assert.rejects(access(join(root, ".editorlm", "tools", "README.md")));
     await stat(join(root, ".editorlm", "tools", "ocr-source.py"));
-    assert.equal(await readFile(join(root, ".editorlm", "tools", "build_hebrew_docx.py"), "utf8"), await readFile(join("resources", "project-shell", "tools", "build_hebrew_docx.py"), "utf8"));
+    await assert.rejects(stat(join(root, ".editorlm", "tools", "build_hebrew_docx.py")), { code: "ENOENT" });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -2813,4 +2842,29 @@ test("a missing Codex extension is installed before opening its sidebar", async 
 
   assert.equal(await ensureCodexSidebar(host), "installed-and-opened");
   assert.deepEqual(calls, ["install", "activate", "open"]);
+});
+
+
+test("HTML extractor retirement removes only the known managed copy and preserves user edits", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-html-retirement-"));
+  try {
+    await initializeProject(root, { conversation: "English", artifact: "English" });
+    const retired = join(root, ".editorlm", "tools", "extract-html.py");
+    await assert.rejects(stat(retired), { code: "ENOENT" });
+    await assert.rejects(stat(join("resources", "project-shell", "tools", "extract-html.py")), { code: "ENOENT" });
+    const originals = await Promise.all(["retired-html-extractor.py.gz", "retired-html-extractor-17a88c91.py.gz", "retired-html-extractor-07b31c97.py.gz"].map(async name => gunzipSync(await readFile(join("test", "fixtures", name))).toString("utf8")));
+    const original = originals[0]!;
+    for (const content of originals.flatMap(value => [value, value.replace(/\n/g, "\r\n")])) {
+      await writeFile(retired, content);
+      await refreshManagedTools(root);
+      await assert.rejects(stat(retired), { code: "ENOENT" });
+    }
+    const edited = original + "\n# User-authored addition\n";
+    await writeFile(retired, edited);
+    await refreshManagedTools(root);
+    assert.equal(await readFile(retired, "utf8"), edited);
+    await refreshManagedTools(root);
+    assert.equal(await readFile(retired, "utf8"), edited);
+    await stat(join(root, ".editorlm", "tools", "html_source.py"));
+  } finally { await rm(root, { recursive: true, force: true }); }
 });

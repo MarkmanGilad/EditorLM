@@ -68,16 +68,16 @@ description: Cloud-managed workflow for organizing approved medical evidence by 
 - Before a requested final impairment summary or argument, check current processing and source-summary completion under Corpus Map's Summary policy through source status and embedding for the approved scope, current coverage of every listed path, and absence of progress markers. A valid law/regulation waiver removes only source-summary requirements. Do not require a Markdown corpus completion marker.
 - Before handoff, audit every PDF reference in the index and any summary created or updated in this approved task, including existing entries, for a matching clickable original-page link under the shared contract. Bare line citations do not satisfy this requirement.
 - This is the skill's check; `editorlm_check_references` does not report missing coverage.
-- Only an explicitly requested partial artifact may bypass completion; label its exact scope and unfinished processing/classification/embedding.
+- For requested writing, apply Valid portions of sources in the workflow: use current checked passages and qualify materially affected conclusions without extra partial-artifact approval. Keep unfinished classification coverage recorded; never promote a partially classified source to complete.
 
 ### C. Summarize each impairment when requested
 
 - Enter this section only when creating or updating `work/IMPAIRMENT_SUMMARY.md` was explicitly requested or approved, under the workflow’s Approval and continuation.
 - For a direct summary request, briefly recommend omitted gap review and proceed without an unrequested review. For an inquiry, follow Returning from an inquiry in the workflow.
-- After the coverage check, ensure `work/IMPAIRMENT_SUMMARY.md` integrates the complete evidence for every impairment in scope. Revisit original locations for missing details, contradictions or unclear meaning.
+- After the coverage check, integrate the available verified evidence for every impairment in the approved summary scope; evaluate material gaps under the workflow passage policy. Revisit original locations for missing details, contradictions or unclear meaning.
 - Use the same ID and anchor as the index, unique within each file. Link to `MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-hearing-001`. "All evidence" links must retain the matching impairment anchor, not only the index filename; restore a missing fragment from the same stable impairment ID when revising existing documents.
 - Write an integrated account of condition, course, tests, treatment and response, function, contrary evidence, uncertainty and gaps. Keep direct supporting citations; do not copy the complete document list or chronology. The summary's version comment records cited versions, not coverage.
-- Do not diagnose, select a percentage or infer unmet criteria. Reuse complete current records and state remaining limitations and gaps. Offer focused clarification for a new question, not another automatic full gap review.
+- Do not diagnose, select a percentage or infer unmet criteria. Reuse current verified passages and state material limitations and gaps. Offer focused clarification for a new question, not another automatic full gap review.
 
 ## 4. Reuse
 

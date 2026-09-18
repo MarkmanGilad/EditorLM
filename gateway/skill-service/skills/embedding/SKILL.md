@@ -15,7 +15,7 @@ description: Cloud-managed workflow for embedding completed sources, checking in
 ## 2. Embed
 
 1. Call `editorlm_project_status` and use exact ready paths.
-2. Call `editorlm_quote_embedding`, then immediately call `editorlm_embed_sources`.
+2. Call `editorlm_quote_embedding` with `mode: "quote"`, then immediately call `editorlm_embed_sources`.
 3. Refresh a stale quote internally; never expose IDs or expiry details.
 4. Describe retrieval as partial while useful sources remain unprocessed.
 5. If allowance is insufficient: leave embedding pending and report only supplied allowance details.
@@ -23,7 +23,8 @@ description: Cloud-managed workflow for embedding completed sources, checking in
 ## 3. Retrieve
 
 1. Use `semantic_search_sources` with the smallest useful scope.
-2. Treat results as navigation only; verify against originals.
+2. Read `results` and `excludedSources`; `no_eligible_candidates` means no eligible indexed evidence in that scope. Assess exclusions under the shared Valid portions of sources policy; do not treat stale vectors as usable or expand scope automatically.
+3. Treat results as navigation only; verify against originals.
 
 ## 4. Hand off
 

@@ -1,3 +1,4 @@
+import { publishFixtureCoverage } from "./coverageFixture.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
@@ -135,9 +136,12 @@ test("managed lazy readiness and unscoped status avoid summaries and preserve us
     applyManagedSummaryRequirement(registry.sources[source]!, { packageId: "medical.il-disability", packageVersion: "1.0.0", sourceVersion: "1.0.0", sha256: version.sourceSha256 });
     registry.sources[source]!.lastProcessed.parsedTextPath = source;
     registry.sources[source]!.navigation!.version.canonicalTextSha256 = null;
+    publishFixtureCoverage(registry.sources[source]!);
     await saveSourceRegistry(root, registry);
+    assert.ok((await new ManagedToolService(root, async () => {}).estimateEmbeddingTokens([source])).inputTokens > 0);
     const status = await new ManagedToolService(root, async () => {}).sourceProcessingStatus();
-    assert.match(status.sources[0]!.nextAction!, /no summary is required/);
+    assert.equal(status.sources[0]!.state, "complete");
+    assert.equal(status.sources[0]!.nextAction, "editorlm_embed_sources");
     assert.equal((await loadEmbeddableSources(root))[0]!.text, "Test law\nSection 1\n");
     const before = await readFile(join(root, registryRelative), "utf8");
     assert.equal(await sourceComplete(root, source, (await readSourceRegistry(root)).sources[source]!), true);

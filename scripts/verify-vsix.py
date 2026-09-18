@@ -23,6 +23,9 @@ with tempfile.TemporaryDirectory(prefix="editorlm-vsix-check-") as directory:
                      if name.startswith(forbidden_prefixes)
                      or "editorlm-medical-" in name
                      or "conflicted copy" in name
+                     or "__pycache__" in pathlib.PurePosixPath(name).parts
+                     or name.lower().endswith((".pyc", ".pyo"))
+                     or name == "extension/resources/project-shell/tools/build_hebrew_docx.py"
                      or fnmatch.fnmatchcase(name, "extension/render*.yaml")]
         if forbidden:
             raise SystemExit("Core VSIX contains optional medical or development-only assets: " + forbidden[0])

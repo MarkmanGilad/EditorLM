@@ -1,3 +1,4 @@
+import { publishFixtureCoverage } from "./coverageFixture.js";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
 import { processBasicTextSource } from "../src/sources/basicProcessing.js";
 import { readSourceRegistry, currentSourceVersion, sourceSummaryDirectory, updateSourceNavigation, fileSha256 } from "../src/sources/sourceRegistry.js";
@@ -7,7 +8,7 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import test from "node:test";
 
-import { EmbeddingBridgeError, EditorLmEmbeddingService, type EmbeddingBridge } from "../src/embedding/embeddingService.js";
+import { EmbeddingBridgeError, EditorLmEmbeddingService, embeddingQuoteRequest, type EmbeddingBridge } from "../src/embedding/embeddingService.js";
 import { EmbeddingIndexStore } from "../src/embedding/indexStore.js";
 import type { AccountAllowanceSnapshot } from "../src/embedding/models.js";
 import { writeProjectSettings } from "../src/core/projectSettings.js";
@@ -15,6 +16,10 @@ import { collectUsage } from "../src/usage/usageCollector.js";
 import { loadEmbeddableSources } from "../src/embedding/projectCorpus.js";
 import { chunkSource } from "../src/embedding/chunker.js";
 import { readSourceText } from "../src/sources/sourceText.js";
+import { initializeTestProject } from "./projectFixture.js";
+import { coverageAdapter } from "../src/shared/sourceCoverage.js";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 
 class FakeBridge implements EmbeddingBridge {
   calls: Array<{ requestId: string; chunks: string[]; recoveryOfRequestId?: string }> = [];
@@ -32,6 +37,76 @@ class FakeBridge implements EmbeddingBridge {
     };
   }
 }
+
+test("unified estimate preserves explicit scope and never constructs an index or requests an account", async t => {
+  const root = await createProject(false);
+  const indexModule = require("../src/embedding/indexStore.js");
+  const indexSpy = t.mock.method(indexModule, "EmbeddingIndexStore", function () { throw new Error("estimate must not construct an index"); });
+  const managed = new ManagedToolService(root, async () => { throw new Error("no tool process required"); });
+  const quote = t.mock.fn(async (): Promise<never> => { throw new Error("estimate must not enter account/quote path"); });
+  const estimate = (sources?: string[]) => embeddingQuoteRequest("estimate", {
+    estimate: () => managed.estimateEmbeddingTokens(sources), quote,
+  });
+  try {
+    await reportFixtureSource(root, "sources/alpha.md");
+    await assert.rejects(estimate(), /Name an explicit processed-source scope/);
+    await assert.rejects(estimate(["sources/alpha.md", "sources/beta.md"]), /not complete or current/);
+    const ready = await estimate(["sources/alpha.md"]);
+    assert.equal(ready.mode, "estimate");
+    assert.equal(ready.tokenBasis, "total");
+    assert.ok(ready.inputTokens > 0);
+    assert.deepEqual(ready.sourcePaths, ["sources/alpha.md"]);
+    assert.equal("quoteId" in ready, false);
+    assert.equal(indexSpy.mock.callCount(), 0);
+    assert.equal(quote.mock.callCount(), 0);
+    assert.equal((await readdir(path.join(root, ".editorlm"))).some(name => name.startsWith("index.sqlite")), false);
+    await assert.rejects(embeddingQuoteRequest("unknown", { estimate: () => managed.estimateEmbeddingTokens(), quote }), /estimate or quote/);
+    assert.equal(quote.mock.callCount(), 0);
+  } finally { t.mock.restoreAll(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("unified quote defaults to changed tokens while estimate retains total input after embedding", async () => {
+  const root = await createProject();
+  const bridge = new FakeBridge();
+  const service = new EditorLmEmbeddingService(root, bridge);
+  const managed = new ManagedToolService(root, async () => {});
+  const operations = { estimate: () => managed.estimateEmbeddingTokens(), quote: () => service.quoteEmbedding() };
+  try {
+    await service.projectStatus();
+    const initial = await embeddingQuoteRequest(undefined, operations);
+    assert.equal(initial.mode, "quote");
+    assert.equal(initial.tokenBasis, "changed");
+    if (initial.mode !== "quote") throw new Error("expected quote");
+    assert.equal(initial.changedInputTokens, initial.inputTokens);
+    await service.embedSources(initial.quoteId);
+    const next = await embeddingQuoteRequest("quote", operations);
+    const total = await embeddingQuoteRequest("estimate", operations);
+    assert.equal(next.inputTokens, 0);
+    assert.ok(total.inputTokens > 0);
+    if (total.mode !== "estimate") throw new Error("expected estimate");
+    assert.equal(total.totalInputTokens, total.inputTokens);
+    assert.equal(bridge.calls.length, 1, "only the explicit embed calls the provider mock");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("estimate refresh cannot invent missing or stale coverage approval", async () => {
+  const root = await createProject();
+  const managed = new ManagedToolService(root, async () => {});
+  const registryPath = path.join(root, ".editorlm/state/source-registry.json");
+  try {
+    const registry = await readSourceRegistry(root);
+    const processed = registry.sources["sources/alpha.md"].lastProcessed!;
+    const coverage = processed.coverage!;
+    delete processed.coverage;
+    await writeFile(registryPath, JSON.stringify(registry));
+    await assert.rejects(managed.estimateEmbeddingTokens(["sources/alpha.md"]), /not complete or current/);
+    assert.equal((await readSourceRegistry(root)).sources["sources/alpha.md"].lastProcessed?.coverage, undefined);
+    processed.coverage = { ...coverage, sourceSha256: "0".repeat(64) };
+    await writeFile(registryPath, JSON.stringify(registry));
+    await assert.rejects(managed.estimateEmbeddingTokens(["sources/alpha.md"]), /not complete or current/);
+    assert.equal((await readSourceRegistry(root)).sources["sources/alpha.md"].lastProcessed?.coverage?.sourceSha256, "0".repeat(64));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
 
 test("Stage 8 quote is local, execution is quote-bound, unchanged vectors are reused, and search needs no timed authorization", async () => {
   const root = await createProject();
@@ -62,17 +137,16 @@ test("Stage 8 quote is local, execution is quote-bound, unchanged vectors are re
     assert.equal(repeatedResult.reusedChunks, 2);
     assert.equal(bridge.calls.length, 1);
 
-    await assert.rejects(
-      () => service.semanticSearch("must remain local", ["sources/not-indexed.md"]),
-      (error: unknown) => (error as { code?: string }).code === "no_indexed_sources",
-    );
+    const absent = await service.semanticSearch("must remain local", ["sources/not-indexed.md"]);
+    assert.equal(absent.status, "no_eligible_candidates");
+    assert.deepEqual(absent.excludedSources, [{ sourcePath: "sources/not-indexed.md", reason: "unregistered" }]);
     assert.equal(bridge.calls.length, 1, "an invalid local search scope is rejected before a provider call");
 
     const results = await service.semanticSearch("alpha question", undefined, 2);
     assert.equal(bridge.calls.length, 2);
-    assert.equal(results[0]?.sourcePath, "sources/alpha.md");
-    assert.ok((results[0]?.lineStart ?? 0) >= 1);
-    assert.equal(results[0]?.stale, false);
+    assert.equal(results.results[0]?.sourcePath, "sources/alpha.md");
+    assert.ok((results.results[0]?.lineStart ?? 0) >= 1);
+    assert.equal(results.results[0]?.stale, false);
     await service.semanticSearch("alpha question", undefined, 2);
     assert.equal(bridge.calls.length, 2, "identical normalized query reuses its local cached vector");
     const journal = await readFile(path.join(root, ".editorlm", "query-usage.jsonl"), "utf8");
@@ -93,7 +167,7 @@ test("Stage 8 quote is local, execution is quote-bound, unchanged vectors are re
   }
 });
 
-test("semantic search rejects an indexed source changed behind matching registration metadata", async () => {
+test("semantic search excludes an indexed source changed behind matching registration metadata", async () => {
   const root = await createProject(), bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
   try {
     await service.projectStatus();
@@ -105,9 +179,150 @@ test("semantic search rejects an indexed source changed behind matching registra
     await utimes(target, info.atime, info.mtime);
     await processBasicTextSource(root, source);
     const calls = bridge.calls.length;
-    await assert.rejects(service.semanticSearch("alpha", [source]), /not complete or current/);
+    assert.equal((await service.semanticSearch("alpha", [source])).status, "no_eligible_candidates");
     assert.equal(bridge.calls.length, calls, "no provider call is made for an invalid source");
     assert.match(await readFile(path.join(root, ".editorlm/knowledge/corpus/CORPUS_MAP.md"), "utf8"), /Status: stale/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("DOCX legacy coverage and inventory cannot reuse indexed evidence or delete old vectors", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "editorlm-docx-retrieval-"));
+  const source = "sources/alpha.docx", bridge = new FakeBridge();
+  const service = new EditorLmEmbeddingService(root, bridge);
+  const exec = promisify(execFile);
+  try {
+    await initializeTestProject(root);
+    await exec("python", ["-B", "-c", "import sys;from docx import Document;d=Document();d.add_paragraph('Alpha original DOCX evidence.');d.save(sys.argv[1])", path.join(root, source)]);
+    const original = await readFile(path.join(root, source));
+    await exec("python", [path.join(root, ".editorlm/tools/extract-source.py"), "--project-root", root, "--source", source]);
+    // Every fixture unit is supplied above; explicit synthetic coverage is not
+    // an agent review of a user document.
+    await reportFixtureSource(root, source);
+    await updateRegisteredSource(root, "sources/beta.md", "Beta current evidence.");
+    await service.projectStatus();
+    const quote = await service.quoteEmbedding([source, "sources/beta.md"]);
+    await service.embedSources(quote.quoteId);
+    assert.equal((await service.semanticSearch("alpha", [source], 1)).results[0]?.sourcePath, source);
+    const baseline = await readSourceRegistry(root);
+    const vectors = () => {
+      const store = new EmbeddingIndexStore(root);
+      try { return store.allVectors(); } finally { store.close(); }
+    };
+    const indexed = vectors();
+    for (const invalidate of [
+      (r: any) => { delete r.lastProcessed.docxInventoryBinding; },
+      (r: any) => { r.lastProcessed.coverage.adapter = "docx:1"; },
+      (r: any) => { r.lastProcessed.visualCoverage.pendingCount = 1; r.lastProcessed.visualCoverage.resolvedCount = 0; },
+    ]) {
+      const registry = structuredClone(baseline);
+      invalidate(registry.sources[source]);
+      await writeFile(path.join(root, ".editorlm/state/source-registry.json"), JSON.stringify(registry));
+      const mixed = await service.semanticSearch("alpha", [source, "sources/beta.md"], 1);
+      assert.equal(mixed.results[0]?.sourcePath, "sources/beta.md");
+      assert.deepEqual(mixed.excludedSources, [{ sourcePath: source, reason: "not_ready" }]);
+      const calls = bridge.calls.length;
+      const only = await service.semanticSearch("DOCX only", [source]);
+      assert.equal(only.status, "no_eligible_candidates");
+      assert.deepEqual(only.results, []);
+      assert.equal(bridge.calls.length, calls, "empty eligible scope makes no query-provider call");
+      await assert.rejects(service.quoteEmbedding([source]), /not complete or current/);
+      assert.match(JSON.stringify(await readSourceText(root, source)), /Alpha original DOCX evidence/);
+      assert.deepEqual(vectors(), indexed, "readiness failures preserve stored vectors");
+      assert.deepEqual(await readFile(path.join(root, source)), original);
+    }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("search excludes stale high scores before top-k and preserves explicit scope and vectors", async () => {
+  const root = await createProject(), bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
+  try {
+    await service.projectStatus();
+    const quote = await service.quoteEmbedding(); await service.embedSources(quote.quoteId);
+    await updateRegisteredSource(root, "sources/alpha.md", "Alpha changed and reprocessed; old vector remains.");
+    const result = await service.semanticSearch("alpha", undefined, 1);
+    assert.equal(result.results[0]?.sourcePath, "sources/beta.md");
+    assert.deepEqual(result.excludedSources, [{ sourcePath: "sources/alpha.md", reason: "stale_index" }]);
+    const calls = bridge.calls.length;
+    const only = await service.semanticSearch("new query", ["sources/alpha.md"], 1);
+    assert.equal(only.status, "no_eligible_candidates");
+    assert.deepEqual(only.results, []);
+    assert.equal(bridge.calls.length, calls);
+    const store = new EmbeddingIndexStore(root);
+    try { assert.equal(store.allVectors().length, 2); } finally { store.close(); }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("search tolerates incomplete sources but keeps embedding gates and returns usable local passages", async () => {
+  const root = await createProject(), bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
+  try {
+    await service.projectStatus();
+    const quote = await service.quoteEmbedding(); await service.embedSources(quote.quoteId);
+    const registry = await readSourceRegistry(root);
+    registry.sources["sources/alpha.md"]!.navigation!.complete = false;
+    await writeFile(path.join(root, ".editorlm/state/source-registry.json"), JSON.stringify(registry));
+    const result = await service.semanticSearch("alpha", ["sources/alpha.md", "sources/beta.md"], 1);
+    assert.equal(result.results[0]?.sourcePath, "sources/beta.md");
+    assert.deepEqual(result.excludedSources, [{ sourcePath: "sources/alpha.md", reason: "not_ready" }]);
+    assert.match(JSON.stringify(await readSourceText(root, "sources/alpha.md")), /Alpha/);
+    await assert.rejects(service.quoteEmbedding(["sources/alpha.md"]), /not complete or current/);
+    await assert.rejects(new ManagedToolService(root, async () => {}).estimateEmbeddingTokens(["sources/alpha.md"]), /not complete or current/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("source changes during query are excluded and remaining candidates fill the limit", async () => {
+  const root = await createProject(), bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
+  try {
+    await service.projectStatus();
+    const quote = await service.quoteEmbedding(); await service.embedSources(quote.quoteId);
+    const original = bridge.embed.bind(bridge);
+    bridge.embed = async (projectRoot, request) => {
+      await writeFile(path.join(root, "sources/alpha.md"), "Changed while query was in flight.");
+      return original(projectRoot, request);
+    };
+    const result = await service.semanticSearch("alpha", undefined, 1);
+    assert.equal(result.results[0]?.sourcePath, "sources/beta.md");
+    assert.equal(result.excludedSources[0]?.sourcePath, "sources/alpha.md");
+    assert.equal(result.results[0]?.stale, false);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("search propagates I/O failures and validates limits before provider calls", async t => {
+  const root = await createProject(), bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
+  try {
+    await service.projectStatus();
+    const quote = await service.quoteEmbedding(); await service.embedSources(quote.quoteId);
+    const calls = bridge.calls.length;
+    await assert.rejects(service.semanticSearch("alpha", undefined, 0), /limit/);
+    const nodeFs = require("node:fs/promises"), read = nodeFs.readFile;
+    t.mock.method(nodeFs, "readFile", async (...args: any[]) => {
+      if (String(args[0]).endsWith("alpha.md")) throw Object.assign(new Error("synthetic storage denied"), { code: "EACCES" });
+      return read(...args);
+    });
+    await assert.rejects(service.semanticSearch("alpha"), /synthetic storage denied/);
+    assert.equal(bridge.calls.length, calls);
+  } finally { t.mock.restoreAll(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("search rejects outdated logical locations and surfaces corrupt maps without charging", async () => {
+  const root = await createProject(), bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
+  try {
+    await service.projectStatus();
+    const quote = await service.quoteEmbedding(); await service.embedSources(quote.quoteId);
+    const registry = await readSourceRegistry(root);
+    const mapPath = ".editorlm/changed-locations.json";
+    await writeFile(path.join(root, mapPath), JSON.stringify({ schemaVersion: 4, sourcePath: "sources/alpha.md", entries: [
+      { sourceLocation: "section[new]", parsedTextLineStart: 1, parsedTextLineEnd: 1 },
+    ] }));
+    registry.sources["sources/alpha.md"]!.lastProcessed.locationMapPath = mapPath;
+    await writeFile(path.join(root, ".editorlm/state/source-registry.json"), JSON.stringify(registry));
+    await reportFixtureSource(root, "sources/alpha.md");
+    const calls = bridge.calls.length;
+    const result = await service.semanticSearch("alpha new location", ["sources/alpha.md"]);
+    assert.equal(result.status, "no_eligible_candidates");
+    assert.equal(result.excludedSources[0]?.reason, "stale_index");
+    await writeFile(path.join(root, mapPath), "{broken");
+    await assert.rejects(service.semanticSearch("alpha corrupt map", ["sources/alpha.md"]), SyntaxError);
+    assert.equal(bridge.calls.length, calls);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -117,7 +332,7 @@ test("semantic search remains successful and caches results when usage recording
     await service.projectStatus();const quote = await service.quoteEmbedding();await service.embedSources(quote.quoteId);
     await mkdir(path.join(root, ".editorlm", "query-usage.jsonl"));
     const results = await service.semanticSearch("alpha private search");
-    assert.equal(results[0].sourcePath, "sources/alpha.md");
+    assert.equal(results.results[0].sourcePath, "sources/alpha.md");
     const count = bridge.calls.length;
     assert.deepEqual(await service.semanticSearch("alpha private search"), results);
     assert.equal(bridge.calls.length, count, "Recording failure does not cause another provider request");
@@ -139,7 +354,7 @@ test("query recovery records one original request, failed requests add nothing a
     await assert.rejects(service.semanticSearch("alpha private recovery"), /temporary failure/);
     await assert.rejects(readFile(file), { code: "ENOENT" });
     const results = await service.semanticSearch("alpha private recovery");
-    assert.equal(results[0].sourcePath, "sources/alpha.md");
+    assert.equal(results.results[0].sourcePath, "sources/alpha.md");
     const record = JSON.parse((await readFile(file, "utf8")).trim());
     assert.equal(record.tokens, 10); assert.match(record.request, /^[0-9a-f]{64}$/);
     await service.semanticSearch("alpha private recovery");
@@ -223,7 +438,7 @@ test("partial per-source embedding requires explicit scope and grows incremental
     await service.embedSources(firstQuote.quoteId);
     assert.equal(bridge.calls.length, 1);
     const partialResults = await service.semanticSearch("alpha evidence", ["sources/alpha.md"], 2);
-    assert.equal(partialResults[0]?.sourcePath, "sources/alpha.md");
+    assert.equal(partialResults.results[0]?.sourcePath, "sources/alpha.md");
     assert.equal(bridge.calls.length, 2);
 
     await reportFixtureSource(root, "sources/beta.md");
@@ -271,7 +486,7 @@ test("Stage 8 semantic retrieval returns exact ordered page provenance", async (
     await service.projectStatus();
     const quote = await service.quoteEmbedding(["sources/alpha.md"]);
     await service.embedSources(quote.quoteId);
-    const result = (await service.semanticSearch("alpha", ["sources/alpha.md"], 1))[0];
+    const result = (await service.semanticSearch("alpha", ["sources/alpha.md"], 1)).results[0];
     assert.equal(result?.pageStart, 1);
     assert.equal(result?.pageEnd, 2);
     assert.deepEqual(result?.pages, [1, 2]);
@@ -538,6 +753,8 @@ async function reportFixtureSource(root: string, relative: string): Promise<void
   record.lastProcessed.sourceSha256 = version.sourceSha256;
   record.lastProcessed.canonicalTextSha256 = version.canonicalTextSha256;
   if (record.lastProcessed.locationMapPath) record.lastProcessed.locationMapSha256 = await fileSha256(path.join(root, record.lastProcessed.locationMapPath));
+  publishFixtureCoverage(record);
+  record.lastProcessed.coverage.adapter = coverageAdapter(record.format);
   await writeFile(path.join(root, ".editorlm/state/source-registry.json"), JSON.stringify(registry));
   await mkdir(path.join(root, "work"), { recursive: true });
   const generalSummaryPath = `${sourceSummaryDirectory(relative)}/GENERAL_SUMMARY.md`;

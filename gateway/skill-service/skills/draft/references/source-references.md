@@ -24,9 +24,9 @@
 
 ## Finalize
 
-- Prepare `work/<id>.delivery.md` separately; preserve working Markdown and its version metadata. Refresh the delivery copy after substantive changes.
+- For managed finalization starting from Markdown, prepare `work/<id>.delivery.md` separately; preserve working Markdown and its version metadata. Refresh the delivery copy after substantive changes. This intermediate copy is not required for an existing document or one produced directly with another available generator; do not convert that artifact back to Markdown just to deliver it.
 - Replace citations with source name + checked physical page/location using `editorlm_read_source_text`. Preserve uncertainty when exact original locations are unavailable.
 - Remove internal version metadata and reserved `editorlm-source-ref` comments after converting their references. Convert working anchors/links to supported output references, or readable section labels without links.
-- Send the prepared copy to the finalizer; it does not resolve citations. Use `render_only` for an existing DOCX.
+- Send a prepared Markdown delivery copy to the creation finalizer; it does not resolve citations. Validate an existing DOCX with `render_only` and an existing HTML/PDF with `mode: "validate"` and no output. For another format use available format-specific validation, preserve originals and report any unsupported check. Every creation route must convert citations, preserve templates and Hebrew directionality, and honor separate external-service or installation approval.
 - Check output structure, remaining links, footnotes and text boxes; no active reserved references or internal metadata may remain. Literal code examples may remain.
 - Perform available visual checks and state limitations. Report actual content-verification status; do not create a verification report merely to deliver.

@@ -20,7 +20,7 @@ from project_layout import existing_project_path, require_evidence_source
 from runtime_guard import verify_managed_runtime
 from visual_source_contract import valid_visual_map
 
-VERSION = 3
+VERSION = 5
 CACHE_BYTES = 256_000_000
 IMAGE_BYTES = 4_000_000
 TOTAL_BYTES = 7_000_000
@@ -106,13 +106,15 @@ class Source:
         self.image_path = None
         self.asset = None
         self.pptx = self.original is not None and self.original.suffix.lower() == '.pptx'
+        self.docx = self.original is not None and self.original.suffix.lower() == '.docx'
+        self.xlsx = self.original is not None and self.original.suffix.lower() == '.xlsx'
         self.cache_entries = []
         if 'asset_id' in request:
             self.load_asset(record, request)
             return
-        if mode == 'review' and self.pptx:
-            fail('rendered_page_not_found', 'Use auto or current for the current presentation; no stored review snapshot was requested.')
-        if mode != 'current' and not self.pptx:
+        if mode == 'review' and (self.pptx or self.docx or self.xlsx):
+            fail('rendered_page_not_found', 'Use auto or current for the current Office source; no stored review snapshot was requested.')
+        if mode != 'current' and not self.pptx and not self.docx and not self.xlsx:
             pending = record.get('ocrPending') or {}
             processed = record.get('lastProcessed') or {}
             manifest = None
@@ -165,7 +167,7 @@ class Source:
             self.tracked.append((self.original, self.current))
         self.path = self.image_path or self.original
         self.pdf = self.origin == 'current_source' and self.path.suffix.lower() == '.pdf'
-        if not self.pdf and not self.pptx and self.path.suffix.lower() not in ('.png', '.jpg', '.jpeg', '.bmp', '.tif', '.tiff', '.webp'):
+        if not self.pdf and not self.pptx and not self.docx and not self.xlsx and self.path.suffix.lower() not in ('.png', '.jpg', '.jpeg', '.bmp', '.tif', '.tiff', '.webp'):
             fail('unsupported_render_format', 'Viewing supports PDF and registered OCR image formats only.')
 
     def load_asset(self, record, request):
@@ -185,7 +187,9 @@ class Source:
             fail('visual_asset_not_found', 'This asset does not belong to the registered source version.')
         asset = matches[0]
         if asset.get('renderOnly'):
-            fail('unsupported_visual_asset', 'View this registered candidate by its slide number.' if location.get('format') == 'pptx' else 'Decide this occurrence from its cell context; it has no viewable image.')
+            if location.get('format') == 'excel':
+                fail('unsupported_visual_asset', 'This XLSX occurrence requires a verified chart/object rendering route. View its Calc derivative page and identify the original sheet/anchor; stored XML labels are not a visual rendering.')
+            fail('unsupported_visual_asset', 'View this registered candidate in its Writer derivative and identify the source occurrence.' if location.get('format') == 'docx' else 'View this registered candidate by its slide number.' if location.get('format') == 'pptx' else 'Decide this occurrence from its cell context; it has no viewable image.')
         asset_path = inside(location_path.parent / asset['path'], location_path.parent)
         self.track(asset_path)
         if self.tracked[-1][1] != asset['sha256'] or asset_path.stat().st_size != asset['sizeBytes']:
@@ -235,8 +239,19 @@ class Source:
             result.update(assetId=self.asset['id'], assetSha256=self.asset['sha256'], page=None,
                           unitKind=self.asset['occurrences'][0]['unitKind'],
                           occurrenceCount=len(self.asset['occurrences']))
+            if self.docx or self.xlsx:
+                result.update(visualFidelity='embedded_image_only', mappingStatus='unresolved',
+                    locationBasis='Shared original image bytes; identify the occurrence and inspect source crop, transform and layout separately.')
+            if self.xlsx:
+                result.update(occurrences=[dict(elementId=o['elementId'], sourceLocation=o['sourceLocation'])
+                                           for o in self.asset['occurrences']],
+                              anchorBasis='Original worksheet anchor; not verified full object bounds or a printed page.')
         if self.pptx:
             result.update(unitKind='slide', officeRendererVersion=getattr(self, 'office_version', None), renderer='impress', visualFidelity='limited')
+        if (self.docx or self.xlsx) and not self.asset:
+            result.update(unitKind='calc-page' if self.xlsx else 'writer-page', renderer='calc' if self.xlsx else 'writer', officeRendererVersion=self.office_version,
+                          visualFidelity='limited', derivative=self.derivative,
+                          locationBasis='Temporary Calc derivative of stored results; cite original sheet/anchor. Hidden sheets are exposed; clipped cell text is not complete cell content.' if self.xlsx else 'Temporary Writer derivative page; cite the original DOCX logical location.', mappingStatus='unresolved')
         return result
 
 
@@ -316,6 +331,8 @@ def render_region(source, page_number, crop, rotation, edge):
                 detailLimited=limited)
     if getattr(source, 'pptx', False):
         meta.update(unitKind='slide', unitIndex=page_number)
+    if (getattr(source, 'docx', False) or getattr(source, 'xlsx', False)) and not source.asset:
+        meta.update(unitKind='calc-page' if source.xlsx else 'writer-page', unitIndex=page_number, derivativePage=page_number)
     return image, meta
 
 
@@ -349,6 +366,47 @@ def prepare_presentation(source, cache):
     source.office_version = renderer.version
     source.cache_entries = [name]
     source.track(pdf)
+
+
+def prepare_document(source, cache):
+    """Cache a Writer/Calc derivative by source, renderer options and font bytes."""
+    from office_renderer import DocumentRenderer, SpreadsheetRenderer, document_font_environment
+    def office_fail(code):
+        fail(code, 'Office rendering is unavailable or unsafe. Keep source mapping unresolved and inspect the diagnostic code.')
+    renderer = (SpreadsheetRenderer if source.xlsx else DocumentRenderer)(cache.parent, office_fail)
+    fonts = document_font_environment()
+    environment = renderer.environment()
+    identity = dict(kind='calc-pdf' if source.xlsx else 'writer-pdf', version=2 if source.xlsx else 6, sourceSha256=source.sha, renderer=renderer.version,
+                    options=renderer.OPTIONS, fontEnvironment=fonts, rendererEnvironment=environment)
+    key = hashlib.sha256(json_bytes(identity)).hexdigest()
+    name = f'{source.sha[:12]}/{key}'
+    entry = cache / name
+    pdf, manifest = entry / 'document.pdf', entry / 'office.json'
+    if manifest.exists():
+        state = json.loads(manifest.read_text(encoding='utf-8'))
+        if state.get('identity') != identity or not pdf.is_file() or digest(pdf) != state.get('pdfSha256'):
+            fail('render_cache_corrupt', 'Office derivative changed. Remove its disposable cache and retry.')
+    else:
+        with tempfile.TemporaryDirectory(prefix='.writer-', dir=cache) as temporary:
+            report = renderer.render(source.original, Path(temporary))
+            if report['fontEnvironment'] != fonts or report['sourceSha256'] != source.sha or report['rendererEnvironment'] != environment:
+                fail('source_changed_during_render', 'Office source or font environment changed; retry.')
+            output = Path(report.pop('path'))
+            state = dict(identity=identity, **report)
+            source.verify()
+            state_bytes = json_bytes(state)
+            prune(cache, len(state_bytes), protected_extra=[name])
+            entry.mkdir(parents=True, exist_ok=True)
+            output.replace(pdf)
+            manifest.write_bytes(state_bytes)
+    source.path, source.pdf = pdf, True
+    source.origin = 'calc_derivative' if source.xlsx else 'writer_derivative'
+    source.office_version = renderer.version
+    source.derivative = dict(id=state['derivativeId'], sha256=state['pdfSha256'],
+        path=pdf.relative_to(source.root).as_posix(), pageCount=len(state['pages']),
+        fontEnvironmentSha256=hashlib.sha256(json_bytes(fonts)).hexdigest())
+    source.cache_entries = [name]
+    source.track(pdf); source.track(manifest)
 
 
 def encode(image, meta, mime, limit):
@@ -489,7 +547,7 @@ def contact_sheet(source, start, end):
     sheet = Image.new('RGB', (width, height), 'white')
     draw = ImageDraw.Draw(sheet)
     font = ImageFont.load_default(size=26)
-    label = 'Slide' if getattr(source, 'pptx', False) else 'Page'
+    label = 'Slide' if getattr(source, 'pptx', False) else 'Writer page' if getattr(source, 'docx', False) else 'Calc page' if getattr(source, 'xlsx', False) else 'Page'
     source_label = f'Source {source.sha[:12]} | {label.lower()}s {start}-{end}'
     draw.text((12, 12), source_label, font=font, fill='black')
     cells = []
@@ -555,6 +613,8 @@ def execute(root, request, lease_id, owner_pid):
         prune(cache)
         if source.pptx:
             prepare_presentation(source, cache)
+        elif (source.docx or source.xlsx) and not source.asset:
+            prepare_document(source, cache)
         identity = dict(version=VERSION, renderer=package_version('pypdfium2'), pillow=package_version('Pillow'), request=request, sha=source.sha, origin=source.origin,
                         rotation=rotation, inputs=[sha for _, sha in source.tracked], office=getattr(source, 'office_version', None))
         key = hashlib.sha256(json_bytes(identity)).hexdigest()

@@ -43,8 +43,8 @@ export function getPanelData(state: EditorLmPanelState) {
     texts.staleUpdated = `${he ? "עדכון אחרון" : "Last updated"}: ${updated}`;
   }
   const inventory = state.sourceInventory, processing = state.basicProcessing;
-  const metrics = inventory ? [inventory.unprocessed.length, processing?.registered ?? 0,
-    processing?.pendingRegistration ?? inventory.unprocessed.length, processing?.failed ?? 0,
+  const metrics = inventory ? [inventory.unprocessed.length + inventory.unsupported.length, processing?.registered ?? 0,
+    processing?.pendingRegistration ?? (inventory.unprocessed.length + inventory.unsupported.length), processing?.failed ?? 0,
     inventory.unsupported.length, inventory.pathCollisions.length, inventory.needsPlacementReview.length, inventory.excludedCount].map(String) : [];
   const expiry = snapshot && !display?.stale ? Date.parse(snapshot.expiresAt) : NaN;
   return { texts, metrics, expiresAt: Number.isFinite(expiry) ? expiry : null };
@@ -228,15 +228,15 @@ function getSourceInventoryHtml(
 ): string {
   const t = (en: string, hebrew: string) => he ? hebrew : en;
   const registered = basicProcessing?.registered ?? 0;
-  const pending = basicProcessing?.pendingRegistration ?? inventory.unprocessed.length;
+  const pending = basicProcessing?.pendingRegistration ?? (inventory.unprocessed.length + inventory.unsupported.length);
   const failed = basicProcessing?.failed ?? 0;
   return `<section class="metrics">
     <p class="status">${t("File registration", "רישום קבצים")}</p>
-    ${getMetric(t("Source files", "קובצי מקור"), inventory.unprocessed.length)}
+    ${getMetric(t("Source files", "קובצי מקור"), inventory.unprocessed.length + inventory.unsupported.length)}
     ${getMetric(t("Registered", "רשומים"), registered)}
     ${getMetric(t("Pending registration", "ממתינים לרישום"), pending)}
     ${getMetric(t("Registration failures", "כשלים ברישום"), failed)}
-    ${getMetric(t("Unsupported files", "קבצים לא נתמכים"), inventory.unsupported.length)}
+    ${getMetric(t("No built-in converter", "ללא ממיר מובנה"), inventory.unsupported.length)}
     ${getMetric(t("Conflicting source names", "התנגשויות בשמות מקורות"), inventory.pathCollisions.length)}
     ${getMetric(t("Possible files outside <code>sources</code>", "קבצים לבדיקה מחוץ ל־<code>sources</code>"), inventory.needsPlacementReview.length)}
     ${getMetric(t("Excluded files", "קבצים מוחרגים"), inventory.excludedCount)}

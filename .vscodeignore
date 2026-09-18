@@ -39,3 +39,7 @@ vendor/**
 resources/rtf-editor/**
 **/*conflicted copy*
 Claude outputs/**
+
+**/__pycache__/**
+**/*.pyc
+**/*.pyo
