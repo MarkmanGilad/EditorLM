@@ -1,6 +1,7 @@
 import { trustedServiceUrl, transportOptions, requireFreshManagedBody } from "./transportPolicy.js";
 import { managedContentFetch, managedContentJson } from "./managedServiceTransport.js";
 import { createHash } from "node:crypto";
+import { requireCompatibleManagedContent } from "./managedContentCompatibility.js";
 
 export interface SkillGatewaySessionProvider {
   getActiveAccessToken(forceRefresh?: boolean): Promise<string>;
@@ -110,6 +111,7 @@ function validateResponse(value: unknown, request: SkillGatewayRequest): SkillGa
   const actualDigest = createHash("sha256").update(result.body, "utf8").digest("hex");
   if (actualDigest !== result.sha256) throw new Error("EditorLM received a skill response with an invalid digest.");
   requireFreshManagedBody(result.expiresAt);
+  requireCompatibleManagedContent(request.name, result.version);
   return result;
 }
 

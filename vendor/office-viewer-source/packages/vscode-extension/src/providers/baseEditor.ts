@@ -17,7 +17,6 @@ interface OpenView {
   fileType: 'docx' | 'xlsx' | 'pptx';
   selection: SelectionContextHandle;
   selectionSession: number;
-  initializedSession: number | null;
 }
 
 /** Registry of every open OOXML webview across all three editor providers, so a
@@ -49,7 +48,6 @@ export async function showFindInActiveWebview(): Promise<void> {
 /** Set the webview HTML for a panel using the current effective flag. */
 function renderWebview(view: OpenView): void {
   view.selectionSession++;
-  view.initializedSession = null;
   view.selection.update(null);
   view.selection.updateView(null);
   view.panel.webview.html = getWebviewHtml(
@@ -102,15 +100,12 @@ export abstract class BaseEditorProvider
       fileType: this.fileType,
       selection,
       selectionSession: 0,
-      initializedSession: null,
     };
     openViews.add(view);
     webviewPanel.onDidDispose(() => {
       openViews.delete(view);
       selection.dispose();
     });
-
-    renderWebview(view);
 
     const docUrl = webviewPanel.webview.asWebviewUri(document.uri).toString();
 
@@ -122,19 +117,17 @@ export abstract class BaseEditorProvider
         return;
       }
       if (msg.type === 'webview-ready') {
+        if (!openViews.has(view)) return;
         if (msg.selectionSession !== view.selectionSession) return;
-        if (view.initializedSession === view.selectionSession) return;
-        view.initializedSession = view.selectionSession;
-        const posted = await webviewPanel.webview.postMessage({
+        // Hidden webviews can be recreated with the same HTML/session. Each new
+        // runtime needs its input; it guards duplicate initialization locally.
+        await webviewPanel.webview.postMessage({
           type: 'ooxml-init',
           fileType: this.fileType,
           url: docUrl,
           useGoogleFonts: shouldUseGoogleFonts(),
           selectionSession: view.selectionSession,
         });
-        if (!posted && view.initializedSession === view.selectionSession) {
-          view.initializedSession = null;
-        }
       } else if (msg.type === 'selection-context') {
         if (
           msg.selectionSession !== view.selectionSession ||
@@ -149,5 +142,7 @@ export abstract class BaseEditorProvider
         selection.updateView(msg.location ?? null);
       }
     });
+    // Listen before setting HTML, which can immediately announce readiness.
+    renderWebview(view);
   }
 }

@@ -1,12 +1,13 @@
 """Check the offline viewer package's identity, required assets and exclusions."""
 import json
 import sys
+from pathlib import Path
 from zipfile import ZipFile
 
 with ZipFile(sys.argv[1]) as archive:
     names = archive.namelist()
     manifest = json.loads(archive.read('extension/package.json'))
-    assert (manifest['publisher'], manifest['name'], manifest['version']) == ('editorlm', 'office-open-xml-viewer', '0.86.4')
+    assert (manifest['publisher'], manifest['name'], manifest['version']) == ('editorlm', 'office-open-xml-viewer', '0.86.5')
     for name in ('LICENSE.txt', 'JSZIP_LICENSE.md', 'THIRD_PARTY_NOTICES.md', 'dist/extension.js', 'dist/webview.js'):
         assert len(archive.read('extension/' + name)) > 0, name
     for file_type in ('docx', 'xlsx', 'pptx'):
@@ -17,6 +18,12 @@ with ZipFile(sys.argv[1]) as archive:
     assert 'readAsDataURL' in webview
     assert not any('/node_modules/' in name or name.endswith(('.ts', '.map')) for name in names)
     script = archive.read('extension/dist/extension.js').decode()
+    if len(sys.argv) > 2:
+        built_dist = Path(sys.argv[2])
+        for asset in built_dist.rglob('*'):
+            if asset.is_file():
+                packaged_name = 'extension/dist/' + asset.relative_to(built_dist).as_posix()
+                assert archive.read(packaged_name) == asset.read_bytes(), f'Stale packaged asset: {packaged_name}'
     for command in ('editorlm.openPdfAtPage', 'editorlm-rtf-markdown-editor.openAnchor', 'open-document-link'):
         assert command in script, command
 print('Office VSIX identity, navigation, license and asset checks passed.')

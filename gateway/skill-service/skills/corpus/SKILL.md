@@ -9,7 +9,7 @@ description: Cloud-managed workflow for maintaining the source-to-artifact corpu
 
 1. Read `CORPUS_MAP.md` to select sources; it includes incomplete sources.
 2. Read [Registry fields and update example](../source-processing/references/corpus-map.md); follow Navigation for source-status checks before reading.
-3. Use `editorlm_get_source_record` only when one full record is needed; do not load the full registry.
+3. Use `editorlm_get_source_processing_status` with `source` and `detail: "record"` when one full computed record is needed; default reads do not save readiness. Use `refresh: true` only to persist readiness changes; do not load the full registry.
 4. The map refreshes after registry changes. Do not edit it, add completion markers, or refresh on every read.
 5. `Duplicate of:` rules: see Navigation in the map reference.
 6. Retain the returned source `version` and exact locations used.

@@ -7,6 +7,68 @@ import { promisify } from "node:util";
 import test from "node:test";
 import { initializeProject } from "../src/project/projectInitializer.js";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
+import { writeProjectCapabilities } from "../src/capabilities/projectState.js";
+
+test("DOCX creation validates before publishing or rendering", async () => {
+  const result = await promisify(execFile)("python", ["-B", "test/word_creation_validation_test.py"]);
+  assert.match(result.stderr, /Ran 2 tests/);
+  assert.match(result.stderr, /OK/);
+});
+
+test("active DOCX validators cover numbering, inherited RTL, tables and hyperlink identities", async () => {
+  const result = await promisify(execFile)("python", ["-B", "test/docx_validation_test.py"]);
+  assert.match(result.stderr, /Ran 8 tests/);
+  assert.match(result.stderr, /OK/);
+});
+
+test("existing DOCX validation compares templates without rewriting content or claiming visual checks", async () => {
+  const script = String.raw`
+import contextlib, io, json, pathlib, runpy, sys, tempfile
+from docx import Document
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+sys.path.insert(0, str(pathlib.Path('resources/project-shell/tools').resolve()))
+tool=runpy.run_path('resources/project-shell/tools/finalize-word.py')
+main=tool['main']
+main.__globals__['render_for_review']=lambda *_: {'status':'unavailable','reason':'test_no_renderer','visualVerified':False}
+template=pathlib.Path('resources/templates/defaults/Hebrew-Template.docx').resolve()
+template_bytes=template.read_bytes()
+with tempfile.TemporaryDirectory() as folder:
+ root=pathlib.Path(folder); (root/'work').mkdir(); (root/'sources/templates').mkdir(parents=True)
+ chosen=root/'sources/templates/chosen.docx'; chosen.write_bytes(template_bytes)
+ source=root/'work/external.docx'; doc=Document(template)
+ def run(p,text,rtl):
+  r=p.add_run(text); props=r._r.get_or_add_rPr()
+  direction=OxmlElement('w:rtl'); direction.set(qn('w:val'),'1' if rtl else '0'); props.append(direction)
+  lang=OxmlElement('w:lang'); lang.set(qn('w:val'),'he-IL' if rtl else 'en-US'); props.append(lang)
+ p=doc.add_paragraph(); run(p,'עברית ',True); run(p,'MRI',False)
+ bidi=OxmlElement('w:bidi'); bidi.set(qn('w:val'),'1'); p._p.get_or_add_pPr().append(bidi)
+ table=doc.add_table(rows=1,cols=2); run(table.cell(0,0).paragraphs[0],'טבלה',True); table.cell(0,1).text='42'
+ doc.save(source)
+ def validate():
+  before=source.read_bytes()
+  sys.argv=['finalize-word.py','--project-root',str(root),'--source','work/external.docx','--template','sources/templates/chosen.docx','--render-only','--open-in','none']
+  out=io.StringIO()
+  with contextlib.redirect_stdout(out): main()
+  assert source.read_bytes()==before and chosen.read_bytes()==template_bytes
+  return json.loads(out.getvalue())
+ result=validate()
+ assert result['validation']['structure']['status']=='passed', result
+ assert result['validation']['template']['status']=='passed', result
+ assert result['validation']['references']['status']=='passed'
+ assert 'not evidence verification' in result['validation']['references']['scope']
+ assert result['validation']['directionality']['status']=='passed', result
+ assert result['review']['visualVerified'] is False
+ assert result['review']['reason']=='test_no_renderer'
+ changed=Document(source); changed.styles['Normal'].font.bold=True; changed.save(source)
+ result=validate()
+ assert result['validation']['template']['status']=='failed', result
+ assert result['review']['reason']=='structural_validation_failed'
+ assert result['viewing']['status']=='not_opened'
+assert template.read_bytes()==template_bytes
+`;
+  await promisify(execFile)("python", ["-c", script], { env: { ...process.env, PYTHONIOENCODING: "utf-8" } });
+});
 
 test("Word review reports export failures without claiming verification", async () => {
   const script = String.raw`
@@ -27,12 +89,16 @@ with tempfile.TemporaryDirectory() as tmp:
 test("installed Word exports and renders a DOCX without opening it or changing it", { skip: process.env.EDITORLM_TEST_WORD_RENDER !== "1" }, async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-word-render-test-"));
   try {
+    await writeProjectCapabilities(root, {
+      schemaVersion: 1, hosts: ["codex"], pendingReload: false,
+      enabled: { "editorlm.core": { version: "1.4.2", enabledAt: new Date().toISOString(), skills: [] } },
+    });
     await initializeProject(root, { conversation: "English", artifact: "English" });
     await writeFile(join(root, "work/input.delivery.md"), '# Visual review\n\nEnglish and français.');
     const service = new ManagedToolService(root, async () => {});
     const creation = await service.finalizeWord("work/input.delivery.md", undefined, undefined, "none") as { stdout: string };
     const result = JSON.parse(creation.stdout);
-    assert.equal(result.review.status, "ready_for_review");
+    assert.equal(result.review.status, "ready_for_review", JSON.stringify(result.review));
     assert.equal(result.review.renderer, "Microsoft Word");
     assert.equal(result.review.visualVerified, false);
     assert.equal(result.viewing.status, "not_opened");
@@ -40,7 +106,7 @@ test("installed Word exports and renders a DOCX without opening it or changing i
     for (const page of result.review.pages) assert.equal((await readFile(join(root, page.imagePath))).subarray(1, 4).toString(), "PNG");
     const before = await readFile(join(root, result.outputPath));
     const second = JSON.parse((await service.finalizeWord(result.outputPath, undefined, undefined, "none", true) as { stdout: string }).stdout);
-    assert.equal(second.review.status, "ready_for_review");
+    assert.equal(second.review.status, "ready_for_review", JSON.stringify(second));
     assert.deepEqual(await readFile(join(root, result.outputPath)), before);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

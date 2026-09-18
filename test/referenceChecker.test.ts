@@ -170,20 +170,23 @@ test("delivery guards preserve working Markdown and reject unresolved citations 
 });
 
 test("selectable PDF extraction counts blank physical pages before writing a schema-4 map", async () => {
-  const script = `import sys,types,importlib.util
+  const script = `import sys,tempfile,importlib.util
 from pathlib import Path
 sys.path.insert(0,sys.argv[1])
-class Page:
- def __init__(self,text): self.text=text
- def extract_text(self,**kwargs): return self.text
-class Reader:
- def __init__(self,*args,**kwargs): self.pages=[Page(''),Page('middle'),Page('')]
-sys.modules['pypdf']=types.SimpleNamespace(PdfReader=Reader)
+sys.path.insert(0,'test')
+from pdf_visual_probe import build_fixture
+from pypdf import PdfWriter
 spec=importlib.util.spec_from_file_location('extract',Path(sys.argv[1])/'extract-source.py');m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
-metadata={};text,entries=m.extract_pdf(Path('unused.pdf'),metadata)
-assert metadata['pageCount']==3
-assert len(entries)==1 and entries[0]['sourceLocation']=='page[2]'
-assert 'middle' in text
+with tempfile.TemporaryDirectory() as directory:
+ source=build_fixture(directory)
+ writer=PdfWriter(clone_from=source)
+ for index in (0,2): del writer.pages[index]['/Contents']
+ writer.write(source);writer.close()
+ metadata={};text,entries=m.extract_pdf(source,metadata)
+ assert metadata['pageCount']==3
+ assert len(entries)==1 and entries[0]['sourceLocation']=='page[2]'
+ assert 'Vector evidence page two' in text
+ assert len(metadata['pdfInventory']['pages'])==3
 `;
   await promisify(execFile)("python", ["-c", script, path.resolve("resources/project-shell/tools")]);
 });

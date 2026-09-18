@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Create a local HTML or PDF delivery copy from a Markdown file under work/."""
 import argparse
+import json
 import os
 import re
 import shutil
@@ -109,10 +110,18 @@ def main():
     parser = argparse.ArgumentParser(description="Create an HTML or PDF working deliverable from Markdown with Pandoc.")
     parser.add_argument("--project-root", default=".")
     parser.add_argument("--source", required=True, help="Markdown path beneath work/.")
-    parser.add_argument("--output", required=True, help="HTML or PDF path beneath work/.")
+    parser.add_argument("--output", help="HTML or PDF path beneath work/ for creation only.")
+    parser.add_argument("--mode", choices=("create", "validate"), default="create")
     parser.add_argument("--format", required=True, choices=("html", "pdf"))
     args = parser.parse_args()
     root = Path(args.project_root).resolve()
+    if args.mode == "validate":
+        if args.output is not None: raise ValueError("validate mode does not accept output")
+        source = existing_project_path(root, relative_work_path(args.source, "." + args.format).as_posix())
+        from document_validation import validate_document
+        print(json.dumps(validate_document(root, source, args.format), ensure_ascii=True))
+        return
+    if args.output is None: raise ValueError("create mode requires output")
     source = existing_project_path(root, relative_work_path(args.source, ".md").as_posix())
     output = project_file(root, relative_work_path(args.output, "." + args.format))
     if not source.is_file(): raise ValueError(f"Markdown source does not exist: {args.source}")

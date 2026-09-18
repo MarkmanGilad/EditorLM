@@ -23,6 +23,145 @@ spec.loader.exec_module(r)
 
 
 class RenderTests(unittest.TestCase):
+    def test_calc_page_view_is_a_derivative_with_cache_and_navigation_only_sheet(self):
+        import office_renderer
+        from xlsx_source_probe import build_fixture
+        source = self.register('calc.xlsx', build_fixture(self.root).read_bytes())
+        original = (self.root/source).read_bytes()
+        fonts = {'files': [], 'unavailableRoots': []}
+        calls = []
+        class StubCalc:
+            OPTIONS = {'SinglePageSheets': {'type': 'boolean', 'value': 'true'}}
+            version = 'fixture'
+            def __init__(self, directory, fail): pass
+            def environment(self): return {'sha256': 'fixture'}
+            def render(self, original, directory):
+                calls.append(original)
+                pdf = directory/'calc.pdf'
+                writer = PdfWriter(); writer.add_blank_page(600, 400); writer.add_blank_page(300, 100); writer.write(pdf)
+                return dict(path=str(pdf), derivativeId='c'*64, sourceSha256=r.digest(original), pdfSha256=r.digest(pdf),
+                    fontEnvironment=fonts, rendererEnvironment=self.environment(), pages=[{'page': 1}, {'page': 2}])
+        with patch.object(office_renderer, 'SpreadsheetRenderer', StubCalc), patch.object(office_renderer, 'document_font_environment', return_value=fonts):
+            first = self.call(source)[0]
+            self.assertEqual(first['origin'], 'calc_derivative')
+            self.assertEqual(first['unitKind'], 'calc-page')
+            self.assertEqual(first['mappingStatus'], 'unresolved')
+            self.assertIn('stored results', first['locationBasis'])
+            second = self.call(source, page=2)[0]
+            self.assertEqual(second['derivative'], first['derivative']); self.assertEqual(len(calls), 1)
+            sheet = r.execute(self.root, dict(source=source, kind='sheet', page_start=1, page_end=2), uuid.uuid4().hex, os.getpid())['images'][0]
+            self.assertTrue(sheet['navigationOnly']); self.assertIn('calc pages', sheet['sourceLabel'])
+            self.assertEqual(sheet['derivative'], first['derivative'])
+            with self.assertRaises(r.RenderError): self.call(source, mode='review')
+            (self.root/first['derivative']['path']).write_bytes(b'changed')
+            with self.assertRaisesRegex(r.RenderError, 'derivative changed'): self.call(source)
+        self.assertEqual((self.root/source).read_bytes(), original)
+
+    def test_xlsx_shared_image_view_preserves_occurrences_and_rejects_chart_xml(self):
+        import runpy
+        from xlsx_source_probe import build_fixture
+        source = self.register('visual.xlsx', build_fixture(self.root).read_bytes())
+        original = (self.root/source).read_bytes()
+        extract = runpy.run_path(str(TOOLS / 'extract-source.py'))['extract_xlsx']
+        metadata, files = {}, {}
+        text, entries = extract(self.root/source, metadata, files)
+        directory = self.root / '.editorlm/processed/xlsx'; directory.mkdir(parents=True)
+        for name, data in files.items():
+            target = directory/name; target.parent.mkdir(exist_ok=True); target.write_bytes(data)
+        metadata.update(format='excel', sourcePath=source, entries=entries)
+        location = directory/'map.json'; location.write_text(json.dumps(metadata), encoding='utf-8')
+        self.records[source]['lastProcessed'] = dict(sourceSha256=self.records[source]['sourceSha256'],
+            locationMapPath=location.relative_to(self.root).as_posix(), locationMapSha256=r.digest(location))
+        self.save()
+        shared = next(a for a in metadata['visualAssets'] if not a.get('renderOnly'))
+        request = dict(source=source, asset_id=shared['id'], source_sha256=self.records[source]['sourceSha256'])
+        result = r.execute(self.root, request, uuid.uuid4().hex, os.getpid())['images'][0]
+        self.assertEqual(result['occurrenceCount'], 3)
+        self.assertEqual({o['sourceLocation'] for o in result['occurrences']},
+                         {'Evidence!A6', 'Evidence!D6', 'Hidden evidence!C3'})
+        self.assertEqual(result['mappingStatus'], 'unresolved')
+        self.assertEqual(result['visualFidelity'], 'embedded_image_only')
+        self.assertIsNone(result['page'])
+        self.assertEqual((result['baseWidth'], result['baseHeight']), (200, 60))
+        chart = next(a for a in metadata['visualAssets'] if a.get('renderOnly'))
+        with self.assertRaisesRegex(r.RenderError, 'verified chart/object'):
+            r.execute(self.root, {**request, 'asset_id': chart['id']}, uuid.uuid4().hex, os.getpid())
+        self.assertEqual((self.root/source).read_bytes(), original)
+        (directory/shared['path']).write_bytes(b'changed')
+        with self.assertRaisesRegex(r.RenderError, 'bytes changed'):
+            r.execute(self.root, request, uuid.uuid4().hex, os.getpid())
+
+    def test_docx_embedded_asset_view_does_not_render_writer(self):
+        import runpy
+        import office_renderer
+        from docx_source_probe import build_fixture
+        source = self.register('asset.docx', build_fixture(self.root).read_bytes())
+        extract = runpy.run_path(str(TOOLS / 'extract-source.py'))['extract_docx']
+        metadata, files = {}, {}
+        text, entries = extract(self.root/source, metadata, files)
+        directory = self.root / '.editorlm/processed/docx'; directory.mkdir(parents=True)
+        for name, data in files.items():
+            target = directory/name; target.parent.mkdir(exist_ok=True); target.write_bytes(data)
+        (directory/'text.txt').write_text(text, encoding='utf-8')
+        metadata.update(format='docx', sourcePath=source, entries=entries, canonicalTextSha256=r.digest(directory/'text.txt'))
+        location = directory/'map.json'; location.write_text(json.dumps(metadata), encoding='utf-8')
+        self.records[source]['lastProcessed'] = dict(sourceSha256=self.records[source]['sourceSha256'],
+            canonicalTextSha256=metadata['canonicalTextSha256'], locationMapPath=location.relative_to(self.root).as_posix(), locationMapSha256=r.digest(location))
+        self.save()
+        shared = next(a for a in metadata['visualAssets'] if len(a['occurrences']) == 2)
+        with patch.object(office_renderer, 'DocumentRenderer', side_effect=AssertionError('Raw asset viewing must not call Writer')):
+            result = r.execute(self.root, dict(source=source, asset_id=shared['id'], source_sha256=self.records[source]['sourceSha256']), str(uuid.uuid4()), os.getpid())['images'][0]
+        self.assertEqual(result['origin'], 'visual_asset'); self.assertEqual(result['unitKind'], 'docx-element')
+        self.assertEqual(result['occurrenceCount'], 2); self.assertIsNone(result['page'])
+        self.assertNotIn('derivative', result); self.assertNotIn('derivativePage', result)
+        self.assertEqual((result['baseWidth'], result['baseHeight']), (360, 100))
+
+    def test_docx_writer_view_cache_and_derivative_metadata(self):
+        import office_renderer
+        from docx_source_probe import build_fixture
+        source = self.register('writer.docx', build_fixture(self.root).read_bytes())
+        fonts = {'files': [], 'platform': 'fixture', 'unavailableRoots': []}
+        environments = [{'sha256': 'initial'}]
+        calls = []
+        class StubWriter:
+            OPTIONS = {}
+            version = 'fixture'
+            def __init__(self, directory, fail): pass
+            def environment(self): return dict(environments[0])
+            def render(self, original, directory):
+                calls.append(original)
+                pdf = directory / 'writer.pdf'
+                writer = PdfWriter(); writer.add_blank_page(612, 792); writer.add_blank_page(792, 612); writer.write(pdf)
+                return dict(path=str(pdf), derivativeId='d'*64, sourceSha256=r.digest(original), pdfSha256=r.digest(pdf),
+                            fontEnvironment=fonts, rendererEnvironment=self.environment(), pages=[{'page': 1}, {'page': 2}], mappingStatus='unresolved', visualVerified=False)
+        with patch.object(office_renderer, 'DocumentRenderer', StubWriter), patch.object(office_renderer, 'document_font_environment', return_value=fonts) as font_probe:
+            def view(request): return r.execute(self.root, {'source': source, **request}, uuid.uuid4().hex, os.getpid())
+            first = view({'page': 1})['images'][0]
+            second = view({'page': 2})['images'][0]
+            self.assertEqual(first['origin'], 'writer_derivative')
+            self.assertEqual(first['unitKind'], 'writer-page')
+            self.assertEqual(first['mappingStatus'], 'unresolved')
+            self.assertEqual(first['derivative'], second['derivative'])
+            self.assertEqual(len(calls), 1)
+            sheet = view({'kind': 'sheet', 'page_start': 1, 'page_end': 2})['images'][0]
+            self.assertTrue(sheet['navigationOnly']); self.assertIn('writer pages', sheet['sourceLabel'])
+            self.assertEqual(sheet['derivative']['sha256'], first['derivative']['sha256'])
+            environments[0] = {'sha256': 'changed library, same version'}
+            refreshed = view({'page': 1})['images'][0]
+            self.assertNotEqual(refreshed['derivative']['path'], first['derivative']['path'])
+            self.assertEqual(len(calls), 2)
+            environments[0] = {'sha256': 'initial'}
+            original_fonts = fonts
+            fonts = {**fonts, 'files': [{'path': 'fixture-font', 'sha256': 'changed'}]}
+            font_probe.return_value = fonts
+            changed_font = view({'page': 1})['images'][0]
+            self.assertNotEqual(changed_font['derivative']['path'], first['derivative']['path'])
+            self.assertEqual(len(calls), 3)
+            fonts = original_fonts; font_probe.return_value = fonts
+            with self.assertRaises(r.RenderError): view({'page': 1, 'mode': 'review'})
+            (self.root / first['derivative']['path']).write_bytes(b'corrupt')
+            with self.assertRaises(r.RenderError): view({'page': 1})
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix='editorlm-render-test-')
         self.root = Path(self.temp.name).resolve()

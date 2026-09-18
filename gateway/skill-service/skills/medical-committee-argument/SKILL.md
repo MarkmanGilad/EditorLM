@@ -11,8 +11,8 @@ description: Cloud-managed workflow for preparing or revising source-grounded ad
 2. Load `editorlm-corpus`.
 3. Read the corpus map and `work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md`; use an existing current impairment summary only as optional navigation, without creating or updating it unless explicitly requested.
 4. Check current processing, source summaries under Corpus Map's Summary policy, embedding, coverage versions and absence of progress markers for the approved paths. A valid law/regulation waiver removes only source-summary requirements.
-5. Check each impairment’s distinct candidate schedule path and complete `Relevant documents` list; return missing or stale entries to classification. Draft from the complete index and checked originals.
-6. Do not duplicate the map or timeline; create a partial argument only on explicit request.
+5. Check each impairment’s distinct candidate schedule path and complete `Relevant documents` list; return missing or stale entries to classification. Draft from checked original passages and current relevant index entries under Valid portions of sources; do not claim classification coverage that remains unfinished.
+6. Do not duplicate the map or timeline. Apply the workflow passage policy without an additional partial-argument approval; qualify only conclusions materially affected by gaps.
 
 ## 2. Define the case
 
@@ -49,5 +49,5 @@ description: Cloud-managed workflow for preparing or revising source-grounded ad
 - For a partial section, ask the user to review it before continuing, unless all-at-once work was requested.
 - For a complete argument, recommend Review and Verify before Finalize.
 - If blocked, ask for the exact missing evidence, case detail, or annex approval.
-- Label explicitly requested partial work. Do not claim it is ready for submission.
+- Describe limitations of explicitly requested partial work and material gaps affecting submission; do not apply a blanket label solely because another source portion is incomplete.
 - After final delivery, ask review of the named output before submission.

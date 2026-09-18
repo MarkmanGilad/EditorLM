@@ -1,7 +1,7 @@
 import { validPageBounds } from "../shared/locationMap.js";
 import { readSourcePathCollisions, type PathCollisionStatus } from "../sources/sourceDiscovery.js";
 import { existingProjectPath, withProjectPathCache } from "../shared/projectPaths.js";
-import { readSourceRegistry, sourceComplete, registeredComplete, currentSourceVersion, sameVersion, type RegistryRecord } from "../sources/sourceRegistry.js";
+import { readSourceRegistry, refreshSourceReadiness, sourceComplete, registeredComplete, currentSourceVersion, sameVersion, type RegistryRecord } from "../sources/sourceRegistry.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { canonicalEvidenceSourcePath, readProjectLayoutVersion, requireCanonicalEvidenceSourcePaths } from "../core/projectLayout.js";
@@ -95,22 +95,24 @@ export async function loadEmbeddableSources(projectRoot: string, requestedPaths?
   });
 }
 
+class SourceReadinessError extends Error {}
+
 async function loadEmbeddableSourceRecord(root: string, relativePath: string, record: SourceRecord | undefined): Promise<EmbeddableSource> {
-  if (!record || !registeredComplete(record) || !record.lastProcessed) {
-    throw new Error(`Source is not registered and ready: ${relativePath}`);
+  if (!record || !registeredComplete(record, relativePath) || !record.lastProcessed) {
+    throw new SourceReadinessError(`Source is not registered and ready: ${relativePath}`);
   }
   const originalPath = await existingProjectPath(root, relativePath);
   const stats = await fs.stat(originalPath);
   if (!record.navigation || !sameVersion(record.navigation.version, await currentSourceVersion(root, relativePath, record))) {
-    throw new Error(`Source changed after registration and must be reconciled: ${relativePath}`);
+    throw new SourceReadinessError(`Source changed after registration and must be reconciled: ${relativePath}`);
   }
   const canonicalRelative = record.lastProcessed.parsedTextPath ?? relativePath;
   if (!record.lastProcessed.parsedTextPath && !isDirectTextSourcePath(relativePath)) {
-    throw new Error(`Source requires local conversion before embedding: ${relativePath}`);
+    throw new SourceReadinessError(`Source requires local conversion before embedding: ${relativePath}`);
   }
   const canonicalPath = await existingProjectPath(root, canonicalRelative);
   const text = (await fs.readFile(canonicalPath, "utf8")).replace(/\r\n?/g, "\n");
-  if (!text.trim()) throw new Error(`Source has no readable text to embed: ${relativePath}`);
+  if (!text.trim()) throw new SourceReadinessError(`Source has no readable text to embed: ${relativePath}`);
   const locations = record.lastProcessed.locationMapPath
     ? await readLocations(await existingProjectPath(root, record.lastProcessed.locationMapPath))
     : [];
@@ -124,6 +126,59 @@ async function loadEmbeddableSourceRecord(root: string, relativePath: string, re
     sizeBytes: stats.size,
     locations,
   };
+}
+
+export interface SearchSourceExclusion {
+  sourcePath: string;
+  reason: "unregistered" | "missing_file" | "not_ready" | "changed_during_search" | "stale_index" | "not_indexed";
+}
+
+/** Search isolates ordinary readiness gaps; storage and decoding failures still throw. */
+export async function loadSearchSources(projectRoot: string, requestedPaths: readonly string[]) {
+  const root = path.resolve(projectRoot);
+  await assertInitializedProject(root);
+  const layout = await readProjectLayoutVersion(root);
+  const selected = [...new Set(requestedPaths.map(value => validateSourcePath(value, layout)))].sort();
+  const registry = await readSourceRegistry(root);
+  const sources: EmbeddableSource[] = [];
+  const excluded: SearchSourceExclusion[] = [];
+  for (const sourcePath of selected) {
+    const record = registry.sources[sourcePath];
+    if (!record) { excluded.push({ sourcePath, reason: "unregistered" }); continue; }
+    try {
+      // Do not let readiness's conservative boolean guards disguise an I/O or
+      // malformed-map error as an ordinary incomplete source.
+      const before = await currentSourceVersion(root, sourcePath, record);
+      if (record.lastProcessed?.locationMapPath) {
+        await readLocations(await existingProjectPath(root, record.lastProcessed.locationMapPath));
+      }
+      for (const summary of new Set([
+        record.navigation?.generalSummaryPath,
+      ].filter((value): value is string => typeof value === "string"))) {
+        await fs.readFile(await existingProjectPath(root, summary), "utf8");
+      }
+      const readiness = await refreshSourceReadiness(root, sourcePath, record, true, true);
+      if (readiness.refreshError) throw new Error(readiness.refreshError);
+      if (!readiness.complete) {
+        excluded.push({ sourcePath, reason: "not_ready" }); continue;
+      }
+      const currentRecord = (await readSourceRegistry(root)).sources[sourcePath];
+      if (!currentRecord || !sameVersion(before, await currentSourceVersion(root, sourcePath, currentRecord))) {
+        excluded.push({ sourcePath, reason: "changed_during_search" }); continue;
+      }
+      const source = await loadEmbeddableSourceRecord(root, sourcePath, currentRecord);
+      const after = await currentSourceVersion(root, sourcePath, currentRecord);
+      if (!sameVersion(before, after)) {
+        excluded.push({ sourcePath, reason: "changed_during_search" }); continue;
+      }
+      sources.push(source);
+    } catch (error) {
+      if (error instanceof SourceReadinessError) { excluded.push({ sourcePath, reason: "not_ready" }); continue; }
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      excluded.push({ sourcePath, reason: "missing_file" });
+    }
+  }
+  return { sources, excluded, requestedSourcePaths: selected };
 }
 
 async function readCorpusMap(root: string): Promise<string> {

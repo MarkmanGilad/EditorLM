@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { projectPdfReview, validPdfPageInventory, validPdfAppearanceDecision, type PdfAppearanceDecision } from "../src/shared/pdfReview.js";
+
+async function inventory() {
+  const result = await promisify(execFile)("python", ["-B", "-c", `import sys,tempfile,json
+sys.path[:0]=['test','resources/project-shell/tools']
+from pdf_visual_probe import build_fixture
+from pdf_source import inventory_pdf
+with tempfile.TemporaryDirectory() as directory:
+ print(json.dumps(inventory_pdf(build_fixture(directory))))`]);
+  return JSON.parse(result.stdout);
+}
+
+test("PDF queue projection keeps one row per physical page and separates OCR from appearance", async () => {
+  const value = await inventory(), original = structuredClone(value);
+  assert.equal(validPdfPageInventory(value, value.sourceSha256), true);
+  const ocr = { sourceSha256: value.sourceSha256, pages: [{ page: 1, mode: "selectable" }, { page: 2, mode: "ocr" }, { page: 3, mode: "agent-vision" }],
+    queued: new Set(["page-0002", "page-0003"]), corrections: new Map<string, any>([["page-0002", { status: "confirmed" }], ["page-0003", { status: "confirmed" }]]) };
+  const rows = projectPdfReview(value, new Set([1, 2]), {}, ocr);
+  assert.equal(rows.length, 3);
+  assert.equal(new Set(rows.map(row => row.itemId)).size, 3);
+  assert.deepEqual(rows.map(row => row.transcription.status), ["published", "reviewed", "pending"]);
+  assert.ok(rows.every(row => row.appearance.status === "pending" && row.status === "pending"));
+  assert.deepEqual(value, original);
+  ocr.corrections.set("page-0003", { status: "corrected", reviewedText: "Scanned evidence 42" });
+  assert.equal(projectPdfReview(value, new Set([1, 2]), {}, ocr)[2]!.transcription.status, "reviewed");
+  assert.equal(projectPdfReview(value, new Set([1, 2]), {}, ocr)[2]!.appearance.status, "pending");
+});
+
+test("PDF appearance reuse requires the same source, physical page and whole-page basis", async () => {
+  const value = await inventory(), page = value.pages[0];
+  const decision: PdfAppearanceDecision = { sourceSha256: value.sourceSha256, elementId: page.elementId, pageNumber: 1,
+    status: "reviewed", reviewScope: "whole_physical_page", basis: "Inspected original page including chart and surrounding text",
+    note: "Chart interpretation published separately from selectable text", text: "Bars show 12 and 7.", textOrigin: "visual_description" };
+  assert.equal(validPdfAppearanceDecision(decision, page, value.sourceSha256), true);
+  for (const change of [{ basis: "" }, { sourceSha256: "a".repeat(64) }, { pageNumber: 2 }, { reviewScope: "crop" }, { text: "" }, { crop: { left: 0 } }]) {
+    assert.equal(validPdfAppearanceDecision({ ...decision, ...change }, page, value.sourceSha256), false);
+  }
+  assert.equal(validPdfAppearanceDecision(decision, value.pages[1], value.sourceSha256), false);
+  const rows = projectPdfReview(value, new Set([1, 2]), { [page.elementId]: decision });
+  assert.equal(rows[0]!.status, "resolved");
+  assert.equal(rows[1]!.appearance.status, "pending");
+  assert.equal(rows[2]!.transcription.status, "requires_processing");
+});
+
+test("PDF obligations retain unresolved notes while pending work remains visible", async () => {
+  const value = await inventory(), page = value.pages[2];
+  const decision: PdfAppearanceDecision = { sourceSha256: value.sourceSha256, elementId: page.elementId, pageNumber: 3,
+    status: "unresolved", note: "Cannot interpret an obscured value" };
+  let rows = projectPdfReview(value, new Set([1, 2]), { [page.elementId]: decision });
+  assert.equal(rows[2]!.status, "pending");
+  assert.equal(rows[2]!.appearance.decision?.note, decision.note);
+  rows = projectPdfReview(value, new Set([1, 2, 3]), { [page.elementId]: decision });
+  assert.equal(rows[2]!.status, "unresolved");
+  const waiver: PdfAppearanceDecision = { ...decision, status: "not_material", basis: "Full page inspected; no material graphics", reviewScope: "whole_physical_page" };
+  assert.equal(projectPdfReview(value, new Set([1, 2, 3]), { [page.elementId]: waiver })[2]!.status, "resolved");
+});
+
+test("PDF projection rejects missing, duplicated, foreign or mismatched physical identities", async () => {
+  const value = await inventory();
+  for (const change of [
+    { pageCount: 2 }, { pages: [value.pages[0], value.pages[0], value.pages[2]] },
+    { pages: value.pages.map((page: any, i: number) => i ? page : { ...page, elementId: value.pages[1].elementId }) },
+  ]) assert.equal(validPdfPageInventory({ ...value, ...change }, value.sourceSha256), false);
+  assert.throws(() => projectPdfReview(value, new Set([4]), {}), /Invalid PDF/);
+  assert.throws(() => projectPdfReview(value, new Set(), { foreign: {} as any }), /Invalid PDF/);
+  const ocr = { sourceSha256: value.sourceSha256, pages: [1, 2, 3].map(page => ({ page, mode: "ocr" })),
+    queued: new Set(["page-0001", "page-0002", "page-0003"]), corrections: new Map<string, any>() };
+  assert.throws(() => projectPdfReview(value, new Set(), {}, { ...ocr, sourceSha256: "a".repeat(64) }), /Invalid PDF/);
+  assert.throws(() => projectPdfReview(value, new Set(), {}, { ...ocr, queued: new Set(["page-0001", "page-0002"]) }), /Invalid PDF/);
+  assert.throws(() => projectPdfReview(value, new Set(), {}, { ...ocr, corrections: new Map([["page-0004", { status: "confirmed" }]]) }), /Invalid PDF/);
+});

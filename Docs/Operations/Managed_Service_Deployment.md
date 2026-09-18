@@ -1,5 +1,11 @@
 # Managed Service Deployment
 
+## Current deployment policy — 2026-09-18
+
+The owner approved automatic deployment of the managed service using Render **After CI Checks Pass**, linked to `main`. Development remains on `codex/rearrange-tools`; a passing PR is merged before production deployment. `render.yaml` records `branch: main` and `autoDeployTrigger: checksPass`. The live setting was saved and verified by reopening the selector: **After CI Checks Pass** is selected; branch remains `main`. Release receipts follow after deployment. The independent GitHub deployment controller remains disabled: do not enable a second deployment writer. No new hosting credential or test-account secret is required by this native integration.
+
+Only managed-service deployment is automatic. The account service, database changes, secrets, hosting plan and client installer publication remain separate. Blueprint Auto Sync stays off; do not sync the historical free-plan declaration over the live paid plan. `/healthz` readiness protects promotion, but native auto-deployment does not provide the disabled controller's authenticated semantic rollback. Authenticated checks and live agent acceptance remain separate verification requirements. Historical receipts below describe their original manual/automatic states.
+
 ## Latest deployment — 2026-09-16: coordinated processing and neutral navigation
 
 Commit `8aa5030806f103e47e401f7b2f01f3370c059f54` was pushed to main after explicit owner authorization for the coordinated change set. [CI 35024455093](https://github.com/MarkmanGilad/EditorLM/actions/runs/35024455093) passed both service/container and Windows wording-publisher jobs. Manual exact-commit deployment `dep-dakrbqlbedkc73c7vt3g` on the existing Render service reported **Deploy succeeded | Live**, 32.5 seconds.
@@ -78,17 +84,11 @@ The separately approved account website (`editorlm-account-service`, Render Free
 
 ## Deploying a reviewed change
 
-1. Push the reviewed commit to `main` and confirm `skill-service.yml` CI is green
-   (service tests, production container build, Windows publisher tests).
-2. In the Render dashboard, deploy that exact commit on the existing service. Do
-   not sync the Blueprint, change the plan or environment, or enable a trigger.
-   `render.yaml` still declares the historical `free` plan while the live service
-   runs `0.5c-512mb`; this drift must be reconciled before any Blueprint sync
-   ([Future Plans](../Accounts_and_Billing/Future_Plans.md#2-operational-items-not-yet-settled)).
-3. Verify `/healthz` release identifiers, then run the authenticated post-deployment
-   check below.
-4. For a change that also touches the database, the Edge Function or the client,
-   follow the coordinated order in [Stage 14](../Accounts_and_Billing/14_Production_Deployment_and_Operations.md#deployment-rules).
+1. Push development changes to their branch and open a PR into `main`. Require successful applicable GitHub checks before merging; preserve the development branch.
+2. Render's **After CI Checks Pass** integration deploys eligible `main` commits that change the managed-service root. Verify the exact deployed commit and Live state. Do not issue a parallel manual deploy or enable the independent CI controller.
+3. Verify `/healthz` catalog/dataset identifiers, anonymous rejection, then the authenticated post-deployment check below. A successful build is not behavioral acceptance.
+4. For a semantic failure, use the existing rollback operation and investigate. A dashboard rollback or specific-commit deployment can disable native auto-deployment; verify and deliberately restore the approved setting after recovery.
+5. Client installers, account-service changes and database migrations follow their separate release procedures. Blueprint sync remains disabled because its declared compute plan differs from the live service.
 
 ### Authenticated post-deployment check
 

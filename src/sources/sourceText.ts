@@ -159,6 +159,10 @@ export async function correctDirectSourceText(root: string, source: string, vers
       lineCount: textLines(marked).length, characterCount: marked.length };
     delete record.lastProcessed.locationMapPath;
     delete record.lastProcessed.locationMapSha256;
+    if (record.lastProcessed.coverage) {
+      record.lastProcessed.supersededCoverage = record.lastProcessed.coverage;
+      delete record.lastProcessed.coverage;
+    }
     // A new correction for the current original resolves any retained superseded correction.
     delete record.supersededCorrection;
     if (record.navigation) { record.navigation.complete = false; record.navigation.stale = true; }

@@ -9,7 +9,7 @@ description: Cloud-managed workflow for identifying supported, missing, or uncer
 
 ## 1. Prepare
 
-1. Use after the relevant scope is processed and embedded.
+1. Check current source status; apply Valid portions of sources in the workflow to available processed passages without requiring whole-source completion or embedding for their use.
 2. Load `editorlm-corpus` and read the Project Subject; choose how to find and read relevant sources under Working references and delivery, following Corpus Map's Summary policy for waived laws/regulations.
 3. Create `work/EVIDENCE_GAPS.md` only when its creation or update is requested; otherwise answer in chat.
 4. For medical gaps, the evidence index is an additional navigation aid; check material conclusions against originals. An impairment summary is not required; do not create one for the review.

@@ -4,6 +4,7 @@
 - בדיקת תכנון מעודכנת: 2026-09-14; לקוח 2.2.6. קטלוג 62 נפרס עם תוכנית 15; תיקון הביניים פורסם בקטלוג 63 עם Source Processing ‏1.0.40.
 - ‏`pptx-sources.md` ו־Source Processing ‏1.0.40 פורסמו ב־`40168b3`, פריסת `dep-dak5cndg1s2s7389r5og`. הגוף החי אומת בשני הקשרי המארחים; הקבלה מתועדת ב־[דוח הפריסה](../../Operations/Managed_Service_Deployment.md).
 - מסמך משלים: [17 — מחברות Jupyter/Colab](17_Jupyter_Colab_Notebooks.md).
+- הרחבה מוצעת נפרדת: [19 — כיסוי חזותי ל־DOCX](19_DOCX_Visual_Coverage.md); אינה משנה את היקף המימוש או קבלת PPTX המתועדים כאן.
 - סדר: אחרי [15 — מוכנות לכתיבה](15_Draft_Readiness_Gate.md). אין תלות ב־[18 — GitHub](18_GitHub_Projects.md) לעיבוד PPTX מקומי.
 - אין להפעיל סקיל מנוהל או לעבד חומר משתמש בריפו הפיתוח.
 

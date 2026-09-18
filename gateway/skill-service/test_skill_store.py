@@ -10,6 +10,30 @@ class SkillStoreTests(unittest.TestCase):
         self.root = Path(__file__).resolve().parent
         self.store = SkillStore(self.root)
 
+    def test_valid_portions_policy_is_coherent_across_hosts_and_composed_skills(self) -> None:
+        for host in ("codex", "claude-code"):
+            for capabilities in (set(), {"medical.il-disability"}):
+                workflow = self.store.load_project_workflow(capabilities, host).body
+                for clause in (
+                    "Source completion, usability of a passage, and embedding eligibility are separate facts",
+                    "documented basis that it does not affect the request",
+                    "Qualify only affected claims", "Unknown content is not irrelevant by default",
+                    "Do not require a separate request for a partial artifact",
+                    "including partial summaries", "ordinary local search of registered processed text",
+                    "Before relying on a match, read it through the managed tools",
+                    "Source-completion and embedding gates remain unchanged",
+                    "Separate permission to create an impairment summary",
+                ):
+                    self.assertIn(clause, workflow)
+                self.assertNotIn("Only an explicitly requested partial artifact", workflow)
+        for name in ("draft", "review", "evidence-review", "medical-evidence-classification",
+                     "medical-committee-argument", "resolve-unclear-sources", "source-processing", "corpus"):
+            body = self.store.load(f"editorlm-{name}").body
+            self.assertIn("Valid portions of sources", body, name)
+            for obsolete in ("complete sources only", "Only an explicitly requested partial artifact",
+                             "create a partial argument only on explicit request", "label later work partial"):
+                self.assertNotIn(obsolete, body, name)
+
     def test_request_readiness_and_deferred_actions_survive_host_filtering(self) -> None:
         # Served instruction contracts only; real host behavior needs separate acceptance.
         for host in ("codex", "claude-code"):
@@ -18,7 +42,7 @@ class SkillStoreTests(unittest.TestCase):
                     workflow = self.store.load_project_workflow(capabilities, host).body
                     for clause in (
                         "At each such request, check the processing status",
-                        "Complete prerequisites within the already approved source scope",
+                        "Complete necessary processing within the already approved source scope",
                         "without asking again for approval of that scope",
                         "sources outside the approved scope, or a requested review point",
                         "does not waive the check at the next request",
@@ -31,7 +55,7 @@ class SkillStoreTests(unittest.TestCase):
                     ):
                         self.assertIn(clause, workflow)
                     guide = self.store.load_project_tool_guide("windows", capabilities, host).body
-                    self.assertIn("as writing evidence: complete sources only", guide)
+                    self.assertIn("current valid passages under the workflow passage policy", guide)
                     self.assertIn("For writing, review and research", guide)
                     self.assertNotIn("| Complete sources only |", guide)
 
@@ -39,7 +63,7 @@ class SkillStoreTests(unittest.TestCase):
         draft = self.store.load("editorlm-draft").body
         prepare = draft.split("## 1. Prepare", 1)[1].split("## 2. Draft", 1)[0]
         for clause in ("At each new writing or revision request", "editorlm_project_status",
-                       "editorlm_get_source_processing_status", "incomplete or stale",
+                       "editorlm_get_source_processing_status", "Valid portions of sources",
                        "An outline is sufficient", "do not require a separate section plan",
                        "ask one focused question"):
             self.assertIn(clause, prepare)
@@ -49,8 +73,8 @@ class SkillStoreTests(unittest.TestCase):
         self.assertIn("per-section source scope and its current processing status", plan)
         review = self.store.load("editorlm-review").body
         self.assertIn("Check the current processing status of every cited source", review)
-        self.assertIn("leave its citations and claims unverified", review)
-        self.assertIn("do not claim full verification while gaps remain", review)
+        self.assertIn("verify each claim from current valid passages", review)
+        self.assertIn("qualify or leave unverified only claims affected by material gaps", review)
         self.assertIn("A successful `editorlm_check_references` result does not establish source-processing completion", review)
         self.assertNotIn("source_not_complete", review)
 
@@ -63,16 +87,20 @@ class SkillStoreTests(unittest.TestCase):
         self.assertEqual(loaded.body.count(notebook), 1)
         self.assertLessEqual(len(notebook.split()), 250)
         self.assertIn("Legacy completion reports without coverage are insufficient", loaded.body)
-        self.assertIn("Truncation alone does not block completion or embedding", loaded.body)
+        self.assertIn("Truncation remains a coverage gap", loaded.body)
         self.assertIn("omitted text has no canonical evidence lines", loaded.body)
         common = (self.root / "skills/source-processing/references/visual-sources.md").read_text(encoding="utf-8").split("## Slide and cell assets", 1)[1]
         self.assertLessEqual(len(common.split()) + 20, 200)
-        self.assertIn("editorlm_submit_source_visual_review", common)
+        self.assertIn("editorlm_submit_source_page_review", common)
         self.assertNotIn("outputOmissions", loaded.body)
         self.assertNotIn("omitted_by_user", loaded.body)
         self.assertNotIn("Inspect selected content through the tool guide's viewing route", reference)
         self.assertNotIn("OCR-queued", reference)
-        self.assertEqual(loaded.minimum_client_version, "2.2.9")
+        self.assertEqual(loaded.minimum_client_version, "2.2.47")
+        self.assertIn('OCR completion certifies transcription review, not the interpretation of charts', loaded.body)
+        self.assertIn('empty extraction on a page does not prove that page is blank', loaded.body)
+        self.assertIn('whole_physical_page', loaded.body)
+        self.assertIn('Same-source completed appearance decisions survive OCR publication', self.store.load_project_tool_guide('windows').body)
 
     def test_summary_waiver_contract_survives_full_skill_delivery(self) -> None:
         corpus = self.store.load("editorlm-corpus").body
@@ -205,7 +233,7 @@ class SkillStoreTests(unittest.TestCase):
         for state, outcome in (
             ("`registered`", "existing canonical content"),
             ("`automatic_processing_pending`", "instead of polling indefinitely"),
-            ("`unsupported`", "supported source or conversion"),
+            ("`unsupported`", "editorlm_submit_source_coverage"),
             ("`incorrectly_placed`", "ordinary source folder"),
         ):
             with self.subTest(state=state):
@@ -217,6 +245,20 @@ class SkillStoreTests(unittest.TestCase):
                             "do not load original-law text for discarded candidates"):
             self.assertIn(requirement, classification)
 
+    def test_alternative_creation_preserves_validation_and_approval_requirements(self) -> None:
+        finalize = self.store.load("editorlm-finalize").body
+        self.assertIn("Use an available generator suitable for the requested format", finalize)
+        self.assertNotIn("use MCP tools only", finalize)
+        self.assertIn("without a Markdown round-trip", finalize)
+        self.assertIn("Do not install tools, call external services", finalize)
+        self.assertIn("template/RTL requirements", finalize)
+        self.assertIn('mode: "validate"', finalize)
+        self.assertIn("Inspect every returned image", finalize)
+        for name, entry in self.store.manifest["skills"].items():
+            references = entry.get("includedReferences", [])
+            if any(ref.endswith("source-references.md") or ref.endswith("hebrew-html.md") for ref in references) or name == "editorlm-finalize":
+                self.assertEqual(entry["minimumClientVersion"], "2.2.24" if name == "editorlm-finalize" else "2.2.47" if name == "editorlm-source-processing" else "2.2.22")
+
     def test_cleanup_preserves_tool_and_approval_contracts(self) -> None:
         guide = self.store.load_project_tool_guide("windows").body
         workflow = self.store.load_project_workflow({"medical.il-disability"}).body
@@ -226,7 +268,8 @@ class SkillStoreTests(unittest.TestCase):
             self.assertIn(requirement, guide)
         self.assertNotIn("validate_structure(template_path, output_path)", finalize)
         self.assertIn("`editorlm_finalize_word` performs managed structural validation", finalize)
-        self.assertIn("Never read or run `build_hebrew_docx.py` directly", finalize)
+        self.assertIn("Do not import, edit or invoke internal managed helper modules directly", finalize)
+        self.assertNotIn("build_hebrew_docx.py", finalize)
         self.assertIn("Inspect every returned image", finalize)
         for requirement in ("without creating unrequested plans, gap reviews or verification reports",
                             "does not authorize creating or updating an impairment summary or argument",
@@ -270,6 +313,23 @@ class SkillStoreTests(unittest.TestCase):
         self.assertIn("do not start it again while it is `processing`", visual)
         self.assertNotIn("It completes the whole source-processing workflow", visual)
 
+    def test_unclear_sources_routes_visual_items_without_waiving_page_or_readiness_contracts(self) -> None:
+        body = self.store.load("editorlm-resolve-unclear-sources").body
+        for requirement in (
+            'item_type: "all"', 'status: "unresolved"', 'nextCursor',
+            'An empty unresolved queue does not establish completion',
+            'editorlm_project_status', 'docx-sources.md',
+            'original logical location and identity',
+            'item_type: "visual"',
+            'Do not send a visual item as an OCR correction',
+            'User-supplied descriptions alone cannot establish a verified visual decision',
+            'text_origin: "user_supplied_unverified"',
+            'work/UNREADABLE_PAGES.md',
+        ):
+            with self.subTest(requirement=requirement):
+                self.assertIn(requirement, body)
+        self.assertNotIn('Continue to Embedding if no unresolved records exist', body)
+
     def test_handwriting_instructions_reach_existing_workflows_without_new_local_envelopes(self) -> None:
         handwriting = (self.root / "skills" / "handwriting-transcription" / "SKILL.md").read_bytes().decode("utf-8")
         for name in ("editorlm-source-processing", "editorlm-review", "editorlm-resolve-unclear-sources"):
@@ -289,13 +349,13 @@ class SkillStoreTests(unittest.TestCase):
                 "does not authorize creating or updating an impairment summary or argument",
                 "An argument request does not authorize a separate impairment-summary file",
                 "A direct draft, summary or argument request authorizes that writing",
-                "Complete prerequisites within the already approved source scope",
+                "Complete necessary processing within the already approved source scope",
                 "propose the smallest useful exact scope once and wait for approval",
                 "writing permission alone does not expand it",
                 "complete it and the requested writing without asking again for approval of that scope",
                 "Approval of a plan's structure",
                 "latest instruction to change direction, pause or stop takes precedence",
-                "Only an explicitly requested partial artifact",
+                "Do not require a separate request for a partial artifact",
             ):
                 with self.subTest(capabilities=capabilities, requirement=requirement):
                     self.assertIn(requirement, body)
@@ -318,7 +378,7 @@ class SkillStoreTests(unittest.TestCase):
         self.assertNotIn("they may run consecutively without interim approval", classification)
         self.assertNotIn("report the evidence index and impairment summary names", classification)
         argument = self.store.load("editorlm-medical-committee-argument").body
-        for requirement in ("Draft from the complete index and checked originals",
+        for requirement in ("Draft from checked original passages and current relevant index entries",
                             "Apply Approval and continuation in the workflow",
                             "without creating or updating it unless explicitly requested",
                             "otherwise to the evidence index's matching anchors"):
@@ -339,7 +399,7 @@ class SkillStoreTests(unittest.TestCase):
                             "source readiness, embedding and index coverage",
                             "not proof of completion", "written, offered or awaits completion",
                             "completing an inquiry does not authorize writing",
-                            "If summary writing was approved and prerequisites are complete",
+                            "If summary writing was approved and the relied-on passages are valid",
                             "If only recommended, recommend the summary and wait"):
             self.assertIn(requirement, workflow)
         self.assertIn("Apply Approval and continuation in the workflow to the plan approval",
@@ -360,7 +420,7 @@ class SkillStoreTests(unittest.TestCase):
             "Declining additions alone is not writing approval",
             "never infer representative preparation from the Project Subject",
             "medical gap review before a first summary too",
-            "incomplete processing, embedding or classification still blocks a final artifact",
+            "do not equate missing processing, embedding or classification elsewhere with unusable evidence",
         ):
             with self.subTest(requirement=requirement):
                 self.assertIn(requirement, returning)

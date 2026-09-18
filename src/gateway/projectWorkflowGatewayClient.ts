@@ -1,6 +1,7 @@
 import { trustedServiceUrl, transportOptions, requireFreshManagedBody, managedProjectContext, requireReturnedContextWithDrops, type ManagedProjectContext } from "./transportPolicy.js";
 import { managedContentFetch, managedContentJson } from "./managedServiceTransport.js";
 import { createHash } from "node:crypto";
+import { requireCompatibleManagedContent } from "./managedContentCompatibility.js";
 
 import type { SkillGatewaySessionProvider } from "./skillGatewayClient.js";
 
@@ -70,6 +71,7 @@ function validateResponse(value: unknown, request: ProjectWorkflowGatewayRequest
   if (compareVersions(request.clientVersion, result.minimumClientVersion) < 0) throw new Error("EditorLM received an incompatible project-workflow response.");
   if (createHash("sha256").update(result.body, "utf8").digest("hex") !== result.sha256) throw new Error("EditorLM received a project-workflow response with an invalid digest.");
   requireFreshManagedBody(result.expiresAt);
+  requireCompatibleManagedContent("workflow", result.version);
   return result;
 }
 

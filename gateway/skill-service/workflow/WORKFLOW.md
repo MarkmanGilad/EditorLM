@@ -54,11 +54,11 @@ Specialized actions support the requested workflow. A relevant procedure under `
 - Processing approval covers the exact approved sources, their source summaries and automatic embedding. In an approved medical task it also covers the evidence index; it does not authorize creating or updating an impairment summary or argument.
 - After that scope is complete, return control and recommend one separate action, normally Evidence Review. For medical work, recommend gap review before impairment-summary writing.
 - Create or update an impairment summary only with an explicit request or approval that includes it. An argument request does not authorize a separate impairment-summary file. When new processing affects an existing summary, report the possible need to update it and recommend that action without editing it.
-- A direct draft, summary or argument request authorizes that writing. At each such request, check the processing status of the sources it relies on; a registered source that is not complete or is stale is not evidence for writing. Complete prerequisites within the already approved source scope. For required processing or classification outside that scope, propose the smallest useful exact scope once and wait for approval; writing permission alone does not expand it. Once that scope is approved, complete it and the requested writing without asking again for approval of that scope; stop only for user clarification, sources outside the approved scope, or a requested review point. Approval given for an earlier request does not waive the check at the next request.
+- A direct draft, summary or argument request authorizes that writing. At each such request, check the processing status of the sources it relies on; apply Valid portions of sources below to each relied-on passage. Source completion is distinct from passage usability. Complete necessary processing within the already approved source scope when the relevant passage is unavailable or invalid. For required processing or classification outside that scope, propose the smallest useful exact scope once and wait for approval; writing permission alone does not expand it. Once that scope is approved, complete it and the requested writing without asking again for approval of that scope; stop only for user clarification, sources outside the approved scope, or a requested review point. Approval given for an earlier request does not waive the check at the next request.
 - Mention omitted evidence review or planning once when relevant; do not repeat the notice for an agreed outline-led workflow. Create neither unless requested.
 - Approval of a plan's structure, or the existence of a plan file, is not a writing request. Explicit approval to continue writing according to the plan is.
 - Retain writing approval when resuming the same task. The latest instruction to change direction, pause or stop takes precedence.
-- Missing sources, stale versions or incomplete medical coverage remain incomplete. Continue feasible work within the approved scope and report the remaining gap. Only an explicitly requested partial artifact may bypass completion, with its scope and unfinished work clearly labeled.
+- Missing sources, stale versions or incomplete medical coverage remain incomplete. Continue supported work under Valid portions of sources; disclose or clarify gaps only where they materially affect the requested result. Do not label all writing partial merely because a source is incomplete.
 
 ### Returning from an inquiry
 
@@ -69,8 +69,8 @@ Specialized actions support the requested workflow. A relevant procedure under `
 - When an inquiry concerns an impairment summary, record a short continuation entry in `.editorlm/WORK_LOG.md`: purpose, open questions, `work/EVIDENCE_GAPS.md` if created, target `work/IMPAIRMENT_SUMMARY.md`, and whether creating or updating it was explicitly approved or only recommended.
 - Apply that record to medical gap review before a first summary too; retain any explicitly requested alternative document.
 - At inquiry completion and task resumption, read that entry and check actual results, source readiness, embedding and index coverage. The log preserves intent and approval, not proof of completion.
-- If summary writing was approved and prerequisites are complete, continue without repeated approval. If only recommended, recommend the summary and wait; completing an inquiry does not authorize writing.
-- Evidence gaps may remain in an approved summary; incomplete processing, embedding or classification still blocks a final artifact.
+- If summary writing was approved and the relied-on passages are valid, continue under Valid portions of sources without repeated approval. If only recommended, recommend the summary and wait; completing an inquiry does not authorize writing.
+- Evidence gaps may remain in an approved summary. Assess their effect on its claims under Valid portions of sources; do not equate missing processing, embedding or classification elsewhere with unusable evidence.
 - Record whether the summary was written, offered or awaits completion; update the continuation when the user changes direction.
 
 ## Handing control back to the user
@@ -84,6 +84,14 @@ Specialized actions support the requested workflow. A relevant procedure under `
 - Before the next draft section, ask for review of the current section unless all-at-once work was requested.
 - A recommendation is not permission. Honor direct requests, skipped recommendations, and instructions to pause or stop.
 - After delivery, ask for review of the result.
+
+## Valid portions of sources
+
+- Source completion, usability of a passage, and embedding eligibility are separate facts. A current, processed passage with a valid original location may support writing or verification even when another portion is incomplete. Check the passage against the evidence through the managed text/page tools and retain its version and precise location. Stale text, invalid mappings and unverified user-supplied transcription are not verified evidence.
+- Assess whether the missing portion could change the requested claim or conclusion. If there is a documented basis that it does not affect the request, proceed without an extra question or warning. Qualify only affected claims and continue the supported work when a gap is material. If evidence cannot support a conclusion, do not guess; ask a focused question only when necessary. Unknown content is not irrelevant by default.
+- Do not require a separate request for a partial artifact or apply a blanket partial label. Never claim full source processing, complete classification coverage or verification of an unsupported claim. Summaries, including partial summaries, and search results are navigation aids, not evidence for claims.
+- Within approved scope, ordinary local search of registered processed text may locate relevant passages, including in incomplete sources. Before relying on a match, read it through the managed tools with current version and location checks. This is not permission to inspect unprocessed originals with file tools, obtain external material or broaden the scope.
+- Source-completion and embedding gates remain unchanged. A usable passage does not make its source complete, authorize embedding of incomplete sources, or validate an old vector. Separate permission to create an impairment summary and approval for external actions remain required.
 
 ## Project rules
 

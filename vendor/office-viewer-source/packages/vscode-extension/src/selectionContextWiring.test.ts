@@ -40,7 +40,6 @@ describe('VS Code selection-context wiring', () => {
     expect(bootstrap).toContain('selectionSession');
     expect(bootstrap).toContain("type: 'webview-ready', selectionSession");
     expect(bootstrap).toContain('msg.selectionSession !== selectionSession');
-    expect(editorHost).toContain('view.initializedSession === view.selectionSession');
   });
 
   it('makes the explicit MCP enable command work for previews outside the workspace', () => {

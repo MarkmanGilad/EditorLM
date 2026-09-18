@@ -146,8 +146,8 @@ window.addEventListener(
   { capture: true, passive: false },
 );
 
-// Notify extension host that the webview script is ready to receive messages.
-vscodeApi.postMessage({ type: 'webview-ready', selectionSession });
+// A recreated iframe must load again even when its HTML session is unchanged.
+let initializationStarted = false;
 
 window.addEventListener('message', async (event: MessageEvent) => {
   const msg = event.data;
@@ -157,6 +157,8 @@ window.addEventListener('message', async (event: MessageEvent) => {
   }
   if (msg.type !== 'ooxml-init') return;
   if (msg.selectionSession !== selectionSession) return;
+  if (initializationStarted) return;
+  initializationStarted = true;
 
   // Opt-in flag forwarded from the extension host (gated by the
   // `ooxmlViewer.useGoogleFonts` setting AND workspace trust). When false the
@@ -185,6 +187,9 @@ window.addEventListener('message', async (event: MessageEvent) => {
     showError(`Error: ${err instanceof Error ? err.message : String(err)}`);
   }
 });
+
+// Announce readiness only after the init listener is installed.
+vscodeApi.postMessage({ type: 'webview-ready', selectionSession });
 
 // ── XLSX ─────────────────────────────────────────────────────────────────────
 

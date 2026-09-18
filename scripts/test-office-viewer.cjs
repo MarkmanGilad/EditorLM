@@ -1,4 +1,4 @@
-// Browser acceptance of the packaged renderer with a synthetic DOCX. No Office
+// Browser acceptance of the built renderer (or a supplied VSIX) with a synthetic DOCX. No Office
 // installation, project source, external website or active profile is used.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -15,6 +15,10 @@ const rel = 'http://schemas.openxmlformats.org/package/2006/relationships';
 
 (async () => {
   fs.mkdirSync(output, { recursive: true });
+  const packagePath = process.argv[2];
+  const packagedAssets = packagePath
+    ? await JSZip.loadAsync(fs.readFileSync(packagePath)) : null;
+  if (packagedAssets) assert(packagedAssets.file('extension/dist/webview.js'), 'Missing packaged webview');
   const zip = new JSZip();
   zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
   zip.file('_rels/.rels', `<Relationships xmlns="${rel}"><Relationship Id="main" Type="${r}/officeDocument" Target="word/document.xml"/></Relationships>`);
@@ -27,10 +31,19 @@ const rel = 'http://schemas.openxmlformats.org/package/2006/relationships';
     <div id="viewer-container"><div id="status">Loading</div></div>
     <script>window.__OOXML_FILE_TYPE__='docx';window.__OOXML_SELECTION_SESSION__=1;window.messages=[];
     window.acquireVsCodeApi=()=>({getState:()=>null,setState:()=>{},postMessage:m=>{messages.push(m);if(m.type==='webview-ready')setTimeout(()=>window.postMessage({type:'ooxml-init',fileType:'docx',url:'/fixture.docx',useGoogleFonts:false,selectionSession:1},'*'),0)}});</script><script src="/dist/webview.js"></script></body></html>`;
-  const server = http.createServer((req, res) => {
+  let documentRequests = 0;
+  const server = http.createServer(async (req, res) => {
     if (req.url === '/') { res.setHeader('Content-Type', 'text/html; charset=utf-8'); return res.end(html); }
-    if (req.url === '/fixture.docx') return res.end(bytes);
+    if (req.url === '/fixture.docx') { documentRequests++; return res.end(bytes); }
     if (req.url?.startsWith('/dist/')) {
+      if (packagedAssets) {
+        const asset = packagedAssets.file(`extension${req.url}`);
+        if (!asset) { res.statusCode = 404; return res.end(); }
+        try {
+          res.setHeader('Content-Type', req.url.endsWith('.wasm') ? 'application/wasm' : 'text/javascript; charset=utf-8');
+          return res.end(await asset.async('nodebuffer'));
+        } catch { res.statusCode = 500; return res.end(); }
+      }
       const name = path.resolve(dist, req.url.slice(6));
       if (name.startsWith(dist + path.sep) && fs.existsSync(name)) {
         res.setHeader('Content-Type', name.endsWith('.wasm') ? 'application/wasm' : 'text/javascript; charset=utf-8');
@@ -72,6 +85,17 @@ const rel = 'http://schemas.openxmlformats.org/package/2006/relationships';
       throw new Error(JSON.stringify({ errors, messages: await page.evaluate(() => window.messages), cause: String(error) }));
     }
     assert.equal(await page.$eval('#status', el => el.dataset.state), undefined, await page.$eval('#status', el => el.textContent));
+    assert.equal(documentRequests, 1);
+    // Duplicate init must not create a second viewer in the same runtime.
+    await page.evaluate(() => window.postMessage({ type: 'ooxml-init', selectionSession: 1, url: '/fixture.docx' }, '*'));
+    // Flush the message task before inspecting network requests.
+    await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 50)));
+    assert.equal(documentRequests, 1);
+    // Recreating the iframe runs identical HTML with the same host session.
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector('#status').style.display === 'none' || document.querySelector('#status').dataset.state === 'error', { timeout: 30000 });
+    assert.equal(await page.$eval('#status', el => el.dataset.state), undefined, await page.$eval('#status', el => el.textContent));
+    assert.equal(documentRequests, 2);
     fs.writeFileSync(path.join(output, 'rendered.html'), await page.content());
     await page.screenshot({ path: path.join(output, 'viewer.png'), fullPage: true });
     // Painting can finish before the asynchronous text/hyperlink overlay.

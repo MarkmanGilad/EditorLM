@@ -13,7 +13,8 @@ export type SourceFormat =
   | "docx"
   | "pptx"
   | "notebook"
-  | "image";
+  | "image"
+  | "opaque";
 
 const markdownExtensions = new Set([".md", ".markdown"]);
 const plainTextExtensions = new Set([".txt"]);
@@ -73,11 +74,16 @@ export function getSourceFormat(relativePath: string): SourceFormat {
     case ".docx": return "docx";
     case ".pptx": return "pptx";
     case ".ipynb": return "notebook";
-    default: return "image";
+    default: return specialFormatExtensions.has(extension) ? "image" : "opaque";
   }
 }
 
 export function isTemporaryOfficeFile(relativePath: string): boolean {
   const fileName = relativePath.replace(/\\/g, "/").split("/").at(-1) ?? "";
   return fileName.startsWith("~$");
+}
+
+/** Registration accepts opaque files without claiming extraction support. */
+export function isRegisterableSourcePath(relativePath: string): boolean {
+  return !isTemporaryOfficeFile(relativePath);
 }

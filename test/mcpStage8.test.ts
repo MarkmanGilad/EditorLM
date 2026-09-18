@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -166,10 +167,27 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
     "editorlm_manage_capabilities", "editorlm_add_ocr_language",
     "editorlm_project_status", "editorlm_quote_embedding", "editorlm_embed_sources",
     "editorlm_embedding_status", "semantic_search_sources", "editorlm_open_project_file",
-    "editorlm_get_source_record", "editorlm_read_source_text", "editorlm_correct_source_text", "editorlm_update_source_record", "editorlm_get_source_processing_status", "editorlm_extract_source", "editorlm_start_source_ocr", "editorlm_get_source_review_queue", "editorlm_get_source_unresolved_pages", "editorlm_open_source_page", "editorlm_get_rendered_source_page", "editorlm_get_source_visual_review", "editorlm_submit_source_visual_review", "editorlm_get_source_contact_sheet", "editorlm_submit_source_page_review", "editorlm_complete_source_review", "editorlm_update_corpus_map", "editorlm_estimate_embedding_tokens", "editorlm_build_evidence_pdf", "editorlm_check_references", "editorlm_finalize_document", "editorlm_finalize_word",
+    "editorlm_read_source_text", "editorlm_correct_source_text", "editorlm_update_source_record", "editorlm_get_source_processing_status", "editorlm_submit_source_coverage", "editorlm_extract_source", "editorlm_start_source_ocr", "editorlm_get_source_review_queue", "editorlm_open_source_page", "editorlm_get_rendered_source_page", "editorlm_submit_source_page_review", "editorlm_complete_source_review", "editorlm_update_corpus_map", "editorlm_build_evidence_pdf", "editorlm_check_references", "editorlm_finalize_document", "editorlm_finalize_word",
     "get_project_workflow", "get_project_tool_guide", "get_skill",
   ]);
   const skillTool = listed.result?.tools?.find((tool) => tool.name === "get_skill");
+  const statusTool = listed.result?.tools?.find(tool => tool.name === "editorlm_get_source_processing_status");
+  assert.deepEqual(statusTool?.inputSchema?.properties?.detail, {
+    type: "string", enum: ["summary", "record"], default: "summary",
+  });
+  assert.deepEqual(statusTool?.inputSchema?.properties?.refresh, { type: "boolean", default: false });
+  const quoteTool = listed.result?.tools?.find(tool => tool.name === "editorlm_quote_embedding");
+  assert.deepEqual(quoteTool?.inputSchema?.properties?.mode, {
+    type: "string", enum: ["estimate", "quote"], default: "quote",
+  });
+  const queueTool = listed.result?.tools?.find(tool => tool.name === "editorlm_get_source_review_queue");
+  const renderTool = listed.result?.tools?.find(tool => tool.name === "editorlm_get_rendered_source_page");
+  assert.deepEqual(renderTool?.inputSchema?.properties?.view_kind, {
+    type: "string", enum: ["page", "sheet"], default: "page",
+  });
+  assert.deepEqual(queueTool?.inputSchema?.properties?.status, {
+    type: "string", enum: ["pending", "unresolved", "all"], default: "pending",
+  });
   assert.deepEqual(Object.keys(skillTool?.inputSchema?.properties ?? {}), ["workspace_root", "name"]);
   assert.doesNotMatch(JSON.stringify(skillTool), /source-processing|evidence-review|finalize/);
   const workflowTool = listed.result?.tools?.find((tool) => tool.name === "get_project_workflow");
@@ -227,14 +245,16 @@ test("MCP filters submitted pages from the review queue and retains completed un
   try {
     await mkdir(join(root, ".editorlm", "state"), { recursive: true });
     await mkdir(ocrRoot, { recursive: true });
+    await mkdir(join(root, "sources"), { recursive: true });
+    await writeFile(join(root, "sources/scan.pdf"), "original scan");
     await writeFile(join(root, ".editorlm", "state", "source-registry.json"), JSON.stringify({
       sources: { "sources/scan.pdf": { lastProcessed: { ocrManifestPath: ".editorlm/processed/scan/ocr/manifest.json" } } },
     }), "utf8");
-    await writeFile(join(ocrRoot, "manifest.json"), JSON.stringify({ pages: [{ page: 1 }, { page: 2 }] }), "utf8");
-    await writeFile(join(ocrRoot, "review-queue.json"), JSON.stringify({ items: [{ id: "page-0001" }, { id: "page-0002" }] }), "utf8");
+    await writeFile(join(ocrRoot, "manifest.json"), JSON.stringify({ sourcePath: "sources/scan.pdf", sourceFingerprint: createHash("sha256").update("original scan").digest("hex"), pages: [{ page: 1, mode: "ocr" }, { page: 2, mode: "agent-vision" }] }), "utf8");
+    await writeFile(join(ocrRoot, "review-queue.json"), JSON.stringify({ sourcePath: "sources/scan.pdf", items: [{ id: "page-0001", page: 1 }, { id: "page-0002", page: 2 }] }), "utf8");
     await writeFile(join(ocrRoot, "corrections.jsonl"), `${JSON.stringify({ itemId: "page-0001", status: "confirmed" })}\n${JSON.stringify({ itemId: "page-0002", status: "unresolved", note: "handwriting is illegible" })}\n`, "utf8");
     const service = new ManagedToolService(root, async () => undefined);
-    assert.deepEqual(await service.getSourceReviewQueue("sources/scan.pdf"), { items: [] });
+    assert.deepEqual((await service.getSourceReviewQueue("sources/scan.pdf")).items, []);
     assert.deepEqual(await service.getSourceUnresolvedPages("sources/scan.pdf"), {
       source: "sources/scan.pdf", items: [{ itemId: "page-0002", page: 2, note: "handwriting is illegible", hasReviewedText: false }],
     });
@@ -274,6 +294,8 @@ test("completed OCR reads legacy location-map pointers without changing saved re
     await installRenderFixture(root);
     await mkdir(join(root, ".editorlm", "state"), { recursive: true });
     await mkdir(ocrRoot, { recursive: true });
+    await mkdir(join(root, "sources"), { recursive: true });
+    await writeFile(join(root, "sources/scan.pdf"), "original scan");
     const registryPath = join(root, ".editorlm", "state", "source-registry.json");
     const registry = JSON.stringify({ sources: { [source]: { lastProcessed: {
       locationMapPath: `${artifact}/location-map.json`, ocrReviewStatus: "complete-with-limitations", ocrUnresolvedCount: 1,
@@ -282,15 +304,15 @@ test("completed OCR reads legacy location-map pointers without changing saved re
     await writeFile(registryPath, registry);
     const mapPath = join(root, artifact, "location-map.json");
     await writeFile(mapPath, JSON.stringify({ sourcePath: source, ocrManifestPath: `${artifact}/ocr/manifest.json` }));
-    await writeFile(join(ocrRoot, "manifest.json"), JSON.stringify({ sourcePath: source, sourceFingerprint: "a".repeat(64), pages: [{ page: 2, imagePath: `${artifact}/ocr/page.png` }] }));
+    await writeFile(join(ocrRoot, "manifest.json"), JSON.stringify({ sourcePath: source, sourceFingerprint: createHash("sha256").update("original scan").digest("hex"), pages: [{ page: 2, mode: "ocr", imagePath: `${artifact}/ocr/page.png` }] }));
     await writeFile(join(ocrRoot, "page.png"), tinyPng);
-    await writeFile(join(ocrRoot, "review-queue.json"), JSON.stringify({ items: [{ id: "page-0002" }] }));
+    await writeFile(join(ocrRoot, "review-queue.json"), JSON.stringify({ sourcePath: source, items: [{ id: "page-0002", page: 2 }] }));
     await writeFile(join(ocrRoot, "corrections.jsonl"), corrections);
     const service = new ManagedToolService(root, async () => undefined);
     assert.deepEqual(await service.getSourceUnresolvedPages(source), {
       source, items: [{ itemId: "page-0002", page: 2, note: "Reversed text", hasReviewedText: true }],
     });
-    assert.deepEqual(await service.getSourceReviewQueue(source), { items: [] });
+    assert.deepEqual((await service.getSourceReviewQueue(source)).items, []);
     assert.equal((await service.getRenderedPage(source, 2)).images[0].origin, "ocr_snapshot");
     assert.equal(await readFile(registryPath, "utf8"), registry);
     assert.equal(await readFile(join(ocrRoot, "corrections.jsonl"), "utf8"), corrections);
@@ -334,8 +356,9 @@ test("managed skills preserve the OCR recovery, later visual-review, and finaliz
   assert.match(sourceProcessing, /all contexts known during initial processing together/);
   assert.match(sourceProcessing, /Only after initial processing is complete/);
   assert.doesNotMatch(sourceProcessing, /task_summaries|never task-directed/);
-  assert.match(resolveUnclear, /editorlm_get_source_unresolved_pages/);
-  assert.doesNotMatch(resolveUnclear, /editorlm_get_source_review_queue/);
+  assert.doesNotMatch(resolveUnclear, /editorlm_get_source_unresolved_pages/);
+  assert.match(resolveUnclear, /editorlm_get_source_review_queue/);
+  assert.match(resolveUnclear, /unresolved/);
   assert.match(finalize, /editorlm_open_project_file/);
 });
 

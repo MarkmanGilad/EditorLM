@@ -13,11 +13,14 @@ export interface RenderedImage {
 }
 export interface RenderedSourcePage { images: RenderedImage[] }
 
-export function renderedToolArguments(sheet: boolean, args: Record<string, unknown>): Record<string, unknown> {
+export function renderedToolArguments(args: Record<string, unknown>): Record<string, unknown> {
   const { workspace_root, ...request } = args;
+  const kind = request.view_kind ?? "page";
+  if (kind !== "page" && kind !== "sheet") throw Object.assign(new Error("Use page or sheet for view_kind."), { code: "invalid_tool_request", publicMessage: true });
+  const sheet = kind === "sheet";
   const allowed = sheet ? ["source", "source_sha256", "page_start", "page_end"]
     : ["source", "source_sha256", "page", "asset_id", "mode", "rotation", "long_edge_px", "crop", "crops"];
-  if (Object.keys(request).some(key => !allowed.includes(key))) {
+  if (Object.keys(request).some(key => key !== "view_kind" && !allowed.includes(key))) {
     throw Object.assign(new Error("Unknown source-viewing argument."), { code: "invalid_tool_request", publicMessage: true });
   }
   return request;
@@ -28,13 +31,15 @@ export function dispatchRenderedRequest(service: {
   getRenderedPage(source: string, page: number | undefined, options: Record<string, unknown>): Promise<RenderedSourcePage>;
   getSourceContactSheet(source: string, start: number, end: number, options: Record<string, unknown>): Promise<RenderedSourcePage>;
 }, params: Record<string, unknown>): Promise<RenderedSourcePage> {
-  const { operation, source, ...request } = params;
+  const { operation, ...args } = params;
+  if (operation !== "get_rendered_source_page") throw new Error("Unknown render operation.");
+  const { source, view_kind = "page", ...request } = renderedToolArguments(args);
   if (typeof source !== "string" || !source) throw new Error("source is required.");
   const pageNumber = (value: unknown) => {
     if (!Number.isSafeInteger(value) || (value as number) < 1) throw new Error("A positive physical page number is required.");
     return value as number;
   };
-  if (operation === "get_rendered_source_page") {
+  if (view_kind === "page") {
     const { page, ...options } = request;
     if (Object.hasOwn(options, "asset_id")) {
       if (page !== undefined || typeof options.asset_id !== "string" || !/^asset-[a-f0-9]{64}$/.test(options.asset_id)) throw new Error("Use either page or one registered asset_id.");
@@ -42,7 +47,7 @@ export function dispatchRenderedRequest(service: {
     }
     return service.getRenderedPage(source, pageNumber(page), options);
   }
-  if (operation === "get_source_contact_sheet") {
+  if (view_kind === "sheet") {
     const { page_start, page_end, ...options } = request;
     return service.getSourceContactSheet(source, pageNumber(page_start), pageNumber(page_end), options);
   }

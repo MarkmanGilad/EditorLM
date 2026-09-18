@@ -1,8 +1,10 @@
+import { sourceCoverageComplete, validCoverage } from "../shared/sourceCoverage.js";
 import { validatedAcquisition } from "./acquisition.js";
 import { activeMarkdown, lineReferences } from "../shared/markdownReferences.js";
 import { existingProjectPath } from "../shared/projectPaths.js";
 import { validPageBounds } from "../shared/locationMap.js";
-import { visualCoverageComplete } from "../shared/visualSourceContract.js";
+import { docxMappingEvidence, visualCoverageComplete } from "../shared/visualSourceContract.js";
+import { createWriterEnvironmentValidator } from "../shared/writerEnvironment.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -211,7 +213,7 @@ function duplicateFingerprint(record: RegistryRecord): string | undefined {
   return typeof hash === "string" && /^[a-f0-9]{64}$/.test(hash)
     && (record.lastProcessed?.sourceSha256 === undefined || record.lastProcessed.sourceSha256 === hash) ? hash : undefined;
 }
-export function registeredComplete(record: RegistryRecord): boolean {
+export function registeredComplete(record: RegistryRecord, source = ""): boolean {
   const nav = record.navigation;
   return Boolean(nav && nav.complete && !nav.stale && nav.description?.trim()
     && (summaryWaived(record) ? !nav.generalSummaryPath && !Object.keys(nav.contextSummaries ?? {}).length
@@ -219,7 +221,7 @@ export function registeredComplete(record: RegistryRecord): boolean {
     && nav.version.sourceSha256 === record.sourceSha256
     && nav.version.canonicalTextSha256 === (record.lastProcessed?.canonicalTextSha256 ?? null)
     && record.lastAttempt?.outcome === "processed" && !record.lastProcessed?.ocrUnresolvedCount
-    && record.lastProcessed?.ocrReviewStatus !== "complete-with-limitations" && visualCoverageComplete(record));
+    && record.lastProcessed?.ocrReviewStatus !== "complete-with-limitations" && visualCoverageComplete(record, source) && sourceCoverageComplete(record, source));
 }
 
 export function renderCorpus(registry: SourceRegistry): string {
@@ -230,7 +232,7 @@ export function renderCorpus(registry: SourceRegistry): string {
     const nav = record.navigation;
     const current = nav?.version.sourceSha256 === record.sourceSha256
       && nav?.version.canonicalTextSha256 === (record.lastProcessed?.canonicalTextSha256 ?? null);
-    const status = registeredComplete(record) ? "complete" : nav && (!current || nav.stale) ? "stale" : record.lastAttempt?.outcome === "failed" ? "failed" : "incomplete";
+    const status = registeredComplete(record, source) ? "complete" : nav && (!current || nav.stale) ? "stale" : record.lastAttempt?.outcome === "failed" ? "failed" : "incomplete";
     lines.push(`## ${clean(source)}`, `- Source: ${link(source)}`, `- Status: ${status}`,
       `- Description: ${nav?.description ? clean(nav.description) + (current ? "" : " (stale)") : "Not yet described"}`);
     const policy = currentSummaryRequirement(record);
@@ -260,7 +262,7 @@ export function renderCorpus(registry: SourceRegistry): string {
 export async function refreshCorpus(root: string, registry?: SourceRegistry): Promise<{ path: string; mappedSources: string[]; complete: boolean; refreshError?: string }> {
   const data = registry ?? await readSourceRegistry(root);
   const mappedSources = Object.keys(data.sources).sort(compareSourcePaths);
-  const result = { path: corpusRelative, mappedSources, complete: mappedSources.length > 0 && mappedSources.every(source => registeredComplete(data.sources[source]!)) };
+  const result = { path: corpusRelative, mappedSources, complete: mappedSources.length > 0 && mappedSources.every(source => registeredComplete(data.sources[source]!, source)) };
   try { await publish(path.join(root, corpusRelative), renderCorpus(data)); return result; }
   catch (error) { return { ...result, refreshError: `Corpus refresh failed; last valid map retained: ${String(error)}` }; }
 }
@@ -293,11 +295,15 @@ export async function currentSourceVersion(root: string, source: string, record:
   return { sourceSha256, canonicalTextSha256: canonical ? await fileSha256(await safeProjectFile(root, canonical)) : null };
 }
 
-export async function canonicalValid(root: string, source: string, record: RegistryRecord): Promise<boolean> {
+function readinessFailure(error: unknown, strictIo: boolean): void {
+  if (strictIo && !(error instanceof RegistryError) && (error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+}
+
+export async function canonicalValid(root: string, source: string, record: RegistryRecord, strictIo = false): Promise<boolean> {
   try {
     const processed = record.lastProcessed;
     if (!processed || record.lastAttempt?.outcome !== "processed" || processed.ocrUnresolvedCount
-      || processed.ocrReviewStatus === "complete-with-limitations" || !visualCoverageComplete(record)) return false;
+      || processed.ocrReviewStatus === "complete-with-limitations" || !visualCoverageComplete(record, source) || !sourceCoverageComplete(record, source)) return false;
     const canonical = processed.parsedTextPath ?? (isDirectTextSourcePath(source) ? source : undefined);
     if (!canonical || (!isDirectTextSourcePath(source) && !processed.locationMapPath)) return false;
     const text = await fs.readFile(await safeProjectFile(root, canonical), "utf8");
@@ -309,60 +315,87 @@ export async function canonicalValid(root: string, source: string, record: Regis
       if (map.entries.some((e: any) => typeof e.sourceLocation !== "string" || !Number.isInteger(e.parsedTextLineStart)
         || !Number.isInteger(e.parsedTextLineEnd) || e.parsedTextLineStart < 1 || e.parsedTextLineEnd < e.parsedTextLineStart || e.parsedTextLineEnd > count)) return false;
       if (processed.locationMapSha256 && await fileSha256(await safeProjectFile(root, processed.locationMapPath)) !== processed.locationMapSha256) return false;
+      const environmentCurrent = createWriterEnvironmentValidator();
+      if (record.format === "docx" || processed.sourceContainer === "xlsx") for (const asset of map.visualAssets) for (const item of asset.occurrences) {
+        const m = item.review?.mapping;
+        if (!m || m.sourceSha256 !== record.sourceSha256 || m.elementId !== item.elementId || m.contextSha256 !== item.contextSha256
+          || (await Promise.all(docxMappingEvidence(m).map(async ([file, sha]) => await fileSha256(await safeProjectFile(root, file)) === sha))).some(ok => !ok)) return false;
+        if (m.method === "agent_visual" && !await environmentCurrent(JSON.parse(await fs.readFile(await safeProjectFile(root, m.manifestPath), "utf8")))) return false;
+      }
     }
     return true;
-  } catch { return false; }
+  } catch (error) { readinessFailure(error, strictIo); return false; }
+}
+
+/** Evaluate current readiness on a private copy. Never writes or acquires a registry lock. */
+export async function inspectSourceReadiness(root: string, source: string, original: RegistryRecord, verifyVersion = false, strictIo = false) {
+  const record: RegistryRecord = structuredClone(original);
+  const p = record.lastProcessed;
+  let version: SourceVersion | undefined;
+  if (verifyVersion || p?.coverage || record.navigation?.complete
+    || (p?.parsedTextPath && currentSummaryRequirement(record)?.reason === "managed_source")) {
+    version = await currentSourceVersion(root, source, record).catch(error => { readinessFailure(error, strictIo); return undefined; });
+  }
+  if (p?.coverage && !p.coverage.invalidated) {
+    const mapHash = p.locationMapPath ? await safeProjectFile(root, p.locationMapPath).then(fileSha256).catch(error => { readinessFailure(error, strictIo); return undefined; }) : null;
+    if (!validCoverage(p.coverage, record.format) || !version || version.sourceSha256 !== p.coverage.sourceSha256
+      || version.canonicalTextSha256 !== p.coverage.canonicalTextSha256 || mapHash !== p.coverage.locationMapSha256) {
+      p.coverage.invalidated = true;
+      if (record.navigation) { record.navigation.complete = false; record.navigation.stale = true; }
+    }
+  }
+  if (version && sourceVersionMismatch(record, version)) markSourceVersionStale(record, version);
+  // Evaluate canonical artifacts even when navigation is not yet complete.
+  // Stored coverage counts alone cannot prove retained visual evidence current.
+  const canonicalCurrent = await canonicalValid(root, source, record, strictIo);
+  if (p?.parsedTextPath && currentSummaryRequirement(record)?.reason === "managed_source" && !registeredComplete(record, source)
+    && version && !sourceVersionMismatch(record, version) && canonicalCurrent
+    && record.navigation?.description?.trim()) {
+    record.navigation.version = version;
+    record.navigation.complete = true;
+    record.navigation.stale = false;
+  }
+  if (!summaryWaived(record)) {
+    for (const [id, summary] of Object.entries(record.navigation?.contextSummaries ?? {})) {
+      if (summary.complete && !await contextSummaryValid(root, source, record, id, summary, strictIo)) {
+        summary.complete = false;
+        summary.stale = true;
+      }
+    }
+  }
+  const complete = await checkSourceComplete(root, source, record, strictIo, canonicalCurrent);
+  if (!complete && record.navigation?.complete) {
+    record.navigation.complete = false;
+    record.navigation.stale = true;
+  }
+  return { record, version, complete, canonicalCurrent, changed: JSON.stringify(record) !== JSON.stringify(original) };
+}
+
+/** Explicitly publish computed readiness, rechecking the latest record under its lock. */
+export async function refreshSourceReadiness(root: string, source: string, record: RegistryRecord, verifyVersion = false, strictIo = false) {
+  const latest = (await readSourceRegistry(root)).sources[source] ?? record;
+  const inspected = await inspectSourceReadiness(root, source, latest, verifyVersion, strictIo);
+  if (!inspected.changed) return { ...inspected, refreshError: undefined as string | undefined };
+  return withRegistryLock(root, async () => {
+    const registry = await readSourceRegistry(root);
+    const current = registry.sources[source];
+    if (!current) throw new RegistryError("Source is no longer registered.");
+    const evaluated = await inspectSourceReadiness(root, source, current, verifyVersion, strictIo);
+    if (!evaluated.changed) return { ...evaluated, refreshError: undefined as string | undefined };
+    registry.sources[source] = evaluated.record;
+    const refreshError = await saveSourceRegistry(root, registry);
+    return { ...evaluated, refreshError };
+  });
 }
 
 export async function sourceComplete(root: string, source: string, record: RegistryRecord): Promise<boolean> {
-  // Only this public, non-locking entry point may reconcile managed navigation.
-  // checkSourceComplete is also used by the already-locked update path.
-  if (record.lastProcessed?.parsedTextPath && currentSummaryRequirement(record)?.reason === "managed_source" && !registeredComplete(record)) {
-    await withRegistryLock(root, async () => {
-      const registry = await readSourceRegistry(root);
-      const current = registry.sources[source];
-      if (!current || currentSummaryRequirement(current)?.reason !== "managed_source") return;
-      const version = await currentSourceVersion(root, source, current).catch(() => undefined);
-      if (!version) return;
-      if (sourceVersionMismatch(current, version)) {
-        markSourceVersionStale(current, version);
-        await saveSourceRegistry(root, registry);
-        return;
-      }
-      if (!await canonicalValid(root, source, current) || !current.navigation?.description?.trim()) return;
-      const before = JSON.stringify(current);
-      current.navigation.version = version;
-      current.navigation.complete = true;
-      current.navigation.stale = false;
-      if (!registeredComplete(current)) return;
-      if (before !== JSON.stringify(current)) {
-        const error = await saveSourceRegistry(root, registry);
-        if (error) console.warn(error);
-      }
-    });
-    record = (await readSourceRegistry(root)).sources[source] ?? record;
-  }
-  if (await validateContextSummaries(root, source, record)) record = (await readSourceRegistry(root)).sources[source] ?? record;
-  const valid = await checkSourceComplete(root, source, record);
-  if (!valid && record.navigation?.complete) {
-    const version = await currentSourceVersion(root, source, record).catch(() => undefined);
-    await withRegistryLock(root, async () => {
-      const registry = await readSourceRegistry(root);
-      const current = registry.sources[source];
-      // Do not invalidate a newer report committed during validation.
-      if (JSON.stringify(current) !== JSON.stringify(record)) return;
-      current.navigation!.complete = false;
-      current.navigation!.stale = true;
-      if (version && sourceVersionMismatch(current, version)) markSourceVersionStale(current, version);
-      const error = await saveSourceRegistry(root, registry);
-      if (error) console.warn(error);
-    });
-  }
-  return valid;
+  const result = await refreshSourceReadiness(root, source, record);
+  if (result.refreshError) console.warn(result.refreshError);
+  return result.complete;
 }
 
-async function checkSourceComplete(root: string, source: string, record: RegistryRecord): Promise<boolean> {
-  if (!registeredComplete(record) || !await canonicalValid(root, source, record)) return false;
+async function checkSourceComplete(root: string, source: string, record: RegistryRecord, strictIo = false, canonicalCurrent?: boolean): Promise<boolean> {
+  if (!registeredComplete(record, source) || !(canonicalCurrent ?? await canonicalValid(root, source, record, strictIo))) return false;
   try {
     const version = await currentSourceVersion(root, source, record);
     if (!sameVersion(version, record.navigation!.version)) return false;
@@ -372,9 +405,18 @@ async function checkSourceComplete(root: string, source: string, record: Registr
     if (artifact.sha256 !== record.navigation!.summaryHashes?.[summary]) return false;
     validateSummaryCompletion(artifact.text, await canonicalLineCount(root, source, record));
     return true;
-  } catch { return false; }
+  } catch (error) { readinessFailure(error, strictIo); return false; }
 }
 export const sameVersion = (a: SourceVersion, b: SourceVersion) => a.sourceSha256 === b.sourceSha256 && a.canonicalTextSha256 === b.canonicalTextSha256;
+
+async function contextSummaryValid(root: string, source: string, record: RegistryRecord, id: string, summary: ContextSummary, strictIo = false): Promise<boolean> {
+  try {
+    const artifact = await summaryArtifact(root, source, summary.path, id);
+    if (summary.stale || !sameVersion(summary.version, await currentSourceVersion(root, source, record)) || artifact.sha256 !== summary.sha256) return false;
+    validateSummaryCompletion(artifact.text, await canonicalLineCount(root, source, record));
+    return true;
+  } catch (error) { readinessFailure(error, strictIo); return false; }
+}
 
 // Optional context work never controls primary source/embedding readiness.
 export async function validateContextSummaries(root: string, source: string, record: RegistryRecord): Promise<boolean> {
@@ -382,13 +424,7 @@ export async function validateContextSummaries(root: string, source: string, rec
   let changed = false;
   for (const [id, summary] of Object.entries(record.navigation?.contextSummaries ?? {})) {
     if (!summary.complete) continue;
-    let valid = false;
-    try {
-      const artifact = await summaryArtifact(root, source, summary.path, id);
-      valid = !summary.stale && sameVersion(summary.version, await currentSourceVersion(root, source, record)) && artifact.sha256 === summary.sha256;
-      if (valid) validateSummaryCompletion(artifact.text, await canonicalLineCount(root, source, record));
-    } catch { valid = false; }
-    if (valid) continue;
+    if (await contextSummaryValid(root, source, record, id, summary)) continue;
     await withRegistryLock(root, async () => {
       const registry = await readSourceRegistry(root);
       const current = registry.sources[source]?.navigation?.contextSummaries?.[id];
@@ -412,6 +448,7 @@ export function sourceVersionMismatch(record: RegistryRecord, version: SourceVer
 function markSourceVersionStale(record: RegistryRecord, version: SourceVersion): void {
   // The original's observed hash changes; historical product hashes do not.
   record.sourceSha256 = version.sourceSha256;
+  if (record.lastProcessed?.coverage) record.lastProcessed.coverage.invalidated = true;
   invalidateSummaryRequirement(record);
   if (record.navigation) { record.navigation.complete = false; record.navigation.stale = true; }
   for (const summary of Object.values(record.navigation?.contextSummaries ?? {})) { summary.complete = false; summary.stale = true; }
@@ -498,6 +535,20 @@ export async function updateSourceNavigation(root: string, source: string, versi
       throw new RegistryError("Source version changed; recheck the relevant source before updating." + (refreshError ? ` ${refreshError}` : ""));
     }
     if (!sameVersion(version, actual)) throw new RegistryError("Source version changed; recheck the relevant source before updating.");
+    // A deliberate report may attest a fully read direct-text representation.
+    // Registration and readiness reads never enter this publication path.
+    if (isDirectTextSourcePath(source) && record.lastProcessed && !record.lastProcessed.coverage) {
+      const text = await fs.readFile(await safeProjectFile(root, record.lastProcessed.parsedTextPath ?? source), "utf8");
+      const linked = record.format === "markdown" && /!\[[^\]]*\]|<(?:img|object|iframe|svg|video|audio|canvas|embed|picture)\b/i.test(text);
+      record.lastProcessed.coverage = {
+        schemaVersion: 1, adapter: `${record.format}:1`, sourceSha256: actual.sourceSha256,
+        canonicalTextSha256: actual.canonicalTextSha256, locationMapSha256: record.lastProcessed.locationMapSha256 ?? null,
+        scope: { kind: "whole", context: typeof fields.context === "string" ? fields.context : "Direct source report", description: "Complete literal text; code is not executed and external content is not fetched." },
+        tool: { name: "EditorLM direct text report", version: "1" },
+        domains: [{ id: "text", domain: "text", status: "reviewed", scanned: true, presence: "present", capabilities: ["detect", "extract"], basis: "Complete registered text read at the checked version.", note: "Literal text only; no code execution." },
+          ...(record.format === "markdown" ? [{ id: "linked-content", domain: "linked-content", status: linked ? "pending" : "reviewed", scanned: true, presence: linked ? "present" : "absent", capabilities: ["detect"], basis: "Markdown image and embedded HTML scan.", note: linked ? "Inspect embedded content with an available tool." : "No embedded image/object syntax found." }] : [])],
+      };
+    }
     if (fields.acquisition !== undefined) {
       let acquisition;
       try { acquisition = validatedAcquisition(fields.acquisition, actual.sourceSha256); }
@@ -510,7 +561,7 @@ export async function updateSourceNavigation(root: string, source: string, versi
       fields = remaining;
       if (!Object.keys(fields).length) {
         const refreshError = await saveSourceRegistry(root, registry);
-        return { source, version, acquisition, complete: registeredComplete(record), ...(refreshError ? { refreshError } : {}) };
+        return { source, version, acquisition, complete: registeredComplete(record, source), ...(refreshError ? { refreshError } : {}) };
       }
     }
     const previous = record.navigation;
@@ -563,7 +614,7 @@ export async function updateSourceNavigation(root: string, source: string, versi
         version, sha256: artifact.sha256, stale: false };
       previous.contextSummaries = { ...previous.contextSummaries, [summary.id]: entry };
       const refreshError = await saveSourceRegistry(root, registry);
-      return { source, version, contextSummary: entry, complete: registeredComplete(record), ...(refreshError ? { refreshError } : {}) };
+      return { source, version, contextSummary: entry, complete: registeredComplete(record, source), ...(refreshError ? { refreshError } : {}) };
     }
     const nav = { ...previous, version, ...fields,
       ...(fields.generalSummaryPath !== undefined ? { summaryKind: "combined" } : {}) } as NonNullable<RegistryRecord["navigation"]>;
@@ -582,7 +633,7 @@ export async function updateSourceNavigation(root: string, source: string, versi
       }
       record.navigation = nav;
       const refreshError = await saveSourceRegistry(root, registry);
-      return { source, version, complete: registeredComplete(record), ...(refreshError ? { refreshError } : {}) };
+      return { source, version, complete: registeredComplete(record, source), ...(refreshError ? { refreshError } : {}) };
     }
     const hashes: Record<string, string> = {};
     for (const summary of [nav.generalSummaryPath]) {
@@ -601,6 +652,6 @@ export async function updateSourceNavigation(root: string, source: string, versi
     }
     record.navigation = nav;
     const refreshError = await saveSourceRegistry(root, registry);
-    return { source, version, complete: registeredComplete(record), ...(refreshError ? { refreshError } : {}) };
+    return { source, version, complete: registeredComplete(record, source), ...(refreshError ? { refreshError } : {}) };
   });
 }

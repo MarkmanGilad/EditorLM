@@ -7,7 +7,7 @@ import { textLines } from "../shared/textLines.js";
 import { readManagedSourceIdentities, type SourceRegistrationOptions } from "../capabilities/managedSourceIdentities.js";
 import { applyManagedSummaryRequirement, type ManagedSourceIdentity } from "./summaryPolicy.js";
 
-import { getSourceFormat, isDirectTextSourcePath, isSupportedSourcePath, type SourceFormat } from "../shared/sourceFormats.js";
+import { getSourceFormat, isDirectTextSourcePath, isRegisterableSourcePath, type SourceFormat } from "../shared/sourceFormats.js";
 import { canonicalEvidenceSourcePath, isEvidenceSourcePath, readProjectLayoutVersion, type ProjectLayoutVersion } from "../core/projectLayout.js";
 
 export type BasicProcessingOutcome = "processed" | "failed" | "not-applicable";
@@ -74,7 +74,7 @@ async function processBasicTextSourceWithIdentities(
 ): Promise<BasicProcessingResult> {
   const layoutVersion = await readProjectLayoutVersion(projectRoot);
   const canonicalPath = canonicalEvidenceSourcePath(relativePath, layoutVersion);
-  if (!canonicalPath || !isSupportedSourcePath(canonicalPath)) {
+  if (!canonicalPath || !isRegisterableSourcePath(canonicalPath)) {
     return { outcome: "not-applicable", relativePath };
   }
   relativePath = canonicalPath;
@@ -154,6 +154,7 @@ async function processBasicTextSourceWithIdentities(
       ...existing,
       sourceSha256,
       format,
+      ...(format === "opaque" ? { extension: path.extname(relativePath).toLowerCase(), mimeType: "application/octet-stream" } : {}),
       lastProcessed,
       lastAttempt: { at: now, outcome: "processed" },
       ...(supersededCorrection ? { supersededCorrection } : {}),
@@ -232,7 +233,7 @@ export async function processBasicSourcePath(
   }
 
   if (sourceStats.isFile()) {
-    return isSupportedSourcePath(normalizedPath)
+    return isRegisterableSourcePath(normalizedPath)
       ? [await processBasicTextSource(projectRoot, normalizedPath, options)]
       : [];
   }
@@ -363,7 +364,7 @@ async function collectSupportedSourcePaths(directory: string, relativeDirectory:
     if (!isEvidenceSourcePath(relativePath, layoutVersion)) continue;
     if (entry.isDirectory()) {
       paths.push(...await collectSupportedSourcePaths(path.join(directory, entry.name), relativePath, layoutVersion));
-    } else if (entry.isFile() && isSupportedSourcePath(relativePath)) {
+    } else if (entry.isFile() && isRegisterableSourcePath(relativePath)) {
       paths.push(relativePath);
     }
   }

@@ -4,7 +4,7 @@ Use the page route below for an image, a scanned PDF, or a PDF with material sca
 
 ## 1. Create page text
 
-- Call `editorlm_start_source_ocr` in default OCR mode. It starts a local managed OCR job and returns immediately. You may start OCR for another separate approved source before polling. Poll `editorlm_get_source_processing_status` until that source is `awaiting_review`; do not start it again while it is `processing`. Then read its `editorlm_get_source_review_queue` result.
+- Call `editorlm_start_source_ocr` in default OCR mode. It starts a local managed OCR job and returns immediately. You may start OCR for another separate approved source before polling. Poll `editorlm_get_source_processing_status` until that source is `awaiting_review`; do not start it again while it is `processing`. Then call `editorlm_get_source_review_queue` with `status: "pending"`; follow `nextCursor` until exhausted.
 
 - Do not use `editorlm_project_status.processedSources` to decide whether OCR artifacts exist: that field counts sources complete under the registered summary policy at current versions; map presence is not completion. A source in `awaiting_review` has valid OCR artifacts and must continue to its review queue.
 
@@ -27,13 +27,21 @@ Use the page route below for an image, a scanned PDF, or a PDF with material sca
 
 ## 3. Publish canonical text
 
+- For PDFs, OCR completion certifies transcription review, not the interpretation of charts, diagrams or page layout. The appearance and attachments coverage domains remain separate. Inspect original physical pages and publish any material visual meaning with original page locations before submitting explicit coverage. A completed OCR queue alone must not be reported as complete PDF appearance coverage. Older `pdf:1` coverage is obsolete; renew explicit coverage using the current contract.
+
 - Submit each result with `editorlm_submit_source_page_review`.
-- Call `editorlm_complete_source_review` only after every queued item has been submitted.
+- Call `editorlm_complete_source_review` after every queued transcription item has been submitted. This publishes OCR text; PDF appearance decisions are a separate obligation in the same physical-page queue.
 - Do not edit OCR artifacts or canonical text directly.
-- The review queue contains pending reviews; `editorlm_get_source_unresolved_pages` contains gaps remaining after review.
+- Use `editorlm_get_source_review_queue` with `status: "pending"` for unreviewed pages, `"unresolved"` for reviewed gaps, or `"all"` for both; resolved pages are excluded. `confirmed` is valid only for OCR, not agent-vision transcription.
 - For user completions, submit full page text with `text_origin: "user_supplied_unverified"`; publication preserves that qualification.
 - Reuse completed page reviews and resolved readings.
 - Publish corrections through the existing review route using readings already established; refresh affected summary units and references against the new canonical version and retain unresolved limitations.
+
+### PDF appearance
+
+The current coverage contract is `pdf:3`; prior `pdf:1`/`pdf:2` reports require renewal. A `pdf-uninterpreted-content` item records unsupported or unscanned content such as annotations, failed Form/resource traversal or incomplete attachment trees. Keep it independently pending until inspected and any material content is published; whole-page appearance approval does not close it. Coverage submission cannot omit this item when the current inventory contains such gaps. If the PDF lacks a current inventory, refresh it through extraction or OCR completion before submitting coverage.
+
+After current extraction or OCR completion, request `editorlm_get_source_review_queue` with `item_type: "all"`, `status: "all"`. Each physical PDF page appears once with `transcription` and `appearance` obligations. Submit transcription under `item_type: "page"` and its `itemId`; submit appearance under `item_type: "visual"`, the page's `elementId`, returned `version` and `location_map_sha256`. For reviewed/not-material appearance include `mapping: {kind: "original_pdf", page, source_sha256, review_scope: "whole_physical_page", basis}`. Inspect the complete original page at that hash; a crop or OCR confirmation alone cannot approve appearance. Reuse an already inspected full page only when source hash, physical page and context match and the recorded basis covers the same visual meaning. Reviewed appearance publishes `reviewed_text` with `text_origin: "visual_description"` or `"visual_transcription"`; unresolved appearance carries a note and no mapping. Refresh versions after each publication; batches of up to 50 same-version decisions are supported. OCR completion preserves same-source appearance decisions and their published text. Appearance review does not close attachment or missing-text gaps; resolve those through explicit coverage. Pending work can coexist with an unresolved obligation in one row; inspect both fields. An old PDF without the inventory continues its transcription route and obtains the inventory on current extraction or OCR completion.
 
 ## 4. Create the summaries
 
@@ -54,7 +62,7 @@ Use the page route below for an image, a scanned PDF, or a PDF with material sca
 
 ## Slide and cell assets
 
-- Read `editorlm_get_source_visual_review` through its cursors. View material candidates with the existing viewer: slide `page` or registered `asset_id`, never both; assets require the current source hash. Viewing alone records no review.
-- Submit occurrences with `editorlm_submit_source_visual_review` (up to 50 in `items`, one queue version): `reviewed` with transcription/description and its origin, `not_material` with a contextual reason, or `unresolved`. Reuse valid readings; identical bytes do not automatically share materiality across contexts.
+- Read `editorlm_get_source_review_queue` with `item_type: "visual"` and `status: "all"` through its cursors; `view: "history"` shows resolved decisions separately. View material candidates with the existing viewer: slide `page` or registered `asset_id`, never both; assets require the current source hash. Viewing alone records no review.
+- Submit occurrences with `editorlm_submit_source_page_review`, `item_type: "visual"` (up to 50 in `items`, one queue version): `reviewed` with transcription/description and its origin, `not_material` with a contextual reason, or `unresolved`. Reuse valid readings; identical bytes do not automatically share materiality across contexts.
 - The tool publishes visual readings alongside extracted text, preserving their distinct origin. Retain the returned version and reread affected canonical ranges; refresh affected summaries and embedding. Never edit canonical text, locations or review records manually.
-- Resolve all material gaps before reporting completion. The aggregate source status is authoritative; embedding follows processing completion. Do not apply the PDF OCR queue to slides or cells.
+- Resolve all material gaps before reporting completion. The aggregate source status is authoritative; embedding follows processing completion. Use visual, not page, items for slides or cells; OCR still requires its separate completion call.

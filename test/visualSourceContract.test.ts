@@ -1,3 +1,4 @@
+import { publishFixtureCoverage } from "./coverageFixture.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { notebookOutputLimits, validVisualMap, visualCoverageComplete } from "../src/shared/visualSourceContract.js";
@@ -43,8 +44,11 @@ test("legacy PPTX complete flags cannot pass the writing or embedding readiness 
     occurrenceCount: 1, resolvedCount: 0, pendingCount: 1, unresolvedCount: 0 };
   assert.equal(registeredComplete(record), false);
   Object.assign(record.lastProcessed.visualCoverage, { resolvedCount: 1, pendingCount: 0 });
+  assert.equal(registeredComplete(record), false); // Visual counts alone are not a cross-format attestation.
+  publishFixtureCoverage(record);
   assert.equal(registeredComplete(record), true); // Limited rendering does not override current resolved coverage.
   record.format = "notebook";
+  publishFixtureCoverage(record);
   assert.equal(registeredComplete(record), true); // Embedding is intentionally not a prerequisite.
   record.lastProcessed.visualCoverage.sourceSha256 = "e".repeat(64);
   assert.equal(registeredComplete(record), false);

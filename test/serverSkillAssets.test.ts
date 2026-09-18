@@ -163,6 +163,9 @@ for entry in (
     "extension/.test-supabase/config.toml", "extension/.test-postgres/data/file",
     "extension/.github/workflows/deploy.yml", "extension/.agents/skills/SKILL.md",
     "extension/resources/Law/statute_dict.json",
+    "extension/resources/project-shell/tools/__pycache__/extract-html.cpython-312.pyc",
+    "extension/resources/project-shell/tools/extract-html.pyc",
+    "extension/resources/project-shell/tools/legacy.pyo",
 ):
     with tempfile.TemporaryDirectory(prefix="editorlm-vsix-rejection-") as directory:
         archive = pathlib.Path(directory) / "fixture.vsix"
@@ -177,11 +180,12 @@ for entry in (
   });
 });
 
-test("managed service Blueprint keeps direct auto-deployment disabled and its subtree isolated", async () => {
+test("managed service Blueprint deploys main after CI and keeps its subtree isolated", async () => {
   const blueprint = await readFile("render.yaml", "utf8");
   assert.match(blueprint, /^\s*rootDir: gateway\/skill-service$/m);
   assert.match(blueprint, /^\s*healthCheckPath: \/healthz$/m);
-  assert.match(blueprint, /^\s*autoDeployTrigger: off$/m);
+  assert.match(blueprint, /^\s*autoDeployTrigger: checksPass$/m);
+  assert.match(blueprint, /^\s*branch: main$/m);
   assert.equal(blueprint.match(/^\s*autoDeployTrigger:/gm)?.length, 1);
   assert.doesNotMatch(blueprint, /^\s*autoDeploy:/m, "No competing legacy trigger");
   assert.match(blueprint, /^\s*plan: free$/m);

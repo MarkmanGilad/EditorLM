@@ -1,5 +1,7 @@
+from source_coverage import source_coverage_complete, extraction_coverage
 from project_layout import existing_project_path
-from visual_source_contract import valid_visual_map, visual_coverage_complete
+from visual_source_contract import valid_visual_map, visual_coverage_complete, valid_docx_inventory
+from xlsx_inventory_contract import valid_xlsx_extraction_map
 """Small shared registry commit used by local processors (not an agent tool)."""
 import hashlib
 import errno
@@ -215,7 +217,7 @@ def render_corpus(registry):
         policy = current_summary_requirement(record)
         waived = policy is not None and policy["status"] == "waived"
         summary_ready = not nav.get("generalSummaryPath") and not nav.get("contextSummaries") if waived else nav.get("summaryKind") == "combined" and nav.get("generalSummaryPath") and (nav.get("context") or "").strip() and nav.get("summaryHashes", {}).get(nav.get("generalSummaryPath"))
-        complete = visual_coverage_complete(record) and summary_ready and nav.get("complete") and not nav.get("stale") and (nav.get("description") or "").strip() and current and outcome == "processed" and not processed.get("ocrUnresolvedCount") and processed.get("ocrReviewStatus") != "complete-with-limitations"
+        complete = source_coverage_complete(record, source) and visual_coverage_complete(record, source) and summary_ready and nav.get("complete") and not nav.get("stale") and (nav.get("description") or "").strip() and current and outcome == "processed" and not processed.get("ocrUnresolvedCount") and processed.get("ocrReviewStatus") != "complete-with-limitations"
         status = "complete" if complete else "stale" if nav and (not current or nav.get("stale")) else "failed" if outcome == "failed" else "incomplete"
         description = clean(nav["description"]) + ("" if current else " (stale)") if nav.get("description") else "Not yet described"
         lines += ["## " + clean(source), "- Source: " + link(source), "- Status: " + status, "- Description: " + description]
@@ -285,9 +287,32 @@ def save_registry_state(root, supplied, entry):
                 location_map["canonicalTextSha256"] = processed["canonicalTextSha256"]
                 atomic_json(map_path, location_map)
                 processed["locationMapSha256"] = file_fingerprint(map_path)
-                if record.get("format") in ("pptx", "notebook"):
+                if record.get('format') == 'pdf' and location_map.get('pdfInventory', {}).get('inventoryVersion') == 1:
+                    processed['pdfInventoryVersion'] = 1
+                    pages = location_map['pdfInventory']['pages']
+                    reviews = location_map.get('pdfAppearanceReviews') or {}
+                    states = [reviews.get(page['elementId'], {}).get('status', 'pending') for page in pages]
+                    processed['visualCoverage'] = dict(sourceSha256=record['sourceSha256'],
+                        canonicalTextSha256=processed['canonicalTextSha256'], locationMapSha256=processed['locationMapSha256'],
+                        occurrenceCount=len(pages), resolvedCount=sum(s in ('reviewed', 'not_material') for s in states),
+                        pendingCount=states.count('pending'), unresolvedCount=states.count('unresolved'))
+                if processed.get('sourceContainer') == 'xlsx':
+                    if not valid_xlsx_extraction_map(location_map):
+                        raise ValueError('Current XLSX inventory and occurrence map required before publication.')
+                    processed['xlsxInventoryBinding'] = dict(version=1, sourceSha256=record['sourceSha256'],
+                        canonicalTextSha256=processed['canonicalTextSha256'], locationMapSha256=processed['locationMapSha256'])
+                    count = len(location_map['xlsxInventory']['visuals'])
+                    processed['visualCoverage'] = dict(sourceSha256=record['sourceSha256'],
+                        canonicalTextSha256=processed['canonicalTextSha256'], locationMapSha256=processed['locationMapSha256'],
+                        occurrenceCount=count, resolvedCount=0, pendingCount=count, unresolvedCount=0)
+                if record.get('format') == 'docx':
+                    if not valid_docx_inventory(location_map.get('docxInventory'), record['sourceSha256']):
+                        raise ValueError('Current DOCX inventory required before publication.')
+                    processed['docxInventoryBinding'] = dict(version=5, sourceSha256=record['sourceSha256'],
+                        canonicalTextSha256=processed['canonicalTextSha256'], locationMapSha256=processed['locationMapSha256'])
+                if record.get("format") in ("pptx", "notebook", "docx"):
                     processed.pop("visualCoverage", None)
-                    if location_map.get("schemaVersion") == 5:
+                    if location_map.get("schemaVersion") in (5, 6):
                         if not valid_visual_map(location_map):
                             raise ValueError("Invalid visual source location map.")
                         items = [item for asset in location_map["visualAssets"] for item in asset["occurrences"]]
@@ -299,6 +324,8 @@ def save_registry_state(root, supplied, entry):
                             "pendingCount": sum(state not in ("reviewed", "not_material", "unresolved") for state in states),
                             "unresolvedCount": states.count("unresolved"),
                         }
+
+            processed["coverage"] = extraction_coverage(existing_project_path(root, source), record, location_map if processed.get("locationMapPath") else {})
 
             navigation = record.get("navigation")
             if navigation and navigation.get("version") != {"sourceSha256": record["sourceSha256"], "canonicalTextSha256": processed["canonicalTextSha256"]}:

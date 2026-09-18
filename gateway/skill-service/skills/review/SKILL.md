@@ -9,8 +9,8 @@ description: Cloud-managed workflow for reviewing a draft against registered ori
 
 ## 1. Review
 
-1. Check the current processing status of every cited source using `editorlm_project_status` or `editorlm_get_source_processing_status`. If a source is incomplete or stale, report its path and status, leave its citations and claims unverified, and propose its exact processing scope under the existing approval rules.
-2. Review the requested scope against available subject, plan, requirements and original evidence. Continue with complete sources; do not claim full verification while gaps remain.
+1. Check the current processing status of every cited source using `editorlm_project_status` or `editorlm_get_source_processing_status`. Apply Valid portions of sources in the workflow: verify each claim from current valid passages even when other portions are incomplete. A stale passage or invalid location remains unusable until checked again.
+2. Review the requested scope against available subject, plan, requirements and original evidence. Continue with supported claims; qualify or leave unverified only claims affected by material gaps.
 3. Within that scope, verify every material item against originals with direct precise links.
 
 - A successful `editorlm_check_references` result does not establish source-processing completion.
@@ -18,7 +18,7 @@ description: Cloud-managed workflow for reviewing a draft against registered ori
 - For visual checks, use `editorlm_get_rendered_source_page` with `mode: "current"` and the expected `source_sha256`; resolve version mismatches before treating an image as support. Contact sheets navigate only. Viewing does not submit an OCR review or correct canonical text.
 - Apply the tool guide's visual version and cost contracts. For handwriting, apply the included skill's inspection, faithful-transcription and uncertainty contracts.
 
-- Return any remaining source gaps to `editorlm-resolve-unclear-sources` for its general user-completion procedure; do not create a separate handwriting correction document.
+- Return source gaps that need resolution for the requested work to `editorlm-resolve-unclear-sources` for its general user-completion procedure; do not create a separate handwriting correction document.
 
 ## 2. Record
 

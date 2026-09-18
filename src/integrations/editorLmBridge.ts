@@ -254,12 +254,11 @@ async function handleWorkspaceBridgeRequest(request: BridgeRequest, workspace: s
 async function dispatchManagedTool(service: ManagedToolService, params: Record<string, unknown>): Promise<unknown> {
   const operation = requiredBridgeString(params.operation, "operation");
   switch (operation) {
-    case "get_source_record": return service.getSourceRecord(requiredBridgeString(params.source, "source"));
     case "read_source_text": return service.readSourceText(requiredBridgeString(params.source, "source"), params);
     case "check_references": return service.checkReferences(params.documents as string[]);
     case "correct_source_text": return service.correctDirectSourceText(requiredBridgeString(params.source, "source"), params.version as import("../sources/sourceRegistry.js").SourceVersion, requiredBridgeString(params.text, "text"), requiredBridgeString(params.text_origin, "text_origin"));
     case "update_source_record": return service.updateSourceRecord(requiredBridgeString(params.source, "source"), params.version as import("../sources/sourceRegistry.js").SourceVersion, params.fields as Record<string, unknown>);
-    case "source_processing_status": return service.sourceProcessingStatus(params.source === undefined ? undefined : requiredBridgeString(params.source, "source"));
+    case "source_processing_status": return service.sourceProcessingStatus(params.source === undefined ? undefined : requiredBridgeString(params.source, "source"), { detail: params.detail, refresh: params.refresh });
     case "extract_source": return service.extractSource(requiredBridgeString(params.source, "source"), params.notebook_output_limits);
     case "start_source_ocr": return service.startSourceOcr(
       requiredBridgeString(params.source, "source"),
@@ -267,30 +266,23 @@ async function dispatchManagedTool(service: ManagedToolService, params: Record<s
       params.pages === undefined ? undefined : requiredBridgeString(params.pages, "pages"),
       params.languages,
     );
-    case "get_source_review_queue": return service.getSourceReviewQueue(requiredBridgeString(params.source, "source"));
-    case "get_source_visual_review": return service.getSourceVisualReview(requiredBridgeString(params.source, "source"), params.cursor, params.limit);
-    case "submit_source_visual_review": {
+    case "get_source_review_queue": return service.getSourceReviewQueue(requiredBridgeString(params.source, "source"), params.status ?? "pending", { item_type: params.item_type, view: params.view, cursor: params.cursor, limit: params.limit });
+    case "submit_source_coverage": {
       const { operation, source, ...request } = params;
-      return service.submitSourceVisualReview(requiredBridgeString(source, "source"), request);
+      return service.submitSourceCoverage(requiredBridgeString(source, "source"), request);
     }
-    case "get_source_unresolved_pages": return service.getSourceUnresolvedPages(requiredBridgeString(params.source, "source"));
     case "open_source_page": return service.openPage(requiredBridgeString(params.source, "source"), requiredBridgeInteger(params.page, "page"));
-    case "get_rendered_source_page":
-    case "get_source_contact_sheet": return dispatchRenderedRequest(service, params);
-    case "submit_source_page_review": return service.submitSourcePageReview(
-      requiredBridgeString(params.source, "source"),
-      requiredBridgeString(params.itemId, "itemId"),
-      requiredReviewStatus(params.status),
-      params.reviewedText === undefined ? undefined : requiredBridgeString(params.reviewedText, "reviewedText"),
-      params.note === undefined ? undefined : requiredBridgeString(params.note, "note"),
-      params.textOrigin === undefined ? undefined : requiredBridgeString(params.textOrigin, "textOrigin"),
-    );
+    case "get_rendered_source_page": return dispatchRenderedRequest(service, params);
+    case "submit_source_page_review": {
+      const { operation, source, ...request } = params;
+      return service.submitSourceReview(requiredBridgeString(source, "source"), request);
+    }
     case "complete_source_review": return service.completeSourceReview(requiredBridgeString(params.source, "source"));
     case "update_corpus_map": return service.updateCorpusMap();
     case "estimate_embedding_tokens": return service.estimateEmbeddingTokens(params.sources === undefined ? undefined : requiredBridgeStringArray(params.sources, "sources"));
     case "build_evidence_pdf": return service.buildEvidencePdf(requiredBridgeString(params.selectionPath, "selectionPath"));
     case "finalize_document": return service.finalizeDocument(
-      requiredBridgeString(params.source, "source"), requiredBridgeString(params.output, "output"), requiredFinalizeFormat(params.format),
+      requiredBridgeString(params.source, "source"), params.output === undefined ? undefined : requiredBridgeString(params.output, "output"), requiredFinalizeFormat(params.format), params.mode,
     );
     case "finalize_word": return service.finalizeWord(
       requiredBridgeString(params.source, "source"),
@@ -308,10 +300,7 @@ function requiredOcrMode(value: unknown): "ocr" | "agent_vision" | "agent_vision
   throw codedError("invalid_ocr_request", "mode must be ocr, agent_vision, or agent_vision_pages.");
 }
 
-function requiredReviewStatus(value: unknown): "confirmed" | "corrected" | "unresolved" {
-  if (value === "confirmed" || value === "corrected" || value === "unresolved") return value;
-  throw codedError("invalid_review", "status must be confirmed, corrected, or unresolved.");
-}
+
 
 function requiredFinalizeFormat(value: unknown): "html" | "pdf" {
   if (value === "html" || value === "pdf") return value;

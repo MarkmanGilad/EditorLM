@@ -10,6 +10,7 @@ import json
 import re
 import sys
 import uuid
+import warnings
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from project_layout import require_evidence_source, existing_project_path
@@ -22,7 +23,6 @@ SUPPORTED = {
     ".html": "html", ".htm": "html", ".rtf": "rtf", ".csv": "csv", ".xlsx": "excel", ".xls": "excel",
     ".pdf": "pdf", ".docx": "docx", ".pptx": "pptx", ".ipynb": "notebook",
 }
-HTML_BLOCKS = {"h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "blockquote", "pre", "table"}
 
 
 def utc_now():
@@ -70,169 +70,220 @@ def append_block(lines, entries, location, kind, text):
     })
 
 
-def with_links(element):
-    text = clean(element.get_text(" ", strip=True))
-    links = []
-    for anchor in element.find_all("a", href=True):
-        label = clean(anchor.get_text(" ", strip=True)) or anchor["href"]
-        links.append(f"[{label}]({anchor['href']})")
-    return f"{text} — Links: {', '.join(links)}" if links else text
+def extract_rtf(path, metadata=None):
+    """Retain text destinations with logical/byte provenance; never execute fields.
 
+    This is a text reader, not a layout engine. Unknown destinations, objects and
+    font-dependent interpretation still require explicit source coverage review.
+    """
+    if path.stat().st_size > 64 * 1024 * 1024:
+        raise ValueError("RTF exceeds the 64 MiB local extraction limit.")
+    raw = path.read_bytes().decode("latin-1")  # One character per original byte.
+    if not raw.startswith(r"{\rtf"):
+        raise ValueError("Invalid RTF document header.")
+    visible = {"footnote", "annotation", "header", "headerl", "headerr", "headerf",
+               "footer", "footerl", "footerr", "footerf", "fldrslt", "shptxt"}
+    ignored = {"fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "objdata",
+               "fldinst", "datastore", "themedata", "listtable", "listoverridetable",
+               "revtbl", "rsidtbl", "generator", "xmlnstbl", "filetbl"}
+    state = dict(skip=False, parent_skip=False, uc=1, codepage="cp1252", context="body",
+                 starred=False, start=0)
+    stack, lines, entries, parts, byte_run = [], [], [], [], bytearray()
+    inventory, occurrences = [], {}
+    index, fallback, segment_start, segment_end, paragraph = 0, 0, 0, 0, 0
 
-def extract_html(path):
-    from bs4 import BeautifulSoup
-    soup = BeautifulSoup(path.read_bytes(), "html.parser")
-    for tag in soup.find_all(("script", "style", "noscript", "template")):
-        tag.decompose()
-    root = soup.body or soup
-    lines, entries, ordinals = [], [], {}
-    if soup.title:
-        append_block(lines, entries, "title[1]", "title", f"# {clean(soup.title.get_text(' ', strip=True))}")
-    for element in root.find_all(list(HTML_BLOCKS)):
-        if element.find_parent(HTML_BLOCKS):
-            continue
-        tag = element.name.lower()
-        ordinals[tag] = ordinals.get(tag, 0) + 1
-        location = f"{tag}[{ordinals[tag]}]"
-        if tag == "table":
-            for row_number, row in enumerate(element.find_all("tr"), start=1):
-                values = [with_links(cell) for cell in row.find_all(("th", "td"), recursive=False)]
-                append_block(lines, entries, f"{location}/row[{row_number}]", "table-row", " | ".join(values))
-            continue
-        text = with_links(element)
-        if tag.startswith("h") and len(tag) == 2 and tag[1].isdigit():
-            text = f"{'#' * int(tag[1])} {text}"
-        elif tag == "li":
-            text = f"- {text}"
-        elif tag == "blockquote":
-            text = f"> {text}"
-        append_block(lines, entries, location, tag, text)
-    if not lines:
-        append_block(lines, entries, "document[1]", "document", clean(root.get_text(" ", strip=True)))
-    return "\n".join(lines) + "\n", entries
-
-
-def extract_rtf(path):
-    raw = path.read_bytes().decode("latin-1")
-    code_page_match = re.search(r"\\ansicpg(\d+)", raw[:8192])
-    code_page = f"cp{code_page_match.group(1)}" if code_page_match else "cp1252"
-    try:
-        "".encode(code_page)
-    except LookupError:
-        code_page = "cp1252"
-    ignored_destinations = {
-        "fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "header", "footer",
-        "footnote", "annotation", "field", "fldinst", "fldrslt", "datastore", "themedata",
-    }
-    output, states = [], [False]
-    index, unicode_fallback_count, fallback_remaining = 0, 1, 0
-    while index < len(raw):
-        character = raw[index]
-        if character == "{":
-            states.append(states[-1])
-            index += 1
-            continue
-        if character == "}":
-            if len(states) > 1:
-                states.pop()
-            index += 1
-            continue
-        if character != "\\":
-            if fallback_remaining > 0:
-                fallback_remaining -= 1
-            elif not states[-1]:
-                output.append(character)
-            index += 1
-            continue
-
-        index += 1
-        if index >= len(raw):
-            break
-        control = raw[index]
-        if control in "\\{}":
-            if fallback_remaining > 0:
-                fallback_remaining -= 1
-            elif not states[-1]:
-                output.append(control)
-            index += 1
-            continue
-        if control == "'" and index + 2 < len(raw):
+    def decode_bytes():
+        if byte_run:
             try:
-                decoded = bytes([int(raw[index + 1:index + 3], 16)]).decode(code_page)
-                if fallback_remaining > 0:
-                    fallback_remaining -= 1
-                elif not states[-1]:
-                    output.append(decoded)
-            except (LookupError, UnicodeDecodeError, ValueError):
-                pass
-            index += 3
+                parts.append(bytes(byte_run).decode(state["codepage"], errors="strict"))
+            except (LookupError, UnicodeDecodeError) as error:
+                raise ValueError("RTF text cannot be decoded using its declared code page.") from error
+            byte_run.clear()
+
+    def flush():
+        nonlocal paragraph
+        decode_bytes()
+        # RTF Unicode controls contain UTF-16 code units, including surrogate pairs.
+        try:
+            text = "".join(parts).encode("utf-16-le", "surrogatepass").decode("utf-16-le")
+        except UnicodeDecodeError as error:
+            raise ValueError("RTF contains an unpaired Unicode surrogate.") from error
+        parts.clear()
+        text = clean(text)
+        if text:
+            paragraph += 1
+            location = f"paragraph[{paragraph}]"
+            if state["context"] != "body":
+                location = state["context"] + "/" + location
+            append_block(lines, entries, location, "rtf-text", text)
+            entries[-1].update(rtfDestination=state["context"], sourceByteStart=segment_start,
+                               sourceByteEnd=segment_end, locationBasis="RTF logical text occurrence; original byte range, not a rendered page")
+
+    def emit(value, position, end, as_byte=False):
+        nonlocal segment_start, segment_end, fallback
+        if fallback:
+            fallback -= 1
+            return
+        if state["skip"]:
+            return
+        if not parts and not byte_run:
+            segment_start = position
+        segment_end = end
+        if as_byte:
+            byte_run.append(value)
+        else:
+            decode_bytes()
+            parts.append(value)
+
+    while index < len(raw):
+        position = index
+        char = raw[index]
+        index += 1
+        if char == "{":
+            decode_bytes()
+            if len(stack) >= 512:
+                raise ValueError("RTF nesting exceeds the local parser limit.")
+            stack.append(state)
+            state = {**state, "parent_skip": state["skip"], "starred": False, "start": position}
+            fallback = 0
             continue
-        if control == "~":
-            if not states[-1]:
-                output.append(" ")
-            index += 1
+        if char == "}":
+            if not stack:
+                raise ValueError("Unbalanced RTF closing group.")
+            parent = stack.pop()
+            if parent["context"] != state["context"] or parent["skip"] != state["skip"]:
+                flush()
+            else:
+                decode_bytes()
+            state = parent
+            fallback = 0
+            if not stack and raw[index:].strip():
+                raise ValueError("Unexpected content after the RTF root group.")
             continue
-        if control in "-_":
-            if control == "_" and not states[-1]:
-                output.append("-")
-            index += 1
+        if char in "\r\n":
+            continue  # Source wrapping is not a document paragraph.
+        if char != "\\":
+            emit(ord(char), position, index, True)
+            continue
+        if index >= len(raw):
+            raise ValueError("Incomplete RTF escape.")
+        control = raw[index]
+        index += 1
+        if control in "\\{}":
+            emit(control, position, index)
+            continue
+        if control == "'":
+            token = raw[index:index + 2]
+            if not re.fullmatch(r"[0-9a-fA-F]{2}", token):
+                raise ValueError("Invalid RTF hexadecimal escape.")
+            index += 2
+            emit(int(token, 16), position, index, True)
+            continue
+        if control in "~_-":
+            emit({"~": "\u00a0", "_": "\u2011", "-": "\u00ad"}[control], position, index)
             continue
         if control == "*":
-            states[-1] = True
-            index += 1
+            state["starred"] = True
             continue
-
-        match = re.match(r"([A-Za-z]+)(-?\d+)? ?", raw[index:])
+        match = re.match(r"([A-Za-z]+)(-?\d+)? ?", raw[index - 1:])
         if not match:
-            index += 1
             continue
         word, number = match.group(1), match.group(2)
-        index += len(match.group(0))
-        if word in ignored_destinations:
-            states[-1] = True
-        elif word in {"par", "line"} and not states[-1]:
-            output.append("\n")
-        elif word == "tab" and not states[-1]:
-            output.append("\t")
+        index = index - 1 + len(match.group(0))
+        if word == "bin":
+            if number is None or int(number) < 0 or index + int(number) > len(raw):
+                raise ValueError("Invalid RTF binary payload length.")
+            inventory.append(dict(destination="binary", sourceByteStart=position, sourceByteEnd=index + int(number)))
+            index += int(number)
+            continue
+        if word in visible or word in ignored or state["starred"]:
+            starred = state["starred"]
+            state["starred"] = False
+            if not state["parent_skip"]:
+                flush()
+                occurrences[word] = occurrences.get(word, 0) + 1
+                if word in visible:
+                    state["context"] = f"{word}[{occurrences[word]}]"
+                    state["skip"] = False
+                else:
+                    state["skip"] = True
+                    inventory.append(dict(destination=word, sourceByteStart=state["start"],
+                                          reason="uninterpreted destination" if starred and word not in ignored else "non-body destination"))
+            continue
+        if word in {"par", "line", "row", "page", "sect"}:
+            if not state["skip"]:
+                flush()
+        elif word in {"tab", "cell"}:
+            emit("\t", position, index)
+        elif word == "ansicpg" and number:
+            decode_bytes()
+            codepage = "cp" + number
+            try:
+                "".encode(codepage)
+            except LookupError as error:
+                raise ValueError("Unsupported RTF code page: " + number) from error
+            state["codepage"] = codepage
         elif word == "uc" and number is not None:
-            unicode_fallback_count = max(0, int(number))
+            if not 0 <= int(number) <= 16:
+                raise ValueError("Invalid RTF Unicode fallback length.")
+            state["uc"] = int(number)
         elif word == "u" and number is not None:
             value = int(number)
-            if value < 0:
-                value += 65536
-            if not states[-1]:
-                output.append(chr(value))
-            fallback_remaining = unicode_fallback_count
-
-    paragraphs = [clean(paragraph) for paragraph in "".join(output).splitlines()]
-    lines, entries = [], []
-    for paragraph_number, paragraph in enumerate(paragraphs, start=1):
-        append_block(lines, entries, f"paragraph[{paragraph_number}]", "rtf-paragraph", paragraph)
+            if not -32768 <= value <= 65535:
+                raise ValueError("Invalid RTF Unicode code unit.")
+            fallback = 0
+            emit(chr(value & 65535), position, index)
+            fallback = state["uc"]
+        elif word in {"emdash", "endash", "bullet", "lquote", "rquote", "ldblquote", "rdblquote"}:
+            emit({"emdash": "—", "endash": "–", "bullet": "•", "lquote": "‘", "rquote": "’",
+                  "ldblquote": "“", "rdblquote": "”"}[word], position, index)
+    if stack:
+        raise ValueError("Unbalanced RTF group.")
+    flush()
     if not lines:
         raise ValueError("No readable text was extracted from this RTF source.")
+    if metadata is not None:
+        metadata["rtfInventory"] = {"version": 3, "destinations": inventory,
+                                    "textDestinations": occurrences,
+                                    "limitation": "Logical text extraction only; inspect font-specific encodings, unsupported destinations, objects and layout."}
     return "\n".join(lines) + "\n", entries
+
+
+MAX_CSV_BYTES = 64 * 1024 * 1024
 
 
 def extract_csv(path):
+    if path.stat().st_size > MAX_CSV_BYTES:
+        raise ValueError("CSV exceeds the 64 MiB local extraction limit; provide an approved smaller source.")
     raw = path.read_bytes()
-    decoded = None
-    for encoding in ("utf-8-sig", "utf-8", "latin-1"):
-        try:
-            decoded = raw.decode(encoding)
-            break
-        except UnicodeDecodeError:
-            pass
-    if decoded is None:
-        raise ValueError("CSV encoding could not be read.")
+    if len(raw) > MAX_CSV_BYTES:
+        raise ValueError("CSV exceeds the local extraction limit.")
+    # A BOM is authoritative. Never guess a legacy code page: Latin-1 silently
+    # turns Hebrew/Windows encodings into different but apparently valid text.
+    encoding = "utf-8-sig"
+    if raw.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
+        encoding = "utf-32"
+    elif raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        encoding = "utf-16"
+    try:
+        decoded = raw.decode(encoding)
+    except UnicodeDecodeError as error:
+        raise ValueError("CSV encoding is not unambiguous UTF-8 or BOM-marked Unicode; provide a UTF-8 copy without changing the original.") from error
+    if "\x00" in decoded:
+        raise ValueError("CSV contains NUL characters; verify its encoding before extraction.")
     dialect = csv.excel
     try:
-        dialect = csv.Sniffer().sniff(decoded[:4096], delimiters=",;\t|")
+        dialect = csv.Sniffer().sniff(decoded[:65536], delimiters=",;\t|")
     except csv.Error:
         pass
-    rows = list(csv.reader(io.StringIO(decoded), dialect))
     lines, entries = [], []
-    for row_number, row in enumerate(rows, start=1):
-        append_block(lines, entries, f"row[{row_number}]", "csv-row", " | ".join(clean(value) for value in row))
+    try:
+        for row_number, row in enumerate(csv.reader(io.StringIO(decoded, newline=""), dialect, strict=True), start=1):
+            # Retain textual numbers and embedded line boundaries, not inferred values.
+            values = [value.replace("\r\n", "\n").replace("\r", "\n") for value in row]
+            append_block(lines, entries, f"row[{row_number}]", "csv-row", " | ".join(values))
+    except csv.Error as error:
+        raise ValueError(f"CSV record is malformed or exceeds the parser field limit: {error}") from error
     return "\n".join(lines) + "\n", entries
 
 
@@ -248,14 +299,26 @@ def column_name(index):
     return value
 
 
-def extract_xlsx(path):
+def extract_xlsx(path, metadata=None, asset_files=None):
+    # Visual publication is enabled only by the caller supplying metadata;
+    # ordinary extraction keeps its existing contract until integration lands.
+    inventory = None
+    if metadata is not None:
+        from xlsx_source import inventory_xlsx
+        from xlsx_inventory_contract import valid_xlsx_inventory
+        inventory = inventory_xlsx(path)
+        if not valid_xlsx_inventory(inventory, inventory['sourceSha256']):
+            raise ValueError('Invalid XLSX visual inventory')
     from openpyxl import load_workbook
     workbook = load_workbook(path, read_only=True, data_only=False)
     lines, entries = [], []
     for worksheet in workbook.worksheets:
+        # Read actual worksheet XML, not a potentially stale producer dimension.
+        worksheet.reset_dimensions()
         append_block(lines, entries, f"sheet[{worksheet.title}]", "worksheet", f"## Sheet: {worksheet.title}")
-        for row_number, row in enumerate(worksheet.iter_rows(values_only=True), start=1):
-            values = [excel_value(value) for value in row]
+        for row_number, row in enumerate(worksheet.iter_rows(values_only=False), start=1):
+            values = [("Formula expression: " + excel_value(cell.value) + " [cached result not extracted]")
+                      if cell.data_type == "f" else excel_value(cell.value) for cell in row]
             append_block(lines, entries, f"{worksheet.title}!{column_name(1)}{row_number}", "worksheet-row", " | ".join(values))
             for column_number, value in enumerate(values, start=1):
                 if value:
@@ -265,6 +328,42 @@ def extract_xlsx(path):
                         "parsedTextLineStart": len(lines),
                         "parsedTextLineEnd": len(lines),
                     })
+    workbook.close()
+    if inventory is not None:
+        from visual_source_contract import VisualAssets
+        import zipfile
+        assets = VisualAssets()
+        with zipfile.ZipFile(path) as package:
+            for visual in inventory['visuals']:
+                location = {key: visual[key] for key in ('sourcePart', 'drawingPart', 'drawingRelationshipId',
+                    'structuralPath', 'elementId', 'sheetIndex', 'sheetName', 'sheetState', 'cell', 'sourceLocation', 'locationStatus')}
+                location.update(unitKind='xlsx-element', contextSha256=visual['candidateSha256'])
+                marker = None
+                if visual['kind'] == 'image' and len(visual['images']) == 1:
+                    part = visual['images'][0]; data = package.read(part)
+                    if hashlib.sha256(data).hexdigest() != visual['dependencies'][part]:
+                        raise ValueError('XLSX media changed during extraction')
+                    mime = 'image/png' if data.startswith(b'\x89PNG\r\n\x1a\n') else 'image/jpeg' if data.startswith(b'\xff\xd8\xff') else None
+                    if mime:
+                        marker = assets.add(data, mime, {**location,
+                            'viewingBasis': 'Original embedded image; crop, transform, anchor and sheet context still require review.'})
+                if marker is None:
+                    marker = assets.candidate(json.dumps({'candidateSha256': visual['candidateSha256'],
+                        'dependencies': visual['dependencies']}, sort_keys=True).encode(), location,
+                        'XLSX visual occurrence requires verified viewing; stored labels do not establish visual meaning.')
+                append_block(lines, entries, visual['sourceLocation'], 'visual-marker', marker)
+                entries[-1].update(location)
+                for index, label in enumerate(visual['labels'], 1):
+                    start = len(entries)
+                    append_block(lines, entries, visual['sourceLocation'] + '/label[' + str(index) + ']', 'stored-visual-label', label['text'])
+                    if len(entries) > start:
+                        entries[-1].update(label, elementId=visual['elementId'] + '/label[' + str(index) + ']',
+                                          unitKind='xlsx-label', sheetIndex=visual['sheetIndex'], sheetName=visual['sheetName'])
+        if file_fingerprint(path) != inventory['sourceSha256']:
+            raise ValueError('XLSX changed during extraction')
+        metadata.update(schemaVersion=7, xlsxInventory=inventory, sourceSha256=inventory['sourceSha256'],
+                        visualAssets=list(assets.records.values()))
+        if asset_files is not None: asset_files.update(assets.files)
     return "\n".join(lines) + "\n", entries
 
 
@@ -291,11 +390,19 @@ def extract_xls(path):
 
 def extract_pdf(path, metadata=None):
     from pypdf import PdfReader
+    from pdf_source import inventory_pdf
     reader = PdfReader(path, strict=False)
     if metadata is not None:
         metadata["pageCount"] = len(reader.pages)
+        metadata["pdfInventory"] = inventory_pdf(path)
     lines, entries = [], []
     for page_number, page in enumerate(reader.pages, start=1):
+        # /Contents is optional on a physical page. Some pypdf layout readers
+        # index it unconditionally; keep the page in inventory without asking
+        # the text reader to parse a nonexistent stream. Annotations/appearance
+        # remain separate review obligations even on such a page.
+        if page.get_contents() is None:
+            continue
         layout_text = page.extract_text(extraction_mode="layout") or ""
         plain_text = page.extract_text() or ""
         text = plain_text if len(clean(plain_text)) > len(clean(layout_text)) else layout_text
@@ -305,32 +412,57 @@ def extract_pdf(path, metadata=None):
     return "\n".join(lines) + "\n", entries
 
 
-def extract_docx(path):
+def extract_docx(path, metadata=None, asset_files=None):
     from docx import Document
-    from docx.table import Table
-    from docx.text.paragraph import Paragraph
-    document = Document(path)
-    lines, entries, paragraph_number, table_number = [], [], 0, 0
-    for block in document.iter_inner_content():
-        if isinstance(block, Paragraph):
-            paragraph_number += 1
-            text = clean(block.text)
-            style = block.style.name if block.style else ""
-            match = re.match(r"Heading ([1-6])", style)
-            if match:
-                text = f"{'#' * int(match.group(1))} {text}"
-            append_block(lines, entries, f"paragraph[{paragraph_number}]", "paragraph", text)
-        elif isinstance(block, Table):
-            table_number += 1
-            for row_number, row in enumerate(block.rows, start=1):
-                values = [clean(cell.text) for cell in row.cells]
-                append_block(lines, entries, f"table[{table_number}]/row[{row_number}]", "table-row", " | ".join(values))
+    from docx_source import inventory_docx
+    inventory = inventory_docx(path)
+    styles = {style.style_id: style.name for style in Document(path).styles}
+    lines, entries = [], []
+    for item in inventory['paragraphs']:
+        text = item['text']
+        match = re.fullmatch(r"Heading ([1-6])", styles.get(item.get('styleId'), '') or '', re.IGNORECASE)
+        if match and text.strip(): text = f"{'#' * int(match.group(1))} {text}"
+        start = len(entries)
+        append_block(lines, entries, item['sourceLocation'], 'paragraph', text)
+        if len(entries) > start:
+            entries[-1].update({key: item[key] for key in ('sourcePart', 'structuralPath', 'story', 'elementId', 'visualParent')})
+    # Stored labels remain explicitly attributed to the visual occurrence;
+    # publishing their bytes is not verification of chart layout or values.
+    for visual in inventory['visuals']:
+        for label in visual['labels']:
+            start = len(entries)
+            append_block(lines, entries, label['sourceLocation'], 'stored-visual-label', label['text'])
+            if len(entries) > start:
+                entries[-1].update({key: label[key] for key in ('sourcePart', 'structuralPath', 'story', 'elementId', 'visualParent', 'basis')})
+    from visual_source_contract import VisualAssets
+    import zipfile
+    assets = VisualAssets()
+    with zipfile.ZipFile(path) as package:
+        for visual in inventory['visuals']:
+            location = {key: visual[key] for key in ('sourcePart', 'structuralPath', 'story', 'elementId', 'sourceLocation')}
+            location.update(unitKind='docx-element', contextSha256=visual['candidateSha256'])
+            marker = None
+            if visual.get('imageOnly'):
+                picture = visual['images'][0]
+                data = package.read(picture['sourcePart'])
+                if hashlib.sha256(data).hexdigest() != picture['sha256']: raise ValueError('DOCX media changed during extraction.')
+                mime = 'image/png' if data.startswith(b'\x89PNG\r\n\x1a\n') else 'image/jpeg' if data.startswith(b'\xff\xd8\xff') else None
+                if mime:
+                    marker = assets.add(data, mime, {**location, 'viewingBasis': 'Original embedded image bytes; source crop, transform and layout still require occurrence review.'})
+            if marker is None:
+                payload = json.dumps({key: visual[key] for key in ('candidateSha256', 'dependencies', 'dependencyTypes')}, sort_keys=True).encode()
+                marker = assets.candidate(payload, location, 'DOCX occurrence requires visual identification and verified derivative mapping.')
+            append_block(lines, entries, visual['sourceLocation'], 'visual-marker', marker)
+            entries[-1].update(location)
+    for entry in entries: entry['unitKind'] = 'docx-element'
+    if asset_files is not None: asset_files.update(assets.files)
+    if metadata is not None:
+        metadata.update(docxInventory=inventory, schemaVersion=6, sourceSha256=inventory['sourceSha256'], visualAssets=list(assets.records.values()))
+    if file_fingerprint(path) != inventory['sourceSha256']: raise ValueError('DOCX changed during extraction.')
     return "\n".join(lines) + "\n", entries
 
 
 def extract(path, format_name):
-    if format_name == "html":
-        return extract_html(path)
     if format_name == "rtf":
         return extract_rtf(path)
     if format_name == "csv":
@@ -426,7 +558,18 @@ def main():
         else:
             if args.notebook_output_limits is not None:
                 raise ValueError("Notebook output limits require a notebook source.")
-            text, entries = extract_pdf(original, metadata) if format_name == "pdf" else extract(original, format_name)
+            with warnings.catch_warnings(record=True) as captured:
+                warnings.simplefilter("always")
+                if format_name == "html":
+                    from html_source import extract_html
+                    text, entries, metadata = extract_html(original)
+                else:
+                    text, entries = (extract_pdf(original, metadata) if format_name == "pdf" else
+                                     extract_docx(original, metadata, asset_files) if format_name == "docx" else
+                                     extract_xlsx(original, metadata, asset_files) if original.suffix.lower() == ".xlsx" else
+                                     extract_rtf(original, metadata) if format_name == "rtf" else extract(original, format_name))
+            if captured:
+                metadata["extractionWarnings"] = [str(w.message)[:1000] for w in captured]
         if prior_visual_map:
             metadata["priorVisualMap"] = prior_visual_map
         for entry in entries:
@@ -437,7 +580,7 @@ def main():
         identifier = artifact_id(relative_path)
         # New immutable publication names keep a failed/restarted extraction from
         # overwriting the canonical snapshot still referenced by the registry.
-        revision = "." + uuid.uuid4().hex if format_name in ("notebook", "pptx") else ""
+        revision = "." + uuid.uuid4().hex
         parsed_relative = f".editorlm/processed/{identifier}/parsed-text{revision}.txt"
         map_relative = f".editorlm/processed/{identifier}/location-map{revision}.json"
         parsed_path = project_root / Path(*PurePosixPath(parsed_relative).parts)
@@ -474,8 +617,9 @@ def main():
                 "sourceModifiedAtMs": stats.st_mtime_ns / 1_000_000,
                 "sourceSizeBytes": stats.st_size,
                 "processedAt": now,
-                "processorVersion": 2 if format_name in ("notebook", "pptx") else 1,
+                "processorVersion": 4 if format_name == "docx" else 3 if format_name == "rtf" else 2 if format_name in ("pdf", "notebook", "pptx", "csv") or original.suffix.lower() == ".xlsx" else 1,
                 "kind": f"{format_name}-extracted",
+                **({"sourceContainer": "xlsx"} if original.suffix.lower() == ".xlsx" else {}),
                 "characterCount": len(text),
                 "lineCount": len(text.splitlines()),
                 "estimatedTokenCount": max(1, (len(text) + 3) // 4) if text else 0,

@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """EditorLM readable-text pipeline for one approved PDF or image source."""
 
-from registry_state import save_registry_state
+from registry_state import save_registry_state, registry_lock
 import argparse
 import hashlib
 import io
@@ -619,6 +619,16 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
 
 
 def read_corrections(path):
+    manifest = json.loads((path.parent / "manifest.json").read_text(encoding="utf-8"))
+    modes = {}
+    for page in manifest["pages"]:
+        number = page.get("page")
+        if not isinstance(number, int) or isinstance(number, bool) or number < 1 or page.get("mode") not in {"ocr", "agent-vision", "selectable"}:
+            raise ValueError("Invalid OCR manifest page identity.")
+        item_id = f"page-{number:04d}"
+        if item_id in modes:
+            raise ValueError("Duplicate OCR manifest page identity.")
+        modes[item_id] = page["mode"]
     corrections = {}
     if not path.is_file():
         return corrections
@@ -629,8 +639,17 @@ def read_corrections(path):
             item = json.loads(line)
         except json.JSONDecodeError as error:
             raise ValueError(f"Invalid corrections.jsonl line {line_number}.") from error
+        if not isinstance(item, dict):
+            raise ValueError(f"Invalid correction on line {line_number}.")
         item_id = item.get("itemId")
-        if not isinstance(item_id, str) or (item_id in corrections and not (corrections[item_id].get("status") == "unresolved" and item.get("status") == "corrected" and clean(item.get("reviewedText", "")))):
+        status = item.get("status")
+        if not isinstance(item_id, str) or item_id not in modes or modes[item_id] == "selectable":
+            raise ValueError(f"OCR review contains invalid or unknown page items on line {line_number}.")
+        if status not in {"confirmed", "corrected", "unresolved"} or (status == "corrected" and not clean(item.get("reviewedText", ""))) or (status == "unresolved" and not clean(item.get("note", ""))):
+            raise ValueError(f"Invalid correction content on line {line_number}.")
+        previous = corrections.get(item_id)
+        repair = previous and previous.get("status") == "confirmed" and modes[item_id] == "agent-vision" and item.get("replacesInvalidConfirmed") is True and status in {"corrected", "unresolved"}
+        if previous and not (previous.get("status") == "unresolved" and status == "corrected") and not repair:
             raise ValueError(f"Invalid or duplicate correction item on line {line_number}.")
         corrections[item_id] = item
     return corrections
@@ -737,14 +756,33 @@ def complete_review(project_root, relative_path, original, registry):
             metadata["ocrTsvPath"] = page["rawTsvPath"]
         append_page(lines, entries, relative_path, page["page"], text, kind, metadata)
 
+    pdf_metadata = {}
+    if original.suffix.lower() == '.pdf':
+        from pdf_source import inventory_pdf, retain_pdf_appearance
+        inventory = inventory_pdf(original)
+        if inventory['sourceSha256'] != manifest['sourceFingerprint']:
+            raise ValueError('Source changed during OCR review publication')
+        pdf_metadata['pdfInventory'] = inventory
+        previous = (registry['sources'].get(relative_path) or {}).get('lastProcessed') or {}
+        if previous.get('pdfInventoryVersion') == 1 and previous.get('sourceSha256') == inventory['sourceSha256']:
+            old_map_path = existing_project_path(project_root, previous['locationMapPath'])
+            old_text_path = existing_project_path(project_root, previous['parsedTextPath'])
+            if file_fingerprint(old_map_path) != previous.get('locationMapSha256') or file_fingerprint(old_text_path) != previous.get('canonicalTextSha256'):
+                raise ValueError('Retained PDF review artifacts changed; repair before completing OCR')
+            old_map = json.loads(old_map_path.read_text(encoding='utf-8'))
+            if old_map.get('sourcePath') != relative_path or old_map.get('canonicalTextSha256') != previous['canonicalTextSha256']:
+                raise ValueError('Retained PDF review identity changed')
+            pdf_metadata['pdfAppearanceReviews'] = retain_pdf_appearance(inventory, old_map,
+                old_text_path.read_text(encoding='utf-8'), lines, entries)
     canonical_text = "\n".join(lines) + "\n"
     generation_root = artifact_root / "generations" / uuid.uuid4().hex
     generation_root.mkdir(parents=True, exist_ok=True)
     parsed_path = generation_root / "parsed-text.txt"
     map_path = generation_root / "location-map.json"
-    parsed_path.write_text(canonical_text, encoding="utf-8")
+    parsed_path.write_text(canonical_text, encoding="utf-8", newline="\n")
     write_json(map_path, {
         "schemaVersion": 4,
+        **pdf_metadata,
         "pageCount": len(manifest["pages"]),
         "format": "pdf" if original.suffix.lower() == ".pdf" else "image",
         "sourcePath": relative_path,
@@ -822,27 +860,30 @@ def main():
         raise SystemExit("--source must resolve inside sources/.") from error
     if not original.is_file():
         raise SystemExit(f"Source does not exist: {relative_path}")
-    registry = read_registry(project_root / ".editorlm" / "state" / "source-registry.json")
-    try:
-        if args.complete_review:
-            complete_review(project_root, relative_path, original, registry)
-        else:
-            if args.agent_vision and args.agent_vision_pages:
-                raise ValueError("Use either --agent-vision or --agent-vision-pages, not both.")
-            process_ocr(project_root, relative_path, original, registry, args.agent_vision, parse_page_selection(args.agent_vision_pages), "+".join(sorted(codes)))
-    except Exception as error:
-        now = utc_now()
-        existing = registry["sources"].get(relative_path, {})
-        registry["sources"][relative_path] = {
-            **existing,
-            "format": "pdf" if original.suffix.lower() == ".pdf" else "image",
-            "lastAttempt": {"at": now, "outcome": "failed", "error": str(error)},
-        }
-        save_state(project_root, registry, {
-            "at": now, "operation": "ocr-review-completion" if args.complete_review else ("agent-vision-preparation" if args.agent_vision else ("mixed-readable-text-preparation" if args.agent_vision_pages else "ocr-extraction")),
-            "relativePath": relative_path, "outcome": "failed", "error": str(error),
-        })
-        raise SystemExit(f"EditorLM OCR failed: {error}") from error
+    lock_root = project_root / ".editorlm" / "ocr-review-locks" / hashlib.sha256(relative_path.encode("utf-8")).hexdigest()
+    with registry_lock(lock_root):
+        registry = read_registry(project_root / ".editorlm" / "state" / "source-registry.json")
+        try:
+            if args.complete_review:
+                complete_review(project_root, relative_path, original, registry)
+            else:
+                if args.agent_vision and args.agent_vision_pages:
+                    raise ValueError("Use either --agent-vision or --agent-vision-pages, not both.")
+                process_ocr(project_root, relative_path, original, registry, args.agent_vision, parse_page_selection(args.agent_vision_pages), "+".join(sorted(codes)))
+        except Exception as error:
+            now = utc_now()
+            existing = registry["sources"].get(relative_path, {})
+            registry["sources"][relative_path] = {
+                **existing,
+                "format": "pdf" if original.suffix.lower() == ".pdf" else "image",
+                "lastAttempt": {"at": now, "outcome": "failed", "error": str(error)},
+            }
+            save_state(project_root, registry, {
+                "at": now, "operation": "ocr-review-completion" if args.complete_review else ("agent-vision-preparation" if args.agent_vision else ("mixed-readable-text-preparation" if args.agent_vision_pages else "ocr-extraction")),
+                "relativePath": relative_path, "outcome": "failed", "error": str(error),
+            })
+            raise SystemExit(f"EditorLM OCR failed: {error}") from error
+
 
 
 if __name__ == "__main__":

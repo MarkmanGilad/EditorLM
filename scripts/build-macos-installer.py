@@ -50,7 +50,7 @@ def main() -> None:
         add_file(archive, f"{prefix}/{vsix.name}", vsix.read_bytes(), 0o100644)
         rtf = release / "rtf-editor" / "editorlm-rtf-3.3.5.vsix"
         add_file(archive, f"{prefix}/{rtf.name}", rtf.read_bytes(), 0o100644)
-        office = release / "office-viewer" / "editorlm-office-0.86.4.vsix"
+        office = release / "office-viewer" / "editorlm-office-0.86.5.vsix"
         add_file(archive, f"{prefix}/{office.name}", office.read_bytes(), 0o100644)
 
     print(f"Created unsigned macOS installer bundle: {output}")

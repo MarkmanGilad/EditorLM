@@ -1,6 +1,6 @@
 # Hebrew HTML and print direction
 
-- Prepare `.delivery.md` with converted citations using the shared Working references and delivery rules before production.
+- Prepare `.delivery.md` with converted citations for managed creation from Markdown only. Existing HTML/PDF created with another available generator goes directly to validation and available visual review.
 
 
 Use this reference for user-facing Hebrew Markdown and for Hebrew HTML or PDF output.
@@ -33,4 +33,4 @@ blockquote {
 <div dir="rtl" lang="he" style="direction: rtl !important; text-align: right !important;">
 ```
 
-For finalized HTML or PDF, use the managed Finalize tool. It removes this presentation block and wrapper, then emits `lang="he"` and `dir="rtl"` on the HTML document and body together with equivalent RTL and print CSS. Confirm those attributes and the RTL CSS in the generated HTML; do not repair the output with ad-hoc CSS.
+For managed HTML/PDF creation from Markdown, use the Finalize tool. It removes this presentation block and wrapper, then emits `lang="he"` and `dir="rtl"` on the HTML document and body together with equivalent RTL and print CSS. An alternative available generator must meet the same Hebrew document and print-direction requirements. Confirm those attributes and the RTL CSS in generated HTML. For an existing HTML/PDF use `editorlm_finalize_document` with `mode: "validate"`, matching `format` and no `output`; do not round-trip it through Markdown. Structural validation does not prove print layout: inspect available rendered pages and report unavailable visual checks.

@@ -7,7 +7,7 @@ import { chunkSource } from "./chunker.js";
 import { fingerprintSourceSet, normalizeText, sha256 } from "./fingerprints.js";
 import { EmbeddingIndexStore } from "./indexStore.js";
 import { embeddingModel, type AccountAllowanceSnapshot, type EmbeddingChunk, type EmbeddingQuote, type EmbeddingStatus, type SemanticSearchResult } from "./models.js";
-import { assertInitializedProject, loadEmbeddableSources, readAccountSnapshot, readCorpusProcessingStatus, writeAccountSnapshot } from "./projectCorpus.js";
+import { assertInitializedProject, loadSearchSources, type SearchSourceExclusion, loadEmbeddableSources, readAccountSnapshot, readCorpusProcessingStatus, writeAccountSnapshot } from "./projectCorpus.js";
 import { rankByCosine } from "./semanticRanker.js";
 import { recordQueryUsage } from "./queryUsage.js";
 
@@ -25,6 +25,28 @@ export class EmbeddingBridgeError extends Error {
     super(message);
     this.name = "EmbeddingBridgeError";
   }
+}
+
+export interface EmbeddingEstimate {
+  sourcePaths: string[];
+  chunkCount: number;
+  inputTokens: number;
+}
+
+/** Select the local estimate before invoking any account/index-dependent quote work. */
+export async function embeddingQuoteRequest(mode: unknown, operations: {
+  estimate(): Promise<EmbeddingEstimate>;
+  quote(): Promise<EmbeddingQuote>;
+}) {
+  if (mode === "estimate") {
+    const estimate = await operations.estimate();
+    return { ...estimate, mode: "estimate" as const, tokenBasis: "total" as const, totalInputTokens: estimate.inputTokens };
+  }
+  if (mode === undefined || mode === "quote") {
+    const quote = await operations.quote();
+    return { ...quote, mode: "quote" as const, tokenBasis: "changed" as const, changedInputTokens: quote.inputTokens };
+  }
+  throw new EmbeddingBridgeError("invalid_embedding_mode", "Use estimate or quote for the embedding mode.");
 }
 
 export class EditorLmEmbeddingService {
@@ -202,18 +224,29 @@ export class EditorLmEmbeddingService {
     }
   }
 
-  async semanticSearch(query: string, scope?: readonly string[], limit = 8): Promise<SemanticSearchResult[]> {
+  async semanticSearch(query: string, scope?: readonly string[], limit = 8): Promise<{ status: "ok" | "no_eligible_candidates"; results: SemanticSearchResult[]; excludedSources: SearchSourceExclusion[]; searchedSourcePaths: string[] }> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 20) throw new Error("Semantic result limit must be between 1 and 20.");
     const normalizedQuery = normalizeText(query);
     if (!normalizedQuery || normalizedQuery.length > 4_000) throw new Error("Semantic query must contain between 1 and 4,000 characters.");
     const store = new EmbeddingIndexStore(this.projectRoot);
     try {
       const candidates = store.allVectors(scope);
-      if (candidates.length === 0) {
-        throw new EmbeddingBridgeError("no_indexed_sources", "No indexed source chunks match the requested semantic-search scope.");
+      const currentScope = scope ?? [...new Set(candidates.map(item => item.sourcePath))];
+      const initial = await loadSearchSources(this.projectRoot, currentScope);
+      const current = new Map(initial.sources.map(source => [source.relativePath, source.sourceFingerprint]));
+      const initialChunks = new Map(initial.sources.flatMap(source => chunkSource(source)).map(chunk => [chunk.id, chunk]));
+      const excluded = new Map(initial.excluded.map(item => [item.sourcePath, item]));
+      const eligible = candidates.filter(item => item.model === embeddingModel
+        && current.get(item.sourcePath) === item.sourceFingerprint && sameSearchChunk(item, initialChunks.get(item.id)));
+      for (const source of initial.sources) {
+        if (!eligible.some(item => item.sourcePath === source.relativePath)) {
+          excluded.set(source.relativePath, { sourcePath: source.relativePath,
+            reason: candidates.some(item => item.sourcePath === source.relativePath) ? "stale_index" : "not_indexed" });
+        }
       }
-      const currentScope = scope ?? [...new Set(candidates.map((item) => item.sourcePath))];
-      const currentSources = await loadEmbeddableSources(this.projectRoot, currentScope);
-      const current = new Map(currentSources.map((source) => [source.relativePath, source.sourceFingerprint]));
+      const empty = () => ({ status: "no_eligible_candidates" as const, results: [],
+        excludedSources: [...excluded.values()].sort((a, b) => a.sourcePath.localeCompare(b.sourcePath)), searchedSourcePaths: [] });
+      if (!eligible.length) return empty();
       const queryFingerprint = sha256(`${embeddingModel}\0${normalizedQuery}`);
       let queryVector = store.cachedQueryVector(queryFingerprint);
       if (!queryVector) {
@@ -234,8 +267,20 @@ export class EditorLmEmbeddingService {
         await recordQueryUsage(this.projectRoot, requestId, result.usage);
         store.cacheQueryVector(queryFingerprint, queryVector);
       }
-      const ranked = rankByCosine(queryVector, candidates.map((item) => ({ item, vector: item.vector })), limit);
-      return ranked.map(({ item, score }) => ({
+      // Recheck after the potentially remote query; rank only survivors so a
+      // newly stale top candidate cannot consume the caller's result limit.
+      const final = await loadSearchSources(this.projectRoot, [...new Set(eligible.map(item => item.sourcePath))]);
+      for (const item of final.excluded) excluded.set(item.sourcePath, item);
+      const finalFingerprints = new Map(final.sources.map(source => [source.relativePath, source.sourceFingerprint]));
+      const finalChunks = new Map(final.sources.flatMap(source => chunkSource(source)).map(chunk => [chunk.id, chunk]));
+      const survivors = eligible.filter(item => {
+        if (finalFingerprints.get(item.sourcePath) === item.sourceFingerprint && sameSearchChunk(item, finalChunks.get(item.id))) return true;
+        if (!excluded.has(item.sourcePath)) excluded.set(item.sourcePath, { sourcePath: item.sourcePath, reason: "changed_during_search" });
+        return false;
+      });
+      if (!survivors.length) return empty();
+      const ranked = rankByCosine(queryVector, survivors.map((item) => ({ item, vector: item.vector })), limit);
+      const results = ranked.map(({ item, score }) => ({
         sourcePath: item.sourcePath,
         sourceFingerprint: item.sourceFingerprint,
         lineStart: item.lineStart,
@@ -247,13 +292,23 @@ export class EditorLmEmbeddingService {
         pageSpans: item.pageSpans,
         excerpt: item.text.length > 600 ? `${item.text.slice(0, 597)}...` : item.text,
         score,
-        stale: current.get(item.sourcePath) !== item.sourceFingerprint,
+        stale: false,
       }));
+      return { status: "ok", results,
+        excludedSources: [...excluded.values()].sort((a, b) => a.sourcePath.localeCompare(b.sourcePath)),
+        searchedSourcePaths: [...new Set(survivors.map(item => item.sourcePath))].sort() };
     } finally {
       store.close();
     }
   }
 
+}
+
+function sameSearchChunk(indexed: EmbeddingChunk, current: EmbeddingChunk | undefined): boolean {
+  return !!current && indexed.id === current.id && indexed.text === current.text
+    && indexed.lineStart === current.lineStart && indexed.lineEnd === current.lineEnd
+    && JSON.stringify(indexed.sourceLocations) === JSON.stringify(current.sourceLocations)
+    && JSON.stringify(indexed.pageSpans ?? []) === JSON.stringify(current.pageSpans ?? []);
 }
 
 function sameChunkSet(left: readonly EmbeddingChunk[], right: readonly EmbeddingChunk[]): boolean {
