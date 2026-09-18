@@ -22,3 +22,7 @@ Build from `codex/rearrange-tools`, including preceding source-coverage/extracti
 | EditorLM-Setup-2.2.48.exe | 31520338 | bde47bd1681b1a459b69abd5fa496e3c77d5e0bf74630baec2acdab78c6b9332 |
 
 Publication and deployment receipts will be recorded after verification. The service uses owner-approved manual exact-commit deployment after GitHub CI; automatic deployment is disabled and was not enabled for this release.
+
+## GitHub verification follow-up
+
+The initial PR run passed service/container, publisher and Windows protected-storage checks. Linux client-accounting tests exposed a missing CI dependency (`python-docx`) in the new DOCX retrieval regression. The accounts workflow now installs the existing pinned source-extraction runtime requirements alongside account-service requirements; no test was skipped or weakened. Product/package bytes are unchanged. CI rerun pending.
