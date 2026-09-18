@@ -9,6 +9,8 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from unittest.mock import patch
+from subprocess import CompletedProcess
 from docx import Document
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
@@ -18,6 +20,21 @@ sys.path.insert(0, str(TOOLS))
 
 
 class WordCreationValidationTests(unittest.TestCase):
+    def test_pandoc_version_accepts_whitespace_suffix_and_rejects_other_versions(self):
+        module = runpy.run_path(str(TOOLS / "finalize-word.py"))
+        version = module["PANDOC_VERSION"]
+        with tempfile.TemporaryDirectory() as folder:
+            executable = pathlib.Path(folder) / "pandoc.exe"
+            executable.touch()
+            with patch.dict(os.environ, {"EDITORLM_PANDOC": str(executable)}), patch("shutil.which", return_value=None):
+                for suffix in ("", "\nFeatures: test", " (build details)", "\t(build details)"):
+                    with self.subTest(suffix=suffix), patch("subprocess.run", return_value=CompletedProcess([], 0, f"pandoc {version}{suffix}")):
+                        self.assertEqual(module["pandoc"](), str(executable))
+                for output, code in ((f"pandoc {version}0", 0), (f"pandoc {version}-other", 0), ("pandoc 0.0.0", 0), (f"pandoc {version}", 1)):
+                    with self.subTest(output=output, code=code), patch("subprocess.run", return_value=CompletedProcess([], code, output)):
+                        with self.assertRaisesRegex(RuntimeError, "requires Pandoc"):
+                            module["pandoc"]()
+
     def test_real_pandoc_preserves_template_text_and_native_lists(self):
         executable = pathlib.Path(os.environ.get("EDITORLM_PANDOC", str(pathlib.Path(os.environ.get("LOCALAPPDATA", "")) / "EditorLM/runtime/pandoc-3.10.2/pandoc.exe")))
         if not executable.is_file():

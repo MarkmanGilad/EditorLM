@@ -3,6 +3,7 @@
 Addresses retain physical OOXML identity, including empty paragraphs. No render
 page is inferred and no external relationship is followed.
 """
+from visual_source_contract import DOCX_INVENTORY_VERSION
 import hashlib
 import json
 import posixpath
@@ -80,7 +81,7 @@ def embedded_image_review_eligible(node):
 
 def inventory_docx(source):
     before = source.read_bytes()
-    result = {"inventoryVersion": 5, "sourceSha256": digest(before), "scanComplete": False,
+    result = {"inventoryVersion": DOCX_INVENTORY_VERSION, "sourceSha256": digest(before), "scanComplete": False,
               "targetView": "current-text-without-deletions", "parts": [], "paragraphs": [],
               "visuals": [], "gaps": [], "excluded": [], "alternateChoices": []}
     with zipfile.ZipFile(source) as package:

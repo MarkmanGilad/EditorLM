@@ -24,6 +24,29 @@ async function fixture(action: (f: { root: string; ocr: string; corrections: str
 }
 const source = "sources/test.pdf";
 
+test("both correction readers reject invalid text origins without hiding review work", async () => fixture(async f => {
+  const script = "import sys,runpy,json; from pathlib import Path; sys.path.insert(0,sys.argv[1]); m=runpy.run_path(str(Path(sys.argv[1])/'ocr-source.py')); print(json.dumps(m['read_corrections'](Path(sys.argv[2]))))";
+  const readPython = () => promisify(execFile)("python", ["-c", script, resolve("resources/project-shell/tools"), f.corrections]);
+  for (const itemId of ["page-0001", "page-0002"]) {
+    for (const status of ["confirmed", "corrected", "unresolved"]) {
+      for (const textOrigin of ["original_verified", "user_supplied_unverified", "unknown", null, [], {}]) {
+        const row = { itemId, status, textOrigin, reviewedText: "Complete text", note: "Missing words" };
+        const content = JSON.stringify(row) + "\n";
+        await writeFile(f.corrections, content);
+        const valid = textOrigin === "original_verified" || textOrigin === "user_supplied_unverified" && status === "corrected";
+        if (valid) {
+          await f.service.getSourceReviewQueue(source);
+          assert.equal(JSON.parse((await readPython()).stdout)[itemId].textOrigin, textOrigin);
+        } else {
+          await assert.rejects(f.service.getSourceReviewQueue(source), { code: "invalid_ocr_state", message: /invalid text origin/ });
+          await assert.rejects(readPython(), /invalid text origin/);
+        }
+        assert.equal(await readFile(f.corrections, "utf8"), content);
+      }
+    }
+  }
+}));
+
 test("queue filters are a disjoint work union, exclude completed history and retain version identity", async () => fixture(async f => {
   const manifestPath = join(f.ocr, "manifest.json");
   const manifest = JSON.parse(await readFile(manifestPath, "utf8"));

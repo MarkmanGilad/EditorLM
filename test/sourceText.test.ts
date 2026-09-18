@@ -77,6 +77,27 @@ test("bounded search retains context across continuations and stays within sourc
   assert.deepEqual(seen, [1, 2, 3]);
   assert.deepEqual((await readSourceText(root, source, { query: "absent" })).lines, []);
 });
+
+test("source text reads reject stale bytes without changing registry or derived state", async t => {
+  for (const changed of ["original", "canonical"]) {
+    const { root, source } = await fixture(t);
+    const service = new ManagedToolService(root, async () => {});
+    await fs.writeFile(path.join(root, changed === "original" ? source : ".editorlm/state/text.txt"), "changed bytes");
+    const snapshot = async () => {
+      const files = await fs.readdir(path.join(root, ".editorlm"), { recursive: true });
+      const result: Record<string, unknown> = {};
+      for (const file of files) {
+        const full = path.join(root, ".editorlm", file);
+        const stat = await fs.stat(full);
+        if (stat.isFile()) result[file] = { bytes: (await fs.readFile(full)).toString("base64"), mtime: stat.mtimeMs };
+      }
+      return result;
+    };
+    const before = await snapshot();
+    await assert.rejects(service.readSourceText(source, {}), /version changed/);
+    assert.deepEqual(await snapshot(), before);
+  }
+});
 test("rejects mismatched maps, canonical edits and old continuation versions", async t => {
   const { root, source } = await fixture(t);
   const first = await readSourceText(root, source, { max_lines: 1 });

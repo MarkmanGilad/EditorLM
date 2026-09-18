@@ -72,3 +72,15 @@ npm run compile עבר. 73 בדיקות sourceRegistry/sourceCoverage/summaryWai
 npm run compile עבר. 207 בדיקות Node עברו ב־sourceRegistry/sourceCoverage/summaryWaiver/embeddingService/projectWorkflow/mcpStage8/codexMcpOwnership/codexMigrationIntegration/claudeMcpConfig; 36 בדיקות skill_store/managed_context עברו בסביבת Python הקיימת. ללא דילוגים. הבדיקות מכסות תוכן ו־mtime של registry/backup/map לפני ואחרי קריאה, סיכום הקשר פסול שאינו מפיל מוכנות ראשית, סיכום ראשי פסול, כשל פרסום מפה, קידום managed_source עם כיסוי תקף, מקור שהתיישן, השלמת OCR והסכמות המורכבות בשני שמות המארחים.
 
 סגירה מקומית בלבד. קבלת מארחים מותקנים, שדרוג/אריזה ופרסום נשארים בשער ההפצה המשותף. המשך: קבוצה 05.
+
+## סקירת מימוש — 2026-09-18 (Claude)
+
+1. `src/sources/sourceRegistry.ts:422` `validateContextSummaries` — ללא קוראים ב־`src/` וב־`test/` (קוד מת), אך עדיין פונקציה מיוצאת שנועלת וכותבת לרישום. להסיר, או לאחד לתוך `inspectSourceReadiness`/`refreshSourceReadiness` כדי שיישאר מסלול אחד לסיכומי הקשר.
+2. `src/sources/sourceText.ts:36` — `reconcileSourceVersion` נשאר כותב־רישום עקיף במסלול קריאה (`editorlm_read_source_text`, `reconcile = true`): אי־התאמת גרסה שומרת שינוי ברישום לפני הזריקה. צעד 1 דרש למפות כל קורא ולהפריד חישוב שאינו שומר; הקורא הזה לא טופל ואינו מכוסה בבדיקה. לנתב דרך `refreshSourceReadiness` או לתעד כאן במפורש את החריג.
+3. `src/tools/managedToolService.ts:428-431` `completeSourceReview` — אין בדיקה שקוראת לו ישירות (`projectWorkflow.test.ts:1333/1344` קוראות ל־`getSourceRecord` אחרי `--complete-review`). להוסיף מקרה שמאמת את צורת התשובה (`record`, `version`, `summaryPaths`, `refreshChanges`) אחרי סיום.
+
+## תיקון בעקבות הסקירה — 2026-09-18
+
+שלוש ההערות טופלו. הוסר validateContextSummaries ללא קוראים; אימות סיכומי הקשר נשאר בחישוב המוכנות המשותף. read_source_text דוחה מקור או טקסט קנוני שהתיישנו בלי לשמור ברישום; פרסום פסילת המוכנות נשאר במסלולי הרענון המפורשים ובשערי ההשלמה וההטמעה. הוסר גם reconcileSourceVersion לאחר הסרת הקורא האחרון שלו. אין החלשה של בדיקת הגרסה או של שערי ההשלמה.
+
+בדיקה חדשה משווה תוכן ו־mtime של כל קובצי .editorlm לפני ואחרי דחיית קריאה, הן לשינוי מקור והן לשינוי קנוני. בדיקת ההשלמה הקיימת מפעילה כעת completeSourceReview עצמו מול Python ובודקת גם result, record, version, summaryPaths ו־refreshChanges. הקומפילציה, 48 בדיקות sourceText/sourceRegistry ובדיקת ההשלמה הממוקדת עברו ללא דילוגים. התיקונים מקומיים וטרם נארזו או פורסמו.

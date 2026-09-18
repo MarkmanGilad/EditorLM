@@ -38,9 +38,13 @@ export function currentXlsxInventoryBinding(record: Record<string, any>, source 
     && binding.canonicalTextSha256 === p.canonicalTextSha256 && digest(binding.locationMapSha256)
     && binding.locationMapSha256 === p.locationMapSha256);
 }
+export function currentExtractionVersion(record: Record<string, any>): boolean {
+  const required = ({ csv: 2, rtf: 3 } as Record<string, number>)[record.format];
+  return required === undefined || record.lastProcessed?.processorVersion === required;
+}
 export function sourceCoverageComplete(record: Record<string, any>, source = ""): boolean {
   const p = record.lastProcessed, c = p?.coverage;
-  if (!currentXlsxInventoryBinding(record, source)) return false;
+  if (!currentExtractionVersion(record) || !currentXlsxInventoryBinding(record, source)) return false;
   if (record.format === "docx") {
     const binding = p?.docxInventoryBinding;
     if (!binding || binding.version !== 5 || binding.sourceSha256 !== record.sourceSha256

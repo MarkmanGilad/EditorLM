@@ -418,27 +418,6 @@ async function contextSummaryValid(root: string, source: string, record: Registr
   } catch (error) { readinessFailure(error, strictIo); return false; }
 }
 
-// Optional context work never controls primary source/embedding readiness.
-export async function validateContextSummaries(root: string, source: string, record: RegistryRecord): Promise<boolean> {
-  if (summaryWaived(record)) return false;
-  let changed = false;
-  for (const [id, summary] of Object.entries(record.navigation?.contextSummaries ?? {})) {
-    if (!summary.complete) continue;
-    if (await contextSummaryValid(root, source, record, id, summary)) continue;
-    await withRegistryLock(root, async () => {
-      const registry = await readSourceRegistry(root);
-      const current = registry.sources[source]?.navigation?.contextSummaries?.[id];
-      if (!current || JSON.stringify(current) !== JSON.stringify(summary)) return;
-      current.complete = false;
-      current.stale = true;
-      changed = true;
-      const error = await saveSourceRegistry(root, registry);
-      if (error) console.warn(error);
-    });
-  }
-  return changed;
-}
-
 export function sourceVersionMismatch(record: RegistryRecord, version: SourceVersion): boolean {
   return record.sourceSha256 !== version.sourceSha256
     || (record.lastProcessed?.sourceSha256 !== undefined && record.lastProcessed.sourceSha256 !== version.sourceSha256)
@@ -499,18 +478,6 @@ async function summaryArtifact(root: string, source: string, relative: string, i
   const text = bytes.toString("utf8");
   if (!text.trim()) throw new RegistryError("Summary is empty.");
   return { text, sha256: createHash("sha256").update(bytes).digest("hex") };
-}
-
-export async function reconcileSourceVersion(root: string, source: string, record: RegistryRecord, version: SourceVersion): Promise<string | undefined> {
-  if (!sourceVersionMismatch(record, version)) return;
-  return withRegistryLock(root, async () => {
-    const registry = await readSourceRegistry(root);
-    if (JSON.stringify(registry.sources[source]) !== JSON.stringify(record)) return;
-    const current = registry.sources[source]!;
-    markSourceVersionStale(current, version);
-    if (JSON.stringify(current) === JSON.stringify(record)) return;
-    return saveSourceRegistry(root, registry);
-  });
 }
 
 export async function updateSourceNavigation(root: string, source: string, version: SourceVersion, fields: Record<string, unknown>): Promise<unknown> {

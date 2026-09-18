@@ -1,3 +1,4 @@
+from visual_source_contract import DOCX_INVENTORY_VERSION
 """Versioned capability inventory. Pending means unknown, unsupported or failed, never absent."""
 import re
 import zipfile
@@ -56,6 +57,8 @@ def current_xlsx_inventory_binding(record, source=''):
 def source_coverage_complete(record, source=''):
     p = record.get('lastProcessed') or {}
     c = p.get('coverage')
+    required = {'csv': 2, 'rtf': 3}.get(record.get('format'))
+    if required is not None and (type(p.get('processorVersion')) is not int or p['processorVersion'] != required): return False
     if not current_xlsx_inventory_binding(record, source): return False
     if record.get('format') == 'docx':
         binding = p.get('docxInventoryBinding') or {}
@@ -99,7 +102,7 @@ def extraction_coverage(original, record, location_map):
         next(d for d in rows if d['id'] == 'text').update(capabilities=['extract'], note=text_limits[fmt])
     if fmt == 'docx':
         inventory = location_map.get('docxInventory') or {}
-        if inventory.get('inventoryVersion') == 3 and inventory.get('scanComplete') is True and inventory.get('sourceSha256') == record['sourceSha256']:
+        if inventory.get('inventoryVersion') == DOCX_INVENTORY_VERSION and inventory.get('scanComplete') is True and inventory.get('sourceSha256') == record['sourceSha256']:
             next(d for d in rows if d['id'] == 'text').update(inventoryLocation='docxInventory',
                 note='Body, table, textbox, referenced story text and stored visual labels retained with logical locations. Inventory gaps, fields, revision view and renderer agreement still require inspection; publish missing text before resolving this domain.')
             next(d for d in rows if d['id'] == 'structure').update(inventoryLocation='docxInventory',

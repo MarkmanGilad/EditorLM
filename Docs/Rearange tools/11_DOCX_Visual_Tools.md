@@ -350,3 +350,20 @@ inventoryVersion ו־docxInventoryBinding עלו ל־2, ומתאם הכיסוי 
 fixture החילוץ מאמת שלושה קובצי מדיה, ארבעה סמני תמונה וחמישה מופעים כולל VML, hash ושימור מקור. בדיקת צפייה מאמתת נכס משותף 360×100 ללא קריאת Writer. 11 בדיקות Python מלאי, 29 בדיקות Python צפייה (דרך בדיקת Node), קומפילציה ו־27 בדיקות Node משולבות עברו; בדיקת צפיית DOCX חזרה ועברה לאחר הוספת המטא־נתונים. 136 בדיקות השירות עברו. לקוח 2.2.30, קטלוג 93, source-processing 1.0.62 דורש לקוח 2.2.30. אין פרסום.
 
 המשך: מקרי Word לא מפורשים, קישורים/revisions, מדיניות סביבת רינדור ומיפוי עמום; קבלה סופית חוזרת של כל המסלול. קבוצה 11 נשארת פתוחה.
+
+## סקירת מימוש — 2026-09-18 (Claude)
+
+1. `resources/project-shell/tools/source_coverage.py:102` — הענף מותנה ב־`inventoryVersion == 3`, אך המחלץ מפיק 5 (`docx_source.py:83`) ושני המאמתים דורשים 5 (`visual_source_contract.py:49`, `visualSourceContract.ts:47`). בפועל דוח הכיסוי של DOCX חוזר בלי `inventoryLocation`/`occurrenceCount`/`capabilities` לתחום objects ועם הערת "טרם מלאי" לטקסט/מבנה — בניגוד לסעיף "הוראות הכיסוי מפנות למלאי". לתקן ל־5 ולגזור את הקבוע ממקום משותף. `test/sourceCoverage.test.ts:380` אינו תופס זאת (בודק רק substring משותף לשני הענפים); להוסיף אימות של `inventoryLocation`/`occurrenceCount`.
+2. `gateway/skill-service/tool-guide/TOOL_GUIDE.md:110` — "Old inventories/bindings below version 3 require approved re-extraction" מיושן וסותר את שורה 116 ("Inventory/binding v5 and docx:7") ואת `docx-sources.md`; השער דוחה גם 3 ו־4. לתקן ל־5.
+3. `resources/project-shell/tools/office_renderer.py:233` (וכפילו `src/shared/writerEnvironmentProbe.ts:53`) — כל symlink/junction של תיקייה תחת שורש ההתקנה של LibreOffice מפיל `writer_environment_directory_link` → `writer_environment_unavailable`, וחוסם כל רינדור Writer/Calc ואימות מיפוי שמור. זו מגבלה שצריכה להירשם כאן (כיום מוצגת כהקשחה בלבד); `test/writerEnvironment.test.ts:53` מניח שהבדיקה מול המרנדר האמיתי תמיד מצליחה.
+4. `src/shared/writerEnvironment.ts:13-16` — הבדיקה מחזירה `null` בכל פלטפורמה שאינה win32/darwin, ואז (`:41`, `visualReview.ts:51,88`) כל הגשת מיפוי נכשלת וההודעה "Writer environment changed" מתארת סיבה שגויה. לרשום את פער הפלטפורמה במסמך (ה־Audit מונה רק macOS) ולהחזיר סיבה מפורשת של פלטפורמה לא נתמכת.
+
+## תיקון בעקבות הסקירה — 2026-09-18
+
+הערות 1–2 תוקנו: גרסת מלאי DOCX נגזרת כעת מ־DOCX_INVENTORY_VERSION משותף למחלץ, למאמת ולדוח הכיסוי. דוח הכיסוי מפנה למלאי v5 ולרכיבים החזותיים וכולל occurrenceCount ויכולות זיהוי. בדיקת הכיסוי מאמתת את השדות עצמם. המדריך עודכן לגרסת מלאי 5. הערות 3–4 על מגבלות הסביבה והודעת פלטפורמה עדיין פתוחות; אין בסעיף זה סגירה של הקבוצה.
+
+## מגבלות סביבת רינדור — 2026-09-18
+
+אימות סביבת Writer/Calc במוצר נתמך כרגע ב־Windows וב־macOS בלבד. Linux ופלטפורמות אחרות אינם מתקבלים למיפוי agent_visual; הם מדווחים writer_environment_unsupported_platform והודעה מפורשת במקום לייחס זאת לשינוי בסביבה. אין בכך קבלת macOS בפועל: בדיקת מארח נקי עדיין נדרשת. נוסף לכך, כל symlink/junction של תיקייה תחת שורש התקנת LibreOffice גורם writer_environment_directory_link ומונע אימות של הסביבה, רינדור Writer/Calc וקבלת מיפוי נגזר שמור. זוהי מגבלת תאימות נוכחית, גם בהתקנה תקינה שמשתמשת בקישורים; אין להסיר את הבדיקה או לטעון שהמיפוי אומת. מסלול תמונה מקורית משובצת אינו דורש אימות סביבת Writer.
+
+קומפילציה ושבע בדיקות writerEnvironment/visualReview עברו. בדיקת הבידוד מול הסביבה הקיימת מאפשרת גם דחייה מפורשת עקב קישור תיקייה; תוצאה זו אינה ראיה שרינדור התקבל. הבדיקה עדיין דוחה כשלים בלתי צפויים ובודקת שלא נכתבו קבצים בפרויקט.

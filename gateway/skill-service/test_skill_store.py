@@ -10,6 +10,17 @@ class SkillStoreTests(unittest.TestCase):
         self.root = Path(__file__).resolve().parent
         self.store = SkillStore(self.root)
 
+    def test_xlsx_instructions_are_composed_once_with_navigation_references(self) -> None:
+        body = self.store.load("editorlm-source-processing").body
+        for clause in ("XLSX extraction records sheet/drawing occurrences", "A cell anchor is not a verified full object extent",
+                       "Missing or ambiguous fallback blocks rendering", "A simple table needs no render"):
+            self.assertEqual(body.count(clause), 1, clause)
+        self.assertIn("[XLSX sources](xlsx-sources.md)", body)
+        for host in ("codex", "claude-code"):
+            guide = self.store.load_project_tool_guide("windows", set(), host).body
+            self.assertIn("**XLSX Sources**", guide)
+            self.assertNotIn("Calc views frozen stored results", guide)
+
     def test_valid_portions_policy_is_coherent_across_hosts_and_composed_skills(self) -> None:
         for host in ("codex", "claude-code"):
             for capabilities in (set(), {"medical.il-disability"}):
@@ -33,6 +44,9 @@ class SkillStoreTests(unittest.TestCase):
             for obsolete in ("complete sources only", "Only an explicitly requested partial artifact",
                              "create a partial argument only on explicit request", "label later work partial"):
                 self.assertNotIn(obsolete, body, name)
+        evidence_review = self.store.load("editorlm-evidence-review").body
+        self.assertIn("do not infer medical coverage from the technical reference check", evidence_review)
+        self.assertIn("Mere presence of medical sources does not start classification", evidence_review)
 
     def test_request_readiness_and_deferred_actions_survive_host_filtering(self) -> None:
         # Served instruction contracts only; real host behavior needs separate acceptance.
@@ -215,7 +229,7 @@ class SkillStoreTests(unittest.TestCase):
                             "cover all page content, including margins, additions and continuation"):
             self.assertIn(requirement, handwriting)
         for requirement in ("Creating an image is not reviewing it",
-                            "contact sheet is navigation only"):
+                            "navigation sheet is navigation only"):
             self.assertIn(requirement, handwriting)
         for requirement in ("Do not use `editorlm_project_status.processedSources`",
                             "When status is `canonically_complete`",

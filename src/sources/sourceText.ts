@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { isDirectTextSourcePath } from "../shared/sourceFormats.js";
 import { textLines } from "../shared/textLines.js";
-import { currentSourceVersion, readSourceRegistry, reconcileSourceVersion, safeProjectFile, sameVersion, saveSourceRegistry, sourceVersionMismatch, withRegistryLock, type SourceVersion } from "./sourceRegistry.js";
+import { currentSourceVersion, readSourceRegistry, safeProjectFile, sameVersion, saveSourceRegistry, sourceVersionMismatch, withRegistryLock, type SourceVersion } from "./sourceRegistry.js";
 
 export interface SourceTextRequest {
   line_start?: number; line_end?: number; location?: string; location_end?: string;
@@ -23,7 +23,7 @@ function integer(value: number | undefined, fallback: number, max = Number.MAX_S
 }
 
 // Read bytes once: the returned text and map must describe precisely this snapshot.
-async function snapshot(root: string, source: string, reconcile = true) {
+async function snapshot(root: string, source: string) {
   source = source.normalize("NFC");
   const record = (await readSourceRegistry(root)).sources[source];
   if (!record) throw new SourceTextError("Source is not registered.");
@@ -33,7 +33,6 @@ async function snapshot(root: string, source: string, reconcile = true) {
   const bytes = await fs.readFile(await safeProjectFile(root, canonical));
   const version = await currentSourceVersion(root, source, record);
   if (hash(bytes) !== version.canonicalTextSha256 || sourceVersionMismatch(record, version)) {
-    if (reconcile) await reconcileSourceVersion(root, source, record, version);
     throw new SourceTextError("Source text version changed. Call editorlm_get_source_processing_status with source. If the original changed, wait for EditorLM automatic registration; reopen the project folder if registration remains pending. For converted sources, process the changed approved source with editorlm_extract_source or editorlm_start_source_ocr. Never edit canonical files manually.");
   }
   const lines = textLines(bytes.toString("utf8"));
@@ -128,7 +127,7 @@ export async function correctDirectSourceText(root: string, source: string, vers
   if (typeof text !== "string" || !text.trim() || text.includes("\0") || text.length > 2_000_000) throw new SourceTextError("Supply complete corrected source text.");
   if (!["original_verified", "user_supplied_unverified"].includes(origin)) throw new SourceTextError("Invalid text origin.");
   return withRegistryLock(root, async () => {
-    const current = await snapshot(root, source, false);
+    const current = await snapshot(root, source);
     if (!version || !sameVersion(version, current.version)) throw new SourceTextError("Source text version changed; correction rejected.");
     const registry = await readSourceRegistry(root);
     const record = registry.sources[source]!;
