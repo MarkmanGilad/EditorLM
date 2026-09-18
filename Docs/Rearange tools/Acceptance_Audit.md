@@ -1,3 +1,7 @@
+## Current release — 2.2.49 / catalog 113
+
+Published and automatically deployed from `07533cb66197de6cd6fa9d3a15d2385cec54aa07` after all PR/main CI passed. Health and anonymous rejection passed; authenticated guide 1.0.58 matched local content in both host contexts. Local regression: 701 passed, zero failed, one optional live-accounting skip; 138 service tests passed. Installed-file, synthetic upgrade and live scripted MCP checks passed. See [release receipts](../Operations/Release_2.2.49.md). Earlier 2.2.48 publication notes and statements that review fixes are local describe earlier checkpoints. Autonomous agent behavior, complete clean-host acceptance and the explicitly recorded compatibility limitations remain unverified.
+
 <!-- Current publication status; earlier pending-approval notes below are historical. -->
 ## Publication update — 2026-09-18
 
