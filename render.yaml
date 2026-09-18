@@ -10,9 +10,10 @@ services:
     dockerfilePath: ./Dockerfile
     dockerContext: .
     healthCheckPath: /healthz
-    # Keep Render's automatic trigger off; deployment uses the separately gated
-    # GitHub controller after coordinated bootstrap and operator approval.
-    autoDeployTrigger: off
+    # Owner-approved automatic deployment from main after GitHub checks pass.
+    # Keep the separate GitHub deployment controller disabled to avoid two writers.
+    branch: main
+    autoDeployTrigger: checksPass
     envVars:
       - key: SUPABASE_URL
         sync: false

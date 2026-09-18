@@ -1,3 +1,5 @@
+- **Approved automatic deployment:** [managed-service policy](Operations/Managed_Service_Deployment.md) now specifies native Render deployment from main after CI passes, with development branches merged through PRs. The independent CI controller and Blueprint Auto Sync remain off. Live setting saved and verified as After CI Checks Pass.
+
 <!-- Current release entry supersedes historical pending-approval notes below. -->
 - [Release 2.2.48](Operations/Release_2.2.48.md): owner approved publication/deployment and waived old-client rollout concerns. Branch build, verified VSIX and Windows EXE are ready; publication/deployment receipts pending. Automatic deployment remains disabled.
 

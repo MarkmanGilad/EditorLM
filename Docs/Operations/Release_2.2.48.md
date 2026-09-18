@@ -21,8 +21,10 @@ Build from `codex/rearrange-tools`, including preceding source-coverage/extracti
 | editorlm-2.2.48.vsix | 19801322 | fbbccbdc320e034b2f59c886cc6a1c955331c8359cb6d887ac4f145eea5bdabb |
 | EditorLM-Setup-2.2.48.exe | 31520338 | bde47bd1681b1a459b69abd5fa496e3c77d5e0bf74630baec2acdab78c6b9332 |
 
-Publication and deployment receipts will be recorded after verification. The service uses owner-approved manual exact-commit deployment after GitHub CI; automatic deployment is disabled and was not enabled for this release.
+Publication and deployment receipts will be recorded after verification. The owner subsequently approved native Render automatic deployment from main after CI passes; activation and deployment are verified separately. The independent GitHub deployment controller remains disabled.
 
 ## GitHub verification follow-up
 
 The initial PR run passed service/container, publisher and Windows protected-storage checks. Linux client-accounting tests exposed a missing CI dependency (`python-docx`) in the new DOCX retrieval regression. The accounts workflow now installs the existing pinned source-extraction runtime requirements alongside account-service requirements; no test was skipped or weakened. Product/package bytes are unchanged. CI rerun pending.
+
+Native Render **After CI Checks Pass** was enabled and verified on the existing managed service following explicit owner approval. Branch remains main; no compute, environment, account-service or Blueprint-sync setting changed. Fresh compilation and the focused deployment/Blueprint checks passed, including all 137 service tests using the existing service Python environment. An initial local invocation used the general Python without httpx; the corrected invocation passed.

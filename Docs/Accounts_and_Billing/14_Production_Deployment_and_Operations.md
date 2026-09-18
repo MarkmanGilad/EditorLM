@@ -55,7 +55,7 @@ Implementation: the four managed read clients classify transport failures into a
 
 ## Deployment rules
 
-- **Manual, approved publication.** Both Render services have Auto-Deploy off and Blueprint Auto Sync off; `render.yaml` keeps its direct trigger off; the CI deployment controller is disabled. A deployment is an explicit, approved, exact-commit action.
+- **Managed-service automatic publication (owner approved 2026-09-18).** Render deploys eligible `main` changes only after GitHub CI passes (`checksPass`); development branches are merged through reviewed PRs. The independent CI deployment controller stays disabled to avoid competing writers. The account service remains manual, and Blueprint Auto Sync stays off. See [Managed Service Deployment](../Operations/Managed_Service_Deployment.md).
 - **Server before client.** A server change that accepts new request fields ships and is verified before the client that sends them; the server remains compatible with the distributed client.
 - **Gated by a person.** Database migrations, invitation and entitlement decisions, secret placement and rotation, hosting-plan changes and DNS changes are never automated. The managed service uses the publishable Supabase key only; a service-role key there would remove the per-user authorization boundary.
 - **Client releases.** Increment `package.json`, run `npm run package:release`, keep only the latest verified VSIX/EXE pair plus `capabilities-1.4.0`, record hashes in [Release Readiness](../Operations/Release_Readiness.md), and commit the source/version/documentation change. Superseded installers can be rebuilt from Git.
