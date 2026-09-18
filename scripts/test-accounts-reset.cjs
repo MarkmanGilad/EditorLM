@@ -164,7 +164,24 @@ async function main() {
       assert.equal(await sql('select source_sha256 from editorlm_private.beta_reset_installation'), reset.manifest.sourceSha256);
     });
     await check('read-only hosted verification checks the exact receipts, releases and disabled beta defaults', async () => {
-      const verification = readFileSync(join(root, 'scripts/accounts-reset-verification.sql'), 'utf8').trim().replace(/;$/, '');
+      const historicalVerification = readFileSync(join(root, 'scripts/accounts-reset-verification.sql'), 'utf8').trim().replace(/;$/, '');
+      // The operator SQL pins the September 5 handoff. Current generators have
+      // different receipts; keep the production SQL frozen and bind only this
+      // disposable test's positive fixture to the freshly generated manifests.
+      const receipts = {
+        replacement_receipt_matches: reset.manifest.sourceSha256,
+        baseline_receipt_matches: reset.manifest.baseline.sourceSha256,
+      };
+      let receiptCount = 0;
+      const verification = historicalVerification.replace(/'[a-f0-9]{64}' as (replacement_receipt_matches|baseline_receipt_matches)/g,
+        (_, name) => { receiptCount++; return `${quote(receipts[name])} as ${name}`; });
+      assert.equal(receiptCount, 2);
+      const historical = JSON.parse(await sql(`begin; set transaction read only;
+        select row_to_json(verification) from (${historicalVerification}) verification; rollback;`));
+      if (verification !== historicalVerification) {
+        assert.equal(historical.status, 'review_required', 'Historical operator receipts must reject a different generated handoff');
+        assert.equal(historical.replacement_receipt_matches && historical.baseline_receipt_matches, false);
+      }
       const inspect = async (mutation = '') => JSON.parse(await sql(`begin; ${mutation}
         set transaction read only;
         select row_to_json(verification) from (${verification}) verification; rollback;`));
