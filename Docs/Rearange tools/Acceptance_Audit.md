@@ -1,3 +1,8 @@
+<!-- Current publication status; earlier pending-approval notes below are historical. -->
+## Publication update — 2026-09-18
+
+The owner approved application/service publication and native automatic deployment after CI, without an old-client rollout requirement. All PR/main CI passed. Client 2.2.48 Windows artifacts are published; managed catalog 112 is live from merge commit `93ec3438be8d2ba540dcdfd6649ca1949f0a9b71`. Health and anonymous rejection passed. The development branch is retained. See [release receipts](../Operations/Release_2.2.48.md). Authenticated managed-body read-back, actual agent conversations and clean-install/rollback acceptance remain separate unverified gates; deployment does not close them.
+
 # ביקורת קבלת Rearange tools — 2026-09-18
 
 ## מצב והיקף הראיות

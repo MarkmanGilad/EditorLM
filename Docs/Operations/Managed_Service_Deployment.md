@@ -6,7 +6,11 @@ The owner approved automatic deployment of the managed service using Render **Af
 
 Only managed-service deployment is automatic. The account service, database changes, secrets, hosting plan and client installer publication remain separate. Blueprint Auto Sync stays off; do not sync the historical free-plan declaration over the live paid plan. `/healthz` readiness protects promotion, but native auto-deployment does not provide the disabled controller's authenticated semantic rollback. Authenticated checks and live agent acceptance remain separate verification requirements. Historical receipts below describe their original manual/automatic states.
 
-## Latest deployment — 2026-09-16: coordinated processing and neutral navigation
+## Latest deployment — 2026-09-18: Rearrange tools
+
+Native Render auto-deployment succeeded for main commit `93ec3438be8d2ba540dcdfd6649ca1949f0a9b71` after both GitHub workflows passed. Deployment `dep-damgfl8u01pc738t2j70` is successful (GitHub deployment `6521721250`, 09:44:25 UTC). Public verification at 09:45:26 UTC returned health ok, catalog 112, dataset 1.0.0 and HTTP 401 for an anonymous valid skill request. Client 2.2.48 Windows installers are published in the GitHub prerelease. Authenticated read-back and full live-host acceptance remain pending; see [Release 2.2.48](Release_2.2.48.md).
+
+## Earlier deployment — 2026-09-16: coordinated processing and neutral navigation
 
 Commit `8aa5030806f103e47e401f7b2f01f3370c059f54` was pushed to main after explicit owner authorization for the coordinated change set. [CI 35024455093](https://github.com/MarkmanGilad/EditorLM/actions/runs/35024455093) passed both service/container and Windows wording-publisher jobs. Manual exact-commit deployment `dep-dakrbqlbedkc73c7vt3g` on the existing Render service reported **Deploy succeeded | Live**, 32.5 seconds.
 

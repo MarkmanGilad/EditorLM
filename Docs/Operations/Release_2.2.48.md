@@ -1,5 +1,14 @@
 # Release 2.2.48
 
+## Published and deployed — 2026-09-18
+
+[PR #1](https://github.com/MarkmanGilad/EditorLM/pull/1) passed all applicable checks and merged as `93ec3438be8d2ba540dcdfd6649ca1949f0a9b71`; `codex/rearrange-tools` is retained. Main CI passed [managed service](https://github.com/MarkmanGilad/EditorLM/actions/runs/35330769930) and [accounts/billing](https://github.com/MarkmanGilad/EditorLM/actions/runs/35330769951), including Linux extraction dependencies and the corrected historical-receipt test fixture. Production SQL was not changed or executed.
+
+Native Render **After CI Checks Pass** automatically deployed that exact commit as `dep-damgfl8u01pc738t2j70`; GitHub deployment `6521721250` reports success at 09:44:25 UTC. At 09:45:26 UTC the public health endpoint returned `ok`, catalog `112`, dataset `1.0.0`; a correctly shaped anonymous skill request returned HTTP 401. Authenticated body read-back and live agent behavior remain unverified. The independent GitHub deploy job remains intentionally disabled to avoid competing writers.
+
+[GitHub prerelease v2.2.48](https://github.com/MarkmanGilad/EditorLM/releases/tag/v2.2.48) is published, with both Windows files uploaded and GitHub sizes/digests matching the artifact table. It targets the merged commit. The verified 2.2.48 VSIX was reused without rebuilding; the matching Windows EXE was built in this session. Superseded local Windows 2.2.10 installers were removed after verification; independently versioned packages and the older macOS bundle were preserved. No new macOS or Marketplace release is claimed.
+
+
 Date: 2026-09-18. Owner authorized application publication and deployment, explicitly without an old-client compatibility rollout requirement.
 
 ## Scope
