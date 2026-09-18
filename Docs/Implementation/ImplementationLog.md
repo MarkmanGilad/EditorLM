@@ -1,5 +1,23 @@
 # EditorLM Implementation Log
 
+## 2026-09-18 — Review fixes released as 2.2.49
+
+- Addressed group-review findings, checked each affected group, then passed the full 702-test regression (701 passed, one optional live-accounting skip) and 138 service tests.
+- Verified and installed Windows artifacts, merged PR #3 after green CI, and verified automatic catalog 113 deployment plus authenticated guide read-back. Package hashes and receipts are in Operations/Release_2.2.49.md.
+- Preserved the development branch and unrelated account-documentation edits. Actual agent behavior remains an explicit acceptance gate; permission to run test agents is pending.
+
+## 2026-09-18 — Authenticated guide/workflow acceptance
+
+- Opened a separate synthetic test-project window using the installed 2.2.48 extension; left the user project untouched. Verified four real authenticated bridge/service reads: guide 1.0.57 and workflow 1.0.17 in both host contexts, including exact wire hashes, normalized local-body matches, request IDs and expiry.
+- A guide request declaring client 2.2.9 was rejected with client_update_required and no body. No credentials/bodies were printed and no embedding/query provider was invoked.
+- Receipts and scope limits recorded in Rearange tools/Acceptance_Audit.md. Skill-body/medical read-back and actual host conversations remain open.
+
+## 2026-09-18 — Published release and installed-module upgrade acceptance
+
+- Owner-approved 2.2.48 Windows release and catalog 112 automatic deployment completed after green PR/main CI; receipts are in Operations/Release_2.2.48.md. Development branch retained.
+- Installed-module upgrade probe 2.2.9→2.2.48 preserved 12 protected files, one controlled stored vector and a custom editor setting, without provider calls. The original PDF was actually extracted by the old installed code before the upgrade.
+- Corrected obsolete publication-blocker text in the acceptance audit and completion register. Live host conversations, authenticated service read-back and full clean-install/review/rollback gates remain open. Parallel account-documentation edits were preserved.
+
 ## 2026-09-18 — Read-only managed deployment preflight
 
 - Inspected deployment_main/release_skill guards. Normal protected CI requires a clean exact main/origin commit; the limited wording publisher cannot accept this already-versioned mixed change set. Recorded both constraints and the requirement to make a compatible client available before catalog 112 forces old clients to update.
