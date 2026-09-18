@@ -400,3 +400,6 @@ Delivered-then-superseded plans, dated audits and logs. Read-only history; never
 Tool-plan review corrections: baseline 2.2.11/catalog 71 and completed HTML integration; planned retirement of unused build_hebrew_docx.py; retained estimate scope rules; two confirmed semantic-search fixes; start with group 03 mode/identity repair. Product code remains unchanged by this review.
 
 - [Valid portions of sources policy](../gateway/skill-service/workflow/WORKFLOW.md): group 05 separates current passage usability from whole-source completion and embedding. Composed writing/medical guidance and repository AGENTS follow the shared policy; local code/contract tests passed, live-host behavioral acceptance remains pending.
+
+- `gateway/skill-service/skills/source-processing/references/xlsx-sources.md`: canonical XLSX processing, occurrence mapping and Calc limitations; automatically included in the served Source Processing body.
+- `Docs/Operations/Release_2.2.49.md`: review-correction validation, Windows package hashes and local installation; GitHub publication pending.
