@@ -1,7 +1,7 @@
 import { publishFixtureCoverage } from "./coverageFixture.js";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
 import { processBasicTextSource, processExistingBasicTextSources } from "../src/sources/basicProcessing.js";
-import { readSourceRegistry, currentSourceVersion, sourceSummaryDirectory, updateSourceNavigation, fileSha256 } from "../src/sources/sourceRegistry.js";
+import { saveSourceRegistry, readSourceRegistry, currentSourceVersion, sourceSummaryDirectory, updateSourceNavigation, fileSha256 } from "../src/sources/sourceRegistry.js";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, readdir, rename, rm, stat, writeFile, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -521,33 +521,95 @@ test("source changes during a provider request cannot complete an obsolete embed
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("a late provider response preserves the newer committed source index and retains its paid input receipt", async () => {
+test("a newer source waits for the old provider owner and then reuses its paid input receipt", async () => {
   const root = await createProject(), bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
   const source = "sources/alpha.md";
   try {
     await service.projectStatus();
     const oldQuote = await service.quoteEmbedding([source]), normalEmbed = bridge.embed.bind(bridge);
-    let committed: unknown;
+    let nextQuote: string | undefined;
+    const newerBridge = new FakeBridge(), newer = new EditorLmEmbeddingService(root, newerBridge);
     bridge.embed = async (projectRoot, request) => {
       const result = await normalEmbed(projectRoot, request);
       // Same provider text and chunk id, but a newer original version. The
       // earlier implementation overwrote this newer occurrence on receipt.
       await updateRegisteredSource(root, source, "Alpha evidence passage.\n");
-      const newer = new EditorLmEmbeddingService(root, new FakeBridge());
-      await newer.embedSources((await newer.quoteEmbedding([source])).quoteId);
-      const store = new EmbeddingIndexStore(root);
-      try { committed = store.allVectors([source]); }
-      finally { store.close(); }
+      nextQuote = (await newer.quoteEmbedding([source])).quoteId;
+      await assert.rejects(newer.embedSources(nextQuote), (error: any) => error.code === "embedding_in_progress");
+      assert.equal(newerBridge.calls.length, 0);
       return result;
     };
     await assert.rejects(service.embedSources(oldQuote.quoteId), (error: unknown) => (error as { code?: string }).code === "requote_required");
     bridge.embed = normalEmbed;
     const store = new EmbeddingIndexStore(root);
     try {
-      assert.deepEqual(store.allVectors([source]), committed, "late results cannot overwrite current evidence metadata");
+      assert.deepEqual(store.allVectors([source]), [], "late results cannot publish obsolete evidence metadata");
       assert.equal(store.completedJobSummary(oldQuote.quoteId).chunks, 1, "charged response remains durably accounted for");
     } finally { store.close(); }
+    await newer.embedSources(nextQuote!);
+    assert.equal(newerBridge.calls.length, 0, "new version reuses the paid input after the old owner releases it");
     assert.equal((await service.semanticSearch("alpha after concurrent publication", [source])).status, "ok");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("manual and maintained embedding share one owner and conflicting multi-source quotes acquire nothing", async () => {
+  for (const maintained of [false, true]) {
+    const root = await createProject(), source = "sources/alpha.md", other = "sources/beta.md";
+    const bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
+    const competitor = new EditorLmEmbeddingService(root, bridge);
+    let release!: () => void, entered!: () => void;
+    const waiting = new Promise<void>(resolve => { release = resolve; });
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    let running: Promise<unknown> | undefined;
+    try {
+      await service.projectStatus();
+      await approveMaintainedEmbedding(root, source);
+      const quote = await service.quoteEmbedding([source]);
+      const competing = await service.quoteEmbedding([other, source]);
+      const priorOther = (await readSourceRegistry(root)).sources[other]!;
+      const actual = bridge.embed.bind(bridge);
+      bridge.embed = async (project, request) => {
+        const result = await actual(project, request);
+        entered(); await waiting;
+        return result;
+      };
+      running = maintained ? service.maintainSourceEmbedding(source) : service.embedSources(quote.quoteId);
+      await started;
+      await assert.rejects(competitor.embedSources(competing.quoteId), (error: any) => error.code === "embedding_in_progress");
+      assert.equal((await competitor.maintainSourceEmbedding(source)).status, "skipped");
+      const during = await readSourceRegistry(root);
+      assert.ok(during.sources[source]!.activeOperations.embedding);
+      assert.deepEqual(during.sources[other], priorOther, "failed acquisition cannot publish ownership or processing for part of a quote");
+      assert.equal(bridge.calls.length, 1);
+      release(); await running;
+      bridge.embed = actual;
+      await competitor.embedSources(competing.quoteId);
+      assert.equal(bridge.calls.length, 2, "only the second source requires another provider batch");
+      assert.deepEqual(bridge.calls[1]!.chunks, ["Beta evidence passage."]);
+      for (const record of Object.values((await readSourceRegistry(root)).sources)) assert.equal(record.activeOperations, undefined);
+    } finally { release(); await running?.catch(() => undefined); await rm(root, { recursive: true, force: true }); }
+  }
+});
+
+test("manual provider budget rejection releases all owners and remains pending for a retry", async () => {
+  const root = await createProject(), bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
+  try {
+    await service.projectStatus();
+    const quote = await service.quoteEmbedding(["sources/alpha.md", "sources/beta.md"]);
+    const actual = bridge.embed.bind(bridge);
+    bridge.embed = async () => { throw new EmbeddingBridgeError("allowance_exhausted", "Provider budget changed after quote"); };
+    await assert.rejects(service.embedSources(quote.quoteId), (error: any) => error.code === "allowance_exhausted");
+    for (const record of Object.values((await readSourceRegistry(root)).sources)) {
+      assert.equal(record.activeOperations, undefined);
+      assert.deepEqual(record.versions[record.currentVersion].domains.embedding, { status: "pending", note: "Waiting for budget." });
+    }
+    bridge.embed = actual;
+    await service.embedSources(quote.quoteId);
+    assert.equal(bridge.calls.length, 1);
+    for (const record of Object.values((await readSourceRegistry(root)).sources)) {
+      assert.equal(record.activeOperations, undefined);
+      assert.equal(record.versions[record.currentVersion].domains.embedding.status, "finished");
+    }
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -1047,6 +1109,47 @@ test("a separate identical copy needs its own indexed occurrence and changed ver
   }
 });
 
+test("ambiguous restoration exposes neither candidate's indexed evidence until an explicit identity decision", async () => {
+  const root = await createProject(), bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
+  const source = "sources/alpha.md", copy = "sources/alpha-copy.md", restored = "sources/restored.md";
+  try {
+    await writeFile(path.join(root, copy), await readFile(path.join(root, source)));
+    await processBasicTextSource(root, copy);
+    const registry = await readSourceRegistry(root);
+    const selectedId = registry.sources[source]!.sourceId, otherId = registry.sources[copy]!.sourceId;
+    assert.notEqual(selectedId, otherId);
+    await service.projectStatus();
+    await service.embedSources((await service.quoteEmbedding([source, copy])).quoteId);
+    await service.semanticSearch("alpha", [source, copy]);
+    const paidCalls = bridge.calls.length;
+    await rename(path.join(root, source), path.join(root, restored));
+    await rm(path.join(root, copy));
+    await processExistingBasicTextSources(root);
+    const pending = await readSourceRegistry(root);
+    assert.equal(pending.sources[restored], undefined);
+    const search = await service.semanticSearch("alpha", [restored]);
+    assert.equal(search.status, "no_eligible_candidates");
+    assert.equal(search.results.length, 0);
+    assert.equal(bridge.calls.length, paidCalls, "An unresolved identity must not trigger a paid query.");
+    const managed = new ManagedToolService(root, async () => {});
+    const status: any = (await managed.sourceProcessingStatus(restored, { detail: "record" })).sources[0];
+    await managed.updateSourceRecord(restored, undefined, { identityResolution: {
+      inquiryRevision: status.identityInquiry.revision, selectedSourceId: selectedId,
+      requestQuote: "This restored file is the original alpha source, not its separate copy.",
+    } });
+    const result = await service.semanticSearch("alpha", [restored]);
+    assert.ok(result.results.length > 0);
+    assert.ok(result.results.every(item => item.sourcePath === restored && item.sourceRevision?.sourceId === selectedId));
+    assert.equal((await service.semanticSearch("alpha", [copy])).status, "no_eligible_candidates");
+    assert.equal((await readSourceRegistry(root)).deletedSources[otherId]!.record.sourceId, otherId);
+    assert.equal(bridge.calls.length, paidCalls, "The selected identity reuses its existing vectors and cached query.");
+  } finally {
+    assert.equal(path.dirname(path.resolve(root)), path.resolve(tmpdir()));
+    assert.ok(path.basename(root).startsWith("editorlm-"));
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 async function createProject(completed = true): Promise<string> {
   const root = await mkdtemp(path.join(tmpdir(), "editorlm-service-"));
   await mkdir(path.join(root, ".editorlm", "state"), { recursive: true });
@@ -1124,4 +1227,325 @@ test("both MCP status services expose physical NFC collisions, including scoped 
     assert.deepEqual((await service.projectStatus()).pathCollisions, []);
     assert.equal((await managed.sourceProcessingStatus(nfc)).sources[0]!.state, "automatic_processing_pending");
   } finally { await rm(root, {recursive: true, force: true}); }
+});
+
+
+test("a renewed quote reuses an unsettled identical request and its funded recovery", async () => {
+  const root = await createProject();
+  const bridge = new FakeBridge();
+  const service = new EditorLmEmbeddingService(root, bridge);
+  try {
+    await service.projectStatus();
+    const firstQuote = await service.quoteEmbedding(["sources/alpha.md"]);
+    const actual = bridge.embed.bind(bridge);
+    let attempts = 0;
+    bridge.embed = async (projectRoot, request) => {
+      attempts++;
+      if (attempts <= 2) {
+        bridge.calls.push(request);
+        if (attempts === 1) throw new Error("lost completed response");
+        throw new EmbeddingBridgeError("request_already_completed", "The original request was billed.");
+      }
+      return actual(projectRoot, request);
+    };
+    await assert.rejects(service.embedSources(firstQuote.quoteId), /lost completed response/);
+    const index = new EmbeddingIndexStore(root);
+    try {
+      const saved = index.loadQuote(firstQuote.quoteId)!;
+      assert.equal(index.findUnsettledBatch(saved.chunks)?.requestId, bridge.calls[0]!.requestId);
+      assert.equal(index.findUnsettledBatch(saved.chunks.map(chunk => ({ ...chunk, text: chunk.text + " changed" }))), undefined);
+      assert.equal(index.findUnsettledBatch([...saved.chunks, ...saved.chunks]), undefined);
+    } finally { index.close(); }
+    const renewed = await service.quoteEmbedding(["sources/alpha.md"]);
+    assert.notEqual(renewed.quoteId, firstQuote.quoteId);
+    const result = await service.embedSources(renewed.quoteId);
+    assert.equal(bridge.calls[1]!.requestId, bridge.calls[0]!.requestId);
+    assert.equal(bridge.calls[2]!.recoveryOfRequestId, bridge.calls[0]!.requestId);
+    assert.deepEqual(bridge.calls[1]!.chunks, bridge.calls[0]!.chunks);
+    assert.equal(result.chargedTokens, 0);
+    assert.equal(result.embeddedChunks, 1);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+
+async function approveMaintainedEmbedding(root: string, source: string) {
+  const registry = await readSourceRegistry(root), record = registry.sources[source]!;
+  registry.approvals["maintain-embedding"] = { sourceId: record.sourceId, domains: ["embedding"], scope: { kind: "whole_source" },
+    contexts: [], maintainOnUpdate: true, approvedAt: "2026-09-19T12:00:00Z", requestQuote: "Keep this source embedded after updates." };
+  record.maintenance.approvalRefs.embedding = ["maintain-embedding"];
+  await saveSourceRegistry(root, registry);
+}
+
+test("embedding maintenance requires explicit standing scope and resumes after budget returns", async () => {
+  const root = await createProject(), source = "sources/alpha.md";
+  const bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
+  let accountCalls = 0;
+  bridge.accountSnapshot = async () => { accountCalls++; return bridge.snapshot; };
+  try {
+    assert.equal((await service.maintainSourceEmbedding(source)).status, "skipped");
+    assert.equal(accountCalls, 0);
+    await approveMaintainedEmbedding(root, source);
+    bridge.snapshot.allowanceTokens = 0;
+    const before = (await readSourceRegistry(root)).sources[source]!;
+    assert.equal((await service.maintainSourceEmbedding(source)).status, "pending");
+    let record = (await readSourceRegistry(root)).sources[source]!;
+    assert.equal(record.versions[record.currentVersion].domains.embedding.status, "pending");
+    assert.match(record.versions[record.currentVersion].domains.embedding.note, /budget/);
+    assert.equal(record.activeOperations, undefined);
+    assert.equal(bridge.calls.length, 0);
+    bridge.snapshot.allowanceTokens = 100000;
+    assert.equal((await service.maintainSourceEmbedding(source)).status, "finished");
+    record = (await readSourceRegistry(root)).sources[source]!;
+    assert.equal(record.activeOperations, undefined);
+    assert.equal(record.versions[record.currentVersion].domains.embedding.status, "finished");
+    assert.deepEqual(record.versions[record.currentVersion].domains.summary, before.versions[before.currentVersion].domains.summary);
+    assert.equal(bridge.calls.length, 1);
+    assert.equal((await service.maintainSourceEmbedding(source)).status, "skipped");
+    assert.equal(bridge.calls.length, 1);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("withdrawn maintenance scope prevents final index publication after a provider response", async () => {
+  const root = await createProject(), source = "sources/alpha.md";
+  const bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
+  try {
+    await approveMaintainedEmbedding(root, source);
+    const actual = bridge.embed.bind(bridge);
+    bridge.embed = async (projectRoot, request) => {
+      const result = await actual(projectRoot, request);
+      const registry = await readSourceRegistry(root);
+      registry.sources[source]!.maintenance.approvalRefs.embedding = [];
+      await saveSourceRegistry(root, registry);
+      return result;
+    };
+    assert.equal((await service.maintainSourceEmbedding(source)).status, "pending");
+    assert.equal((await service.embeddingStatus()).indexedSources, 0);
+    const record = (await readSourceRegistry(root)).sources[source]!;
+    assert.equal(record.activeOperations, undefined);
+    assert.equal(record.versions[record.currentVersion].domains.embedding.status, "pending");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+
+test("publication events coalesce maintenance attempts and account changes resume a budget wait", async () => {
+  const { SourceEmbeddingMaintenance } = await import("../src/embedding/sourceEmbeddingMaintenance.js");
+  const root = await createProject(), source = "sources/alpha.md";
+  const bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
+  let accountReads = 0, enabled = true;
+  bridge.accountSnapshot = async () => { accountReads++; return bridge.snapshot; };
+  const coordinator = new SourceEmbeddingMaintenance(root, async () => enabled,
+    (path, allowed) => service.maintainSourceEmbedding(path, allowed));
+  try {
+    await approveMaintainedEmbedding(root, source);
+    bridge.snapshot.allowanceTokens = 0;
+    await Promise.all([coordinator.wake(), coordinator.wake(), coordinator.wake()]);
+    assert.equal(accountReads, 1);
+    assert.equal(bridge.calls.length, 0);
+    await coordinator.wake(); // Registry writes from its own pending status are not new work.
+    assert.equal(accountReads, 1);
+    enabled = false;
+    bridge.snapshot.allowanceTokens = 100000;
+    await coordinator.wake(true);
+    assert.equal(accountReads, 1);
+    enabled = true;
+    await coordinator.wake(true);
+    assert.equal(accountReads, 2);
+    assert.equal(bridge.calls.length, 1);
+    await coordinator.wake();
+    assert.equal(bridge.calls.length, 1);
+    coordinator.dispose();
+    await coordinator.wake(true);
+    assert.equal(accountReads, 2);
+  } finally { coordinator.dispose(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("maintenance shutdown during provider work preserves paid inputs without publishing an index", async () => {
+  const { SourceEmbeddingMaintenance } = await import("../src/embedding/sourceEmbeddingMaintenance.js");
+  const root = await createProject(), source = "sources/alpha.md";
+  const bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
+  const coordinator = new SourceEmbeddingMaintenance(root, async () => true,
+    (path, allowed) => service.maintainSourceEmbedding(path, allowed));
+  try {
+    await approveMaintainedEmbedding(root, source);
+    const actual = bridge.embed.bind(bridge);
+    bridge.embed = async (projectRoot, request) => {
+      const result = await actual(projectRoot, request);
+      coordinator.dispose();
+      return result;
+    };
+    await coordinator.wake();
+    assert.equal((await service.embeddingStatus()).indexedSources, 0);
+    const record = (await readSourceRegistry(root)).sources[source]!;
+    assert.equal(record.activeOperations, undefined);
+    assert.equal(record.versions[record.currentVersion].domains.embedding.status, "pending");
+    bridge.embed = actual;
+    assert.equal((await service.maintainSourceEmbedding(source)).status, "finished");
+    assert.equal(bridge.calls.length, 1, "Resume must reuse the durable paid vector.");
+  } finally { coordinator.dispose(); await rm(root, { recursive: true, force: true }); }
+});
+
+
+test("bounded maintenance embeds and searches only approved mapped locations", async () => {
+  const root = await createProject(), source = "sources/alpha.md", bridge = new FakeBridge();
+  const service = new EditorLmEmbeddingService(root, bridge);
+  try {
+    const directory = ".editorlm/processed/limited";
+    await mkdir(path.join(root, directory), { recursive: true });
+    await writeFile(path.join(root, directory, "parsed-text.txt"), "Secret outside scope.\n\nAlpha approved evidence.\n\nAnother private paragraph.");
+    await writeFile(path.join(root, directory, "location-map.json"), JSON.stringify({ schemaVersion: 3, sourcePath: source,
+      entries: [1, 2, 3].map(page => ({ sourcePath: source, pageNumber: page, sourceLocation: `page[${page}]`, parsedTextLineStart: page * 2 - 1, parsedTextLineEnd: page * 2 - 1 })) }));
+    let registry = await readSourceRegistry(root);
+    Object.assign(registry.sources[source]!.lastProcessed, { parsedTextPath: `${directory}/parsed-text.txt`, locationMapPath: `${directory}/location-map.json` });
+    await writeFile(path.join(root, ".editorlm/state/source-registry.json"), JSON.stringify(registry));
+    await reportFixtureSource(root, source);
+    const managed = new ManagedToolService(root, async () => { throw new Error("Estimate must not run a processor"); });
+    const limitedScope = { [source]: { kind: "source_locations", versionId: registry.sources[source]!.currentVersion, locations: ["page[2]"] } };
+    const wholeEstimate = await managed.estimateEmbeddingTokens([source]);
+    const limitedEstimate = await managed.estimateEmbeddingTokens([source], limitedScope);
+    assert.equal(limitedEstimate.chunkCount, 1);
+    assert.ok(limitedEstimate.inputTokens < wholeEstimate.inputTokens);
+    assert.equal((await readdir(path.join(root, ".editorlm"))).some(name => name.startsWith("index.sqlite")), false);
+    assert.equal(bridge.calls.length, 0);
+    await assert.rejects(managed.estimateEmbeddingTokens([source], { [source]: { ...limitedScope[source], versionId: "v999" } }), /mapping/);
+    await approveMaintainedEmbedding(root, source);
+    registry = await readSourceRegistry(root);
+    registry.approvals["maintain-embedding"]!.scope = { kind: "source_locations", versionId: registry.sources[source]!.currentVersion, locations: ["page[2]"] };
+    await saveSourceRegistry(root, registry);
+    assert.equal((await service.maintainSourceEmbedding(source)).status, "finished");
+    assert.equal(bridge.calls.length, 1);
+    assert.deepEqual(bridge.calls[0]!.chunks, ["Alpha approved evidence."]);
+    const reopened = new EditorLmEmbeddingService(root, bridge);
+    const result = await reopened.semanticSearch("alpha", [source]);
+    assert.equal(result.results.length, 1);
+    assert.deepEqual(result.results[0]!.pages, [2]);
+    assert.equal(result.results[0]!.lineStart, 3);
+    assert.deepEqual(result.partialSources, [{ sourcePath: source, reasons: ["approved_locations_only"] }]);
+    assert.deepEqual(result.excludedSources, []);
+    assert.doesNotMatch(JSON.stringify(result.results), /Secret|private paragraph/);
+    const before = bridge.calls.length;
+    await writeFile(path.join(root, source), "New original content");
+    await processBasicTextSource(root, source);
+    assert.equal((await service.maintainSourceEmbedding(source)).status, "pending");
+    assert.equal(bridge.calls.length, before);
+    assert.equal((await service.semanticSearch("alpha", [source])).status, "no_eligible_candidates");
+    assert.equal(bridge.calls.length, before);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+
+test("expanded scope recovers an unsettled smaller batch before paying for added text", async () => {
+  const root = await createProject(), bridge = new FakeBridge();
+  const service = new EditorLmEmbeddingService(root, bridge);
+  try {
+    await service.projectStatus();
+    const first = await service.quoteEmbedding(["sources/alpha.md"]);
+    const actual = bridge.embed.bind(bridge);
+    let attempts = 0;
+    bridge.embed = async (projectRoot, request) => {
+      attempts++;
+      if (attempts <= 2) {
+        bridge.calls.push(request);
+        if (attempts === 1) throw new Error("lost completed response");
+        throw new EmbeddingBridgeError("request_already_completed", "Already billed.");
+      }
+      return actual(projectRoot, request);
+    };
+    await assert.rejects(service.embedSources(first.quoteId), /lost completed response/);
+    const expanded = await service.quoteEmbedding(["sources/alpha.md", "sources/beta.md"]);
+    const result = await service.embedSources(expanded.quoteId);
+    assert.equal(bridge.calls.length, 4);
+    assert.equal(bridge.calls[1]!.requestId, bridge.calls[0]!.requestId);
+    assert.equal(bridge.calls[2]!.recoveryOfRequestId, bridge.calls[0]!.requestId);
+    assert.deepEqual(bridge.calls[2]!.chunks, bridge.calls[0]!.chunks);
+    assert.equal(bridge.calls[3]!.chunks.length, 1);
+    assert.ok(!bridge.calls[0]!.chunks.includes(bridge.calls[3]!.chunks[0]!));
+    assert.equal(result.chargedTokens, 10);
+    assert.equal(result.embeddedChunks, 2);
+    assert.equal(result.reusedChunks, 0);
+    const index = new EmbeddingIndexStore(root);
+    try { assert.equal(index.allVectors().length, 2); } finally { index.close(); }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("narrowed scope starts a fresh current-scope request without resending excluded old text", async () => {
+  const root = await createProject(), bridge = new FakeBridge();
+  const service = new EditorLmEmbeddingService(root, bridge);
+  try {
+    await service.projectStatus();
+    const first = await service.quoteEmbedding(["sources/alpha.md", "sources/beta.md"]);
+    const actual = bridge.embed.bind(bridge);
+    let previouslyCharged = 0;
+    bridge.embed = async (projectRoot, request) => {
+      previouslyCharged += (await actual(projectRoot, request)).usage.chargedTokens;
+      throw new Error("lost response");
+    };
+    await assert.rejects(service.embedSources(first.quoteId), /lost response/);
+    bridge.embed = actual;
+    const narrowed = await service.quoteEmbedding(["sources/alpha.md"]);
+    const result = await service.embedSources(narrowed.quoteId);
+    assert.equal(bridge.calls.length, 2);
+    assert.notEqual(bridge.calls[1]!.requestId, bridge.calls[0]!.requestId);
+    assert.equal(bridge.calls[1]!.recoveryOfRequestId, undefined);
+    assert.deepEqual(bridge.calls[1]!.chunks, [bridge.calls[0]!.chunks[0]]);
+    assert.equal(result.embeddedChunks, 1);
+    assert.equal(previouslyCharged, 20);
+    assert.equal(result.chargedTokens, 10, "The fresh request may pay again for the still-approved text.");
+    const index = new EmbeddingIndexStore(root);
+    try { assert.equal(index.allVectors().length, 1); } finally { index.close(); }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+
+test("a new maintenance approval during provider work leaves reconciliation pending and retains paid vectors", async () => {
+  const root = await createProject(), source = "sources/alpha.md", bridge = new FakeBridge();
+  const service = new EditorLmEmbeddingService(root, bridge);
+  try {
+    await approveMaintainedEmbedding(root, source);
+    const actual = bridge.embed.bind(bridge);
+    bridge.embed = async (projectRoot, request) => {
+      const result = await actual(projectRoot, request);
+      const registry = await readSourceRegistry(root), record = registry.sources[source]!;
+      await updateSourceNavigation(root, source, await currentSourceVersion(root, source, record), {
+        approval: { id: "new-request", domains: ["embedding"], scope: { kind: "whole_source" },
+          contexts: [], maintainOnUpdate: true, requestQuote: "Keep this source indexed under this new request." },
+      });
+      return result;
+    };
+    assert.equal((await service.maintainSourceEmbedding(source)).status, "pending");
+    const index = new EmbeddingIndexStore(root);
+    try { assert.equal(index.allVectors().length, 0); } finally { index.close(); }
+    bridge.embed = actual;
+    assert.equal((await service.maintainSourceEmbedding(source)).status, "finished");
+    assert.equal(bridge.calls.length, 1, "The paid input is reused during current approval reconciliation.");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+
+test("missing indexed chunks report partial coverage while valid passages remain searchable and repair reuses paid inputs", async () => {
+  const root = await createProject(), source = "sources/alpha.md", bridge = new FakeBridge();
+  const service = new EditorLmEmbeddingService(root, bridge);
+  try {
+    await updateRegisteredSource(root, source, Array.from({ length: 25 }, (_, i) => `Alpha paragraph ${i} ${"x".repeat(800)}`).join("\n\n"));
+    await service.projectStatus();
+    await service.embedSources((await service.quoteEmbedding([source])).quoteId);
+    const index = new EmbeddingIndexStore(root);
+    const chunks = index.allVectors();
+    index.close();
+    assert.ok(chunks.length > 1);
+    const db = new DatabaseSync(path.join(root, ".editorlm/index.sqlite"));
+    try { db.prepare("DELETE FROM vectors WHERE chunk_id=?").run(chunks[0]!.id); } finally { db.close(); }
+    const result = await service.semanticSearch("alpha missing occurrence", [source], 20);
+    assert.equal(result.status, "ok");
+    assert.deepEqual(result.partialSources, [{ sourcePath: source, reasons: ["missing_current_chunks"] }]);
+    assert.deepEqual(result.excludedSources, []);
+    assert.equal(result.results.length, chunks.length - 1);
+    const calls = bridge.calls.length;
+    const repair = await service.quoteEmbedding([source]);
+    assert.equal(repair.changedChunkCount, 0);
+    await service.embedSources(repair.quoteId);
+    const complete = await service.semanticSearch("alpha missing occurrence", [source], 20);
+    assert.equal(complete.partialSources, undefined);
+    assert.equal(complete.results.length, chunks.length);
+    assert.equal(bridge.calls.length, calls);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });

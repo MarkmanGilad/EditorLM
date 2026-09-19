@@ -5,8 +5,8 @@
 The Accounts baseline, including capability authorization and the five signed
 1.4.0 publications, has been installed and verified. Do not replay historical
 migrations or reset it. Runtime rollout and authenticated acceptance are tracked
-in [Managed Service Deployment](../../Docs/Operations/Managed_Service_Deployment.md)
-and [Accounts execution evidence](../../Docs/Accounts_and_Billing/04_Execution_Evidence.md).
+in [the Project Book, chapter 8](../../Docs/Project_Book/08_Testing_Build_Installation_and_Operations.md)
+and [chapter 7](../../Docs/Project_Book/07_Hosted_Services_Auth_and_Data.md).
 
 Both medical skills and `/v1/impairment-schedule/lookup` require `X-EditorLM-Capability-Version` containing the exact installed release of `medical.il-disability`, in addition to base entitlement. Each request checks the release authorization RPC before loading protected content. Missing selection returns `409 capability_selection_required`; revoked releases are denied. All clients follow this contract: the application has no shipped legacy users and no compatibility exception is provided.
 
@@ -91,4 +91,4 @@ controller gated on tests, a production-container build and operator activation.
 For the one-time setup, custom-domain
 step, smoke test, rollback, and the VS Code task that versions, validates,
 commits, and pushes wording-only skill updates, follow
-`Docs/Operations/Managed_Service_Deployment.md`.
+`Docs/Project_Book/08_Testing_Build_Installation_and_Operations.md`.

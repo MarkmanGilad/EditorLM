@@ -10,7 +10,7 @@ description: Cloud-managed workflow for creating or revising a source-grounded w
 ## 1. Prepare
 
 1. Planning is recommended, not mandatory.
-2. Read an existing gap review when relevant; do not create one automatically.
+2. Read an existing gap review when relevant; do not create one automatically. Check current status for relied-on sources and apply Valid portions of sources in the workflow, including its single notice of the specific missing reviews, required summaries or canonical text. Valid text permits planning with appropriate qualifications.
 3. Load `editorlm-corpus`, then read Project Subject, corpus knowledge, and chosen starters or templates.
 4. Read one example only after user selection.
 

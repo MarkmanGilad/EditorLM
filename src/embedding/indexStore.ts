@@ -1,3 +1,5 @@
+import { checkedEmbeddingScope } from "./scopedChunks.js";
+import type { EmbeddingScope } from "./models.js";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -9,6 +11,7 @@ import { sha256 } from "./fingerprints.js";
 import type { SourceRevision } from "../shared/sourceState.js";
 
 export interface StoredVectorChunk extends EmbeddingChunk {
+  embeddingScope?: EmbeddingScope;
   sourceRevision: SourceRevision;
   vector: number[];
   model: string;
@@ -52,17 +55,18 @@ export class EmbeddingIndexStore {
   }
 
   saveQuote(quote: EmbeddingQuote, chunks: readonly EmbeddingChunk[], snapshot: AccountAllowanceSnapshot): void {
+    if (quote.sourceScopes && (Array.isArray(quote.sourceScopes) || Object.keys(quote.sourceScopes).some(source => !quote.sourcePaths.includes(source)))) throw new Error("Invalid quote source scopes.");
     const transaction = this.database.prepare("BEGIN IMMEDIATE");
     transaction.run();
     try {
       this.database.prepare(`INSERT INTO quotes
         (quote_id, created_at, expires_at, status, source_paths_json, source_set_fingerprint, chunk_count,
          changed_chunk_count, reused_chunk_count, input_tokens, model, pricing_version, snapshot_json,
-         query_authorization_hours)
-        VALUES (?, ?, ?, 'quoted', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+         query_authorization_hours, source_scopes_json)
+        VALUES (?, ?, ?, 'quoted', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(quote.quoteId, quote.createdAt, quote.expiresAt, JSON.stringify(quote.sourcePaths), quote.sourceSetFingerprint,
           quote.chunkCount, quote.changedChunkCount, quote.reusedChunkCount, quote.inputTokens, quote.model,
-          quote.pricingVersion, JSON.stringify(snapshot), 0);
+          quote.pricingVersion, JSON.stringify(snapshot), 0, quote.sourceScopes ? JSON.stringify(Object.fromEntries(Object.entries(quote.sourceScopes).map(([source, scope]) => [source, checkedEmbeddingScope(scope)]))) : null);
       const insert = this.database.prepare(`INSERT INTO quote_chunks
         (quote_id, chunk_id, source_path, source_fingerprint, ordinal, text, text_fingerprint, line_start, line_end,
          source_locations_json, page_start, page_end, pages_json, page_spans_json, input_tokens)
@@ -86,7 +90,10 @@ export class EmbeddingIndexStore {
     const sourcePaths = parseJson<string[]>(row.source_paths_json);
     const snapshot = parseJson<AccountAllowanceSnapshot>(row.snapshot_json);
     const inputTokens = Number(row.input_tokens);
+    const storedScopes = row.source_scopes_json === null ? undefined : parseJson<Record<string, unknown>>(row.source_scopes_json);
+    if (storedScopes && (typeof storedScopes !== "object" || Array.isArray(storedScopes) || Object.keys(storedScopes).some(source => !sourcePaths.includes(source)))) throw new Error("Invalid quote source scopes.");
     const quote: EmbeddingQuote = {
+      ...(storedScopes ? { sourceScopes: Object.fromEntries(Object.entries(storedScopes).map(([source, scope]) => [source, checkedEmbeddingScope(scope)])) } : {}),
       quoteId: String(row.quote_id), createdAt: String(row.created_at), expiresAt: String(row.expires_at), sourcePaths,
       sourceSetFingerprint: String(row.source_set_fingerprint), chunkCount: Number(row.chunk_count),
       changedChunkCount: Number(row.changed_chunk_count), reusedChunkCount: Number(row.reused_chunk_count),
@@ -129,7 +136,8 @@ export class EmbeddingIndexStore {
     return row?.vector_blob ? deserializeVector(row.vector_blob) : undefined;
   }
 
-  replaceSourceVectors(sourcePath: string, sourceFingerprint: string, chunks: readonly EmbeddingChunk[], vectors: readonly number[][], revision: SourceRevision): void {
+  replaceSourceVectors(sourcePath: string, sourceFingerprint: string, chunks: readonly EmbeddingChunk[], vectors: readonly number[][], revision: SourceRevision, embeddingScope?: EmbeddingScope): void {
+    if (embeddingScope) checkedEmbeddingScope(embeddingScope);
     if (chunks.length !== vectors.length) throw new Error("Embedding vector count does not match the chunk count.");
     if (!revision?.sourceId || !/^v[1-9]\d*$/.test(revision.versionId) || !/^[a-f0-9]{64}$/.test(revision.sourceSha256)
       || !Number.isSafeInteger(revision.canonicalRevision) || revision.canonicalRevision < 1) throw new Error("Embedding publication requires a registered source revision.");
@@ -146,10 +154,10 @@ export class EmbeddingIndexStore {
       for (const old of oldIds) {
         if (!retainedIds.has(String(old.chunk_id))) this.database.prepare("DELETE FROM chunks WHERE chunk_id=?").run(String(old.chunk_id));
       }
-      this.database.prepare(`INSERT INTO sources (source_id, source_path, source_revision_json, source_fingerprint, indexed_at, model)
-        VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(source_id) DO UPDATE SET source_path=excluded.source_path,
+      this.database.prepare(`INSERT INTO sources (source_id, source_path, source_revision_json, source_fingerprint, indexed_at, model, embedding_scope_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(source_id) DO UPDATE SET source_path=excluded.source_path,
         source_revision_json=excluded.source_revision_json, source_fingerprint=excluded.source_fingerprint,
-        indexed_at=excluded.indexed_at, model=excluded.model`).run(revision.sourceId, sourcePath, JSON.stringify(revision), sourceFingerprint, new Date().toISOString(), embeddingModel);
+        indexed_at=excluded.indexed_at, model=excluded.model, embedding_scope_json=excluded.embedding_scope_json`).run(revision.sourceId, sourcePath, JSON.stringify(revision), sourceFingerprint, new Date().toISOString(), embeddingModel, embeddingScope ? JSON.stringify(embeddingScope) : null);
       const chunkInsert = this.database.prepare(`INSERT INTO chunks
         (chunk_id, source_id, source_path, source_fingerprint, ordinal, text, text_fingerprint, line_start, line_end, source_locations_json,
          page_start, page_end, pages_json, page_spans_json, input_tokens)
@@ -178,10 +186,10 @@ export class EmbeddingIndexStore {
 
   allVectors(scope?: readonly string[]): StoredVectorChunk[] {
     const where = scope?.length ? `WHERE c.source_path IN (${scope.map(() => "?").join(",")})` : "";
-    const rows = this.database.prepare(`SELECT c.*, s.source_revision_json, v.model, v.vector_blob FROM chunks c
+    const rows = this.database.prepare(`SELECT c.*, s.source_revision_json, s.embedding_scope_json, v.model, v.vector_blob FROM chunks c
       JOIN sources s ON s.source_id=c.source_id JOIN vectors v ON v.chunk_id=c.chunk_id ${where}`)
       .all(...(scope ?? [])) as Record<string, unknown>[];
-    return rows.map((row) => ({ ...rowToChunk(row), sourceRevision: parseJson<SourceRevision>(row.source_revision_json), model: String(row.model), vector: deserializeVector(row.vector_blob as Uint8Array) }));
+    return rows.map((row) => ({ ...rowToChunk(row), ...(row.embedding_scope_json === null ? {} : { embeddingScope: checkedEmbeddingScope(parseJson(row.embedding_scope_json)) }), sourceRevision: parseJson<SourceRevision>(row.source_revision_json), model: String(row.model), vector: deserializeVector(row.vector_blob as Uint8Array) }));
   }
 
   indexedSources(): Array<{ sourcePath: string; sourceFingerprint: string; sourceRevision: SourceRevision }> {
@@ -227,6 +235,33 @@ export class EmbeddingIndexStore {
       chargedTokens: Number(row.charged_tokens),
       status: String(row.status) as StoredJobBatch["status"],
     } : undefined;
+  }
+
+  /** A renewed quote is not a new paid operation when an identical ordered
+   * provider input already has an unsettled durable request. Occurrence IDs and
+   * locations may differ; only exact text under the same model is reusable. */
+  findUnsettledBatch(chunks: readonly EmbeddingChunk[]): StoredJobBatch | undefined {
+    return this.unsettledInputs().find(({ chunks: input }) => input.length === chunks.length
+      && input.every((chunk, i) => chunk.text === chunks[i]!.text && chunk.textFingerprint === chunks[i]!.textFingerprint))?.job;
+  }
+
+  /** Original provider membership is immutable, even when a new quote batches differently. */
+  unsettledInputs(): { job: StoredJobBatch; chunks: EmbeddingChunk[] }[] {
+    const rows = this.database.prepare(`SELECT j.quote_id, j.batch_ordinal FROM job_batches j
+      JOIN quotes q ON q.quote_id=j.quote_id
+      WHERE j.status <> 'completed' AND q.model=? ORDER BY j.updated_at DESC`).all(embeddingModel) as Record<string, unknown>[];
+    const seen = new Set<string>();
+    return rows.flatMap(row => {
+      const job = this.loadJobBatch(String(row.quote_id), Number(row.batch_ordinal))!;
+      if (seen.has(job.requestId)) return [];
+      seen.add(job.requestId);
+      const saved = this.loadQuote(job.quoteId);
+      if (!saved) throw new Error("Unsettled embedding request lost its quoted input.");
+      const byId = new Map(saved.chunks.map(chunk => [chunk.id, chunk]));
+      const chunks = job.chunkIds.map(id => byId.get(id));
+      if (chunks.some(chunk => !chunk)) throw new Error("Unsettled embedding request membership is corrupt.");
+      return [{ job, chunks: chunks as EmbeddingChunk[] }];
+    });
   }
 
   persistBatchVectors(batch: StoredJobBatch, chunks: readonly EmbeddingChunk[], vectors: readonly number[][], usage: EmbeddingUsage): void {
@@ -324,7 +359,7 @@ export class EmbeddingIndexStore {
     if (version && Number(version) !== embeddingIndexSchemaVersion) throw new Error("Unsupported pre-release local index. Use a new test project; existing source files are unchanged.");
     this.database.exec(`
       CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS sources (source_id TEXT PRIMARY KEY, source_path TEXT NOT NULL, source_revision_json TEXT NOT NULL, source_fingerprint TEXT NOT NULL, indexed_at TEXT NOT NULL, model TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS sources (source_id TEXT PRIMARY KEY, source_path TEXT NOT NULL, source_revision_json TEXT NOT NULL, source_fingerprint TEXT NOT NULL, indexed_at TEXT NOT NULL, model TEXT NOT NULL, embedding_scope_json TEXT);
       CREATE INDEX IF NOT EXISTS sources_path ON sources(source_path);
       CREATE TABLE IF NOT EXISTS chunks (
         chunk_id TEXT PRIMARY KEY, source_id TEXT NOT NULL REFERENCES sources(source_id) ON DELETE CASCADE, source_path TEXT NOT NULL,
@@ -348,7 +383,7 @@ export class EmbeddingIndexStore {
         quote_id TEXT PRIMARY KEY, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, status TEXT NOT NULL,
         source_paths_json TEXT NOT NULL, source_set_fingerprint TEXT NOT NULL, chunk_count INTEGER NOT NULL,
         changed_chunk_count INTEGER NOT NULL, reused_chunk_count INTEGER NOT NULL, input_tokens INTEGER NOT NULL,
-        model TEXT NOT NULL, pricing_version TEXT NOT NULL, snapshot_json TEXT NOT NULL, query_authorization_hours INTEGER NOT NULL
+        model TEXT NOT NULL, pricing_version TEXT NOT NULL, snapshot_json TEXT NOT NULL, query_authorization_hours INTEGER NOT NULL, source_scopes_json TEXT
       );
       CREATE TABLE IF NOT EXISTS quote_chunks (
         quote_id TEXT NOT NULL REFERENCES quotes(quote_id) ON DELETE CASCADE, chunk_id TEXT NOT NULL,

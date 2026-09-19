@@ -10,6 +10,7 @@ export interface SourceReconciliationState {
   absenceTimer?: ReturnType<typeof setTimeout>;
   missingSince?: Map<string, number>;
   disposed?: boolean;
+  onReconciled?: (root: string) => Promise<void>;
   run: Promise<void>;
   pending: Map<string, SourceWatcherChange>;
   registrationOptions?: SourceRegistrationOptions;
@@ -72,6 +73,7 @@ async function runSourceReconciliation(
         .catch(error => reportSourceReconciliationError(error));
     }, delay);
   }
+  if (!state.disposed) await state.onReconciled?.(root.fsPath);
   provider.refresh();
 }
 

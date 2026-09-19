@@ -5,6 +5,8 @@ import * as path from "node:path";
 import { tmpdir } from "node:os";
 import { ManagedToolService, ManagedToolError, managedProcessDiagnostic } from "../src/tools/managedToolService.js";
 import { publicError } from "../src/shared/publicError.js";
+import { processBasicTextSource } from "../src/sources/basicProcessing.js";
+import { waitForSourceProcessing } from "./sourceProcessingFixtures.js";
 
 test("process diagnostics distinguish causes and survive the public error boundary", () => {
   const cases: Array<[Record<string, unknown>, string]> = [
@@ -29,7 +31,7 @@ test("process diagnostics distinguish causes and survive the public error bounda
   assert.match(managedProcessDiagnostic("extract-source.py", { code: 17 }).message, /exit code 17/);
 });
 
-test("real Python failure retains its cause when corpus refresh also fails", async t => {
+test("queued Python failure retains its cause when corpus refresh is unavailable", async t => {
   if (process.platform !== "win32") return t.skip("Windows installed runtime integration");
   const python = path.join(process.env.LOCALAPPDATA ?? "", "EditorLM/runtime/python-3.12.10/Scripts/python.exe");
   if (!await fs.access(python).then(() => true, () => false)) return t.skip("Private runtime unavailable");
@@ -39,13 +41,16 @@ test("real Python failure retains its cause when corpus refresh also fails", asy
   await fs.mkdir(path.join(root, ".editorlm/knowledge"), { recursive: true });
   await fs.writeFile(path.join(root, ".editorlm/knowledge/corpus"), "block corpus refresh");
   await fs.writeFile(path.join(root, ".editorlm/tools/extract-source.py"), "raise FileNotFoundError('private source path')\n");
+  await fs.mkdir(path.join(root, "sources"));
+  await fs.writeFile(path.join(root, "sources/failure.pdf"), "Synthetic source; failing worker never reads it");
+  await processBasicTextSource(root, "sources/failure.pdf");
   const service = new ManagedToolService(root, async () => {});
-  await assert.rejects(service.extractSource("sources/missing.pdf"), error => {
-    const result = publicError(error, "tool_error");
-    assert.equal(result.code, "managed_file_missing");
-    assert.match(result.message, /not found/);
-    assert.match(result.message, /refresh/i);
-    assert.doesNotMatch(result.message, /private source path/);
-    return true;
-  });
+  const response = await service.extractSource("sources/failure.pdf") as { status: string };
+  assert.ok(["queued", "started"].includes(response.status));
+  const record = await waitForSourceProcessing(root, "sources/failure.pdf");
+  assert.equal(record.versions[record.currentVersion]!.domains.extraction.status, "failed");
+  const result = (await service.sourceProcessingStatus("sources/failure.pdf")).sources[0]!;
+  assert.equal(result.errorCode, "managed_file_missing");
+  assert.match(result.error!, /not found/);
+  assert.doesNotMatch(result.error!, /private source path/);
 });

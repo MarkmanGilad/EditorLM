@@ -28,12 +28,47 @@ def _relative_artifact_path(value):
             and all(part and part not in ('.', '..') for part in value.split('/')))
 
 
+def valid_active_source_operations(value):
+    if not isinstance(value, dict):
+        return False
+    keys = {'operationId', 'ownerId', 'ownerPid', 'sourceId', 'versionId', 'sourceSha256', 'canonicalRevision', 'startedAt', 'heartbeatAt'}
+    for domain, item in value.items():
+        if (domain not in DOMAINS or not isinstance(item, dict) or set(item) != keys
+                or any(not isinstance(item.get(key), str) or not item[key].strip() or len(item[key]) > 128 for key in ('operationId', 'ownerId', 'sourceId'))
+                or type(item['ownerPid']) is not int or not 0 < item['ownerPid'] <= MAX_INTEGER
+                or not isinstance(item['versionId'], str) or not re.fullmatch('v[1-9][0-9]*', item['versionId'])
+                or not _hash(item['sourceSha256']) or type(item['canonicalRevision']) is not int
+                or not 0 <= item['canonicalRevision'] <= MAX_INTEGER):
+            return False
+        try:
+            if datetime.fromisoformat(item['heartbeatAt'].replace('Z', '+00:00')) < datetime.fromisoformat(item['startedAt'].replace('Z', '+00:00')):
+                return False
+        except (ValueError, TypeError, AttributeError):
+            return False
+    return True
+
+
+def assert_source_operation(record, domain, expected):
+    active = record.get('activeOperations', {}).get(domain)
+    if not active or any(active.get(key) != expected.get(key) for key in ('operationId', 'ownerId', 'ownerPid')):
+        raise ValueError('Source operation ownership changed; publication rejected.')
+    assert_source_revision(record, active)
+    assert_source_revision(record, expected)
+
 def valid_source_lifecycle(value):
     if (not isinstance(value, dict) or not isinstance(value.get('sourceId'), str)
             or not value['sourceId'].strip() or len(value['sourceId']) > 128
             or not isinstance(value.get('versions'), dict) or not value['versions']
             or not isinstance(value.get('currentVersion'), str) or not re.fullmatch('v[1-9][0-9]*', value['currentVersion'])
             or not isinstance(value.get('maintenance'), dict) or not isinstance(value['maintenance'].get('approvalRefs'), dict)):
+        return False
+    if 'ocrLanguageSelection' in value:
+        languages = value['ocrLanguageSelection']
+        if (not isinstance(languages, list) or not 1 <= len(languages) <= 12
+                or any(not isinstance(code, str) or not re.fullmatch('[a-z]{3}(?:_[a-z]{3,8})?', code) for code in languages)
+                or len(set(languages)) != len(languages)):
+            return False
+    if 'activeOperations' in value and not valid_active_source_operations(value['activeOperations']):
         return False
     maximum = 0
     for version_id, version in value['versions'].items():
@@ -78,6 +113,11 @@ def valid_source_approval(value):
     try:
         datetime.fromisoformat(value['approvedAt'].replace('Z', '+00:00'))
     except ValueError:
+        return False
+    replacements = value.get('replacesApprovalIds')
+    if 'replacesApprovalIds' in value and (not isinstance(replacements, list) or not replacements
+            or any(not isinstance(item, str) or not re.fullmatch('[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}', item) for item in replacements)
+            or len(set(replacements)) != len(replacements)):
         return False
     scope = value.get('scope')
     if not isinstance(scope, dict):
@@ -187,7 +227,7 @@ def _validate_domain_state(value):
         raise ValueError('Invalid source domain state.')
 
 
-def publish_canonical_revision(record, expected, publication, completion):
+def publish_canonical_revision(record, expected, publication, completion, *, renew_revision=False):
     assert_source_revision(record, expected)
     if (not _hash(publication.get('canonicalTextSha256'))
             or any(publication.get(key) is not None and not _hash(publication[key]) for key in ('locationMapSha256', 'locationsSha256'))):
@@ -198,14 +238,14 @@ def publish_canonical_revision(record, expected, publication, completion):
         raise ValueError('Invalid canonical publication artifacts.')
     _validate_domain_state(completion)
     version = record['versions'][record['currentVersion']]
-    changed = version['canonicalTextSha256'] != publication['canonicalTextSha256'] or version['locationsSha256'] != publication['locationsSha256']
+    changed = renew_revision or version['canonicalTextSha256'] != publication['canonicalTextSha256'] or version['locationsSha256'] != publication['locationsSha256']
     if changed:
         if version['canonicalRevision'] >= MAX_INTEGER:
             raise ValueError('Canonical revision counter exhausted.')
         version['canonicalRevision'] += 1
         if version['domains']['summary']['status'] != 'not_required':
-            version['domains']['summary'] = _state('pending', 'Canonical text or locations changed.')
-        version['domains']['embedding'] = _state('pending', 'Canonical text or locations changed; reconcile the index.')
+            version['domains']['summary'] = _state('pending', 'Canonical publication changed.')
+        version['domains']['embedding'] = _state('pending', 'Canonical publication changed; reconcile the index.')
     version.update(publication)
     if 'locationMapPath' not in publication:
         version.pop('locationMapPath', None)

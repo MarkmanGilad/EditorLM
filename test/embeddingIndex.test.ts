@@ -197,3 +197,32 @@ test("pre-release indexes are rejected without overwriting their data", async ()
     await rm(root, { recursive: true, force: true });
   }
 });
+
+
+test("bounded quote and indexed source scopes survive reopening without becoming whole-source", async () => {
+  const { chunkApprovedScope } = await import("../src/embedding/scopedChunks.js");
+  const root = await mkdtemp(path.join(tmpdir(), "editorlm-index-scope-"));
+  let store = new EmbeddingIndexStore(root);
+  try {
+    const scope = { kind: "source_locations" as const, versionId: "v1", locations: ["paragraph[1]"] };
+    const chunks = chunkApprovedScope(source, scope);
+    const snapshot: AccountAllowanceSnapshot = { schemaVersion: 1, fetchedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 60000).toISOString(),
+      accountStatus: "active", allowanceTokens: 10000, usedTokens: 0, reservedTokens: 0, model: "text-embedding-3-large", pricingVersion: "test-v1" };
+    const quote: EmbeddingQuote = { quoteId: "bounded-scope", createdAt: snapshot.fetchedAt, expiresAt: snapshot.expiresAt,
+      sourcePaths: [source.relativePath], sourceScopes: { [source.relativePath]: scope }, sourceSetFingerprint: "set", chunkCount: chunks.length,
+      changedChunkCount: chunks.length, reusedChunkCount: 0, inputTokens: chunks.reduce((n, chunk) => n + chunk.inputTokens, 0),
+      allowanceRemainingBefore: 10000, allowanceRemainingAfterMaximum: 9000, model: snapshot.model, pricingVersion: snapshot.pricingVersion };
+    store.saveQuote(quote, chunks, snapshot);
+    store.replaceSourceVectors(source.relativePath, source.sourceFingerprint, chunks, chunks.map(() => [1, 0]), source.sourceRevision!, scope);
+    store.close(); store = new EmbeddingIndexStore(root);
+    assert.deepEqual(store.loadQuote(quote.quoteId)!.quote.sourceScopes, quote.sourceScopes);
+    assert.deepEqual(store.allVectors()[0]!.embeddingScope, scope);
+    assert.equal(store.allVectors()[0]!.lineStart, 3);
+    assert.doesNotMatch(store.allVectors()[0]!.text, /Second paragraph/);
+    assert.throws(() => store.saveQuote({ ...quote, quoteId: "bad", sourceScopes: { "sources/other.md": scope } }, chunks, snapshot), /source scopes/);
+    assert.equal(store.loadQuote("bad"), undefined);
+    assert.throws(() => store.replaceSourceVectors(source.relativePath, source.sourceFingerprint, chunks, [[1, 0]], source.sourceRevision!,
+      { ...scope, locations: [] }), /Invalid stored embedding scope/);
+    assert.deepEqual(store.allVectors()[0]!.embeddingScope, scope);
+  } finally { store.close(); await rm(root, { recursive: true, force: true }); }
+});

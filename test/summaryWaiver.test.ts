@@ -212,12 +212,13 @@ test("signed identity is read without service, installed asset or writes and is 
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("unconverted managed status does not acquire the registry lock or hash source bytes", async t => {
+test("managed status checks automatically extracted bytes without mutating registry or acquiring its lock", async t => {
   const { root, version } = await fixture();
   try {
     const registry = await readSourceRegistry(root);
     applyManagedSummaryRequirement(registry.sources[source]!, { packageId: "medical.il-disability", packageVersion: "1.0.0", sourceVersion: "1.0.0", sha256: version.sourceSha256 });
     await saveSourceRegistry(root, registry);
+    const before = await readFile(join(root, registryRelative), "utf8");
     const nodeFs = require("node:fs/promises");
     const mkdirOriginal = nodeFs.mkdir;
     let locks = 0;
@@ -232,7 +233,8 @@ test("unconverted managed status does not acquire the registry lock or hash sour
     assert.equal((await readCorpusProcessingStatus(root)).processedSources, 0);
     assert.equal((await readCorpusProcessingStatus(root)).processedSources, 0);
     assert.equal(locks, 0);
-    assert.equal(hashes, 0);
+    assert.ok(hashes > 0, "Automatic extraction is verified even before source completion.");
+    assert.equal(await readFile(join(root, registryRelative), "utf8"), before);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

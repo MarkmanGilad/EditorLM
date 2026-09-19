@@ -10,8 +10,10 @@ import json
 import os
 import platform
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -177,7 +179,7 @@ def language_data_provenance(tessdata, languages):
             for code in sorted(set([*languages.split("+"), "osd"]))]
 
 
-def run_tesseract(command, tessdata, arguments, cwd=None):
+def _invoke_tesseract(command, tessdata, arguments, cwd=None):
     result = subprocess.run(
         command + arguments,
         capture_output=True,
@@ -191,6 +193,32 @@ def run_tesseract(command, tessdata, arguments, cwd=None):
         detail = clean(result.stderr or result.stdout)[:500]
         raise RuntimeError(f"Tesseract OCR failed: {detail or 'unknown error'}")
     return result
+
+
+def run_tesseract(command, tessdata, arguments, cwd=None):
+    # Tesseract's Windows file APIs do not reliably support long paths, even
+    # when Python can create the artifact directories. Keep final paths intact;
+    # stage only this invocation's input/output in the project's temporary area.
+    image_path = Path(cwd or Path.cwd()) / arguments[0]
+    output_base = None if arguments[1] == "stdout" else Path(cwd or Path.cwd()) / arguments[1]
+    paths = [image_path, *([output_base] if output_base else [])]
+    if sys.platform != "win32" or all(len(str(value.resolve())) < 240 for value in paths):
+        return _invoke_tesseract(command, tessdata, arguments, cwd)
+    temporary_root = Path(cwd or Path.cwd()) / ".editorlm" / "tmp"
+    temporary_root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="ocr-", dir=temporary_root) as temporary:
+        stage = Path(temporary)
+        if len(str(stage / "input.png")) >= 240:
+            raise RuntimeError("The project path is too long for the installed Windows OCR engine. Use a shorter project path.")
+        shutil.copyfile(image_path, stage / "input.png")
+        staged_arguments = ["input.png", "stdout" if output_base is None else "output", *arguments[2:]]
+        result = _invoke_tesseract(command, tessdata, staged_arguments, stage)
+        if output_base is not None:
+            for suffix in (".txt", ".tsv"):
+                generated = stage / ("output" + suffix)
+                if generated.is_file():
+                    shutil.copyfile(generated, output_base.with_suffix(suffix))
+        return result
 
 
 def relative_tesseract_path(project_root, path):
@@ -406,6 +434,8 @@ def build_review_queue(project_root, manifest, corrections):
 
 
 def review_markdown(source, queue, complete=False, unresolved=0):
+    if not queue and not complete:
+        return f"# Readable Text Review\n\nSource: {source}\n\nNo required OCR review items. This is not visual verification; independent appearance obligations remain in source coverage.\n"
     if complete:
         suffix = f" with {unresolved} unresolved page(s)" if unresolved else ""
         return f"# Readable Text Review\n\nReview complete{suffix}. The canonical reviewed text is parsed-text.txt.\n"
@@ -545,7 +575,10 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
     # Previously published metadata and decisions remain immutable across reruns.
     # Raw page outputs can still be reused by their existing registered paths.
     if ocr_root.exists():
-        ocr_root = ocr_root / 'runs' / uuid.uuid4().hex
+        # Keep reruns beside the runtime cache rather than nesting another
+        # generation beneath its long signature. Windows Tesseract can return
+        # success without output when the resulting absolute path is too long.
+        ocr_root = ocr_root.parent / ('run-' + uuid.uuid4().hex)
         manifest_path = ocr_root / 'manifest.json'
     retained_decisions = {}
 
@@ -913,7 +946,10 @@ def complete_review(project_root, relative_path, original, registry, publish_pen
         "ocrManifestPath": relative_artifact(project_root, ocr_root / "manifest.json"),
         "entries": entries,
     })
-    manifest["reviewStatus"] = ("required" if missing else "ready-to-complete") if publish_pending else ("complete-with-limitations" if unresolved else "complete")
+    # An empty review queue needs no agent publication step. This closes only
+    # OCR obligations; page provenance and independent appearance gaps remain.
+    no_review_required = publish_pending and not required and not unresolved
+    manifest["reviewStatus"] = "complete" if no_review_required else (("required" if missing else "ready-to-complete") if publish_pending else ("complete-with-limitations" if unresolved else "complete"))
     if publish_pending:
         manifest.pop("reviewCompletedAt", None)
     else:
@@ -923,7 +959,7 @@ def complete_review(project_root, relative_path, original, registry, publish_pen
     stats = original.stat()
     now = utc_now()
     pending = (registry["sources"].get(relative_path) or {}).get("ocrPending")
-    outcome = ("review-required" if missing else "review-ready") if publish_pending else "processed"
+    outcome = ("review-required" if missing else "review-ready") if publish_pending and not no_review_required else "processed"
     next_record = {
         **registry['sources'][relative_path],
         "format": "pdf" if original.suffix.lower() == ".pdf" else "image",

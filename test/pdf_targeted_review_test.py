@@ -52,14 +52,14 @@ def fixture(root, commands, form=False, crop=(20, 30, 580, 760), rotation=0):
 
 
 @contextmanager
-def reviewed_ocr_fixture(status='corrected', rotation=0, publish_review=True):
+def reviewed_ocr_fixture(status='corrected', rotation=0, publish_review=True, low_words=21, independent_image=False):
     spec = importlib.util.spec_from_file_location('ocr_recovery', Path(__file__).resolve().parents[1] / 'resources/project-shell/tools/ocr-source.py')
     ocr = importlib.util.module_from_spec(spec); spec.loader.exec_module(ocr)
     with tempfile.TemporaryDirectory() as directory, ExitStack() as mocks:
         root = Path(directory); (root / 'sources').mkdir()
-        source = fixture(root / 'sources', b'q 560 0 0 730 20 30 cm /I Do Q')
+        source = fixture(root / 'sources', b'q 100 0 0 100 20 30 cm /I Do Q' if independent_image else b'q 560 0 0 730 20 30 cm /I Do Q')
         relative = source.relative_to(root).as_posix()
-        words = [{'text': 'word', 'confidence': 69 if i < 21 else 99} for i in range(100)]
+        words = [{'text': 'word', 'confidence': 69 if i < low_words else 99} for i in range(100)]
         def render(_source, _number, target):
             from PIL import Image
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -90,12 +90,32 @@ def reviewed_ocr_fixture(status='corrected', rotation=0, publish_review=True):
         correction = dict(sourceBinding=ocr.source_content_binding(record), itemId='page-0001', status=status, textOrigin='original_verified')
         if status == 'corrected': correction['reviewedText'] = 'Verified corrected transcription that must survive recovery.'
         if status == 'unresolved': correction.update(reviewedText='Partly read transcription.', note='One word still needs review.')
-        (root / record['ocrPending']['correctionsPath']).write_text(json.dumps(correction) + '\n')
+        if low_words > 20:
+            (root / record['ocrPending']['correctionsPath']).write_text(json.dumps(correction) + '\n')
         if publish_review: ocr.complete_review(root, relative, source, registry)
         yield root, source, relative, registry, ocr, renderer, recognizer
 
 
 class TargetedPdfTests(unittest.TestCase):
+    def test_zero_ocr_obligations_close_without_claiming_visual_review(self):
+        for independent_image in (False, True):
+            with self.subTest(independent_image=independent_image), reviewed_ocr_fixture(
+                    publish_review=False, low_words=20, independent_image=independent_image) as (root, source, relative, registry, ocr, *_):
+                record = json.loads((root / '.editorlm/state/source-registry.json').read_text())['sources'][relative]
+                processed = record['lastProcessed']
+                self.assertEqual(processed['ocrReviewStatus'], 'complete')
+                self.assertEqual(processed['ocrRequiredReviewCount'], 0)
+                self.assertEqual(processed['ocrRecordedDecisionCount'], 0)
+                self.assertTrue(processed['kind'].endswith('-unreviewed'))
+                self.assertNotIn('ocrPending', record)
+                self.assertEqual(record['versions']['v1']['domains']['completion']['status'],
+                                 'pending' if independent_image else 'not_required')
+                manifest = json.loads((root / processed['ocrManifestPath']).read_text())
+                self.assertNotIn('reviewCompletedAt', manifest)
+                locations = json.loads((root / processed['locationMapPath']).read_text())
+                self.assertTrue(all(entry.get('visualReviewStatus') != 'verified' for entry in locations['entries']))
+                self.assertIn('Original machine transcription', (root / processed['parsedTextPath']).read_text())
+
     def test_attachment_holders_cover_pages_annotations_structure_and_external_specs_without_reading_payloads(self):
         with tempfile.TemporaryDirectory() as directory:
             source = fixture(directory, b'')

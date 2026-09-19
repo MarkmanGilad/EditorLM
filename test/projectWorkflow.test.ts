@@ -1899,6 +1899,7 @@ test("EditorLM contributes its setup and registration-status view in its own Act
     activationEvents: string[];
     scripts: Record<string, string>;
     extensionDependencies: string[];
+    extensionPack: string[];
     dependencies?: Record<string, string>;
     contributes: {
       customEditors?: Array<{ viewType: string; displayName: string; selector: Array<{ filenamePattern: string }> }>;
@@ -1929,7 +1930,10 @@ test("EditorLM contributes its setup and registration-status view in its own Act
   assert.ok(!manifest.extensionDependencies.includes("KunalPathak.safe-pdf-viewer"));
   assert.ok(manifest.extensionDependencies.includes("editorlm.office-open-xml-viewer"));
   assert.ok(!manifest.extensionDependencies.includes("silurus.office-open-xml-viewer"));
-  assert.ok(manifest.extensionDependencies.includes("pdconsec.vscode-print"));
+  assert.ok(!manifest.extensionDependencies.includes("pdconsec.vscode-print"));
+  assert.ok(!manifest.extensionDependencies.includes("editorlm.rtf-markdown-editor"));
+  assert.ok(manifest.extensionPack.includes("pdconsec.vscode-print"));
+  assert.ok(manifest.extensionPack.includes("editorlm.rtf-markdown-editor"));
   assert.deepEqual(manifest.contributes.customEditors, [{
     viewType: "editorlm.pdfView",
     displayName: "EditorLM PDF Viewer",

@@ -1,9 +1,14 @@
+import { assertCanonicalWriterAvailable } from "../sources/sourceRegistry.js";
+import { enqueueAutomaticSourceExtraction } from "../sources/automaticSourceExtraction.js";
+import { SourceProcessingQueue } from "../sources/sourceProcessingQueue.js";
+import { registeredProcessingRequest, sourceOcrLanguages, type SourceProcessingRequest } from "../sources/sourceProcessingRequests.js";
+import type { SourceOperation } from "../shared/sourceOperations.js";
 import { currentExtractionVersion, sourceCoverageComplete, currentXlsxInventoryBinding, coverageDomains, coverageAdapter } from "../shared/sourceCoverage.js";
 import { submitSourceCoverage } from "../sources/sourceCoverage.js";
 import { inspectCanonicalTextReadiness } from "../sources/canonicalTextReadiness.js";
-import { sourceStateSnapshot, sourceRevision, sourceContentBinding, sameSourceContentBinding, maintenanceApprovals, sourceDomains, type SourceApproval, type SourceLifecycle } from "../shared/sourceState.js";
+import { agentMaintenanceTasks, sourceStateSnapshot, sourceRevision, sourceContentBinding, sameSourceContentBinding, maintenanceApprovals, sourceDomains, type SourceApproval, type SourceLifecycle } from "../shared/sourceState.js";
 import { notebookOutputLimits, visualCoverageComplete } from "../shared/visualSourceContract.js";
-import { getVisualReview, submitVisualReview } from "../sources/visualReview.js";
+import { getVisualReview, submitVisualReview, getOptionalReview, submitOptionalReview } from "../sources/visualReview.js";
 import { getLinkedImageReview } from "../sources/linkedImageReview.js";
 import { loadPdfReviewState, publishPdfAppearance } from "../sources/pdfReview.js";
 import { projectPdfReview } from "../shared/pdfReview.js";
@@ -22,7 +27,7 @@ import { readProjectLayoutVersion } from "../core/projectLayout.js";
 import { collectSourceInventory, readSourcePathCollisions, pathCollisionStatus } from "../sources/sourceDiscovery.js";
 import { getSourceFormat, isDirectTextSourcePath } from "../shared/sourceFormats.js";
 import { loadEmbeddableSources } from "../embedding/projectCorpus.js";
-import { chunkSource } from "../embedding/chunker.js";
+import { chunkApprovedScope, checkedEmbeddingSourceScopes } from "../embedding/scopedChunks.js";
 import { evidenceSelectionError, evidencePdfDiagnostic } from "./evidenceSelection.js";
 import { readProjectSettings } from "../core/projectSettings.js";
 import { validateOcrLanguages } from "../core/languages.js";
@@ -55,6 +60,7 @@ export interface SourcePageOpener {
 }
 
 export interface SourceStatusItem {
+  agentMaintenance?: { canonicalTextUsable: boolean; tasks: ReturnType<typeof agentMaintenanceTasks> };
   approvals?: Record<string, SourceApproval>;
   maintenanceScopes?: Record<string, ReturnType<typeof maintenanceApprovals>>;
   sourceState?: ReturnType<typeof sourceStateSnapshot>;
@@ -65,6 +71,13 @@ export interface SourceStatusItem {
   refreshError?: string; errorCode?: string; error?: string; nextAction?: string;
   nextActionArgs?: Record<string, unknown>; record?: RegistryRecord;
   summaryPaths?: { combined?: string; contexts?: string }; refreshChanges?: string[];
+}
+
+const processingQueues = new Map<string, SourceProcessingQueue>();
+
+export function disposeSourceProcessingQueues(): void {
+  for (const queue of processingQueues.values()) queue.dispose();
+  processingQueues.clear();
 }
 
 export class ManagedToolService {
@@ -96,6 +109,7 @@ export class ManagedToolService {
       if (job?.status === "running" && job.pid && processExists(job.pid)) {
         return { path: sourcePath, format: getSourceFormat(sourcePath), state: "processing", nextAction: "editorlm_get_source_processing_status" };
       }
+      if (job?.status === "queued") return { path: sourcePath, format: getSourceFormat(sourcePath), state: "queued", nextAction: "editorlm_get_source_processing_status" };
       const record = records[sourcePath];
       const processed = record?.lastProcessed;
       const outcome = record?.lastAttempt?.outcome;
@@ -149,6 +163,8 @@ export class ManagedToolService {
         const textReadiness = await inspectCanonicalTextReadiness(this.projectRoot, item.path, record).catch(() => undefined);
         item.canonicalText = { usable: textReadiness?.usableText ?? false, verification: "not_assessed",
           ...(textReadiness ? { version: textReadiness.version, reviewState: textReadiness.reviewState } : {}) };
+        const tasks = agentMaintenanceTasks(record as RegistryRecord & SourceLifecycle, registry.approvals);
+        if (tasks.length) item.agentMaintenance = { canonicalTextUsable: textReadiness?.usableText ?? false, tasks };
         if (detail === "record") {
           item.record = record;
           item.approvals = Object.fromEntries(Object.entries(registry.approvals).filter(([, approval]) => approval.sourceId === record!.sourceId));
@@ -230,26 +246,41 @@ export class ManagedToolService {
     if (limits !== undefined && getSourceFormat(sourcePath) !== "notebook") {
       throw new ManagedToolError("invalid_notebook_limits", "notebook_output_limits requires a notebook source.");
     }
-    let args: string[] = [];
+    let notebookLimits: ReturnType<typeof notebookOutputLimits> | undefined;
     if (getSourceFormat(sourcePath) === "notebook") {
-      try { args = ["--notebook-output-limits", JSON.stringify(notebookOutputLimits(limits))]; }
+      try { notebookLimits = notebookOutputLimits(limits); }
       catch { throw new ManagedToolError("invalid_notebook_limits", "Invalid notebook output limits."); }
     }
-    return this.run("extract-source.py", ["--source", sourcePath, ...args]);
+    return this.processingQueue().submit(sourcePath, { processor: "extract", mode: "ocr", languages: [],
+      ...(notebookLimits === undefined ? {} : { notebookLimits }) });
   }
 
   async startSourceOcr(source: string, mode: "ocr" | "agent_vision" | "agent_vision_pages", pages?: string, languages?: unknown): Promise<unknown> {
-    const args = ["--source", this.evidenceSource(source)];
-    const selected = validateOcrLanguages(languages ?? (await readProjectSettings(this.projectRoot))?.ocrLanguages ?? ["eng", "heb"]);
-    args.push("--languages", selected.join("+"));
-    if (mode === "agent_vision") args.push("--agent-vision");
-    if (mode === "agent_vision_pages") {
-      if (!pages) throw new ManagedToolError("invalid_ocr_request", "agent_vision_pages requires a page selection.");
-      args.push("--agent-vision-pages", pages);
-    }
-    return this.startOcrJob(args);
+    const sourcePath = this.evidenceSource(source);
+    const selected = languages !== undefined ? validateOcrLanguages(languages)
+      : sourceOcrLanguages((await readSourceRegistry(this.projectRoot)).sources[sourcePath],
+        (await readProjectSettings(this.projectRoot))?.ocrLanguages ?? ["eng", "heb"]);
+    return this.processingQueue().submit(sourcePath, { mode, languages: selected, ...(pages === undefined ? {} : { pages }) });
   }
 
+  private processingQueue(): SourceProcessingQueue {
+    const key = path.resolve(this.projectRoot);
+    let queue = processingQueues.get(key);
+    if (!queue) {
+      queue = new SourceProcessingQueue(this.projectRoot, (source, request, operation, signal) => this.runQueuedSource(source, request, operation, signal),
+        error => console.warn("Local source processing queue:", error instanceof Error ? error.message : String(error)));
+      processingQueues.set(key, queue);
+    }
+    return queue;
+  }
+
+  async resumeSourceProcessing(): Promise<void> {
+    // Capture the current queue before yielding: workspace disposal must also
+    // stop a resumption that is still recording its pending requests.
+    const queue = this.processingQueue();
+    await enqueueAutomaticSourceExtraction(this.projectRoot);
+    await queue.wake();
+  }
   private async withSourceReviewLock<T>(source: string, action: () => Promise<T>): Promise<T> {
     source = this.evidenceSource(source);
     const lockRoot = path.join(this.projectRoot, ".editorlm/ocr-review-locks", createHash("sha256").update(source).digest("hex"));
@@ -293,12 +324,51 @@ export class ManagedToolService {
     });
   }
 
-  async getSourceReviewQueue(source: string, status: unknown = "pending", options: { item_type?: unknown; view?: unknown; cursor?: unknown; limit?: unknown } = {}): Promise<any> {
+  async getSourceReviewQueue(source: string, status: unknown = "pending", options: { item_type?: unknown; view?: unknown; cursor?: unknown; limit?: unknown; context_id?: unknown } = {}): Promise<any> {
+    if (options.item_type !== "all") return this.getSourceReviewItems(source, status, options);
+    const sourcePath = this.evidenceSource(source), registry = await readSourceRegistry(this.projectRoot), record = registry.sources[sourcePath];
+    if (!record || record.format === "pdf" || record.optionalReviewItems === undefined) return this.getSourceReviewItems(source, status, options);
+    if (!Number.isSafeInteger(options.limit ?? 20) || Number(options.limit ?? 20) < 1 || Number(options.limit ?? 20) > 50) throw new ManagedToolError("invalid_review_filter", "Use limit 1-50.");
+    const baseOptions = { ...options, cursor: undefined };
+    const proposals = await getOptionalReview(this.projectRoot, sourcePath, { ...baseOptions, status, limit: 1 });
+    const plain = ["text", "code", "structured-text", "csv", "opaque"].includes(record.format);
+    const loadCore = async (cursor: unknown, limit: unknown) => {
+      if (plain) {
+        if (cursor !== undefined) throw new ManagedToolError("invalid_review_cursor", "Empty source review has no continuation.");
+        return { source: sourcePath, version: proposals.version, items: [], nextCursor: null };
+      }
+      return this.getSourceReviewItems(sourcePath, status, { ...baseOptions, cursor, limit });
+    };
+    // Bind both phases, including projections affected by missing retained evidence.
+    const firstCore = await loadCore(undefined, 1);
+    if (!samePublicationVersion(firstCore.version, proposals.version)) throw new ManagedToolError("stale_review_cursor", "Source changed while reading the combined review queue.");
+    const binding = createHash("sha256").update(JSON.stringify([proposals.queueRevision, firstCore.version, firstCore.items, firstCore.nextCursor])).digest("hex");
+    let phase = "p", inner: string | undefined;
+    if (options.cursor !== undefined) {
+      const match = typeof options.cursor === "string" && /^combined:([a-f0-9]{64}):([pr]):([a-f0-9]{64}:[0-9]{1,10})?$/.exec(options.cursor);
+      if (!match || match[1] !== binding) throw new ManagedToolError("stale_review_cursor", "Combined review queue changed; restart without a cursor.");
+      phase = match[2]!; inner = match[3] || undefined;
+    }
+    const wrap = (nextPhase: string, cursor?: string | null) => `combined:${binding}:${nextPhase}:${cursor ?? ""}`;
+    if (phase === "p") {
+      const page = await getOptionalReview(this.projectRoot, sourcePath, { ...baseOptions, status, cursor: inner });
+      if (page.queueRevision !== proposals.queueRevision) throw new ManagedToolError("stale_review_cursor", "Review proposals changed during reading.");
+      if (page.items.length) return { ...page, itemType: "all", items: page.items.map(item => ({ ...item, itemType: "proposal" })),
+        nextCursor: page.nextCursor ? wrap("p", page.nextCursor) : firstCore.items.length || firstCore.nextCursor ? wrap("r") : null };
+      inner = undefined;
+    }
+    const page = await loadCore(inner, options.limit ?? 20);
+    if (!samePublicationVersion(page.version, firstCore.version)) throw new ManagedToolError("stale_review_cursor", "Source changed during review pagination.");
+    return { ...page, itemType: "all", nextCursor: page.nextCursor ? wrap("r", page.nextCursor) : null };
+  }
+
+  private async getSourceReviewItems(source: string, status: unknown = "pending", options: { item_type?: unknown; view?: unknown; cursor?: unknown; limit?: unknown; context_id?: unknown } = {}): Promise<any> {
     const itemType = options.item_type ?? "page", view = options.view ?? "work", limit = options.limit ?? 20;
-    if (!["page", "visual", "all"].includes(itemType as string) || !["work", "history"].includes(view as string)
+    if (!["page", "visual", "all", "proposal"].includes(itemType as string) || !["work", "history"].includes(view as string)
       || !["pending", "unresolved", "all"].includes(status as string) || !Number.isSafeInteger(limit) || Number(limit) < 1 || Number(limit) > 50)
       throw new ManagedToolError("invalid_review_filter", "Use page, visual or all; work or history; pending, unresolved or all; and limit 1-50.");
     const sourcePath = this.evidenceSource(source);
+    if (itemType === "proposal") return getOptionalReview(this.projectRoot, sourcePath, { ...options, status });
     // Only a routing hint: the PDF loader validates the full committed state.
     // Legacy OCR supports its old registry pointers without a new-schema read.
     const record = (await readJson<{ sources?: Record<string, RegistryRecord> }>(path.join(this.projectRoot, ".editorlm/state/source-registry.json"), {})).sources?.[sourcePath];
@@ -432,6 +502,7 @@ export class ManagedToolService {
         || !samePublicationVersion(version, actual) || version?.reviewRevision !== actual.reviewRevision) {
         throw new ManagedToolError("stale_ocr_state", "OCR review version changed; refresh the queue before submitting.");
       }
+      assertCanonicalWriterAvailable(record);
       if (!queue.items.some((item: any) => item.id === itemId)) throw new ManagedToolError("review_item_not_found", "The review item is not currently queued.");
       const mode = pages.get(itemId).mode;
       if (!["confirmed", "corrected", "unresolved"].includes(status) || status === "confirmed" && mode !== "ocr") throw new ManagedToolError("invalid_review", "Agent-vision requires complete corrected text or an unresolved note.");
@@ -447,6 +518,7 @@ export class ManagedToolService {
 
   async submitSourceReview(source: string, request: Record<string, unknown>): Promise<unknown> {
     const { source: selected, item_type = "page", ...fields } = reviewSubmissionArguments({ ...request, source: this.evidenceSource(source) });
+    if (item_type === "proposal") return submitOptionalReview(this.projectRoot, selected as string, fields);
     if (item_type === "visual") {
       if (["markdown", "html", "rtf"].includes(getSourceFormat(selected as string))) throw new ManagedToolError("coverage_review_required", "For linked-image occurrences, publish the located visual result with editorlm_submit_source_coverage and preserve all other coverage items.");
       if (getSourceFormat(selected as string) === "pdf") {
@@ -518,9 +590,10 @@ export class ManagedToolService {
     return withRegistryLock(this.projectRoot, () => refreshCorpus(this.projectRoot));
   }
 
-  async estimateEmbeddingTokens(sourcePaths?: string[]): Promise<{ sourcePaths: string[]; chunkCount: number; inputTokens: number }> {
+  async estimateEmbeddingTokens(sourcePaths?: string[], sourceScopes?: unknown): Promise<{ sourcePaths: string[]; chunkCount: number; inputTokens: number }> {
+    const scopes = checkedEmbeddingSourceScopes(sourceScopes, sourcePaths);
     const sources = await loadEmbeddableSources(this.projectRoot, sourcePaths);
-    const chunks = sources.flatMap((source) => chunkSource(source));
+    const chunks = sources.flatMap((source) => chunkApprovedScope(source, scopes?.[source.relativePath] ?? { kind: "whole_source" }));
     return {
       sourcePaths: sources.map((source) => source.relativePath),
       chunkCount: chunks.length,
@@ -672,51 +745,54 @@ export class ManagedToolService {
     }
   }
 
-  private async startOcrJob(args: string[]): Promise<{ status: "started"; source: string }> {
-    const source = this.evidenceSource(String(args[1] ?? ""));
-    const existing = await this.ocrJob(source);
-    if (existing?.status === "running" && existing.pid && processExists(existing.pid)) {
-      throw new ManagedToolError("ocr_in_progress", "OCR is already running for this source.");
-    }
-    await readSourceRegistry(this.projectRoot);
+  private async runQueuedSource(source: string, request: SourceProcessingRequest, operation: SourceOperation, signal: AbortSignal): Promise<void> {
     const python = privatePythonPath();
-    const scriptPath = path.join(this.projectRoot, ".editorlm", "tools", "ocr-source.py");
-    await fs.access(scriptPath).catch(() => { throw new ManagedToolError("managed_tool_missing", "EditorLM managed tool ocr-source.py is unavailable. Refresh the project assets."); });
-    const jobPath = this.ocrJobPath(source);
-    await fs.mkdir(path.dirname(jobPath), { recursive: true });
-    const child = spawn(python, [scriptPath, "--project-root", this.projectRoot, ...args], {
-      cwd: this.projectRoot, windowsHide: true, stdio: ["ignore", "ignore", "pipe"],
-      env: { ...process.env, EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: pythonVersion },
+    const script = request.processor === "extract" ? "extract-source.py" : "ocr-source.py";
+    const scriptPath = path.join(this.projectRoot, ".editorlm", "tools", script);
+    await fs.access(scriptPath).catch(() => { throw new ManagedToolError("managed_tool_missing", `EditorLM managed tool ${script} is unavailable. Refresh the project assets.`); });
+    const args = ["--source", source];
+    if (request.notebookLimits !== undefined) args.push("--notebook-output-limits", JSON.stringify(request.notebookLimits));
+    if (script === "ocr-source.py") args.push("--languages", request.languages.join("+"));
+    if (request.mode === "agent_vision") args.push("--agent-vision");
+    if (request.mode === "agent_vision_pages") args.push("--agent-vision-pages", request.pages!);
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn(python, [scriptPath, "--project-root", this.projectRoot, ...args], {
+        cwd: this.projectRoot, windowsHide: true, stdio: ["ignore", "ignore", "pipe"],
+        timeout: script === "ocr-source.py" ? sourceOcrTimeoutMs : 120_000, killSignal: "SIGKILL", signal,
+        env: { ...process.env, EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: pythonVersion,
+          EDITORLM_SOURCE_OPERATION: JSON.stringify({ domain: "extraction", operation }), OMP_THREAD_LIMIT: "1" },
+      });
+      let stderrTail = "";
+      let launchError: NodeJS.ErrnoException | undefined;
+      child.stderr?.setEncoding("utf8");
+      child.stderr?.on("data", (chunk: string) => { stderrTail = (stderrTail + chunk).slice(-65_536); });
+      child.once("error", error => { launchError = error; });
+      child.once("close", code => {
+        if (code === 0 && !launchError) resolve();
+        else {
+          const diagnostic = managedProcessDiagnostic(script, { code: launchError?.code ?? code, killed: child.killed, stderr: stderrTail });
+          reject(new ManagedToolError(diagnostic.code, diagnostic.message));
+        }
+      });
     });
-    const initialJobWrite = fs.writeFile(jobPath, JSON.stringify({ source, status: "running", pid: child.pid, startedAt: new Date().toISOString() }) + "\n", "utf8");
-    let stderrTail = "";
-    child.stderr?.setEncoding("utf8");
-    child.stderr?.on("data", (chunk: string) => { stderrTail = (stderrTail + chunk).slice(-65_536); });
-    child.once("error", (error) => { stderrTail = (stderrTail + error.message).slice(-65_536); });
-    child.once("close", (code) => {
-      void (async () => {
-        // Capture fast exits before the first filesystem write finishes, then
-        // publish the terminal state after it so "running" cannot overwrite it.
-        await initialJobWrite;
-        let refreshError: string | undefined;
-        try { refreshError = (await withRegistryLock(this.projectRoot, () => refreshCorpus(this.projectRoot))).refreshError; }
-        catch { refreshError = "Corpus refresh failed; check the registry before retrying generation."; }
-        const diagnostic = code === 0 ? undefined : managedProcessDiagnostic("ocr-source.py", { code, stderr: stderrTail });
-        await fs.writeFile(jobPath, JSON.stringify({ source, status: code === 0 ? "completed" : "failed", ...(stderrTail ? { stderrTail } : {}), ...(diagnostic ? { errorCode: diagnostic.code, error: diagnostic.message } : {}), ...(refreshError ? { refreshError } : {}) }) + "\n", "utf8");
-      })().catch(() => console.warn("Could not save OCR completion status."));
-    });
-    await initialJobWrite;
-    return { status: "started", source };
-  }
-
-  private ocrJobPath(source: string): string {
-    return path.join(this.projectRoot, ".editorlm", "state", "ocr-jobs", `${createHash("sha256").update(source).digest("hex")}.json`);
   }
 
   private async ocrJob(source: string): Promise<{ status?: string; pid?: number; refreshError?: string; errorCode?: string; error?: string } | undefined> {
-    return readJson<{ status?: string; pid?: number } | undefined>(this.ocrJobPath(source), undefined);
+    const record = (await readSourceRegistry(this.projectRoot)).sources[source];
+    if (!record) return undefined;
+    const active = record.activeOperations?.extraction as SourceOperation | undefined;
+    if (active) return { status: "running", pid: active.ownerPid };
+    if (registeredProcessingRequest(record)) return { status: "queued" };
+    const state = (record as RegistryRecord & SourceLifecycle).versions[record.currentVersion]!.domains.extraction;
+    if (state.status === "failed") {
+      const diagnostic = sourceProcessingDiagnostic(state.note);
+      const savedCode = record.lastAttempt?.outcome === "failed" && record.lastAttempt.error === state.note
+        && typeof record.lastAttempt.errorCode === "string" && /^[a-z][a-z0-9_]{1,79}$/.test(record.lastAttempt.errorCode)
+        ? record.lastAttempt.errorCode : undefined;
+      return { status: "failed", errorCode: savedCode ?? diagnostic?.code ?? "source_processing_failed", error: diagnostic?.message ?? state.note };
+    }
+    return undefined;
   }
-
   private evidenceSource(value: string): string {
     return this.canonicalPath(value, "sources");
   }

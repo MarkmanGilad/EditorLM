@@ -1,3 +1,4 @@
+import { assertCanonicalWriterAvailable } from "./sourceRegistry.js";
 import * as fs from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import * as path from "node:path";
@@ -77,6 +78,7 @@ export async function publishPdfAppearance(root: string, source: string, request
     || !Array.isArray(request.decisions) || !request.decisions.length || request.decisions.length > 50) reject();
   return withRegistryLock(root, async () => {
     const s = await loadPdfReviewState(root, source);
+    assertCanonicalWriterAvailable(s.record!);
     if (!samePublicationVersion(request.version, s.version)
       || request.locationMapSha256 !== s.p.locationMapSha256) reject();
     const decisions = { ...(s.map.pdfAppearanceReviews ?? {}) }, seen = new Set<string>();

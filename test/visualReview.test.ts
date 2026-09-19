@@ -46,6 +46,17 @@ test("visual review publishes immutable typed evidence, preserves per-occurrence
     assert.equal((await getVisualReview(root, source, queue.nextCursor)).items[0].unitIndex, 2);
     const first = { version: queue.version, location_map_sha256: queue.locationMapSha256,
       element_id: occurrences[0]!.elementId, status: "reviewed", note: "Read chart", reviewed_text: "Visual-only result: 42", text_origin: "visual_transcription" };
+    const { acquireRegisteredSourceOperation, finishRegisteredSourceOperation } = await import("../src/sources/sourceOperationRegistry.js");
+    const { sourceRevision } = await import("../src/shared/sourceState.js");
+    const heldRecord = (await readSourceRegistry(root)).sources[source]!;
+    const owner = (await acquireRegisteredSourceOperation(root, source, sourceRevision(heldRecord as any), "extraction",
+      { ownerId: "visual-review-race", ownerPid: process.pid }))!;
+    const originalMap = await fs.readFile(path.join(root, directory, "location-map.json"));
+    const originalRegistry = await fs.readFile(path.join(root, registryRelative));
+    await assert.rejects(submitVisualReview(root, source, first), /canonical writer is active/);
+    assert.deepEqual(await fs.readFile(path.join(root, directory, "location-map.json")), originalMap);
+    assert.deepEqual(await fs.readFile(path.join(root, registryRelative)), originalRegistry);
+    await finishRegisteredSourceOperation(root, "extraction", owner);
     const published = await submitVisualReview(root, source, first);
     await assert.rejects(adapter.getSourceReviewQueue(source, "pending", { item_type: "visual", cursor: paged.nextCursor }), /queue changed/);
     assert.equal(published.pendingCount, 1);

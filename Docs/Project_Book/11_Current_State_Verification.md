@@ -1,114 +1,266 @@
-# 11. Current-State Verification
-
-Plan-15 local verification, 2026-09-14: all 123 Python service tests passed using the existing private test runtime, including served readiness/outline/deferred-action contracts and both host filters; TypeScript compilation and all 17 focused Node integration tests passed using that runtime. These are loading/content and API tests, not behavioral acceptance. Catalog 62 was pushed and deployed at `7e2c399872638a1254ab64defa04237200000ee8` after green CI; public health and HTTP 401 rejection passed. Authenticated read-back and dedicated Codex/Claude experiments remain open. No installer was built.
+# 11. Verification and History
 
 ## Contents
 
 - [Purpose](#purpose)
 - [Verified snapshot](#verified-snapshot)
-- [Original dossier requirements](#original-dossier-requirements)
+- [Requirement matrix](#requirement-matrix)
 - [Code-to-book reconciliation](#code-to-book-reconciliation)
 - [File-coverage audit](#file-coverage-audit)
-- [Build and test evidence](#build-and-test-evidence)
-- [Resolved working-tree contract check](#resolved-working-tree-contract-check)
+- [How verification is done](#how-verification-is-done)
 - [How to keep the book authoritative](#how-to-keep-the-book-authoritative)
+- [Appendix A — Delivered stages register](#appendix-a--delivered-stages-register)
+- [Appendix B — Release history](#appendix-b--release-history)
 
 ## Purpose
 
-This chapter records why the project book can be used as the current-state entry point. It does not claim that historical implementation, release, experiment, and operations records can be deleted: some are still evidence or detailed runbooks. It does establish that understanding the present product no longer requires reconstructing it from their chronology.
+This chapter records why the book can be used as the current-state entry point: which snapshot it describes, which product requirements are satisfied where, how each repository directory maps to a chapter, how the file inventory was audited, and which commands reproduce the verification. Its two appendices are the only place in the book where implementation stages, plan numbers and release versions appear as history; every other chapter describes the present product without chronology.
 
 ## Verified snapshot
 
 | Fact | Current evidence |
 | --- | --- |
-| Review date | 2026-09-11 |
-| Extension version | `package.json` = 2.2.4 |
-| Supported beta path | Windows x64; current installer/release evidence |
-| Managed skill catalog | `gateway/skill-service/manifest.json`: revision 57, workflow 1.0.15, tool guide 1.0.21, fifteen skills, minimum client 2.1.11 |
-| MCP surface | `src/mcp/server.ts`: 32 declared tools with medical capability, 31 without it |
-| Local managed tools | Twelve Python files under `resources/project-shell/tools/` |
-| Active extension source | 118 tracked TypeScript files under `src/`; one additional physical Dropbox conflict copy is excluded by `tsconfig.json` |
-| Main test inventory | 97 files under `test/`, plus service-local Python and Deno tests |
-| Hosted service source | 29 physical account-service files including `.python-version`; 87 managed-service files; 32 gateway Supabase files |
-| Project shell | 28 files: router/map, fourteen core envelopes, and twelve managed tools |
-| Large bundled dependencies | 377 PDF-viewer files and 58 tokenizer-runtime files, catalogued by ownership boundary |
+| Extension version | `package.json` = 2.3.1 |
+| Managed skill catalog | `gateway/skill-service/manifest.json`: `skillCatalogRevision` 146, `workflow/WORKFLOW.md` 1.0.21, `tool-guide/TOOL_GUIDE.md` 1.0.86, sixteen skills, manifest `minimumClientVersion` 2.1.11 (workflow, tool guide and most skills require 2.3.1) |
+| Managed skills | `gateway/skill-service/skills/`: corpus, draft, embedding, evidence-packet, evidence-review, finalize (with the included `hebrew-docx.md`, `hebrew-html.md` and `docx-templates.md` references), github-projects, handwriting-transcription, medical-committee-argument, medical-evidence-classification, plan, project-subject, research, resolve-unclear-sources, review, source-processing |
+| MCP surface | `src/mcp/server.ts`: 24 `editorlm_*` tools plus `get_skill`, `get_project_workflow`, `get_project_tool_guide`, `semantic_search_sources`, and `search_impairment_schedule` with the medical capability — 29 tools with medical, 28 without |
+| Managed Python tools | 25 files under `resources/project-shell/tools/` |
+| Registry and index contracts | Registry schema 2 (`src/shared/sourceState.ts`, `src/sources/sourceRegistry.ts`); embedding index schema 8 (`src/embedding/models.ts`) |
+| Capability releases | `gateway/skill-service/capability-releases/`: `editorlm.core`, `provider.codex`, `provider.claude-code`, `medical.il-disability`, `ocr.fra`, each at 1.4.0 and 2.1.0 |
+| Bundled viewers | `editorlm-rtf-3.3.5.vsix` and `editorlm-office-0.86.5.vsix` required by `scripts/build-installer.ps1` and `installer/EditorLM.iss` |
+| Supported platform | Windows x64 installer; macOS bundle built but unsupported (Chapter 8, Chapter 9) |
+| Extension source | 148 TypeScript files under `src/`: 139 tracked, the eight automatic-parsing modules present in the working tree, and one Dropbox conflict copy excluded by `tsconfig.json` |
+| Test inventory | 172 files under `test/` (164 tracked plus eight automatic-parsing test files), service-local Python tests in `gateway/account-service/` and `gateway/skill-service/`, Deno tests in `gateway/supabase/functions/embedding-gateway/`, SQL tests in `gateway/supabase/tests/` |
+| Hosted service source | 29 account-service files, 92 managed-service files, 32 Supabase files |
+| Project shell | 42 files: `AGENTS.md`, `PROJECT_MAP.md`, fifteen skill stubs, twenty-five managed tools |
+| Documentation | Twelve book chapters plus `00_README.md` in English and Hebrew; `Docs/Future_Plans/`; the two temporary plans; `Docs/Archive/`; `Docs/Repository_Context.md` |
 
-## Original dossier requirements
+## Requirement matrix
+
+Product requirements and where the book and the code satisfy them.
 
 | Requirement | Where it is satisfied |
 | --- | --- |
-| English project book in a new repository location | `Docs/Project_Book/`, with numbered Markdown files |
-| General contents and chapter contents | `00_README.md` plus a Contents section in every numbered chapter |
-| Non-technical product explanation | Chapter 1 |
-| NotebookLM distinction, local files, developer-style planning/writing | Chapter 1, including the comparison table and local-first explanation |
-| User signs in to Codex/ChatGPT or Claude directly | Chapters 1, 2, 4, and 7 |
-| EditorLM pays/operates only the embedding provider path while model use remains under the user's agent account | Chapter 1, with the account/data boundaries in Chapters 3 and 7 |
-| Local vector database | Chapters 1, 2, 3, 5, and 7 |
-| Non-technical end-to-end workflow | Chapter 2 |
-| Preliminary automatic source registration before agent processing | Chapter 2, backed by `sourceDiscovery.ts`, `basicProcessing.ts`, and `sourceRegistry.ts` |
-| Current repository and file explanation | Chapters 3 and 10 |
-| Managed Skills | Chapter 4 |
-| VS Code extension | Chapter 5 |
-| MCP and managed local tools | Chapter 6 |
-| Data, authentication, signup, and hosted servers | Chapter 7 |
-| Testing, packaging, installation, and operations | Chapter 8 |
-| Consolidated future planning | Chapter 9 |
-| What each maintained file/family does and how | Component file maps in Chapters 4–8 and the audited catalog in Chapter 10 |
-| Current state rather than development chronology | Source-of-truth rules in `00_README.md` and the reconciliation below |
+| English project book with a chapter list and per-chapter contents | `Docs/Project_Book/`, `00_README.md`, a `## Contents` section in every numbered chapter; Hebrew edition in `Docs/Project_Book_Hebrew/` |
+| Non-technical product explanation and the NotebookLM distinction | [Chapter 1](01_Product_Overview.md) |
+| The user signs in to Codex or Claude Code directly; EditorLM operates only the embedding path | Chapters 1, 4 and 7; `src/gateway/embeddingGatewayClient.ts`, `gateway/supabase/functions/embedding-gateway/handler.ts` |
+| Local vector database and exact cosine retrieval | [Chapter 3](03_Technical_Architecture_and_Repository.md), [Chapter 5](05_VS_Code_Extension.md); `src/embedding/indexStore.ts`, `semanticRanker.ts` |
+| Non-technical end-to-end workflow | [Chapter 2](02_User_Workflow.md) |
+| Automatic local registration before any agent work | Chapter 2, Chapter 5; `src/sources/sourceDiscovery.ts`, `basicProcessing.ts`, `sourceReconciliation.ts`, `sourceRegistry.ts` |
+| Automatic local extraction and OCR queue with run ownership, stability sampling and recovery | Chapters 2, 5 and 6; `src/sources/automaticSourceExtraction.ts`, `sourceProcessingRequests.ts`, `sourceProcessingQueue.ts`, `sourceFileStability.ts`, `sourceOperationRegistry.ts`, `src/shared/sourceOperations.ts`, `resources/project-shell/tools/registry_state.py` |
+| Registry schema 2 with source identity, versions, four domains and five states | Chapter 3; `src/shared/sourceState.ts`, `src/sources/sourceRegistry.ts`, `sourceStatePublication.ts`, `resources/project-shell/tools/source_state.py` |
+| Identity-preserving rename, move, copy and delete handling with unresolved-identity decisions | Chapters 3 and 5; `src/sources/sourceIdentity.ts`, `sourceReconciliation.ts`, `src/embedding/indexIdentity.ts` |
+| Canonical text readable, embeddable and searchable independently of review and summary | Chapters 3 and 6; `src/sources/canonicalTextReadiness.ts`, `src/embedding/projectCorpus.ts`, `scopedChunks.ts` |
+| Mandatory versus optional visual review, coverage receipts and retained visual evidence | Chapter 6; `src/sources/visualReview.ts`, `linkedImageReview.ts`, `pdfReview.ts`, `sourceCoverage.ts`, `retainedVisualEvidence.ts`, `resources/project-shell/tools/render-source-page.py`, `source_coverage.py`, `visual_source_contract.py` |
+| Identity-bound PDF evidence links | Chapters 5 and 6; `src/sources/pdfEvidenceLink.ts`, `src/integrations/pdfViewer.ts`, `src/sources/referenceChecker.ts` |
+| Consolidated MCP tool surface (rendering, embedding, review-queue, status, coverage, search, delivery and opening tools) | [Chapter 6](06_MCP_and_Local_Tools.md); `src/mcp/server.ts`, `src/tools/managedToolService.ts` |
+| Source processing per format (PDF, DOCX, XLSX/XLS, PPTX, notebooks, HTML, RTF, CSV, Markdown images, images, handwriting) | Chapter 6; `resources/project-shell/tools/extract-source.py`, `pdf_source.py`, `docx_source.py`, `xlsx_source.py`, `pptx_source.py`, `notebook_source.py`, `html_source.py`, `office_renderer.py`, `ocr-source.py` |
+| Summaries, corpus map, summary waiver for laws and regulations | Chapters 2, 3 and 4; `src/sources/summaryPolicy.ts`, `sourceRegistry.ts`, `gateway/skill-service/skills/source-processing/references/corpus-map.md` |
+| Managed skills delivered from the managed service, native envelopes only in the project | [Chapter 4](04_Managed_Skills_and_Agent_Hosts.md); `gateway/skill-service/skill_store.py`, `resources/project-shell/skills/stubs/`, `src/gateway/skillGatewayClient.ts` |
+| Capability packages, host selection, private MCP runtime | Chapters 3, 4 and 5; `src/capabilities/`, `src/integrations/mcpRuntime.ts`, `gateway/skill-service/capability-releases/` |
+| Accounts, free signup, credit ledger, account website, administration, retention | [Chapter 7](07_Hosted_Services_Auth_and_Data.md); `gateway/account-service/`, `gateway/supabase/baseline/` |
+| Writing, reference checking, Word/HTML/PDF delivery, evidence packets | Chapters 2 and 6; `src/sources/referenceChecker.ts`, `resources/project-shell/tools/finalize-word.py`, `finalize-document.py`, `build-evidence-pdf.py` |
+| Medical organization by impairment and schedule lookup | Chapters 4, 6 and 7; `gateway/skill-service/schedule_store.py`, `src/impairmentSchedule/sourceExtractor.ts`, `src/capabilities/medicalSource.ts` |
+| Local per-project token usage display | Chapter 5; `src/usage/` |
+| Testing, packaging, installation and operations with exact commands | [Chapter 8](08_Testing_Build_Installation_and_Operations.md); `package.json`, `scripts/`, `installer/`, `.github/workflows/` |
+| Consolidated future planning separated from current behavior | [Chapter 9](09_Future_Planning_and_Known_Gaps.md); `Docs/Future_Plans/` |
+| What each maintained file does | File maps in Chapters 4–8 and the audited catalog in [Chapter 10](10_File_Catalog.md) |
+| Consistent vocabulary | [Chapter 12](12_Glossary.md) |
+| Current state rather than development chronology | Source-of-truth policy in `00_README.md`; history confined to the appendices of this chapter |
 
 ## Code-to-book reconciliation
 
-The review used current code and manifests as authority, then used documentation for intent, historical context, acceptance evidence, and areas not inferable from code alone.
+The book was written from the current code, manifests and managed assets; the archived documents supplied intent and rationale only. Which chapter owns which directory:
 
-The principal reconciliations were:
+| Repository area | Owning chapter | Supporting chapters |
+| --- | --- | --- |
+| `package.json`, `tsconfig.json`, `.vscodeignore`, `.gitattributes`, `.gitignore`, `.vscode/` | Chapter 8 | Chapter 10 |
+| `AGENTS.md`, `CLAUDE.md`, `README.md`, `skills/` (development-team skills) | Chapter 4 | Chapter 10 |
+| `src/core/`, `src/project/`, `src/ui/`, `src/usage/`, `src/extension.ts` | Chapter 5 | Chapter 3 |
+| `src/sources/`, `src/shared/`, `src/embedding/` | Chapter 5 (file map) with the contracts in Chapter 3 | Chapter 6 for the tool-facing behavior |
+| `src/mcp/`, `src/tools/`, `resources/project-shell/tools/` | Chapter 6 | Chapter 5 |
+| `src/capabilities/`, `src/integrations/`, `src/impairmentSchedule/` | Chapter 5 | Chapters 4 and 7 |
+| `src/gateway/` | Chapter 5 (client side) and Chapter 7 (server contracts) | — |
+| `resources/project-shell/AGENTS.md`, `PROJECT_MAP.md`, `skills/stubs/`, `.agents/skills/` | Chapter 4 | Chapter 3 |
+| `gateway/skill-service/` (service, catalog, skills, workflow, tool guide, law data, capability releases) | Chapters 4 and 7 | Chapter 8 for deployment |
+| `gateway/account-service/`, `gateway/supabase/` | Chapter 7 | Chapter 8 for operations |
+| `scripts/`, `installer/`, `.github/workflows/`, `render.yaml`, `render-accounts.yaml` | Chapter 8 | Chapter 7 |
+| `resources/pdf-viewer/`, `resources/rtf-editor/`, `resources/runtime-dependencies/`, `vendor/`, `media/`, `resources/templates/`, `resources/Law/`, `resources/capability-trust.json` | Chapter 10 | Chapters 5, 6 and 8 |
+| `test/` | Chapter 10 (catalog) and Chapter 8 (architecture and commands) | — |
+| `Docs/` | Chapter 10 (documentation catalog), Chapter 9 (`Docs/Future_Plans/`) | — |
 
-- `package.json` and `Docs/Operations/Release_2.2.4.md` override older version snapshots in repository/architecture/readiness/account overview documents.
-- `gateway/skill-service/manifest.json` defines the active managed catalog; directory presence alone does not make a skill active.
-- `src/mcp/server.ts` defines the actual agent tool surface; older implementation documents that label now-existing tools “proposed” are historical.
-- `src/core/projectLayout.ts`, `src/sources/sourceDiscovery.ts`, and the managed Python layout checks define the actual reserved/non-evidence paths.
-- `src/sources/sourceRegistry.ts` and `resources/project-shell/tools/registry_state.py` define completion/currentness, not Markdown completion markers.
-- `src/embedding/` plus the generated Edge runtime define chunking, quote, accounting, recovery, local-vector, and query behavior.
-- Current physical filenames were used for the renumbered planning documents in `Docs/Document_plan/implementation/`, including the new managed-guidance cleanup record.
-- `Docs/Archive/` and versioned release notes explain history but never override current code or the latest matching release evidence.
+Principal reconciliations applied throughout the book:
+
+- `package.json` and the managed manifest define the version, catalog revision and content versions; older snapshots in archived documents are not repeated.
+- `gateway/skill-service/manifest.json` defines the active managed catalog; directory presence alone does not make a skill active, and the three managed skills without root activation envelopes (`corpus`, `github-projects`, `handwriting-transcription`) are still part of the catalog.
+- `src/mcp/server.ts` defines the agent tool surface. Retired tool names (`editorlm_get_source_contact_sheet`, `editorlm_estimate_embedding_tokens`, `editorlm_get_source_unresolved_pages`, `editorlm_get_source_record`, `editorlm_get_source_visual_review`, `editorlm_submit_source_visual_review`) survive only as internal adapters in `src/tools/managedToolService.ts`; the retired Python assets `extract-html.py` and `build_hebrew_docx.py` survive only as compressed fixtures under `test/fixtures/`.
+- `src/core/projectLayout.ts`, `src/sources/sourceDiscovery.ts` and `resources/project-shell/tools/project_layout.py` define reserved and non-evidence paths.
+- `src/shared/sourceState.ts`, `src/sources/sourceRegistry.ts` and `resources/project-shell/tools/registry_state.py` / `source_state.py` define completion and currentness; Markdown completion markers are not authoritative.
+- `src/sources/canonicalTextReadiness.ts` defines readability, embeddability and searchability; `sourceComplete`, summaries and reviews are separate obligations.
+- `src/embedding/models.ts` (index schema 8), `indexStore.ts`, `indexIdentity.ts`, `scopedChunks.ts` and the generated Edge runtime define chunking, quote, accounting, recovery, identity and query behavior.
+- `render.yaml` (`autoDeployTrigger: checksPass`) defines the managed-service deployment model; the account service is deployed manually; the GitHub deployment controller in `gateway/skill-service/deployment_*.py` is tested but disabled.
+- `installer/EditorLM.iss` has `Uninstallable=no`; cleanup runs through the `vscode:uninstall` hook (`src/integrations/uninstall.ts`, `registrationInventory.ts`).
+- The Automatic Parsing plan and the Corrections plan are described as current behavior; where their prose and the code differ, the code was followed.
 
 ## File-coverage audit
 
-The audit combined current tracked files with non-ignored untracked files and discarded tracked paths no longer present in the physical working tree. It then checked the current project book against every non-vendor path.
+The audit combined the tracked file list (`Docs/_to_delete/git_ls_files.txt`, 1,425 paths) with the untracked working-tree entries (`Docs/_to_delete/git_status.txt`) and checked every path against Chapter 10.
 
-- 638 files remained after excluding this book itself and the explicitly grouped `vendor/`, PDF.js, tokenizer-runtime, and binary-media trees.
-- Every one of those 638 files is named directly or belongs to an exact unambiguous family whose members and implementation contract are recorded in Chapter 10.
-- All 118 active `src/` files are described in Chapter 5.
-- All 97 `test/` files are described in Chapter 10.
-- All 55 `scripts/` files and twelve `installer/` files are described in Chapter 8.
-- Hidden and easily missed files—such as `.agents/skills/...`, `gateway/account-service/.python-version`, Supabase link metadata, non-code fixtures, license files, and zero-byte cleanup artifacts—are explicitly classified in Chapter 10.
-- Large upstream snapshots are intentionally described at the ownership/integration boundary because their individual locale, font, CMap, WASM, generated wrapper, and vendored source files are not EditorLM domain modules.
+- Every top-level tracked directory is accounted for: `.agents/`, `.github/`, `.vscode/`, `Claude outputs/`, `Docs/`, `gateway/`, `installer/`, `media/`, `resources/`, `scripts/`, `skills/`, `src/`, `supabase/`, `test/`, `vendor/`, plus the twelve root files.
+- All 148 `src/` files (139 tracked, eight untracked automatic-parsing modules and the ignored conflict copy) are named individually in Chapter 10 and described in Chapter 5.
+- All 172 `test/` files (164 tracked and eight untracked) are named individually with a one-line purpose in Chapter 10.
+- All 56 `scripts/` files and twelve `installer/` files are named in Chapter 10 and described in Chapter 8.
+- All 29 account-service, 92 managed-service and 32 Supabase files are named in Chapter 10 and described in Chapter 7; the twenty capability-release files, six law-dataset files, ten historical migrations and fourteen managed-service test modules are listed in exact ledgers.
+- All 42 project-shell files are named in Chapter 10 and described in Chapters 4 and 6.
+- Hidden and easily missed files — `.agents/skills/*/SKILL.md`, `gateway/account-service/.python-version`, `supabase/.temp/*`, `test/fixtures/*.gz`, license files, the zero-byte artifacts in `Docs/_to_delete/`, the Dropbox conflict copies — are explicitly classified.
+- The large upstream trees are described at their ownership boundary with exact counts: 377 PDF-viewer files (three EditorLM wrapper files, `UPSTREAM.md`, `LICENSE.txt`, 372 upstream PDF.js files), 58 tokenizer-runtime files, 105 maintained RTF editor source files, 57 maintained Office viewer source files and seven Office viewer build files.
+- Untracked product source (the eight `src/` modules and eight `test/` files of the automatic-parsing work) is counted as current source; untracked non-source material (`.test-release-2.2.6*.log`, two PNG files under `Claude outputs/`, the snapshot archive and listings under `Docs/_to_delete/`) is listed as hygiene.
 
-The Markdown verification also confirmed that every chapter-local Contents anchor, every relative Markdown link, and every concrete repository path cited in backticks resolves in the current working tree.
+Every chapter-local Contents anchor, every relative Markdown link between chapters, and every concrete repository path cited in backticks was checked against the working tree.
 
-## Build and test evidence
+## How verification is done
 
-The review ran the current TypeScript compilation successfully. The first full `npm test` run discovered 589 Node tests: 580 passed, four optional tests skipped, and five failed.
+The commands below reproduce the verification of a snapshot. Chapter 8 explains each layer; this section only lists what to run. Results are judged by pass/fail and by the contract each suite covers, not by counts.
 
-Four failures were isolated as environment-selection effects rather than product-contract failures:
-
-- three Windows DPAPI test files failed inside the restricted sandbox and all eleven focused tests passed in the normal Windows environment;
-- the managed-service launcher selected system Python without `httpx`; when `EDITORLM_TEST_SERVICE_PYTHON` was pointed to `.test-runtime/Scripts/python.exe`, all 120 currently discovered managed-service Python tests passed.
-
-The matching 2.2.4 release record remains the release evidence: 588 Node tests, 584 passed and four optional skips, plus 114 then-discovered managed-service Python tests. The difference in discovered counts reflects the later dirty working tree and must not be presented as a new release result.
-
-## Resolved working-tree contract check
-
-The initial review found one stale assertion. The edited `gateway/skill-service/skills/source-processing/references/visual-sources.md` no longer states the “more than 20% low-confidence content tokens” implementation threshold because the approved managed-guidance cleanup removes method and tool-schema prose, while `test/mcpStage8.test.ts` still required the phrase.
-
-The test now checks the retained user-visible contract—that OCR starts asynchronously and returns immediately—and `test/serverSkillAssets.test.ts` explicitly verifies that the removed threshold prose does not return. This keeps the OCR implementation threshold in code while preventing an internal method detail from becoming duplicated managed guidance.
-
-After that correction, the final full run in the normal Windows environment with `.test-runtime` Python discovered 589 tests: 585 passed, four optional tests skipped, and zero failed. Its nested managed-service run passed all 120 currently discovered Python tests.
+| Layer | Command | What it must show |
+| --- | --- | --- |
+| TypeScript compilation | `npm run compile` | Clean build of `src/` and `test/` into `out/` |
+| Node test suite (includes the managed-service Python suite and, on Windows, the publisher scenarios) | `npm test` with `EDITORLM_TEST_SERVICE_PYTHON=.test-runtime\Scripts\python.exe` | All tests pass; the only skips are the three optional environment-gated tests (deployed accounting integration, installed-Word rendering, real PDF rendering) |
+| Windows DPAPI tests | `node --test out/test/accountSetup.test.js out/test/embeddingKeySetup.test.js out/test/protectedSigningKey.test.js` in a normal Windows user context | Pass (they fail only inside restricted sandboxes) |
+| Account service | `python -m unittest` in `gateway/account-service` with `.test-runtime\Scripts\python.exe` | Pass |
+| Managed service | `scripts/validate-skill-service.ps1` (VS Code task **EditorLM: validate managed service**): `python build_schedule_release.py`, `python -m unittest discover -p "test_*.py"`, `python -m py_compile` of the eleven service modules in `gateway/skill-service` | Pass; `law/editorlm_manifest.json` and `law/source_locators.json` unchanged by the rebuild |
+| Edge Function | `deno test --no-config --no-npm --no-remote gateway/supabase/functions/embedding-gateway/handler_test.ts` | Pass |
+| Edge runtime parity | `npm run check:embedding-edge` | Generated Edge parser/tokenizer identical to the desktop sources |
+| Real-service suites (loopback only, never production) | `npm run test:accounts-db`, `npm run test:accounts-auth`, `npm run test:accounts-reset` | Pass against the private PostgreSQL cluster, pinned GoTrue and PostgREST |
+| Skill and guidance validation | `node --test out/test/serverSkillAssets.test.js out/test/mcpGuidance.test.js out/test/projectWorkflow.test.js` | Managed guidance invariants, no full skill bodies in the project shell, manifest and catalog consistency |
+| Automatic-parsing host acceptance | `node test/runAutomaticParsingHostAcceptance.cjs` against a real VS Code development host | Extraction triggered by file events, state publication and queue recovery observed on the host |
+| Tool host acceptance | `node test/plan14_host_fixture.cjs <root>`, `node test/plan14_host_acceptance.cjs prepare <root>`, agent review, `node test/plan14_host_acceptance.cjs verify-long <root>` | Real MCP calls through the local bridge, rendered images actually inspected by the agent |
+| Package verification | `npm run package:vsix` (runs `scripts/verify-capability-publication.cjs` first and `python scripts/verify-vsix.py release/editorlm-<version>.vsix` afterwards); `npm run package:release` for the full Windows chain; `python scripts/verify-office-vsix.py` and `python scripts/verify-rtf-vsix.py` for the bundled viewers | VSIX identity, exclusions, isolated module/tokenizer/WASM load, viewer versions, PowerShell ASCII and 5.1 parse checks, Inno compilation |
+| Deployed managed service | `./scripts/smoke-managed-service.ps1 -MedicalCapabilityVersion <installed medical version> -PythonPath ./.test-runtime/Scripts/python.exe` (VS Code task **EditorLM: smoke deployed managed service**) | Health identifiers, authenticated workflow/guide/skill bodies for both hosts, one deterministic schedule lookup |
+| Documentation | Link, anchor and backtick-path check of `Docs/Project_Book/` against the working tree | Every anchor, relative link and cited path resolves |
 
 ## How to keep the book authoritative
 
-1. Update the relevant component chapter whenever behavior, a public contract, a trust boundary, or a maintained file's purpose changes.
-2. Update Chapter 10 whenever a maintained file or Markdown document is added, deleted, renamed, or materially repurposed.
-3. Update the verified snapshot only from current code/manifests and a matching release record; never copy an older status paragraph forward.
-4. Keep proposals in Chapter 9 until code, tests, packaging, and required acceptance evidence prove implementation.
-5. Run the link, anchor, concrete-path, file-inventory, compilation, and applicable test checks before describing a new snapshot as authoritative.
-6. Preserve historical release/operations evidence, but route new maintainers to this book first.
+1. Update the relevant component chapter whenever behavior, a public contract, a trust boundary, or a maintained file's purpose changes; update Chapter 6 for any MCP tool or managed Python tool change and Chapter 3 for any registry, location-map or index schema change.
+2. Update Chapter 10 whenever a maintained file or Markdown document is added, deleted, renamed, or materially repurposed; update `Docs/Repository_Context.md` at the same time.
+3. Update the verified snapshot only from `package.json`, `src/mcp/server.ts`, the managed manifest and the working tree; never copy an older status paragraph forward and never record test counts, commit hashes or deployment receipts.
+4. Keep proposals in Chapter 9 and `Docs/Future_Plans/` until the code implements them; when a plan is implemented, describe the behavior in the component chapters, add one row to Appendix A, and archive the plan under the matching `Docs/Archive/` sub-folder by base name.
+5. Add one row to Appendix B for every version increment of `package.json`.
+6. Run the compilation, test, service, skill-validation and package checks above before describing a new snapshot as verified.
+7. Keep the Hebrew edition in step with the English edition chapter by chapter.
+
+## Appendix A — Delivered stages register
+
+Stage numbers are historical labels; they never appear in user-facing text, skills or prompts. The register records what each stage delivered so that archived documents can be read in context.
+
+### Product stages
+
+| # | Title | Result |
+| --- | --- | --- |
+| 1 | Project Setup | Extension foundation, compact layout, Explorer hiding, account gate, `.gitignore` merge, initialization-only panel, VSIX packaging. |
+| 1A | Project File Visibility Toggle | Delivered, then superseded by Stage 21 (managed paths hidden); archived. |
+| 2 | Project Subject | Compact `work/PROJECT_SUBJECT.md` definition and subject-directed processing gate; the application does not detect the stage. |
+| 3 | Add Sources | Native `sources/` folder watched; no upload, move or workflow direction. |
+| 4 | Source Registration and Status | Automatic local registration, SHA-256 fingerprints, readable-text validation, processing log, placement alerts; no AI. |
+| 5 | Processing Readable Text Sources | Agent-led processing of an approved scope with descriptions and one combined summary per source. |
+| 6 | Format Processing and Source Locations | Local converters for HTML, RTF, CSV, XLS/XLSX, PDF, DOCX, PPTX with location maps; vision for non-text images. |
+| 7 | EditorLM Account and Embedding Gateway | First Supabase account schema, narrow gateway, server-side key, passwordless sign-in (superseded by Stage 22). |
+| 8 | Embeddings and Semantic Retrieval | Local chunking, SQLite Float32 index, exact cosine search, quotes and recovery, allowance warnings, typed page-aware indexing. |
+| 9 | Planning, Drafting, Verification and Delivery | Plan, Draft, Review and Finalize skills, Hebrew DOCX generation, structural validation, template routing, evidence packets. |
+| 10 | OCR and Agent-Reviewed Text | Windows Tesseract runtime, per-page selectable/OCR/vision routing, review queue with confidence thresholds, canonical publication. |
+| 11 | Directed Document Retrieval | Never implemented; relocated to `Docs/Future_Plans/11_Directed_Document_Retrieval_for_Evidence_Gaps.md`. |
+| 12 | Evaluation, Privacy and Packaging | Standing release-gate procedure (now Chapter 8), not a completing stage. |
+| 13 | Server Skills and Protected Hosted Assets | Managed service delivering complete skill bodies through `get_skill`; native envelopes; local bodies removed. |
+| 14 | Production Deployment and Operations | Hosting, distribution, monitoring; delivered within the Accounts track (relocated to the Accounts_and_Billing series as its document 14). |
+| 15 | Remaining Implementation and Release Work | Split into the completion register and the release-readiness checklist; archived. |
+| 16 | Impairment Schedule Navigation | Local schedule baseline; superseded by Stage 19; archived. |
+| 17 | Managed Skill Assets | Local skill assets; superseded by Stage 13; archived. |
+| 18 | Word HTML Finalization | Managed Word-automation DOCX route with Hebrew templates and Pandoc fallback (Windows). |
+| 19 | Server Impairment Schedule and On-Demand Law Text | Server-side structured schedule lookup with local original-law provision extraction. |
+| 20 | Managed Local Operations through MCP | Every managed local operation exposed as an MCP tool over the authenticated workspace-bound bridge; no direct script invocation in guidance. |
+| 21 | Capability Packages and Agent Selection | Signed capability releases (`editorlm.core`, `provider.codex`, `provider.claude-code`, `medical.il-disability`, `ocr.fra`), host selection, private MCP runtime, transactional install. |
+| 22 | Accounts and Billing | Free Windows beta: consolidated database baseline, e-mail self-signup with a 2,000,000-token grant, exact-count Edge gateway, account website, administration with MFA, manual retention. |
+| 23 | macOS Feature Parity | Not implemented; relocated to `Docs/Future_Plans/23_macOS_Feature_Parity.md`. |
+| 24 | Local Project Token Usage | Per-project agent/embedding usage ledger `.editorlm/usage.sqlite` shown on the Account page. |
+
+### Document-system plans
+
+| # | Title | Result |
+| --- | --- | --- |
+| 00 | Corpus and Source Summaries Update | User and artifact overview that seeded the current corpus workflow. |
+| 01 | Registry and Corpus | Versioned registry contract (`sourceSha256`/`canonicalTextSha256`), record/update MCP tools, automatic corpus refresh, backups. |
+| 02 | Text and Locations | `editorlm_read_source_text` / `editorlm_correct_source_text`, consistent line contract, superseded corrections, user-completion provenance. |
+| 03 | Source Summaries | Combined summary contract, `[L…]` references, progress marker, context summaries map, unified readiness. |
+| 04 | Writing and Verification | `editorlm_check_references`, multi-source reference syntax, version note, NFC path resolution, schema-4 page counts, `.delivery.md` gate. |
+| 05 | Medical Organization | Visible impairment index with stable anchors, approved scope, progress and coverage records, duplicate hints, code-point ordering. |
+| 06 | Visual Reading Aids | Version-aware page/region rendering, OCR snapshots, contact sheets, leased size-capped cache. |
+| 07 | Evidence Packets | Tool-rendered index and covers (HTML → LibreOffice), schema 3/4 selections, GoTo links, post-write verification. |
+| 08 | Medical Evidence Integration | PDF navigation, Office viewer and RTF editor link integration for medical documents. |
+| 09 | Workflow Approval Boundaries | Processing approval ends at the index; summary and argument only on request; work-log continuation record. |
+| 10 | Summary Waiver Policy | `summaryRequirement` record; managed, law and user origins; regulations route. |
+| 11 | Parallel OCR | Serial-OCR obligation removed; overlap of separate approved sources permitted as guidance only. |
+| 12 | Managed Skill Guidance Cleanup | Agent-method guidance and tool-schema duplication removed; product contracts and progressive review kept. |
+| 13 | Subagents and Parallel Processing | Not implemented; relocated to `Docs/Future_Plans/13_Subagents_and_Parallel_Processing.md` with the feasibility evidence. |
+| 14 | Model Routing | Not implemented; folded into `Docs/Future_Plans/Open_Technical_Decisions.md`. |
+| 15 | Draft Readiness Gate | Request-level readiness check before writing, outline sufficiency, deferred actions in the work log; superseded in part by the once-per-request review notice of the Corrections plan. |
+| 16 | PPTX Source Processing | Typed slide/component extraction with the shared visual schema; render-only candidates. |
+| 17 | Jupyter/Colab Notebooks | Notebook extraction (`notebook_source.py`): cells never executed, output and image limits, cell locations. |
+| 18 | GitHub Projects | `github-projects` managed skill for public repositories with network permission and version pinning. |
+| 19 | DOCX Visual Coverage | Requirements for DOCX visual mapping; implemented through tool group 11. |
+| 20 | Source Coverage and Fallback | Shared coverage contract, opaque registration, alternative-result publication, static HTML extraction with object inventory. |
+| 21 | Work Document Semantic Index | Rejected: searchable work documents are copied to `sources/work/`; archived. |
+
+### Tool reorganization groups
+
+| Group | Title | Result |
+| --- | --- | --- |
+| 01 | Rendering Tools | Unified page/sheet rendering in `editorlm_get_rendered_source_page` (`view_kind: "sheet"` replaces the contact-sheet tool). |
+| 02 | Embedding Tools | `editorlm_quote_embedding` with `estimate` and `quote` modes replaces the separate estimate tool. |
+| 03 | Page Review Tools | Unified pending/unresolved/all review queue with a history view. |
+| 04 | Source Status Tools | Read-only status by default with `detail: "record"`; `refresh: true` is the only saving path. |
+| 05 | Evidence Use Tools | Valid-portions policy replaces the "only complete sources are evidence" rule. |
+| 06 | Visual Review Tools | Unified type/status/history queue and atomic visual batches through the page-review submission. |
+| 07 | Extraction, Correction and Coverage Tools | CSV/XLS/RTF repairs, `html_source.py` replaces `extract-html.py`, coverage submission retained as the alternative-tool route. |
+| 08 | Search Tools | Per-source eligibility, provenance rechecks, ineligible candidates filtered before top-k. |
+| 09 | Delivery Tools | DOCX/HTML/PDF validation, cross-document links, Pandoc version parsing; `build_hebrew_docx.py` retired. |
+| 10 | Opening Tools | `editorlm_open_project_file` and `editorlm_open_source_page` retained. |
+| 11 | DOCX Visual Tools | OOXML inventory, Writer derivatives, occurrence mapping. |
+| 12 | XLSX Visual Tools | Occurrence inventory, Calc rendering, chart and image mapping. |
+| 13 | PDF Visual Tools | Physical-page inventory, unified appearance queue. |
+| 14 | Corrections Implementation Plan | Registry schema 2 identities, canonical-text readiness, mandatory-review thresholds, coverage receipts and retained visual evidence, identity-bound PDF links, index schema with identity keys, once-per-request review notice; host-accepted on Codex and Claude Code. |
+| — | Automatic Parsing (documents 00–07) | Four domains × five states, automatic extraction queue with run ownership and stability sampling, source-state publication, agent completions in the next conversation, embedding maintenance with stored scopes (index schema 8), identity-preserving rename/replace/delete handling, skills and guidance updated. |
+
+## Appendix B — Release history
+
+One line per version with a release record. Version numbers absent from the table (2.1.5, 2.1.7, 2.2.7, 2.2.8, 2.2.11–2.2.47) were intermediate working versions — `package.json` is incremented for every local VSIX or installer build — and carry no release record.
+
+| Version | What changed |
+| --- | --- |
+| 2.0.24 | Explicit page-selection Agent Vision includes selectable-text pages; completed OCR records keep the manifest pointer; Handwriting Transcription skill (Hebrew/English/mixed) delivered through included references; Resolve Unclear Sources owns `work/UNREADABLE_PAGES.md`. |
+| 2.0.25 | Bundled maintained RTF Markdown editor 3.3.2 as the Markdown default with migrated associations and separate PDF citation tabs; `npm run package:rtf` builder. |
+| 2.0.26 | Installer applies the Copilot profile default to existing named EditorLM profiles with JSONC-preserving backup; capability settings page explains assistant visibility and links native extension details. |
+| 2.0.27 | RTF 3.3.3: visible Save button, Ctrl+S on Hebrew layouts, `workspace.save`-based save lifecycle. |
+| 2.0.28 | Restored the shared assistant sidebar (`chat.disableAIFeatures: false`) with a repair migration; VSIX-only update. |
+| 2.1.0 | Document-workflow candidate; all five capability packages rebuilt and signed as 2.1.0 and published alongside 1.4.0; Accounts CI handoff allows both reviewed versions. |
+| 2.1.1 | Source readiness requires a canonical-text fingerprint; `source_ocr_required` guidance; `invalid_schedule_request` replaces the misleading bridge error. |
+| 2.1.2 | Resilient registry locks (10-second stale-lock grace, bounded retries, `registry_busy`); bundled `registry_state.py` refreshed on activation; HTML/HTM associated with the built-in browser. |
+| 2.1.3 | Setup rollback may retire core envelopes when the recorded baseline lacked core, so a failed provider install can be retried. |
+| 2.1.4 | Visible medical evidence index at `work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md`, readable page labels with hidden canonical ranges, RTF 3.3.5 anchor navigation and conflict-safe saves, HTML anchor reference checking. |
+| 2.1.6 | Evidence-packet schema 4 (document rows, chapter tables, numeric navigation); maintained Office viewer 0.86.3 routes DOCX links; installer bundles Office 0.86.3 and RTF 3.3.5; two lock races fixed. |
+| 2.1.8 | Restored the Office-viewer dependency and packaging integration; blank navigation page after schema-4 tables fixed; stronger VSIX identity and exclusion checks. |
+| 2.1.9 | Workflow approval boundaries: processing completes summaries, embedding and the medical index; writing approval survives inquiry; shared guidance replaces duplicated rules. |
+| 2.1.10 | Installers install the new Office viewer and main extension before removing the legacy viewer; medical-index migration removed; platform packaging consumes prebuilt VSIX files. |
+| 2.1.11 | Summary-waiver policy bound to source content with signed managed-source identity; batch identity verification and lazy reconciliation. |
+| 2.2.0 | Medical gap review explicitly proposes the missing impairment summary; "No additions, continue" approves it. |
+| 2.2.1 | Office viewer 0.86.4 loads parser WASM in the webview and hands a data URL to the worker. |
+| 2.2.2 | Full installers force-install the bundled Office viewer and verify its exact version in the profile. |
+| 2.2.3 | Medical capability setup publishes and registers the impairment schedule as `sources/regulations/DisabilityStatue.html` with digest verification and idempotent repair on project open. |
+| 2.2.4 | Regulation search matches ancestor titles to return child provisions; reference checker accepts medical-progress provenance. |
+| 2.2.5 | Evidence-packet schema 4 supports separate rows sharing physical pages; Evidence Packet skill 1.0.7. |
+| 2.2.6 | Managed-process failure diagnostics (missing files, unsupported formats, runtime failures, limits) without exposing tracebacks; registry publication retries. |
+| 2.2.9 | PPTX and notebook processing with typed slide/cell locations, explicit visual coverage and atomic batch review; Impress theme repair; readiness from current extraction, summaries and coverage. |
+| 2.2.10 | Office viewer 0.86.5 re-initializes recreated webviews when returning to hidden Office tabs; Office packaging gate compares packaged bytes with a fresh build. |
+| 2.2.48 | Tool reorganization release: consolidated MCP tool catalog (core tools plus the optional medical tool), managed catalog with matching workflow, guide and skills, client rejects obsolete managed bodies; native Render auto-deploy after CI adopted. |
+| 2.2.49 | Review corrections: OCR text provenance, read-only source text access, legacy CSV/RTF coverage rejection, PDF inventory gates, DOCX inventory metadata, Pandoc version parsing, rendering diagnostics, consolidated XLSX guidance. |
+| 2.3.0 | Version milestone on the 2.2.49 implementation. |
+| 2.3.1 (working version) | Automatic source parsing (processing queue, state publication, canonical-text readiness, source identity and operation registry, reconciliation, embedding maintenance with stored scopes) and the Corrections plan; 24 `editorlm_*` MCP tools plus `get_skill`, `get_project_workflow`, `get_project_tool_guide`, `semantic_search_sources` and the optional `search_impairment_schedule`; managed catalog revision 146, `WORKFLOW.md` 1.0.21, `TOOL_GUIDE.md` 1.0.86. |

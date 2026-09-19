@@ -1,4 +1,4 @@
-import { sourceCoverageComplete, validCoverage } from "../shared/sourceCoverage.js";
+import { directTextCoverage, sourceCoverageComplete, validCoverage } from "../shared/sourceCoverage.js";
 import { markdownImageDomains } from "../shared/markdownImages.js";
 import { validatedAcquisition } from "./acquisition.js";
 import { activeMarkdown, lineReferences } from "../shared/markdownReferences.js";
@@ -14,7 +14,7 @@ import { canonicalEvidenceSourcePath, readProjectLayoutVersion } from "../core/p
 import { isDirectTextSourcePath } from "../shared/sourceFormats.js";
 import { textLines } from "../shared/textLines.js";
 import { currentSummaryRequirement, invalidateSummaryRequirement, retireSummaries, summaryWaived, validSummaryRequirement, type SummaryRequirement } from "./summaryPolicy.js";
-import { advanceSourceVersion, publishDomainState, sourceRevision, type SourceLifecycle, validSourceLifecycle, validSourceApproval, type SourceApproval } from "../shared/sourceState.js";
+import { advanceSourceVersion, publishDomainState, sourceRevision, type SourceLifecycle, validSourceLifecycle, validSourceApproval, type SourceApproval, maintenanceApprovals } from "../shared/sourceState.js";
 import { synchronizePublishedSourceState, synchronizeSummaryState, hasRecordedSourceReview, pendingCompletionNote, scanDetectionNote } from "./sourceStatePublication.js";
 import { inspectCanonicalTextReadiness } from "./canonicalTextReadiness.js";
 
@@ -565,7 +565,7 @@ export async function updateSourceNavigation(root: string, source: string, versi
       if (Object.keys(fields).length !== 1) throw new RegistryError("Report an explicit scope approval separately from processing results.");
       const input = fields.approval as Record<string, unknown>;
       if (!input || typeof input !== "object" || Array.isArray(input)
-        || Object.keys(input).some(key => !["id", "domains", "scope", "contexts", "maintainOnUpdate", "requestQuote"].includes(key))
+        || Object.keys(input).some(key => !["id", "domains", "scope", "contexts", "maintainOnUpdate", "requestQuote", "replacesApprovalIds"].includes(key))
         || typeof input.id !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(input.id)) throw new RegistryError("Invalid approval report; include an immutable request ID and the exact user request quote.");
       const { id, ...body } = input;
       const existing = registry.approvals[id];
@@ -576,7 +576,8 @@ export async function updateSourceNavigation(root: string, source: string, versi
       }
       if (approval.contexts.some(id => !Object.hasOwn(record.navigation?.contextSummaries ?? {}, id))) throw new RegistryError("Approval contexts must name existing registered context summaries.");
       if (existing) {
-        const equal = existing.sourceId === approval.sourceId && existing.requestQuote === approval.requestQuote
+        const equal = JSON.stringify(existing.replacesApprovalIds ?? []) === JSON.stringify(approval.replacesApprovalIds ?? [])
+          && existing.sourceId === approval.sourceId && existing.requestQuote === approval.requestQuote
           && existing.maintainOnUpdate === approval.maintainOnUpdate
           && JSON.stringify(existing.domains) === JSON.stringify(approval.domains)
           && JSON.stringify(existing.contexts) === JSON.stringify(approval.contexts)
@@ -586,9 +587,34 @@ export async function updateSourceNavigation(root: string, source: string, versi
         if (!equal) throw new RegistryError("Approval ID already belongs to a different request; preserve it and report a new ID.");
         return { source, version, approvalId: id, approval: existing, alreadyRecorded: true };
       }
+      for (const replacedId of approval.replacesApprovalIds ?? []) {
+        const previous = registry.approvals[replacedId];
+        if (!previous || previous.sourceId !== record.sourceId || !previous.maintainOnUpdate || !approval.maintainOnUpdate
+          || previous.scope.kind !== "source_locations" || previous.scope.versionId === record.currentVersion
+          || JSON.stringify(previous.contexts) !== JSON.stringify(approval.contexts)
+          || !previous.domains.every(domain => approval.domains.includes(domain)
+            && record.maintenance.approvalRefs[domain]?.includes(replacedId))) {
+          throw new RegistryError("A mapped approval may replace only active earlier-version bounded approvals of this source, retaining their domains and contexts.");
+        }
+      }
+      const previousEmbeddingScopes = maintenanceApprovals(record as SourceLifecycle, registry.approvals, "embedding")
+        .filter(item => !item.requiresScopeMapping).map(item => item.approval.scope);
+      const embeddingScopeCovered = previousEmbeddingScopes.some(scope => scope.kind === "whole_source")
+        || approval.scope.kind === "source_locations" && approval.scope.locations.every(location =>
+          previousEmbeddingScopes.some(scope => scope.kind === "source_locations" && scope.locations.includes(location)));
       registry.approvals[id] = approval;
+      for (const replacedId of approval.replacesApprovalIds ?? []) {
+        for (const domain of registry.approvals[replacedId]!.domains) {
+          record.maintenance.approvalRefs[domain] = record.maintenance.approvalRefs[domain]!.filter((ref: string) => ref !== replacedId);
+        }
+      }
       for (const domain of approval.domains) {
         record.maintenance.approvalRefs[domain] = [...(record.maintenance.approvalRefs[domain] ?? []), id];
+      }
+      const embedding = record.versions[record.currentVersion]!.domains.embedding;
+      if (approval.maintainOnUpdate && approval.domains.includes("embedding") && !embeddingScopeCovered
+        && embedding.status !== "processing") {
+        publishDomainState(record as SourceLifecycle, sourceRevision(record as SourceLifecycle), "embedding", { status: "pending", note: "A newly approved embedding scope needs reconciliation." });
       }
       const refreshError = await saveSourceRegistry(root, registry);
       return { source, version, approvalId: id, approval, ...(refreshError ? { refreshError } : {}) };
@@ -596,19 +622,12 @@ export async function updateSourceNavigation(root: string, source: string, versi
     // A deliberate report may attest a fully read direct-text representation.
     // Registration and readiness reads never enter this publication path.
     if (isDirectTextSourcePath(source) && record.lastProcessed && !record.lastProcessed.coverage) {
-      const text = await fs.readFile(await safeProjectFile(root, record.lastProcessed.parsedTextPath ?? source), "utf8");
       const imageInventory = record.format === "markdown" ? markdownImageDomains(await fs.readFile(await safeProjectFile(root, source), "utf8"), actual.sourceSha256) : undefined;
-      const linked = imageInventory && (imageInventory.images.length > 0 || imageInventory.otherEmbeddedContent);
       if (imageInventory) record.lastProcessed.markdownImageInventory = { version: 1, sourceSha256: actual.sourceSha256, ...imageInventory };
-      record.lastProcessed.coverage = {
-        schemaVersion: 1, adapter: `${record.format}:1`, sourceSha256: actual.sourceSha256,
-        canonicalTextSha256: actual.canonicalTextSha256, locationMapSha256: record.lastProcessed.locationMapSha256 ?? null,
-        scope: { kind: "whole", context: typeof fields.context === "string" ? fields.context : "Direct source report", description: "Complete literal text; code is not executed and external content is not fetched." },
-        tool: { name: "EditorLM direct text report", version: "1" },
-        domains: [{ id: "text", domain: "text", status: "reviewed", scanned: true, presence: "present", capabilities: ["detect", "extract"], basis: "Complete registered text read at the checked version.", note: "Literal text only; no code execution." },
-          ...(record.format === "markdown" ? [{ id: "linked-content", domain: "linked-content", status: linked ? "pending" : "reviewed", scanned: true, presence: linked ? "present" : "absent", capabilities: ["detect"], basis: "Markdown image and embedded HTML scan.", note: linked ? "Inspect embedded content with an available tool." : "No embedded image/object syntax found." }, ...imageInventory!.domains] : [])],
-      };
+      record.lastProcessed.coverage = directTextCoverage(record.format, actual.sourceSha256, actual.canonicalTextSha256,
+        record.lastProcessed.locationMapSha256 ?? null, imageInventory);
     }
+
     if (fields.acquisition !== undefined) {
       let acquisition;
       try { acquisition = validatedAcquisition(fields.acquisition, actual.sourceSha256); }
@@ -655,7 +674,7 @@ export async function updateSourceNavigation(root: string, source: string, versi
       throw new RegistryError("A waived source has no active summaries or context. Revoke the waiver before reporting a combined or context summary.");
     }
     if (fields.contextSummary !== undefined) {
-      if (Object.keys(fields).length !== 1 || !previous?.generalSummaryPath || !await checkSourceComplete(root, source, record)) {
+      if (Object.keys(fields).length !== 1 || !previous?.generalSummaryPath) {
         throw new RegistryError("Finish initial processing and the combined summary before reporting a later context. Include all initially known contexts together in that summary.");
       }
       const summary = fields.contextSummary as Record<string, unknown>;
@@ -667,6 +686,8 @@ export async function updateSourceNavigation(root: string, source: string, versi
       const expected = `${sourceSummaryDirectory(source, record)}/contexts/${summary.id}.md`;
       if (summary.path !== expected || summary.path === previous.generalSummaryPath) throw new RegistryError("Use the source's separate contexts/<id>.md path.");
       const prior = previous.contextSummaries && Object.hasOwn(previous.contextSummaries, summary.id) ? previous.contextSummaries[summary.id] : undefined;
+      if (!prior && !await checkSourceComplete(root, source, record)) throw new RegistryError("Finish initial processing and the combined summary before reporting a later context. Include all initially known contexts together in that summary.");
+      if (prior && !(await inspectCanonicalTextReadiness(root, source, record)).usableText) throw new RegistryError("Updating an existing context summary requires current usable canonical text.");
       if (prior && (prior.context !== summary.context || prior.path !== summary.path)) throw new RegistryError("Context IDs retain their original topic and path; use a new ID for another context.");
       const artifact = await summaryArtifact(root, source, expected, summary.id, registry);
       if (summary.complete) validateSummaryCompletion(artifact.text, await canonicalLineCount(root, source, record));
@@ -727,4 +748,12 @@ export async function updateSourceNavigation(root: string, source: string, versi
     const refreshError = await saveSourceRegistry(root, registry);
     return { source, version, complete: registeredComplete(record, source), ...(refreshError ? { refreshError } : {}) };
   });
+}
+
+
+/** Use inside the registry transaction, before writing any canonical artifacts. */
+export function assertCanonicalWriterAvailable(record: RegistryRecord): void {
+  if (record.activeOperations?.extraction || record.activeOperations?.completion) {
+    throw new RegistryError("A canonical writer is active for this source; wait for processing to finish before publishing a correction or review.");
+  }
 }

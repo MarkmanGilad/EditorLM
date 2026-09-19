@@ -15,6 +15,7 @@ vendor/office-viewer-build/extension/
 release/
 *.vsix
 debug.log
+/.test-release-*.log
 __pycache__/
 *.py[cod]
 

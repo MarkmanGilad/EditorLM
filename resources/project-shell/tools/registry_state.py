@@ -3,7 +3,7 @@ from project_layout import existing_project_path
 from visual_source_contract import valid_visual_map, visual_coverage_complete, valid_docx_inventory
 from xlsx_inventory_contract import valid_xlsx_extraction_map
 from source_state import (empty_source_registry, validate_source_registry, source_revision, assert_source_revision,
-                          publish_canonical_revision, publish_domain_state, fingerprint_canonical_locations)
+                          publish_canonical_revision, publish_domain_state, fingerprint_canonical_locations, assert_source_operation, valid_active_source_operations)
 """Small shared registry commit used by local processors (not an agent tool)."""
 import hashlib
 import errno
@@ -328,7 +328,7 @@ def pending_completion_note(root, source, record):
             + (' ' + scan_detection_note(record) if scan_detection_note(record) else ''))
 
 
-def synchronize_published_source_state(root, source, record):
+def synchronize_published_source_state(root, source, record, *, renew_revision=False):
     current = record['versions'][record['currentVersion']]
     processed = record.get('lastProcessed') or {}
     if not (record.get('relocationRecovery') or {}).get('canonical') and processed.get('sourceSha256') == record.get('sourceSha256') and processed.get('canonicalTextSha256'):
@@ -337,7 +337,7 @@ def synchronize_published_source_state(root, source, record):
             or current.get('parsedTextPath') != processed.get('parsedTextPath', source)
             or current.get('locationMapPath') != processed.get('locationMapPath'))
         locations_sha256 = current['locationsSha256']
-        if changed_artifacts:
+        if changed_artifacts or renew_revision:
             if file_fingerprint(existing_project_path(root, processed.get('parsedTextPath', source))) != processed['canonicalTextSha256']:
                 raise ValueError('Canonical publication changed before registry commit.')
             locations_sha256 = None
@@ -362,7 +362,7 @@ def synchronize_published_source_state(root, source, record):
             publication['locationMapPath'] = processed['locationMapPath']
         completion = (dict(status='finished' if had_review else 'not_required', note='Current coverage has no remaining mandatory obligations.' + (' ' + scan_detection_note(record) if scan_detection_note(record) else '')) if finished
                       else dict(status='pending', note=pending_completion_note(root, source, record)))
-        changed = publish_canonical_revision(record, source_revision(record), publication, completion)
+        changed = publish_canonical_revision(record, source_revision(record), publication, completion, renew_revision=renew_revision)
         if changed and record.get('navigation'):
             record['navigation'].update(complete=False, stale=True)
             for summary in record['navigation'].get('contextSummaries', {}).values():
@@ -432,6 +432,31 @@ def reconcile_relocation_recovery(root, source, record):
         pass  # The identity stays usable for a retry; never fabricate recovery.
 
 
+def processor_operation(record, incoming):
+    """Fence managed workers under the registry lock. Direct processors cannot
+    publish across a canonical writer owned by another process."""
+    raw = os.environ.get('EDITORLM_SOURCE_OPERATION')
+    active = record.get('activeOperations') or {}
+    if not raw:
+        if active.get('extraction') or active.get('completion'):
+            raise ValueError('A managed source operation owns the canonical writer; publication rejected.')
+        return None
+    try:
+        token = json.loads(raw)
+    except (ValueError, TypeError) as error:
+        raise ValueError('Invalid managed source operation token.') from error
+    if not isinstance(token, dict) or set(token) != {'domain', 'operation'}:
+        raise ValueError('Invalid managed source operation token.')
+    domain, operation = token['domain'], token['operation']
+    if domain not in ('extraction', 'completion') or not valid_active_source_operations({domain: operation}):
+        raise ValueError('Invalid managed source operation token.')
+    expected = (incoming.get('activeOperations') or {}).get(domain)
+    if not expected or any(expected.get(key) != operation.get(key) for key in
+                           ('operationId', 'ownerId', 'ownerPid', 'sourceId', 'versionId', 'sourceSha256')):
+        raise ValueError('Managed source operation no longer owns this publication.')
+    assert_source_operation(record, domain, expected)
+    return domain
+
 def save_registry_state(root, supplied, entry):
     root = Path(root)
     state = root / ".editorlm/state"
@@ -448,6 +473,7 @@ def save_registry_state(root, supplied, entry):
         current_record = current['sources'].get(source)
         if current_record is None:
             raise ValueError('Source is no longer registered; stale processing cannot restore it.')
+        operation_domain = processor_operation(current_record, incoming)
         assert_source_revision(current_record, source_revision(incoming))
         actual_source = file_fingerprint(existing_project_path(root, source))
         if actual_source != current_record['sourceSha256']:
@@ -530,7 +556,20 @@ def save_registry_state(root, supplied, entry):
                     summary["stale"] = True
         if publishes_canonical:
             reconcile_relocation_recovery(root, source, record)
-        synchronize_published_source_state(root, source, record)
+        previous_publication = current_record.get('lastProcessed') or {}
+        next_publication = record.get('lastProcessed') or {}
+        # A language correction is a new canonical publication even when OCR
+        # returns identical bytes. Compare locked committed evidence, so repeat
+        # status writes and the final OCR commit cannot increment it twice.
+        renew_revision = bool(publishes_canonical
+            and previous_publication.get('sourceSha256') == actual_source
+            and previous_publication.get('canonicalTextSha256')
+            and previous_publication.get('ocrLanguages') and next_publication.get('ocrLanguages')
+            and previous_publication['ocrLanguages'] != next_publication['ocrLanguages'])
+        synchronize_published_source_state(root, source, record, renew_revision=renew_revision)
+        if operation_domain:
+            # Only this owner's committed publication can advance its fence.
+            record['activeOperations'][operation_domain].update(source_revision(record))
         current["sources"][source] = record
         current["updatedAt"] = entry["at"]
         validate_source_registry(current)

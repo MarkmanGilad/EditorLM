@@ -163,7 +163,7 @@ def extraction_coverage(original, record, location_map):
             next(d for d in rows if d['id'] == 'text')['note'] = 'Current HTML DOM inventory is missing or incomplete; rerun the current extractor.'
     if fmt == 'csv': resolved('cells', 'CSV parser traversed every record; no rendering or formula execution.')
     if fmt == 'image' and p.get('ocrReviewStatus') == 'complete' and not p.get('ocrUnresolvedCount'):
-        resolved('appearance', 'All physical pages passed the existing explicit OCR/vision review queue.')
+        resolved('appearance', 'No outstanding required OCR/vision review items; actual visual verification is recorded in page provenance.')
     if fmt == 'pdf':
         appearance = next(d for d in rows if d['id'] == 'appearance')
         appearance['note'] = 'Review detected independent raster images. Page scans use the OCR review reasons; vector drawings are optional visible suggestions.'

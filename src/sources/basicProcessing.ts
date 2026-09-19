@@ -1,3 +1,6 @@
+import { directTextCoverage } from "../shared/sourceCoverage.js";
+import { createHash } from "node:crypto";
+import { maximumSourceStabilityAttempts, observeStableSource, sameSourceFileStats, sourceStabilitySampleMs, SourceFileUnstableError } from "./sourceFileStability.js";
 import { existingProjectPath } from "../shared/projectPaths.js";
 import { markdownImageDomains } from "../shared/markdownImages.js";
 import { withRegistryLock, readSourceRegistry, saveSourceRegistry, fileSha256, type SourceRegistry as RegistryContract } from "./sourceRegistry.js";
@@ -48,6 +51,7 @@ interface SourceRecord {
     estimatedTokenCount?: number;
     parsedTextPath?: string;
     locationMapPath?: string;
+    coverage?: ReturnType<typeof directTextCoverage>;
     markdownImageInventory?: ReturnType<typeof markdownImageDomains> & { version: number; sourceSha256: string };
   };
   lastAttempt: {
@@ -59,6 +63,17 @@ interface SourceRecord {
 
 export function isBasicTextSource(relativePath: string): boolean {
   return isDirectTextSourcePath(relativePath);
+}
+
+class RegistrationPublicationError extends Error {
+  constructor(readonly original: unknown, readonly retryable: boolean) {
+    super(`Could not save source registration: ${original instanceof Error ? original.message : String(original)}`);
+  }
+}
+
+async function persistRegistration<T>(write: () => Promise<T>, retryable = true): Promise<T> {
+  try { return await write(); }
+  catch (error) { throw new RegistrationPublicationError(error, retryable); }
 }
 
 export async function processBasicTextSource(
@@ -75,12 +90,57 @@ async function processBasicTextSourceWithIdentities(
   relativePath: string,
   identities: readonly ManagedSourceIdentity[],
 ): Promise<BasicProcessingResult> {
+  for (let attempt = 1; ; attempt++) {
+    try { return await processBasicTextSourceAttempt(projectRoot, relativePath, identities, attempt); }
+    catch (error) {
+      const temporaryPublicationFailure = error instanceof RegistrationPublicationError && error.retryable
+        && ["EPERM", "EACCES", "EBUSY"].includes((error.original as NodeJS.ErrnoException)?.code ?? "");
+      if ((!(error instanceof SourceFileUnstableError) && !temporaryPublicationFailure) || attempt >= maximumSourceStabilityAttempts) throw error;
+      // Release the lock before retrying source stability or registry publication.
+      await new Promise(resolve => setTimeout(resolve, sourceStabilitySampleMs * attempt));
+    }
+  }
+}
+
+async function processBasicTextSourceAttempt(
+  projectRoot: string,
+  relativePath: string,
+  identities: readonly ManagedSourceIdentity[],
+  stabilityAttempt: number,
+): Promise<BasicProcessingResult> {
   const layoutVersion = await readProjectLayoutVersion(projectRoot);
   const canonicalPath = canonicalEvidenceSourcePath(relativePath, layoutVersion);
   if (!canonicalPath || !isRegisterableSourcePath(canonicalPath)) {
     return { outcome: "not-applicable", relativePath };
   }
   relativePath = canonicalPath;
+
+  // Sampling waits outside the lock. Unchanged registrations retain their
+  // metadata-only fast path; a change after that check requires another sample.
+  let stableSourceSha256: string | undefined;
+  let unchangedSample: { hash: string; stats: Awaited<ReturnType<typeof fs.stat>> } | undefined;
+  let stabilityError: unknown;
+  if (isBasicTextSource(relativePath)) {
+    try {
+      const target = await existingProjectPath(projectRoot, relativePath);
+      const stats = await fs.stat(target);
+      const record = (await readSourceRegistry(projectRoot)).sources[relativePath];
+      const baseline = record?.lastProcessed;
+      if (!(record && record.lastAttempt?.outcome !== "failed" && record.sourceSha256 && baseline
+        && baseline.sourceSha256 === record.sourceSha256 && baseline.sourceSizeBytes === stats.size
+        && Math.abs(baseline.sourceModifiedAtMs - stats.mtimeMs) < 1)) {
+        stableSourceSha256 = await fileSha256(target);
+        const afterHash = await fs.stat(target);
+        if (baseline?.sourceSha256 === stableSourceSha256 && record?.sourceSha256 === stableSourceSha256
+          && sameSourceFileStats(stats, afterHash)) {
+          // A timestamp-only change needs no new canonical publication.
+          unchangedSample = { hash: stableSourceSha256, stats: afterHash };
+        } else {
+          await observeStableSource(projectRoot, relativePath, stableSourceSha256);
+        }
+      }
+    } catch (error) { stabilityError = error; }
+  }
 
   return withRegistryLock(projectRoot, async () => {
   const stateDirectory = path.join(projectRoot, ".editorlm", "state");
@@ -105,10 +165,12 @@ async function processBasicTextSourceWithIdentities(
       && existingProcessed.sourceSha256 === existing.sourceSha256
       && existingProcessed.sourceSizeBytes === sourceStats.size
       && Math.abs(existingProcessed.sourceModifiedAtMs - sourceStats.mtimeMs) < 1) {
-      if (identities.some(identity => applyManagedSummaryRequirement(existing, identity))) await saveSourceRegistry(projectRoot, registry);
+      if (identities.some(identity => applyManagedSummaryRequirement(existing, identity))) await persistRegistration(() => saveSourceRegistry(projectRoot, registry));
       return { outcome: "processed", relativePath };
     }
-    const sourceSha256 = await fileSha256(sourcePath);
+    if (stabilityError) throw stabilityError;
+    const sourceSha256 = unchangedSample && sameSourceFileStats(unchangedSample.stats, sourceStats)
+      ? unchangedSample.hash : await fileSha256(sourcePath);
     observedSourceSha256 = sourceSha256;
 
     // A corpus reconciliation scans every supported source. Leave an unchanged,
@@ -122,8 +184,13 @@ async function processBasicTextSourceWithIdentities(
       if (policyChanged || recovering || existingProcessed.sourceModifiedAtMs !== sourceStats.mtimeMs || existingProcessed.sourceSizeBytes !== sourceStats.size) {
         existingProcessed.sourceModifiedAtMs = sourceStats.mtimeMs;
         existingProcessed.sourceSizeBytes = sourceStats.size;
-        if (recovering) existing.lastAttempt = { at: now, outcome: "processed" };
-        const refreshError = await saveSourceRegistry(projectRoot, registry);
+        if (recovering) {
+          existing.lastAttempt = { at: now, outcome: "processed" };
+          if (!existing.activeOperations?.extraction && !existing.extractionRequest) {
+            publishDomainState(existing as any, sourceRevision(existing as any), "extraction", { status: "pending", note: "Source access recovered; reconcile the existing canonical publication." });
+          }
+        }
+        const refreshError = await persistRegistration(() => saveSourceRegistry(projectRoot, registry));
         return { outcome: "processed", relativePath, ...(refreshError ? { refreshError } : {}) };
       }
       return { outcome: "processed", relativePath };
@@ -139,7 +206,14 @@ async function processBasicTextSourceWithIdentities(
     };
 
     if (isBasicTextSource(relativePath)) {
-      const source = await fs.readFile(sourcePath, "utf8");
+      if (stableSourceSha256 !== sourceSha256) {
+        throw new SourceFileUnstableError("The source changed after stability sampling; waiting for a stable file.");
+      }
+      const bytes = await fs.readFile(sourcePath);
+      if (createHash("sha256").update(bytes).digest("hex") !== sourceSha256) {
+        throw new SourceFileUnstableError("The source changed while reading its canonical text; waiting for a stable file.");
+      }
+      const source = bytes.toString("utf8");
       if (source.includes("\u0000")) {
         throw new Error("Text source contains null bytes.");
       }
@@ -148,6 +222,10 @@ async function processBasicTextSourceWithIdentities(
       lastProcessed.lineCount = textLines(source).length;
       lastProcessed.estimatedTokenCount = source.length === 0 ? 0 : Math.ceil(source.length / 4);
       if (format === "markdown") lastProcessed.markdownImageInventory = { version: 1, sourceSha256, ...markdownImageDomains(source, sourceSha256) };
+      lastProcessed.coverage = directTextCoverage(format, sourceSha256, sourceSha256, null, lastProcessed.markdownImageInventory);
+      if (await fileSha256(sourcePath) !== sourceSha256) {
+        throw new SourceFileUnstableError("The source changed before canonical publication; waiting for a stable file.");
+      }
     }
 
     const supersededCorrection = existingProcessed?.kind === "direct-text-corrected" && existingProcessed.sourceSha256 !== sourceSha256
@@ -181,6 +259,8 @@ async function processBasicTextSourceWithIdentities(
     });
     return { outcome: "processed", relativePath, ...(refreshError ? { refreshError } : {}) };
   } catch (error) {
+    if (error instanceof RegistrationPublicationError) throw error;
+    if (error instanceof SourceFileUnstableError && stabilityAttempt < maximumSourceStabilityAttempts) throw error;
     const existing = registry.sources[relativePath];
     if (!existing && !observedSourceSha256) {
       // No observed bytes means no content version can truthfully be allocated.
@@ -431,7 +511,8 @@ async function writeProcessingState(
 ): Promise<string | undefined> {
   registry.updatedAt = new Date().toISOString();
   await fs.mkdir(path.dirname(registryPath), { recursive: true });
-  const refreshError = await saveSourceRegistry(path.resolve(path.dirname(registryPath), "../.."), registry);
-  await fs.appendFile(logPath, `${JSON.stringify(logEntry)}\n`, "utf8");
+  const refreshError = await persistRegistration(() => saveSourceRegistry(path.resolve(path.dirname(registryPath), "../.."), registry));
+  // Journal failure after commit is an I/O failure, never a source failure.
+  await persistRegistration(() => fs.appendFile(logPath, `${JSON.stringify(logEntry)}\n`, "utf8"), false);
   return refreshError;
 }

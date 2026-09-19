@@ -1,0 +1,494 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
+import { tmpdir } from "node:os";
+import { writeProjectSettings } from "../src/core/projectSettings.js";
+import { processExistingBasicTextSources } from "../src/sources/basicProcessing.js";
+import { readSourceRegistry } from "../src/sources/sourceRegistry.js";
+import { ManagedToolService, disposeSourceProcessingQueues } from "../src/tools/managedToolService.js";
+import { waitForSourceProcessing } from "./sourceProcessingFixtures.js";
+
+const runtime = process.platform === "win32" ? path.join(process.env.LOCALAPPDATA ?? "", "EditorLM/runtime/python-3.12.10/Scripts/python.exe") : "";
+
+test("interrupting the real converter after text write preserves committed artifacts and resumes only the pending revision", async t => {
+  if (!runtime || !await fs.access(runtime).then(() => true, () => false)) {
+    t.skip("Installed managed Python runtime is required."); return;
+  }
+  const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-interrupted-converter-"));
+  const source = "sources/table.csv";
+  try {
+    await fs.mkdir(path.join(root, "sources"));
+    await fs.cp(path.resolve("resources/project-shell/tools"), path.join(root, ".editorlm/tools"), { recursive: true });
+    await writeProjectSettings(root, { conversation: "English", artifact: "English", layoutVersion: 2, ocrLanguages: ["eng"] });
+    await fs.writeFile(path.join(root, source), "label,value\ncommitted,0012\n");
+    await processExistingBasicTextSources(root);
+    const service = new ManagedToolService(root, async () => { throw new Error("No viewer expected."); });
+    await service.resumeSourceProcessing();
+    const first = await waitForSourceProcessing(root, source);
+    assert.equal(first.versions[first.currentVersion].domains.extraction.status, "finished");
+    const originalArtifacts = await Promise.all([first.lastProcessed.parsedTextPath, first.lastProcessed.locationMapPath]
+      .map(async (file: string) => ({ file, bytes: await fs.readFile(path.join(root, file)) })));
+    const scriptPath = path.join(root, ".editorlm/tools/extract-source.py");
+    const script = await fs.readFile(scriptPath, "utf8");
+    const checkpoint = '        parsed_path.write_text(text, encoding="utf-8")';
+    assert.equal(script.split(checkpoint).length, 2, "Fault injection must target the actual uncommitted text write");
+    // Instrument only this dedicated fixture copy; never alter product tools.
+    await fs.writeFile(scriptPath, script.replace(checkpoint, checkpoint + '\n        (project_root / "interruption-ready.json").write_text(json.dumps({"candidate": parsed_relative}), encoding="utf-8")\n        import time\n        time.sleep(120)'));
+    await fs.writeFile(path.join(root, source), "label,value\nresumed,0099\n");
+    await processExistingBasicTextSources(root);
+    await service.resumeSourceProcessing();
+    const ready = path.join(root, "interruption-ready.json"), deadline = Date.now() + 20_000;
+    while (!await fs.access(ready).then(() => true, () => false)) {
+      assert.ok(Date.now() < deadline, "Real converter never reached the publication boundary");
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    const { candidate } = JSON.parse(await fs.readFile(ready, "utf8"));
+    assert.match(await fs.readFile(path.join(root, candidate), "utf8"), /0099/);
+    const running = (await readSourceRegistry(root)).sources[source]!;
+    assert.ok(running.activeOperations?.extraction);
+    assert.notEqual(running.lastProcessed?.parsedTextPath, candidate);
+    disposeSourceProcessingQueues();
+    let stopped = (await readSourceRegistry(root)).sources[source]!;
+    while (stopped.activeOperations?.extraction && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+      stopped = (await readSourceRegistry(root)).sources[source]!;
+    }
+    assert.equal(stopped.activeOperations, undefined);
+    assert.ok(stopped.extractionRequest);
+    assert.equal(stopped.versions[stopped.currentVersion].domains.extraction.status, "pending");
+    for (const artifact of originalArtifacts) assert.deepEqual(await fs.readFile(path.join(root, artifact.file)), artifact.bytes);
+    await fs.writeFile(scriptPath, script);
+    await service.resumeSourceProcessing();
+    const resumed = await waitForSourceProcessing(root, source);
+    assert.equal(resumed.sourceId, first.sourceId);
+    assert.equal(resumed.currentVersion, stopped.currentVersion);
+    assert.equal(resumed.versions[resumed.currentVersion].domains.extraction.status, "finished");
+    assert.notEqual(resumed.lastProcessed.parsedTextPath, candidate);
+    assert.match(await fs.readFile(path.join(root, resumed.lastProcessed.parsedTextPath), "utf8"), /0099/);
+    for (const artifact of originalArtifacts) assert.deepEqual(await fs.readFile(path.join(root, artifact.file)), artifact.bytes);
+  } finally {
+    disposeSourceProcessingQueues();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("OCR character-noise boundary preserves readable text at exactly three quarters", async t => {
+  if (!runtime || !await fs.access(runtime).then(() => true, () => false)) {
+    t.skip("Installed managed Python runtime is required for this test."); return;
+  }
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  const script = `import importlib.util,sys,json
+from pathlib import Path
+tools=Path(sys.argv[1]); sys.path.insert(0,str(tools))
+spec=importlib.util.spec_from_file_location("ocr_source",tools/"ocr-source.py")
+ocr=importlib.util.module_from_spec(spec); spec.loader.exec_module(ocr)
+quality={"contentTokenCount": 1}
+print(json.dumps([{ "readable": n, "reasons": ocr.text_anomalies("a"*n+"@"*(100-n),quality,[]), "selectable": ocr.selectable_is_usable("a"*n+"@"*(100-n)) } for n in [74,75,76]]))
+`;
+  const { stdout } = await promisify(execFile)(runtime, ["-B", "-c", script, path.resolve("resources/project-shell/tools")]);
+  assert.deepEqual(JSON.parse(stdout), [
+    { readable: 74, reasons: ["character-noise"], selectable: false },
+    { readable: 75, reasons: [], selectable: true },
+    { readable: 76, reasons: [], selectable: true },
+  ]);
+});
+
+test("automatic CSV and RTF processing uses real managed workers and publishes current canonical text", async t => {
+  if (!runtime || !await fs.access(runtime).then(() => true, () => false)) {
+    t.skip("Installed managed Python runtime is required for this end-to-end test."); return;
+  }
+  const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-auto-converters-"));
+  try {
+    await fs.mkdir(path.join(root, "sources"));
+    await fs.mkdir(path.join(root, ".editorlm"));
+    await fs.cp(path.resolve("resources/project-shell/tools"), path.join(root, ".editorlm/tools"), { recursive: true });
+    await writeProjectSettings(root, { conversation: "English", artifact: "English", layoutVersion: 2, ocrLanguages: ["eng"] });
+    const originals = { "sources/table.csv": "name,value\nentry,0012\n", "sources/note.rtf": "{\\rtf1\\ansi A local source with original text.}" };
+    for (const [source, text] of Object.entries(originals)) await fs.writeFile(path.join(root, source), text);
+    await processExistingBasicTextSources(root);
+    const service = new ManagedToolService(root, async () => { throw new Error("No viewer is needed for automatic extraction."); });
+    await service.resumeSourceProcessing();
+    const deadline = Date.now() + 20000;
+    let registry = await readSourceRegistry(root);
+    while (Object.values(registry.sources).some(record => record.activeOperations || record.extractionRequest) && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+      registry = await readSourceRegistry(root);
+    }
+    for (const [source, original] of Object.entries(originals)) {
+      const record = registry.sources[source]!;
+      const state = record.versions[record.currentVersion];
+      assert.equal(record.activeOperations, undefined, JSON.stringify(record));
+      assert.equal(record.extractionRequest, undefined);
+      assert.equal(state.domains.extraction.status, "finished", JSON.stringify(record));
+      assert.ok(state.canonicalRevision > 0);
+      const canonical = await fs.readFile(path.join(root, record.lastProcessed.parsedTextPath), "utf8");
+      assert.ok(canonical.includes(source.endsWith("csv") ? "0012" : "original text"));
+      assert.equal(await fs.readFile(path.join(root, source), "utf8"), original);
+      assert.equal(record.lastProcessed.sourceSha256, record.sourceSha256);
+      assert.equal(state.canonicalTextSha256, record.lastProcessed.canonicalTextSha256);
+    }
+    const before = await fs.readFile(path.join(root, ".editorlm/state/source-registry.json"), "utf8");
+    await service.resumeSourceProcessing();
+    assert.equal(await fs.readFile(path.join(root, ".editorlm/state/source-registry.json"), "utf8"), before);
+    await assert.rejects(fs.access(path.join(root, ".editorlm/state/ocr-jobs")), { code: "ENOENT" });
+  } finally {
+    disposeSourceProcessingQueues();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("automatic Office, HTML, notebook and selectable PDF conversion publish through the shared queue", async t => {
+  if (!runtime || !await fs.access(runtime).then(() => true, () => false)) {
+    t.skip("Installed managed Python runtime is required for this end-to-end test."); return;
+  }
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-auto-formats-"));
+  try {
+    await fs.mkdir(path.join(root, "sources"));
+    await fs.mkdir(path.join(root, ".editorlm"));
+    await fs.cp(path.resolve("resources/project-shell/tools"), path.join(root, ".editorlm/tools"), { recursive: true });
+    await writeProjectSettings(root, { conversation: "English", artifact: "English", layoutVersion: 2, ocrLanguages: ["eng"] });
+    const script = `import sys,json
+from pathlib import Path
+from docx import Document
+from openpyxl import Workbook
+from pptx import Presentation
+from pypdf import PdfWriter
+from pypdf.generic import DictionaryObject,NameObject,DecodedStreamObject
+root=Path(sys.argv[1])/'sources'
+doc=Document();doc.add_paragraph('Automatic fixture Office text');doc.save(root/'document.docx')
+book=Workbook();book.active.append(['Automatic fixture','0012']);book.save(root/'book.xlsx')
+slides=Presentation();slide=slides.slides.add_slide(slides.slide_layouts[1]);slide.shapes.title.text='Automatic fixture slides';slides.save(root/'slides.pptx')
+(root/'page.html').write_text('<html><body><p>Automatic fixture HTML</p></body></html>',encoding='utf-8')
+(root/'book.ipynb').write_text(json.dumps({'nbformat':4,'nbformat_minor':5,'metadata':{},'cells':[{'cell_type':'markdown','id':'fixture','metadata':{},'source':['Automatic fixture notebook']}]}),encoding='utf-8')
+writer=PdfWriter();page=writer.add_blank_page(width=612,height=792)
+font=DictionaryObject({NameObject('/Type'):NameObject('/Font'),NameObject('/Subtype'):NameObject('/Type1'),NameObject('/BaseFont'):NameObject('/Helvetica')})
+page[NameObject('/Resources')]=DictionaryObject({NameObject('/Font'):DictionaryObject({NameObject('/F1'):writer._add_object(font)})})
+stream=DecodedStreamObject();stream.set_data(b'BT /F1 12 Tf 72 700 Td (Automatic fixture selectable PDF text for local extraction.) Tj ET')
+page[NameObject('/Contents')]=writer._add_object(stream)
+with (root/'selectable.pdf').open('wb') as output: writer.write(output)`;
+    await promisify(execFile)(runtime, ["-B", "-c", script, root], { windowsHide: true, timeout: 15000 });
+    // xlwt is a test-fixture generator only, not a managed runtime dependency.
+    await promisify(execFile)("python", ["-B", "-c", "import xlwt,sys; book=xlwt.Workbook(); sheet=book.add_sheet('Legacy'); sheet.write(0,0,'Automatic fixture binary workbook'); sheet.write(1,1,42); book.save(sys.argv[1])",
+      path.join(root, "sources", "legacy.xls")], { windowsHide: true, timeout: 15000 });
+    const sources = (await fs.readdir(path.join(root, "sources"))).map(name => `sources/${name}`);
+    const originalBytes = await Promise.all(sources.map(source => fs.readFile(path.join(root, source))));
+    await processExistingBasicTextSources(root);
+    const service = new ManagedToolService(root, async () => { throw new Error("No agent review during automatic extraction."); });
+    await service.resumeSourceProcessing();
+    let registry = await readSourceRegistry(root);
+    const deadline = Date.now() + 30000;
+    while (Object.values(registry.sources).some(record => record.activeOperations || record.extractionRequest) && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 30)); registry = await readSourceRegistry(root);
+    }
+    for (const [index, source] of sources.entries()) {
+      const record = registry.sources[source]!;
+      assert.equal(record.activeOperations, undefined, source);
+      assert.equal(record.extractionRequest, undefined, source);
+      assert.equal(record.versions[record.currentVersion].domains.extraction.status, "finished", source + JSON.stringify(record));
+      const canonical = await fs.readFile(path.join(root, record.lastProcessed.parsedTextPath), "utf8");
+      assert.match(canonical, /Automatic fixture/);
+      assert.deepEqual(await fs.readFile(path.join(root, source)), originalBytes[index]);
+      assert.ok(record.lastProcessed.locationMapSha256, source);
+      if (source.endsWith(".xls")) {
+        assert.deepEqual(originalBytes[index]!.subarray(0, 8), Buffer.from("d0cf11e0a1b11ae1", "hex"));
+        assert.match(canonical, /42/);
+        const { readSourceText } = await import("../src/sources/sourceText.js");
+        const result = await readSourceText(root, source, { max_lines: 100 });
+        assert.ok(result.lines.some(line => line.text.includes("Automatic fixture binary workbook") && line.locations.length > 0));
+      }
+    }
+  } finally { disposeSourceProcessingQueues(); await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("real local OCR publishes image and scanned PDF text without summaries or agent review", async t => {
+  const tesseract = path.join(process.env.LOCALAPPDATA ?? "", "EditorLM/runtime/ocr/tesseract-5.5.3/tesseract.exe");
+  if (!runtime || !await fs.access(runtime).then(() => true, () => false) || !await fs.access(tesseract).then(() => true, () => false)) {
+    t.skip("Installed managed Python and Tesseract are required for real OCR acceptance."); return;
+  }
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  // Keep the project itself usable while forcing generated OCR artifact paths
+  // past the Windows engine's legacy path limit.
+  const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-auto-real-ocr-" + "long-project-folder-".repeat(3)));
+  try {
+    await fs.mkdir(path.join(root, "sources"));
+    await fs.mkdir(path.join(root, ".editorlm"));
+    await fs.cp(path.resolve("resources/project-shell/tools"), path.join(root, ".editorlm/tools"), { recursive: true });
+    await writeProjectSettings(root, { conversation: "English", artifact: "English", layoutVersion: 2, ocrLanguages: ["eng"] });
+    const script = `import sys
+from pathlib import Path
+from PIL import Image,ImageDraw,ImageFont
+root=Path(sys.argv[1])/'sources'
+image=Image.new('RGB',(1600,800),'white');draw=ImageDraw.Draw(image)
+font=ImageFont.truetype('C:/Windows/Fonts/arial.ttf',48)
+for index,line in enumerate(['LOCAL AUTOMATIC OCR TEST','The source text must remain available.','The invoice number is 123456.','This page contains readable printed words.']):
+    draw.text((80,100+index*120),line,fill='black',font=font)
+image.save(root/'printed.png');image.save(root/'scanned.pdf',resolution=150)`;
+    await promisify(execFile)(runtime, ["-B", "-c", script, root], { windowsHide: true, timeout: 15000 });
+    const sources = ["sources/printed.png", "sources/scanned.pdf"];
+    const originals = await Promise.all(sources.map(source => fs.readFile(path.join(root, source))));
+    await processExistingBasicTextSources(root);
+    const service = new ManagedToolService(root, async () => { throw new Error("Automatic OCR must not launch agent review."); });
+    await service.resumeSourceProcessing();
+    const deadline = Date.now() + 60000;
+    let registry = await readSourceRegistry(root);
+    while (Object.values(registry.sources).some(record => record.activeOperations || record.extractionRequest) && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 50)); registry = await readSourceRegistry(root);
+    }
+    for (const [index, source] of sources.entries()) {
+      const record = registry.sources[source]!;
+      const domains = record.versions[record.currentVersion].domains;
+      assert.equal(record.activeOperations, undefined, source);
+      assert.equal(record.extractionRequest, undefined, source);
+      assert.equal(domains.extraction.status, "finished", source + JSON.stringify(record));
+      assert.equal(record.lastProcessed.ocrRequiredReviewCount, 0);
+      assert.equal(domains.completion.status, "not_required", source + JSON.stringify(record));
+      assert.equal(record.lastProcessed.ocrRecordedDecisionCount, 0);
+      assert.ok(record.lastProcessed.kind.endsWith("-unreviewed"));
+      assert.equal(domains.summary.status, "pending");
+      assert.equal(domains.embedding.status, "pending");
+      assert.ok(record.lastProcessed.ocrPageCount > 0);
+      assert.ok(path.join(root, record.lastProcessed.ocrManifestPath).length > 260);
+      assert.equal(record.lastProcessed.ocrLanguages, "eng");
+      const text = await fs.readFile(path.join(root, record.lastProcessed.parsedTextPath), "utf8");
+      assert.match(text, /LOCAL AUTOMATIC OCR TEST/);
+      assert.match(text, /123456/);
+      assert.deepEqual(await fs.readFile(path.join(root, source)), originals[index]);
+    }
+    const beforeLanguageChange = registry.sources["sources/printed.png"]!;
+    await service.startSourceOcr("sources/printed.png", "ocr", undefined, ["eng", "heb"]);
+    const afterLanguageChange = await waitForSourceProcessing(root, "sources/printed.png");
+    assert.equal(afterLanguageChange.sourceId, beforeLanguageChange.sourceId);
+    assert.equal(afterLanguageChange.currentVersion, beforeLanguageChange.currentVersion);
+    assert.equal(afterLanguageChange.lastProcessed.ocrLanguages, "eng+heb");
+    assert.ok(afterLanguageChange.versions[afterLanguageChange.currentVersion].canonicalRevision
+      > beforeLanguageChange.versions[beforeLanguageChange.currentVersion].canonicalRevision,
+    "Changing OCR languages publishes a new canonical revision even when the recognized text is unchanged.");
+    const changedRevision = afterLanguageChange.versions[afterLanguageChange.currentVersion].canonicalRevision;
+    await service.startSourceOcr("sources/printed.png", "ocr", undefined, ["heb", "eng"]);
+    const repeated = await waitForSourceProcessing(root, "sources/printed.png");
+    assert.equal(repeated.versions[repeated.currentVersion].domains.extraction.status, "finished", JSON.stringify(repeated.lastAttempt));
+    assert.equal(repeated.versions[repeated.currentVersion].canonicalRevision, changedRevision,
+      "Repeating the same language set must not create another canonical revision.");
+    await service.startSourceOcr("sources/printed.png", "ocr");
+    const inheritedLanguages = await waitForSourceProcessing(root, "sources/printed.png");
+    assert.equal(inheritedLanguages.versions[inheritedLanguages.currentVersion].domains.extraction.status, "finished",
+      JSON.stringify(inheritedLanguages.lastAttempt));
+    assert.equal(inheritedLanguages.lastProcessed.ocrLanguages, "eng+heb",
+      "A source-specific selection takes precedence over the project's English-only default.");
+    assert.equal(inheritedLanguages.versions[inheritedLanguages.currentVersion].canonicalRevision, changedRevision);
+    await service.startSourceOcr("sources/printed.png", "ocr", undefined, ["eng"]);
+    const restoredLanguages = await waitForSourceProcessing(root, "sources/printed.png");
+    assert.equal(restoredLanguages.versions[restoredLanguages.currentVersion].domains.extraction.status, "finished",
+      JSON.stringify(restoredLanguages.lastAttempt));
+    assert.equal(restoredLanguages.lastProcessed.ocrLanguages, "eng");
+    // Unavailable language data is a failed attempt, not permission to forget
+    // the requested language or silently rerun with project defaults.
+    await service.startSourceOcr("sources/printed.png", "ocr", undefined, ["zzz"]);
+    const missingLanguage = await waitForSourceProcessing(root, "sources/printed.png");
+    assert.equal(missingLanguage.versions[missingLanguage.currentVersion].domains.extraction.status, "failed");
+    assert.deepEqual(missingLanguage.ocrLanguageSelection, ["zzz"]);
+    assert.equal(missingLanguage.lastProcessed.canonicalTextSha256, restoredLanguages.lastProcessed.canonicalTextSha256);
+    await service.startSourceOcr("sources/printed.png", "ocr");
+    const retriedMissingLanguage = await waitForSourceProcessing(root, "sources/printed.png");
+    assert.equal(retriedMissingLanguage.versions[retriedMissingLanguage.currentVersion].domains.extraction.status, "failed");
+    assert.deepEqual(retriedMissingLanguage.ocrLanguageSelection, ["zzz"]);
+    await service.startSourceOcr("sources/printed.png", "ocr", undefined, ["eng"]);
+    const recoveredLanguage = await waitForSourceProcessing(root, "sources/printed.png");
+    assert.equal(recoveredLanguage.versions[recoveredLanguage.currentVersion].domains.extraction.status, "finished", JSON.stringify(recoveredLanguage.lastAttempt));
+    assert.deepEqual(await fs.readFile(path.join(root, "sources/printed.png")), originals[0]);
+    const engineFailure = `import importlib.util,sys
+from pathlib import Path
+root=Path(sys.argv[1]);tools=root/'.editorlm/tools';sys.path.insert(0,str(tools))
+spec=importlib.util.spec_from_file_location('ocr_transport',tools/'ocr-source.py');ocr=importlib.util.module_from_spec(spec);spec.loader.exec_module(ocr)
+output=root/'.editorlm/processed'/('failed-output-'+'x'*150)/'page'
+output.parent.mkdir(parents=True);assert len(str(output))>260
+for suffix in ('.txt','.tsv'): output.with_suffix(suffix).write_text('previous bytes',encoding='utf-8')
+command,tessdata,_=ocr.runtime_command()
+try:
+    ocr.run_tesseract(command,tessdata,[str(root/'sources/printed.png'),str(output),'--tessdata-dir',str(tessdata),'-l','eng','--psm','99','txt','tsv'],root)
+except RuntimeError as error:
+    assert 'Tesseract OCR failed' in str(error)
+else: raise AssertionError('Invalid engine arguments must fail')
+for suffix in ('.txt','.tsv'): assert output.with_suffix(suffix).read_text(encoding='utf-8')=='previous bytes'
+assert not list((root/'.editorlm/tmp').glob('ocr-*'))`;
+    await promisify(execFile)(runtime, ["-B", "-c", engineFailure, root], { windowsHide: true, timeout: 15000 });
+    assert.deepEqual((await fs.readdir(path.join(root, ".editorlm/tmp"))).filter(name => name.startsWith("ocr-")), [],
+      "Temporary engine inputs and outputs must be removed after OCR completes.");
+  } finally { disposeSourceProcessingQueues(); await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("a source replaced after dispatch cannot publish through the old owner and the latest request completes", async t => {
+  if (!runtime || !await fs.access(runtime).then(() => true, () => false)) {
+    t.skip("Installed managed Python runtime is required."); return;
+  }
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  const { SourceProcessingQueue } = await import("../src/sources/sourceProcessingQueue.js");
+  const { enqueueAutomaticSourceExtraction } = await import("../src/sources/automaticSourceExtraction.js");
+  const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-auto-replaced-"));
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const failures: string[] = [];
+  const errors: unknown[] = [];
+  let dispatched = 0;
+  const queue = new SourceProcessingQueue(root, async (source, _request, operation) => {
+    dispatched++;
+    if (dispatched === 1) await gate;
+    try {
+      await promisify(execFile)(runtime, [path.join(root, ".editorlm/tools/extract-source.py"), "--project-root", root, "--source", source], {
+        windowsHide: true, timeout: 15000, env: { ...process.env, EDITORLM_MANAGED_RUNTIME: runtime, EDITORLM_MANAGED_RUNTIME_VERSION: "3.12.10",
+          EDITORLM_SOURCE_OPERATION: JSON.stringify({ domain: "extraction", operation }) },
+      });
+    } catch (error) { failures.push(String(error)); throw error; }
+  }, error => errors.push(error));
+  try {
+    await fs.mkdir(path.join(root, "sources"));
+    await fs.mkdir(path.join(root, ".editorlm"));
+    await fs.cp(path.resolve("resources/project-shell/tools"), path.join(root, ".editorlm/tools"), { recursive: true });
+    await writeProjectSettings(root, { conversation: "English", artifact: "English", layoutVersion: 2 });
+    const source = "sources/table.csv";
+    await fs.writeFile(path.join(root, source), "name,value\nobsolete,0012\n");
+    await processExistingBasicTextSources(root);
+    await enqueueAutomaticSourceExtraction(root);
+    await queue.wake();
+    assert.equal(dispatched, 1);
+    await fs.writeFile(path.join(root, source), "name,value\nreplacement,9988\n");
+    await processExistingBasicTextSources(root);
+    await enqueueAutomaticSourceExtraction(root);
+    release();
+    const deadline = Date.now() + 15000;
+    let record = (await readSourceRegistry(root)).sources[source]!;
+    while ((record.activeOperations || record.extractionRequest) && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 25)); record = (await readSourceRegistry(root)).sources[source]!;
+    }
+    assert.equal(dispatched, 2);
+    assert.equal(failures.length, 1);
+    assert.equal(errors.length, 0);
+    assert.equal(record.currentVersion, "v2");
+    assert.equal(record.versions.v2.domains.extraction.status, "finished", JSON.stringify(record));
+    assert.equal(record.versions.v1.canonicalRevision, 0);
+    const canonical = await fs.readFile(path.join(root, record.lastProcessed.parsedTextPath), "utf8");
+    assert.match(canonical, /replacement/);
+    assert.doesNotMatch(canonical, /obsolete/);
+  } finally { release(); queue.dispose(); await fs.rm(root, { recursive: true, force: true }); }
+});
+
+
+test("agent notebook extraction retains output limits and publishes through the owned queue", async t => {
+  if (!runtime || !await fs.access(runtime).then(() => true, () => false)) {
+    t.skip("Installed managed Python runtime is required for this end-to-end test."); return;
+  }
+  const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-agent-extraction-"));
+  try {
+    await fs.mkdir(path.join(root, "sources"));
+    await fs.cp(path.resolve("resources/project-shell/tools"), path.join(root, ".editorlm/tools"), { recursive: true });
+    await writeProjectSettings(root, { conversation: "English", artifact: "English", layoutVersion: 2, ocrLanguages: ["eng"] });
+    const source = "sources/saved.ipynb";
+    const original = JSON.stringify({ nbformat: 4, nbformat_minor: 5, metadata: {}, cells: [
+      { cell_type: "code", id: "local-test", metadata: {}, source: ["raise RuntimeError('never execute')"], execution_count: 1,
+        outputs: [{ output_type: "stream", name: "stdout", text: ["first line\n", "second line\n", "third line\n"] }] },
+    ] });
+    await fs.writeFile(path.join(root, source), original);
+    await processExistingBasicTextSources(root);
+    const service = new ManagedToolService(root, async () => {});
+    const response = await service.extractSource(source, { max_output_lines: 1 }) as { status: string };
+    assert.ok(["queued", "started"].includes(response.status));
+    const deadline = Date.now() + 20000;
+    let record = (await readSourceRegistry(root)).sources[source]!;
+    while ((record.activeOperations || record.extractionRequest) && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 20));
+      record = (await readSourceRegistry(root)).sources[source]!;
+    }
+    assert.equal(record.activeOperations, undefined);
+    assert.equal(record.extractionRequest, undefined);
+    assert.equal(record.versions[record.currentVersion].domains.extraction.status, "finished", JSON.stringify(record));
+    const canonical = await fs.readFile(path.join(root, record.lastProcessed.parsedTextPath), "utf8");
+    assert.match(canonical, /first line/);
+    assert.doesNotMatch(canonical, /third line/);
+    assert.equal(await fs.readFile(path.join(root, source), "utf8"), original);
+  } finally { disposeSourceProcessingQueues(); await fs.rm(root, { recursive: true, force: true }); }
+});
+
+
+test("direct extraction decides completion from literal text and Markdown inventory without an agent report", async () => {
+  const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-direct-completion-"));
+  try {
+    await fs.mkdir(path.join(root, "sources"));
+    await writeProjectSettings(root, { conversation: "English", artifact: "English", layoutVersion: 2, ocrLanguages: ["eng"] });
+    for (const [name, text] of Object.entries({ "clean.txt": "Plain source", "clean.md": "# Clean heading\nSome text.",
+      "linked.md": "# Source\n![figure](missing.png)", "embedded.md": '<iframe src="https://example.invalid"></iframe>',
+      "literal.py": "raise RuntimeError('never execute')" })) {
+      await fs.writeFile(path.join(root, "sources", name), text);
+    }
+    await processExistingBasicTextSources(root);
+    const registry = await readSourceRegistry(root);
+    for (const name of ["clean.txt", "clean.md", "literal.py"]) {
+      const record = registry.sources[`sources/${name}`]!;
+      const domains = record.versions[record.currentVersion].domains;
+      assert.equal(domains.extraction.status, "finished");
+      assert.equal(domains.completion.status, "not_required", JSON.stringify(record));
+      assert.equal(domains.summary.status, "pending");
+      assert.equal(domains.embedding.status, "pending");
+      assert.equal(record.navigation, undefined);
+      assert.match(record.lastProcessed.coverage.domains[0].note, /no agent verification/);
+    }
+    for (const name of ["linked.md", "embedded.md"]) {
+      const record = registry.sources[`sources/${name}`]!;
+      assert.equal(record.versions[record.currentVersion].domains.completion.status, "pending");
+      assert.equal(record.lastProcessed.coverage.domains.find((d: any) => d.id === "linked-content").status, "pending");
+    }
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+
+test("automatic host resumption requires the same trusted initialized project before dispatch", async () => {
+  const { resumeAutomaticSourceWork } = await import("../src/sources/automaticSourceExtraction.js");
+  let trusted: string | undefined, initialized = true, initializationChecks = 0;
+  const dispatched: string[] = [];
+  const environment = { trustedRoot: () => trusted,
+    initialized: async (_root: string) => { initializationChecks++; return initialized; },
+    resume: async (root: string) => { dispatched.push(root); } };
+  assert.equal(await resumeAutomaticSourceWork("project-a", environment), false);
+  assert.equal(initializationChecks, 0);
+  trusted = "project-b";
+  assert.equal(await resumeAutomaticSourceWork("project-a", environment), false);
+  assert.equal(initializationChecks, 0);
+  trusted = "project-a"; initialized = false;
+  assert.equal(await resumeAutomaticSourceWork("project-a", environment), false);
+  initialized = true;
+  environment.initialized = async () => { trusted = "project-b"; return true; };
+  assert.equal(await resumeAutomaticSourceWork("project-a", environment), false);
+  assert.deepEqual(dispatched, []);
+  trusted = "project-a";
+  environment.initialized = async () => true;
+  assert.equal(await resumeAutomaticSourceWork("project-a", environment), true);
+  assert.deepEqual(dispatched, ["project-a"]);
+});
+
+
+test("workspace disposal during automatic request discovery cannot create a replacement running queue", async t => {
+  const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-disposed-resume-"));
+  try {
+    await fs.mkdir(path.join(root, "sources"));
+    await writeProjectSettings(root, { conversation: "English", artifact: "English", layoutVersion: 2, ocrLanguages: ["eng"] });
+    await fs.writeFile(path.join(root, "sources/pending.csv"), "id,value\n1,2\n");
+    await processExistingBasicTextSources(root);
+    const nodeFs = require("node:fs/promises"), original = nodeFs.readFile;
+    let disposed = false;
+    t.mock.method(nodeFs, "readFile", (...args: any[]) => {
+      if (!disposed && String(args[0]).includes("source-registry.json")) { disposed = true; disposeSourceProcessingQueues(); }
+      return original(...args);
+    });
+    await new ManagedToolService(root, async () => {}).resumeSourceProcessing();
+    assert.equal(disposed, true);
+    const record = (await readSourceRegistry(root)).sources["sources/pending.csv"]!;
+    assert.ok(record.extractionRequest);
+    assert.equal(record.activeOperations, undefined);
+    assert.equal(record.versions[record.currentVersion].domains.extraction.status, "pending");
+  } finally { disposeSourceProcessingQueues(); await fs.rm(root, { recursive: true, force: true }); }
+});

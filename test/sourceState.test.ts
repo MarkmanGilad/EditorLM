@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import test from "node:test";
 import { advanceSourceVersion, assertSourceRevision, createSourceLifecycle, fingerprintCanonicalLocations,
-  maintenanceApprovals, publishCanonicalRevision, publishDomainState, sourceRevision, validSourceApproval, type SourceApproval } from "../src/shared/sourceState.js";
+  maintenanceApprovals, publishCanonicalRevision, publishDomainState, sourceRevision, validSourceApproval, validSourceLifecycle, type SourceApproval } from "../src/shared/sourceState.js";
 
 const a = "a".repeat(64), b = "b".repeat(64), c = "c".repeat(64);
 const entries = [{ sourceLocation: "עמוד[1]", parsedTextLineStart: 1, parsedTextLineEnd: 3, pageNumber: 1, visualReviewStatus: "pending" }];
@@ -68,21 +68,56 @@ test("approval references preserve exact scopes and never infer consent from sta
 
 test("Python and TypeScript apply the same source and canonical revision transitions", async () => {
   const record = createSourceLifecycle(a, false, "controlled-source-id");
+  record.ocrLanguageSelection = ["eng", "heb"];
   const initial = structuredClone(record);
+  const invalidLanguages = [null, "eng", [], ["eng", "eng"], ["English"], [{}]];
+  for (const languages of invalidLanguages) assert.equal(validSourceLifecycle({ ...initial, ocrLanguageSelection: languages }), false);
   publishCanonicalRevision(record, sourceRevision(record), publication, pending);
   publishDomainState(record, sourceRevision(record), "summary", { status: "finished", note: "Committed" });
   publishCanonicalRevision(record, sourceRevision(record), { ...publication, locationMapSha256: a }, pending);
+  publishCanonicalRevision(record, sourceRevision(record), publication, pending, true);
+  assert.equal(sourceRevision(record).canonicalRevision, 2);
+  assert.equal(record.versions.v1!.domains.summary.status, "pending");
   advanceSourceVersion(record, b);
   const script = `import sys,json
 sys.path.insert(0,'resources/project-shell/tools')
 from source_state import *
 data=json.loads(sys.argv[1]);r=data['initial'];p=data['publication']
+assert valid_source_lifecycle(r)
+for languages in data['invalidLanguages']:
+    assert not valid_source_lifecycle(dict(r,ocrLanguageSelection=languages))
 assert fingerprint_canonical_locations(data['entries']) == p['locationsSha256']
 publish_canonical_revision(r,source_revision(r),p,data['pending'])
 publish_domain_state(r,source_revision(r),'summary',{'status':'finished','note':'Committed'})
 publish_canonical_revision(r,source_revision(r),dict(p,locationMapSha256='a'*64),data['pending'])
+publish_canonical_revision(r,source_revision(r),p,data['pending'],renew_revision=True)
 advance_source_version(r,'b'*64)
 print(json.dumps(r))`;
-  const result = await promisify(execFile)("python", ["-B", "-c", script, JSON.stringify({ initial, publication, entries, pending })]);
+  const result = await promisify(execFile)("python", ["-B", "-c", script, JSON.stringify({ initial, publication, entries, pending, invalidLanguages })]);
   assert.deepEqual(JSON.parse(result.stdout), record);
+});
+
+
+test("conversation handoff derives pending maintenance without broadening scopes or reviving waived work", async () => {
+  const { agentMaintenanceTasks } = await import("../src/shared/sourceState.js");
+  const record = createSourceLifecycle(a);
+  const whole: SourceApproval = { sourceId: record.sourceId, domains: ["summary"], scope: { kind: "whole_source" },
+    contexts: [], maintainOnUpdate: true, approvedAt: "2026-09-19T12:00:00Z", requestQuote: "Keep this source summary current." };
+  const bounded: SourceApproval = { ...whole, domains: ["completion"], scope: { kind: "source_locations", versionId: "v1", locations: ["page[3]"] } };
+  record.maintenance.approvalRefs = { summary: ["whole", "missing"], completion: ["bounded", "once"] };
+  const approvals = { whole, bounded, once: { ...bounded, maintainOnUpdate: false } };
+  assert.deepEqual(agentMaintenanceTasks(record, approvals), [
+    { domain: "completion", approvalId: "bounded", nextAction: "read_approved_scope" },
+    { domain: "summary", approvalId: "whole", nextAction: "read_approved_scope" },
+  ]);
+  advanceSourceVersion(record, b);
+  const before = JSON.stringify(record);
+  assert.deepEqual(agentMaintenanceTasks(record, approvals), [
+    { domain: "completion", approvalId: "bounded", nextAction: "propose_scope_mapping" },
+    { domain: "summary", approvalId: "whole", nextAction: "read_approved_scope" },
+  ]);
+  assert.equal(JSON.stringify(record), before);
+  publishDomainState(record, sourceRevision(record), "summary", { status: "not_required", note: "User waiver" });
+  publishDomainState(record, sourceRevision(record), "completion", { status: "finished", note: "Reviewed" });
+  assert.deepEqual(agentMaintenanceTasks(record, approvals), []);
 });

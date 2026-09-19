@@ -6,9 +6,9 @@ EditorLM helps users write documents grounded in their sources.
 
 ## Source of truth
 
-- Product direction: `Docs/Product/EditorLM_Project_Summary.md`
+- Product direction and current state: `Docs/Project_Book/` (chapter 1 for the product, chapters 3–8 for the implementation); Hebrew edition in `Docs/Project_Book_Hebrew/`
 - Documentation index: `Docs/Repository_Context.md`
-- Implementation stages and completion register: `Docs/Implementation/00_Overview.md`
+- Unimplemented work: `Docs/Future_Plans/`; delivered-stages register and release history: `Docs/Project_Book/11_Current_State_Verification.md`; archived plans: `Docs/Archive/`
 
 - Managed project-shell assets: `resources/project-shell/`; installation and rendering: `src/project/projectAssets.ts`
 

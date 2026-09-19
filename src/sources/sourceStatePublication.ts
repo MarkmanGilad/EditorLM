@@ -69,12 +69,20 @@ export async function synchronizePublishedSourceState(root: string, source: stri
       || processed.ocrReviewStatus && processed.ocrReviewStatus !== "complete");
     const finished = !pendingOcr && await canonicalValid(root, source, record);
     const hadReview = hasRecordedSourceReview(processed);
+    // Reconciliation of an existing pointer is not a new worker publication.
+    // A save for another source must not mark a queued/running replacement done.
+    const extractionBefore = current.domains.extraction;
+    const completionBefore = current.domains.completion;
     const canonicalChanged = publishCanonicalRevision(lifecycle, sourceRevision(lifecycle), {
       canonicalTextSha256: processed.canonicalTextSha256, locationMapSha256: processed.locationMapSha256 ?? null,
       locationsSha256, parsedTextPath: processed.parsedTextPath ?? source,
       ...(processed.locationMapPath ? { locationMapPath: processed.locationMapPath } : {}),
     }, finished ? { status: hadReview ? "finished" : "not_required", note: "Current coverage has no remaining mandatory obligations." + (scanDetectionNote(record) ? " " + scanDetectionNote(record) : "") }
       : { status: "pending", note: await pendingCompletionNote(root, source, record) });
+    if (!changedArtifacts) {
+      if (record.extractionRequest || record.activeOperations?.extraction || extractionBefore.status === "failed") current.domains.extraction = extractionBefore;
+      if (record.activeOperations?.completion) current.domains.completion = completionBefore;
+    }
     if (canonicalChanged && record.navigation) {
       record.navigation.complete = false;
       record.navigation.stale = true;

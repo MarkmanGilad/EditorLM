@@ -1,3 +1,4 @@
+import { assertCanonicalWriterAvailable } from "./sourceRegistry.js";
 import { synchronizePublishedSourceState } from "./sourceStatePublication.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
@@ -27,6 +28,7 @@ export async function submitSourceCoverage(root: string, source: string, request
   return withRegistryLock(root, async () => {
     const registry = await readSourceRegistry(root), record = registry.sources[source];
     if (!record) reject("Source is not registered; wait for local registration.");
+    assertCanonicalWriterAvailable(record);
     const p = record.lastProcessed ?? {}, actual = await currentSourceVersion(root, source, record);
     if (!currentXlsxInventoryBinding(record, source)) reject("Re-extract this XLSX source with editorlm_extract_source before submitting coverage; its visual inventory is missing or obsolete.");
     const requestSha = sha(JSON.stringify(request));

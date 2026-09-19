@@ -1,3 +1,4 @@
+import { EmbeddingBridgeError, type EmbeddingBridge } from "../embedding/embeddingService.js";
 import { randomBytes } from "node:crypto";
 import { recordAgentReadiness } from "../core/agentReadiness.js";
 import * as fs from "node:fs/promises";
@@ -266,7 +267,7 @@ async function dispatchManagedTool(service: ManagedToolService, params: Record<s
       params.pages === undefined ? undefined : requiredBridgeString(params.pages, "pages"),
       params.languages,
     );
-    case "get_source_review_queue": return service.getSourceReviewQueue(requiredBridgeString(params.source, "source"), params.status ?? "pending", { item_type: params.item_type, view: params.view, cursor: params.cursor, limit: params.limit });
+    case "get_source_review_queue": return service.getSourceReviewQueue(requiredBridgeString(params.source, "source"), params.status ?? "pending", { item_type: params.item_type, view: params.view, cursor: params.cursor, limit: params.limit, context_id: params.context_id });
     case "submit_source_coverage": {
       const { operation, source, ...request } = params;
       return service.submitSourceCoverage(requiredBridgeString(source, "source"), request);
@@ -279,7 +280,7 @@ async function dispatchManagedTool(service: ManagedToolService, params: Record<s
     }
     case "complete_source_review": return service.completeSourceReview(requiredBridgeString(params.source, "source"));
     case "update_corpus_map": return service.updateCorpusMap();
-    case "estimate_embedding_tokens": return service.estimateEmbeddingTokens(params.sources === undefined ? undefined : requiredBridgeStringArray(params.sources, "sources"));
+    case "estimate_embedding_tokens": return service.estimateEmbeddingTokens(params.sources === undefined ? undefined : requiredBridgeStringArray(params.sources, "sources"), params.source_scopes);
     case "build_evidence_pdf": return service.buildEvidencePdf(requiredBridgeString(params.selectionPath, "selectionPath"));
     case "finalize_document": return service.finalizeDocument(
       requiredBridgeString(params.source, "source"), params.output === undefined ? undefined : requiredBridgeString(params.output, "output"), requiredFinalizeFormat(params.format), params.mode,
@@ -386,4 +387,28 @@ function codedError(code: string, message: string): Error & { code: string; publ
 
 function bridgeError(error: unknown, locale: string): { code: string; message: string } {
   return publicError(error, "bridge_error", locale);
+}
+
+
+/** The extension reuses the authenticated account/embedding route used by MCP. */
+export function localEmbeddingBridge(context: vscode.ExtensionContext, accountService: EditorLmAccountService): EmbeddingBridge {
+  const invoke = async (root: string, method: string, params?: Record<string, unknown>) => {
+    if (!vscode.workspace.isTrusted || !getLocalWorkspaceMatch(root)) throw new EmbeddingBridgeError("maintenance_paused", "The project is no longer trusted or active.");
+    try { return await handleWorkspaceBridgeRequest({ method, params }, root, accountService, context); }
+    catch (error) {
+      if (error instanceof EditorLmEmbeddingGatewayHttpError) throw new EmbeddingBridgeError(error.code, error.message);
+      if (error instanceof Error && ["Sign in to EditorLM to continue.", "editorlm_account_unauthorized", "editorlm_account_changed"].includes(error.message)) {
+        throw new EmbeddingBridgeError("authentication_required", "Sign in to EditorLM before resuming maintenance.");
+      }
+      throw error;
+    }
+  };
+  return {
+    accountSnapshot: async root => await invoke(root, "account_snapshot") as Awaited<ReturnType<EmbeddingBridge["accountSnapshot"]>>,
+    embed: async (root, request) => await invoke(root, "embed", request) as Awaited<ReturnType<EmbeddingBridge["embed"]>>,
+  };
+}
+function getLocalWorkspaceMatch(root: string): boolean {
+  const folders = vscode.workspace.workspaceFolders;
+  return folders?.length === 1 && sameWorkspace(root, folders[0]!.uri.fsPath);
 }

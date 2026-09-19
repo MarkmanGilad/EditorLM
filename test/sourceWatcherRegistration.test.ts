@@ -5,8 +5,10 @@ import * as path from "node:path";
 import { tmpdir } from "node:os";
 import { initializeTestProject } from "./projectFixture.js";
 import { processBasicTextSource, processWatchedSourceChanges } from "../src/sources/basicProcessing.js";
-import { readSourceRegistry, saveSourceRegistry } from "../src/sources/sourceRegistry.js";
+import { readSourceRegistry, saveSourceRegistry, withRegistryLock } from "../src/sources/sourceRegistry.js";
 import { resolveSourceIdentity, sourceIdentityInquiry } from "../src/sources/sourceIdentity.js";
+import { createHash } from "node:crypto";
+import { maximumSourceStabilityAttempts } from "../src/sources/sourceFileStability.js";
 
 async function fixture(t: any) {
   const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-watcher-"));
@@ -18,6 +20,91 @@ async function fixture(t: any) {
     batch: (now: number, changes: Array<[string, "upsert" | "remove"]> = []) =>
       processWatchedSourceChanges(root, new Map(changes), { missingSince, now, graceMs: 60_000 }) };
 }
+
+test("direct text samples outside the registry lock and retries a save during the quiet window", async t => {
+  const f = await fixture(t), source = "sources/settling.txt";
+  await f.write(source, "First bytes of an unfinished save.");
+  const stability = require("../src/sources/sourceFileStability.js") as typeof import("../src/sources/sourceFileStability.js");
+  const observe = stability.observeStableSource;
+  let samples = 0;
+  const updated = "Final bytes after the editor finished saving.";
+  const mocked = t.mock.method(stability, "observeStableSource", async (root: string, file: string, hash: string) => {
+    samples++;
+    return observe(root, file, hash, async () => {
+      await assert.rejects(fs.access(path.join(root, ".editorlm/state/source-registry.lock")), { code: "ENOENT" });
+      if (samples === 1) await withRegistryLock(root, () => f.write(source, updated));
+      await new Promise(resolve => setTimeout(resolve, stability.sourceStabilitySampleMs));
+    });
+  });
+  try {
+    assert.equal((await processBasicTextSource(f.root, source)).outcome, "processed");
+    assert.equal(samples, 2);
+    // A duplicate watcher event uses metadata, without another quiet-window wait.
+    assert.equal((await processBasicTextSource(f.root, source)).outcome, "processed");
+    assert.equal(samples, 2);
+  } finally { mocked.mock.restore(); }
+  const record = (await readSourceRegistry(f.root)).sources[source]!;
+  assert.equal(record.sourceSha256, createHash("sha256").update(updated).digest("hex"));
+  assert.equal(record.lastProcessed.characterCount, updated.length);
+  assert.equal(record.versions[record.currentVersion].domains.extraction.status, "finished");
+});
+
+test("direct text retries a save between hashing, inventory reading and publication without publishing mixed versions", async t => {
+  for (const changeBeforeRead of [true, false]) {
+    const f = await fixture(t), source = "sources/changing.md", target = path.join(f.root, source);
+    const original = "Original plain text.";
+    const updated = "Updated text with ![Evidence](figure.png).";
+    await f.write(source, original);
+    const nativeFs = require("node:fs/promises") as typeof fs;
+    const read = nativeFs.readFile;
+    let changed = false;
+    const mocked = t.mock.method(nativeFs, "readFile", async (...args: any[]) => {
+      if (String(args[0]) !== target || changed) return (read as any)(...args);
+      changed = true;
+      if (changeBeforeRead) await f.write(source, updated);
+      const result = await (read as any)(...args);
+      if (!changeBeforeRead) await f.write(source, updated);
+      return result;
+    });
+    try {
+      assert.equal((await processBasicTextSource(f.root, source)).outcome, "processed");
+    } finally { mocked.mock.restore(); }
+    assert.equal(changed, true);
+    const record = (await readSourceRegistry(f.root)).sources[source]!;
+    const hash = createHash("sha256").update(updated).digest("hex");
+    assert.equal(record.sourceSha256, hash);
+    assert.equal(record.lastProcessed.canonicalTextSha256, hash);
+    assert.equal(record.lastProcessed.markdownImageInventory.sourceSha256, hash);
+    assert.equal(record.lastProcessed.characterCount, updated.length);
+    assert.equal(record.versions[record.currentVersion].domains.completion.status, "pending");
+    const events = (await fs.readFile(path.join(f.root, ".editorlm/state/processing-log.jsonl"), "utf8"))
+      .split("\n").filter(Boolean).map(line => JSON.parse(line)).filter(event => event.relativePath === source);
+    assert.equal(events.filter(event => event.outcome === "processed").length, 1);
+    assert.equal(events.filter(event => event.outcome === "failed").length, 0);
+  }
+});
+
+test("continuously changing direct text stops after bounded attempts without claiming canonical publication", async t => {
+  const f = await fixture(t), source = "sources/changing.md", target = path.join(f.root, source);
+  await f.write(source, "Initial text.");
+  const nativeFs = require("node:fs/promises") as typeof fs;
+  const read = nativeFs.readFile;
+  let reads = 0;
+  const mocked = t.mock.method(nativeFs, "readFile", async (...args: any[]) => {
+    const result = await (read as any)(...args);
+    if (String(args[0]) === target) await f.write(source, `Changed text ${++reads}.`);
+    return result;
+  });
+  try { assert.equal((await processBasicTextSource(f.root, source)).outcome, "failed"); }
+  finally { mocked.mock.restore(); }
+  assert.equal(reads, maximumSourceStabilityAttempts);
+  const record = (await readSourceRegistry(f.root)).sources[source]!;
+  assert.equal(record.lastProcessed, undefined);
+  assert.equal(record.versions[record.currentVersion].domains.extraction.status, "failed");
+  assert.equal((await processBasicTextSource(f.root, source)).outcome, "processed");
+  const settled = (await readSourceRegistry(f.root)).sources[source]!;
+  assert.equal(settled.versions[settled.currentVersion].domains.extraction.status, "finished");
+});
 
 test("new files register while an absent file waits a minute; a temporary replacement preserves identity", async t => {
   const f = await fixture(t), source = "sources/original.txt";

@@ -4,11 +4,13 @@
 
 - [Build system](#build-system)
 - [Test architecture](#test-architecture)
-- [Book-review verification](#book-review-verification)
 - [Continuous integration](#continuous-integration)
 - [Windows installation](#windows-installation)
-- [macOS package](#macos-package)
-- [Packaging and release](#packaging-and-release)
+- [Tester handoff notes](#tester-handoff-notes)
+- [macOS bundle](#macos-bundle)
+- [Managed-service deployment](#managed-service-deployment)
+- [Release procedure and checklist](#release-procedure-and-checklist)
+- [RTF editor maintenance](#rtf-editor-maintenance)
 - [Operational safety](#operational-safety)
 - [Installer-file map](#installer-file-map)
 - [Script-file map](#script-file-map)
@@ -16,213 +18,440 @@
 
 ## Build system
 
-The extension is strict TypeScript targeting ES2022 with Node16 module resolution. `npm run compile` deletes `out/` through a safe allowlisted cleaner and runs `tsc`. Tests compile into `out/test/` and run with Node's built-in test runner.
+The extension is strict TypeScript targeting ES2022 with Node16 module resolution, compiled by `tsc -p .` into `out/` (`out/src/` for the extension, `out/test/` for the Node tests). `package.json` version `2.3.1` declares engine `vscode ^1.101.0`, the single runtime dependency `@dqbd/tiktoken` `1.0.22` (pinned exactly; its WASM and ranks are bundled under `resources/runtime-dependencies/tiktoken/` so neither the desktop nor the Edge Function downloads a tokenizer at run time) and the development dependencies `typescript ^5.8`, `@types/node ^22` and `@types/vscode ^1.100`.
 
-Key package commands:
+### Package scripts
 
-| Command | Result |
-| --- | --- |
-| `npm run compile` | Clean TypeScript build of `src/` and `test/` |
-| `npm test` | Compile, then run all compiled Node tests |
-| `npm run check:embedding-edge` | Verify generated Edge parser/tokenizer mirror without rewriting |
-| `npm run package:vsix` | Tests, VSIX build, and structural/runtime verification |
-| `npm run package:rtf` | Build/package the maintained RTF Markdown editor dependency |
-| `npm run package:office` | Build/package the maintained Office viewer dependency |
-| `npm run package:installer` | Build Windows Inno installer for package version |
-| `npm run package:macos` | Build macOS ZIP for package version |
-| `npm run package:release` | RTF, Office, VSIX, then Windows installer |
+| Script | Command | Role |
+| --- | --- | --- |
+| `clean` | `node scripts/clean-output.cjs` | Removes only `out/` with bounded retries on `EBUSY`/`ENOTEMPTY`/`EPERM`. |
+| `compile` | `npm run clean && tsc -p .` | Clean build of `src/` and `test/`. |
+| `watch` | `tsc -watch -p .` | Incremental build. |
+| `test` | `npm run compile && node --test out/test/*.test.js` | The full Node gate (see [Test architecture](#test-architecture)). |
+| `test:accounts-db` | `node scripts/test-accounts-db.cjs` | Real local PostgreSQL suite for the accounts baseline. |
+| `test:accounts-reset` | `node scripts/test-accounts-reset.cjs` | Rehearsal of the historical replacement handoff on a disposable old-schema copy. |
+| `test:accounts-auth` | `node scripts/test-accounts-auth.cjs` | Real local Supabase Auth, PostgREST, SMTP sink and account-service suite. |
+| `test:skill-publisher` | `node scripts/test-skill-publisher.cjs` | Windows-only wording-publisher scenarios against disposable local bare remotes. |
+| `prepare:accounts-baseline` | `npm run compile && node scripts/prepare-accounts-baseline.cjs` | Assembles the eight-module database baseline handoff (see [Chapter 7](07_Hosted_Services_Auth_and_Data.md)). |
+| `prepare:accounts-reset` | `npm run compile && node scripts/prepare-accounts-beta-reset.cjs` | Assembles the historical replacement handoff; refused by the installed schema. |
+| `build:embedding-edge` | `node scripts/build-embedding-edge.cjs` | Regenerates the Edge Function's generated parser/tokenizer modules from the desktop sources. |
+| `check:embedding-edge` | `node scripts/build-embedding-edge.cjs --check` | Verifies the generated Edge modules without rewriting them. |
+| `prepackage:vsix` | `node scripts/verify-capability-publication.cjs` | Runs automatically before `package:vsix` (npm pre-hook): refuses to package unless `resources/capability-trust.json` holds at least one Ed25519 key and `installer/node-runtime-manifest.json` holds a verified `win32/x64` Node release. |
+| `package:vsix` | `npm test`, create `release/`, `npx --yes --package=@vscode/vsce vsce package --allow-missing-repository --no-dependencies --out release\editorlm-<version>.vsix`, then `python scripts/verify-vsix.py release/editorlm-<version>.vsix` | Test gate, VSIX build and structural/runtime verification. |
+| `package:rtf` | `node scripts/build-rtf-editor.cjs` | Builds `release/rtf-editor/editorlm-rtf-3.3.5.vsix` from `vendor/rtf-markdown-editor`. |
+| `package:office` | `node scripts/build-office-viewer.cjs` | Builds `release/office-viewer/editorlm-office-0.86.5.vsix` from `vendor/office-viewer-build`. |
+| `package:installer` | `powershell -File scripts\build-installer.ps1 -Version <version>` | Compiles the Windows EXE from existing packages only. |
+| `package:macos` | `python scripts\build-macos-installer.py --version <version>` | Assembles the deferred macOS ZIP from the same VSIX set. |
+| `package:release` | `package:rtf` → `package:office` → `package:vsix` → `package:installer` | The complete Windows release build. |
+| `install:local` | `npm run package:vsix && code --install-extension release\editorlm-<version>.vsix --force` | Developer path: test, package and force-install the VSIX into the current VS Code. |
+| `vscode:uninstall` | `node ./out/src/integrations/uninstall.js` | VS Code's uninstall hook; performs registration cleanup (see [Uninstall and registration cleanup](#uninstall-and-registration-cleanup)). |
 
-The only npm runtime dependency is pinned `@dqbd/tiktoken` 1.0.22. Build tooling uses TypeScript and VS Code/Node types. Production packages bundle tokenizer runtime so the Edge function and desktop do not download it at runtime.
+Packaging reuses one extension build. `package:release` builds the RTF editor, the Office viewer and the main VSIX once and then assembles Windows; `package:installer` only assembles from the packages already in `release/` and refreshes nothing; `package:macos` consumes the same three VSIX files so both bundles carry identical extension bytes.
+
+### Bundled viewer packages
+
+`scripts/build-installer.ps1` and `installer/EditorLM.iss` require exactly `release/rtf-editor/editorlm-rtf-3.3.5.vsix` and `release/office-viewer/editorlm-office-0.86.5.vsix`; the installer asserts `editorlm.office-open-xml-viewer` at `0.86.5` in the profile after installation.
+
+- **RTF editor builder** (`scripts/build-rtf-editor.cjs`): bundles `vendor/rtf-markdown-editor` (`src/extension.ts` → `dist/extension.js` with `vscode`, `pdfjs-dist`, `tesseract.js`, `canvas` external; `media/editor.ts` → `media/editor.bundle.js`) into a temporary staging directory with `package.json`, `LICENSE`, a generated README and a `.vscodeignore` that drops source maps; excludes upstream resources; packages with VSCE and verifies with `scripts/verify-rtf-vsix.py`; writes `release/rtf-editor/build.json`. Environment: `EDITORLM_RTF_NODE_MODULES` (an existing dependency tree), `EDITORLM_VSCE_PATH` (an installed VSCE; nothing is downloaded implicitly), `EDITORLM_TEST_SERVICE_PYTHON` (interpreter for the verifier).
+- **Office viewer builder** (`scripts/build-office-viewer.cjs`): runs the Vitest suite, `tsc` and `build.mjs` in `vendor/office-viewer-build`, packages `vendor/office-viewer-build/extension`, then `scripts/verify-office-vsix.py` compares every packaged `dist/` byte with the fresh build (a stale package is rejected) and, on Windows, `scripts/test-office-viewer.cjs` runs the browser regression directly against the output VSIX using the installed Edge runtime.
 
 ## Test architecture
 
-The repository uses several layers:
+### Layers
 
-- TypeScript/Node tests under `test/` for extension/domain/integration/packaging contracts;
-- Python unit tests beside the account and managed services;
-- Python managed-tool tests under `test/` for PDF evidence and source rendering;
-- Deno offline tests for the Edge handler;
-- SQL/PostgreSQL and real local Supabase Auth/PostgREST/SMTP tests driven by scripts;
-- package inspectors for VSIX, viewer VSIX, capability containers, and installers;
-- targeted installed-host and human visual acceptance gates documented under Operations.
+| Layer | Location and runner | What it covers |
+| --- | --- | --- |
+| Node tests | `test/*.test.ts`, compiled to `out/test/`, run by `node --test` | Extension, domain, gateway-client, capability, installer-script, packaging and webview-security contracts; fixtures in `test/fixtures/` and helper modules (`projectFixture.ts`, `renderFixtures.ts`, `coverageFixture.ts`). |
+| Managed-tool Python tests | `test/*_test.py` (for example `evidence_pdf_test.py`, `docx_validation_test.py`, `pdf_source_inventory_test.py`, `registry_publish_test.py`, `xlsx_renderer_test.py`) | The `resources/project-shell/tools` Python tools: extraction, inventories, validation, rendering, registry publication. |
+| Probes | `test/*_probe.py`, `test/*_probe.cjs`, `test/plan14_host_*.cjs` | Reproducible pipeline and host-acceptance probes launched by the Node tests against the private runtime. |
+| Managed-service Python suite | `gateway/skill-service/test_*.py`, `python -m unittest discover -p "test_*.py"` | Skill store, schedule store and app, capability store/resolution/routes, release tooling, smoke checker, deployment controller. |
+| Account-service Python suite | `gateway/account-service/test_*.py`, `python -m unittest` | Account website routes, handoff, admin, security. |
+| Edge tests | `deno test --no-config --no-npm --no-remote gateway/supabase/functions/embedding-gateway/handler_test.ts` | Offline Edge handler runtime and failure paths. |
+| Real-service suites | `scripts/test-accounts-db.cjs`, `test-accounts-auth.cjs`, `test-accounts-reset.cjs`, `test-skill-publisher.cjs` | Real local PostgreSQL, Supabase Auth, PostgREST, SMTP sink, FastAPI service and Git remotes; never Docker, never production. |
+| Package inspectors | `scripts/verify-vsix.py`, `verify-rtf-vsix.py`, `verify-office-vsix.py`, `verify-capability-container.py`, `installer/test_node_runtime.py` | VSIX identity/exclusions/module loading, viewer packages, container assets, Node archive installation. |
+| Installed-host and visual acceptance | The standing evaluations in [Release procedure and checklist](#release-procedure-and-checklist) | Human-run checks on installed hosts. |
 
-Tests emphasize negative boundaries: paths, stale versions, signatures, locks, cross-window routing, retries, uncertain billing, user-file ownership, origin/CSRF/CSP, body bounds, redirects, credentials, and partial publication.
+Tests emphasise negative boundaries: paths, stale versions, signatures, locks, cross-window routing, retries, uncertain billing, user-file ownership, origin/CSRF/CSP, body bounds, redirects, credentials and partial publication.
 
-The 2.2.4 release record reports 588 Node tests (584 passed, four optional skips) and all 114 managed-service Python tests passed. This evidence applies to that release commit, not automatically to later working-tree edits.
+### Commands
 
-## Book-review verification
+- **Full gate:** `npm test`. The Node suite also launches the managed-service Python suite and, on Windows, the publisher scenarios. Set `EDITORLM_TEST_SERVICE_PYTHON` to the absolute path of `.test-runtime/Scripts/python.exe` (the ignored test environment that has `httpx` and the service requirements); the system Python without `httpx` fails the nested service tests.
+- **Focused:** `npm run compile && node --test out/test/<name>.test.js …`.
+- **Managed service alone:** from `gateway/skill-service`: `python build_schedule_release.py`; `python -m unittest discover -p "test_*.py"`; `python -m py_compile app.py skill_store.py schedule_store.py build_schedule_release.py release_skill.py smoke_service.py deployment_guard.py deployment_smoke.py deployment_snapshot.py deployment_render.py deployment_main.py`. `scripts/validate-skill-service.ps1` (VS Code task **EditorLM: validate managed service**) runs the unittest and py_compile steps with `EDITORLM_TEST_SERVICE_PYTHON`, else `.test-runtime\Scripts\python.exe`, else `python`.
+- **Account service alone:** `python -m unittest discover -s gateway/account-service -p 'test_*.py'` with the same interpreter.
+- **Real-service suites:** `npm run test:accounts-db` (portable PostgreSQL 17 on loopback; eight-module baseline, exactly-once grant, worker-only accounting, concurrency, recovery/anomalies, closure, holds, retention, operations/caps, first-activation script, direct-alert claims, restricted-role privileges, `pg_dump`/`pg_restore` rehearsal with `scripts/accounts-restore-fingerprint.sql`); `npm run test:accounts-auth` (upstream GoTrue v2.196.0, PostgREST 16.2, loopback SMTP sink, the FastAPI account service and PostgreSQL; e-mail PKCE, window-routed callback, browser handoff, OAuth sessions with `client_secret_basic`, TOTP admin MFA, grants, credit requests, closure, operator Auth cleanup, smoke-session adapter); `npm run test:accounts-reset`. Each creates and drops only its own randomly named database on `127.0.0.1` and refuses remote hosts, URLs, passwords or existing databases. Environment: `EDITORLM_TEST_PSQL` (default `.test-postgres/pgsql/bin/psql.exe`; `pg_dump` and `pg_restore` must sit beside it), `EDITORLM_TEST_PGPORT` (default `55439`), `EDITORLM_TEST_AUTH_BIN` (default `.test-runtime/auth-tools/auth.exe`), `EDITORLM_TEST_POSTGREST` (default `.test-runtime/auth-tools/postgrest-v16.2/postgrest.exe`), `EDITORLM_TEST_PYTHON` (default `.test-runtime/Scripts/python.exe`).
+- **Viewer harnesses:** `node scripts/test-rtf-editor.cjs <patched upstream checkout> [<markdown folder>]` (conversion cycles, RTL/link/host routing, save/reload in the installed Edge; installs nothing, modifies no document; `EDITORLM_RTF_MEDIA` overrides the media bundle), `node scripts/test-rtf-save.cjs [<checkout>]` (save lifecycle through `workspace.save`), `node scripts/test-office-viewer.cjs [<vsix>]` (synthetic DOCX with regulation and PDF links rendered in the browser; output under `output/playwright/office-navigation`).
+- **UI previews:** `npm run compile` then `node scripts/preview-setup.cjs` and open `http://127.0.0.1:4173` with `?locale=he`, `?welcome=email`, `?welcome=consent`, `?stage=failed` or `?stage=awaiting_host_reload` (plus `?preproject`, `?maintenance`); it reads local catalog envelopes only and simulates every action. `node scripts/preview-capability-setup.cjs` previews the capability page alone.
 
-During the 2026-09-11 review used to prepare this book, the current working tree compiled successfully and the book's internal Markdown links resolved. The full Node run reported 589 tests: 580 passed, four skipped, and five failed. Three failures were sandbox-only Windows DPAPI failures and passed when rerun in the normal Windows environment. A fourth came from launching managed-service tests with the system Python; with the repository's `.test-runtime` Python, all 120 currently discovered managed-service tests passed.
+### Environment-dependent tests
 
-The initial review also found one stale assertion: `test/mcpStage8.test.ts` still required prose describing the “more than 20% low-confidence content tokens” implementation threshold after the managed-guidance cleanup deliberately removed tool-method detail. The test was aligned with the approved cleanup contract: it now verifies the user-visible asynchronous OCR and recovery behavior, while `test/serverSkillAssets.test.ts` verifies that the removed threshold prose does not return. The focused test set then passed completely.
+- **Windows DPAPI** (`accountSetup`, `embeddingKeySetup`, `protectedSigningKey`): require a normal Windows user context; they fail only inside restricted tool sandboxes that block DPAPI. Run the gate from a normal PowerShell window when they fail in an agent sandbox.
+- **Installed Word rendering** (`wordRender`, `wordOpenMode`): opt in with `EDITORLM_TEST_WORD_RENDER=1` on a Windows machine with desktop Word; otherwise skipped. The Word route automates COM invisibly and saves through `SaveAs2`.
+- **Real evidence-PDF rendering** (`evidencePdfTool`): opt in with `EDITORLM_TEST_EVIDENCE_RENDER=1` and the private renderer runtime; `EDITORLM_EVIDENCE_ACCEPTANCE_DIR` preserves artifacts in a new dedicated directory.
+- **Deployed-accounting integration** (`gatewayDatabaseIntegration`): two concurrent reservation RPCs against a disposable test account, run only when `EDITORLM_TEST_SUPABASE_URL`, `EDITORLM_TEST_SUPABASE_PUBLISHABLE_KEY` and `EDITORLM_TEST_ACCESS_TOKEN` are set; otherwise skipped.
+- **Publisher scenarios** (`test-skill-publisher.cjs`): Windows PowerShell only.
 
-The final full rerun used the normal Windows environment and `.test-runtime` Python: **589 tests discovered, 585 passed, four optional tests skipped, and zero failed**. The nested managed-service run executed all 120 currently discovered Python tests successfully.
+A complete release run therefore uses a normal Windows session with `EDITORLM_TEST_SERVICE_PYTHON`, `EDITORLM_TEST_WORD_RENDER=1` and `EDITORLM_TEST_EVIDENCE_RENDER=1` set; only the deployed-accounting test remains an optional skip.
 
 ## Continuous integration
 
 ### Accounts and billing workflow
 
-`.github/workflows/accounts-billing.yml` runs on relevant account/gateway/capability/client changes. It:
+`.github/workflows/accounts-billing.yml` runs on pull requests and pushes to `main` that touch `gateway/supabase/**`, `gateway/account-service/**`, `gateway/skill-service/deployment*.py`, `src/gateway/**`, `src/embedding/**`, `src/capabilities/**`, `src/extension.ts`, the bridge/public-error modules, the account/embedding/gateway tests, the operator scripts, `resources/capability-trust.json`, `gateway/skill-service/capability-releases/**`, `render-accounts.yaml`, `package*.json`, `resources/runtime-dependencies/tiktoken/**` and the workflow itself, plus `workflow_dispatch`. `permissions: contents: read`; concurrency group `accounts-billing-<ref>` cancels in-progress runs.
 
-- validates Windows-only key setup and DPAPI behavior;
-- builds pinned Supabase Auth and PostgREST test binaries;
-- runs account-service Python tests;
-- checks generated Edge code;
-- compiles client tests;
-- assembles/checks reproducible database handoffs;
-- runs account, embedding, gateway, capability, bridge, and outage tests;
-- runs Deno Edge failure tests;
-- starts isolated PostgreSQL and executes database/reset/auth suites.
+- Job `windows-setup-secrets` (windows-latest, Node 24): `npm ci`, `npm run compile`, then `node --test out/test/accountSetup.test.js out/test/embeddingKeySetup.test.js out/test/protectedSigningKey.test.js` with disposable fixtures and no production secrets.
+- Job `contracts-and-database` (ubuntu-24.04, Node 24, Deno 2.9.6, Python 3.12, Go 1.27.1): installs `gateway/account-service/requirements.txt` and `installer/python-requirements-runtime.txt`; runs the account-service unittests; builds pinned Supabase Auth v2.196.0 from a hash-checked source zip (`CGO_ENABLED=0`) and downloads hash-checked PostgREST v16.2; `npm ci`, `npm run check:embedding-edge`, `npm run compile`; assembles and `--check`s both database handoffs (`prepare-accounts-baseline.cjs`, `prepare-accounts-beta-reset.cjs`) in the runner's temporary directory; runs the client accounting and persistence tests (`embedding*`, `gatewayDeployment`, `gatewaySecurity`, `account*`, `managedServiceOutage`, `publicError`, `capabilityService`, `mcpBridgeRegistry`); runs the Deno Edge tests; starts a private PostgreSQL cluster (`initdb`, `pg_ctl` on `127.0.0.1:55439` with sockets inside the cluster directory) and runs `test:accounts-db`, `test:accounts-reset` and `test:accounts-auth` with `EDITORLM_TEST_PSQL`, `EDITORLM_TEST_AUTH_BIN`, `EDITORLM_TEST_POSTGREST` and `EDITORLM_TEST_PYTHON` pointing at the built binaries.
+
+The workflow deploys nothing.
 
 ### Managed-service workflow
 
-`.github/workflows/skill-service.yml` runs wording-publisher, Python/unit/content tests, schedule reproducibility, byte-diff checks, compilation, and production-container build. Its deployment job is additionally repository/branch/variable/environment gated, non-cancelling, and disabled unless explicitly activated.
+`.github/workflows/skill-service.yml` runs on pull requests and pushes to `main` that touch `gateway/skill-service/**`, `scripts/smoke-managed-service.ps1`, `scripts/validate-skill-service.ps1`, `scripts/publish-server-skills.ps1`, `scripts/test-skill-publisher.cjs`, `.gitattributes`, `render.yaml` or the workflow itself, plus `workflow_dispatch`. Concurrency cancels in-progress runs only for pull requests, never for a push.
+
+- Job `wording-publisher` (windows-latest, Node 24, Python 3.12): `node scripts/test-skill-publisher.cjs`.
+- Job `test` (ubuntu-latest, Python 3.12, working directory `gateway/skill-service`): `pip install -r requirements.txt`; `python build_schedule_release.py`; `git diff --exit-code -- law/editorlm_manifest.json law/source_locators.json` (schedule reproducibility); `python -m unittest discover -p "test_*.py"`; `py_compile` of the eleven modules; `docker build --file Dockerfile .`.
+- Job `deploy` (needs both; runs only for repository `MarkmanGilad/EditorLM`, `refs/heads/main`, push or dispatch, and repository variable `EDITORLM_MANAGED_DEPLOY_ENABLED == 'true'`; environment `managed-service-production`; 70-minute timeout; concurrency group `editorlm-managed-service-production` without cancellation; checkout of the exact SHA with `fetch-depth: 0` and no persisted credentials; env `EDITORLM_MANAGED_RENDER_PLAN`, `EDITORLM_MANAGED_MEDICAL_VERSION`, secrets `EDITORLM_RENDER_API_KEY`, `SUPABASE_PUBLISHABLE_KEY`, `EDITORLM_SMOKE_USER_ID`, `EDITORLM_SMOKE_EMAIL`, `EDITORLM_SMOKE_PASSWORD`): `python gateway/skill-service/deployment_main.py`. The variable is unset, so this job never runs; Render's native auto-deploy is the active path ([Managed-service deployment](#managed-service-deployment)).
+
+Both workflows are the "applicable GitHub checks" that Render's **After CI Checks Pass** integration waits for.
 
 ## Windows installation
 
-The canonical Windows installer is an Inno Setup wrapper around a PowerShell worker. It creates/updates an independent `EditorLM` VS Code profile and installs fixed verified components in a deliberate order:
+The Windows delivery is one unsigned Inno Setup executable, `release/EditorLM-Setup-<version>.exe`, wrapping the matching `release/editorlm-<version>.vsix` and a PowerShell worker. Distribution is by the owner sending the installer; there is no store listing, public download page or invitation code. Windows x64 only.
 
-1. private Python 3.12.10 runtime and pinned document libraries;
-2. private SQLite-capable Node runtime;
-3. local OCR/renderer prerequisites and language data;
-4. maintained Office and RTF viewer extensions;
-5. EditorLM VSIX;
-6. selected agent extensions/capability setup and activation handoff.
+### Prerequisites and pinned components
 
-The installer records consent, validates downloads/hashes/versions, avoids system `PATH` and user Python mutation, keeps progress visible without fake percentages, handles UAC/restart/controlled failure, closes only installer-owned tabs, and writes an activation request consumed by the extension.
+| Component | Pinned value and behaviour | Location |
+| --- | --- | --- |
+| VS Code | Resolved from `%LOCALAPPDATA%\Programs\Microsoft VS Code\bin\code.cmd` and other candidates; if absent, downloads `https://update.code.visualstudio.com/latest/win32-x64-user/stable`, checks the Authenticode signature and installs with `/VERYSILENT /MERGETASKS=!runcode`. | User install |
+| VS Code profile `EditorLM` | A missing named profile is created by opening one visible window (`--profile EditorLM --new-window WELCOME.md`), waiting up to 15 seconds for it to appear. New-profile settings are written with `CreateNew` semantics (`{"chat.disableAIFeatures": false}`, the shared Chat/Claude/Codex sidebar); `installer/configure-editorlm-profile.py --user-root %APPDATA%\Code\User` applies the same default to an existing independently configured named profile with JSONC preservation and a settings backup; portable VS Code (a `data` folder beside the executable) is skipped. | `%APPDATA%\Code\User\profiles\<id>\settings.json` |
+| Private Python | 3.12.10 from `python.org` (`/quiet InstallAllUsers=0 Include_launcher=0 PrependPath=0 AppendPath=0 AssociateFiles=0 Shortcuts=0 Include_test=0 Include_doc=0 Include_tcltk=0 Include_pip=1`, Authenticode checked) or an existing 3.12; `python -m venv --copies`; `pip install -r python-requirements-runtime.txt`; import check of `bs4`, `openpyxl`, `pypdf`, `pypdfium2`, `docx`, `pptx`, `xlrd`, `PIL`. | `%LOCALAPPDATA%\EditorLM\runtime\python-3.12.10\Scripts\python.exe` |
+| Runtime libraries | `beautifulsoup4==4.13.4`, `openpyxl==3.1.5`, `pypdf==5.9.0`, `pypdfium2==5.13.0`, `Pillow==12.3.0`, `python-docx==1.2.0`, `python-pptx==1.0.2`, `xlrd==2.0.1`. | `installer/python-requirements-runtime.txt` |
+| Private Node | 24.20.0 `win-x64` zip, SHA-256 `6cac9ffb…e545ba` from `installer/node-runtime-manifest.json` (metadata source `nodejs.org/dist/v24.20.0/SHASUMS256.txt`; `win-arm64`, `darwin-arm64` and `darwin-x64` entries are also listed), installed atomically by `installer/install-node-runtime.py --manifest … --runtime-root %LOCALAPPDATA%\EditorLM\runtime\node`. | `%LOCALAPPDATA%\EditorLM\runtime\node` |
+| OCR | Tesseract 5.5.3 (Universität Mannheim build `tesseract-ocr-w64-setup-5.5.3.20260724.exe`, SHA-256 `BEE9E343…70AE4`, signer `CN=Universitaet Mannheim`), silently installed; vendor language files replaced by hash-verified `eng`, `heb` and `osd` from `tessdata_fast` commit `87416418657359cb625c412a48b6e1d6d41c29bd`; `--version` and `--list-langs` verified. | `%LOCALAPPDATA%\EditorLM\runtime\ocr\tesseract-5.5.3` (`tessdata\` beneath it); pins in `installer/ocr-runtime-manifest.json` |
+| Pandoc | 3.10.2 `windows-x86_64` zip, SHA-256 `52487FAA…0278C`, extracted and version-checked (`pandoc 3.10.2`). | `%LOCALAPPDATA%\EditorLM\runtime\pandoc-3.10.2\pandoc.exe` |
+| LibreOffice (PDF renderer) | Reused if `soffice.exe` exists under `%ProgramFiles%\LibreOffice`, `%ProgramFiles(x86)%\LibreOffice` or `%LOCALAPPDATA%\Programs\LibreOffice`; else the official 26.8.0 x64 MSI is downloaded, SHA-256 `4AA6C6E1…9DB95` and Windows signature verified, and installed with an administrator prompt (winget not required); exit 3010 accepted only if the renderer is then found; log `%LOCALAPPDATA%\EditorLM\logs\libreoffice-26.8.0.log`; Office associations unchanged; no automatic restart. | System install |
+| Extensions | `pdconsec.vscode-print`, `editorlm-rtf-3.3.5.vsix`, `editorlm-office-0.86.5.vsix` (version asserted with `--list-extensions --show-versions`), then the single `editorlm-<version>.vsix`; legacy `imfing.office-viewer-vscode` and `silurus.office-open-xml-viewer` are removed after their replacements are installed; bootstrap verification requires `editorlm.office-open-xml-viewer`, `pdconsec.vscode-print`, `editorlm.rtf-markdown-editor` and `editorlm.editorlm`. Agent extensions are installed later by capability setup. | Profile `EditorLM` |
 
-The resettable Windows Sandbox harness uses explicit read-only snapshots and does not mount or erase the host's real VS Code/account/project state.
+The installer's Python pin and `pythonVersion` in `src/tools/managedToolService.ts` (`3.12.10`) must change together: managed tools receive `EDITORLM_MANAGED_RUNTIME_VERSION` and compare the running interpreter version exactly, so a patch mismatch fails the runtime check.
 
-## macOS package
+### Product flow
 
-The macOS builder creates a single-window ZIP with the main VSIX and supporting packages plus a JavaScript consent dialog and shell installer. Packaging and archive integrity can be tested on Windows, but native OCR runtime, Word automation, clean Apple-silicon/Intel execution, signing, and notarization remain deferred. It must not be advertised as verified support.
+1. **Inno wizard** (`installer/EditorLM.iss`: `AppId=EditorLM`, `PrivilegesRequired=lowest`, `Uninstallable=no`, `CreateAppDir=no`, `ArchitecturesAllowed=x64compatible`, `lzma2/max` solid compression, English only). It requires both usage acknowledgements — "Allow EditorLM local tools, including embedding and semantic search, for my projects. Native agent trust controls still apply." and "Embeddings and semantic search consume EditorLM tokens; any applicable token charges are paid to EditorLM under my EditorLM plan." — and at `ssPostInstall` writes `%LOCALAPPDATA%\EditorLM\state\usage-consent.json`:
 
-## Packaging and release
+   ```json
+   {
+     "schemaVersion": 3,
+     "localToolsAccepted": true,
+     "editorLmTokenCostsAccepted": true,
+     "hosts": {}
+   }
+   ```
 
-Every local VSIX update increments `package.json`. A release build:
+   Per-host acknowledgements are added to `hosts` later by capability setup. Silent installation (`WizardSilent`) is rejected because the acknowledgements require interaction.
+2. **Worker launch.** Inno extracts the payload to `{tmp}` (`Install-EditorLM.ps1`, `Install-Progress.ps1`, `configure-editorlm-profile.py`, `install-node-runtime.py`, `node-runtime-manifest.json`, `python-requirements-runtime.txt`, the three VSIX files) and runs hidden `powershell.exe -NoProfile -ExecutionPolicy Bypass -File Install-EditorLM.ps1 -Monitor -LogPath %LOCALAPPDATA%\EditorLM\logs\install-<version>.log`. `-Monitor` starts the real worker (with `-ProgressPath %TEMP%\EditorLM-progress-<guid>.json`) as a hidden child and supervises it (`Install-Progress.ps1`): once per second it reads the worker's status record (current component, elapsed time, downloaded megabytes when a download path is known, waiting flag) and prints `EDITORLM_STATUS`/`EDITORLM_DETAIL`/`EDITORLM_WARNING` lines that the wizard shows in its marquee page. It invents no percentage; after 120 seconds without log growth, download growth or a new stage it reports "no new log output or download growth", not a hang; a waiting stage shows "Waiting for your action in VS Code"; observation failures never cancel a healthy installation; a non-zero worker exit is a failure.
+3. **Worker steps** and the live checklist in `%LOCALAPPDATA%\EditorLM\WELCOME.md` (opened in the profile window): "Preparing your EditorLM workspace" (VS Code and profile) → "Preparing local processing tools (Python, OCR)" (Python, Node, OCR, Pandoc, PDF renderer, profile default) → "Installing supporting extensions" (Print, RTF, Office; legacy `imfing` removal) → "Installing EditorLM extensions" (activation request, EditorLM VSIX, legacy `silurus` removal, extension verification) → "Opening EditorLM".
+4. **Activation request.** Before the EditorLM VSIX the worker writes `%TEMP%\EditorLM-extension-activation-request.json` (`{schemaVersion: 1, nonce: <fresh GUID>, createdAt}`) with `CreateNew` file semantics. No URL is dispatched and no second window is launched.
+5. **Window timing.** On a clean install the profile window was opened earlier to create the profile; on an update the window opens after the extensions are installed.
+6. **Receipt.** The extension (`src/integrations/installerActivation.ts`) reads the request, validates the nonce format, opens the sidebar and welcome page and writes the exclusive receipt `%TEMP%\EditorLM-extension-activation-<nonce>.json` (`{nonce, activated: true}`). The worker polls every 200 ms for up to ten minutes (which covers the Restricted Mode/Trust prompt), validates nonce and `activated`, then removes both files. A VSIX install result alone is never treated as proof of activation.
+7. **Failure.** The worker rewrites the welcome document with "EditorLM setup did not finish / Setup stopped during: **<step>**" and the error text, keeps the log and returns non-zero. Inno then offers to open the log in Notepad and raises "EditorLM installation failed"; if no log exists Inno reports that the installer did not start correctly and tells the user not to create an empty log.
+8. **Onboarding continues in EditorLM** ([Chapter 5](05_VS_Code_Extension.md)): inline e-mail registration (Spam/Junk and resend guidance), return to the originating window from the e-mail link, interface language (English default), assistant and optional-package choices, native folder chooser, capability installation with the automatic local MCP check (`editorlm/setup-check`, 15-second deadline, trusted private Node runtime only), Getting Started. At completion EditorLM closes only the generated `WELCOME.md` and non-dirty Microsoft Welcome/walkthrough tabs.
 
-1. verifies signed capability publication and managed assets;
-2. compiles and runs relevant/full tests;
-3. builds maintained dependency VSIX files once;
-4. packages and verifies the EditorLM VSIX;
-5. builds and verifies Windows EXE and optional macOS ZIP;
-6. records artifact sizes/hashes and actual limitations;
-7. removes superseded installer binaries after verification while preserving independent capability/viewer packages still in use;
-8. updates release/current documentation and commits source/version/verification changes;
-9. deploys services only under a separate explicit approval and records the exact commit/deployment checks.
+### Runtime-only repair
 
-`Docs/Operations/Release_2.2.4.md` is the latest matching release record. `Docs/Operations/Release_Readiness.md` contains older snapshot text in some opening sections; use its standing evaluation checklist, not its outdated version claims.
+`Install-EditorLM.ps1 -RuntimeOnly` (optionally with `-LogPath`) repairs the five private runtimes — Python, Node, OCR, Pandoc and the PDF renderer — and exits. It creates no progress file, writes no welcome document and opens no VS Code window.
+
+### Safety
+
+- Workspace Trust is never disabled; EditorLM declares only its own Restricted Mode support and the Trust action is a documented user step.
+- Nothing is added to the system `PATH`; the user's own Python is never modified.
+- Every download is hash-pinned or signature-checked before use; cached verified bytes are reused.
+- Installer payload and UI are English-only. `scripts/build-installer.ps1` rejects non-ASCII text and any Windows PowerShell 5.1 parse error in `Install-EditorLM.ps1` and `Install-Progress.ps1`, requires the two viewer VSIX files and the main VSIX in `release/`, locates `ISCC.exe` (Inno Setup 6 under `%LOCALAPPDATA%\Programs`, `%ProgramFiles%` or `%ProgramFiles(x86)%`), deletes any previous EXE of the same version and compiles with `/DVersion=<v> /DRepositoryRoot=<root>` to `release/EditorLM-Setup-<v>.exe`.
+- Failures keep the log under `%LOCALAPPDATA%\EditorLM\logs` and return non-zero to Inno.
+
+### Uninstall and registration cleanup
+
+The EXE is not registered as an uninstallable program (`Uninstallable=no`): removing EditorLM means uninstalling the `editorlm.editorlm` extension from the `EditorLM` profile. VS Code then runs the `vscode:uninstall` hook, `out/src/integrations/uninstall.js`, which is also retained in each versioned private MCP runtime under global storage. It reads `%LOCALAPPDATA%\EditorLM\state\registrations\inventory.json` (schema 2, keyed by installation-family id; a valid schema-1 inventory is upgraded additively), uses owned receipts for both hosts, preserves other installations and edited or unowned files, keeps a Claude registration referenced by another entry, never recreates a missing project, and records per-entry failures in `cleanup-result.json` with a `retry` instruction. To retry after resolving an ownership or lock conflict, run the retained helper with the private Node executable and `--extension-root <exact removed extension path>` from that result. No provider application, credential, project source or package cache is deleted; package caches, runtimes and project law copies are retained with receipts.
+
+### Clean-machine Windows Sandbox harness
+
+`scripts/Start-Clean-Install-Test.cmd` (wrapping `scripts/Start-Clean-Install-Test.ps1`) needs the Windows Sandbox feature (`Containers-DisposableClientVM`, an administrator-approved feature that requires a restart). It snapshots the EXE whose version matches `package.json` into `.test-runtime/sandbox-runs/<guid>/input/` together with `installer.json` (name and SHA-256) and the guest bootstrap; writes `EditorLM-Clean-Test.wsb` (`VGpu` off, networking on, audio/video/printer/clipboard redirection off, 8192 MB, the single read-only mapped folder `C:\EditorLM-Test-Input`, a logon command that runs the guest script) and starts Windows Sandbox. Options: `-PrepareOnly` (no VM), `-InstallerPath` (another versioned EXE), `-OutputRoot` (snapshot parent). Paths through junctions or symbolic links are refused; Dropbox/OneDrive placeholders are allowed.
+
+The guest script `scripts/sandbox/Start-Guest-Test.ps1` refuses to run unless the user is `WDAGUtilityAccount` and the script sits in `C:\EditorLM-Test-Input`; it verifies the checksum, registers `en-US` and `he-IL` keyboards with English default, creates `Desktop\EditorLM Test Project`, and opens the installer and an instruction note. Reset is closing the sandbox and discarding it; host snapshots remain. Server accounts, grants and audit records persist across sandbox runs, so the same e-mail exercises an existing account; first-ever registration needs a separate identity or the owner test-account reset ([Chapter 7](07_Hosted_Services_Auth_and_Data.md)). Keep Settings Sync and browser sync off (`Install (Do not sync)`). The harness is a test environment, not an installer or a repair of the host.
+
+### Capability signing key
+
+The capability signing key `editorlm-capabilities-20260904` (Ed25519) has its public key embedded in `resources/capability-trust.json`; the private key exists only at `%LOCALAPPDATA%\EditorLM\release-signing\capabilities-2026-09-04\signing-key.dpapi.json`, encrypted with Windows CurrentUser DPAPI in a directory restricted to the owner's Windows user (`scripts/windows-key-protection.ps1 protect|unprotect|secure-directory`). `scripts/sign-capability-release.cjs payload.json private-key.pem envelope.json` decrypts through an in-memory pipe; no plaintext key or password is placed in arguments or temporary files. `scripts/protected-signing-key.cjs NEW_EXTERNAL_DIRECTORY KEY_ID` creates a new key only and refuses an existing directory or a repository path; never rerun it to "repair" a key. Same-user processes can decrypt the key: this is local protection, not a hardware vault.
+
+A portable backup, `EditorLM Backups/Signing Keys/editorlm-capabilities-20260904.backup.json` under the owner's Dropbox root, is created by `scripts/backup-signing-key.cjs PROTECTED_KEY NEW_BACKUP_PATH [--console]` (scrypt `N=131072, r=8, p=1`, AES-256-GCM, header-bound AAD; restoration verified with a signing challenge; existing files never overwritten). `scripts/Create-Signing-Key-Backup.cmd` runs it with hidden console password entry (`scripts/backup-password-dialog.ps1` is the native dialog variant). Recovery does not require the original Windows account; the password lives in a separate password manager.
+
+### Capability publication tooling
+
+All of it is offline; none of these commands connects to production.
+
+| Command | Role |
+| --- | --- |
+| `node scripts/build-capability-packages.cjs NEW_OUTPUT KEY_ID VERSION` | Builds deterministic `editorlm.core`, `provider.codex`, `provider.claude-code` and `medical.il-disability` release inputs. |
+| `node scripts/build-ocr-language-package.cjs INPUT NEW_OUTPUT LANGUAGE KEY_ID VERSION` | Builds a license-preserving OCR-language package (`ocr.fra`) from an entry in `scripts/ocr-language-sources.json`. |
+| `node scripts/sign-capability-release.cjs payload.json private-key.pem envelope.json` | Signs a validated payload into the `{schemaVersion: 1, keyId, payloadBase64, sha256, signatureBase64}` envelope. |
+| `node scripts/prepare-capability-publication.cjs INPUTS_JSON TRUST_JSON NEW_SQL` | Verifies every envelope and asset against the trust file and emits idempotent publication SQL (`on conflict … do nothing`). |
+| `node scripts/prepare-capability-status.cjs revoke\|supersede ENVELOPE_JSON TRUST_JSON NEW_SQL` | Emits a guarded one-way status transaction; checking core-client compatibility before revoking core is a runbook step. |
+| `node scripts/stage-capability-assets.cjs INPUTS_JSON TRUST_JSON NEW_OUTPUT_DIRECTORY` | Copies only declared, verified release assets into the managed-service image staging directory (`/app/capability-releases`). |
+| `node scripts/verify-capability-publication.cjs` | The `prepackage:vsix` gate (trust ring present, private Node metadata verified). |
+| `python scripts/verify-capability-container.py` | Confirms container assets match the declared immutable releases. |
+| `python scripts/verify-vsix.py <vsix>` | Rejects `extension/.agents/`, `extension/.claude/`, `extension/resources/Law/`, medical stub templates, `extension/supabase/`, `extension/gateway/`, `extension/scripts/`, `extension/.test-runtime/`, `extension/.test-supabase/`, `extension/render*.yaml` and any `editorlm-medical-` name; checks version and identity; loads the extension module, tokenizer and WASM in isolation. |
+
+Signed envelopes and assets live under `gateway/skill-service/capability-releases/<id>/<version>/` (releases 1.4.0 and 2.1.0); publication inputs and SQL under `release/capabilities-<version>/`, independently versioned and preserved. A locally signed package does not update any installed catalog by itself: publication SQL is applied to the database after the service that serves the assets is live ([Chapter 7](07_Hosted_Services_Auth_and_Data.md)).
+
+## Tester handoff notes
+
+Text to send with the installer.
+
+**What the beta includes.** Free e-mail registration started inside EditorLM; 2,000,000 embedding tokens for each eligible verified signup, more on request from **My Account** (added manually by the owner), no daily or weekly cap and no automatic refill; Codex, Claude Code in VS Code, or both; the optional disability/medical-committee package; interface, chat, document and OCR language choices; editable user skills under `user Skills/`; balance, usage history and credit requests in **My Account**; local per-project agent and embedding token usage on the Account page. EditorLM is free; Codex and Claude subscriptions are paid to their providers; payments and company billing are not enabled; Windows x64 only.
+
+**Install and sign in.** (1) Get the installer from the person who invited you; it is unsigned and Windows SmartScreen may warn — stop if the file or its origin is unexpected. (2) Run it, read and accept both usage acknowledgements, approve VS Code Workspace Trust only for the setup window; if LibreOffice is missing the installer downloads it and asks for administrator permission. (3) In EditorLM enter your e-mail and select **Send sign-in link**. (4) Keep that window open; check Inbox and Junk, open the link and choose **Open EditorLM**; setup continues in the same VS Code window. (5) Choose languages, assistant(s), optional package and a project folder; setup verifies the local tool connection; then open your assistant's panel, sign in to it and approve EditorLM's tools when asked. (6) If an old account is displayed, use **Sign out or change account** first; never reuse a sign-in link from a deleted account. Start sign-in inside EditorLM, not on the account website. Never send passwords, API keys, confirmation links or authentication codes to anyone. Do not use the EditorLM development repository as a document project.
+
+**Files and privacy.** Original sources, processed files, drafts and the local search index stay in the project folder. Embedding and semantic search send the necessary text or query to EditorLM's gateway and its embedding provider: local storage does not mean that no text leaves your computer. The chosen AI assistant handles its own requests under that provider's terms. EditorLM stores account, security and usage records to operate the service. Share only material you are allowed to process with the selected services.
+
+**Support.** Contact the person who supplied the installer; report the app version, the action tried and the visible error; leave private documents and secrets out. Keep project files if work fails; do not delete the local project to retry sign-in.
+
+**Release identity.** Client and installer share one version; the standalone `editorlm-<version>.vsix` is for developers, testers use the EXE; capability packages keep their independent versions.
+
+## macOS bundle
+
+`npm run package:macos` (`scripts/build-macos-installer.py --version <v>`) writes `release/EditorLM-Setup-<version>-macOS.zip`, a deterministic ZIP with normalized text and `0755` on the command file, containing `Install EditorLM.command`, `EditorLM-Consent.js` (a JXA dialog requiring both acknowledgements), `README.txt`, the main, RTF and Office VSIX files and `python-requirements-runtime.txt`. It consumes the VSIX files already in `release/` and rebuilds nothing.
+
+As built, the command resolves or downloads the universal VS Code application, opens one `EditorLM` profile window, installs Python 3.12.10 (official universal pkg, signature checked, administrator password) into a venv under `~/Library/Application Support/EditorLM/runtime/python-3.12.10`, Pandoc 3.10.2 under `…/runtime/pandoc-3.10.2` and LibreOffice 26.8.0 (aarch64 or x86_64 DMG, hash-checked) when absent, writes consent to `~/Library/Application Support/EditorLM/state/usage-consent.json`, writes the activation request under the macOS temporary directory without dispatching a URL, waits up to ten minutes (600 seconds) for the receipt, and logs to `~/Library/Logs/EditorLM/install-<version>.log`. Temporary directories are removed only when both their resolved parent and `editorlm-*` basename match the current user's temporary directory.
+
+The bundle is deferred: it is neither signed nor notarized, has never been executed on a Mac, predates capability setup (it installs Codex unconditionally, provisions no OCR or Node runtime and writes the older `codexToolsAccepted` consent field), and no document or UI may describe macOS as supported. Windows-host verification covers Bash syntax (Git Bash), consent ordering, runtime-before-extension ordering, absence of URL dispatch, receipt validation, timeout, `0755` and ZIP contents. The work needed before a macOS release is listed in [Chapter 9](09_Future_Planning_and_Known_Gaps.md#platform-and-packaging).
+
+## Managed-service deployment
+
+The managed service (`https://skills.editorlm.com`; Render Docker service `editorlm-managed-service`, `srv-dach3sifngtc73dfthc0`, plan `0.5c-512mb`, Frankfurt, root `gateway/skill-service`; environment `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` only) is described in [Chapter 7](07_Hosted_Services_Auth_and_Data.md). This section is the operating procedure.
+
+### Deployment policy
+
+- The managed service deploys automatically through Render's native **After CI Checks Pass** integration linked to `main` (`render.yaml`: `branch: main`, `autoDeployTrigger: checksPass`). Render deploys an eligible `main` commit that touches the service root once both GitHub workflows have passed.
+- The account service (`editorlm-account-service`, `render-accounts.yaml`) remains a manual exact-commit deployment. Blueprint Auto Sync stays off on both services; the Blueprint's historical `free` plan declaration must never be synced over the live `0.5c-512mb` plan.
+- The GitHub deployment controller stays disabled so there is exactly one deployment writer.
+- Server before client: a server change that accepts new fields ships first and stays compatible. Database migrations, entitlement decisions, secret placement or rotation, hosting-plan and DNS changes are gated by a person.
+
+### Deploying a reviewed change
+
+1. Push the development branch and open a pull request into `main`; require the applicable GitHub checks; merge; keep the development branch.
+2. Wait for Render to deploy the merged commit; verify the exact deployed commit and **Live** state in the dashboard. Do not issue a parallel manual deploy and do not enable the controller.
+3. Verify `GET /healthz` (`status`, `skillCatalogRevision`, `datasetVersion`), then anonymous rejection (a correctly shaped anonymous `POST /v1/skills/get` returns HTTP 401), then the authenticated check below. A successful build is not behavioural acceptance.
+4. For a semantic failure that passes health, use Render **Rollback** and correct the source in Git. A dashboard rollback or a specific-commit manual deploy can switch off native auto-deployment — verify and deliberately restore **After CI Checks Pass** afterwards. (Render's API rollback does not switch it off.)
+5. Client installers, account-service changes and database migrations follow their own procedures.
+
+Manual exact-commit deployment (the account service, or a fallback for the managed service): Render dashboard → deploy the exact commit → verify Live and health; change no plan, environment, Blueprint or trigger.
+
+### Authenticated post-deployment check
+
+Use a local checkout matching the deployed release. Run the VS Code task **EditorLM: smoke deployed managed service** or:
+
+```powershell
+./scripts/smoke-managed-service.ps1 -MedicalCapabilityVersion <installed medical version> -PythonPath ./.test-runtime/Scripts/python.exe
+```
+
+The wrapper accepts only `https://skills.editorlm.com` as `-ServiceUrl`, requires Python 3.10+ with `httpx` (installs nothing), reads the test-account access token with hidden input and passes it through stdin only (`--token-stdin`), never as an argument, environment variable or file. `gateway/skill-service/smoke_service.py` refuses every redirect, reads the client version from `package.json`, bounds response sizes (2,000,000 bytes) and waits, requires `application/json` and `no-store`, and prints a concise result or a fixed failure code (`smoke_origin_invalid`, `smoke_http_failure`, …). It verifies the health identifiers; the workflow and Windows tool guide for Codex and Claude Code in core-only and medical contexts (bodies, versions, request IDs, expiry, digests, package context); Project Subject, Draft, Plan, Review, Source Processing and one medical skill body; and one deterministic schedule lookup matched against the local law store. The test account needs base and medical entitlement; the checker changes no account state, performs no embedding and submits no project data.
+
+### Wording publisher
+
+For Markdown-only changes under `gateway/skill-service/skills/` or `gateway/skill-service/workflow/WORKFLOW.md`:
+
+1. Edit the Markdown.
+2. Optionally run **EditorLM: validate managed service**.
+3. Run **EditorLM: publish server skill changes** (`scripts/publish-server-skills.ps1 -Message "<short message>"`).
+
+The publisher requires branch `main` tracking `origin/main`, one matching fetch/push URL, an empty index and HEAD equal to freshly fetched `origin/main`. It runs `python gateway\skill-service\release_skill.py --bump-changed` (increments each changed skill's version, the workflow version when `WORKFLOW.md` changed, and `skillCatalogRevision` in `manifest.json`; rejects any other changed file), then `validate-skill-service.ps1`, re-verifies branch and HEAD, `git diff --check`, stages only `skills/**/*.md`, `workflow/WORKFLOW.md` and `manifest.json`, verifies the committed tree equals the reviewed tree and its parent is the base commit, re-fetches and pushes `<commit>:refs/heads/main` with `push.followTags=false`. A rejected or uncertain push keeps the local commit; inspect the remote before retrying. It does not accept `tool-guide/TOOL_GUIDE.md`, Python files or other service files (those use the normal reviewed commit/PR flow) and does not version `projectToolGuide`. After the push, Render deployment and the authenticated check follow.
+
+### Rollback and failure handling
+
+- A container that fails `/healthz` is never promoted; Render keeps the previous healthy instance.
+- Semantic problems: Render Rollback, then Git correction; never edit skill files inside a running container (Git plus `manifest.json` are the source of truth).
+- Health validates the core store and reports missing optional medical data as `datasetVersion: unavailable` without disabling core workflows — which is why the authenticated check is required.
+- A rollback cannot undo ledger or schema changes; local files and the local index are never affected.
+
+### Disabled deployment controller
+
+`deployment_main.py` and its companions are kept tested and never activated. `deployment_main.py` requires `EDITORLM_MANAGED_DEPLOY_ENABLED == "true"`, GitHub Actions, repository `MarkmanGilad/EditorLM`, `refs/heads/main`, a push or dispatch event, a clean checkout of the exact SHA and passing service/container and publisher jobs, and prints only bounded codes and validated identifiers. `deployment_guard.py` verifies the previous release before any write, verifies the candidate after it is live and rolls back only its own confirmed failed candidate, never on observation timeouts, never retrying a write blindly. `deployment_snapshot.py` exports the committed `package.json`, manifest, `PROTECTION.md`, skills, workflow, tool guide and law data through read-only `git archive` (no `extractall`; rejects links, traversal, duplicates, more than 2000 files or 64 MiB). `deployment_smoke.py` authenticates a separately provisioned, UUID-pinned, non-admin test account against `https://kggaqypblwbpttlovtns.supabase.co`, rejects privileged keys and closes its own session. `deployment_render.py` targets only `srv-dach3sifngtc73dfthc0` in owner `tea-dacgv2qfngtc73dfc160`, checks repository, branch `main`, root `gateway/skill-service`, Docker, health path, region `frankfurt`, the approved plan and that `autoDeploy` is `no`, scans bounded paginated history and performs one deploy or one rollback POST.
+
+Activation would need a dedicated smoke identity with core and medical entitlement (never the owner's administrator account and never by enabling public signup), the secrets and variables in the protected `managed-service-production` environment (`EDITORLM_MANAGED_RENDER_PLAN` = `0.5c-512mb`, `EDITORLM_MANAGED_MEDICAL_VERSION` = the installed medical release), a reconciled `render.yaml` and a hosted deploy/rollback rehearsal. Because `deployment_render.py` requires `autoDeploy: no`, activating it means deliberately switching from the native auto-deploy model; the two are never enabled together.
+
+## Release procedure and checklist
+
+### Client release
+
+1. **Version.** Increment `package.json` for every local VSIX or installer update. Bump the managed manifest (`skillCatalogRevision`, skill versions, `minimumClientVersion` where a skill needs the new client) through the wording publisher or a reviewed commit when guidance changed, and the capability release versions only when packages are rebuilt and re-signed.
+2. **Build.** `npm run package:release` — the full test gate, the `verify-capability-publication.cjs` preflight, the VSIX exclusion and isolated module/tokenizer/WASM checks in `verify-vsix.py`, the PowerShell ASCII/parse checks and Inno compilation. Set `EDITORLM_TEST_SERVICE_PYTHON`, `EDITORLM_TEST_WORD_RENDER=1` and `EDITORLM_TEST_EVIDENCE_RENDER=1` in a normal Windows session so the optional tests run. Optionally `npm run package:macos` from the same VSIX set.
+3. **Diff review.** Confirm the release diff contains substantive changes only and that `.gitattributes` still preserves LF for the managed Python tools and byte-exact signed capability assets.
+4. **Verify and record.** Record each artifact's bytes and SHA-256, the checks run and any remaining manual acceptance in the release-history appendix of [Chapter 11](11_Current_State_Verification.md).
+5. **Housekeeping.** Remove the superseded main EXE/VSIX pair only after the replacement pair is verified (a locked EXE is left until its process closes; never terminate a user's process). Preserve the independently versioned capability packages (`release/capabilities-<version>/`) and viewer packages (`release/rtf-editor/`, `release/office-viewer/`).
+6. **Commit** source, version and evidence; ignored binaries and private operator data are never committed.
+7. **Distribute.** When distribution is intended, publish the Windows EXE and VSIX as a GitHub prerelease on the exact commit and send the link. Service deployment and database publication are separate approved actions.
+
+### VSIX-only upgrade path
+
+On a working installation, install `release/editorlm-<version>.vsix` over the existing extension (`code --profile EditorLM --install-extension … --force`, or `npm run install:local` on the development machine) and reload VS Code. Activation refreshes the managed project assets and tools in initialized projects (`upgradeProjectSubjectStartGuidance` and the asset distribution in `src/project/projectAssets.ts`); start a new agent conversation so the agent host obtains the current tool catalog. A VSIX update does not update the bundled viewers and installs no missing runtime — use the full EXE for those; the installer verifies the viewer versions and fails with "updating only the EditorLM VSIX does not update its bundled viewers" otherwise.
+
+### Standing evaluations
+
+These verify delivered behaviour before a release is offered beyond the closed beta; they are not workflow stages. Results are recorded in [Chapter 11](11_Current_State_Verification.md).
+
+1. **Project Definition and source processing.** From a clear description after registration: immediate `work/PROJECT_SUBJECT.md` creation, review, direct revision, no redundant ask-before-drafting step; a direct later-action request receives one brief recommendation and proceeds in the same response; Plan creation has no second approval marker; a user-supplied evidence-packet page list is not re-approved; incremental document-edit approvals can be ended. Then reproducible real-session Source Processing across readable and complex formats (difficult CSV/HTML included) and a document above 30,000 tokens: bounded canonical-range reads into one combined `GENERAL_SUMMARY.md` with searchable headings and line ranges, no section files or separate map, a resumable progress marker bound to the source version, unchanged originals, one registry record, complete cross-boundary evidence with correct locations, and fresh-task navigation from the summary.
+2. **OCR corpus** on Windows: scanned and mixed Hebrew/English PDFs, text-heavy images, rotation, columns, poor contrast, empty output, low-confidence text and an overconfident failure; original hashes, page and bounding-box provenance, raw/reviewed separation, review of every flagged region, honest unresolved reporting, interruption/resume, downstream summary/embedding gating; record engine and language-data versions, hashes, timing and accuracy.
+3. **Retrieval** on a human-labelled corpus: page-aware chunks and candidate-page recall.
+4. **Writing and rendered deliverables**: a DOCX starter whose hash stays unchanged while a working copy and final DOCX are developed; a non-editable base used as reference only; several `sources/examples/` files whose structure influences the result while their claims never become evidence; an inherited unsupported claim that stays unsupported until corrected; final DOCX and PPTX rendered and inspected for clipping, overflow, broken multilingual text, missing content and unreadable references; source/reference checks resolving to registered evidence; registry and corpus-map proof that `sources/starter/`, `sources/examples/`, `sources/templates/`, `.editorlm/excluded/` and `work/` never became sources, summaries, chunks or embeddings while same-named nested evidence folders still do. In the installed VSIX, open several links to different pages of the same Unicode-named PDF in changing order and confirm exact page navigation.
+5. **Evidence PDF**: scanned Hebrew/English pages, rotation, annotations, forms, layers and digital signatures; every output page compared visually with its original.
+6. **Installer matrix**: VSIX-only setup, upgrade, uninstall and MCP cleanup; EXE fresh install, existing profile, runtime-only, controlled failure (useful-log and pre-log messages), LibreOffice MSI/UAC, live progress, in-window Restricted Mode approval, e-mail send/receipt/link/callback to the originating window with Spam/Junk and resend guidance, inline e-mail form, native folder selection, automatic panel opening, English/Hebrew interface, Codex-only, Claude-only and both-host setup with MCP checks, account tab and sign-out/switching, project creation from a folder without `.vscode/`, existing-project upgrade; no startup mutation or registry error in an uninitialized folder; no console window appears or remains; the English-only PowerShell payload parses under Windows PowerShell 5.1. The Windows Sandbox harness is the clean-machine environment.
+7. **Installed-host capability evaluation**: Codex-only, Claude-only and both-host discovery and activation; a fresh Claude-only machine; mid-session activation and reload; router discovery exactly once per host; live optional-entitlement withdrawal and restoration; French scanned-source OCR; VS Code update and uninstall-hook ordering; two simultaneous project windows; the setup wizard reviewed in English and Hebrew RTL, keyboard-only and high-contrast.
+8. **Hosted account acceptance**: installed-client registration and grant, browser handoff, administrator bootstrap and MFA, manual grant, real alert delivery, provider usage comparison, closure; the accounts contract stays covered by `test:accounts-db` and `test:accounts-auth`.
+9. **macOS clean-Mac matrix** (deferred with the bundle).
+
+Housekeeping, not a gate: replace the bundled PDF viewer when an upstream `mathematic-inc/vscode-pdf` release contains the exact-page fix (PR #61); verify EditorLM's exact-page links against it before removing the bundled viewer and its copied assets.
+
+### Privacy and packaging checks
+
+Verify on every release: installers and the extension collect no passwords, API keys, agent credentials or source documents (the agent's own sign-in stays in its own panel); only normalized chunks or focused query text reach the embedding gateway — no paths, names, summaries, vectors or conversations (gateway contract tests plus a hosted request inspection); managed-service requests carry only the minimum query or provision identifier and schedule lookups never contain patient identifiers, medical narrative or project documents; production logs on the account website, managed service and Edge Function retain no request bodies, authorization headers or source content.
+
+Packaging boundary: one unsigned `EditorLM-Setup-<version>.exe` around the matching VSIX; developers may use the VSIX directly. Code signing, offline VS Code bundles, enterprise-managed installation, automatic updates, Linux packaging and a standalone Code - OSS application are later work ([Chapter 9](09_Future_Planning_and_Known_Gaps.md)).
+
+## RTF editor maintenance
+
+EditorLM bundles a maintained fork of the NextGenPowerToys RTF Markdown Editor as `editorlm.rtf-markdown-editor` (source `vendor/rtf-markdown-editor`; provenance, MIT licence and patches in `resources/rtf-editor/`: `LICENSE.txt`, `rtf-3.3.1-editorlm.patch`, `upstream-links-save.patch`, `upstream-save-lifecycle.patch`; the upstream fixes were filed as upstream issue #8 with those patches). Independent extension, command (`editorlm-rtf-markdown-editor.*`), configuration and view identifiers (`editorlm-rtf-markdown-editor.editor`) prevent Marketplace collisions; upstream AI PDF conversion, chat participants and third-party skill resources are excluded, and `scripts/verify-rtf-vsix.py` enforces that.
+
+Version 3.3.5 provides: a toolbar with a visible Save button, Ctrl+S/Cmd+S bound to the physical `KeyS` (works on Hebrew layouts), Hebrew direction controls, saves through the `workspace.save` lifecycle (dirty tracking paired with VS Code-managed saves; blur, hide and unload saves gated on an actual pending edit; byte-identical writes skipped), link preservation through table conversion, the bounded EditorLM PDF URI scheme routed through the extension host with single click dispatch, local `.html`/`.htm` links opened with `vscode.openWith` + `workbench.editor.browser` with the fragment preserved, Markdown anchor navigation (`editorlm-rtf-markdown-editor.openAnchor`) queued until content loads, hidden source comments and metadata preserved through editing, external-change conflict blocking and stale-webview rejection. New projects associate `.md`/`.markdown` with the editor and `.html`/`.htm` with VS Code's built-in browser ([Chapter 5](05_VS_Code_Extension.md)).
+
+Maintenance procedure: patch under `vendor/rtf-markdown-editor`, run `scripts/test-rtf-save.cjs` and `scripts/test-rtf-editor.cjs`, bump the fork's `package.json` version, run `npm run package:rtf`, update the pinned file name in `scripts/build-installer.ps1`, `installer/EditorLM.iss` and `installer/macos/Install-EditorLM.command`, then build the full installer (a VSIX-only client update cannot carry a new viewer). The Office viewer (`editorlm.office-open-xml-viewer` 0.86.5, source `vendor/office-viewer-source`, build shims in `vendor/office-viewer-build`) follows the same pattern with `npm run package:office`, `scripts/verify-office-vsix.py` and the installer's exact-version assertion.
 
 ## Operational safety
 
-- Preview is the default for database reset, account reset, and publication preparation tools.
-- Production secrets are loaded from protected environment/DPAPI stores, not command arguments or repository files.
-- Scripts validate expected repository, account UUID/e-mail, commit, database identity, and output directory before acting.
-- Render auto-deploy is off; the optional controller verifies and can restore the previous live build.
-- Account/database tests target isolated local services, never production.
-- Capability releases are immutable and signed; preserved releases are not re-signed during runtime deployment.
-- Cleaners and package builders use explicit allowlists and refuse unexpected paths.
+- Preview is the default for the owner test-account reset, purge and cleanup functions and every publication or handoff preparation tool; execution needs explicit flags or typed confirmations.
+- Production secrets are loaded from protected environments (Render, Supabase Edge secrets) or CurrentUser DPAPI bundles, never from command arguments, repository files or chat.
+- Operator scripts validate the expected repository, account UUID and e-mail, commit, database identity and output directory before acting, and refuse existing output directories.
+- The managed service deploys automatically after CI on `main`; the account service is deployed manually from an exact commit; Blueprint Auto Sync and the GitHub controller stay off.
+- Account, database and Auth tests target isolated local services on loopback, never production; the smoke checker pins the production origin, refuses redirects and changes no state.
+- Capability releases are immutable and signed; preserved releases are never re-signed; empty production trust blocks distribution.
+- Cleaners and package builders use explicit allowlists (`clean-output.cjs` removes only `out/`; `stage-capability-assets.cjs` copies only declared assets) and refuse unexpected paths.
+- The installer never disables Workspace Trust, never touches the system `PATH` or the user's Python, and never deletes provider applications, credentials, project sources or package caches.
 
 ## Installer-file map
 
-| File | Responsibility and implementation |
+| File | Responsibility |
 | --- | --- |
-| `installer/EditorLM.iss` | Native Inno wizard, consent/flow pages, progress integration, elevation, worker launch, exit handling, and uninstall registration. |
-| `installer/Install-EditorLM.ps1` | Main Windows provisioning engine: prerequisites, hashes/downloads, runtimes, extensions/profile, OCR/renderer, activation request, verification, and rollback-safe failure. |
-| `installer/Install-Progress.ps1` | Supervises worker output/elapsed/quiet/user-wait state and publishes native progress without fabricated percentages. |
-| `installer/configure-editorlm-profile.py` | Parses and updates VS Code profile registry/settings while preserving JSONC, backups, and unrelated profiles. |
-| `installer/install-node-runtime.py` | Validates archive inventory/hashes and atomically installs private Node runtime. |
-| `installer/node-runtime-manifest.json` | Pinned Node runtime URL/version/hash/inventory/provenance. |
-| `installer/ocr-runtime-manifest.json` | Pinned Windows Tesseract engine/language/runtime/library sources and hashes. |
-| `installer/python-requirements-runtime.txt` | Exact private runtime libraries for extraction, OCR, PDF, Office, and DOCX work. |
-| `installer/test_node_runtime.py` | Node archive/inventory/atomic installation negative and positive tests. |
-| `installer/macos/EditorLM-Consent.js` | Native installer consent UI. |
-| `installer/macos/Install-EditorLM.command` | macOS profile/package installation and verification shell flow. |
-| `installer/macos/README.txt` | User instructions and unverified-support boundary. |
+| `installer/EditorLM.iss` | Inno wizard: consent page and JSON, silent-install refusal, payload extraction, hidden worker launch with `-Monitor`, live status lines, log opening, exit handling. `Uninstallable=no`, `PrivilegesRequired=lowest`, x64 only. |
+| `installer/Install-EditorLM.ps1` | The Windows provisioning worker: VS Code resolution/installation, profile creation and default, private Python/Node/OCR/Pandoc/LibreOffice provisioning with pinned hashes, extension installation and version assertion, legacy viewer removal, activation request/receipt, welcome checklist, failure reporting, `-RuntimeOnly` and `-Monitor` modes. |
+| `installer/Install-Progress.ps1` | Shared status publisher and the read-only supervisor: per-second status, elapsed/download detail, 120-second quiet warning, waiting state; never fabricates percentages or cancels the worker. |
+| `installer/configure-editorlm-profile.py` | Applies the shared-sidebar default to an existing named `EditorLM` profile with JSONC preservation, a settings backup and no change to other profiles. |
+| `installer/install-node-runtime.py` | Validates the Node archive inventory and hash from the manifest and installs the private runtime atomically. |
+| `installer/node-runtime-manifest.json` | Pinned Node 24.20.0 URLs, hashes and executable members per platform. |
+| `installer/ocr-runtime-manifest.json` | Pinned Tesseract engine, signer, `tessdata_fast` commit and language-file hashes; Python renderer/image library pins. |
+| `installer/python-requirements-runtime.txt` | Exact private-runtime libraries. |
+| `installer/test_node_runtime.py` | Positive and negative tests for the Node archive installer. |
+| `installer/macos/Install-EditorLM.command` | Deferred macOS installer flow. |
+| `installer/macos/EditorLM-Consent.js` | macOS JXA consent dialog. |
+| `installer/macos/README.txt` | macOS user instructions and the unverified-support boundary. |
 
 ## Script-file map
 
-### Build and package scripts
+### Build and package
 
-| File | Purpose |
+| File | Role |
 | --- | --- |
-| `scripts/clean-output.cjs` | Deletes only approved generated build paths. |
-| `scripts/build-installer.ps1` | Stages verified release inputs and invokes Inno for the requested package version. |
-| `scripts/build-macos-installer.py` | Creates deterministic macOS ZIP and normalizes text/permissions. |
-| `scripts/build-rtf-editor.cjs` | Builds/packages the maintained RTF editor fork. |
-| `scripts/build-office-viewer.cjs` | Builds/packages the maintained Office viewer fork. |
-| `scripts/build-embedding-edge.cjs` | Generates/checks Edge parser/tokenizer assets from canonical desktop/runtime sources. |
+| `scripts/clean-output.cjs` | Deletes only `out/` with bounded retries on transient Windows errors. |
+| `scripts/build-installer.ps1` | Checks the three VSIX inputs, ASCII/parse-validates both installer scripts, locates Inno Setup 6 and compiles `release/EditorLM-Setup-<v>.exe`. |
+| `scripts/build-macos-installer.py` | Assembles the deterministic macOS ZIP with normalized text and permissions. |
+| `scripts/build-rtf-editor.cjs` | Bundles, packages and verifies the maintained RTF editor VSIX. |
+| `scripts/build-office-viewer.cjs` | Tests, builds, packages and verifies the maintained Office viewer VSIX, including the byte comparison and Windows browser gate. |
+| `scripts/build-embedding-edge.cjs` | Generates (or with `--check` verifies) the Edge Function's parser/tokenizer modules from the desktop sources and pinned WASM/ranks. |
 | `scripts/build-capability-packages.cjs` | Builds deterministic core/provider/medical package release inputs. |
-| `scripts/build-ocr-language-package.cjs` | Builds a license-preserving signed OCR-language package. |
-| `scripts/stage-capability-assets.cjs` | Copies only declared verified release assets into service image staging. |
-| `scripts/sign-capability-release.cjs` | Signs a validated capability envelope with the protected release key. |
-| `scripts/prepare-capability-publication.cjs` | Produces reviewed immutable SQL/publication handoff from signed releases. |
-| `scripts/prepare-capability-status.cjs` | Produces controlled capability status-change SQL. |
-| `scripts/verify-capability-publication.cjs` | Prepackage check for release/signature/asset/publication consistency. |
+| `scripts/build-ocr-language-package.cjs` | Builds a licence-preserving OCR-language package from an approved source. |
+| `scripts/ocr-language-sources.json` | Approved OCR language source, version, hash and licence inventory. |
+| `scripts/stage-capability-assets.cjs` | Copies only declared, verified release assets into the service image staging directory. |
+| `scripts/sign-capability-release.cjs` | Signs a validated payload with the DPAPI-protected release key through an in-memory pipe. |
+| `scripts/prepare-capability-publication.cjs` | Verifies signed releases and emits idempotent publication SQL. |
+| `scripts/prepare-capability-status.cjs` | Emits a guarded one-way revoke/supersede SQL transaction. |
+| `scripts/verify-capability-publication.cjs` | `prepackage:vsix` gate for the trust ring and private Node metadata. |
 | `scripts/verify-capability-container.py` | Confirms container assets match declared immutable releases. |
-| `scripts/verify-vsix.py` | Inspects EditorLM VSIX contents, version, module loading, tokenizer/WASM, and forbidden files. |
-| `scripts/verify-office-vsix.py` | Verifies Office viewer package identity/content. |
-| `scripts/verify-rtf-vsix.py` | Verifies maintained RTF viewer package and fixes. |
+| `scripts/verify-vsix.py` | Inspects the EditorLM VSIX: version, identity, forbidden content, isolated module/tokenizer/WASM loading. |
+| `scripts/verify-office-vsix.py` | Verifies Office viewer identity (`editorlm`/`office-open-xml-viewer`/`0.86.5`), licences, WASM parsers, navigation commands and fresh-build byte equality. |
+| `scripts/verify-rtf-vsix.py` | Verifies RTF editor identity, custom-editor contribution, exclusions and isolated module loading. |
+| `scripts/generate-writer-probe.py` | Regenerates `src/shared/writerEnvironmentProbe.ts` from the canonical `find_soffice`/font/renderer helpers in `resources/project-shell/tools/office_renderer.py`. |
 
-### Account/database/key operator scripts
+### Account, database and key operator scripts
 
-| File | Purpose |
+| File | Role |
 | --- | --- |
-| `scripts/account-service-setup.cjs` | Creates/validates restricted account-service database role and encrypted settings payload without exposing password. |
-| `scripts/account-service-login.sql` | Fixed restricted role/login setup transaction template. |
-| `scripts/Account-Service-Setup.cmd` | Safe Windows launcher for account setup. |
-| `scripts/account-setup-clipboard.ps1` | Private clipboard helper for setup data. |
-| `scripts/embedding-key-setup.cjs` | Creates/validates independent embedding HMAC and alert setting payload. |
-| `scripts/Embedding-Key-Setup.cmd` | Safe launcher for embedding key setup. |
-| `scripts/protected-signing-key.cjs` | Creates/loads DPAPI-protected signing material. |
-| `scripts/windows-key-protection.ps1` | Narrow Windows DPAPI adapter. |
-| `scripts/backup-signing-key.cjs` | Password-encrypted portable backup/restore for signing key. |
-| `scripts/backup-password-dialog.ps1` | Native hidden password input helper. |
-| `scripts/Create-Signing-Key-Backup.cmd` | Safe signing-backup launcher. |
-| `scripts/prepare-accounts-baseline.cjs` | Assembles/checks reproducible eight-module baseline deployment handoff. |
-| `scripts/prepare-accounts-beta-reset.cjs` | Assembles/checks the historical reviewed beta reset handoff; not a repeatable production action. |
-| `scripts/reset-owner-test-account.cjs` | Preview-first exact UUID/e-mail owner test-account reset with rollback rehearsal. |
-| `scripts/accounts-deployment-inventory.sql` | Read-only installed database/module/release inventory. |
-| `scripts/accounts-enable-beta-signup.sql` | Explicit reviewed activation of signup/grant flags. |
-| `scripts/accounts-legacy-data-check.sql` | Checks old schema/data before baseline decisions. |
-| `scripts/accounts-reset-state-check.sql` | Verifies reset prerequisites/current state. |
-| `scripts/accounts-reset-verification.sql` | Verifies post-reset invariants. |
-| `scripts/accounts-restore-fingerprint.sql` | Restores reviewed deployment fingerprint metadata. |
+| `scripts/account-service-setup.cjs` | Windows-only interactive menu (`menu <dir>`): generates the restricted-login SQL with a SCRAM verifier, the Render key fields and the pooler URL into a CurrentUser DPAPI bundle; no network, no plaintext files, no secret stdout. |
+| `scripts/Account-Service-Setup.cmd` | Launcher: `account-service-setup.cjs menu %LOCALAPPDATA%\EditorLM\account-service\beta-20260905`. |
+| `scripts/account-service-login.sql` | Fixed restricted-role login transaction template. |
+| `scripts/account-setup-clipboard.ps1` | Copies one secret from stdin to the clipboard with history/cloud-sync exclusion and clears it on Enter; refuses captured execution; prints nothing. |
+| `scripts/embedding-key-setup.cjs` | Interactive menu for the `EDITORLM_INPUT_HMAC_*` key bundle (first-key tool, not rotation). |
+| `scripts/Embedding-Key-Setup.cmd` | Launcher: `embedding-key-setup.cjs menu %LOCALAPPDATA%\EditorLM\embedding-security\beta-20260905`. |
+| `scripts/protected-signing-key.cjs` | Creates a new DPAPI-protected Ed25519 signing key in a new external directory. |
+| `scripts/windows-key-protection.ps1` | Narrow DPAPI adapter (`protect`, `unprotect`, `secure-directory`). |
+| `scripts/backup-signing-key.cjs` | Password-encrypted portable backup and verified restore of the signing key. |
+| `scripts/backup-password-dialog.ps1` | Native hidden password dialog for the backup. |
+| `scripts/Create-Signing-Key-Backup.cmd` | Launcher for the backup with console password entry and the owner's Dropbox target path. |
+| `scripts/prepare-accounts-baseline.cjs` | Assembles or `--check`s the eight-module baseline handoff (`accounts-baseline.sql` + manifest) offline. |
+| `scripts/prepare-accounts-beta-reset.cjs` | Assembles or `--check`s the historical replacement handoff; refused by the installed schema. |
+| `scripts/reset-owner-test-account.cjs` | Preview (default), `--rehearse` or `--apply` reset of the owner's test account by exact UUID and e-mail through the Supabase CLI under `.test-runtime/supabase-cli-2.116.0/`. |
+| `scripts/accounts-deployment-inventory.sql` | Read-only installed database, module and release inventory. |
+| `scripts/accounts-enable-beta-signup.sql` | The one-time first-activation script (refused after first execution). |
+| `scripts/accounts-legacy-data-check.sql` | Read-only check of old schema/data before baseline decisions. |
+| `scripts/accounts-reset-state-check.sql` | Read-only prerequisites/current-state check for the historical reset. |
+| `scripts/accounts-reset-verification.sql` | Read-only post-reset invariant check. |
+| `scripts/accounts-restore-fingerprint.sql` | Fingerprint query used to compare a restored database with its source in the restore rehearsal. |
 
-### Tests, smoke, publication, and developer utilities
+The procedures that use these scripts (first activation, administrator bootstrap, configuration, retention, purge, cleanup, Edge deployment, owner reset) are in [Chapter 7](07_Hosted_Services_Auth_and_Data.md).
 
-| File | Purpose |
+### Tests, smoke, publication and developer utilities
+
+| File | Role |
 | --- | --- |
-| `scripts/test-accounts-db.cjs` | Large isolated PostgreSQL baseline/accounting/authority/retention/capability test suite. |
-| `scripts/test-accounts-auth.cjs` | Starts isolated Auth, PostgREST, SMTP, account service; tests real passwordless/admin/browser/closure contracts. |
-| `scripts/test-accounts-reset.cjs` | Verifies reset handoff and preserved accounting/release invariants. |
-| `scripts/test-skill-publisher.cjs` | Tests wording publication with disposable repositories/remotes. |
-| `scripts/test-office-viewer.cjs` | Viewer build/runtime regression checks. |
-| `scripts/test-rtf-editor.cjs` | RTF/Markdown conversion, RTL/link, save, and host behavior tests. |
-| `scripts/test-rtf-save.cjs` | Focused save-lifecycle harness. |
-| `scripts/validate-skill-service.ps1` | Runs managed service build, tests, and Python compile checks. |
-| `scripts/smoke-managed-service.ps1` | Invokes full authenticated managed-service smoke with safe inputs. |
-| `scripts/publish-server-skills.ps1` | Validates/versions/commits/pushes approved wording-only skill changes. |
-| `scripts/evidence-packet-rendering-trial.py` | Experimental renderer/version/link/page-signature performance and fidelity trial. |
-| `scripts/codex-usage.py` | Standalone local Codex token/cost report utility; separate from extension usage UI. |
-| `scripts/preview-setup.cjs` | Generates local setup-page preview for review. |
-| `scripts/preview-capability-setup.cjs` | Generates capability setup preview. |
-| `scripts/ocr-language-sources.json` | Approved OCR language source/version/hash/license inventory. |
-| `scripts/sandbox/Start-Guest-Test.ps1` | Guest-side clean Windows Sandbox initialization and keyboard/language verification. |
-| `scripts/Start-Clean-Install-Test.ps1` | Validates explicit snapshots and starts isolated clean-install harness. |
-| `scripts/Start-Clean-Install-Test.cmd` | Convenience launcher for the PowerShell harness. |
+| `scripts/test-accounts-db.cjs` | Real loopback PostgreSQL suite: baseline, accounting, authority, retention, capability publication, restore rehearsal. |
+| `scripts/test-accounts-auth.cjs` | Starts isolated Auth, PostgREST, SMTP sink and the account service; tests passwordless sign-in, handoff, admin MFA, closure and operator cleanup. |
+| `scripts/test-accounts-reset.cjs` | Rehearses the historical replacement on a disposable old-schema database. |
+| `scripts/test-skill-publisher.cjs` | Windows-only publisher scenarios against disposable local bare remotes. |
+| `scripts/test-office-viewer.cjs` | Browser acceptance of the built Office renderer or a supplied VSIX with a synthetic DOCX. |
+| `scripts/test-rtf-editor.cjs` | RTF/Markdown conversion, RTL, link and host-routing regression harness. |
+| `scripts/test-rtf-save.cjs` | Save-lifecycle harness for the RTF provider. |
+| `scripts/validate-skill-service.ps1` | Managed-service unit tests and `py_compile` with the test interpreter. |
+| `scripts/smoke-managed-service.ps1` | Authenticated production smoke wrapper with hidden token entry. |
+| `scripts/publish-server-skills.ps1` | Validates, versions, commits and pushes wording-only managed-skill changes to `main`. |
+| `scripts/evidence-packet-rendering-trial.py` | Local synthetic renderer/link/page-signature feasibility trial (`--soffice PATH --output NEW_DIRECTORY`); never installed into projects. |
+| `scripts/codex-usage.py` | Standalone per-project Codex usage and cost report from `~/.codex/sessions`; separate from the extension's usage UI. |
+| `scripts/preview-setup.cjs` | Local setup-page and welcome-page preview server on `127.0.0.1:4173`. |
+| `scripts/preview-capability-setup.cjs` | Local capability-page preview server. |
+| `scripts/Start-Clean-Install-Test.ps1` | Snapshots the current EXE and starts the Windows Sandbox harness (`-PrepareOnly`, `-InstallerPath`, `-OutputRoot`). |
+| `scripts/Start-Clean-Install-Test.cmd` | Launcher for the harness. |
+| `scripts/sandbox/Start-Guest-Test.ps1` | Guest-side bootstrap: checksum, keyboards, test project folder, installer launch. |
 
 ## Maintainer runbook
 
-For a normal code/document change:
+**A code or guidance change.**
 
-1. inspect `git status` and preserve unrelated user changes;
-2. identify the current contract in this book, current-state docs, code, and tests;
-3. make the smallest source change and update tests/docs together;
-4. run `npm run compile` and focused tests, then the full applicable gate;
-5. for Python services/tools, run their unit/compile checks in the pinned environment;
-6. for database/Edge changes, run isolated PostgreSQL/Auth/PostgREST/Deno checks;
-7. increment package version only when building a new VSIX;
-8. package and verify every affected artifact;
-9. record exact tests, hashes, limits, and remaining manual acceptance;
-10. keep deployment and user installation as separate explicitly authorized actions.
+1. Inspect `git status` and preserve unrelated changes.
+2. Identify the current contract in this book, the code and the tests.
+3. Make the smallest source change and update tests and the book together.
+4. `npm run compile` and the focused tests, then `npm test` with `EDITORLM_TEST_SERVICE_PYTHON` set (outside an agent sandbox when DPAPI tests are involved).
+5. For managed-service Python: `scripts/validate-skill-service.ps1`. For the account service: its unittest suite. For database or Edge changes: `npm run check:embedding-edge`, the Deno tests, `test:accounts-db`, `test:accounts-auth`.
+6. Increment `package.json` only when a new VSIX or installer is built.
+
+**Publish a managed-skill wording change.** Edit the Markdown → **EditorLM: validate managed service** → **EditorLM: publish server skill changes** → wait for CI and Render → `/healthz`, anonymous 401, authenticated smoke.
+
+**Change a managed skill together with client code.** Reviewed PR into `main` (the publisher refuses mixed change sets); if the skill needs the new client, raise its `minimumClientVersion` in `manifest.json`; deploy the service first, then release the client.
+
+**Change a managed Python tool** (`resources/project-shell/tools/*`). Update the tool and its `test/*_test.py`; keep LF endings; bump `package.json`; build and install the VSIX (activation refreshes tools in initialized projects); bump `TOOL_GUIDE.md` through a reviewed commit when the tool contract changed.
+
+**Build and distribute a client release.** Follow [Client release](#client-release): bump version → `npm run package:release` → record hashes → remove the superseded pair → commit → GitHub prerelease when distribution is intended.
+
+**Install or repair a machine.** Full EXE for a new machine or a viewer/runtime change; `Install-EditorLM.ps1 -RuntimeOnly` to repair runtimes; VSIX-only for an extension-only update; `code --profile EditorLM --uninstall-extension editorlm.editorlm` to remove (the uninstall hook cleans registrations; retry with the retained helper and `--extension-root` after a conflict).
+
+**Test a clean install.** `scripts/Start-Clean-Install-Test.cmd`; observe in the sandbox; discard; use a separate identity or the owner reset for first-ever registration.
+
+**Publish a capability package.** Build (`build-capability-packages.cjs` / `build-ocr-language-package.cjs`) → sign (`sign-capability-release.cjs`) → `prepare-capability-publication.cjs` → stage into the service (`stage-capability-assets.cjs`, then the reviewed service commit and deployment) → apply the publication SQL to the database → verify with the capability catalog route and an installed client. Revoke or supersede only through `prepare-capability-status.cjs` after checking client compatibility.
+
+**Rotate or recover keys.** Never rerun a setup or key-creation tool against an existing directory; create a new key in a new directory, add it to the trust ring or key map alongside the old one, re-sign or re-deploy, then retire the old entry. Recover the signing key from the encrypted backup with `backup-signing-key.cjs` and the password from the password manager.
+
+**Deploy the account service or the database.** Follow the procedures in [Chapter 7](07_Hosted_Services_Auth_and_Data.md): manual exact-commit Render deploy for the website; offline baseline assembly and `--check` for the database; Edge Function upload only after `npm run check:embedding-edge`.

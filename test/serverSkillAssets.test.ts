@@ -20,7 +20,8 @@ test("summary-waiver guidance keeps required-source gates and tool-owned policy 
   assert.match(guide!, /valid law\/regulation waivers do not/);
   assert.match(corpus!, /Omit `sourceSha256` and `decidedAt` from the policy input/);
   assert.match(guide!, /the tool stamps the verified version hash and current time/);
-  assert.match(corpus!, /All decisions are bound to `sourceSha256`/);
+  assert.match(corpus!, /explicit user decision follows the registered source identity across content updates/);
+  assert.match(corpus!, /Content-based agent and managed defaults remain bound to `sourceSha256`/);
   assert.match(corpus!, /Missing or stale canonical text, locations, OCR review or unresolved pages still block completion/);
 });
 

@@ -1,3 +1,8 @@
+import { EmbeddingScopeMappingError, chunkApprovedScope, checkedEmbeddingScope } from "./scopedChunks.js";
+import type { EmbeddableSource, EmbeddingScope } from "./models.js";
+import type { StoredJobBatch, StoredVectorChunk } from "./indexStore.js";
+import { acquireRegisteredSourceOperation, acquireRegisteredEmbeddingOperations, finishRegisteredSourceOperation } from "../sources/sourceOperationRegistry.js";
+import { assertSourceOperation, operationMatchesCurrentRevision, type SourceOperation } from "../shared/sourceOperations.js";
 import type { PathCollisionStatus } from "../sources/sourceDiscovery.js";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs/promises";
@@ -14,7 +19,7 @@ import { assertInitializedProject, loadSearchSources, type SearchSourceExclusion
 import { rankByCosine } from "./semanticRanker.js";
 import { recordQueryUsage } from "./queryUsage.js";
 import { readSourceRegistry, saveSourceRegistry, withRegistryLock } from "../sources/sourceRegistry.js";
-import { assertSourceRevision, publishDomainState, type SourceLifecycle } from "../shared/sourceState.js";
+import { maintenanceApprovals, sourceRevision, assertSourceRevision, publishDomainState, type SourceLifecycle } from "../shared/sourceState.js";
 
 export interface EmbeddingBridge {
   accountSnapshot(projectRoot: string): Promise<AccountAllowanceSnapshot>;
@@ -30,6 +35,15 @@ export class EmbeddingBridgeError extends Error {
     super(message);
     this.name = "EmbeddingBridgeError";
   }
+}
+
+function embeddingFailureState(error: unknown): { status: "pending" | "failed"; note: string } {
+  const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
+  const note = code === "allowance_exhausted" ? "Waiting for budget."
+    : ["account_snapshot_required", "account_inactive", "usage_consent_required", "authentication_required"].includes(code) ? "Waiting for a valid signed-in account and usage consent."
+    : ["quote_expired", "requote_required", "maintenance_approval_changed", "maintenance_paused", "scope_mapping_required"].includes(code) ? "Waiting for current source and approval reconciliation."
+    : "Embedding failed; inspect the existing request before retrying.";
+  return { status: note.startsWith("Waiting") ? "pending" : "failed", note };
 }
 
 export interface EmbeddingEstimate {
@@ -88,7 +102,7 @@ export class EditorLmEmbeddingService {
     };
   }
 
-  async quoteEmbedding(sourcePaths?: readonly string[]): Promise<EmbeddingQuote> {
+  async quoteEmbedding(sourcePaths?: readonly string[], sourceScopes?: Record<string, EmbeddingScope>): Promise<EmbeddingQuote> {
     const snapshot = await readAccountSnapshot(this.projectRoot);
     if (!snapshot || Date.parse(snapshot.expiresAt) <= Date.now()) {
       throw new EmbeddingBridgeError("account_snapshot_required", "Call editorlm_project_status before requesting an embedding quote.");
@@ -96,7 +110,9 @@ export class EditorLmEmbeddingService {
     if (snapshot.accountStatus !== "active") throw new EmbeddingBridgeError("account_inactive", "An active EditorLM account is required.");
     if (snapshot.model !== embeddingModel) throw new Error("The account snapshot uses an unsupported embedding model.");
     const sources = await loadEmbeddableSources(this.projectRoot, sourcePaths);
-    const chunks = sources.flatMap((source) => chunkSource(source));
+    if (sourceScopes && Object.keys(sourceScopes).some(source => !sources.some(item => item.relativePath === source))) throw new EmbeddingBridgeError("invalid_embedding_scope", "A location scope must belong to a selected source.");
+    const scopes = sourceScopes ? Object.fromEntries(Object.entries(sourceScopes).map(([source, scope]) => [source, checkedEmbeddingScope(scope)])) : undefined;
+    const chunks = scopedSourceChunks(sources, scopes);
     const store = new EmbeddingIndexStore(this.projectRoot);
     try {
       const changed = chunks.filter((chunk) => !store.reusableVectorForChunk(chunk));
@@ -104,6 +120,7 @@ export class EditorLmEmbeddingService {
       const available = snapshot.allowanceTokens - snapshot.usedTokens - snapshot.reservedTokens;
       if (inputTokens > available) throw new EmbeddingBridgeError("allowance_exhausted", "The embedding scope exceeds the current allowance snapshot.");
       const quote: EmbeddingQuote = {
+        ...(scopes ? { sourceScopes: scopes } : {}),
         quoteId: randomUUID(),
         createdAt: new Date().toISOString(),
         expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
@@ -127,7 +144,9 @@ export class EditorLmEmbeddingService {
     }
   }
 
-  async embedSources(quoteId: string): Promise<{
+  async embedSources(quoteId: string) { return this.executeEmbeddingQuote(quoteId); }
+
+  private async executeEmbeddingQuote(quoteId: string, assertAuthorization?: () => Promise<void>, maintainedOperation?: SourceOperation): Promise<{
     quoteId: string;
     embeddedChunks: number;
     reusedChunks: number;
@@ -135,14 +154,16 @@ export class EditorLmEmbeddingService {
     chargedTokens: number;
   }> {
     const store = new EmbeddingIndexStore(this.projectRoot);
+    const owned: SourceOperation[] = [];
     try {
+      await assertAuthorization?.();
       const saved = store.loadQuote(quoteId);
       if (!saved) throw new EmbeddingBridgeError("quote_not_found", "Embedding quote does not exist.");
       if (saved.status !== "quoted" && saved.status !== "executing") throw new EmbeddingBridgeError("quote_unavailable", `Embedding quote is ${saved.status}.`);
       if (Date.parse(saved.quote.expiresAt) <= Date.now()) throw new EmbeddingBridgeError("quote_expired", "Embedding quote expired; request a new quote.");
       const sources = await loadEmbeddableSources(this.projectRoot, saved.quote.sourcePaths);
       const fingerprint = fingerprintSourceSet(sources.map((source) => ({ relativePath: source.relativePath, fingerprint: source.sourceFingerprint })));
-      const currentChunks = sources.flatMap((source) => chunkSource(source));
+      const currentChunks = scopedSourceChunks(sources, saved.quote.sourceScopes);
       if (fingerprint !== saved.quote.sourceSetFingerprint || !sameChunkSet(currentChunks, saved.chunks)) {
         throw new EmbeddingBridgeError("requote_required", "One or more selected sources changed after the quote.");
       }
@@ -150,8 +171,50 @@ export class EditorLmEmbeddingService {
       if (remaining.reduce((total, chunk) => total + chunk.inputTokens, 0) > saved.quote.inputTokens) {
         throw new EmbeddingBridgeError("requote_required", "Reusable vectors changed after the quote; request a new quote.");
       }
+      if (maintainedOperation) {
+        if (sources.length !== 1 || sources[0]!.sourceRevision?.sourceId !== maintainedOperation.sourceId) throw new Error("Maintenance ownership must match the quote scope.");
+      } else {
+        const acquired = await acquireRegisteredEmbeddingOperations(this.projectRoot,
+          sources.map(source => ({ source: source.relativePath, revision: source.sourceRevision! })), { ownerId: randomUUID(), ownerPid: process.pid });
+        if (!acquired) throw new EmbeddingBridgeError("embedding_in_progress", "Embedding is already running for a selected source. Wait for its current operation before retrying this quote.");
+        owned.push(...acquired);
+        assertAuthorization = async () => {
+          const registry = await readSourceRegistry(this.projectRoot);
+          for (const [index, source] of sources.entries()) {
+            const record = registry.sources[source.relativePath] as SourceLifecycle | undefined;
+            if (!record || registry.unresolvedIdentities[source.relativePath] || !operationMatchesCurrentRevision(record, owned[index]!)) {
+              throw new EmbeddingBridgeError("requote_required", "The selected source changed during embedding.");
+            }
+            assertSourceOperation(record, "embedding", owned[index]!);
+          }
+        };
+      }
       store.markQuoteStatus(quoteId, "executing");
       const batches = makeBatches(currentChunks);
+      let recoveredChunks = 0, recoveredCharges = 0, recoveredTokens: number | null = 0;
+      priorRequests: for (const prior of store.unsettledInputs()) {
+        if (prior.job.quoteId === quoteId || prior.chunks.every(chunk => store.reusableVectorForChunk(chunk))) continue;
+        const missing = prior.chunks.filter(chunk => !store.reusableVectorForChunk(chunk));
+        if (!missing.some(chunk => currentChunks.some(current => current.text === chunk.text))) continue;
+        // The existing same-batch path retains its receipt under the current quote.
+        if (batches.some(batch => {
+          const needed = batch.filter(chunk => !store.reusableVectorForChunk(chunk));
+          return needed.length === prior.chunks.length && needed.every((chunk, i) => chunk.text === prior.chunks[i]!.text);
+        })) continue;
+        const available = currentChunks.map(chunk => chunk.text);
+        for (const chunk of prior.chunks) {
+          const index = available.indexOf(chunk.text);
+          // A narrowed scope must not resend excluded text. Start a fresh
+          // request for current missing inputs; a small duplicate charge is
+          // accepted instead of adding a separate recovery approval workflow.
+          if (index < 0) continue priorRequests;
+          available.splice(index, 1);
+        }
+        const usage = await this.executeBatch(store, prior.job, prior.chunks, assertAuthorization);
+        recoveredChunks += currentChunks.filter(chunk => missing.some(old => old.text === chunk.text)).length;
+        recoveredCharges += usage.chargedTokens;
+        recoveredTokens = recoveredTokens === null || usage.totalTokens === null ? null : recoveredTokens + usage.totalTokens;
+      }
       for (let ordinal = 0; ordinal < batches.length; ordinal += 1) {
         const batch = batches[ordinal]!;
         let job = store.loadJobBatch(quoteId, ordinal);
@@ -161,11 +224,12 @@ export class EditorLmEmbeddingService {
           : batch.filter((chunk) => !store.reusableVectorForChunk(chunk));
         if (requestChunks.length === 0 || requestChunks.every((chunk) => store.reusableVectorForChunk(chunk))) continue;
         if (!job || job.chunkIds.length === 0) {
+          const unsettled = store.findUnsettledBatch(requestChunks);
           job = {
             quoteId,
             batchOrdinal: ordinal,
-            requestId: job?.requestId ?? randomUUID(),
-            recoveryRequestId: job?.recoveryRequestId,
+            requestId: unsettled?.requestId ?? job?.requestId ?? randomUUID(),
+            recoveryRequestId: unsettled?.recoveryRequestId ?? job?.recoveryRequestId,
             chunkIds: requestChunks.map((chunk) => chunk.id),
             actualTokens: job?.actualTokens ?? null,
             usageBasis: job?.usageBasis,
@@ -174,32 +238,15 @@ export class EditorLmEmbeddingService {
           };
           store.saveJobBatch(job);
         }
-        let result;
-        try {
-          result = await this.bridge.embed(this.projectRoot, { requestId: job.requestId, chunks: requestChunks.map((chunk) => chunk.text) });
-        } catch (error) {
-          if (!(error instanceof EmbeddingBridgeError) || error.code !== "request_already_completed") {
-            store.saveJobBatch({ ...job, status: "failed" });
-            throw error;
-          }
-          const recoveryRequestId = job.recoveryRequestId ?? randomUUID();
-          job = { ...job, recoveryRequestId, status: "recovery-required" };
-          store.saveJobBatch(job);
-          result = await this.bridge.embed(this.projectRoot, {
-            requestId: recoveryRequestId,
-            recoveryOfRequestId: job.requestId,
-            chunks: requestChunks.map((chunk) => chunk.text),
-          });
-        }
-        if (result.embeddings.length !== requestChunks.length) throw new Error("Gateway vector count did not match the approved batch.");
-        store.persistBatchVectors(job, requestChunks, result.embeddings, result.usage);
+        await this.executeBatch(store, job, requestChunks, assertAuthorization);
       }
 
       // A provider call may outlive a source edit. Never report completion or
       // replace the committed source index with an outdated set of locations.
       await withRegistryLock(this.projectRoot, async () => {
+        await assertAuthorization?.();
         const latest = await loadEmbeddableSources(this.projectRoot, saved.quote.sourcePaths);
-        if (!sameChunkSet(currentChunks, latest.flatMap(source => chunkSource(source)))) {
+        if (!sameChunkSet(currentChunks, scopedSourceChunks(latest, saved.quote.sourceScopes))) {
           throw new EmbeddingBridgeError("requote_required", "One or more selected sources changed during embedding.");
         }
         const registry = await readSourceRegistry(this.projectRoot);
@@ -217,7 +264,7 @@ export class EditorLmEmbeddingService {
           return { source, chunks, vectors };
         });
         for (const { source, chunks, vectors } of publications) {
-          store.replaceSourceVectors(source.relativePath, source.sourceFingerprint, chunks, vectors as number[][], source.sourceRevision!);
+          store.replaceSourceVectors(source.relativePath, source.sourceFingerprint, chunks, vectors as number[][], source.sourceRevision!, saved.quote.sourceScopes?.[source.relativePath]);
           publishDomainState(registry.sources[source.relativePath] as SourceLifecycle, source.sourceRevision!, "embedding",
             { status: "finished", note: "The selected canonical chunks are indexed with the current embedding model." });
         }
@@ -227,14 +274,115 @@ export class EditorLmEmbeddingService {
         store.markQuoteStatus(quoteId, "completed");
       });
       const completed = store.completedJobSummary(quoteId);
-      return { quoteId, embeddedChunks: completed.chunks, reusedChunks: currentChunks.length - completed.chunks, totalTokens: completed.actualTokens, chargedTokens: completed.chargedTokens };
+      return { quoteId, embeddedChunks: completed.chunks + recoveredChunks, reusedChunks: currentChunks.length - completed.chunks - recoveredChunks, totalTokens: completed.actualTokens === null || recoveredTokens === null ? null : completed.actualTokens + recoveredTokens, chargedTokens: completed.chargedTokens + recoveredCharges };
     } catch (error) {
+      if (owned.length) await withRegistryLock(this.projectRoot, async () => {
+        const registry = await readSourceRegistry(this.projectRoot);
+        let changed = false;
+        for (const operation of owned) {
+          const record = Object.values(registry.sources).find(record => record.sourceId === operation.sourceId) as SourceLifecycle | undefined;
+          if (!record || !operationMatchesCurrentRevision(record, operation)
+            || record.activeOperations?.embedding?.operationId !== operation.operationId
+            || record.versions[record.currentVersion]!.domains.embedding.status !== "processing") continue;
+          publishDomainState(record, sourceRevision(record), "embedding", embeddingFailureState(error));
+          changed = true;
+        }
+        if (changed) await saveSourceRegistry(this.projectRoot, registry, { reconcileProcessing: false });
+      });
       if (error instanceof EmbeddingBridgeError && ["quote_expired", "requote_required"].includes(error.code)) {
         store.markQuoteStatus(quoteId, "failed");
       }
       throw error;
     } finally {
       store.close();
+      const released = await Promise.allSettled(owned.map(operation => finishRegisteredSourceOperation(this.projectRoot, "embedding", operation)));
+      const failed = released.find((result): result is PromiseRejectedResult => result.status === "rejected");
+      if (failed) throw failed.reason;
+    }
+  }
+
+  private async executeBatch(store: EmbeddingIndexStore, job: StoredJobBatch, requestChunks: EmbeddingChunk[], assertAuthorization?: () => Promise<void>): Promise<EmbeddingUsage> {
+    let result;
+    try {
+      await assertAuthorization?.();
+      result = await this.bridge.embed(this.projectRoot, { requestId: job.requestId, chunks: requestChunks.map((chunk) => chunk.text) });
+    } catch (error) {
+      if (!(error instanceof EmbeddingBridgeError) || error.code !== "request_already_completed") {
+        store.saveJobBatch({ ...job, status: "failed" });
+        throw error;
+      }
+      const recoveryRequestId = job.recoveryRequestId ?? randomUUID();
+      job = { ...job, recoveryRequestId, status: "recovery-required" };
+      store.saveJobBatch(job);
+      await assertAuthorization?.();
+      result = await this.bridge.embed(this.projectRoot, {
+        requestId: recoveryRequestId,
+        recoveryOfRequestId: job.requestId,
+        chunks: requestChunks.map((chunk) => chunk.text),
+      });
+    }
+    if (result.embeddings.length !== requestChunks.length) throw new Error("Gateway vector count did not match the approved batch.");
+    store.persistBatchVectors(job, requestChunks, result.embeddings, result.usage);
+    return result.usage;
+  }
+
+  /** Event-driven maintenance entry point; never infers permission from index state. */
+  async maintainSourceEmbedding(source: string, canContinue: () => Promise<boolean> = async () => true): Promise<{ status: "skipped" | "pending" | "finished" | "failed"; reason?: string }> {
+    if (!await canContinue()) return { status: "skipped" };
+    const registry = await readSourceRegistry(this.projectRoot), record = registry.sources[source] as SourceLifecycle | undefined;
+    if (!record || registry.unresolvedIdentities[source] || record.versions[record.currentVersion]!.domains.embedding.status !== "pending") return { status: "skipped" };
+    const scopes = maintenanceApprovals(record, registry.approvals, "embedding");
+    if (!scopes.length) return { status: "skipped" };
+    const whole = scopes.find(scope => scope.approval.scope.kind === "whole_source");
+    if (!whole && scopes.some(scope => scope.requiresScopeMapping)) {
+      await withRegistryLock(this.projectRoot, async () => {
+        const latest = await readSourceRegistry(this.projectRoot), current = latest.sources[source] as SourceLifecycle | undefined;
+        if (!current) return;
+        assertSourceRevision(current, sourceRevision(record));
+        publishDomainState(current, sourceRevision(record), "embedding", { status: "pending", note: "Limited scope requires mapping." });
+        await saveSourceRegistry(this.projectRoot, latest, { reconcileProcessing: false });
+      });
+      return { status: "pending", reason: "Limited scope requires mapping." };
+    }
+    const selectedApprovals = whole ? [whole] : scopes;
+    const selection: EmbeddingScope = whole ? { kind: "whole_source" } : { kind: "source_locations", versionId: record.currentVersion,
+      locations: [...new Set(selectedApprovals.flatMap(item => item.approval.scope.kind === "source_locations" ? item.approval.scope.locations : []))].sort() };
+    const revision = sourceRevision(record);
+    const operation = await acquireRegisteredSourceOperation(this.projectRoot, source, revision, "embedding", { ownerId: randomUUID(), ownerPid: process.pid });
+    if (!operation) return { status: "skipped" };
+    const approvalSnapshots = scopes.map(item => ({ id: item.id, value: JSON.stringify(item.approval) }));
+    const assertAuthorization = async () => {
+      if (!await canContinue()) throw new EmbeddingBridgeError("maintenance_paused", "Local maintenance is no longer enabled.");
+      const latest = await readSourceRegistry(this.projectRoot), current = latest.sources[source] as SourceLifecycle | undefined;
+      if (!current || latest.unresolvedIdentities[source] || !operationMatchesCurrentRevision(current, operation)) {
+        throw new EmbeddingBridgeError("requote_required", "The maintained source changed; wait for its current canonical publication.");
+      }
+      assertSourceOperation(current, "embedding", operation);
+      const currentApprovals = maintenanceApprovals(current, latest.approvals, "embedding");
+      if (currentApprovals.length !== approvalSnapshots.length || !approvalSnapshots.every(saved => currentApprovals.some(scope => scope.id === saved.id && JSON.stringify(scope.approval) === saved.value))) {
+        throw new EmbeddingBridgeError("maintenance_approval_changed", "The maintenance approval changed; review the current scope before continuing.");
+      }
+    };
+    try {
+      await assertAuthorization();
+      const snapshot = await this.bridge.accountSnapshot(this.projectRoot);
+      await writeAccountSnapshot(this.projectRoot, snapshot);
+      await assertAuthorization();
+      const quote = await this.quoteEmbedding([source], { [source]: selection });
+      await this.executeEmbeddingQuote(quote.quoteId, assertAuthorization, operation);
+      return { status: "finished" };
+    } catch (error) {
+      const { status, note: reason } = embeddingFailureState(error);
+      await withRegistryLock(this.projectRoot, async () => {
+        const latest = await readSourceRegistry(this.projectRoot), current = latest.sources[source] as SourceLifecycle | undefined;
+        if (!current || !operationMatchesCurrentRevision(current, operation)) return;
+        assertSourceOperation(current, "embedding", operation);
+        publishDomainState(current, revision, "embedding", { status, note: reason });
+        await saveSourceRegistry(this.projectRoot, latest, { reconcileProcessing: false });
+      });
+      return { status, reason };
+    } finally {
+      await finishRegisteredSourceOperation(this.projectRoot, "embedding", operation);
     }
   }
 
@@ -264,7 +412,7 @@ export class EditorLmEmbeddingService {
     }
   }
 
-  async semanticSearch(query: string, scope?: readonly string[], limit = 8): Promise<{ status: "ok" | "no_eligible_candidates"; results: SemanticSearchResult[]; excludedSources: SearchSourceExclusion[]; searchedSourcePaths: string[] }> {
+  async semanticSearch(query: string, scope?: readonly string[], limit = 8): Promise<{ status: "ok" | "no_eligible_candidates"; results: SemanticSearchResult[]; excludedSources: SearchSourceExclusion[]; searchedSourcePaths: string[]; partialSources?: Array<{ sourcePath: string; reasons: string[] }> }> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 20) throw new Error("Semantic result limit must be between 1 and 20.");
     const normalizedQuery = normalizeText(query);
     if (!normalizedQuery || normalizedQuery.length > 4_000) throw new Error("Semantic query must contain between 1 and 4,000 characters.");
@@ -275,7 +423,7 @@ export class EditorLmEmbeddingService {
       const currentScope = scope ?? [...new Set(candidates.map(item => item.sourcePath))];
       const initial = await loadSearchSources(this.projectRoot, currentScope);
       const current = new Map(initial.sources.map(source => [source.relativePath, source.sourceFingerprint]));
-      const initialChunks = new Map(initial.sources.flatMap(source => chunkSource(source)).map(chunk => [chunk.id, chunk]));
+      const initialChunks = new Map(searchableScopeChunks(initial.sources, candidates).map(chunk => [chunk.id, chunk]));
       const excluded = new Map(initial.excluded.map(item => [item.sourcePath, item]));
       const eligible = candidates.filter(item => item.model === embeddingModel
         && current.get(item.sourcePath) === item.sourceFingerprint && sameSearchChunk(item, initialChunks.get(item.id)));
@@ -313,7 +461,7 @@ export class EditorLmEmbeddingService {
       const final = await loadSearchSources(this.projectRoot, [...new Set(eligible.map(item => item.sourcePath))]);
       for (const item of final.excluded) excluded.set(item.sourcePath, item);
       const finalFingerprints = new Map(final.sources.map(source => [source.relativePath, source.sourceFingerprint]));
-      const finalChunks = new Map(final.sources.flatMap(source => chunkSource(source)).map(chunk => [chunk.id, chunk]));
+      const finalChunks = new Map(searchableScopeChunks(final.sources, eligible).map(chunk => [chunk.id, chunk]));
       const survivors = eligible.filter(item => {
         if (finalFingerprints.get(item.sourcePath) === item.sourceFingerprint && sameSearchChunk(item, finalChunks.get(item.id))) return true;
         if (!excluded.has(item.sourcePath)) excluded.set(item.sourcePath, { sourcePath: item.sourcePath, reason: "changed_during_search" });
@@ -342,7 +490,19 @@ export class EditorLmEmbeddingService {
           .filter(proposal => item.pages?.includes(proposal.pageNumber)
             || item.sourceLocations.includes(proposal.sourceLocation)) } : {}),
       }));
-      return { status: "ok", results,
+      const survivingPaths = [...new Set(survivors.map(item => item.sourcePath))].sort();
+      const survivingIds = new Set(survivors.map(item => item.id));
+      const limitedPaths = new Set(survivors.filter(item => item.embeddingScope?.kind === "source_locations").map(item => item.sourcePath));
+      const incompletePaths = new Set([...finalChunks.values()].filter(chunk => !survivingIds.has(chunk.id)).map(chunk => chunk.sourcePath));
+      const partialSources = survivingPaths.flatMap(sourcePath => {
+        // An excluded occurrence is not an excluded source when current passages survive.
+        excluded.delete(sourcePath);
+        const reasons: string[] = [];
+        if (limitedPaths.has(sourcePath)) reasons.push("approved_locations_only");
+        if (incompletePaths.has(sourcePath)) reasons.push("missing_current_chunks");
+        return reasons.length ? [{ sourcePath, reasons }] : [];
+      });
+      return { status: "ok", results, ...(partialSources.length ? { partialSources } : {}),
         excludedSources: [...excluded.values()].sort((a, b) => a.sourcePath.localeCompare(b.sourcePath)),
         searchedSourcePaths: [...new Set(survivors.map(item => item.sourcePath))].sort() };
     } finally {
@@ -378,4 +538,23 @@ function makeBatches(chunks: readonly EmbeddingChunk[]): EmbeddingChunk[][] {
   }
   if (batch.length > 0) batches.push(batch);
   return batches;
+}
+
+
+function scopedSourceChunks(sources: readonly EmbeddableSource[], scopes?: Record<string, EmbeddingScope>): EmbeddingChunk[] {
+  return sources.flatMap(source => {
+    const scope = scopes?.[source.relativePath];
+    const chunks = scope ? chunkApprovedScope(source, scope) : chunkSource(source);
+    if (scope?.kind === "source_locations" && !chunks.length) throw new EmbeddingScopeMappingError("The approved locations have no usable text; inspect the current scope.");
+    return chunks;
+  });
+}
+
+function searchableScopeChunks(sources: readonly EmbeddableSource[], indexed: readonly StoredVectorChunk[]): EmbeddingChunk[] {
+  return sources.flatMap(source => {
+    const stored = indexed.find(item => item.sourcePath === source.relativePath && item.sourceFingerprint === source.sourceFingerprint);
+    if (!stored?.embeddingScope) return chunkSource(source);
+    if (stored.embeddingScope.kind === "source_locations" && stored.embeddingScope.versionId !== source.sourceRevision?.versionId) return [];
+    return chunkApprovedScope(source, stored.embeddingScope);
+  });
 }

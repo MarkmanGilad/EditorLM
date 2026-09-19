@@ -1,3 +1,4 @@
+import { assertCanonicalWriterAvailable } from "./sourceRegistry.js";
 import { inspectCanonicalTextReadiness } from "./canonicalTextReadiness.js";
 import { buildPdfPageLink } from "../integrations/pdfPageNavigation.js";
 import * as fs from "node:fs/promises";
@@ -106,6 +107,7 @@ export async function correctDirectSourceText(root: string, source: string, vers
     if (!version || !samePublicationVersion(version, current.version)) throw new SourceTextError("Source text version changed; correction rejected.");
     const registry = await readSourceRegistry(root);
     const record = registry.sources[source]!;
+    assertCanonicalWriterAvailable(record);
     // Immutable artifacts + one registry pointer commit: readers never pair generations.
     const stem = path.posix.parse(source).name;
     const slug = stem.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase() || "source";

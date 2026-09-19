@@ -24,7 +24,9 @@
     }
   },
   "extensionDependencies": [
-    "editorlm.office-open-xml-viewer",
+    "editorlm.office-open-xml-viewer"
+  ],
+  "extensionPack": [
     "pdconsec.vscode-print",
     "editorlm.rtf-markdown-editor"
   ],

@@ -496,3 +496,112 @@ test("missing or changed canonical artifacts do not prevent identity restoration
     assert.equal((await inspectCanonicalTextReadiness(root, moved)).usableText, true);
   }
 });
+
+
+test("approved scope mapping replaces stale maintenance references while retaining immutable history", async t => {
+  const { root, source, registryPath } = await fixture(t);
+  let record = (await readSourceRegistry(root)).sources[source]!;
+  const original = { id: "old-scope", domains: ["completion", "embedding"], scope: { kind: "source_locations", versionId: record.currentVersion, locations: ["L1"] }, contexts: [], maintainOnUpdate: true, requestQuote: "Maintain the first passage." };
+  await updateSourceNavigation(root, source, await currentSourceVersion(root, source, record), { approval: original });
+  await fs.writeFile(path.join(root, source), "New heading.\nFirst passage moved.\n");
+  await processBasicTextSource(root, source);
+  record = (await readSourceRegistry(root)).sources[source]!;
+  const version = await currentSourceVersion(root, source, record);
+  const mapped = { ...original, id: "mapped-scope", scope: { kind: "source_locations", versionId: record.currentVersion, locations: ["L2"] }, replacesApprovalIds: ["old-scope"], requestQuote: "Approve the mapped passage at line two for those maintained domains." };
+  await assert.rejects(updateSourceNavigation(root, source, version, { approval: { ...mapped, domains: ["completion"] } }), /retaining their domains/);
+  await assert.rejects(updateSourceNavigation(root, source, version, { approval: { ...mapped, replacesApprovalIds: ["unknown"] } }), /active earlier-version/);
+  await updateSourceNavigation(root, source, version, { approval: mapped });
+  const registry = await readSourceRegistry(root);
+  assert.equal(registry.approvals["old-scope"]!.scope.kind, "source_locations");
+  assert.deepEqual(registry.sources[source]!.maintenance.approvalRefs.embedding, ["mapped-scope"]);
+  assert.deepEqual(registry.sources[source]!.maintenance.approvalRefs.completion, ["mapped-scope"]);
+  const beforeRetry = await fs.readFile(registryPath);
+  await updateSourceNavigation(root, source, version, { approval: mapped });
+  assert.deepEqual(await fs.readFile(registryPath), beforeRetry);
+  const service = new ManagedToolService(root, async () => {});
+  const status = (await service.sourceProcessingStatus(source, { detail: "record" })).sources[0]!;
+  assert.equal(status.maintenanceScopes!.embedding![0]!.requiresScopeMapping, false);
+  const script = "import sys,json;sys.path.insert(0,'resources/project-shell/tools');from source_state import valid_source_approval;value=json.loads(sys.argv[1]);assert valid_source_approval(value);value['replacesApprovalIds']=['old-scope','old-scope'];assert not valid_source_approval(value)";
+  await promisify(execFile)("python", ["-B", "-c", script, JSON.stringify(registry.approvals["mapped-scope"])]);
+
+});
+
+
+test("optional proposals retain declines by version context and finding without waiving mandatory work", async t => {
+  const { root, source, registryPath } = await fixture(t);
+  const service = new ManagedToolService(root, async () => {});
+  let record = (await readSourceRegistry(root)).sources[source]!;
+  const version = await currentSourceVersion(root, source, record);
+  const before = JSON.stringify(record.versions);
+  const suggestion = { item_type: "proposal", status: "suggested", version, context_id: "general", location: "L1", finding: "Consider another interpretation of this passage." };
+  const created = await service.submitSourceReview(source, suggestion) as any;
+  assert.equal((await service.getSourceReviewQueue(source, "pending", { item_type: "proposal" })).items.length, 1);
+  await assert.rejects(service.submitSourceReview(source, { ...suggestion, location: "L1-L999" }), /location is not/);
+  await assert.rejects(service.submitSourceReview(source, { item_type: "proposal", status: "declined", version, item_id: "page-0001", request_quote: "Skip this." }), /mandatory items cannot/);
+  await service.submitSourceReview(source, { item_type: "proposal", status: "declined", version, item_id: created.item.itemId, request_quote: "Do not pursue this optional interpretation." });
+  const afterDecline = await fs.readFile(registryPath);
+  const nextConversation = new ManagedToolService(root, async () => {});
+  assert.equal((await nextConversation.getSourceReviewQueue(source, "pending", { item_type: "proposal" })).items.length, 0);
+  const history = await nextConversation.getSourceReviewQueue(source, "all", { item_type: "proposal", view: "history" });
+  assert.equal(history.items[0].proposalDecision.status, "declined");
+  await nextConversation.submitSourceReview(source, suggestion);
+  assert.deepEqual(await fs.readFile(registryPath), afterDecline);
+  await nextConversation.submitSourceReview(source, { ...suggestion, finding: "New evidence warrants a different interpretation." });
+  assert.equal((await nextConversation.getSourceReviewQueue(source, "pending", { item_type: "proposal" })).items.length, 1);
+  await nextConversation.submitSourceReview(source, { ...suggestion, context_id: "later-context" });
+  assert.equal((await nextConversation.getSourceReviewQueue(source, "pending", { item_type: "proposal", context_id: "later-context" })).items.length, 1);
+  record = (await readSourceRegistry(root)).sources[source]!;
+  assert.equal(JSON.stringify(record.versions), before);
+  await fs.writeFile(path.join(root, source), "Changed passage.\n");
+  await processBasicTextSource(root, source);
+  record = (await readSourceRegistry(root)).sources[source]!;
+  const updated = await currentSourceVersion(root, source, record);
+  await assert.rejects(nextConversation.submitSourceReview(source, suggestion), /Source changed/);
+  await nextConversation.submitSourceReview(source, { ...suggestion, version: updated });
+  assert.equal((await nextConversation.getSourceReviewQueue(source, "pending", { item_type: "proposal" })).items.length, 1);
+});
+
+
+test("proposal pagination survives Python publication and rejects stale filters or corrupted decisions", async t => {
+  const { root, source, registryPath } = await fixture(t);
+  const service = new ManagedToolService(root, async () => {});
+  const record = (await readSourceRegistry(root)).sources[source]!;
+  const version = await currentSourceVersion(root, source, record);
+  const propose = (finding: string) => service.submitSourceReview(source, { item_type: "proposal", status: "suggested", version, context_id: "general", location: "L1", finding });
+  await propose("First optional finding");
+  await propose("Second optional finding");
+  const first = await service.getSourceReviewQueue(source, "pending", { item_type: "proposal", limit: 1 });
+  assert.ok(first.nextCursor);
+  const before = (await readSourceRegistry(root)).sources[source]!.optionalReviewItems;
+  const script = `import sys
+from pathlib import Path
+sys.path.insert(0,'resources/project-shell/tools')
+from registry_state import read_registry_file,save_registry_state
+root=Path(sys.argv[1]);registry=read_registry_file(root/'.editorlm/state/source-registry.json')
+save_registry_state(root,registry,dict(at='2026-09-19T12:00:00Z',relativePath=sys.argv[2],outcome='processed'))`;
+  await promisify(execFile)("python", ["-B", "-c", script, root, source]);
+  assert.deepEqual((await readSourceRegistry(root)).sources[source]!.optionalReviewItems, before);
+  const second = await service.getSourceReviewQueue(source, "pending", { item_type: "proposal", limit: 1, cursor: first.nextCursor });
+  assert.notEqual(first.items[0].itemId, second.items[0].itemId);
+  assert.equal(second.nextCursor, null);
+  await service.submitSourceReview(source, { item_type: "proposal", status: "declined", version, item_id: first.items[0].itemId, request_quote: "Decline the first proposal." });
+  const declined = (await readSourceRegistry(root)).sources[source]!.optionalReviewItems;
+  await promisify(execFile)("python", ["-B", "-c", script, root, source]);
+  assert.deepEqual((await readSourceRegistry(root)).sources[source]!.optionalReviewItems, declined);
+  assert.equal((await service.getSourceReviewQueue(source, "pending", { item_type: "proposal" })).items.length, 1);
+  assert.equal((await service.getSourceReviewQueue(source, "all", { item_type: "proposal", view: "history" })).items[0].proposalDecision.requestQuote, "Decline the first proposal.");
+
+  assert.deepEqual((await service.getSourceReviewQueue(source, "unresolved", { item_type: "proposal" })).items, []);
+  await assert.rejects(service.getSourceReviewQueue(source, "pending", { item_type: "proposal", context_id: "different", cursor: first.nextCursor }), /queue changed/);
+  await propose("A later optional finding");
+  await assert.rejects(service.getSourceReviewQueue(source, "pending", { item_type: "proposal", cursor: first.nextCursor }), /queue changed/);
+  const valid = await fs.readFile(registryPath, "utf8");
+  for (const corrupt of [null, [{ ...before[0], proposalDecision: false }], [{ ...before[0], finding: "tampered" }], [before[0], before[0]]]) {
+    const damaged = JSON.parse(valid); damaged.sources[source].optionalReviewItems = corrupt;
+    const bytes = JSON.stringify(damaged);
+    await fs.writeFile(registryPath, bytes);
+    await assert.rejects(service.getSourceReviewQueue(source, "pending", { item_type: "proposal" }), /optional review item/);
+    assert.equal(await fs.readFile(registryPath, "utf8"), bytes);
+  }
+  await fs.writeFile(registryPath, valid);
+});

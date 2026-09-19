@@ -26,5 +26,5 @@ description: Cloud-managed workflow for maintaining the source-to-artifact corpu
 ## 3. Hand off
 
 - Return to the calling skill; map updates need no separate approval.
-- Embed the completed exact source scope under installation consent. For selected incomplete sources, follow the map reference's canonical-text eligibility rule; keep pending reviews and summaries visible without blocking valid text.
+- Follow the workflow's Embedding scope rule; a map update does not select sources for embedding. For selected incomplete sources, follow the map reference's canonical-text eligibility rule; keep pending reviews and summaries visible without blocking valid text.
 - For a direct corpus request, report readiness and the next unfinished action.

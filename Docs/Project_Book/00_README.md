@@ -1,53 +1,54 @@
 # EditorLM Project Book
 
-Current-state technical and product reference for maintainers. This book describes the repository working tree reviewed on **2026-09-11**, whose package version is **2.2.4**. The code is the final authority when older planning or release documents disagree.
-
-[Open the mobile-friendly HTML edition](00_README.html).
+Current-state technical and product reference for maintainers. This edition describes the repository working tree of **2026-09-19**, whose package version is **2.3.1**. It is the only current-state description of the application: the former product, architecture, implementation, operations, accounts and document-plan documents have been absorbed into these chapters and archived. The code is the final authority wherever a document and the code disagree.
 
 ## Contents
 
 1. [Product Overview](01_Product_Overview.md)
-   - The idea, intended users, local-first model, relationship to NotebookLM, and commercial boundary.
+   - The idea, intended users, local-first model, relationship to NotebookLM, who pays for what, and the commercial and product boundary.
 2. [User Workflow](02_User_Workflow.md)
-   - Registration, project setup, source registration, project definition, processing, embedding, evidence review, writing, review, and delivery.
+   - Registration, project setup, automatic source registration and extraction, Project Subject, Source Processing and review, summaries, embedding, evidence review, writing, review and verification, and delivery.
 3. [Technical Architecture and Repository Structure](03_Technical_Architecture_and_Repository.md)
-   - Runtime topology, trust boundaries, repository layout, generated project layout, data flow, and principal local data contracts.
+   - Runtime topology, trust boundaries, repository layout, the generated user-project layout, the registry (schema 2), canonical text and location maps, corpus navigation, embedding architecture, capability architecture, and the principal local data contracts.
 4. [Managed Skills and Agent Hosts](04_Managed_Skills_and_Agent_Hosts.md)
-   - Codex and Claude Code integration, managed workflow delivery, capability packages, user skills, and every shipped managed skill.
+   - Codex and Claude Code integration, managed delivery of `WORKFLOW.md`, `TOOL_GUIDE.md` and the sixteen managed skills, capability packages, user skills, and development-team skills.
 5. [VS Code Extension](05_VS_Code_Extension.md)
-   - Extension activation, user interface, initialization, source registration, capabilities, retrieval, viewers, account integration, and source-file map.
+   - Activation, user interface, initialization, source registration and the automatic processing queue, source identity and state publication, capabilities, retrieval, viewers, account integration, usage display, and the source-file map.
 6. [MCP and Local Tools](06_MCP_and_Local_Tools.md)
-   - The bridge, MCP server, complete tool surface, managed Python tools, safety model, and tool-file map.
+   - The bridge, the MCP server, the complete tool surface (29 tools with the medical capability, 28 without), the twenty-five managed Python tools, source processing per format, the review queue, coverage receipts, retained visual evidence, delivery tools, safety model, and tool-file map.
 7. [Hosted Services, Authentication, and Data](07_Hosted_Services_Auth_and_Data.md)
-   - Account website, Supabase Auth and PostgreSQL, embedding Edge Function, managed skill/capability service, deployment boundaries, and service-file map.
+   - Account website, Supabase Auth and PostgreSQL, embedding gateway, managed service, accounts policy and credit ledger, retention, deployment boundaries, and service-file map.
 8. [Testing, Build, Installation, and Operations](08_Testing_Build_Installation_and_Operations.md)
-   - Test architecture, CI, packaging, Windows and macOS installers, release process, operational scripts, and maintenance procedures.
+   - Test architecture and commands, CI, packaging, Windows installer and macOS bundle, release procedure, managed-service deployment, operator runbooks with exact commands and SQL, and script maps.
 9. [Future Planning and Known Gaps](09_Future_Planning_and_Known_Gaps.md)
-   - Consolidated future work and decisions, clearly separated from the current product.
+   - Consolidated unimplemented work and open decisions, clearly separated from the current product, with pointers into `Docs/Future_Plans/`.
 10. [File Catalog](10_File_Catalog.md)
-    - Repository-wide inventory of product-authored source, tests, documentation, configuration, assets, and bundled third-party material.
-11. [Current-State Verification](11_Current_State_Verification.md)
-    - Requirement coverage, code/document reconciliation, audited file coverage, verification evidence, and resolved working-tree contract checks.
+    - Repository-wide inventory of product-authored source, tests, documentation, configuration, assets, bundled third-party material, and repository hygiene items.
+11. [Verification and History](11_Current_State_Verification.md)
+    - Verified snapshot, requirement matrix, code-to-book reconciliation, file-coverage audit, how verification is run, and the two history appendices: the delivered-stages register and the release history.
+12. [Glossary](12_Glossary.md)
+    - Product and implementation terms used consistently throughout the book, with the terms to avoid.
 
 ## How to use this book
 
-- Start with Chapters 1 and 2 to understand the product and user experience.
-- Read Chapter 3 before changing a cross-cutting contract or data boundary.
-- Read the component chapter and its file map before editing implementation code.
-- Use Chapter 8 before building, releasing, deploying, changing database state, or running an operator script.
-- Treat Chapter 9 as proposals and open work, never as implemented behavior.
+- Start with Chapters 1 and 2 to understand the product and the user experience.
+- Read Chapter 3 before changing a cross-cutting contract, a data boundary, the registry, the location map, or the index.
+- Read the component chapter (4–7) and its file map before editing implementation code; read Chapter 6 before adding, renaming or merging an MCP tool or a managed Python tool.
+- Use Chapter 8 before building, releasing, deploying, changing database state, or running an operator script; it contains the exact commands and SQL.
+- Treat Chapter 9 and `Docs/Future_Plans/` as proposals and open work, never as implemented behavior.
 - Use Chapter 10 to locate every repository file and determine whether it is active source, a test, a historical record, a generated artifact, or a third-party dependency.
+- Use Chapter 11 to see how the current snapshot was verified, which chapter owns which directory, and where a past stage or release fits in the history.
+- Use Chapter 12 whenever a term is ambiguous; the book uses its vocabulary consistently.
 
 ## Source-of-truth policy
 
-This book reconciles the current code with the documentation. In particular:
-
-- `package.json` identifies the working version as 2.2.4.
-- `Docs/Operations/Release_2.2.4.md` records the matching release, package hashes, and targeted production checks.
-- `Docs/Repository_Context.md`, `Docs/Architecture/Codebase_Architecture_Guide.md`, `Docs/Operations/Release_Readiness.md`, and parts of `Docs/Accounts_and_Billing/01_Overview.md` contain older version snapshots. They remain useful context but are not used here to override later code or release evidence.
-- `Docs/Archive/` and release-by-release notes explain history. This book records the resulting present architecture, not the discussion that produced it.
-- `Docs/Document_plan/` contains a mixture of implemented design, experiments, and proposals. Only behavior found in current code, current managed assets, or current release evidence is described as implemented.
+- **The code wins.** `package.json`, `src/`, `resources/project-shell/`, `gateway/`, `scripts/`, `installer/` and the managed catalog (`gateway/skill-service/manifest.json`, `workflow/WORKFLOW.md`, `tool-guide/TOOL_GUIDE.md`, `skills/`) define the product. Whenever any document, including this book, disagrees with the code, the code is correct and the document must be fixed.
+- **This book is the only current-state description of the application.** Everything implemented in the working tree is described here as current behavior. No other document is used to decide what the product does today.
+- **`Docs/Future_Plans/`** holds unimplemented work only: directed document retrieval, accounts operations at scale, accounts and billing future plans, the single-active-computer rule, sub-agent delegation, macOS feature parity, open technical decisions, and the AI tools data-security plan. Chapter 9 summarizes them; nothing there is implemented behavior.
+- **Two in-flight implementation plans are kept temporarily** beside the book: `Docs/Document_plan/Automatic_Parsing/00_Overview.md` through `07_Skills_and_Guidance.md`, and `Docs/Rearange tools/14_Corrections_Implementation_Plan.md`. The book already describes their behavior as the current behavior of the application; the plans remain only as working references for the maintainer and are archived once their remaining detail has been folded into the chapters.
+- **`Docs/Archive/`** is read-only history: the former Product, Architecture, Implementation, Operations, Accounts_and_Billing, Document_plan and Rearange tools documents, kept by base name under sub-folders named after their former folders (`Archive/Product/`, `Archive/Architecture/`, `Archive/Implementation/`, `Archive/Operations/`, `Archive/Accounts_and_Billing/`, `Archive/Document_plan/`, `Archive/Document_plan/implementation/`, `Archive/Rearange_tools/`, `Archive/Future_Plans/`), together with the earlier archived reviews and release notes. Archived documents explain how the product got here; they never override the book or the code.
+- **`Docs/Repository_Context.md`** is the navigation index for the `Docs/` tree. It points to the book, to `Docs/Future_Plans/`, to the two temporary plans and to the archive; it carries no current-state description of its own.
 
 ## Scope boundary
 
-The review covered the repository's product-authored code, project-shell assets, managed skills, tests, SQL, deployment and installer material, documentation, and repository configuration. Generated build output, installer binaries, local test databases, package-manager installations, and byte-for-byte third-party bundles are identified and explained as groups rather than treated as EditorLM-authored modules.
+The book covers the repository's product-authored code, project-shell assets, managed skills and guidance, tests, SQL, deployment and installer material, documentation, and repository configuration. Generated build output, installer binaries, local test databases, package-manager installations, and byte-for-byte third-party bundles (the PDF viewer, the tokenizer runtime, the maintained editor and viewer sources under `vendor/`) are identified and explained as groups rather than treated as EditorLM-authored modules.

@@ -1,3 +1,5 @@
+import { inspectCanonicalTextReadiness } from "./canonicalTextReadiness.js";
+import { assertCanonicalWriterAvailable } from "./sourceRegistry.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -181,6 +183,7 @@ export async function submitVisualReview(root: string, source: string, request: 
   }
   return withRegistryLock(root, async () => {
     const s = await load(root, source), version = request.version as any;
+    assertCanonicalWriterAvailable(s.record);
     if (!samePublicationVersion(version, s.version)
       || request.location_map_sha256 !== s.p.locationMapSha256) reject("Visual review version changed; refresh the queue.");
     const mappings = [];
@@ -283,4 +286,97 @@ export async function submitVisualReview(root: string, source: string, request: 
     return { source, version: await currentSourceVersion(root, source, s.record), locationMapSha256: mapSha,
       ...counts(s.items), ...(refreshError ? { refreshError } : {}) };
   });
+}
+
+
+interface OptionalReviewItem {
+  itemId: string; sourceVersion: string; contextId: string; location: string; finding: string; findingFingerprint: string;
+  proposalDecision?: { status: "declined"; sourceVersion: string; contextId: string; findingFingerprint: string; decidedAt: string; requestQuote: string };
+}
+function optionalReviewItems(record: any): OptionalReviewItem[] {
+  const items = record.optionalReviewItems === undefined ? [] : record.optionalReviewItems;
+  const object = (value: any) => value && typeof value === "object" && !Array.isArray(value);
+  const text = (value: any, max: number) => typeof value === "string" && value.trim().length > 0 && value.length <= max;
+  if (!Array.isArray(items) || items.some((item: any) => {
+    if (!object(item) || Object.keys(item).some(key => !["itemId", "sourceVersion", "contextId", "location", "finding", "findingFingerprint", "proposalDecision"].includes(key))
+      || !/^proposal-[a-f0-9]{64}$/.test(item.itemId) || !/^v[1-9]\d*$/.test(item.sourceVersion) || !record.versions[item.sourceVersion]
+      || !text(item.contextId, 128) || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(item.contextId)
+      || !text(item.location, 512) || !text(item.finding, 4000)
+      || item.findingFingerprint !== hash(JSON.stringify([item.location, item.finding]))
+      || item.itemId !== `proposal-${hash(JSON.stringify([record.sourceId, item.sourceVersion, item.contextId, item.findingFingerprint]))}`) return true;
+    const decision = item.proposalDecision;
+    return decision !== undefined && (!object(decision)
+      || Object.keys(decision).some(key => !["status", "sourceVersion", "contextId", "findingFingerprint", "decidedAt", "requestQuote"].includes(key))
+      || decision.status !== "declined" || decision.sourceVersion !== item.sourceVersion || decision.contextId !== item.contextId
+      || decision.findingFingerprint !== item.findingFingerprint || typeof decision.decidedAt !== "string"
+      || !Number.isFinite(Date.parse(decision.decidedAt)) || !text(decision.requestQuote, 4000));
+  })) reject("Invalid optional review item history.");
+  if (new Set(items.map((item: OptionalReviewItem) => item.itemId)).size !== items.length) reject("Duplicate optional review item identity.");
+  return items;
+}
+
+/** Suggestions never modify mandatory coverage, canonical text or domain completion. */
+export async function submitOptionalReview(root: string, source: string, request: Record<string, unknown>) {
+  const declining = request.status === "declined";
+  const fields = declining ? ["version", "status", "item_id", "request_quote"] : ["version", "status", "context_id", "location", "finding"];
+  if (!["suggested", "declined"].includes(String(request.status)) || Object.keys(request).some(key => !fields.includes(key))) reject("Use an optional suggestion or its explicit user decline, without review result fields.");
+  return withRegistryLock(root, async () => {
+    const registry = await readSourceRegistry(root), record = registry.sources[source];
+    if (!record || registry.unresolvedIdentities[source] || record.format === "pdf") reject("Use a registered non-PDF source; PDF proposals retain their existing page contract.");
+    const version = await currentSourceVersion(root, source, record);
+    if (!samePublicationVersion(request.version as any, version) || version.sourceSha256 !== record.sourceSha256) reject("Source changed; reload the current review version.");
+    const items = optionalReviewItems(record);
+    let item: OptionalReviewItem | undefined;
+    if (declining) {
+      item = items.find(item => item.itemId === request.item_id && item.sourceVersion === record.currentVersion);
+      if (!item || typeof request.request_quote !== "string" || !request.request_quote.trim() || request.request_quote.length > 4000) return reject("Decline requires a current optional proposal and the exact user request; mandatory items cannot be declined.");
+      if (item.proposalDecision) return { source, version, item, unchanged: true };
+      item.proposalDecision = { status: "declined", sourceVersion: item.sourceVersion, contextId: item.contextId,
+        findingFingerprint: item.findingFingerprint, decidedAt: new Date().toISOString(), requestQuote: request.request_quote as string };
+    } else {
+      if (typeof request.context_id !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(request.context_id)
+        || typeof request.location !== "string" || !request.location.trim() || request.location.length > 512
+        || typeof request.finding !== "string" || !request.finding.trim() || request.finding.length > 4000) reject("Suggestion requires a context, exact location and bounded finding.");
+      const location = request.location as string, finding = (request.finding as string).trim(), contextId = request.context_id as string;
+      const lines = /^L([1-9]\d*)(?:-L([1-9]\d*))?$/.exec(location);
+      const canonical = await inspectCanonicalTextReadiness(root, source);
+      if (!samePublicationVersion(canonical.version, version) || (lines
+        ? Number(lines[1]) > Number(lines[2] ?? lines[1]) || Number(lines[2] ?? lines[1]) > canonical.lines.length
+        : !canonical.entries.some(entry => entry.sourceLocation === location))) reject("Suggestion location is not in the current canonical source.");
+      const findingFingerprint = hash(JSON.stringify([location, finding]));
+      const itemId = `proposal-${hash(JSON.stringify([record.sourceId, record.currentVersion, contextId, findingFingerprint]))}`;
+      item = items.find(item => item.itemId === itemId);
+      if (item) return { source, version, item, unchanged: true };
+      item = { itemId, sourceVersion: record.currentVersion, contextId, location, finding, findingFingerprint };
+      items.push(item);
+    }
+    if (!samePublicationVersion(await currentSourceVersion(root, source, record), version)) reject("Source changed during proposal publication.");
+    record.optionalReviewItems = items;
+    await saveSourceRegistry(root, registry, { reconcileProcessing: false });
+    return { source, version, item };
+  });
+}
+
+export async function getOptionalReview(root: string, source: string, options: { context_id?: unknown; view?: unknown; cursor?: unknown; limit?: unknown; status?: unknown }) {
+  const registry = await readSourceRegistry(root), record = registry.sources[source];
+  if (!record || registry.unresolvedIdentities[source]) reject("Use a registered source with resolved identity.");
+  const version = await currentSourceVersion(root, source, record);
+  if (version.sourceSha256 !== record.sourceSha256) reject("Source changed; wait for registration.");
+  const context = options.context_id ?? "general", history = options.view === "history", limit = options.limit ?? 20;
+  if (typeof context !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(context)
+    || !Number.isSafeInteger(limit) || Number(limit) < 1 || Number(limit) > 50) reject("Invalid optional review context or limit.");
+  if (options.view !== undefined && !["work", "history"].includes(String(options.view))
+    || options.status !== undefined && !["pending", "unresolved", "all"].includes(String(options.status))) reject("Invalid optional review filter.");
+  const items = optionalReviewItems(record).filter(item => item.contextId === context
+    && (history ? Boolean(item.proposalDecision) || item.sourceVersion !== record.currentVersion : options.status !== "unresolved" && !item.proposalDecision && item.sourceVersion === record.currentVersion));
+  const revision = hash(JSON.stringify([version, context, history, options.status ?? "pending", items]));
+  let offset = 0;
+  if (options.cursor !== undefined) {
+    if (typeof options.cursor !== "string" || !new RegExp(`^${revision}:[0-9]{1,10}$`).test(options.cursor)) reject("Optional review queue changed; restart without a cursor.");
+    offset = Number((options.cursor as string).split(":")[1]);
+    if (offset > items.length) reject("Optional review cursor is outside its bounds.");
+  }
+  const selected = items.slice(offset, offset + Number(limit));
+  return { source, version, queueRevision: revision, itemType: "proposal", items: selected.map(item => ({ ...item, required: false, status: item.proposalDecision ? "declined" : "suggested" })),
+    nextCursor: offset + selected.length < items.length ? `${revision}:${offset + selected.length}` : null };
 }

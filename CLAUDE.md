@@ -8,9 +8,9 @@ The product may later become a branded standalone Code - OSS desktop app.
 
 ## Source of truth
 
-- Product direction: `Docs/Product/EditorLM_Project_Summary.md`
+- Product direction and current state: `Docs/Project_Book/` (chapter 1 for the product, chapters 3–8 for the implementation); Hebrew edition in `Docs/Project_Book_Hebrew/`
 - Documentation index: `Docs/Repository_Context.md`
-- Implementation stages and completion register: `Docs/Implementation/00_Overview.md`
+- Unimplemented work: `Docs/Future_Plans/`; delivered-stages register and release history: `Docs/Project_Book/11_Current_State_Verification.md`; archived plans: `Docs/Archive/`
 - Project-shell and default-skill generation: `src/project/projectInitializer.ts`
 
 Update `Docs/Repository_Context.md` when adding, deleting, renaming, or materially repurposing a Markdown document.

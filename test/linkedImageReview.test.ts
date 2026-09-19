@@ -156,3 +156,39 @@ test("RTF images including nested fallbacks enter the shared mandatory queue wit
   assert.match((await loadEmbeddableSources(root, [source]))[0]!.text, /Controlled image reading/);
   assert.equal(await fs.readFile(path.join(root, source), "utf8"), original);
 });
+
+
+test("all-review pagination includes optional proposals and mandatory images without duplicates or stale continuation", async t => {
+  const source = "sources/proposals.md";
+  const { root, service } = await fixture(t, source, "Evidence.\n![one](one.png)\n![two](two.png)\n");
+  const initial = await service.getSourceReviewQueue(source, "pending", { item_type: "all", limit: 1 });
+  const propose = (finding: string) => service.submitSourceReview(source, { item_type: "proposal", status: "suggested", version: initial.version, context_id: "general", location: "L1", finding });
+  await propose("First optional interpretation");
+  await propose("Second optional interpretation");
+  const before = await fs.readFile(path.join(root, ".editorlm/state/source-registry.json"));
+  const items: any[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await service.getSourceReviewQueue(source, "pending", { item_type: "all", limit: 1, cursor });
+    assert.ok(page.items.length <= 1);
+    items.push(...page.items);
+    cursor = page.nextCursor ?? undefined;
+    assert.ok(items.length <= 4);
+  } while (cursor);
+  assert.equal(items.length, 4);
+  assert.equal(items.filter(item => item.itemType === "proposal").length, 2);
+  assert.equal(items.filter(item => item.completionRequired).length, 2);
+  assert.equal(new Set(items.map(item => item.itemId)).size, 4);
+  assert.deepEqual(await fs.readFile(path.join(root, ".editorlm/state/source-registry.json")), before);
+  await service.submitSourceReview(source, { item_type: "proposal", status: "declined", version: initial.version, item_id: items[0].itemId, request_quote: "Decline this optional interpretation." });
+  const optional = await service.getSourceReviewQueue(source, "pending", { item_type: "all", limit: 50 });
+  assert.equal(optional.items.length, 1);
+  const required = await service.getSourceReviewQueue(source, "pending", { item_type: "all", limit: 50, cursor: optional.nextCursor });
+  assert.equal(required.items.filter((item: any) => item.completionRequired).length, 2);
+  const history = await service.getSourceReviewQueue(source, "all", { item_type: "all", view: "history" });
+  assert.equal(history.items[0].proposalDecision.status, "declined");
+  assert.equal(history.nextCursor, null);
+  const first = await service.getSourceReviewQueue(source, "pending", { item_type: "all", limit: 1 });
+  await propose("New finding changes pagination");
+  await assert.rejects(service.getSourceReviewQueue(source, "pending", { item_type: "all", limit: 1, cursor: first.nextCursor }), /queue changed/);
+});

@@ -4,13 +4,13 @@ Use the page route below for an image, a scanned PDF, or a PDF with material sca
 
 ## 1. Create page text
 
-- For a text scan, call `editorlm_start_source_ocr` in default OCR mode. For an identified independent photograph, illustration or diagram supplied as an image file (including PNG/JPEG), use `mode: "agent_vision"`; its visual content requires review even if incidental labels are readable. Do not classify an unknown image as text-only from a filename or successful OCR alone. It starts a local managed OCR job and returns immediately. You may start OCR for another separate approved source before polling. Poll `editorlm_get_source_processing_status` until that source is `awaiting_review`; do not start it again while it is `processing`. Then call `editorlm_get_source_review_queue` with `status: "pending"`; follow `nextCursor` until exhausted.
+- For a text scan, call `editorlm_start_source_ocr` in default OCR mode. For an identified independent photograph, illustration or diagram supplied as an image file (including PNG/JPEG), use `mode: "agent_vision"`; its visual content requires review even if incidental labels are readable. Do not classify an unknown image as text-only from a filename or successful OCR alone. It submits to the shared local processing queue and returns immediately: queued means accepted and waiting for capacity; started means the worker was dispatched. Neither response proves extraction or review finished. You may start OCR for another separate approved source before polling. Poll `editorlm_get_source_processing_status` at measured intervals while that source is `queued` or `processing`, and do not resubmit to advance the queue. Stop polling when it reports a result: follow `awaiting_review` or `canonically_complete` below, or the returned next action for another state. A failed run needs its reported recovery action, not continued polling or automatic resubmission. Identical requests coalesce; changed languages or page selections become the next request for that source. When review is pending, call `editorlm_get_source_review_queue` with `status: "pending"`; follow `nextCursor` until exhausted.
 
 - Do not use `editorlm_project_status.processedSources` to decide whether OCR artifacts exist: that field counts sources complete under the registered summary policy at current versions; map presence is not completion. A source in `awaiting_review` has valid OCR artifacts and must continue to its review queue.
 
 - When status is `awaiting_review`: get the queue, review every item, submit every result, then complete the review. Do not restart OCR.
 
-- When status is `canonically_complete`: do not call `editorlm_extract_source` or `editorlm_start_source_ocr`. Continue with the registered summary policy, corpus mapping, and automatic embedding.
+- When status is `canonically_complete`: do not call `editorlm_extract_source` or `editorlm_start_source_ocr`. Continue with the registered summary policy, corpus mapping, and the workflow's Embedding scope rule.
 
 ## 2. Review queued pages
 
@@ -63,7 +63,7 @@ OCR recovery preserves existing page decisions and publishes a new metadata gene
 
 - Report description and completion with policy-appropriate fields through `editorlm_update_source_record`; follow [Registry updates](corpus-map.md). The corpus refreshes automatically.
 - If unresolved pages remain, report `complete: false` and use Resolve Unclear Sources.
-- Otherwise immediately activate `editorlm-embedding` and embed the completed exact source paths. Do not report processing as finished or offer embedding as a choice before that call completes.
+- Report completed source processing when its obligations are resolved; follow the workflow's Embedding scope rule separately.
 
 ## Linked images in Markdown and HTML
 

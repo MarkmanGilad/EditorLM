@@ -1,5 +1,5 @@
 export const embeddingModel = "text-embedding-3-large";
-export const embeddingIndexSchemaVersion = 7;
+export const embeddingIndexSchemaVersion = 8;
 
 export interface PageSpan {
   pageNumber: number;
@@ -65,7 +65,10 @@ export interface EmbeddingChunk {
 
 export type AccountAllowanceSnapshot = import("../gateway/accountSnapshot.js").EditorLmAllowanceSnapshot;
 
+export type EmbeddingScope = import("../shared/sourceState.js").SourceApproval["scope"];
+
 export interface EmbeddingQuote {
+  sourceScopes?: Record<string, EmbeddingScope>;
   quoteId: string;
   createdAt: string;
   expiresAt: string;

@@ -10,6 +10,21 @@ class SkillStoreTests(unittest.TestCase):
         self.root = Path(__file__).resolve().parent
         self.store = SkillStore(self.root)
 
+    def test_local_extraction_does_not_inherit_agent_review_approval(self) -> None:
+        processing = self.store.load("editorlm-source-processing").body
+        self.assertIn("These approval rules apply to agent completions and summaries", processing)
+        self.assertIn("do not require separate processing approval", processing)
+        self.assertIn("This does not authorize agent vision/review, installing language data", processing)
+        for host in ("codex", "claude-code"):
+            guide = self.store.load_project_tool_guide("windows", set(), host).body
+            rows = {line.split("|")[1].strip(): line.split("|")[-2].strip()
+                    for line in guide.splitlines() if line.startswith("| `editorlm_")}
+            self.assertIn("No approval for local extraction", rows["`editorlm_extract_source`"])
+            self.assertIn("No approval for local OCR", rows["`editorlm_start_source_ocr`"])
+            self.assertIn("agent vision/review requires approved scope", rows["`editorlm_start_source_ocr`"])
+            self.assertEqual(rows["`editorlm_complete_source_review`"], "Source Processing scope")
+            self.assertIn("Neither form waives mandatory review", guide)
+
     def test_xlsx_instructions_are_composed_once_with_navigation_references(self) -> None:
         body = self.store.load("editorlm-source-processing").body
         for clause in ("XLSX extraction records sheet/drawing occurrences", "A cell anchor is not a verified full object extent",
@@ -88,6 +103,17 @@ class SkillStoreTests(unittest.TestCase):
         embedding = self.store.load("editorlm-embedding").body
         self.assertIn("pending summary, mandatory visual review or other coverage gap does not block", embedding)
         self.assertIn("never omit the scope or add other sources", embedding)
+        self.assertIn("`partialSources`", embedding)
+        self.assertIn("approved_locations_only", embedding)
+        self.assertIn("bounded approval requires precise scope mapping and approval", embedding)
+        self.assertIn("do not create a competing request", embedding)
+        self.assertIn("Before first execution, record the selected embedding scope as a continuing approval", embedding)
+        self.assertIn("explicitly limits the request to one execution", embedding)
+        self.assertIn("never broaden a location-limited request", embedding)
+        self.assertIn("pass `source_scopes`", embedding)
+        processing = self.store.load("editorlm-source-processing").body
+        self.assertIn("Record the approved domains, scope and continuing maintenance before beginning agent work", processing)
+        self.assertIn("do not postpone recording until processing finishes", processing)
         self.assertNotIn("Embed only sources ready under Corpus Map", embedding)
         resolve = self.store.load("editorlm-resolve-unclear-sources").body
         self.assertNotIn("incomplete and unembedded", resolve)
@@ -159,6 +185,9 @@ class SkillStoreTests(unittest.TestCase):
         self.assertIn("## Summary policy", corpus)
         self.assertIn("Omit `sourceSha256` and `decidedAt` from the policy input", corpus)
         self.assertIn("Never invent a user request", corpus)
+        self.assertIn("An explicit user decision follows the registered source identity", corpus)
+        self.assertIn("Content-based agent and managed defaults remain bound", corpus)
+        self.assertNotIn("All decisions are bound to `sourceSha256`", corpus)
         complete = processing.split("## 3. Complete", 1)[1].split("## 4. Respond", 1)[0]
         self.assertIn("Create one combined `GENERAL_SUMMARY.md` only when required", complete)
         self.assertIn("A valid law/regulation waiver requires current canonical text, locations and description instead of a summary", workflow)
@@ -353,15 +382,32 @@ class SkillStoreTests(unittest.TestCase):
                 self.assertEqual(loaded.version, record["version"])
                 self.assertEqual(loaded.sha256, hashlib.sha256(loaded.body.encode("utf-8")).hexdigest())
 
-    def test_parallel_ocr_remains_optional_and_source_scoped(self) -> None:
+    def test_agent_ocr_uses_shared_queue_without_duplicate_requests(self) -> None:
         payload = self.store.load("editorlm-source-processing").body
         self.assertNotIn("Process one scanned source at a time", payload)
-        self.assertIn("Background OCR may overlap for separate approved sources", payload)
-        self.assertIn("scheduling and delegation are up to the agent", payload)
+        self.assertIn("All local extraction and OCR requests use the shared queue", payload)
+        self.assertIn("a waiting request is not a failed source", payload)
+        self.assertNotIn("scheduling and delegation are up to the agent", payload)
         visual = payload.split("# Visual Sources", 1)[1]
         self.assertIn("another separate approved source before polling", visual)
-        self.assertIn("do not start it again while it is `processing`", visual)
+        self.assertIn("do not resubmit to advance the queue", visual)
+        self.assertIn("queued means accepted and waiting for capacity", visual)
         self.assertNotIn("It completes the whole source-processing workflow", visual)
+
+    def test_automatic_extraction_and_summary_corrections_reach_assembled_guidance(self) -> None:
+        for host in ("codex", "claude-code"):
+            workflow = self.store.load_project_workflow(set(), host).body
+            self.assertIn("queues supported local extraction automatically", workflow)
+            self.assertIn("pending `agentMaintenance`", workflow)
+            self.assertIn("missing required summaries and missing or stale canonical text", workflow)
+        processing = self.store.load("editorlm-source-processing").body
+        self.assertIn("Reuse valid extraction and its inventory", processing)
+        self.assertIn("Read the returned canonical revision and locations", processing)
+        self.assertIn("If publication fails, preserve uncertainty", processing)
+        self.assertNotIn("Inspect all physical pages with the page viewer", processing)
+        plan = self.store.load("editorlm-plan").body
+        self.assertIn("Valid portions of sources in the workflow", plan)
+        self.assertIn("required summaries or canonical text", plan)
 
     def test_unclear_sources_routes_visual_items_without_waiving_page_or_readiness_contracts(self) -> None:
         body = self.store.load("editorlm-resolve-unclear-sources").body
@@ -389,13 +435,22 @@ class SkillStoreTests(unittest.TestCase):
                 self.assertEqual(self.store.capability_for(name), "editorlm.core")
         self.assertEqual(self.store.load("editorlm-handwriting-transcription").body.count(handwriting), 1)
 
-    def test_processing_permission_keeps_embedding_but_excludes_extra_writing(self) -> None:
+    def test_processing_permission_preserves_selected_embedding_but_excludes_extra_writing(self) -> None:
         # Loading-contract regressions, not a simulation or proof of agent behavior.
+        for name in ("editorlm-source-processing", "editorlm-corpus", "editorlm-embedding", "editorlm-medical-evidence-classification"):
+            assembled = self.store.load(name).body
+            self.assertIn("workflow's Embedding scope rule", assembled)
+            for retired in ("Embed completed sources automatically", "embed the exact completed source paths",
+                            "do not offer embedding as a choice", "Source Processing and automatic Embedding",
+                            "Then embed the completed source immediately"):
+                self.assertNotIn(retired, assembled)
         for capabilities in (set(), {"medical.il-disability"}):
             body = self.store.load_project_workflow(capabilities).body
             for requirement in (
                 "Project Subject approval approves direction only",
-                "their source summaries and automatic embedding",
+                "Embedding requires a selected embedding scope",
+                "retain it without another approval",
+                "Installation consent authorizes service usage, not automatic selection of every completed source",
                 "does not authorize creating or updating an impairment summary or argument",
                 "An argument request does not authorize a separate impairment-summary file",
                 "A direct draft, summary or argument request authorizes that writing",
@@ -410,7 +465,7 @@ class SkillStoreTests(unittest.TestCase):
                 with self.subTest(capabilities=capabilities, requirement=requirement):
                     self.assertIn(requirement, body)
         processing = self.store.load("editorlm-source-processing").body
-        for requirement in ("embed the exact completed source paths under the installation consent",
+        for requirement in ("If an embedding scope is already selected",
                             "medical evidence index", "If writing was already requested",
                             "Do not create or update an impairment summary or argument",
                             "Medical organization does not gate source completion or embedding"):
@@ -441,6 +496,21 @@ class SkillStoreTests(unittest.TestCase):
                             "never a prerequisite or an automatic output of gap review",
                             "check unprocessed-source metadata"):
             self.assertIn(requirement, review)
+
+    def test_medical_artifacts_keep_event_index_separate_from_integrated_summary(self) -> None:
+        classification = self.store.load("editorlm-medical-evidence-classification").body
+        for requirement in (
+            "`GENERAL_SUMMARY.md`: combined source summary",
+            "evidence index by impairment; follow §3A",
+            "integrated summary by impairment; follow §3C only",
+            "Give every material visit, test or other event one separate entry",
+            "Never combine distinct events",
+            "relevant to several impairments",
+            "repeat it as a separate entry under each",
+        ):
+            with self.subTest(requirement=requirement):
+                self.assertIn(requirement, classification)
+        self.assertNotIn("If events share an entry", classification)
 
     def test_inquiry_resumption_and_plan_approval_reach_served_guidance(self) -> None:
         workflow = self.store.load_project_workflow({"medical.il-disability"}).body

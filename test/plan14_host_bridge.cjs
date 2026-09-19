@@ -87,7 +87,7 @@ async function main() {
       case 'source_processing_status': return service.sourceProcessingStatus(p.source === undefined ? undefined : source(), { detail: p.detail, refresh: p.refresh });
       case 'extract_source': return service.extractSource(source(), p.notebook_output_limits);
       case 'start_source_ocr': return service.startSourceOcr(source(), p.mode ?? 'ocr', p.pages, p.languages);
-      case 'get_source_review_queue': return service.getSourceReviewQueue(source(), p.status ?? 'pending', { item_type: p.item_type, view: p.view, cursor: p.cursor, limit: p.limit });
+      case 'get_source_review_queue': return service.getSourceReviewQueue(source(), p.status ?? 'pending', { item_type: p.item_type, view: p.view, cursor: p.cursor, limit: p.limit, context_id: p.context_id });
       case 'get_rendered_source_page': return dispatchRenderedRequest(service, p);
       case 'submit_source_page_review': { const { operation, source: suppliedSource, ...request } = p; return service.submitSourceReview(source(), request); }
       case 'submit_source_coverage': { const { operation, source: suppliedSource, ...request } = p; return service.submitSourceCoverage(source(), request); }

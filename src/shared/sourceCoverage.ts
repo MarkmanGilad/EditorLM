@@ -68,3 +68,23 @@ export function sourceCoverageComplete(record: Record<string, any>, source = "")
     && c.locationMapSha256 === (p.locationMapSha256 ?? null) && c.scope.kind === "whole"
     && c.domains.every((d: any) => coverageDomainComplete(d, record.format));
 }
+
+
+/** Literal extraction and syntax inventory, never an attestation of agent review. */
+export function directTextCoverage(format: string, sourceSha256: string, canonicalTextSha256: string | null,
+  locationMapSha256: string | null, inventory?: { images: unknown[]; domains: unknown[]; otherEmbeddedContent: boolean }) {
+  if (!["text", "code", "structured-text", "markdown"].includes(format) || format === "markdown" && !inventory) {
+    throw new Error("Direct text coverage requires a supported format and its Markdown inventory.");
+  }
+  const linked = !!inventory && (inventory.images.length > 0 || inventory.otherEmbeddedContent);
+  return {
+    schemaVersion: 1, adapter: coverageAdapter(format), sourceSha256, canonicalTextSha256, locationMapSha256,
+    scope: { kind: "whole", context: "Local literal extraction", description: "Complete literal text; code is not executed and external content is not fetched." },
+    tool: { name: "EditorLM direct text extractor", version: "1" },
+    domains: [{ id: "text", domain: "text", status: "reviewed", scanned: true, presence: "present", capabilities: ["detect", "extract"],
+      basis: "Complete registered literal text extracted at the checked version.", note: "Literal extraction only; no agent verification or code execution." },
+      ...(format === "markdown" ? [{ id: "linked-content", domain: "linked-content", status: linked ? "pending" : "reviewed", scanned: true,
+        presence: linked ? "present" : "absent", capabilities: ["detect"], basis: "Markdown image and embedded HTML scan.",
+        note: linked ? "Inspect embedded content with an available tool." : "No embedded image/object syntax found." }, ...inventory!.domains] : [])],
+  };
+}

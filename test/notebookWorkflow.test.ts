@@ -1,4 +1,5 @@
 import { processBasicTextSource } from "../src/sources/basicProcessing.js";
+import { waitForSourceProcessing } from "./sourceProcessingFixtures.js";
 import assert from "node:assert/strict";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
@@ -33,6 +34,7 @@ test("notebook extraction, asset viewing, publication, readiness and embedding u
     const service = new ManagedToolService(root, async () => { throw new Error("No viewer window expected"); });
     await processBasicTextSource(root, source);
     await service.extractSource(source, { max_output_lines: 1 });
+    await waitForSourceProcessing(root, source);
     assert.equal((await service.sourceProcessingStatus(source)).sources[0].state, "awaiting_visual_review");
     let queue = await service.getSourceVisualReview(source) as any;
     assert.equal(queue.pendingCount, 1);
@@ -53,9 +55,11 @@ test("notebook extraction, asset viewing, publication, readiness and embedding u
     assert.equal((await loadEmbeddableSources(root, [source]))[0]!.reviewState?.verification, "not_assessed");
     const before = (await readSourceRegistry(root)).sources[source]!.lastProcessed;
     await service.extractSource(source, { max_output_lines: 1 });
+    await waitForSourceProcessing(root, source);
     assert.deepEqual((await readSourceRegistry(root)).sources[source]!.lastProcessed, before);
     assert.equal((await checkReferences(root, [summary])).findings.some(f => f.status !== "valid"), false);
     await service.extractSource(source, { max_output_lines: 10 });
+    await waitForSourceProcessing(root, source);
     const expanded = await readSourceText(root, source, { max_lines: 300, max_chars: 40000 });
     assert.ok(expanded.lines.some(line => line.text.includes("second")));
     assert.notEqual(expanded.version.canonicalTextSha256, read.version.canonicalTextSha256);

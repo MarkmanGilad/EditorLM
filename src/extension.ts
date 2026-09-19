@@ -1,3 +1,7 @@
+import { resumeAutomaticSourceWork } from "./sources/automaticSourceExtraction.js";
+import { SourceEmbeddingMaintenance } from "./embedding/sourceEmbeddingMaintenance.js";
+import { EditorLmEmbeddingService } from "./embedding/embeddingService.js";
+import { ManagedToolService, disposeSourceProcessingQueues, type SourcePageOpener } from "./tools/managedToolService.js";
 import { existingProjectPath } from "./shared/projectPaths.js";
 import { registerMedicalSource } from "./capabilities/medicalSource.js";
 import * as fs from "node:fs/promises";
@@ -52,7 +56,7 @@ import { closeMicrosoftWelcomeTabs, isMicrosoftWelcomeTab, suppressMicrosoftWelc
 import { configureEditorLmCopilotDefault } from "./ui/copilotDefault.js";
 import { EditorLmAccountService, type EditorLmAccountState } from "./gateway/accountService.js";
 import { EditorLmEmbeddingGatewayClient } from "./gateway/embeddingGatewayClient.js";
-import { startEditorLmBridge } from "./integrations/editorLmBridge.js";
+import { localEmbeddingBridge, startEditorLmBridge } from "./integrations/editorLmBridge.js";
 import { applyInstallationMcpRegistration } from "./integrations/codexMcpRegistration.js";
 import { openCapabilitySetup, closeCapabilitySetup, revealCapabilitySetup, capabilityService, applyClaudeMcpRegistration, hasPendingCapabilitySetup, hasIncompleteCapabilitySetup } from "./integrations/capabilityIntegration.js";
 import { readProjectCapabilitiesOptional } from "./capabilities/projectState.js";
@@ -96,10 +100,11 @@ export function activate(context: vscode.ExtensionContext): void {
     new vscode.Disposable(() => clearTimeout(closeWelcomeTimer)),
   );
   const accountService = new EditorLmAccountService(context.secrets);
-  const bridgePromise = startEditorLmBridge(context, accountService, async (projectRoot, sourcePath, page) => {
+  const openManagedSourcePage: SourcePageOpener = async (projectRoot, sourcePath, page) => {
     const query = new URLSearchParams({ path: sourcePath, page: String(page) }).toString();
     await openPdfAtPage(resolvePdfPageTarget(projectRoot, query), pdfViewerProvider);
-  }).then((bridge) => {
+  };
+  const bridgePromise = startEditorLmBridge(context, accountService, openManagedSourcePage).then((bridge) => {
     context.subscriptions.push(bridge);
     return bridge;
   });
@@ -192,11 +197,57 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     },
   }));
+  const embeddingMaintenance = new Map<string, SourceEmbeddingMaintenance>();
+  const wakeEmbeddingMaintenance = (root: string, accountChanged = false) => {
+    let coordinator = embeddingMaintenance.get(root);
+    if (!coordinator) {
+      const service = new EditorLmEmbeddingService(root, localEmbeddingBridge(context, accountService));
+      coordinator = new SourceEmbeddingMaintenance(root, async () => Boolean(vscode.workspace.isTrusted
+        && getWorkspaceRoot()?.fsPath === root && await hasUsageConsent() && await readProjectCapabilitiesOptional(root)),
+        (source, enabled) => service.maintainSourceEmbedding(source, enabled));
+      embeddingMaintenance.set(root, coordinator);
+    }
+    void coordinator.wake(accountChanged).catch(() => console.warn("EditorLM embedding maintenance could not reconcile this project."));
+  };
+  const wakePublishedEmbedding = (uri: vscode.Uri) => {
+    const root = getWorkspaceRoot();
+    if (root && uri.scheme === "file" && path.relative(root.fsPath, uri.fsPath).split(path.sep).join("/") === ".editorlm/state/source-registry.json") {
+      wakeEmbeddingMaintenance(root.fsPath);
+    }
+  };
+  context.subscriptions.push(accountService.onDidChangeAccount(() => {
+    const root = getWorkspaceRoot();
+    if (root) wakeEmbeddingMaintenance(root.fsPath, true);
+  }), new vscode.Disposable(() => {
+    for (const coordinator of embeddingMaintenance.values()) coordinator.dispose();
+    embeddingMaintenance.clear();
+  }));
   const sourceReconciliation: SourceReconciliationState = {
+    onReconciled: async root => {
+      await resumeAutomaticSourceWork(root, {
+        trustedRoot: getUsageWorkspaceRoot,
+        initialized: async selected => Boolean(await readProjectCapabilitiesOptional(selected)),
+        resume: async selected => {
+          await new ManagedToolService(selected, openManagedSourcePage).resumeSourceProcessing();
+          wakeEmbeddingMaintenance(selected);
+        },
+      });
+    },
     registrationOptions: { capabilityCacheRoot: path.join(editorLmApplicationDataRoot(), "EditorLM", "capabilities"), extensionRoot: context.extensionPath },
     run: Promise.resolve(),
     pending: new Map(),
   };
+  const resumeCurrentSourceWork = () => {
+    const root = getUsageWorkspaceRoot();
+    if (root) void sourceReconciliation.onReconciled?.(root).catch(reportSourceReconciliationError);
+  };
+  context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(resumeCurrentSourceWork),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => {
+      disposeSourceProcessingQueues();
+      for (const coordinator of embeddingMaintenance.values()) coordinator.dispose();
+      embeddingMaintenance.clear();
+      resumeCurrentSourceWork();
+    }));
   let userSkillSynchronization = Promise.resolve();
   let userSkillTimer: ReturnType<typeof setTimeout> | undefined;
   const scheduleUserSkillSynchronization = (uri: vscode.Uri) => {
@@ -242,6 +293,7 @@ export function activate(context: vscode.ExtensionContext): void {
         await ensureCleanProjectFileVisibility(existingRoot);
         await registerMedicalSource(existingRoot.fsPath, sourceReconciliation.registrationOptions!);
         await processExistingBasicTextSources(existingRoot.fsPath, sourceReconciliation.registrationOptions);
+        if (!sourceReconciliation.disposed) await sourceReconciliation.onReconciled?.(existingRoot.fsPath);
       })
       .then(() => provider.refresh())
       .catch((error) => reportSourceReconciliationError(error));
@@ -253,18 +305,21 @@ export function activate(context: vscode.ExtensionContext): void {
       if (isUsageStoragePath(vscode.workspace.asRelativePath(uri, false))) return;
       provider.refresh();
       scheduleUserSkillSynchronization(uri);
+      wakePublishedEmbedding(uri);
       scheduleSourceReconciliation(uri, "upsert", provider, sourceReconciliation);
     }),
     sourceWatcher.onDidChange((uri) => {
       if (isUsageStoragePath(vscode.workspace.asRelativePath(uri, false))) return;
       provider.refresh();
       scheduleUserSkillSynchronization(uri);
+      wakePublishedEmbedding(uri);
       scheduleSourceReconciliation(uri, "upsert", provider, sourceReconciliation);
     }),
     sourceWatcher.onDidDelete((uri) => {
       if (isUsageStoragePath(vscode.workspace.asRelativePath(uri, false))) return;
       provider.refresh();
       scheduleUserSkillSynchronization(uri);
+      wakePublishedEmbedding(uri);
       scheduleSourceReconciliation(uri, "remove", provider, sourceReconciliation);
     }),
   );
@@ -366,6 +421,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(new vscode.Disposable(() => clearTimeout(welcomeTimer)));
   context.subscriptions.push(new vscode.Disposable(() => {
     disposeSourceReconciliation(sourceReconciliation);
+    disposeSourceProcessingQueues();
   }));
 
 }

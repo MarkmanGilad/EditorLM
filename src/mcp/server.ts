@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 
 import { EmbeddingBridgeError, EditorLmEmbeddingService, embeddingQuoteRequest, type EmbeddingEstimate } from "../embedding/embeddingService.js";
 import { sameWorkspace } from "../shared/workspaceIdentity.js";
+import { checkedEmbeddingSourceScopes } from "../embedding/scopedChunks.js";
 import { LocalExtensionBridgeClient } from "./bridgeClient.js";
 import { clientVersion } from "../core/clientVersion.js";
 import { publicError } from "../shared/publicError.js";
@@ -104,12 +105,15 @@ async function callTool(call: ToolCall): Promise<unknown> {
       case "editorlm_project_status":
         result = await service.projectStatus();
         break;
-      case "editorlm_quote_embedding":
+      case "editorlm_quote_embedding": {
+        const sources = optionalStringArray(args.sources);
+        const scopes = checkedEmbeddingSourceScopes(args.source_scopes, sources);
         result = await embeddingQuoteRequest(args.mode, {
-          estimate: async () => await bridge.managedTool(projectRoot, "estimate_embedding_tokens", { sources: optionalStringArray(args.sources) }) as EmbeddingEstimate,
-          quote: () => service.quoteEmbedding(optionalStringArray(args.sources)),
+          estimate: async () => await bridge.managedTool(projectRoot, "estimate_embedding_tokens", { sources, ...(scopes ? { source_scopes: scopes } : {}) }) as EmbeddingEstimate,
+          quote: () => service.quoteEmbedding(sources, scopes),
         });
         break;
+      }
       case "editorlm_embed_sources":
         result = await service.embedSources(requiredString(args.quote_id, "quote_id"));
         break;
@@ -188,7 +192,7 @@ async function callTool(call: ToolCall): Promise<unknown> {
         });
         break;
       case "editorlm_get_source_review_queue":
-        result = await bridge.managedTool(projectRoot, "get_source_review_queue", { source: requiredString(args.source, "source"), status: args.status ?? "pending", item_type: args.item_type, view: args.view, cursor: args.cursor, limit: args.limit });
+        result = await bridge.managedTool(projectRoot, "get_source_review_queue", { source: requiredString(args.source, "source"), status: args.status ?? "pending", item_type: args.item_type, view: args.view, cursor: args.cursor, limit: args.limit, context_id: args.context_id });
         break;
       case "editorlm_submit_source_coverage": {
         const { source, workspace_root, ...request } = args;
@@ -312,18 +316,25 @@ const tools = [
     language: { type: "string", description: "Catalog locale, for example fr." },
     idempotency_key: { type: "string", minLength: 8, maxLength: 128 },
   }, ["language", "idempotency_key"]),
-  tool("editorlm_project_status", "Refresh account allowance and report corpus mapping, embedding readiness, and completion. processedSources and embeddableSources count the same current complete sources, including description and combined summary, without unresolved OCR gaps. pathCollisions lists path_collision items with physical spellings and the required user rename action. Use editorlm_get_source_processing_status for per-source state.", {}, []),
-  tool("editorlm_quote_embedding", "Estimate total local tokenizer input with mode estimate, without an account, embedding database or saved quote; mode quote (default) saves a quote for changed input using the account snapshot and local index, with allowance and expiry. Both modes require current complete sources and may refresh source readiness; neither creates coverage approval or calls the provider. If any registered source is incomplete, name an explicit complete scope.", {
+  tool("editorlm_project_status", "Refresh account allowance and report corpus mapping, embedding readiness, and completion separately. processedSources counts completed sources; embeddableSources counts current usable canonical text with valid locations, even with pending reviews or summaries. pathCollisions lists path_collision items with physical spellings and the required user rename action. Use editorlm_get_source_processing_status for per-source domains and approved agentMaintenance tasks.", {}, []),
+  tool("editorlm_quote_embedding", "Estimate total local tokenizer input with mode estimate, without an account, embedding database or saved quote; mode quote (default) saves a quote for changed input using the account snapshot and local index, with allowance and expiry. Both modes inspect current usable canonical text and valid locations without saving source readiness; neither creates review approval or calls the provider. Pending reviews or summaries do not exclude usable text. Name explicit selected sources in an incomplete corpus.", {
     mode: { type: "string", enum: ["estimate", "quote"], default: "quote" },
     sources: { type: "array", items: { type: "string" }, description: "Registered source-relative paths beneath sources/. Omit only when every registered source is complete." },
+    source_scopes: { type: "object", minProperties: 1, maxProperties: 1000,
+      description: "Optional exact scope per selected source, for estimate and quote. Requires explicit sources and one entry for every source; omitted entirely means whole selected sources. Copy versionId and source locations from current evidence.",
+      additionalProperties: { oneOf: [
+        { type: "object", additionalProperties: false, properties: { kind: { const: "whole_source" } }, required: ["kind"] },
+        { type: "object", additionalProperties: false, properties: { kind: { const: "source_locations" }, versionId: { type: "string", pattern: "^v[1-9][0-9]*$" },
+          locations: { type: "array", minItems: 1, maxItems: 10000, uniqueItems: true, items: { type: "string", minLength: 1, maxLength: 4000 } } }, required: ["kind", "versionId", "locations"] },
+      ] } },
   }, []),
-  tool("editorlm_embed_sources", "Execute exactly one current internal EditorLM embedding quote.", {
+  tool("editorlm_embed_sources", "Execute exactly one current internal EditorLM embedding quote. Manual execution and maintenance share source ownership; embedding_in_progress requires waiting for the existing operation, not creating a competing request.", {
     quote_id: { type: "string", format: "uuid" },
   }, ["quote_id"]),
-  tool("editorlm_embedding_status", "Report local embedding readiness and stale sources without reading source text.", {
+  tool("editorlm_embedding_status", "Inspect local embedding readiness and stale sources against current source and canonical evidence. May read source text; does not save source readiness or call the embedding provider.", {
     sources: { type: "array", items: { type: "string" } },
   }, []),
-  tool("semantic_search_sources", "Search current eligible indexed chunks within the requested scope under installed usage consent. Return results, searchedSourcePaths and excludedSources with reasons; no_eligible_candidates makes no query embedding call. Rechecks readiness before returning; readiness may refresh source records. Verify pointers against originals.", {
+  tool("semantic_search_sources", "Search current eligible indexed chunks within the requested scope under installed usage consent. Return results, searchedSourcePaths, partialSources and excludedSources with reasons; no_eligible_candidates makes no query embedding call. Rechecks current evidence before returning without saving source readiness. Pending reviews and summaries remain limitations, not blanket exclusions. Verify pointers against originals.", {
     query: { type: "string", minLength: 1, maxLength: 4000 },
     scope: { type: "array", items: { type: "string" } },
     limit: { type: "integer", minimum: 1, maximum: 20, default: 8 },
@@ -373,6 +384,7 @@ const tools = [
           { type: "object", additionalProperties: false, properties: { kind: { const: "source_locations" }, versionId: { type: "string", pattern: "^v[1-9][0-9]*$" }, locations: { type: "array", minItems: 1, maxItems: 10000, items: { type: "string", minLength: 1 } } }, required: ["kind", "versionId", "locations"] },
         ] },
         contexts: { type: "array", uniqueItems: true, items: { type: "string" }, description: "Existing context-summary IDs; empty means the combined summary only." },
+        replacesApprovalIds: { type: "array", minItems: 1, uniqueItems: true, items: { type: "string", pattern: "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$" }, description: "Explicitly approved mapping replaces these active earlier-version bounded approvals; preserves history, domains and contexts." },
         maintainOnUpdate: { type: "boolean" }, requestQuote: { type: "string", minLength: 1, maxLength: 16000 },
       }, required: ["id", "domains", "scope", "contexts", "maintainOnUpdate", "requestQuote"] },
       summaryRequirement: { type: "object", additionalProperties: false, properties: {
@@ -410,7 +422,7 @@ const tools = [
     }, required: ["id", "domain_id", "source_location", "location_basis", "text", "verification", "limitations"], additionalProperties: false } },
     derivative: { type: "object", properties: { path: { type: "string" }, sha256: { type: "string" } }, required: ["path", "sha256"], additionalProperties: false }
   }, ["source", "submission_id", "version", "location_map_sha256", "scope", "tool", "domains", "results"]),
-  tool("editorlm_extract_source", "Extract one supported source beneath sources/ into EditorLM managed processed artifacts.", {
+  tool("editorlm_extract_source", "Queue extraction of one supported source beneath sources/. Returns queued or started; poll source processing status for publication.", {
     source: { type: "string", minLength: 1, maxLength: 1000 },
     notebook_output_limits: { type: "object", additionalProperties: false, properties: {
       max_output_lines: { type: "integer", minimum: 1, maximum: 1000000 },
@@ -418,16 +430,17 @@ const tools = [
       max_total_output_bytes: { type: "integer", minimum: 1, maximum: 128000000 }
     }, description: "Optional notebook text-output limits; re-extracts unchanged notebooks with these limits. Defaults: 2000 lines and 256000 UTF-8 bytes per output, 2000000 bytes total. Truncation is marked and does not waive visual review." },
   }, ["source"]),
-  tool("editorlm_start_source_ocr", "Start OCR or prepare pages for agent vision for one PDF or image source.", {
+  tool("editorlm_start_source_ocr", "Queue OCR or prepare pages for agent vision for one PDF or image source. Returns queued while waiting for local capacity or started after dispatch. Poll source processing status without resubmitting; identical requests coalesce.", {
     source: { type: "string", minLength: 1, maxLength: 1000 },
     languages: { type: "array", minItems: 1, maxItems: 12, uniqueItems: true, items: { type: "string", pattern: "^[a-z]{3}(_[a-z]{3,8})?$" }, description: "Optional source-only installed OCR language codes, for example fra; does not change project defaults." },
     mode: { type: "string", enum: ["ocr", "agent_vision", "agent_vision_pages"], default: "ocr" },
     pages: { type: "string", minLength: 1, maxLength: 1000, description: "Required only with agent_vision_pages; comma-separated one-based pages or ranges." },
   }, ["source"]),
-  tool("editorlm_get_source_review_queue", "Read version-bound review work: item_type page (default), visual or all applicable items. Current PDFs return one physical-page row with independent transcription and appearance obligations; visual filters appearance. PDF appearance submissions use item_type visual, elementId and original_pdf whole-page mapping, never OCR confirmed alone. XLSX plain images marked embeddedImageReviewEligible support direct embedded-image mapping; charts and transformed images require inspected Calc derivative mapping; unsupported objects remain unresolved. DOCX decisions require eligible direct-image or Writer mapping. Work pending/unresolved/all excludes resolved decisions; history returns resolved decisions. Follow nextCursor; cursors expire when reviews or filters change. Invalid identities fail explicitly.", {
-    item_type: { type: "string", enum: ["page", "visual", "all"], default: "page" },
+  tool("editorlm_get_source_review_queue", "Read version-bound review work: item_type page (default), visual or all applicable items. Current PDFs return one physical-page row with independent transcription and appearance obligations; visual filters appearance. PDF appearance submissions use item_type visual, elementId and original_pdf whole-page mapping, never OCR confirmed alone. XLSX plain images marked embeddedImageReviewEligible support direct embedded-image mapping; charts and transformed images require inspected Calc derivative mapping; unsupported objects remain unresolved. DOCX decisions require eligible direct-image or Writer mapping. Work pending/unresolved/all excludes resolved decisions; history returns resolved decisions. Follow nextCursor; cursors expire when reviews or filters change. Invalid identities fail explicitly. For non-PDF optional findings, use item_type proposal and context_id (general by default); declined items are retained in history and never waive mandatory work.", {
+    item_type: { type: "string", enum: ["page", "visual", "all", "proposal"], default: "page" },
     view: { type: "string", enum: ["work", "history"], default: "work", description: "history returns resolved decisions; status filters apply only to work." },
-    cursor: { type: "string", maxLength: 80 }, limit: { type: "integer", minimum: 1, maximum: 50, default: 20 },
+    context_id: { type: "string", pattern: "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$", description: "Context for item_type proposal; defaults to general." },
+    cursor: { type: "string", maxLength: 180 }, limit: { type: "integer", minimum: 1, maximum: 50, default: 20 },
     source: { type: "string", minLength: 1, maxLength: 1000 },
     status: { type: "string", enum: ["pending", "unresolved", "all"], default: "pending" },
   }, ["source"]),
@@ -448,8 +461,12 @@ const tools = [
     crop: renderCropSchema(),
     crops: { type: "array", minItems: 1, maxItems: 6, items: renderCropSchema(), description: "Overlapping boxes in returned orientation; cannot be combined with crop." },
   }, ["source"]),
-  tool("editorlm_submit_source_page_review", "With item_type page (default), record one OCR/agent-vision page; complete_source_review publishes the reviewed corrections. Current OCR text may already be available while review remains pending. With item_type visual, record one visual occurrence or a batch of up to 50 as reviewed, not material (with reason), or unresolved. Reviewed text is published as agent visual transcription/description alongside extracted text and invalidates affected summaries. Use the current queue version and location-map hash. Resolved DOCX decisions also require mapping with the viewed Writer derivative path/id/hash, inspected page range and identification basis; a durable snapshot is retained. Resolved XLSX decisions require embedded_image mapping for an eligible plain image, including asset identity and occurrence/context basis, or Calc derivative mapping with inspected pages and an identification basis for charts/images. Unsupported objects remain unresolved. The tool validates provenance and coverage, not semantic truth.", {
-    item_type: { type: "string", enum: ["page", "visual"], default: "page" },
+  tool("editorlm_submit_source_page_review", "With item_type page (default), record one OCR/agent-vision page; complete_source_review publishes the reviewed corrections. Current OCR text may already be available while review remains pending. With item_type visual, record one visual occurrence or a batch of up to 50 as reviewed, not material (with reason), or unresolved. Reviewed text is published as agent visual transcription/description alongside extracted text and invalidates affected summaries. Use the current queue version and location-map hash. Resolved DOCX decisions also require mapping with the viewed Writer derivative path/id/hash, inspected page range and identification basis; a durable snapshot is retained. Resolved XLSX decisions require embedded_image mapping for an eligible plain image, including asset identity and occurrence/context basis, or Calc derivative mapping with inspected pages and an identification basis for charts/images. Unsupported objects remain unresolved. The tool validates provenance and coverage, not semantic truth. With item_type proposal, register a non-PDF optional finding using status suggested, version, context_id, exact location (or L1-L2) and finding; decline its returned item_id using status declined, current version and exact request_quote. This is a proposal decision, never review evidence.", {
+    item_type: { type: "string", enum: ["page", "visual", "proposal"], default: "page" },
+    context_id: { type: "string", pattern: "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$" },
+    location: { type: "string", minLength: 1, maxLength: 512 },
+    finding: { type: "string", minLength: 1, maxLength: 4000 },
+    request_quote: { type: "string", minLength: 1, maxLength: 4000 },
     item_id: { type: "string", minLength: 1, maxLength: 100 },
     source: { type: "string", minLength: 1, maxLength: 1000 },
     version: { type: "object", additionalProperties: false, required: ["sourceSha256", "canonicalTextSha256", "sourceId", "versionId", "canonicalRevision"], properties: {
@@ -458,7 +475,7 @@ const tools = [
     location_map_sha256: { type: "string", pattern: "^[a-f0-9]{64}$" },
     element_id: { type: "string", minLength: 1, maxLength: 512 },
     mapping: docxMappingSchema(),
-    status: { type: "string", enum: ["confirmed", "corrected", "reviewed", "not_material", "unresolved", "deferred"] },
+    status: { type: "string", enum: ["confirmed", "corrected", "reviewed", "not_material", "unresolved", "deferred", "suggested", "declined"] },
     note: { type: "string", minLength: 1, maxLength: 4000 },
     reviewed_text: { type: "string", minLength: 1, maxLength: 2_000_000 },
     text_origin: { type: "string", enum: ["original_verified", "user_supplied_unverified", "visual_transcription", "visual_description"] },

@@ -180,6 +180,13 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
   });
   assert.deepEqual(statusTool?.inputSchema?.properties?.refresh, { type: "boolean", default: false });
   const quoteTool = listed.result?.tools?.find(tool => tool.name === "editorlm_quote_embedding");
+  assert.match(JSON.stringify(quoteTool), /Pending reviews or summaries do not exclude usable text/);
+  assert.doesNotMatch(JSON.stringify(quoteTool), /require current complete sources|may refresh source readiness/);
+  const projectTool = listed.result?.tools?.find(tool => tool.name === "editorlm_project_status");
+  assert.match(JSON.stringify(projectTool), /processedSources counts completed sources; embeddableSources counts current usable canonical text/);
+  const searchTool = listed.result?.tools?.find(tool => tool.name === "semantic_search_sources");
+  assert.match(JSON.stringify(searchTool), /partialSources/);
+  assert.doesNotMatch(JSON.stringify(searchTool), /may refresh source records/);
   assert.deepEqual(quoteTool?.inputSchema?.properties?.mode, {
     type: "string", enum: ["estimate", "quote"], default: "quote",
   });
@@ -217,6 +224,41 @@ test("MCP fails closed on missing or damaged capability state and bounds semanti
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("MCP quote persists exact location scope and rejects omitted source entries before dispatch", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-mcp-scoped-quote-"));
+  const source = "sources/targeted.pdf";
+  try {
+    const { initializeTestProject } = await import("./projectFixture.js");
+    const { processBasicTextSource } = await import("../src/sources/basicProcessing.js");
+    const { loadEmbeddableSources, writeAccountSnapshot } = await import("../src/embedding/projectCorpus.js");
+    const { EmbeddingIndexStore } = await import("../src/embedding/indexStore.js");
+    const { execFile } = await import("node:child_process");
+    const { promisify } = await import("node:util");
+    const exec = promisify(execFile);
+    await initializeTestProject(root);
+    await exec("python", ["-B", "-c", "import sys;sys.path.insert(0,'test');from pdf_targeted_review_test import fixture;fixture(sys.argv[1],b'BT /F1 12 Tf 40 100 Td (Selected evidence for one-time embedding.) Tj ET')", join(root, "sources")]);
+    await processBasicTextSource(root, source);
+    await exec("python", ["-B", join(root, ".editorlm/tools/extract-source.py"), "--project-root", root, "--source", source]);
+    const evidence = (await loadEmbeddableSources(root, [source]))[0]!;
+    const scope = { kind: "source_locations", versionId: evidence.sourceRevision!.versionId, locations: evidence.locations.map(item => item.sourceLocation) };
+    const rejected = await callMcpTool(root, { name: "editorlm_quote_embedding", arguments: { sources: [source, "sources/missing.md"], source_scopes: { [source]: scope } } }) as any;
+    assert.equal(JSON.parse(rejected.result.content[0].text).error, "scope_mapping_required");
+    await writeAccountSnapshot(root, { schemaVersion: 1, fetchedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 300000).toISOString(),
+      accountStatus: "active", allowanceTokens: 100000, usedTokens: 0, reservedTokens: 0, model: "text-embedding-3-large", pricingVersion: "local-test" });
+    const response = await callMcpTool(root, { name: "editorlm_quote_embedding", arguments: { sources: [source], source_scopes: { [source]: scope } } }) as any;
+    const quote = JSON.parse(response.result.content[0].text);
+    assert.equal(response.result.isError, undefined, JSON.stringify(quote));
+    assert.ok(quote.quoteId, JSON.stringify(quote));
+    const store = new EmbeddingIndexStore(root, true);
+    try {
+      const saved = store.loadQuote(quote.quoteId)!;
+      assert.deepEqual(saved.quote.sourceScopes, { [source]: scope });
+      assert.equal(saved.chunks.length, 1);
+      assert.equal(saved.chunks[0]!.text, "Selected evidence for one-time embedding.");
+    } finally { store.close(); }
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 test("MCP returns the rendered OCR page to the conversation without opening a PDF", async () => {
@@ -350,12 +392,14 @@ test("managed skills preserve the OCR recovery, later visual-review, and finaliz
   const resolveUnclear = await readFile("gateway/skill-service/skills/resolve-unclear-sources/SKILL.md", "utf8");
   const finalize = await readFile("gateway/skill-service/skills/finalize/SKILL.md", "utf8");
   assert.match(sourceProcessing, /Image or scanned PDF/);
-  assert.match(visualSources, /starts a local managed OCR job and returns immediately/);
+  assert.match(visualSources, /queued means accepted and waiting for capacity/);
+  assert.match(visualSources, /do not resubmit to advance the queue/);
   assert.doesNotMatch(visualSources, /Hebrew or handwriting-heavy scans, use .*Agent Vision mode/);
   assert.match(visualSources, /do not call `editorlm_extract_source` or `editorlm_start_source_ocr`/);
   assert.match(sourceProcessing, /check Summary policy first/);
   assert.match(sourceProcessing, /report description\/version\/completion without a summary/);
-  assert.match(sourceProcessing, /Then embed the completed source immediately/);
+  assert.match(sourceProcessing, /follow the workflow's Embedding scope rule/);
+  assert.doesNotMatch(sourceProcessing, /Then embed the completed source immediately/);
   assert.match(sourceProcessing, /searchable Markdown headings by chapter, witness or topic/);
   assert.match(sourceProcessing, /all contexts known during initial processing together/);
   assert.match(sourceProcessing, /Only after initial processing is complete/);

@@ -1,6 +1,6 @@
 # Accounts and Billing — Operations at Scale
 
-**Status:** **Deferred.** Specified, approved in principle, and not implemented for the free beta. This document holds the operational machinery that was left out of the delivered [Accounts and Billing](../Accounts_and_Billing/01_Overview.md) track because it is sized for a public service rather than for a controlled beta. The track's own open items are in [Accounts and Billing — Future Plans](../Accounts_and_Billing/Future_Plans.md).
+**Status:** deferred by design. Specified, approved in principle, and not implemented for the free beta. This document holds the operational machinery that was left out of the delivered accounts and billing track ([Chapter 7](../Project_Book/07_Hosted_Services_Auth_and_Data.md), [Chapter 8](../Project_Book/08_Testing_Build_Installation_and_Operations.md#maintainer-runbook)) because it is sized for a public service rather than for a controlled beta. The track's own open items are in [Accounts and Billing — Future Plans](Accounts_and_Billing_Future_Plans.md).
 
 ## Why it was deferred
 
@@ -20,7 +20,7 @@ The first beta is distributed by the owner sending installer links to named user
 | Per-account daily usage aggregates and retained reporting windows | Trend and per-account analysis over a labelled retention window | Provider usage, model and rate are still captured durably per dispatch. Aggregation is a later read over that data. |
 | Durable rejection accounting and skill attempt/authorization/delivery telemetry | Counts rejections and skill calls at their trusted boundary, outside transactions that roll back | Diagnostic rather than protective. The rate-limit counters remain unsuitable as a historical source, which is why this needs real work when it is done. |
 
-**Kept in the beta:** anomaly alerts, audited manual provider pause/resume, the grant kill switch, and durable per-dispatch capture of usage, model and rate. **Owner decision, 2026-09-05: no daily or weekly cap.** Optional automatic spend caps remain available but disabled (`NULL`); users exhaust their token balance and receive more only by manual grant. Enabling future caps requires an explicit owner decision.
+**Kept in the beta:** anomaly alerts, audited manual provider pause/resume, the grant kill switch, and durable per-dispatch capture of usage, model and rate. **Owner decision: no daily or weekly cap.** Optional automatic spend caps remain available but disabled (`NULL`); users exhaust their token balance and receive more only by manual grant. Enabling future caps requires an explicit owner decision.
 
 ## Deferred — repeat-grant prevention
 

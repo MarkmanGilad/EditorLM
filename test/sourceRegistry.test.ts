@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, readFile, writeFile, rm, stat, utimes, rename, link, un
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import test from "node:test";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
@@ -17,6 +17,58 @@ import { corpusRelative, registryRelative, readSourceRegistry, currentSourceVers
 import { readSourceText, correctDirectSourceText } from "../src/sources/sourceText.js";
 
 const source = "sources/a.md";
+
+test("registration publication errors retry outside the lock without marking valid source content failed", async t => {
+  for (const permanent of [false, true]) {
+    const root = await fixture();
+    const registryModule = require("../src/sources/sourceRegistry.js");
+    const originalSave = registryModule.saveSourceRegistry;
+    let attempts = 0;
+    try {
+      const before = (await readSourceRegistry(root)).sources[source]!;
+      const target = path.join(root, source), info = await stat(target);
+      await utimes(target, info.atime, new Date(info.mtimeMs + 2000));
+      const mocked = t.mock.method(registryModule, "saveSourceRegistry", async (...args: any[]) => {
+        if (args[0] === root && args[1].sources[source]?.lastProcessed?.sourceModifiedAtMs !== before.lastProcessed.sourceModifiedAtMs) {
+          attempts++;
+          if (permanent || attempts === 1) throw Object.assign(new Error("Registry replace denied"), { code: "EPERM" });
+        }
+        return originalSave(...args);
+      });
+      try {
+        if (permanent) await assert.rejects(processBasicTextSource(root, source), /Could not save source registration/);
+        else assert.equal((await processBasicTextSource(root, source)).outcome, "processed");
+      } finally { mocked.mock.restore(); }
+      assert.equal(attempts, permanent ? 4 : 2);
+      const after = (await readSourceRegistry(root)).sources[source]!;
+      assert.equal(after.lastAttempt.outcome, "processed");
+      assert.equal(after.versions[after.currentVersion].domains.extraction.status, "finished");
+      assert.equal(after.currentVersion, before.currentVersion);
+      if (permanent) assert.deepEqual(after, before);
+      await withRegistryLock(root, async () => {});
+    } finally { await rm(root, { recursive: true, force: true }); }
+  }
+});
+
+test("a journal failure after registration commit reports I/O failure without undoing canonical success", async t => {
+  const root = await fixture();
+  try {
+    const io = require("node:fs/promises"), original = io.appendFile;
+    await writeFile(path.join(root, source), "Updated valid canonical source.\n");
+    const mocked = t.mock.method(io, "appendFile", async (...args: any[]) => {
+      if (args[0] === path.join(root, ".editorlm/state/processing-log.jsonl")) {
+        throw Object.assign(new Error("Journal access denied"), { code: "EPERM" });
+      }
+      return original(...args);
+    });
+    try { await assert.rejects(processBasicTextSource(root, source), /Could not save source registration: Journal access denied/); }
+    finally { mocked.mock.restore(); }
+    const record = (await readSourceRegistry(root)).sources[source]!;
+    assert.equal(record.lastAttempt.outcome, "processed");
+    assert.equal(record.versions[record.currentVersion].domains.extraction.status, "finished");
+    assert.equal(record.lastProcessed.canonicalTextSha256, await fileSha256(path.join(root, source)));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
 
 test("readiness inspection projects invalidation without changing registry, backup, map or caller record", async () => {
   const root = await fixture();
@@ -247,10 +299,12 @@ test("a corrected canonical version can revalidate the same files independently 
     const stale = (await readSourceRegistry(root)).sources[source]!.navigation!;
     assert.equal(stale.stale, true);
     assert.equal(stale.contextSummaries!.later!.stale, true);
-    await assert.rejects(report(corrected.version, true), /Finish initial processing/);
+    await report(corrected.version, true);
+    assert.equal((await readSourceRegistry(root)).sources[source]!.navigation!.stale, true, "Refreshing a context does not complete the primary summary.");
+    await assert.rejects(updateSourceNavigation(root, source, corrected.version, { contextSummary: { id: "new-topic", path: `${sourceSummaryDirectory(source)}/contexts/new-topic.md`, context: "New topic", complete: true } }), /Finish initial processing/);
     await updateSourceNavigation(root, source, corrected.version, {complete: true});
     assert.deepEqual(await readFile(path.join(root, primary)), before);
-    assert.equal((await readSourceRegistry(root)).sources[source]!.navigation!.contextSummaries!.later!.stale, true);
+    assert.equal((await readSourceRegistry(root)).sources[source]!.navigation!.contextSummaries!.later!.stale, false);
     assert.equal((await readCorpusProcessingStatus(root)).embeddableSources, 1);
     await writeFile(path.join(root, context), "[L3]");
     await assert.rejects(report(corrected.version, true), /bounds/);
@@ -469,9 +523,9 @@ test("OCR status distinguishes unresolved published text and points to the resol
       await writeFile(path.join(root, registryRelative), JSON.stringify(registry));
       for (const scope of [undefined, source]) {
         const item = (await service.sourceProcessingStatus(scope)).sources[0]!;
-        assert.equal(item.state, count === 0 ? "partial" : "canonically_complete");
+        assert.equal(item.state, "canonically_complete");
         assert.equal(item.unresolvedPages, count ?? null);
-        assert.equal(item.nextAction, count === 0 ? "Inspect missing coverage with an available local tool and submit editorlm_submit_source_coverage; registration is not format support." : "editorlm_get_source_review_queue");
+        assert.equal(item.nextAction, count === 0 ? "Read the canonical text and finish or recheck the combined summary and description; report with editorlm_update_source_record." : "editorlm_get_source_review_queue");
       }
     }
   } finally { await rm(root, { recursive: true, force: true }); }
@@ -486,7 +540,7 @@ test("changed-source diagnostics are actionable and do not disclose arbitrary st
   assert.equal(sourceProcessingDiagnostic("unrelated private source text"), undefined);
 });
 
-test("background OCR retains bounded stderr and original diagnostic even when refresh fails", async t => {
+test("queued OCR passes its owner token and records a bounded failure without a job file", async t => {
   const root = await fixture();
   try {
     await mkdir(path.join(root, ".editorlm/tools"), { recursive: true });
@@ -495,7 +549,10 @@ test("background OCR retains bounded stderr and original diagnostic even when re
     await rename(mapDir, mapDir + "-saved");
     await writeFile(mapDir, "block publication");
     const child = Object.assign(new EventEmitter(), { stderr: new PassThrough(), pid: undefined });
-    t.mock.method(require("node:child_process"), "spawn", () => {
+    let token: any;
+    t.mock.method(require("node:child_process"), "spawn", (_program: unknown, _args: unknown, options: any) => {
+      token = JSON.parse(options.env.EDITORLM_SOURCE_OPERATION);
+      assert.equal(options.env.OMP_THREAD_LIMIT, "1");
       queueMicrotask(() => {
         child.stderr.end("x".repeat(70_000) + "\nSource changed during processing");
         child.emit("close", 1);
@@ -503,22 +560,62 @@ test("background OCR retains bounded stderr and original diagnostic even when re
       return child;
     });
     const service = new ManagedToolService(root, async () => {});
-    await service.startSourceOcr(source, "ocr");
-    const jobPath = path.join(root, ".editorlm/state/ocr-jobs", createHash("sha256").update(source).digest("hex") + ".json");
-    let job: any;
+    const response = await service.startSourceOcr(source, "ocr") as { status: string };
+    assert.equal(response.status, "started");
+    let record: Awaited<ReturnType<typeof readSourceRegistry>>["sources"][string];
     const deadline = Date.now() + 10000;
     do {
       await new Promise(resolve => setTimeout(resolve, 15));
-      job = JSON.parse(await readFile(jobPath, "utf8"));
-    } while (job.status === "running" && Date.now() < deadline);
-    assert.equal(job.status, "failed");
-    assert.equal(job.errorCode, "source_changed_during_processing");
-    assert.equal(job.stderrTail.length, 65_536);
-    assert.match(job.stderrTail, /Source changed during processing/);
-    assert.match(job.refreshError, /refresh failed/);
+      record = (await readSourceRegistry(root)).sources[source]!;
+    } while (record.activeOperations && Date.now() < deadline);
+    assert.ok(token.operation.operationId);
+    assert.equal(token.domain, "extraction");
+    assert.equal(record.activeOperations, undefined);
+    assert.equal(record.extractionRequest, undefined);
+    const state = record.versions[record.currentVersion].domains.extraction;
+    assert.equal(state.status, "failed");
+    assert.match(state.note, /source.*changed/i);
+    assert.ok(state.note.length < 4000);
+    assert.equal(state.note.includes("x".repeat(100)), false);
+    await assert.rejects(stat(path.join(root, ".editorlm/state/ocr-jobs")), { code: "ENOENT" });
     const status = await service.sourceProcessingStatus();
-    assert.equal(status.sources[0]!.errorCode, job.errorCode);
+    assert.ok(status.sources[0]!.errorCode);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+test("queued worker timeout waits for process close, releases ownership and permits retry", async t => {
+  const root = await fixture();
+  const realSpawn = spawn;
+  let child: ReturnType<typeof spawn> | undefined;
+  try {
+    await mkdir(path.join(root, ".editorlm/tools"), { recursive: true });
+    await writeFile(path.join(root, ".editorlm/tools/ocr-source.py"), "fixture; never executed");
+    t.mock.method(require("node:child_process"), "spawn", (_program: unknown, _args: unknown, options: any) => {
+      assert.equal(options.timeout, 15 * 60_000);
+      assert.equal(options.killSignal, "SIGKILL");
+      child = realSpawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { ...options, timeout: 100 });
+      return child;
+    });
+    const service = new ManagedToolService(root, async () => {});
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await service.startSourceOcr(source, "ocr");
+      let record = (await readSourceRegistry(root)).sources[source]!;
+      const deadline = Date.now() + 10000;
+      while ((record.activeOperations || record.extractionRequest) && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 20));
+        record = (await readSourceRegistry(root)).sources[source]!;
+      }
+      assert.ok(child?.killed);
+      assert.ok(child?.exitCode !== null || child?.signalCode !== null);
+      assert.equal(record.activeOperations, undefined);
+      assert.equal(record.extractionRequest, undefined);
+      const state = record.versions[record.currentVersion].domains.extraction;
+      assert.equal(state.status, "failed");
+      assert.match(state.note, /terminated.*time limit/i);
+    }
+  } finally {
+    child?.kill("SIGKILL");
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("damaged registry is retained and reports recovery instructions", async () => {
@@ -532,13 +629,17 @@ test("damaged registry is retained and reports recovery instructions", async () 
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("routine status returns registered versions; scoped status detects changed content", async () => {
+test("literal extraction coverage detects changed content in both ordinary and scoped status without writing", async () => {
   const root = await fixture();
   try {
     const service = new ManagedToolService(root, async () => {});
     const before = await service.sourceProcessingStatus();
     await writeFile(path.join(root, source), "changed while polling");
-    assert.deepEqual((await service.sourceProcessingStatus()).sources[0]!.version, before.sources[0]!.version);
+    const registryBefore = await readFile(path.join(root, registryRelative), "utf8");
+    const ordinary = (await service.sourceProcessingStatus()).sources[0]!;
+    assert.equal(ordinary.state, "stale");
+    assert.notEqual(ordinary.version!.sourceSha256, before.sources[0]!.version!.sourceSha256);
+    assert.equal(await readFile(path.join(root, registryRelative), "utf8"), registryBefore);
     const scoped = await service.sourceProcessingStatus(source);
     assert.equal(scoped.sources.length, 1);
     assert.equal(scoped.sources[0]!.state, "stale");
@@ -927,5 +1028,140 @@ test("a canonical-only edit changes the status version and rejects old navigatio
     assert.notEqual(status.sources[0]!.version!.canonicalTextSha256, before.canonicalTextSha256);
     assert.equal((await readCorpusProcessingStatus(root)).processedSources, 0);
     await assert.rejects(updateSourceNavigation(root, source, before, { description: "obsolete reading" }), /version changed/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+
+test("direct correction cannot publish over an active canonical writer and succeeds after release", async () => {
+  const { acquireRegisteredSourceOperation, finishRegisteredSourceOperation } = await import("../src/sources/sourceOperationRegistry.js");
+  const { sourceRevision } = await import("../src/shared/sourceState.js");
+  const root = await fixture();
+  try {
+    const initial = await readSourceText(root, source);
+    for (const domain of ["extraction", "completion"] as const) {
+      const record = (await readSourceRegistry(root)).sources[source]!;
+      const operation = (await acquireRegisteredSourceOperation(root, source, sourceRevision(record as any), domain,
+        { ownerId: "active-canonical-writer", ownerPid: process.pid }))!;
+      const before = await readFile(path.join(root, registryRelative), "utf8");
+      await assert.rejects(correctDirectSourceText(root, source, initial.version, "corrected text", "original_verified"), /canonical writer is active/);
+      assert.equal(await readFile(path.join(root, registryRelative), "utf8"), before);
+      assert.equal((await readSourceText(root, source)).version.canonicalRevision, initial.version.canonicalRevision);
+      await finishRegisteredSourceOperation(root, domain, operation);
+    }
+    await correctDirectSourceText(root, source, initial.version, "corrected text", "original_verified");
+    const updated = await readSourceText(root, source);
+    assert.ok(updated.version.canonicalRevision! > initial.version.canonicalRevision!);
+    assert.match(updated.lines.map(item => item.text).join("\n"), /corrected text/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+
+test("unrelated registry saves cannot finish queued or active work from a previously published canonical pointer", async () => {
+  const { enqueueSourceProcessingRequest } = await import("../src/sources/sourceProcessingRequests.js");
+  const { acquireRegisteredSourceOperation, finishRegisteredSourceOperation } = await import("../src/sources/sourceOperationRegistry.js");
+  const { sourceRevision } = await import("../src/shared/sourceState.js");
+  const root = await fixture();
+  try {
+    const request = await enqueueSourceProcessingRequest(root, source, { processor: "extract", mode: "ocr", languages: [] });
+    const saveUnrelated = async () => {
+      await withRegistryLock(root, async () => {
+        const registry = await readSourceRegistry(root);
+        await saveSourceRegistry(root, registry);
+      });
+      return (await readSourceRegistry(root)).sources[source]!;
+    };
+    let record = await saveUnrelated();
+    assert.equal(record.versions[record.currentVersion].domains.extraction.status, "pending");
+    const operation = (await acquireRegisteredSourceOperation(root, source, sourceRevision(record as any), "extraction",
+      { ownerId: "rerun-current-canonical", ownerPid: process.pid }, request.id))!;
+    record = await saveUnrelated();
+    assert.equal(record.versions[record.currentVersion].domains.extraction.status, "processing");
+    assert.equal(record.activeOperations.extraction.operationId, operation.operationId);
+    await finishRegisteredSourceOperation(root, "extraction", operation, "The replacement worker failed.");
+    record = await saveUnrelated();
+    assert.equal(record.versions[record.currentVersion].domains.extraction.status, "failed");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+
+test("ordinary status exposes maintained summary work and exact approval lookup without registry writes", async () => {
+  const root = await fixture();
+  try {
+    await withRegistryLock(root, async () => {
+      const registry = await readSourceRegistry(root);
+      const record = registry.sources[source]!;
+      registry.approvals["keep-summary"] = { sourceId: record.sourceId, domains: ["summary"], scope: { kind: "whole_source" },
+        contexts: [], maintainOnUpdate: true, approvedAt: "2026-09-19T12:00:00Z", requestQuote: "Keep this summary current." };
+      record.maintenance.approvalRefs.summary = ["keep-summary"];
+      await saveSourceRegistry(root, registry);
+    });
+    const before = await readFile(path.join(root, registryRelative), "utf8");
+    const service = new ManagedToolService(root, async () => {});
+    const status = await service.sourceProcessingStatus(source);
+    assert.deepEqual(status.sources[0]!.agentMaintenance, { canonicalTextUsable: true, tasks: [
+      { domain: "summary", approvalId: "keep-summary", nextAction: "read_approved_scope" },
+    ] });
+    const detail = await service.sourceProcessingStatus(source, { detail: "record" });
+    assert.equal(detail.sources[0]!.approvals!["keep-summary"]!.scope.kind, "whole_source");
+    assert.equal(await readFile(path.join(root, registryRelative), "utf8"), before);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+
+test("expanded continuing embedding approval reopens a finished domain but duplicates do not", async () => {
+  const root = await fixture();
+  try {
+    const approve = async (id: string, locations: string[]) => {
+      const record = (await readSourceRegistry(root)).sources[source]!;
+      return updateSourceNavigation(root, source, await currentSourceVersion(root, source, record), {
+        approval: { id, domains: ["embedding"], scope: { kind: "source_locations", versionId: record.currentVersion, locations },
+          contexts: [], maintainOnUpdate: true, requestQuote: "Keep the selected locations indexed." },
+      });
+    };
+    await approve("first", ["block[1]"]);
+    let registry = await readSourceRegistry(root), record = registry.sources[source]!;
+    record.versions[record.currentVersion]!.domains.embedding = { status: "finished", note: "Selected scope indexed." };
+    await saveSourceRegistry(root, registry, { reconcileProcessing: false });
+    await approve("same-scope", ["block[1]"]);
+    record = (await readSourceRegistry(root)).sources[source]!;
+    assert.equal(record.versions[record.currentVersion]!.domains.embedding.status, "finished");
+    await approve("expanded", ["block[1]", "block[2]"]);
+    record = (await readSourceRegistry(root)).sources[source]!;
+    assert.equal(record.versions[record.currentVersion]!.domains.embedding.status, "pending");
+    registry = await readSourceRegistry(root);
+    registry.sources[source]!.versions[record.currentVersion]!.domains.embedding = { status: "finished", note: "Expanded scope indexed." };
+    await saveSourceRegistry(root, registry, { reconcileProcessing: false });
+    await approve("expanded", ["block[1]", "block[2]"]);
+    record = (await readSourceRegistry(root)).sources[source]!;
+    assert.equal(record.versions[record.currentVersion]!.domains.embedding.status, "finished");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+
+test("current combined summary does not hide approved stale context maintenance", async () => {
+  const root = await fixture();
+  try {
+    await complete(root);
+    let record = (await readSourceRegistry(root)).sources[source]!;
+    let version = await currentSourceVersion(root, source, record);
+    const target = `${sourceSummaryDirectory(source)}/contexts/appeal.md`;
+    await mkdir(path.dirname(path.join(root, target)), { recursive: true });
+    await writeFile(path.join(root, target), "# Appeal\n[L1-L2]\n");
+    const contextSummary = { id: "appeal", path: target, context: "Appeal context", complete: true };
+    await updateSourceNavigation(root, source, version, { contextSummary });
+    await updateSourceNavigation(root, source, version, { approval: { id: "maintain-context", domains: ["summary"], scope: { kind: "whole_source" }, contexts: ["appeal"], maintainOnUpdate: true, requestQuote: "Keep the appeal source summary current." } });
+    await writeFile(path.join(root, source), "Changed first line.\nChanged second line.\n");
+    await processBasicTextSource(root, source);
+    record = (await readSourceRegistry(root)).sources[source]!;
+    version = await currentSourceVersion(root, source, record);
+    await updateSourceNavigation(root, source, version, { summaryComplete: true });
+    const before = await readFile(path.join(root, registryRelative));
+    const service = new ManagedToolService(root, async () => {});
+    const status = (await service.sourceProcessingStatus(source)).sources[0]!;
+    assert.equal(status.sourceState!.domains.summary.status, "finished");
+    assert.deepEqual(status.agentMaintenance!.tasks, [{ domain: "summary", approvalId: "maintain-context", contextIds: ["appeal"], nextAction: "read_approved_scope" }]);
+    assert.deepEqual(await readFile(path.join(root, registryRelative)), before);
+    await updateSourceNavigation(root, source, version, { contextSummary });
+    assert.equal((await service.sourceProcessingStatus(source)).sources[0]!.agentMaintenance, undefined);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

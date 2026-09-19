@@ -1,0 +1,127 @@
+import { observeStableSource, SourceFileUnstableError, maximumSourceStabilityAttempts } from "./sourceFileStability.js";
+import { randomUUID } from "node:crypto";
+import { sourceRevision, type SourceLifecycle } from "../shared/sourceState.js";
+import type { SourceOperation } from "../shared/sourceOperations.js";
+import { readSourceRegistry } from "./sourceRegistry.js";
+import { acquireRegisteredSourceOperation, finishRegisteredSourceOperation, recoverInterruptedSourceOperations } from "./sourceOperationRegistry.js";
+import { failQueuedProcessingRequest, enqueueSourceProcessingRequest, registeredProcessingRequest, type SourceProcessingRequest, type SourceProcessingRequestInput } from "./sourceProcessingRequests.js";
+
+export type SourceWorker = (source: string, request: SourceProcessingRequest, operation: SourceOperation, signal: AbortSignal) => Promise<void>;
+
+/** Scheduling only. Registry ownership is authoritative across windows; the
+ * local promise chain merely avoids redundant pumps in the same instance. */
+export class SourceProcessingQueue {
+  private readonly owner = { ownerId: randomUUID(), ownerPid: process.pid };
+  private serial: Promise<unknown> = Promise.resolve();
+  private timer?: ReturnType<typeof setTimeout>;
+  private stopped = false;
+  private readonly workers = new Map<AbortController, { source: string; operation: SourceOperation }>();
+  private readonly errors = new Set<string>();
+  private readonly stabilityAttempts = new Map<string, number>();
+  constructor(private readonly root: string, private readonly run: SourceWorker,
+    private readonly report: (error: unknown) => void, private readonly retryMs = 2000) {}
+
+  async submit(source: string, input: SourceProcessingRequestInput): Promise<{ status: "queued" | "started"; source: string; requestId: string }> {
+    if (this.stopped) throw new Error("The local processing queue is stopped.");
+    const request = await enqueueSourceProcessingRequest(this.root, source, input);
+    const started = await this.wake();
+    const record = (await readSourceRegistry(this.root)).sources[source];
+    const pending = record && registeredProcessingRequest(record);
+    const active = record?.activeOperations?.extraction;
+    const running = pending?.id === request.id && pending?.operationId === active?.operationId && !!active;
+    return { status: started.has(request.id) || running ? "started" : "queued", source, requestId: request.id };
+  }
+
+  wake(): Promise<Set<string>> {
+    const work = this.serial.then(() => this.pump());
+    this.serial = work.catch(() => undefined);
+    return work;
+  }
+
+  dispose(): void {
+    this.stopped = true;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = undefined;
+    for (const worker of this.workers.keys()) worker.abort();
+  }
+
+  private schedule(): void {
+    if (this.stopped || this.timer) return;
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      void this.wake().catch(this.report);
+    }, this.retryMs * Math.pow(2, Math.min(3, Math.max(0, ...this.stabilityAttempts.values()) - 1)));
+    this.timer.unref();
+  }
+
+  private async pump(): Promise<Set<string>> {
+    const started = new Set<string>();
+    if (this.stopped) return started;
+    await recoverInterruptedSourceOperations(this.root);
+    const registry = await readSourceRegistry(this.root);
+    for (const [controller, { source, operation }] of this.workers) {
+      const current = registry.sources[source] as SourceLifecycle | undefined;
+      const version = current?.versions[current.currentVersion];
+      if (!current || registry.unresolvedIdentities[source] || current.sourceId !== operation.sourceId
+        || current.currentVersion !== operation.versionId || version?.sourceSha256 !== operation.sourceSha256
+        || current.activeOperations?.extraction?.operationId !== operation.operationId) controller.abort();
+    }
+
+    const candidates = Object.entries(registry.sources).flatMap(([source, record]) => {
+      const request = registeredProcessingRequest(record);
+      return request ? [{ source, record, request }] : [];
+    }).sort((a, b) => a.request.requestedAt.localeCompare(b.request.requestedAt) || a.request.id.localeCompare(b.request.id));
+    let waiting = false;
+    for (const { source, record, request } of candidates) {
+      if (this.stopped) break;
+      const revision = sourceRevision(record as SourceLifecycle);
+      if (request.sourceId !== revision.sourceId || request.versionId !== revision.versionId || request.sourceSha256 !== revision.sourceSha256) continue;
+      try {
+        if (record.activeOperations?.extraction || record.activeOperations?.completion) { waiting = true; continue; }
+        await observeStableSource(this.root, source, request.sourceSha256);
+        if (this.stopped) break;
+        const operation = await acquireRegisteredSourceOperation(this.root, source, revision, "extraction", this.owner, request.id);
+        if (!operation) { waiting = true; continue; }
+        if (this.stopped) {
+          await finishRegisteredSourceOperation(this.root, "extraction", operation, undefined, true);
+          break;
+        }
+        this.errors.delete(request.id);
+        this.stabilityAttempts.delete(request.id);
+        started.add(request.id);
+        void this.execute(source, request, operation);
+      } catch (error) {
+        if (error instanceof SourceFileUnstableError) {
+          const attempts = (this.stabilityAttempts.get(request.id) ?? 0) + 1;
+          this.stabilityAttempts.set(request.id, attempts);
+          if (attempts < maximumSourceStabilityAttempts) { waiting = true; continue; }
+          await failQueuedProcessingRequest(this.root, source, request, error.message);
+          this.stabilityAttempts.delete(request.id);
+        }
+        if (!this.errors.has(request.id)) { this.errors.add(request.id); this.report(error); }
+        // Changed/locked files await registration or another explicit wake;
+        // do not poll a permanent validation error indefinitely.
+      }
+    }
+    if (waiting) this.schedule();
+    return started;
+  }
+
+  private async execute(source: string, request: SourceProcessingRequest, operation: SourceOperation): Promise<void> {
+    let failure: string | undefined;
+    let failureCode: string | undefined;
+    const controller = new AbortController();
+    this.workers.set(controller, { source, operation });
+    try { await this.run(source, request, operation, controller.signal); }
+    catch (error) {
+      failure = error instanceof Error ? error.message : String(error);
+      const code = (error as { code?: unknown } | null)?.code;
+      if (typeof code === "string" && /^[a-z][a-z0-9_]{1,79}$/.test(code)) failureCode = code;
+    }
+    try {
+      await finishRegisteredSourceOperation(this.root, "extraction", operation, controller.signal.aborted ? undefined : failure, controller.signal.aborted, failureCode);
+      if (!this.stopped) await this.wake();
+    } catch (error) { this.report(error); }
+    finally { this.workers.delete(controller); }
+  }
+}

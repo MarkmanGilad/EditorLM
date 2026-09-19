@@ -1,16 +1,18 @@
 # Convertible Sources
 
+`editorlm_extract_source` uses the shared local processing queue. A `queued` response means the request is saved and waiting; `started` means it was dispatched, not that canonical text was published. Poll `editorlm_get_source_processing_status` at measured intervals while the source is queued or processing, then follow the returned state and next action. A failed run needs its reported recovery action, not continued polling or automatic resubmission. Do not resubmit the same request while it is queued or processing. Notebook output limits are retained with the request.
+
 Use this route for text, Markdown, code, Office files, HTML, spreadsheets, and PDFs with selectable text.
 
 ## 1. Convert to text
 
-- Selectable PDF extraction retains physical pages, repeated image/Form occurrences and catalog attachment declarations. It does not interpret graphics or process attachments. Inspect all physical pages with the page viewer; an empty extraction on a page does not prove that page is blank. Follow the PDF appearance contract in [Visual sources](visual-sources.md) through the unified page queue and visual submission route. Material scanned pages also require its transcription route. Keep attachment gaps independent of page review and retain original PDF page locations.
+- Selectable PDF extraction retains physical pages, repeated image/Form occurrences and catalog attachment declarations. It does not interpret graphics or process attachments. Read the unified review queue and inspect its mandatory pages and approved optional proposals with the page viewer; an empty extraction on a page does not prove that page is blank. Follow the PDF appearance contract in [Visual sources](visual-sources.md) through the unified page queue and visual submission route. Material scanned pages also require its transcription route. Keep attachment gaps independent of page review and retain original PDF page locations.
 
 - For XLSX, follow [XLSX sources](xlsx-sources.md) for inventory, occurrence mapping, Calc limitations and completion. Binary XLS retains its existing route.
 
 - CSV uses strict UTF-8 or BOM-marked UTF-16/32, preserves textual numbers and quoted record line breaks, and rejects malformed/oversized input. For an ambiguous legacy encoding, request an approved UTF-8 copy; do not guess a code page or modify the original. A prior csv:1 coverage report requires current extraction and explicit coverage review.
 
-- Direct text needs no copy. Start with the matching managed converter when available; its absence is not a reason to stop if another available local tool can inspect the approved source.
+- Direct text needs no copy. Reuse current automatic extraction and its inventory. When extraction is missing or needs correction, start with the matching managed converter when available; its absence is not a reason to stop if another available local tool can inspect the approved source.
 - RTF retains body text, notes, annotations, headers/footers and stored field results with logical destination and byte-range locations; these are not rendered pages. Fields are not evaluated. Inspect the registered `rtfInventory` for uninterpreted destinations; font-specific encodings, embedded objects and layout remain coverage gaps. The current contract is rtf:4. Detected pictures, including nested shape/fallback occurrences, enter the shared visual queue by original byte location; use the linked-image coverage route below with retained evidence. Picture inventory does not verify fallback fidelity. Use current extraction and explicit review before reporting completion.
 - For DOCX, follow [DOCX sources](docx-sources.md) for inventory, selected-view rendering, occurrence mapping and completion.
 - Retain the returned `version` and exact sheet, slide, block or page locations; do not load the full location map.
@@ -39,4 +41,4 @@ Use this route for text, Markdown, code, Office files, HTML, spreadsheets, and P
 
 ## 4. Update the corpus
 
-Load `editorlm-corpus`, then report description and completion with the source version and policy-appropriate fields through `editorlm_update_source_record`. Do not edit the map or completion markers. If no unresolved content remains, immediately activate `editorlm-embedding` and embed the exact completed source paths before replying; do not offer embedding as a choice. Use Resolve Unclear Sources for remaining gaps without blocking valid canonical text: offer explicitly scoped embedding, or perform it when that scope was already selected. Keep the source incomplete until its actual obligations are resolved.
+Load `editorlm-corpus`, then report description and completion with the source version and policy-appropriate fields through `editorlm_update_source_record`. Do not edit the map or completion markers. Follow the workflow's Embedding scope rule, independently of source completion. Use Resolve Unclear Sources for remaining gaps without blocking valid canonical text. Keep the source incomplete until its actual obligations are resolved.

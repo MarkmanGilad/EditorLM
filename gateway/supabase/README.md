@@ -6,9 +6,9 @@ This folder contains the deployment material for the hosted EditorLM account, em
 
 The owner-executed fresh baseline replacement is verified. **Do not rerun the
 reset or apply the historical migration chain to this database.** Follow
-[Fresh Accounts Database Deployment](../../Docs/Accounts_and_Billing/07_Fresh_Database_Deployment.md)
+[the Project Book, chapter 7](../../Docs/Project_Book/07_Hosted_Services_Auth_and_Data.md)
 for its receipts and exact Auth configuration, and
-[Beta Operating Controls](../../Docs/Accounts_and_Billing/06_Beta_Operations.md)
+[its operator runbook](../../Docs/Project_Book/07_Hosted_Services_Auth_and_Data.md#operator-runbook)
 for independent activation, administrator bootstrap and alerts.
 
 The beta grants 2M embedding tokens to an eligible verified signup after approved

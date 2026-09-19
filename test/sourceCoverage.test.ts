@@ -311,6 +311,7 @@ test("status, estimate and repeated managed-source reads cannot create or renew 
   const source = "sources/law.txt", root = await fixture(source, "Law text\n");
   try {
     const registry = await readSourceRegistry(root), record = registry.sources[source]!;
+    delete record.lastProcessed.coverage; // Missing evidence must not be recreated by a read.
     applyManagedSummaryRequirement(record, { packageId: "medical.il-disability", packageVersion: "1.0.0", sourceVersion: "1", sha256: record.sourceSha256! });
     await saveSourceRegistry(root, registry);
     const service = new ManagedToolService(root, async () => {});
@@ -682,5 +683,25 @@ test('obsolete oversized HTML coverage directs re-extraction without returning e
     assert.equal(current.lastProcessed.coverage.adapter, 'html:4');
     assert.equal(current.lastProcessed.coverage.domains.length, 4);
     assert.equal(validCoverage(current.lastProcessed.coverage, 'html'), true);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+
+test("coverage publication waits for the active canonical owner before changing artifacts", async () => {
+  const { acquireRegisteredSourceOperation, finishRegisteredSourceOperation } = await import("../src/sources/sourceOperationRegistry.js");
+  const { sourceRevision } = await import("../src/shared/sourceState.js");
+  const source = "sources/owned.txt", root = await fixture(source, "Current literal text.");
+  try {
+    const submission = await request(root, source);
+    for (const domain of ["extraction", "completion"] as const) {
+      const record = (await readSourceRegistry(root)).sources[source]!;
+      const operation = (await acquireRegisteredSourceOperation(root, source, sourceRevision(record as any), domain,
+        { ownerId: "held-for-publication-test", ownerPid: process.pid }))!;
+      const before = await fs.readFile(path.join(root, ".editorlm/state/source-registry.json"), "utf8");
+      await assert.rejects(submitSourceCoverage(root, source, submission), /canonical writer is active/);
+      assert.equal(await fs.readFile(path.join(root, ".editorlm/state/source-registry.json"), "utf8"), before);
+      await finishRegisteredSourceOperation(root, domain, operation);
+    }
+    assert.equal((await submitSourceCoverage(root, source, submission)).coverageComplete, true);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });

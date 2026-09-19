@@ -16,275 +16,506 @@
 
 ## Role of the extension
 
-The TypeScript extension is the local orchestrator. It provides the small EditorLM UI, maintains local project structure and source registration, manages capability installation, owns the authenticated bridge to agent MCP processes, calls hosted EditorLM services, stores vectors locally, and invokes managed Python tools.
+The TypeScript extension (`editorlm.editorlm`, `package.json` version 2.3.1, entry `out/src/extension.js`, engine `vscode ^1.101.0`) is the local orchestrator of EditorLM. It owns:
 
-It does not reason about document content, choose workflow stages, write the user's document, or manage the agent's account. Those responsibilities remain with the selected agent and the managed workflow.
+- the small EditorLM UI: the Activity Bar panel, the Setup/Welcome page, the Getting Started page, the Account page, the capability setup page and the local PDF viewer;
+- the local project shell: `.editorlm/`, `sources/`, `work/`, root `user Skills/`, the host routers (`AGENTS.md`, `CLAUDE.md`), the host skill envelopes under `.agents/` and `.claude/`, the managed tools and templates;
+- source registration and the automatic local pipeline: the watcher, the registry (schema 2), source identity reconciliation, the automatic extraction queue and canonical publication of direct-text sources;
+- capability packages and agent-host setup (Codex / Claude Code), including the retained MCP runtime and host registrations;
+- the authenticated per-window bridge that every MCP server process uses to reach the extension, and the `ManagedToolService` that launches the managed Python tools;
+- the hosted clients: account website, embedding gateway, managed service (skills, workflow, tool guide, impairment schedule) and capability catalog;
+- automatic embedding maintenance for approved scopes and the local vector index (`.editorlm/index.sqlite`, schema 8);
+- the local, provider-free usage ledger shown on the Account page.
+
+It does not reason about document content, choose a workflow stage, write the user's documents or manage the agent's own account. Those responsibilities remain with the agent host and the managed skills ([Chapter 4](04_Managed_Skills_and_Agent_Hosts.md)). The MCP tool surface itself is described in [Chapter 6](06_MCP_and_Local_Tools.md#mcp-tool-catalog); this chapter covers the extension side of every tool it serves.
+
+The only runtime dependency is `@dqbd/tiktoken` 1.0.22 (exact local token counting). Everything else is Node built-ins (`node:sqlite`, `node:worker_threads`, `node:net`, `node:crypto`) and the VS Code API.
 
 ## Activation and lifecycle
 
-VS Code loads `out/src/extension.js` on startup completion and URI callbacks. `activate()` in `src/extension.ts`:
+VS Code activates the extension on `onStartupFinished` and on `onUri` (`package.json` `activationEvents`). It declares limited Restricted Mode support (`capabilities.untrustedWorkspaces.supported: true`): local source metadata registration and project setup work in an untrusted window; source processing, bridge calls and embedding require trust. `activate()` in `src/extension.ts` performs, in order:
 
-1. starts background local usage collection;
-2. detects Codex/Claude extension availability;
-3. registers the PDF custom editor;
-4. configures the dedicated EditorLM profile's assistant defaults and suppresses the Microsoft Welcome page when configured;
-5. creates the EditorLM account service;
-6. creates one authenticated per-window bridge;
-7. reconciles MCP registration for already initialized projects;
-8. registers URI handlers for local PDF pages, passwordless sign-in, and browser handoff;
-9. registers the EditorLM webview, commands, file watcher, and language/configuration listeners;
-10. upgrades only managed project assets and starts registration reconciliation when the workspace is initialized.
+1. starts the background local usage collector (`startUsageBackground`, first run after 15 s, then every 120 s) for the single trusted workspace folder;
+2. publishes the context keys `editorlm.codexAvailable` / `editorlm.claudeAvailable` from the installed extensions (`openai.chatgpt`, `anthropic.claude-code`) and re-evaluates them on `extensions.onDidChange`;
+3. registers the `editorlm.pdfView` custom read-only editor (`EditorLmPdfViewerProvider`);
+4. applies startup preferences: `suppressMicrosoftWelcome()` sets `workbench.startupEditor` to `none` when `editorlm.suppressMicrosoftWelcome` is true, and `configureEditorLmCopilotDefault()` re-enables the shared assistant surface (`chat.disableAIFeatures: false`) only inside the installer-created `EditorLM` profile (`src/core/editorLmProfile.ts`), guarded by the `editorlm.assistantPanelRestore.v2` global-state flag; built-in Welcome and walkthrough tabs are closed 250 ms later and whenever the tab set changes;
+5. creates `EditorLmAccountService` on `context.secrets` (SecretStorage);
+6. starts one authenticated bridge per window (`startEditorLmBridge`), writing a descriptor under `<application data>/EditorLM/mcp-bridges/bridge-<id>.json` and pruning dead descriptors;
+7. reconciles host MCP registration for an already initialized project (`applyInstallationMcpRegistration` for Codex, `applyClaudeMcpRegistration` for Claude Code, then `pruneUnreferencedMcpRuntimes`), offering **Reload now** when the Codex registration changed while Codex is active; a failure only shows "EditorLM local tools are unavailable";
+8. restores the interface locale from `workspaceState` (`editorlm.interfaceLocale`) for a workspace window, or English for an empty window, and creates the panel provider;
+9. handles a pending installer activation request (`handlePendingInstallerActivation`): focuses the EditorLM view, waits for MCP reconciliation, opens Setup when the account is not active, closes installer tabs (`<application data>/EditorLM/WELCOME.md` and Microsoft Welcome tabs) twice one second apart, then writes the activation receipt and removes the request;
+10. registers the `editorlm.myAccount` command and the URI handler for `/open-pdf`, `/account-browser-callback` and `/auth-callback` (`vscode://editorlm.editorlm/...`);
+11. creates the per-root embedding-maintenance coordinators (`SourceEmbeddingMaintenance`), woken by registry publication events, account changes, source resumption and workspace changes;
+12. builds the source-reconciliation state whose `onReconciled` hook calls `resumeAutomaticSourceWork` → `ManagedToolService.resumeSourceProcessing` and wakes embedding maintenance; granting Workspace Trust resumes pending work, and a workspace-folder change disposes queues and coordinators before resuming;
+13. schedules user-skill synchronization (300 ms debounce) for saves under `user Skills/`;
+14. registers the `editorlm.home` webview view, focuses it when no folder is open, and re-renders on `files.exclude` changes;
+15. for an initialized folder (either `AGENTS.md` or `.editorlm/PROJECT_MAP.md` exists) runs the startup upgrade chain: `migrateProjectMapName`, `upgradeProjectSubjectStartGuidance` (managed assets, templates, tools, work log, `.gitignore`), `upgradeProjectEditorAssociations`, `ensureCleanProjectFileVisibility`, `registerMedicalSource`, `processExistingBasicTextSources` and one reconciliation pass;
+16. creates the `**/*` file-system watcher; usage-storage paths (`.editorlm/usage.sqlite*`, `query-usage.jsonl`, `project-identity.json`) are ignored; every other event refreshes the panel, schedules user-skill synchronization, wakes embedding maintenance when `.editorlm/state/source-registry.json` changed, and schedules source reconciliation for paths under `sources/`;
+17. registers the remaining commands (see below);
+18. after `welcomeStartupDelayMs` (750 ms) reopens an unfinished capability setup (`hasPendingCapabilitySetup` / `hasIncompleteCapabilitySetup`) or the Setup page when `shouldShowWelcome` holds (project not initialized or usage consent not accepted).
 
-The extension supports one workspace folder per window for managed operations. Multi-root requests fail explicitly. Multiple separate EditorLM windows are supported by bridge descriptors and exact workspace identity.
+Disposal clears timers, disposes the source reconciliation state and all processing queues (`disposeSourceProcessingQueues`), disposes maintenance coordinators, terminates usage workers, closes the bridge server and removes its descriptor.
+
+The extension supports exactly one workspace folder per window for managed operations: `getWorkspaceRoot()` returns a root only when `workspaceFolders.length === 1`, and the bridge rejects multi-root windows with `multi_root_workspace_unsupported`. Several EditorLM windows run in parallel; each has its own bridge descriptor, and MCP clients pick the descriptor whose workspace identity matches (`src/shared/workspaceIdentity.ts`). The uninstall hook (`vscode:uninstall` → `out/src/integrations/uninstall.js`) runs `cleanupInstallation` without VS Code, account or network access.
 
 ## User interface
 
-The extension contributes one Activity Bar container and `editorlm.home` webview. Before initialization, setup/welcome pages collect acknowledgements, account state, language, agent/capability selection, and folder choice. After initialization, the panel shows only account information and source-registration counts.
+### Contribution points
 
-Webviews use fresh CSP nonces, escaped dynamic values, bounded message contracts, and state-preserving data patches. Routine balance/count updates do not replace the whole document or steal focus. English and Hebrew interface localization is project-window scoped; conversation and artifact languages are separate project settings.
+| Contribution | Value |
+| --- | --- |
+| Activity Bar container | `editorlm-activitybar` ("EditorLM", `media/editorlm.svg`) |
+| View | `editorlm.home`, webview, always visible |
+| Custom editor | `editorlm.pdfView` ("EditorLM PDF Viewer"), `*.pdf`, priority `default` |
+| Command Palette `when` | the four host tool commands appear only when `editorlm.codexAvailable` / `editorlm.claudeAvailable` is set |
 
-The extension also supplies:
+Commands (all titled `EditorLM: …`):
 
-- a local Account page with balance, history, credit request, My Account, refresh, and sign-out routes;
-- a localized Getting Started page;
-- a managed capability setup/settings page;
-- a custom PDF viewer that applies exact requested pages after PDF.js is ready;
-- commands for setup, account, host tool enable/disable, and legacy structure simplification.
+| Command | Effect |
+| --- | --- |
+| `editorlm.initializeProject` | Opens capability setup (`openCapabilitySetup`) with the native folder chooser. |
+| `editorlm.manageCapabilities` | Opens the capability setup/settings page (optionally reusing the Setup panel). |
+| `editorlm.openWelcome` | Opens the Setup page (`editorlm.welcome`). |
+| `editorlm.gettingStarted` | Opens or reveals the localized Getting Started page. |
+| `editorlm.signOut` | Serialized sign-out/account switch (`createSignOutAction`): signs out, closes capability setup, resets locale to English, clears the sign-in form and the pending setup draft, reopens Setup. |
+| `editorlm.myAccount` | Browser handoff to the account website (`startBrowserLink("account")`) with a "Connecting to EditorLM" progress notification. |
+| `editorlm.testEmbeddingGateway` | Developer diagnostic: after a modal confirmation sends one fixed sentence to the embedding gateway and reports dimensions and usage. |
+| `editorlm.enableCodexTools` / `editorlm.disableCodexTools` / `editorlm.enableClaudeTools` / `editorlm.disableClaudeTools` | Dispatch `enable`/`disable` of `provider.codex` / `provider.claude-code` through `CapabilityService` and open the setup page to show progress. |
+| `editorlm.openPdfAtPage` | Opens a project-relative PDF at an exact page in the managed viewer. |
+| `editorlm.simplifyProjectStructure` | Migrates a layout-1 project (`base/`, `examples/`, `templates/`, `draft/`, `deliverables/`) to layout 2 (`sources/starter`, `sources/examples`, `sources/templates`, `work/`) after a modal preview; refuses path conflicts; then restores workflow defaults, refreshes the project map and re-registers sources. |
+
+Settings (`contributes.configuration`):
+
+| Key | Scope | Default | Purpose |
+| --- | --- | --- | --- |
+| `editorlm.supabaseUrl` | machine | `https://kggaqypblwbpttlovtns.supabase.co` | Hosted account/gateway origin (pinned; other values are rejected by `trustedServiceUrl`). |
+| `editorlm.supabasePublishableKey` | machine | `sb_publishable_…` | Publishable key sent as `apikey`; not a provider key. |
+| `editorlm.skillServiceUrl` | machine | `https://skills.editorlm.com` | Managed-service origin (pinned). |
+| `editorlm.suppressMicrosoftWelcome` | window | `true` | Hide/close VS Code's built-in Welcome while EditorLM handles setup. |
+| `editorlm.pdfDefaultZoomValue` | resource | `auto` | Default zoom of the local PDF viewer. |
+| `editorlm.pdfSidebarViewOnLoad` | resource | `0` | PDF sidebar mode on load. |
+
+### The EditorLM panel
+
+`EditorLmPanelProvider` (in `src/extension.ts`) renders `src/ui/panel.ts`. Each render computes an initialization snapshot (`.editorlm/PROJECT_MAP.md` exists), usage consent, the account display state, the source inventory (`collectSourceInventory` over `findFiles("**/*")`) and the registration summary (`getBasicProcessingSummary`). Two signatures control updates: the render signature suppresses identical renders, and the **layout key** (`getPanelLayoutKey`) decides whether the document is replaced or only patched. Only layout/account transitions (locale, initialization, account state, staleness, empty balance, sign-in form revision) replace the HTML; live counters and balance text are pushed as a `panel-data` message and patched into `data-panel-text` nodes and metric cells without touching focus or disclosure state. The webview stores only `details` disclosure preferences through `vscode.setState`. Every document carries a fresh CSP nonce, `default-src 'none'`, escaped dynamic values and a bounded message contract (`PanelAction` = `open-setup`, `open-welcome`, `start-sign-in`, `sign-in-email-changed`, `sign-out`, `my-account`, `refresh-account`, `account-menu`, `help`).
+
+Panel contents, top to bottom:
+
+1. `Project: initialized / not initialized`.
+2. Account status line: `EditorLM account: registered` for `active`; otherwise a warning for `unconfigured`, `invited`, `suspended`, `closing`, `deleted`, `missing` (English-only message from `src/ui/signOut.ts`), `unavailable` (with a detail for `editorlm_account_refresh_busy`, `editorlm_account_refresh_timeout`, `editorlm_account_configuration_invalid` / `editorlm_account_response_invalid`) or `signed-out`.
+3. The "Check your email to finish registration" notice while a sign-in mail is pending.
+4. The primary action: **Review Usage Terms** (consent missing), **Settings** (`open-setup`, initialized project with an active account), the inline sign-in form (`src/ui/signInForm.ts`; e-mail validation, Enter submits, busy/retry state, focus and draft preserved across refreshes) when signed out, or **Retry connection** when unavailable.
+5. The **Ask the agent how to continue** direction (initialized project with consent). The panel never chooses a workflow stage or shows workflow prompts.
+6. Embedding balance (`getAccountBalanceHtml`): available tokens = allowance − used − reserved, a **Balance details** disclosure with used/reserved/updated, a `Last known balance — not refreshed` warning with the last-updated time when the snapshot is stale, and a zero-balance notice ("Running out of tokens does not disable managed skills"). A snapshot expires five minutes after fetch; the webview arms a timer that requests `refresh-account` at expiry (bounded to 300 s); an outage shows the stale warning and never polls.
+7. **File registration** counts: Source files, Registered, Pending registration, Registration failures, No built-in converter, Conflicting source names, Possible files outside `sources`, Excluded files (see [Source registration](#source-registration-and-processing-state) for how they are computed).
+8. Footer: **Help** (Getting Started), **Settings** (capability setup, active account only) and **Account** (opens the Account page; hidden when signed out or unconfigured).
+
+The interface is English or Hebrew (RTL) per window (`src/ui/interfaceLocale.ts`); the locale is chosen in capability setup and persisted in `workspaceState`, never globally. Conversation, document and OCR languages are separate project settings.
+
+### Setup / Welcome page
+
+`openWelcome` creates the `editorlm.welcome` panel ("EditorLM Setup"), rendered by `src/ui/welcome.ts` from `{workspaceOpen, initialized, accountState, usageConsentAccepted, signInEmail, signInForm, interfaceLocale}`. It walks the gates in order: the two usage acknowledgements (local tools including embedding and semantic search; EditorLM token allowance — accepted together through `acceptUsageConsent`, schema 3, `<application data>/EditorLM/state/usage-consent.json`), then account sign-in (inline e-mail form, "Check your email" with Spam/Junk guidance, `invited`/`suspended`/`closing`/`deleted`/`missing`/`unavailable` branches), then **Continue setup** (no folder or folder not initialized). When a folder is initialized, the account is active and consent is accepted, the page disposes itself and opens Getting Started instead. Renders are signature-guarded so background refreshes do not replace a form being typed into. `startSetup` hands the same tab to capability setup (`editorlm.manageCapabilities` with `reusePanel`).
+
+### Getting Started, Account page, capability setup
+
+- **Getting Started** (`editorlm.gettingStarted`, `src/ui/gettingStarted.ts`): a static localized orientation page (where each file goes, the recommended workflow, "ask the assistant how to continue") that re-renders on locale change and closes on its **Close** button.
+- **Account page** (`editorlm.account`, `src/ui/accountPage.ts` + `src/ui/accountUsage.ts`): signed-in e-mail (pushed as `account-email` messages, revision-guarded), **My Account** (browser handoff), **Refresh balance**, **Sign out or change account**, and the local project usage table (`attachAccountUsage`, refreshed on `usage-ready`/`refresh-usage` and every 120 s while visible). Actions are serialized with a busy flag and report `action-finished` with a localized error on failure. `retainContextWhenHidden` keeps the table when the tab is hidden.
+- **Capability setup / project settings** (`src/ui/capabilitySetup.ts`, driven by `src/integrations/capabilityIntegration.ts`): languages (interface English/Hebrew; chat and document English/Hebrew/French), optional OCR languages ("English + Hebrew included"), agent host cards (`provider.codex` "Uses your ChatGPT account", `provider.claude-code` "Uses your Claude account"), optional packages (`medical.il-disability`), the project-folder step, a confirmation block (release titles, versions, byte total, project, host consent text) and a progress block (state, effects, host verification rows, connection help). Messages come from `src/ui/capabilityMessages.ts`; arbitrary exception text is never displayed.
+
+### Local PDF viewer and evidence links
+
+`EditorLmPdfViewerProvider` (`src/integrations/pdfViewer.ts`) serves the packaged PDF.js viewer from `resources/pdf-viewer/assets/pdf.js/web/viewer.html` inside a webview restricted to the document directory and the viewer root, with `editorlm.pdfDefaultZoomValue` / `editorlm.pdfSidebarViewOnLoad` applied. A document watches its own file for change/delete. Exact-page opening is a two-step protocol: `prepareOpenAtPage(uri, page)` records a request id, the tab is opened with `vscode.openWith` on a URI carrying `editorlmPdfView`, `request` and `page` query values (so each citation gets its own tab beside the editor), and the page is applied only after the viewer reports readiness; stale requests expire after 30 s and are logged to the "EditorLM PDF Navigation" output channel.
+
+Evidence links are identity-bound: `vscode://editorlm.editorlm/open-pdf?sourceId=…&versionId=…&page=N` (plus `canonicalRevision` for canonical-line citations; `path` is a hint only). `handlePdfPageUri` resolves them through `resolvePdfEvidenceLink` (`src/sources/pdfEvidenceLink.ts`): `current` opens the page; `path_only` warns that identity cannot be verified and offers **Open file**; a deleted identity refuses with "The document referenced by this link was deleted."; `version_changed` offers **Open current document**, which deliberately opens page 1 of the current version. `openPdfAtPage` refuses any path listed in `unresolvedIdentities`. The same opener serves the agent tool `editorlm_open_source_page` through the bridge (`SourcePageOpener`).
 
 ## Project setup and managed assets
 
-Initialization validates a local safe folder, writes `.editorlm/PROJECT_SETTINGS.md`, creates layout-version folders, adds `.editorlm/` to `.gitignore`, preserves existing user settings, installs managed tools/templates, creates a stable usage-only project identity, and renders host-specific project assets.
+`initializeProject` (`src/project/projectInitializer.ts`) runs after capability setup chose a safe folder (`prepareSetupFolder`, `src/project/setupFolder.ts`: an existing, empty or already-EditorLM local folder outside the application data root, the extension root, `~/.vscode`, `SystemRoot` and Program Files). It:
 
-Project asset publication is ownership-aware. Routers, skill envelopes, and capability assets have hashes/receipts. Existing different files cause a collision rather than being overwritten. Updates remove only unchanged files that EditorLM previously owned. User skills and user work are preserved.
+1. creates `defaultProjectFolders` (`sources`, `work`, `.editorlm`, `.editorlm/knowledge/corpus`, `.editorlm/processed`, `user Skills`, `.editorlm/state`, `.editorlm/templates/defaults`, `.editorlm/tmp`, `.editorlm/tools`, `.agents/skills`, `.vscode`) — new projects always use layout version 2;
+2. creates the usage-only project identity `.editorlm/project-identity.json` (never replaced, failure tolerated);
+3. adds `.editorlm/` to `.gitignore` when not already ignored;
+4. writes `.editorlm/PROJECT_SETTINGS.md` (`src/core/projectSettings.ts`: `conversation_language`, `artifact_language`, `ocr_languages` (default `eng,heb`), `layout_version`, configured paths and language rules; language updates preserve every other byte) and removes legacy `.editorlm/state/project-settings.json`;
+5. refreshes managed project assets, writes `.editorlm/WORK_LOG.md` if missing, copies the 25 managed Python tools, copies `Hebrew-Template.docx/.dotx` to `.editorlm/templates/defaults/`, creates root `user Skills/`, and writes `.vscode/settings.json`.
 
-Workspace settings establish:
+`refreshManagedProjectAssets` (`src/project/projectAssets.ts`) is ownership-aware:
 
-- Explorer hiding for internal EditorLM trees;
-- read-only patterns for managed routers, envelopes, tools, templates, and retained law data;
-- editor associations for Markdown, PDF, HTML, DOCX, XLSX, and PPTX;
-- disabled Office-viewer MCP duplication and external Google-font loading.
+- **Routers.** `AGENTS.md` (Codex) and `CLAUDE.md` (Claude Code; the same body with `AGENTS.md`→`CLAUDE.md` and `.agents/skills`→`.claude/skills` substitutions) are rendered from `resources/project-shell/AGENTS.md` for the hosts recorded in `.editorlm/state/capabilities.json`. Each router has a receipt `.editorlm/state/<codex|claude>-router.sha256`; a differing existing file that EditorLM does not own raises `<kind>_router_collision`; removing a host deletes the router only when it still matches the receipt. On upgrade a legacy router is archived once to `.editorlm/migrations/AGENTS.legacy.md`.
+- **Skill envelopes.** For every selected host and every core skill declared by the signed `editorlm.core` release, the stub from `resources/project-shell/skills/stubs/<name>/SKILL.md` is rendered to `.agents/skills/editorlm-<name>/SKILL.md` (Codex) or `.claude/skills/editorlm-<name>/SKILL.md` (Claude Code); skills declared by other enabled packages (medical) get a generated envelope whose first action is `get_skill` with the exact name. `editorlm-github-projects` is prebundled but activated only when the signed core metadata declares it. Ownership is tracked in `.editorlm/state/managed-skill-stubs.json` (schema 2, `envelopeFormatVersion 2`, per envelope path/hash/host/package/release). A differing file that is not receipt-owned is a collision; retired envelopes are removed only when their hash still matches; an `editorlm-*` skill directory without a manifest entry raises `managed_skill_manifest_missing`; a declared/bundled mismatch raises `capability_skill_declaration_mismatch`; missing core state raises `capability_state_repair_required` (except during transaction rollback). The legacy `.editorlm/skills/defaults/` tree is removed.
+- **User skills.** `syncUserSkillEnvelopes` (`src/project/userSkills.ts`) reads root `user Skills/<name>/SKILL.md`, requires a YAML header whose `name` equals the directory name and a `description`, and writes receipt-owned discovery stubs into the host skill trees pointing back to the user file ("The source file is user-owned; do not modify it"). Invalid skills are preserved and reported once as "not ready for agent discovery". Synchronization is queued per project and debounced 300 ms after saves.
+- **Project map.** `.editorlm/PROJECT_MAP.md` is rendered from `resources/project-shell/PROJECT_MAP.md` with layout placeholders (`work/PROJECT_SUBJECT.md`, `work/<document-id>.PLAN.md`, `sources/starter/` …) and the private Python command for the platform, then appended with the capability section (`capabilityMapSection`: hosts, enabled releases, reload pending, "This local record is not proof of current service entitlement").
+- **Tools.** `refreshManagedTools` copies the 25 managed Python assets ([Chapter 6](06_MCP_and_Local_Tools.md#managed-python-tools)) into `.editorlm/tools/` and deletes the retired `extract-html.py` / `build_hebrew_docx.py` only when their content hash matches a known shipped version; `.editorlm/tools/README.md` is removed.
+
+Workspace settings (`writeWorkspaceSettings`) establish:
+
+- `files.exclude` for EditorLM-owned trees (`editorLmFileExclusionKeys` in `src/project/projectFileVisibility.ts`: `.editorlm`, `.agents`, `.claude`, `.vscode`, `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, `.gitignore`, the `.editorlm/*` subtrees and `editorlm-*` skill folders); `clean` mode on first initialization, `preserve` on upgrades; `getProjectFileVisibilityState` reports `clean` / `show-editorlm` and whether inherited settings limit the result;
+- `files.readonlyInclude` for routers, `.editorlm/PROJECT_MAP.md`, managed skill envelopes, `.editorlm/tools/**`, `.editorlm/templates/defaults/**` and `.editorlm/law/**` (`editorLmReadOnlyKeys`);
+- `workbench.editorAssociations`: `*.md`/`*.markdown` → `editorlm-rtf-markdown-editor.editor`, `*.pdf` → `editorlm.pdfView`, `*.html`/`*.htm` → `workbench.editor.browser`, `*.docx`/`*.xlsx`/`*.pptx` → `ooxmlViewer.*Editor`, with migration of the older `vscode.markdown.preview.editor`, `rtf-markdown-editor.editor` and `office-viewer.*` values;
+- `ooxmlViewer.useGoogleFonts: false` and `ooxmlViewer.mcpServer.enabled: "never"` unless the user set them.
+
+`restoreEditorLmWorkflowDefaults` and `upgradeProjectSubjectStartGuidance` repeat the asset/tool/template refresh for existing projects; user skills and everything under `work/` and `sources/` are never touched. Layout version is read from `PROJECT_SETTINGS.md` (`readProjectLayoutVersion`, falling back to the legacy JSON, else 1).
+
+When the medical capability is enabled, `registerMedicalSource` (`src/capabilities/medicalSource.ts`) publishes the signed retained law text `.editorlm/law/impairment-schedule/DisabilityStatue.html` as an ordinary source at `sources/regulations/DisabilityStatue.html` (or the digest-qualified name when that path holds other bytes), by exclusive atomic link, and registers it with the managed source identity (`readManagedSourceIdentities`), which imposes the managed summary waiver.
 
 ## Source registration and processing state
 
-A workspace-wide file watcher schedules reconciliation with short coalescing. Only canonical evidence paths beneath `sources/` enter registration. Direct text sources receive local canonical publication. Convertible and visual sources receive metadata/readiness state until an approved managed operation processes them.
+This section describes the extension side of Automatic Parsing; the registry contract, the four domains, Python publication and the agent tools are in [Chapter 3](03_Technical_Architecture_and_Repository.md#source-lifecycle-and-local-data-contracts) and [Chapter 6](06_MCP_and_Local_Tools.md).
 
-The implementation detects:
+### Watcher and reconciliation batching
 
-- supported, unsupported, excluded, and likely misplaced files;
-- source path spellings that collide on a case-insensitive platform;
-- temporary Office files;
-- source changes and stale derived artifacts;
-- current/invalid canonical text, location maps, summaries, and registered waiver policy;
-- duplicate content fingerprints;
-- unresolved OCR review pages.
+The single `**/*` watcher feeds `scheduleSourceReconciliation` (`src/sources/sourceReconciliation.ts`). Only paths equal to `sources` or under `sources/` are recorded (as `upsert` or `remove`); the pending map is coalesced with a **750 ms** timer, and batches run serially on one promise chain. A batch is skipped when the folder holds no `AGENTS.md`. Events are hints only: `processWatchedSourceChanges` (`src/sources/basicProcessing.ts`) treats a batch as *ordinary* when every path is a known registered file, and as *structural* when it contains removes, unknown paths, folders, or when the batch is empty but absences are pending. Ordinary batches register only the named paths; structural batches collect the settled inventory of `sources/` and run identity reconciliation before registering new or hinted paths.
 
-`sourceRegistry.ts` is the main state engine and corpus renderer. `basicProcessing.ts` is the automatic registration path. `ManagedToolService` is the approval-bound execution boundary used by MCP.
+Deletion uses a separate **60 s absence window** (`graceMs: 60_000`, `missingSince` map): a file that disappears is not committed as deleted until it has been absent for a minute, so a delete-and-recreate or a rename reported as create-before-delete keeps its identity. An absence timer re-runs reconciliation when the earliest window expires. After every batch the `onReconciled` hook resumes automatic source work and the panel refreshes. Errors surface as the VS Code message "EditorLM could not update the local source registry: …".
+
+On project open `processExistingBasicTextSources` scans `sources/` once (`collectSupportedSourcePaths`), reconciles identities and registers every supported path. Registration excludes `sources/starter`, `sources/examples`, `sources/templates`, `sources/excluded` (reserved, `src/core/projectLayout.ts`), temporary Office files (`~$…`, `.~lock…`) and never inspects `work/`. A populated reserved folder triggers one notice per folder ("Files under sources/<folder>/ are not evidence"), recorded in `.editorlm/state/project-notices.json`.
+
+### Registration and the direct-text route
+
+`processBasicTextSourceAttempt` runs under `withRegistryLock` (`.editorlm/state/source-registry.lock`, shared with Python, 30 s → `registry_busy`) and is metadata-only when the record's baseline matches size and mtime (within 1 ms); managed summary policy is still re-applied. Otherwise the file is hashed. Direct-text sources (Markdown, `.txt`, code and structured-text extensions from `src/shared/sourceFormats.ts`) are published in the same write: the file is its own canonical text (`canonicalTextSha256 = sourceSha256`, `kind: "text-validated"`, character/line/estimated-token counts, a `markdownImageInventory` for Markdown, and a literal `directTextCoverage`). Stability is enforced outside the lock (`observeStableSource`, `src/sources/sourceFileStability.ts`: two stat samples 200 ms apart, hash, third stat, four attempts with growing waits) and re-checked before and after reading; a source that keeps changing ends as `failed` with an explicit note and succeeds on the next registration. Every new content version calls `advanceSourceVersion`; a change that supersedes a direct-text correction records `supersededCorrection` and marks navigation stale. Failures allocate a version only when bytes were observed; otherwise only `.editorlm/state/processing-log.jsonl` receives the error. `saveSourceRegistry` validates the record, projects domain states (`src/sources/sourceStatePublication.ts`), publishes by atomic rename with a `.bak` and re-renders the corpus map.
+
+Non-direct formats (HTML, RTF, CSV, XLS/XLSX, PDF, DOCX, PPTX, notebooks, images) receive metadata (`kind: "metadata-recorded"`) and readiness state; their canonical text comes from the automatic extraction queue.
+
+### Identity reconciliation
+
+`reconcileSourceIdentities` (`src/sources/sourceIdentity.ts`) applies the identity rules of [Chapter 3](03_Technical_Architecture_and_Repository.md#source-identity-versions-and-reconciliation) to the settled inventory, never to event order. The extension-side mechanics: a content change at the same path (including recreation inside the 60 s window) calls `advanceSourceVersion`; a unique `sourceSha256` + format match reconnects the identity at the new path through `relocateSourceArtifacts` (new bound metadata snapshots under `.editorlm/processed/identity-<uuid>/`; old files, original and summary directory untouched) and `relocateRegisteredIndexSources` (`src/embedding/indexIdentity.ts`) for the index paths, flagging missing or damaged artifacts in `relocationRecovery` (`processing_recovery_needed`); ambiguous matches create the `unresolvedIdentities` inquiry that `resolveSourceIdentity` closes only with the exact inquiry revision and unchanged bytes (an identical retry is idempotent); after the absence window `removeRegistryPaths` moves the full record to `deletedSources[sourceId]` and journals the removal.
+
+### Automatic extraction queue
+
+After each reconciliation, on project open, on trust grant and on workspace change, `resumeAutomaticSourceWork` (`src/sources/automaticSourceExtraction.ts`) checks that the root is the single trusted workspace and initialized (`capabilities.json` valid), then `ManagedToolService.resumeSourceProcessing` calls `enqueueAutomaticSourceExtraction` and wakes the project's queue. A request is recorded for every registered evidence source that is supported, not direct-text, not under inquiry, whose current version's `extraction` is `pending`, that has no current canonical text (or needs relocation recovery) and has no request for the current version already: processor `ocr` for PDF and images, `extract` for everything else. OCR languages come from `ocrLanguageSelection`, else a previous request or publication, else project settings (`sourceOcrLanguages`). File-system errors and `source_registration_pending` for one source never delay the others.
+
+Requests live on the source record (`extractionRequest`, `src/sources/sourceProcessingRequests.ts`: `id`, identity/version/hash binding, `requestedAt`, `processor`, `mode` `ocr`/`agent_vision`/`agent_vision_pages`, `languages`, `pages`, `notebookLimits`, `operationId`); an identical request coalesces, new input replaces a queued target but never a running run's right to publish, and enqueuing sets extraction `pending` "Extraction is queued for local processing." unless a worker is active. Agent requests (`editorlm_start_source_ocr`, `editorlm_extract_source`) enter the same queue through `queue.submit`, which returns `queued` or `started`.
+
+`SourceProcessingQueue` (`src/sources/sourceProcessingQueue.ts`, one per resolved project root in `processingQueues`) is scheduling only; ownership is authoritative in the registry (`activeOperations`). Its pump order — interrupted-operation recovery, stale-worker abort, `requestedAt` walk, stability sampling, slot acquisition under the lock with the two-heavy-operation limit, retry backoff and bounded failure — is owned by [Chapter 6](06_MCP_and_Local_Tools.md#automatic-processing-queue-and-ownership). The extension side is the worker launch, `ManagedToolService.runQueuedSource`: the private Python (`%LOCALAPPDATA%\EditorLM\runtime\python-3.12.10\Scripts\python.exe` or `~/Library/Application Support/EditorLM/runtime/python-3.12.10/bin/python3`) executes `.editorlm/tools/extract-source.py` or `ocr-source.py` with `--source`, `--languages`, `--agent-vision[-pages]`, `--notebook-output-limits`, environment `EDITORLM_MANAGED_RUNTIME`, `EDITORLM_MANAGED_RUNTIME_VERSION` (exact `3.12.10` pin, checked by `runtime_guard.py`), `EDITORLM_SOURCE_OPERATION` (the ownership token Python verifies before publishing) and `OMP_THREAD_LIMIT=1`; timeouts are 15 min for OCR and 2 min for converters, `SIGKILL` on abort, stderr bounded to 64 KiB and reduced by `managedProcessDiagnostic`. `finishRegisteredSourceOperation` releases only its own operation, publishes `failed` with the diagnostic and `lastAttempt.errorCode`, and never overwrites a newer version. Disposal aborts workers, keeps ownership until the process closes and preserves unpublished requests. `ocrJob()` projects `running` (with `ownerPid`), `queued` or `failed` from the registry for status reads; there are no separate job files.
+
+Canonical publication for these formats happens in Python (`registry_state.py`) under the same lock; the extension re-reads the registry, re-renders the corpus map (`refreshCorpus`) and, on the next reconciliation or registry-file event, wakes embedding maintenance.
+
+### State publication and readiness
+
+`synchronizePublishedSourceState` (`src/sources/sourceStatePublication.ts`) is called by registry writers under the lock and projects the committed `lastProcessed`/coverage into the four domains: extraction `finished`; completion `not_required` when coverage shows no gaps and no review items, `finished` when a review actually took place (`hasRecordedSourceReview`), otherwise `pending` with `pendingCompletionNote` ("Mandatory review remaining: OCR pages N; visual occurrences M …") plus the PDF `scanDetectionNote`; summary reconciled by `synchronizeSummaryState` (`not_required` under a valid waiver, `finished` while the registered summary matches). `inspectCanonicalTextReadiness` (`src/sources/canonicalTextReadiness.ts`) is the single read-only readiness check used by text reads, quotes, embedding and search: current canonical text bound to the current version and a valid location map, returning `usableText`, entries and a `reviewState` — a pending summary, open review or coverage gap does not block; a changed original, broken fingerprint or relocation recovery does. Status reads never write; only `refresh: true`, publications and completion gates persist (`inspectSourceReadiness` vs `refreshSourceReadiness` in `src/sources/sourceRegistry.ts`).
+
+### Panel counts
+
+`collectSourceInventory` (`src/sources/sourceDiscovery.ts`) classifies workspace paths: `unprocessed` (supported evidence paths), `unsupported` (no built-in converter), `needsPlacementReview` (likely sources outside `sources/`, excluding known top-level folders, generated Markdown and reserved root files), `excludedCount` (reserved folders) and `pathCollisions` (spellings that collide on a case-insensitive file system). `getBasicProcessingSummary` counts, over supported plus unsupported paths, `registered` (record with `lastProcessed`), `failed` (`lastAttempt.outcome === "failed"`) and `pendingRegistration` (the remainder). The panel therefore shows only registration facts; domain states, review queues, approvals and queue positions are visible through the agent tools and the derived `CORPUS_MAP.md`.
 
 ## Capabilities and host setup
 
-Capability setup is a transactional state machine: awaiting confirmation, downloading, verifying, applying, awaiting host reload, completed, cancelled, or failed. The manager resolves dependencies, validates signed releases, stages assets, applies package-specific effects, journals progress, and resumes or repairs without repeating committed work.
+Capability packages ([Chapter 3](03_Technical_Architecture_and_Repository.md#capability-architecture), [Chapter 7](07_Hosted_Services_Auth_and_Data.md#managed-skill-capability-and-schedule-service)) are `editorlm.core`, `provider.codex`, `provider.claude-code`, `medical.il-disability` and OCR-language packages such as `ocr.fra`. The extension side:
 
-Core, provider, medical, and OCR-language packages are independent. The service installs or removes routers, envelopes, MCP registrations, retained law sources, and OCR data according to the package contract. Host changes are replacement-first: the new host must be configured before the last working host is removed.
-
-Codex registration updates only the receipt-owned TOML section and preserves unrelated configuration. Claude registration updates only the receipt-owned project `.mcp.json` entry. Retained runtime versions are tracked and pruned only when no installation references them.
+- **Contracts and trust** (`src/capabilities/contracts.ts`, `signatures.ts`, `trust.ts`): signed envelopes `{schemaVersion 1, keyId, payloadBase64, sha256, signatureBase64}` verified with the Ed25519 keys in `resources/capability-trust.json`; strict validation of ids, versions, dependencies, assets, skills, translations, targets and component types (`managed-skills`, `managed-data`, `project-assets`, `provider`, `node-handler`, `ocr-language`, all `@1`).
+- **Catalog client** (`src/gateway/capabilityGatewayClient.ts`): `/v1/capabilities/catalog`, `/resolve`, `/authorize`, `/assets/{id}/{version}/{path}` on the pinned managed-service origin, no redirects, bounded bodies, local re-resolution (`src/capabilities/resolver.ts`) and signed response identity checks.
+- **Manager** (`src/capabilities/manager.ts`): a transactional state machine per operation — `awaiting_confirmation`, `downloading`, `verifying`, `applying`, `awaiting_host_reload`, `completed`, `cancelled`, `failed` — with a journal, a profile-wide installation lock, staged downloads (`download.ts`, path/size/SHA-256 checks), cached releases under `<application data>/EditorLM/capabilities/<id>/<version>/` with `envelopes/<id>@<version>.json` (`state.ts`, re-verified on use, explicit repair), and resume/repair without repeating committed work.
+- **Service** (`src/capabilities/service.ts`): the agent-facing `editorlm_manage_capabilities` / `editorlm_add_ocr_language` boundary (actions `status`, `catalog`, `install`, `enable`, `disable`, `update`, `repair`, `resume`; no URLs, commands or approval booleans accepted). Package effects: `provider` → host registration (replacement-first: a new host is configured before the last working one is removed; `restartRequired` and `pendingProvider` until the host reloads); `project-assets` → receipt-owned files under `.editorlm/law/` or `.editorlm/packages/` (`ownedAssets.ts`: safe targets, backups, rollback, commit); `ocr-language` → `<language>.traineddata` into the private Tesseract `tessdata` (`…/EditorLM/runtime/ocr/tesseract-5.5.3/tessdata`) verified by `verifyOcrLanguage` (`tesseract --list-langs`, never a shell); `node-handler` → the medical `sourceExtractor` used by `extractLawProvision`. Disabling an OCR language package is refused (`ocr_language_disable_unsupported_use_source_language_selection`); languages are selected per source instead.
+- **Project state** (`src/capabilities/projectState.ts`): `.editorlm/state/capabilities.json` schema 1 — `hosts` (one or two of `codex`, `claude-code`), `enabled[id] = {version, enabledAt, operationId, skills[]}`, `pendingReload`, `lastOperationId`. Every bridge call requires it (`capability_project_not_configured`), and a host not listed gets `capability_provider_not_enabled`.
+- **Setup UI** (`src/integrations/capabilityIntegration.ts`, `setupDefaults.ts`, `setupDraft.ts`, `setupProgress.ts`): defaults derived from the account and project (stable revision fingerprint), a pre-folder draft in `globalState` (`editorlm.pendingCapabilitySetup`, expiring and project-bound), a native modal confirmation listing releases, download size, project and the per-host consent text (`acceptHostConsent` adds `hosts.<host>.accountAndToolsAccepted` to the consent file), progress polling (`readSetupProgress`), and host verification after `awaiting_host_reload`: `verifyInstalledHostSetup` reads the registration back and `probeMcpRuntime` launches the trusted runtime over stdio (`initialize` with protocol `2025-06-18`, `tools/list`, `editorlm/setup-check`, 15 s deadline, 1 MB cap) — never a command read from configuration.
+- **Host registration.** Codex: `src/integrations/codexMcpConfig.ts` owns exactly the `[mcp_servers.editorlm]` TOML section (`command` = private Node, `args` = `[server.js, "--bridge-registry", <registry>]`, `startup_timeout_sec = 30`, and `[mcp_servers.editorlm.tools.<tool>] approval_mode = "approve"` for the 28 tools in `editorLmMcpTools` plus `search_impairment_schedule` with medical); `codexMcpOwnership.ts` applies it with backup, lock, adoption of the exact legacy 1.3.17-era section and conservative recovery; `codexMcpRegistration.ts` exposes enable/disable/refresh. Claude Code: `claudeMcpConfig.ts` merges/removes one receipt-owned `mcpServers.editorlm` stdio entry (`args` add `--agent-host claude-code --project-root <project>`) in the project `.mcp.json`; `claudeMcpRegistration.ts` persists it under a lock; `claudeSetup.ts` checks trust, initialization, consent and the `anthropic.claude-code` extension. Both are reconciled on every activation.
+- **Runtime** (`src/integrations/mcpRuntime.ts`, `nodeRuntime.ts`): the compiled server is retained per extension version under `globalStorage/mcp-runtimes/<version>/` (folders `mcp`, `embedding`, `gateway`, `shared`, `core`, `tools`, `sources`, a standalone `integrations/` cleanup set and the bundled `@dqbd/tiktoken`), marked by a `complete` file and pruned only when no registration references it. The Node executable must be a consented private runtime with `node:sqlite` (integrity receipt checked; no download).
+- **Registration inventory** (`src/integrations/registrationInventory.ts`): `<application data>/EditorLM/state/registrations/inventory.json` (schema 2, entries keyed by host/owner with `installationId`) records every host registration before it is applied; `cleanupInstallation` (uninstall hook) removes owned registrations, keeps entries referenced by other installations and records per-entry failures.
+- **Agent readiness** (`src/core/agentReadiness.ts`): the first real `get_skill` load per project/host/operation is recorded under `<application data>/EditorLM/agent-readiness/`, so setup can distinguish discovery from an agent actually using the tools.
+- **Installer activation** (`src/integrations/installerActivation.ts`): the installer writes `%TEMP%/EditorLM-extension-activation-request.json` (schema 1, nonce, accepted when not older than 15 min or from the future by more than 1 min); the extension answers with `EditorLM-extension-activation-<nonce>.json` and removes the request ([Chapter 8](08_Testing_Build_Installation_and_Operations.md#windows-installation)).
 
 ## Embedding and semantic retrieval
 
-The extension-side service validates source completion and fingerprints, chunks deterministically, creates a local quote, reuses current vectors, sends changed batches to the gateway, and commits completed vectors into SQLite. Job checkpoints and stable request IDs support interruption and uncertain-response recovery.
+Client-side embedding runs in two places with one code base (`src/embedding/`):
 
-Query vectors are cached locally by model/query fingerprint. Candidate vectors are read from SQLite and ranked locally by exact cosine similarity. Result records preserve canonical line ranges, pages/page spans, source locations, excerpts, scores, and stale-state detection.
+- **In the MCP server process** for the agent tools `editorlm_project_status`, `editorlm_quote_embedding`, `editorlm_embed_sources`, `editorlm_embedding_status` and `semantic_search_sources`: `src/mcp/server.ts` constructs `EditorLmEmbeddingService(projectRoot, bridge)` where the bridge (`LocalExtensionBridgeClient`) provides only `embed` and `account_snapshot`. Chunking, quotes, the SQLite index and ranking are local to that process (private Node with `node:sqlite`).
+- **In the extension host** for automatic maintenance: `localEmbeddingBridge` wraps the same bridge handlers in-process, refusing when the workspace is untrusted or no longer active (`maintenance_paused`) and mapping account errors to `authentication_required`.
+
+**Corpus and readiness.** `src/embedding/projectCorpus.ts` loads embeddable sources through `inspectCanonicalTextReadiness` (current usable canonical text with valid locations, independent of review or summary), reads/writes the cached account snapshot and processing status, and for search computes per-source eligibility with `strictIo` (storage errors are failures, not exclusions). `chunkApprovedScope` (`scopedChunks.ts`) restricts a source to approved `source_locations` before chunking so overlap cannot pull in unapproved text; every explicit source needs a scope entry.
+
+**Chunking and limits.** `chunkSource` (`chunker.ts`) produces deterministic overlapping chunks (target 6,000 characters, maximum 8,000, overlap 500) that preserve canonical line ranges, pages and page spans; chunk ids and fingerprints (`fingerprints.ts`, SHA-256 over normalized text) do not depend on the file name. Requests to the embedding gateway obey `src/gateway/embeddingInput.ts`: model `text-embedding-3-large`, at most 8 chunks, 8,000 characters per chunk, 24,000 per request, 8,192 tokens per chunk; `embeddingContract.ts` loads the pinned tokenizer (`@dqbd/tiktoken`) and counts exact tokens locally — the gateway recounts and never accepts a client count.
+
+**Quotes and execution.** `quoteEmbedding` (`mode: quote`) computes changed input against the index, saves a quote with the account snapshot, allowance and expiry; `mode: estimate` is local and provider-free (`embeddingQuoteRequest`). `executeEmbeddingQuote` acquires `activeOperations.embedding` for every quoted source or none (`acquireRegisteredEmbeddingOperations`; a conflict is `embedding_in_progress`), reuses current vectors for identical text and model (`vector_inputs`), sends changed batches with stable request ids, recovers unsettled batches by request id before any new request (`request_already_completed` → `recoveryOfRequestId`), stores provider responses with usage before publishing, re-checks source, locations, approvals and account under the registry lock, and never lets a late response overwrite a newer publication.
+
+**Index.** `EmbeddingIndexStore` (`indexStore.ts`) owns `.editorlm/index.sqlite` (`embeddingIndexSchemaVersion = 8`, `models.ts`): tables `metadata`, `sources` (`source_id` primary key, `source_path` current-path column, `source_revision_json`, `embedding_scope_json`), `chunks`, `vectors`, `vector_inputs`, `quotes`, `quote_chunks`, `job_batches`, `query_cache`, `query_requests`, `readiness_cache`. An index with another schema version is rejected ("Unsupported pre-release local index. Use a new test project; existing source files are unchanged."); there is no migration. `indexIdentity.ts` rebinds `source_path` on a verified rename under the registry lock and projects current paths for search.
+
+**Search.** `semanticSearch` (query 1–4,000 characters, limit 1–20, default 8) filters candidates to eligible current chunks before ranking, embeds the query only when there is at least one eligible candidate (query vectors are cached by `sha256(model + query)` in `query_cache`, with request ids in `query_requests` for lost-response recovery, and usage appended to `.editorlm/query-usage.jsonl` by `queryUsage.ts`), re-checks eligibility after the remote call, ranks survivors by exact cosine similarity (`semanticRanker.ts`) and returns results with `sourceRevision`, canonical line range, pages/page spans, source locations, a 600-character excerpt, score, `reviewState` and matching `reviewSuggestions`, plus `searchedSourcePaths`, `excludedSources` (`not_indexed`, `stale_index`, `changed_during_search`, readiness reasons) and `partialSources` (`approved_locations_only`, `missing_current_chunks`).
+
+**Automatic maintenance and budget waiting.** `SourceEmbeddingMaintenance` (`sourceEmbeddingMaintenance.ts`) is a per-root coordinator with no polling and no second job store. `wake(accountChanged)` runs serially: when enabled (trusted, active root, usage consent, initialized), it scans the registry for sources whose embedding domain is `pending`, that have canonical text, no active embedding operation, no unresolved identity and at least one valid `maintainOnUpdate` embedding approval (`maintenanceApprovals`), and calls `maintainSourceEmbedding` once per `(revision, approvals, account epoch)` key. `maintainSourceEmbedding` (`embeddingService.ts`) publishes `pending` "Limited scope requires mapping." when only bounded approvals exist after a content change, otherwise claims the embedding slot, snapshots the approvals, refreshes the account snapshot, creates an internal quote for the whole-source or merged-locations scope and executes it, re-asserting authorization (`maintenance_paused`, `requote_required`, `maintenance_approval_changed`) before every provider call and before publication. Outcomes map through `embeddingFailureState`: `allowance_exhausted` → `pending` "Waiting for budget."; account/consent/authentication errors → `pending` "Waiting for a valid signed-in account and usage consent."; quote/approval/scope errors → `pending` "Waiting for current source and approval reconciliation."; anything else → `failed` "Embedding failed; inspect the existing request before retrying." A budget wait resumes on the next account change (the account-change listener wakes maintenance with a new epoch) or project open; nothing is purchased or re-asked. Paid vectors stay in `vector_inputs` for reuse.
+
+**Allowance warnings.** Every bridge `embed` and `account_snapshot` call updates a per-window allowance level (`src/core/allowanceWarnings.ts`: none, 75 % used, exhausted) and shows a notification on level change.
 
 ## Account and managed-service clients
 
-`EditorLmAccountService` owns local passwordless flow state, refresh serialization, SecretStorage, local display email, account snapshot caching, and safe account/browser links. It obtains a current access token for the embedding and managed clients but does not expose the token to MCP.
+### Account service
 
-All remote clients share transport constraints: pinned production origins (or explicit loopback test origins), no redirects, bounded bodies, fixed timeouts, one refresh-and-retry on 401 where allowed, freshness validation, response hash/identity checks, and curated public errors.
+`EditorLmAccountService` (`src/gateway/accountService.ts`) owns the session (`SecretStorage`, reacting to secret changes from other windows), the passwordless flow, refresh serialization, the display snapshot and browser handoffs.
+
+- **States** (`src/gateway/accountSnapshot.ts`): `invited`, `active`, `suspended`, `closing`, `deleted` from the server, plus client states `unconfigured`, `signed-out`, `missing` (account not found) and `unavailable` (with `statusError`).
+- **Sign-in.** `startPasswordlessSignIn(email, locale)` requires the desktop callback `vscode://editorlm.editorlm/auth-callback?windowId=<n>` (`desktopCallback.ts`), waits up to 90 s for the account website's `/healthz` (the Render Free host may be asleep), creates a PKCE state/verifier (`SignInState`: 256-bit state, SHA-256 challenge, 15-minute expiry, one resend per 60 s → "Wait one minute before requesting another sign-in email."), and posts `/api/sign-in/start`. `completePasswordlessSignIn(uri)` consumes the one-time proof, redeems the 60-second code at `/api/sign-in/redeem`, validates the token shapes and stores `{accessToken, refreshToken, expiresAt}`; wrong-window, expired or replayed codes fail with `editorlm_sign_in_state_invalid` without touching an existing session.
+- **Tokens.** `getActiveAccessToken` refreshes when the session expires within 30 s; refresh is serialized in-process and across windows through `<application data>/EditorLM/state/account-refresh.lock` (`acquireOwnedFileLock`; 15 s contention budget → `editorlm_account_refresh_busy`, 12 s request timeout → `editorlm_account_refresh_timeout`); a losing window re-reads the rotated session. The token is handed only to the gateway clients, never to MCP.
+- **Snapshot.** `getAllowanceSnapshot` calls the RPC `get_current_editorlm_account` with one refresh-and-retry on 401; `parseAccountSnapshot` requires exactly one row with status, coherent non-negative integers (`allowance_tokens`, `used_tokens`, `reserved_tokens`, `reserved ≤ allowance`, `used ≤ allowance − reserved`), the approved model and a pricing version, and stamps `fetchedAt`/`expiresAt` (+5 min). The display cache is memory-only and credential-bound; identical reads do not notify; a stale snapshot is shown with its time and never authorizes work.
+- **Sign-out** clears the session, sign-in proof and browser-link proof; local projects and the hosted account are untouched.
+- **Browser handoff.** `startBrowserLink("account" | "admin")` creates a purpose-bound proof (`BrowserLinkState`) and returns the account-website URL; `completeBrowserLink` handles `/account-browser-callback` by asking the user to confirm the six-digit number shown in the browser (modal) and confirming with the site.
+- **Identity helper.** `accountIdentity.ts` extracts the JWT subject structurally (not a signature check) for setup defaults and readiness keys.
+
+### Transport policy
+
+All remote clients share `src/gateway/transportPolicy.ts`: `trustedServiceUrl` accepts only `https://kggaqypblwbpttlovtns.supabase.co` (account), `https://app.editorlm.com` (account website) and `https://skills.editorlm.com` (managed service) with an empty path and no credentials, query or fragment (a test may inject a transport; workspace settings cannot opt out); `transportOptions` sets `redirect: "error"` and a timeout (default 120 s, combined with any managed-read deadline); `boundedJson` reads at most 1 MiB; `requireFreshManagedBody` accepts expiries between 5 minutes in the past and 24 hours ahead; `managedProjectContext` / `requireReturnedContext(WithDrops)` validate the echoed host and capability context and the typed drop reasons (`capability_entitlement_required`, `capability_release_not_found`, `capability_release_revoked`, `capability_release_unavailable`).
+
+### Managed-content clients
+
+`skillGatewayClient.ts` (`POST /v1/skills/get`, one allowlisted name), `projectWorkflowGatewayClient.ts` (`/v1/project-workflow/get`) and `projectToolGuideGatewayClient.ts` (`/v1/project-tools/get`, platform `windows`/`macos`/`linux`) send the bearer token, client version and request UUID, validate name, request id, version, body digest, `minimumClientVersion` and freshness, and never cache bodies on disk. `managedContentCompatibility.ts` enforces client-side compatibility floors — the minimum managed body versions this client's tool contract understands (`managed_service_update_required` below them; higher versions always pass):
+
+| Body | Floor | Body | Floor |
+| --- | --- | --- | --- |
+| `workflow` | 1.0.18 | `editorlm-finalize` | 1.0.23 |
+| `guide` | 1.0.74 | `editorlm-handwriting-transcription` | 1.0.6 |
+| `editorlm-corpus` | 1.0.14 | `editorlm-medical-committee-argument` | 1.1.23 |
+| `editorlm-draft` | 1.0.17 | `editorlm-medical-evidence-classification` | 1.1.27 |
+| `editorlm-embedding` | 1.0.11 | `editorlm-plan` | 1.0.17 |
+| `editorlm-evidence-packet` | 1.0.7 | `editorlm-project-subject` | 1.0.7 |
+| `editorlm-evidence-review` | 1.0.18 | `editorlm-research` | 1.0.15 |
+| `editorlm-github-projects` | 1.0.0 | `editorlm-resolve-unclear-sources` | 1.0.25 |
+| `editorlm-review` | 1.0.23 | `editorlm-source-processing` | 1.0.95 |
+
+These are floors, not a cache or a catalog pin; the local catalog (revision 146) is above every floor.
+
+**Outage handling.** The five non-billable read methods (`get_skill`, `get_project_workflow`, `get_project_tool_guide` → `guidance`; `lookup_impairment_schedule`, `extract_law_provision` → `schedule`) run under `withManagedReadDeadline` (`managedReadDeadline.ts`, 150 s, async-local cancellation covering authorization, refresh and body consumption; the MCP bridge client waits 155 s). `managedContentFetch` turns transport failures, HTTP 408 and 5xx into a typed `ManagedServiceUnavailableError` (`managed_guidance_unavailable` / `managed_schedule_unavailable`) and the bridge renders `managedServiceOutageMessage` in the window's language ("Managed guidance is temporarily unavailable. Your project, documents and local index are unchanged. This request used no tokens and incurred no charge. Try again in a few minutes."; schedule variant "Impairment-schedule lookup is temporarily unavailable."). Hostnames, status codes and exception text are never exposed.
+
+### Embedding gateway and schedule clients
+
+`embeddingGatewayClient.ts` posts validated chunk-only requests (`parseEmbeddingInput`) to the Supabase Edge Function with the publishable key and bearer token, refreshes once on 401, validates vector count/dimensions, `usage` (`totalTokens` nullable, `basis` `measured`/`unknown`, `chargedTokens`) and curated error codes (`allowance_exhausted`, `request_already_completed`, …), and retains no chunks or vectors. `impairmentScheduleGatewayClient.ts` sends bounded `query`/`chapter`/`provisionId`/`limit`/`view` fields with the installed medical capability version and validates the protected response; `src/impairmentSchedule/sourceExtractor.ts` verifies the retained law source version and hash and extracts only the server-located anchored provision for `source`/`both` views.
+
+### The bridge
+
+`startEditorLmBridge` (`src/integrations/editorLmBridge.ts`) listens on a per-window named pipe (`\\.\pipe\editorlm-<id>` on Windows, a socket file elsewhere), writes a descriptor (`pipeName`, 32-byte hex `secret`, workspace, host inventory, 7-day `expiresAt`) and handles newline-delimited JSON requests up to 20 MB. Every request is checked for the secret (`secureSecretMatch`, constant-time), single-root workspace, workspace identity, Workspace Trust and, except for `project_capabilities` discovery, that the calling host is enabled in `capabilities.json`. Methods: `project_capabilities`, `manage_capabilities`, `extract_law_provision`, `account_snapshot`, `embed` (usage consent required), `get_skill` (authorizes membership through the capability service and records agent readiness), `get_project_workflow`, `get_project_tool_guide`, `lookup_impairment_schedule` (medical capability required), `open_project_file`, and `managed_tool` with an `operation` dispatched to `ManagedToolService` (`read_source_text`, `check_references`, `correct_source_text`, `update_source_record`, `source_processing_status`, `extract_source`, `start_source_ocr`, `get_source_review_queue`, `submit_source_coverage`, `open_source_page`, `get_rendered_source_page`, `submit_source_page_review`, `complete_source_review`, `update_corpus_map`, `estimate_embedding_tokens`, `build_evidence_pdf`, `finalize_document`, `finalize_word`). Errors cross the bridge through `src/shared/publicError.ts` as curated codes and messages. `src/mcp/bridgeClient.ts` selects the live descriptor for the calling workspace and host and connects with a timeout.
 
 ## Local usage display
 
-The usage subsystem is separate from hosted embedding accounting. It reads local Codex and Claude history plus EditorLM embedding usage records, attributes records to a stable project identity and location windows, deduplicates them, and stores only aggregate/local ledger data under the application data directory. A worker thread prevents large history scans from blocking the extension host. Missing provider fields remain unknown rather than being fabricated as zero.
+The usage subsystem (`src/usage/`) is separate from hosted embedding accounting and needs no account or network. `refreshProjectUsage` runs `usageWorker.js` in a worker thread (192 MiB heap, 45 s timeout, results cached 15 s per project generation) that calls `collectUsage`:
+
+- **Identity.** `.editorlm/project-identity.json` (`projectIdentity.ts`: version 1, immutable UUID, creation time, origin path hash, directory hash) is created once (`wx`, mode 0600); the ledger is bound to it, and location windows (`metadata.locations`) record where the project lived so moves/restores replay history without duplicates; legacy path-only ledgers are migrated with an explanatory note.
+- **Ledger.** `.editorlm/usage.sqlite` (`user_version 1`, WAL; tables `events`, `cursors`, `notes`, `metadata`) with hashed event ids; symlinked storage paths are refused.
+- **Sources.** Codex history under `CODEX_HOME` or `~/.codex` (`sessions`, `archived_sessions`) and Claude Code history under `CLAUDE_CONFIG_DIR` or `~/.claude/projects`, scanned incrementally with cursors and budgets (64 MiB per pass, 8 MiB per line, depth 8, 20,000 directories, 10,000 files; `usageHistory.ts` probes headers and prioritizes matching/mixed sessions fairly); embedding batches from a separate read-only `index.sqlite` connection (`job_batches` × `quotes`, measured tokens only) and semantic-query observations from `.editorlm/query-usage.jsonl` (`usageRecords.ts` parses provider counters, deduplicates ids and keeps unknown values as unknown).
+- **Output.** `summarize` groups by agent, model and day for the project's time zone; totals are explicitly partial local coverage without prices; Codex cache-write tokens are shown as unavailable, never zero; notes explain migrations and skipped records.
+
+`isUsageStoragePath` keeps these files out of the source watcher, and `usageCacheKey` invalidates cached results when a project is recreated in the same folder. The Account page renders the table through `accountUsageHtml`/`accountUsageScript` with text-only DOM updates.
 
 ## Source-file map
 
+Every file under `src/` appears exactly once (148 TypeScript files, including the ignored Dropbox conflict copy, plus one empty directory). The MCP server, managed tool service and Python tools are detailed in [Chapter 6](06_MCP_and_Local_Tools.md#files-and-implementation).
+
 ### Entry point
 
-| File | Responsibility and implementation |
+| File | Role |
 | --- | --- |
-| `src/extension.ts` | Central activation/composition root; registers UI, commands, URI handlers, bridge, MCP reconciliation, watchers, setup, account actions, PDF navigation, usage, and managed project refresh. |
+| `src/extension.ts` | Composition root: activation sequence, commands, URI handler, panel provider, Setup/Getting Started/Account pages, bridge and MCP reconciliation, watcher, reconciliation hooks, embedding maintenance wiring, installer activation, PDF page opening, structure migration. |
 
 ### `src/core/`
 
-| File | Responsibility and implementation |
+| File | Role |
 | --- | --- |
-| `agentReadiness.ts` | Records successful real skill loads per project/host/operation so setup can distinguish discovery from agent readiness. |
-| `allowanceWarnings.ts` | Converts allowance snapshots into none/75%-used/exhausted warning levels. |
-| `clientVersion.ts` | Reads and validates the extension package version for wire requests. |
-| `editorLmProfile.ts` | Names the independent EditorLM VS Code profile and constructs safe open-folder commands. |
-| `languages.ts` | Defines English/Hebrew/French project choices and validates OCR-language codes. |
-| `projectLayout.ts` | Owns layout versions, canonical evidence paths, reserved subtrees, and layout-specific validation. |
-| `projectSettings.ts` | Serializes/parses `.editorlm/PROJECT_SETTINGS.md` and updates language/layout values. |
-| `projectWorkflow.ts` | Defines new-project folders and the single pre-initialization primary action. |
-| `usageConsent.ts` | Stores installation acknowledgements and per-host consent in the platform application-data directory. |
+| `agentReadiness.ts` | Records the first real skill load per project/host/operation so setup can distinguish discovery from agent readiness. |
+| `allowanceWarnings.ts` | Maps an allowance snapshot to the `none` / 75 %-used / `exhausted` warning level. |
+| `clientVersion.ts` | Reads and validates the extension package version sent on wire requests. |
+| `editorLmProfile.ts` | Names the `EditorLM` VS Code profile and builds the safe open-folder command. |
+| `languages.ts` | English/Hebrew/French project language choices, ISO-639-3 OCR code validation, setup OCR defaults (`eng`, `heb`). |
+| `projectLayout.ts` | Layout versions 1/2, canonical evidence paths, reserved `sources/` subfolders, evidence-path checks. |
+| `projectSettings.ts` | Builds/parses `.editorlm/PROJECT_SETTINGS.md` and updates language fields while preserving other content. |
+| `projectWorkflow.ts` | `defaultProjectFolders` and the single pre-initialization primary action. |
+| `usageConsent.ts` | Application-data root per platform, `usage-consent.json` schema 3 (two acknowledgements plus per-host consent). |
 
 ### `src/project/`
 
-| File | Responsibility and implementation |
+| File | Role |
 | --- | --- |
-| `projectAssets.ts` | Renders/copies project map, routers, core/optional skill envelopes, managed tools, and capability sections; uses receipts and collision checks. |
-| `projectFileVisibility.ts` | Adds/removes only EditorLM-owned Explorer exclusions and read-only patterns; reports inherited/local visibility state. |
-| `projectInitializer.ts` | Creates/upgrades the project shell, settings, templates, work log, editor associations, `.gitignore`, and stable identity. |
-| `projectStructureMigration.ts` | Plans and executes the explicit supported migration from legacy visible folders to layout 2 without silent overwrite. |
-| `setupFolder.ts` | Accepts only a safe empty local project folder outside protected locations. |
-| `userSkills.ts` | Validates visible user skills and synchronizes receipt-owned Codex/Claude discovery stubs. |
-| `projectAssets (Gilad Markman's conflicted copy 2026-09-10).ts` | Dropbox conflict copy excluded by `tsconfig.json` and `.gitignore`; not active source and should not be used as an implementation reference. |
+| `projectAssets.ts` | Receipt-owned routers, host skill envelopes (`.agents/`, `.claude/`), project map with capability section, managed-tool refresh and retirement, placeholder rendering. |
+| `projectFileVisibility.ts` | EditorLM-owned `files.exclude` and `files.readonlyInclude` keys; clean/show-editorlm visibility state. |
+| `projectInitializer.ts` | Creates/upgrades the project shell: folders, settings, `.gitignore`, work log, tools, DOCX templates, `user Skills/`, workspace settings and editor associations. |
+| `projectStructureMigration.ts` | Plans and executes the layout 1 → 2 folder migration without silent overwrite. |
+| `setupFolder.ts` | Accepts only a safe local project folder outside protected locations. |
+| `userSkills.ts` | Validates root `user Skills/` and synchronizes receipt-owned host discovery stubs. |
+| `projectAssets (Gilad Markman's conflicted copy 2026-09-10).ts` | Dropbox conflict copy excluded by `tsconfig.json` and `.gitignore`; not active source and not an implementation reference. |
 
 ### `src/sources/`
 
-| File | Responsibility and implementation |
+| File | Role |
 | --- | --- |
-| `basicProcessing.ts` | Automatic local registration and direct-text publication; applies managed source identities/summary policy and produces panel readiness counts. |
-| `referenceChecker.ts` | Checks versioned line citations, page/source links, anchors, duplicates, protected-source constraints, and medical-progress provenance; explicitly does not verify claim truth. |
-| `sourceDiscovery.ts` | Classifies workspace paths into supported/unsupported/excluded/misplaced and detects physical path collisions. |
-| `sourceReconciliation.ts` | Coalesces watcher events, serializes registration work, handles deletes, and surfaces safe failures. |
-| `sourceRegistry.ts` | Validates and atomically publishes registry state; locks cross-language writes; checks canonical/summary completeness; handles version invalidation; renders corpus map. |
-| `sourceText.ts` | Reads bounded canonical ranges/search results with exact locations/continuations; publishes approved direct-text correction without changing the original. |
-| `summaryPolicy.ts` | Validates required/waived policy, applies signed managed-source identity, invalidates policy on source change, and retires rather than deletes summaries. |
+| `acquisition.ts` | Validates `fields.acquisition` provenance (source/repository URL, commit, path, acquired hash); never downloads. |
+| `automaticSourceExtraction.ts` | Records automatic extraction requests for registered sources without canonical text; host-boundary guard `resumeAutomaticSourceWork`. |
+| `basicProcessing.ts` | Registration engine: watcher batches, project-open scan, metadata fast path, direct-text canonical publication, deletion to `deletedSources`, panel summary. |
+| `canonicalTextReadiness.ts` | Single read-only readiness check (`usableText`, entries, `reviewState`) independent of review and summary. |
+| `linkedImageReview.ts` | Review-queue rows for Markdown/HTML linked images closed through coverage submissions. |
+| `pdfEvidenceLink.ts` | Resolves identity-bound `open-pdf` links (`current`, `path_only`, deleted, `version_changed`, unresolved). |
+| `pdfReview.ts` | Loads the committed PDF review snapshot and publishes appearance decisions under the OCR/registry locks. |
+| `referenceChecker.ts` | `editorlm_check_references`: citations, summary ranges, versions, anchors, PDF page bounds; never verifies claim truth. |
+| `retainedVisualEvidence.ts` | Validates retained visual evidence and linked-image derivatives bound to a review. |
+| `sourceCoverage.ts` | `editorlm_submit_source_coverage` publication of version-bound coverage domains and results. |
+| `sourceDiscovery.ts` | Classifies workspace paths (supported, unsupported, misplaced, excluded) and detects path collisions. |
+| `sourceFileStability.ts` | Two-sample stability check with hash verification outside the registry lock. |
+| `sourceIdentity.ts` | Settled-inventory identity reconciliation, relocation snapshots, inquiries and explicit identity decisions. |
+| `sourceOperationRegistry.ts` | Claims/releases per-source run ownership, heavy-operation limit (2), embedding multi-source claims, interrupted-run recovery. |
+| `sourceProcessingQueue.ts` | Per-project scheduling queue: stability, ownership, stale-worker abort, retry backoff, `queued`/`started`. |
+| `sourceProcessingRequests.ts` | Persisted `extractionRequest` contract, OCR language persistence, enqueue/coalesce, bounded failure. |
+| `sourceReconciliation.ts` | 750 ms watcher batching, serial runs, 60 s absence window, error reporting. |
+| `sourceRegistry.ts` | Registry (schema 2) read/validate/lock/save, corpus map rendering, readiness inspection/refresh, navigation and approval updates, canonical-writer check. |
+| `sourceStatePublication.ts` | Projects committed processing/coverage into the four domain states and the summary state. |
+| `sourceText.ts` | Bounded canonical text reads/searches with exact locations and identity links; direct-text corrections. |
+| `summaryPolicy.ts` | Summary requirement/waiver validation, managed identities, invalidation on content change, summary retirement. |
+| `visualReview.ts` | Unified visual review queue reads, batch submissions with format mappings, optional proposals and declines. |
 
 ### `src/embedding/`
 
-| File | Responsibility and implementation |
+| File | Role |
 | --- | --- |
-| `chunker.ts` | Splits canonical text into deterministic token-bounded overlapping chunks while preserving line/page spans. |
-| `embeddingService.ts` | Implements project status, quote, exact execution/recovery, readiness, query embedding/cache, and semantic search. |
-| `fingerprints.ts` | Normalizes text/paths and computes SHA-256 source/chunk/set fingerprints. |
-| `indexStore.ts` | Owns the schema-5 `node:sqlite` index, vectors, quotes, batches, query cache, and readiness cache. |
-| `models.ts` | Shared embedding model, index version, source/location/chunk/quote/status/result contracts. |
-| `projectCorpus.ts` | Loads only current registered complete sources and their canonical text/location maps; reads/writes account snapshot and processing status. |
-| `queryUsage.ts` | Appends deduplicated local embedding-query usage records. |
-| `semanticRanker.ts` | Serializes float vectors and performs exact cosine ranking. |
+| `chunker.ts` | Deterministic overlapping character-bounded chunks preserving line and page spans. |
+| `embeddingService.ts` | Project status, estimate/quote, execution and recovery, maintenance, status, semantic search. |
+| `fingerprints.ts` | Text/path normalization and SHA-256 source/chunk/set fingerprints. |
+| `indexIdentity.ts` | Rebinds index rows to `source_id` on renames; projects current indexed paths. |
+| `indexStore.ts` | Schema-8 `node:sqlite` index: sources, chunks, vectors, inputs, quotes, batches, query cache, readiness cache. |
+| `models.ts` | Model name, index schema version and shared embedding/search contracts. |
+| `projectCorpus.ts` | Loads embeddable/search sources through readiness, account snapshot and processing status persistence. |
+| `queryUsage.ts` | Appends deduplicated semantic-query usage records to `query-usage.jsonl`. |
+| `scopedChunks.ts` | Location-scoped chunking and scope validation for approved partial embeddings. |
+| `semanticRanker.ts` | Vector (de)serialization and exact cosine ranking. |
+| `sourceEmbeddingMaintenance.ts` | Event-coalescing coordinator that refreshes approved embedding scopes. |
 
 ### `src/capabilities/`
 
-| File | Responsibility and implementation |
+| File | Role |
 | --- | --- |
-| `contracts.ts` | Capability release types and strict validation for IDs, versions, dependencies, assets, skills, translations, OS/architecture, and signatures. |
-| `download.ts` | Downloads declared assets to staging with traversal, size, and SHA-256 verification. |
-| `managedSourceIdentities.ts` | Reads signed cached capability identities that can impose source-specific summary policy. |
-| `manager.ts` | Transactional install/update/repair/resume state machine, journal, lock recovery, confirmations, and effect ordering. |
-| `medicalSource.ts` | Publishes the retained regulation HTML into an approved ordinary source path without overwrite and registers it. |
-| `ownedAssets.ts` | Applies, rolls back, commits, and repairs package-owned project assets with safe-path receipts/backups. |
-| `projectState.ts` | Validates/persists selected hosts and enabled releases; exposes medical capability requirement and map section. |
-| `resolver.ts` | Selects exact compatible dependency-ordered releases for requested capabilities. |
-| `service.ts` | Connects catalog/authorization to the manager and applies package-specific host, skill, OCR, medical, language, and project effects. |
-| `setupDefaults.ts` | Derives account/project-bound default setup selections and stable revision fingerprint. |
-| `setupDraft.ts` | Stores, validates, expires, and project-binds pre-folder setup choices. |
-| `setupProgress.ts` | Reads operation progress and host verification for UI polling. |
-| `signatures.ts` | Verifies bounded Ed25519 signed envelopes and validates the enclosed release. |
-| `state.ts` | Reads/writes installed capability cache, verifies release files, and repairs corrupt cached releases. |
-| `trust.ts` | Loads packaged trusted public keys and verifies cached signed releases. |
+| `contracts.ts` | Capability release types, id/version/asset/component validation, labels. |
+| `download.ts` | Stages release assets with traversal, size and SHA-256 checks. |
+| `managedSourceIdentities.ts` | Reads the signed medical release to derive the managed source identity for summary policy. |
+| `manager.ts` | Transactional install/update/repair/resume state machine with journal and lock recovery. |
+| `medicalSource.ts` | Publishes the retained law HTML as an ordinary registered source without overwrite. |
+| `ownedAssets.ts` | Installs, rolls back, commits and repairs package-owned project assets with receipts and backups. |
+| `projectState.ts` | `.editorlm/state/capabilities.json` schema, medical id, project-map capability section. |
+| `resolver.ts` | Selects exact compatible, dependency-ordered releases. |
+| `service.ts` | Agent-facing capability actions, component validation and package effects (host, assets, OCR language, node handler). |
+| `setupDefaults.ts` | Account/project-bound default setup selections with a revision fingerprint. |
+| `setupDraft.ts` | Stores, validates and expires pre-folder setup choices. |
+| `setupProgress.ts` | Operation progress plus host verification for UI polling. |
+| `signatures.ts` | Ed25519 envelope verification and enclosed-release validation. |
+| `state.ts` | Installed-capability cache, release file verification and repair. |
+| `trust.ts` | Loads packaged trusted keys; verifies cached signed releases. |
 
 ### `src/integrations/`
 
-| File | Responsibility and implementation |
+| File | Role |
 | --- | --- |
-| `bridgeSecurity.ts` | Constant-time comparison of bridge secrets. |
-| `capabilityIntegration.ts` | VS Code-facing setup/settings orchestration, confirmation UI, service construction, host verification, and pending-state recovery. |
-| `claudeMcpConfig.ts` | Pure merge/remove/validation functions for the EditorLM Claude MCP entry. |
-| `claudeMcpRegistration.ts` | Lock- and receipt-owned persistence/adoption/removal of project `.mcp.json`. |
-| `claudeSetup.ts` | Checks trust, initialization, consent, extension, and runtime prerequisites for Claude. |
-| `codexMcpConfig.ts` | Defines the owned Codex TOML section, complete tool allowlist, legacy recognition, and merge/remove checks. |
-| `codexMcpOwnership.ts` | Applies receipt-owned Codex config changes with backup, locking, adoption, and conservative recovery. |
-| `codexMcpRegistration.ts` | Public enable/disable/refresh flow for the shared Codex registration and retained runtime. |
-| `codexSidebar.ts` | Opens/reveals the existing Codex view without owning it. |
-| `editorLmBridge.ts` | Creates bridge descriptor/socket, validates secret/workspace/trust/host, and dispatches account, embedding, managed-content, schedule, file, and local-tool calls. |
-| `installerActivation.ts` | Reads one installer activation request and writes a safe completion receipt. |
-| `mcpRuntime.ts` | Installs versioned retained compiled MCP runtime and prunes only unreferenced complete versions. |
-| `mcpSetupCheck.ts` | Probes runtime and verifies actual Codex/Claude configuration and provider state. |
-| `nodeRuntime.ts` | Finds a consented private Node executable with built-in SQLite support. |
-| `ocrReadiness.ts` | Verifies an installed OCR language asset using the private Tesseract runtime. |
-| `pdfPageNavigation.ts` | Builds and validates Unicode-safe exact-page local PDF URIs. |
-| `pdfViewer.ts` | Registers local PDF custom editor, loads packaged viewer securely, and tracks requested/applied page messages. |
-| `projectAgentExtension.ts` | Opens only the two known native agent extension detail pages. |
-| `registrationInventory.ts` | Tracks host/runtime registrations across extension versions and performs identity-preserving uninstall cleanup. |
-| `uninstall.ts` | Uninstall entry point that invokes inventory cleanup without workspace logic. |
+| `bridgeSecurity.ts` | Constant-time bridge secret comparison. |
+| `capabilityIntegration.ts` | Setup/settings webview orchestration, confirmation, host consent, service construction, verification, pending-state recovery, Claude registration on activation. |
+| `claudeMcpConfig.ts` | Pure merge/remove/validation of the receipt-owned `.mcp.json` entry. |
+| `claudeMcpRegistration.ts` | Locked persistence/adoption/removal of the project `.mcp.json` registration. |
+| `claudeSetup.ts` | Claude Code prerequisites: trust, initialization, consent, extension. |
+| `codexMcpConfig.ts` | Owned Codex TOML section, complete tool allowlist, legacy section recognition. |
+| `codexMcpOwnership.ts` | Receipt-owned Codex config changes with backup, lock, adoption and recovery. |
+| `codexMcpRegistration.ts` | Enable/disable/refresh of the Codex registration and retained runtime. |
+| `codexSidebar.ts` | Opens or installs-and-opens the Codex sidebar without owning it. |
+| `editorLmBridge.ts` | Per-window authenticated bridge server and request dispatch; in-process embedding bridge for maintenance. |
+| `installerActivation.ts` | Reads the installer activation request and writes the receipt. |
+| `mcpRuntime.ts` | Retained versioned MCP runtime under global storage; prunes unreferenced versions. |
+| `mcpSetupCheck.ts` | Reads back host registration and probes the trusted runtime over stdio. |
+| `nodeRuntime.ts` | Finds the consented private Node runtime with `node:sqlite`. |
+| `ocrReadiness.ts` | Verifies an installed OCR language with the private Tesseract. |
+| `pdfPageNavigation.ts` | Builds and validates Unicode-safe exact-page PDF targets and links. |
+| `pdfViewer.ts` | Read-only PDF custom editor with request/apply page protocol. |
+| `projectAgentExtension.ts` | Opens only the two known agent extension detail pages. |
+| `registrationInventory.ts` | Host/runtime registration inventory (schema 2) and uninstall cleanup. |
+| `uninstall.ts` | `vscode:uninstall` entry that runs inventory cleanup. |
 
 ### `src/gateway/`
 
-| File | Responsibility and implementation |
+| File | Role |
 | --- | --- |
-| `accountIdentity.ts` | Extracts the authenticated subject from a structurally valid JWT without treating it as signature verification. |
-| `accountRefreshTransport.ts` | Applies a timeout to both refresh headers and body parsing. |
-| `accountService.ts` | Passwordless flow, PKCE/state, SecretStorage session, refresh lock, snapshot/display cache, browser account link, and sign-out. |
-| `accountSnapshot.ts` | Strictly parses account state, allowance arithmetic, pricing, expiry, and display model. |
-| `browserLinkState.ts` | Stores one-time account/admin browser handoff proof in SecretStorage. |
-| `capabilityGatewayClient.ts` | Fetches catalog/resolution/assets, authorizes selection, bounds content, and verifies signed response identities. |
+| `accountIdentity.ts` | Structural JWT subject extraction (not signature verification). |
+| `accountRefreshTransport.ts` | Applies one timeout to refresh headers and body parsing. |
+| `accountService.ts` | Passwordless sign-in, session storage, cross-window refresh lock, snapshot cache, browser handoff, sign-out. |
+| `accountSnapshot.ts` | Strict account snapshot parsing, states and display model. |
+| `browserLinkState.ts` | One-time browser handoff proof in SecretStorage. |
+| `capabilityGatewayClient.ts` | Catalog/resolve/authorize/asset client with bounded, identity-checked responses. |
 | `desktopCallback.ts` | Restricts callback URIs to the exact EditorLM VS Code route. |
-| `embeddingContract.ts` | Loads the pinned tokenizer, validates gateway request shape, and counts exact local tokens. |
-| `embeddingGatewayClient.ts` | Sends validated chunk-only requests, refreshes once on 401, and validates vectors/usage/errors. |
-| `embeddingInput.ts` | Shared fixed model and limits for chunks, characters, tokens, normalization, request and usage contracts. |
-| `impairmentScheduleGatewayClient.ts` | Sends bounded query/chapter/provision/view fields and validates protected schedule responses. |
-| `managedReadDeadline.ts` | Provides async-context cancellation/deadlines for non-billable managed reads across HTTP and bridge margins. |
-| `managedServiceTransport.ts` | Implements bounded managed-content fetch/JSON and stable outage wording. |
-| `projectToolGuideGatewayClient.ts` | Retrieves and validates platform-specific tool guide payloads. |
-| `projectWorkflowGatewayClient.ts` | Retrieves and validates capability-filtered project workflow payloads. |
-| `signInState.ts` | Creates/consumes one-time PKCE passwordless sign-in proof bound to callback/window. |
-| `skillGatewayClient.ts` | Retrieves one allowlisted named skill with request/version/hash/freshness validation. |
-| `transportPolicy.ts` | Pins service origins, creates safe request options, bounds JSON, and validates managed context/drop records. |
+| `embeddingContract.ts` | Pinned tokenizer loading, request parsing and exact token counting. |
+| `embeddingGatewayClient.ts` | Chunk-only embedding requests with one 401 retry and strict response validation. |
+| `embeddingInput.ts` | Fixed model and chunk/character/token limits shared with the Edge Function. |
+| `impairmentScheduleGatewayClient.ts` | Bounded schedule lookups validated against the protected response contract. |
+| `managedContentCompatibility.ts` | Client-side minimum version floors for managed bodies. |
+| `managedReadDeadline.ts` | 150 s async-local deadline and typed outage error for non-billable reads. |
+| `managedServiceTransport.ts` | Outage classification, bounded JSON and localized outage message. |
+| `projectToolGuideGatewayClient.ts` | Platform-specific tool guide retrieval and validation. |
+| `projectWorkflowGatewayClient.ts` | Capability-filtered workflow retrieval and validation. |
+| `signInState.ts` | One-time PKCE sign-in proof bound to callback and window. |
+| `skillGatewayClient.ts` | Single named managed-skill retrieval with digest/freshness validation. |
+| `transportPolicy.ts` | Pinned origins, request options, bounded JSON, freshness and context validation. |
 
-### `src/mcp/`, `src/tools/`, and `src/shared/`
+### `src/mcp/` and `src/tools/`
 
-| File | Responsibility and implementation |
+| File | Role |
 | --- | --- |
-| `mcp/bridgeClient.ts` | Finds the correct live bridge descriptor, connects with timeout/secret/workspace/host identity, and exposes typed bridge methods. |
-| `mcp/server.ts` | Stdio JSON-RPC/MCP entry point and complete tool definitions/validation/dispatch. |
-| `tools/evidenceSelection.ts` | Validates evidence selection errors and maps safe Python diagnostics. |
-| `tools/managedToolService.ts` | Validates and launches managed Python operations through the private runtime; owns source records, OCR, rendering, finalization, and evidence tools. |
-| `tools/renderedSourcePage.ts` | Validates rendering arguments/files/hashes and converts images to MCP image content. |
-| `shared/atomicReplace.ts` | Crash-aware atomic replacement with Windows retry semantics. |
-| `shared/atomicWrite.ts` | Simple temp-file rename publication. |
-| `shared/locationMap.ts` | Validates page-bound location metadata. |
-| `shared/markdownReferences.ts` | Parses active Markdown line references, links, anchors, and delivery-only constraints while ignoring code. |
-| `shared/ownedFileLock.ts` | Acquires/reclaims PID- and time-bound lock directories without stealing live owners. |
-| `shared/projectPaths.ts` | Resolves existing project paths with case/identity cache and containment checks. |
-| `shared/publicError.ts` | Maps internal errors to curated public recovery messages and redacts arbitrary exception text. |
-| `shared/sourceFormats.ts` | Defines supported/direct formats and filters temporary Office files. |
-| `shared/textLines.ts` | Normalizes text into canonical line arrays. |
-| `shared/workspaceIdentity.ts` | Compares normalized real workspace identity. |
+| `mcp/bridgeClient.ts` | Finds the live bridge descriptor for the workspace/host and exposes typed bridge methods with timeouts. |
+| `mcp/server.ts` | Stdio JSON-RPC MCP server: tool definitions, validation, dispatch, structured content, image results. |
+| `tools/evidenceSelection.ts` | Validates evidence-packet selection files (schema 4/3) and maps Python diagnostics. |
+| `tools/managedToolService.ts` | Launches managed Python tools through the private runtime; owns status, records, OCR, queue dispatch, rendering, review, delivery. |
+| `tools/renderedSourcePage.ts` | Validates render arguments and cache outputs; converts images to MCP content. |
+| `tools/sourceReviewRequest.ts` | Validates review submission routing fields before crossing the bridge. |
+
+### `src/shared/`
+
+| File | Role |
+| --- | --- |
+| `atomicReplace.ts` | Crash-aware atomic replacement with Windows retry. |
+| `atomicWrite.ts` | Temp-file rename publication. |
+| `locationMap.ts` | Page-bound location metadata validation. |
+| `markdownImages.ts` | Syntax-only inventory of Markdown/HTML image references. |
+| `markdownReferences.ts` | Active Markdown line references, links, anchors and delivery-copy constraints. |
+| `ownedFileLock.ts` | PID- and time-bound lock directories with dead-owner recovery. |
+| `pdfReview.ts` | PDF inventory (version 2) and appearance-decision validation; read-only review projection. |
+| `projectPaths.ts` | Existing-path resolution with case/identity cache and containment checks. |
+| `publicError.ts` | Curated public error mapping and redaction. |
+| `sourceCoverage.ts` | Coverage domains per format, adapter versions, completeness checks, direct-text coverage. |
+| `sourceFormats.ts` | Supported and direct-text extensions, format detection, temporary Office file filter. |
+| `sourceOperations.ts` | `activeOperations` contract: claim, assert, heartbeat, release, revision match. |
+| `sourceState.ts` | Four-domain lifecycle: versions, revisions, approvals, maintenance and agent tasks. |
+| `textLines.ts` | Canonical line splitting. |
+| `visualSourceContract.ts` | DOCX/slide/cell mapping and inventory validation, notebook output limits. |
+| `workspaceIdentity.ts` | Normalized real-path workspace comparison. |
+| `writerEnvironment.ts` | LibreOffice Writer environment probe and validator. |
+| `writerEnvironmentProbe.ts` | Generated Python probe source (from `scripts/generate-writer-probe.py`). |
+| `xlsxInventory.ts` | XLSX inventory and extraction-map validation. |
 
 ### `src/ui/`
 
-| File | Responsibility and implementation |
+| File | Role |
 | --- | --- |
-| `accountPage.ts` | Builds nonce-protected local Account action HTML. |
-| `accountUsage.ts` | Renders usage table/refresh script. |
-| `capabilityMessages.ts` | Localized safe setup/effect/error/confirmation text. |
-| `capabilitySetup.ts` | Renders stateful localized component/host/language setup form and progress states. |
-| `copilotDefault.ts` | Applies assistant defaults only to the named independent EditorLM VS Code profile. |
-| `gettingStarted.ts` | Static localized orientation page and close action. |
+| `accountPage.ts` | Nonce-protected Account page HTML. |
+| `accountUsage.ts` | Usage table shell and text-only update script. |
+| `capabilityMessages.ts` | Localized setup, effect, consent and confirmation text. |
+| `capabilitySetup.ts` | Setup/settings form, confirmation and progress rendering. |
+| `copilotDefault.ts` | Assistant-surface default for the `EditorLM` profile only. |
+| `gettingStarted.ts` | Localized orientation page. |
 | `interfaceLocale.ts` | Window-scoped locale state and listeners. |
-| `microsoftWelcome.ts` | Suppresses/closes only VS Code's built-in Welcome tabs according to preference. |
-| `panel.ts` | Computes stable panel data/layout, renders pre/post-init views, account state, and source counters. |
-| `signInForm.ts` | Validates and controls the inline e-mail form, retry state, focus/draft preservation, and messages. |
-| `signOut.ts` | Serializes sign-out/account switching and preserves retryable failure state. |
-| `welcome.ts` | Determines/renders first-run setup/welcome without bypassing consent/account/project gates. |
+| `microsoftWelcome.ts` | Suppresses/closes VS Code's built-in Welcome tabs. |
+| `panel.ts` | Panel layout key, patch data and HTML: account, balance, direction, registration counts. |
+| `signInForm.ts` | Inline e-mail form state, validation, retry and focus preservation. |
+| `signOut.ts` | Serialized sign-out action and the missing-account message. |
+| `welcome.ts` | Setup page gates and rendering. |
 
-### `src/usage/` and medical source extraction
+### `src/usage/`
 
-| File | Responsibility and implementation |
+| File | Role |
 | --- | --- |
-| `usage/projectIdentity.ts` | Creates stable project ID and path-location windows; handles move/restore and legacy migration. |
-| `usage/usageCollector.ts` | Incrementally imports matching Codex, Claude, and embedding records into local SQLite ledger/aggregates. |
-| `usage/usageHistory.ts` | Probes large history headers within budgets and prioritizes matching/mixed sessions fairly. |
-| `usage/usageRecords.ts` | Parses provider-specific token counters, deduplicates IDs, preserves unknown values, and summarizes by model/day. |
-| `usage/usageService.ts` | Caches/serializes worker runs, updates webview account usage, and schedules background refresh. |
-| `usage/usageWorker.ts` | Worker-thread adapter for the collector. |
-| `impairmentSchedule/sourceExtractor.ts` | Verifies retained law source version/hash and extracts only the requested server-located anchored provision. |
+| `projectIdentity.ts` | Immutable project identity, location windows, legacy history migration. |
+| `usageCollector.ts` | Worker-side incremental import of Codex, Claude and embedding records into the ledger. |
+| `usageHistory.ts` | Budgeted history probing and fair prioritization. |
+| `usageRecords.ts` | Provider record parsing, deduplication and summaries. |
+| `usageService.ts` | Worker lifecycle, caching, background refresh and Account-page attachment. |
+| `usageWorker.ts` | Worker-thread adapter. |
+
+### `src/impairmentSchedule/` and `src/lawRag/`
+
+| File | Role |
+| --- | --- |
+| `impairmentSchedule/sourceExtractor.ts` | Verifies the retained law source version/hash and extracts one anchored provision. |
+| `lawRag/` | Empty directory retained in the tree; contains no source files. |
 
 ## Extension maintenance notes
 
-- Add new behavior through a focused module and keep `extension.ts` as composition; it is already the largest coupling point.
-- Keep source registry, project capability state, and index schema changes explicit and migration-safe.
-- Update both Node and Python contracts when a managed tool state format changes.
-- Preserve MCP allowlists in both the server tool list and Codex registration policy.
-- Test multi-window, stale-session, interruption, path-collision, user-file collision, and uninstall behavior for cross-cutting changes.
+- Add behaviour through a focused module and keep `src/extension.ts` as composition; it is the largest coupling point.
+- Registry (schema 2), `capabilities.json`, the index schema (8), the usage ledger (`user_version 1`) and the registration inventory (schema 2) are versioned contracts: changes must be explicit and either migration-safe or explicitly rejected with a "new test project" message, as the registry and index do today.
+- When a managed tool state format changes, update both the TypeScript contract (`src/shared/`) and the Python module (`resources/project-shell/tools/`); the Python pin `pythonVersion` in `managedToolService.ts` and the installer runtime pin must change together.
+- Keep the tool allowlist in sync in three places: `src/mcp/server.ts`, `editorLmMcpTools` in `src/integrations/codexMcpConfig.ts` and the bridge dispatch in `src/integrations/editorLmBridge.ts`. Raise `managedContentMinimumVersions` only when the client's tool contract stops understanding an older body.
+- Anything the MCP server needs must live in a folder copied by `installMcpRuntime` (`mcp`, `embedding`, `gateway`, `shared`, `core`, `tools`, `sources`); a new import from another folder breaks the retained runtime.
+- Every registry writer must run under `withRegistryLock`, take the per-source review lock before it when relevant, and go through `saveSourceRegistry`; status reads must stay non-writing.
+- Test multi-window, stale-session, interruption/recovery, watcher-batch and absence-window, identity-inquiry, path-collision, user-file collision and uninstall behaviour for cross-cutting changes.
 - Do not treat conflict copies, `out/`, or packaged VSIX contents as editable source.
