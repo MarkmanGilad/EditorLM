@@ -1,5 +1,5 @@
 {
-  "skillCatalogRevision": "113",
+  "skillCatalogRevision": "114",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
     "version": "1.0.17",
@@ -78,7 +78,7 @@
     "editorlm-medical-evidence-classification": {
       "capability": "medical.il-disability",
       "directory": "medical-evidence-classification",
-      "version": "1.1.25",
+      "version": "1.1.26",
       "includedReferences": [
         "../draft/references/source-references.md"
       ],
