@@ -20,7 +20,7 @@ This chapter records why the book can be used as the current-state entry point: 
 
 | Fact | Current evidence |
 | --- | --- |
-| Extension version | `package.json` = 2.3.1 |
+| Extension version | `package.json` = 2.4.0 |
 | Managed skill catalog | `gateway/skill-service/manifest.json`: `skillCatalogRevision` 146, `workflow/WORKFLOW.md` 1.0.21, `tool-guide/TOOL_GUIDE.md` 1.0.86, sixteen skills, manifest `minimumClientVersion` 2.1.11 (workflow, tool guide and most skills require 2.3.1) |
 | Managed skills | `gateway/skill-service/skills/`: corpus, draft, embedding, evidence-packet, evidence-review, finalize (with the included `hebrew-docx.md`, `hebrew-html.md` and `docx-templates.md` references), github-projects, handwriting-transcription, medical-committee-argument, medical-evidence-classification, plan, project-subject, research, resolve-unclear-sources, review, source-processing |
 | MCP surface | `src/mcp/server.ts`: 24 `editorlm_*` tools plus `get_skill`, `get_project_workflow`, `get_project_tool_guide`, `semantic_search_sources`, and `search_impairment_schedule` with the medical capability — 29 tools with medical, 28 without |
@@ -264,3 +264,18 @@ One line per version with a release record. Version numbers absent from the tabl
 | 2.2.49 | Review corrections: OCR text provenance, read-only source text access, legacy CSV/RTF coverage rejection, PDF inventory gates, DOCX inventory metadata, Pandoc version parsing, rendering diagnostics, consolidated XLSX guidance. |
 | 2.3.0 | Version milestone on the 2.2.49 implementation. |
 | 2.3.1 (working version) | Automatic source parsing (processing queue, state publication, canonical-text readiness, source identity and operation registry, reconciliation, embedding maintenance with stored scopes) and the Corrections plan; 24 `editorlm_*` MCP tools plus `get_skill`, `get_project_workflow`, `get_project_tool_guide`, `semantic_search_sources` and the optional `search_impairment_schedule`; managed catalog revision 146, `WORKFLOW.md` 1.0.21, `TOOL_GUIDE.md` 1.0.86. |
+
+| 2.4.0 | Windows beta release of automatic source parsing, approved completion/embedding maintenance and the accumulated identity, visual-review and retrieval corrections. Skills improvement proposals remain unimplemented. |
+
+### 2.4.0 release verification — 2026-09-20
+
+- Full Node gate: 848 passed, 0 failed, 1 optional deployed-accounting check skipped (849 total); managed-service suite: 145 passed. Installed Word and real evidence rendering were enabled; Windows DPAPI checks passed.
+- Release blockers corrected in tests and checkout policy only: OCR tests now assert automatic publication and reuse when no review remains, including the existing Windows short-path staging route; the generated Writer probe is pinned to LF for exact reproducibility. No product logic or managed skill content was changed by this release task.
+- Maintained RTF package verified; Office viewer: 24 tests passed, fresh package byte comparison and browser navigation acceptance passed. Main VSIX identity/exclusions, isolated module loading and tokenizer/WASM execution passed; PowerShell validation and Inno Setup compilation passed. EXE ProductVersion is 2.4.0.
+- Local evidence: `output/release-2.4.0-build.log`, `output/release-2.4.0-focused.log`, `output/release-2.4.0-final-build.log`. The initial five failures are retained in the first log; all pass in the final gate.
+- This release has not been installed or tested on a fresh Windows machine in this run. Existing manual installation/host acceptance gates remain; no macOS artifact or live accounting verification is claimed. Hosted deployment is separate from this package verification.
+
+| Artifact | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `editorlm-2.4.0.vsix` | 19882963 | `496f3c9f4eafdb7f07fe3f76cd6d0fd301dec4921db5b02a2268b87da8daae47` |
+| `EditorLM-Setup-2.4.0.exe` | 31600062 | `5d2e10a6182dcf4d88423b8aef10b9907d5cc20445492203db4baddad8943fc2` |

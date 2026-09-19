@@ -1249,7 +1249,7 @@ test("Stage 6.4 reports a PDF without selectable text and does not attempt OCR",
   }
 });
 
-test("Stage 10 OCR creates a review queue and only publishes reviewed canonical text", async () => {
+test("Stage 10 OCR retains mandatory review and reuses completed canonical text", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-image-ocr-"));
   try {
     await initializeProject(root, { conversation: "English", artifact: "English" });
@@ -1269,7 +1269,7 @@ test("Stage 10 OCR creates a review queue and only publishes reviewed canonical 
       sources: Record<string, {
         lastAttempt: { outcome: string };
         ocrPending?: { reviewQueuePath: string; correctionsPath: string; reviewStatus: string };
-        lastProcessed?: { parsedTextPath: string; locationMapPath: string; ocrReviewStatus: string };
+        lastProcessed?: { parsedTextPath: string; locationMapPath: string; ocrReviewStatus: string; ocrManifestPath: string };
       }>;
     };
     const pending = registry.sources["sources/scan.png"].ocrPending!;
@@ -1311,8 +1311,10 @@ test("Stage 10 OCR creates a review queue and only publishes reviewed canonical 
 
     await runOcrSource(root, "sources/scan.png", false, environment);
     registry = JSON.parse(await readFile(registryPath, "utf8"));
-    const repeatedPending = registry.sources["sources/scan.png"].ocrPending!;
-    const repeatedQueue = JSON.parse(await readFile(join(root, ...repeatedPending.reviewQueuePath.split("/")), "utf8"));
+    assert.equal(registry.sources["sources/scan.png"].ocrPending, undefined);
+    assert.equal(registry.sources["sources/scan.png"].lastAttempt.outcome, "processed");
+    const repeatedManifest = registry.sources["sources/scan.png"].lastProcessed!.ocrManifestPath;
+    const repeatedQueue = JSON.parse(await readFile(join(root, repeatedManifest.replace(/manifest\.json$/, "review-queue.json")), "utf8"));
     assert.deepEqual(repeatedQueue.items, []);
     await runOcrSource(root, "sources/scan.png", true, environment);
     registry = JSON.parse(await readFile(registryPath, "utf8"));
@@ -1387,10 +1389,12 @@ test("Stage 10 OCR uses an exact 20-percent content threshold and parses literal
 
     await runOcrSource(root, "sources/threshold.png", false, environment);
     let registry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8"));
-    const pending = registry.sources["sources/threshold.png"].ocrPending;
-    const queue = JSON.parse(await readFile(join(root, ...pending.reviewQueuePath.split("/")), "utf8"));
+    const record = registry.sources["sources/threshold.png"];
+    assert.equal(record.ocrPending, undefined);
+    assert.equal(record.lastAttempt.outcome, "processed");
+    const manifestPath = join(root, record.lastProcessed.ocrManifestPath);
+    const queue = JSON.parse(await readFile(manifestPath.replace(/manifest\.json$/, "review-queue.json"), "utf8"));
     assert.deepEqual(queue.items, []);
-    const manifestPath = join(root, ...pending.reviewQueuePath.split("/").slice(0, -1), "manifest.json");
     const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
     assert.equal(manifest.pages[0].wordCount, 11);
     assert.equal(manifest.pages[0].ocrQuality.contentTokenCount, 10);
@@ -1418,8 +1422,10 @@ test("Stage 10 OCR uses an exact 20-percent content threshold and parses literal
 
     await runOcrSource(root, "sources/threshold.png", false, undefined, false, "1");
     registry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8"));
-    const repeatedVisionPending = registry.sources["sources/threshold.png"].ocrPending;
-    const repeatedVisionQueue = JSON.parse(await readFile(join(root, ...repeatedVisionPending.reviewQueuePath.split("/")), "utf8"));
+    const repeatedVisionRecord = registry.sources["sources/threshold.png"];
+    assert.equal(repeatedVisionRecord.ocrPending, undefined);
+    assert.equal(repeatedVisionRecord.lastAttempt.outcome, "processed");
+    const repeatedVisionQueue = JSON.parse(await readFile(join(root, repeatedVisionRecord.lastProcessed.ocrManifestPath.replace(/manifest\.json$/, "review-queue.json")), "utf8"));
     assert.deepEqual(repeatedVisionQueue.items, []);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -1438,10 +1444,12 @@ test("Stage 10 OCR does not route short high-confidence text", async () => {
 
     await runOcrSource(root, "sources/divider.png", false, environment);
     const registry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8"));
-    const pending = registry.sources["sources/divider.png"].ocrPending;
-    const queue = JSON.parse(await readFile(join(root, ...pending.reviewQueuePath.split("/")), "utf8"));
+    const record = registry.sources["sources/divider.png"];
+    assert.equal(record.ocrPending, undefined);
+    assert.equal(record.lastAttempt.outcome, "processed");
+    const manifestPath = join(root, record.lastProcessed.ocrManifestPath);
+    const queue = JSON.parse(await readFile(manifestPath.replace(/manifest\.json$/, "review-queue.json"), "utf8"));
     assert.deepEqual(queue.items, []);
-    const manifestPath = join(root, ...pending.reviewQueuePath.split("/").slice(0, -1), "manifest.json");
     const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
     assert.equal(manifest.pages[0].ocrQuality.contentTokenCount, 1);
     assert.equal("inkPercent" in manifest.pages[0].ocrQuality, false);
@@ -1465,8 +1473,18 @@ test("Stage 10 OCR passes relative paths to Tesseract in a Hebrew-named project"
     const ocrLine = log.split(/\r?\n/).find((line) => line.endsWith("txt tsv"))!;
     const imageAndOutput = ocrLine.split(" --tessdata-dir")[0];
     assert.doesNotMatch(imageAndOutput, new RegExp(root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-    assert.match(imageAndOutput, /\.editorlm[\\/]processed[\\/].*pages[\\/]page-0001\.png/);
-    assert.match(imageAndOutput, /\.editorlm[\\/]processed[\\/].*raw[\\/]page-0001/);
+    const registry = JSON.parse(await readFile(join(root, ".editorlm/state/source-registry.json"), "utf8"));
+    const pending = registry.sources["sources/סריקה בעברית.png"].ocrPending;
+    const manifest = JSON.parse(await readFile(join(root, pending.reviewQueuePath.replace(/review-queue\.json$/, "manifest.json")), "utf8"));
+    const staged = process.platform === "win32" && join(root, manifest.pages[0].imagePath).length >= 240;
+    if (staged) {
+      assert.equal(imageAndOutput, "input.png output");
+      assert.deepEqual((await readdir(join(root, ".editorlm/tmp"))).filter(name => name.startsWith("ocr-")), []);
+    } else {
+      assert.match(imageAndOutput, /\.editorlm[\\/]processed[\\/].*pages[\\/]page-0001\.png/);
+      assert.match(imageAndOutput, /\.editorlm[\\/]processed[\\/].*raw[\\/]page-0001/);
+    }
+    await stat(join(root, manifest.pages[0].imagePath));
   } finally {
     await rm(root, { recursive: true, force: true });
   }

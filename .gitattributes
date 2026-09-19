@@ -2,3 +2,4 @@
 resources/project-shell/tools/*.py text eol=lf
 gateway/skill-service/capability-releases/** -text
 gateway/supabase/functions/embedding-gateway/generated/** text eol=lf
+src/shared/writerEnvironmentProbe.ts text eol=lf
