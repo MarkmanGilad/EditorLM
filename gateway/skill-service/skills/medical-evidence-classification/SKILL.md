@@ -24,33 +24,31 @@ description: Cloud-managed workflow for organizing approved medical evidence by 
 
 ## 3. Record
 
+Keep these roles separate:
+
+- `GENERAL_SUMMARY.md`: combined source summary, owned by Source Processing.
+- `work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md`: evidence index by impairment; follow §3A.
+- `work/IMPAIRMENT_SUMMARY.md`: integrated summary by impairment; follow §3C only.
+
 ### A. Organize the evidence
 
 - Review the entire approved processed scope.
-- During approved medical source processing, save substantive index entries after each summarized canonical range.
-- Update the index alongside the same source's combined summary.
-- Do not leave only a scaffold or defer entries until all summaries are finished.
-- Advance classification progress only after the range's entries are saved.
+- During approved medical source processing, update the index alongside the source summary after each canonical range; only then advance progress. A scaffold is not an update.
 - A range with no relevant evidence needs no invented entry.
 - Medical organization does not gate source completion or embedding.
 - Give each impairment a stable hidden anchor such as `<a id="editorlm-hearing-001"></a>`. Headings contain only the human-readable impairment name, optionally followed by the English term, e.g. `## הפרעות קצב — arrhythmia`; never display the technical numeric suffix or full ID. Preserve existing anchors when cleaning up headings so incoming links keep working. Keep the candidate provision separate; changing a title or provision never changes or reuses the anchor.
 - Present the provision once as `סעיף ליקוי: [<readable provision path>](<verified local HTML anchor link>)` under the Impairment Schedule reference. Do not show duplicate path/ID fields or labels such as "verified path" or "verified identifier". Preserve the exact provision ID in a hidden Markdown comment for subsequent lookups. A link identifies the provision; it does not establish applicability or entitlement.
 - Preserve unaffected index sections.
-- Keep all distinct relevant evidence, not only principal findings or representative documents.
-- Include supporting, contrary, qualifying and uncertain findings.
-- Preserve material normal results, measurements, changes over time and treatment response.
-- A source may belong to several impairments; keep its unique evidence for each.
-- Do not treat copies as independent evidence.
-- Keep a chronological `Relevant documents` list of material visits, tests and events.
-- Identify each event's date, or state that it is unknown.
-- Include document identity and a factual digest.
-- Add exact source-line citations and clickable original PDF page links under the shared reference contract.
-- Consolidate copies of the same event.
-- Do not merge distinct events into a period digest that loses their dates or findings.
-- If events share an entry, retain each material event's date, unique findings and references.
+- Keep every distinct relevant finding, including supporting, contrary, qualifying and uncertain evidence, material normal results, measurements, dated changes and treatment response.
+- Under each impairment, keep `Relevant documents` chronological.
+- Give every material visit, test or other event one separate entry.
+- Never combine distinct events, even from the same period or with similar findings.
+- If an event is relevant to several impairments, repeat it as a separate entry under each.
+- Each entry states the date or that it is unknown, document identity, a factual digest of that event only, exact source-line citations and clickable original PDF page links.
+- Consolidate copies of the same event; do not count them as independent evidence.
 - A list of pages for a period does not replace this chronology.
 - Find map entries whose `Duplicate of:` code span equals the current source's exact NFC path. Also read the current source's own `Duplicate of:` line if present, and find entries naming that representative. The representative itself has no such line.
-- Do not match cleaned link labels or encoded URLs. Mark and link each approved copy; do not count copies as independent evidence. Preserve differing canonical corrections and each version's unique facts.
+- Do not match cleaned link labels or encoded URLs. Mark and link each approved copy; preserve differing canonical corrections and each version's unique facts.
 - A discovered copy outside the scope is not approved for reading.
 
 ### B. Coverage and resumption

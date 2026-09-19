@@ -406,6 +406,21 @@ class SkillStoreTests(unittest.TestCase):
                             "check unprocessed-source metadata"):
             self.assertIn(requirement, review)
 
+    def test_medical_artifacts_keep_event_index_separate_from_integrated_summary(self) -> None:
+        classification = self.store.load("editorlm-medical-evidence-classification").body
+        for requirement in (
+            "`GENERAL_SUMMARY.md`: combined source summary",
+            "evidence index by impairment; follow §3A",
+            "integrated summary by impairment; follow §3C only",
+            "Give every material visit, test or other event one separate entry",
+            "Never combine distinct events",
+            "relevant to several impairments",
+            "repeat it as a separate entry under each",
+        ):
+            with self.subTest(requirement=requirement):
+                self.assertIn(requirement, classification)
+        self.assertNotIn("If events share an entry", classification)
+
     def test_inquiry_resumption_and_plan_approval_reach_served_guidance(self) -> None:
         workflow = self.store.load_project_workflow({"medical.il-disability"}).body
         for requirement in ("`.editorlm/WORK_LOG.md`", "`work/EVIDENCE_GAPS.md` if created",

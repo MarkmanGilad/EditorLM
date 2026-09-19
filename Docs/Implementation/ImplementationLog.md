@@ -1,3 +1,8 @@
+## 2026-09-19 — Medical event entries skill publication
+
+- Owner approved publication of medical classification 1.1.26, catalog 114. Each material visit, test or event has its own chronological entry under every relevant impairment; distinct events cannot be merged. Source summaries and impairment summaries retain separate roles.
+- Isolated release scope includes the skill, manifest, regression test and medical-organization contract. All 139 service tests passed. No client installer or unrelated pending edits included. Hosted deployment and authenticated read-back remain pending until recorded below.
+
 # EditorLM Implementation Log
 
 ## 2026-09-18 — Review fixes released as 2.2.49
