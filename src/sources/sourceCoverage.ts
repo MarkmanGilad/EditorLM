@@ -1,13 +1,16 @@
+import { synchronizePublishedSourceState } from "./sourceStatePublication.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { currentExtractionVersion, coverageAdapter, coverageDomains, validCoverage, sourceCoverageComplete, currentXlsxInventoryBinding } from "../shared/sourceCoverage.js";
 import { canonicalEvidenceSourcePath, readProjectLayoutVersion } from "../core/projectLayout.js";
-import { currentSourceVersion, fileSha256, readSourceRegistry, RegistryError, safeProjectFile, saveSourceRegistry, withRegistryLock } from "./sourceRegistry.js";
+import { samePublicationVersion, currentSourceVersion, fileSha256, readSourceRegistry, RegistryError, safeProjectFile, saveSourceRegistry, withRegistryLock } from "./sourceRegistry.js";
 import { validPageBounds } from "../shared/locationMap.js";
 import { validDocxInventory } from "../shared/visualSourceContract.js";
 import { validXlsxExtractionMap } from "../shared/xlsxInventory.js";
 import { validPdfPageInventory } from "../shared/pdfReview.js";
+import { markdownImageDomains } from "../shared/markdownImages.js";
+import { validateLinkedImageEvidence } from "./retainedVisualEvidence.js";
 
 const sha = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
 const reject = (message: string): never => { throw new RegistryError(message); };
@@ -29,13 +32,12 @@ export async function submitSourceCoverage(root: string, source: string, request
     const requestSha = sha(JSON.stringify(request));
     const prior = p.coverageSubmissions?.[request.submission_id];
     if (prior) {
-      if (prior !== requestSha) reject("Submission ID already belongs to different content.");
-      if (actual.sourceSha256 !== record.sourceSha256 || actual.canonicalTextSha256 !== p.canonicalTextSha256
+      if (prior.requestSha !== requestSha) reject("Submission ID already belongs to different content.");
+      if (!samePublicationVersion(prior.version, actual) || actual.sourceSha256 !== record.sourceSha256 || actual.canonicalTextSha256 !== p.canonicalTextSha256
         || p.locationMapPath && await fileSha256(await safeProjectFile(root, p.locationMapPath)) !== p.locationMapSha256) reject("Published inputs changed; reprocess before retrying.");
       return { source, version: actual, unchanged: true, coverageComplete: sourceCoverageComplete(record, source) };
     }
-    if (actual.sourceSha256 !== record.sourceSha256 || actual.sourceSha256 !== request.version?.sourceSha256
-      || actual.canonicalTextSha256 !== request.version?.canonicalTextSha256
+    if (!samePublicationVersion(request.version, actual) || actual.sourceSha256 !== record.sourceSha256
       || actual.canonicalTextSha256 !== (p.canonicalTextSha256 ?? null)
       || (p.locationMapSha256 ?? null) !== request.location_map_sha256) reject("Source, canonical text or coverage version changed; refresh source status.");
     let canonical = actual.canonicalTextSha256 ? await fs.readFile(await safeProjectFile(root, p.parsedTextPath ?? source), "utf8") : "";
@@ -51,6 +53,33 @@ export async function submitSourceCoverage(root: string, source: string, request
       if (!validPageBounds(map) || map.sourcePath !== source) reject("Invalid source locations.");
     }
     const previous = p.coverage;
+    let imageDomains: any[] = [];
+    if (record.format === "markdown") {
+      const inventory = markdownImageDomains(await fs.readFile(await safeProjectFile(root, source), "utf8"), actual.sourceSha256);
+      imageDomains = inventory.domains;
+      p.markdownImageInventory = { version: 1, sourceSha256: actual.sourceSha256, ...inventory };
+    } else if (record.format === "rtf") {
+      if (map.rtfInventory?.version !== 4 || !Array.isArray(map.rtfInventory.images)) reject("Re-extract RTF with the current image inventory before publishing coverage.");
+      imageDomains = map.rtfInventory.images;
+    } else if (record.format === "html") {
+      imageDomains = (map.htmlInventory?.objects ?? []).filter((item: any) => ["img", "image", "input"].includes(item.objectType));
+    }
+    const newlyResolvedImages: string[] = [];
+    for (const image of imageDomains) {
+      const decision = request.domains.find((d: any) => d.id === image.id && d.domain === image.domain);
+      if (!decision || decision.presence !== "present" || decision.sourceLocation !== image.sourceLocation) reject("Keep every detected image as a separate located coverage item; extracted text cannot remove its review obligation.");
+      if (["markdown-image-inventory-limit", "rtf-image-inventory-limit"].includes(image.id) && ["reviewed", "not_material"].includes(decision.status)) reject("The image inventory limit remains unresolved; do not attest unlisted image occurrences.");
+      const imageResults = request.results.filter((r: any) => r.domain_id === image.id);
+      if (imageResults.length > 1 || imageResults.some((r: any) => r.source_location !== image.sourceLocation)) reject("Publish one result at the detected location for each image occurrence.");
+      const priorDecision = previous?.domains?.find((d: any) => d.id === image.id);
+      if (["reviewed", "not_material"].includes(decision.status) && (!["reviewed", "not_material"].includes(priorDecision?.status)
+        || request.results.some((r: any) => r.domain_id === image.id))) {
+        if (!request.derivative) reject("An image review requires retained image or page-render evidence through derivative; missing or inaccessible images remain unresolved.");
+        newlyResolvedImages.push(image.id);
+      }
+      if (decision.status === "reviewed" && priorDecision?.status !== "reviewed"
+        && !request.results.some((r: any) => r.domain_id === image.id && r.source_location === image.sourceLocation)) reject("An image review requires its own located visual result; alt text or canonical ranges alone are insufficient.");
+    }
     if (record.format === "pdf") {
       if (!validPdfPageInventory(map.pdfInventory, actual.sourceSha256)) reject("Refresh PDF inventory through current extraction or OCR completion before submitting coverage.");
       if (map.pdfInventory.gaps.some((gap: any) => !["appearance_requires_visual_review", "attachment_not_processed"].includes(gap.reason))
@@ -69,6 +98,14 @@ export async function submitSourceCoverage(root: string, source: string, request
       if (!request.domains.some((n: any) => n.id === d.id && n.domain === d.domain)) reject("Keep every existing coverage item; resolve it or retain its gap.");
     }
     const ids = new Set<string>();
+    const initialCanonicalLineCount = canonical ? canonical.replace(/\n$/, "").split("\n").length : 0;
+    const lineEdits: Array<{ start: number; end: number; count: number }> = [];
+    const remapRange = (range: number[], edit: { start: number; end: number; count: number }): number[] => {
+      const delta = edit.count - (edit.end - edit.start + 1);
+      if (range[1]! < edit.start) return range;
+      if (range[0]! > edit.end) return [range[0]! + delta, range[1]! + delta];
+      return [Math.min(range[0]!, edit.start), range[1]! > edit.end ? range[1]! + delta : edit.start + edit.count - 1];
+    };
     for (const r of request.results) {
       if (!r || Object.keys(r).some(k => !["id", "domain_id", "source_location", "location_basis", "text", "verification", "limitations"].includes(k))
         || !text(r.id, 100) || ids.has(r.id) || !text(r.source_location, 512) || !text(r.location_basis)
@@ -85,15 +122,36 @@ export async function submitSourceCoverage(root: string, source: string, request
         }
         map.visualBase ??= { parsedTextPath: p.parsedTextPath, sha256: p.canonicalTextSha256 };
       }
-      canonical = canonical.replace(/\n*$/, "") + (canonical ? "\n\n" : "");
-      const start = canonical.split("\n").length;
       const block = `[Agent alternative result: ${r.source_location}]\n${r.text.replace(/\r\n?/g, "\n")}\n[Verification basis: ${r.verification}; limitations: ${r.limitations}]`;
-      canonical += block + "\n";
       const metadata = { ...location, sourceLocation: r.source_location, kind: "alternative-result", textOrigin: "agent_alternative",
         provenance: { ...r, text: undefined, tool: request.tool, submissionId: request.submission_id } };
-      map.entries.push({ ...metadata,
-        parsedTextLineStart: start, parsedTextLineEnd: start + block.split("\n").length - 1,
-      });
+      const oldResults = imageDomains.some(image => image.id === r.domain_id) ? map.entries.filter((entry: any) =>
+        entry.kind === "alternative-result" && entry.provenance?.domain_id === r.domain_id && entry.sourceLocation === r.source_location) : [];
+      if (oldResults.length > 1) reject("Image occurrence has ambiguous published readings; preserve them and resolve its mapping before updating.");
+      const old = oldResults[0];
+      let start: number;
+      if (old) {
+        const lines = canonical.split("\n");
+        if (!Number.isSafeInteger(old.parsedTextLineStart) || !Number.isSafeInteger(old.parsedTextLineEnd)
+          || old.parsedTextLineStart < 1 || old.parsedTextLineEnd < old.parsedTextLineStart || old.parsedTextLineEnd > lines.length
+          || lines[old.parsedTextLineStart - 1] !== `[Agent alternative result: ${r.source_location}]`) reject("Published image result mapping is invalid; preserve the existing canonical text.");
+        start = old.parsedTextLineStart;
+        const edit = { start, end: old.parsedTextLineEnd, count: block.split("\n").length };
+        lines.splice(start - 1, edit.end - start + 1, ...block.split("\n"));
+        canonical = lines.join("\n");
+        map.entries = map.entries.filter((entry: any) => entry !== old).map((entry: any) => {
+          if (!Number.isSafeInteger(entry.parsedTextLineStart) || !Number.isSafeInteger(entry.parsedTextLineEnd)) return entry;
+          const range = remapRange([entry.parsedTextLineStart, entry.parsedTextLineEnd], edit);
+          return { ...entry, parsedTextLineStart: range[0], parsedTextLineEnd: range[1] };
+        });
+        lineEdits.push(edit);
+      } else {
+        canonical = canonical.replace(/\n*$/, "") + (canonical ? "\n\n" : "");
+        start = canonical.split("\n").length;
+        canonical += block + "\n";
+      }
+      map.entries.push({ ...metadata, parsedTextLineStart: start, parsedTextLineEnd: start + block.split("\n").length - 1 });
+      map.entries.sort((a: any, b: any) => (a.parsedTextLineStart ?? 0) - (b.parsedTextLineStart ?? 0));
       if ([5, 6, 7].includes(map.schemaVersion)) map.alternativeResults = [...(map.alternativeResults ?? []), { block, metadata }];
     }
     for (const d of request.domains) {
@@ -102,7 +160,7 @@ export async function submitSourceCoverage(root: string, source: string, request
         && !request.results.some((r: any) => r.domain_id === d.id)
         && !d.canonicalRanges?.length) reject("A reviewed present domain needs published result text or checked canonical ranges.");
       if (d.canonicalRanges !== undefined) {
-        const count = canonical ? canonical.replace(/\n$/, "").split("\n").length : 0;
+        const count = lineEdits.length ? initialCanonicalLineCount : canonical ? canonical.replace(/\n$/, "").split("\n").length : 0;
         if (!Array.isArray(d.canonicalRanges) || !d.canonicalRanges.length || d.canonicalRanges.length > 100
           || d.canonicalRanges.some((r: any) => !Array.isArray(r) || r.length !== 2 || !Number.isSafeInteger(r[0]) || !Number.isSafeInteger(r[1]) || r[0] < 1 || r[1] < r[0] || r[1] > count)) reject("Invalid checked canonical ranges.");
       }
@@ -111,8 +169,13 @@ export async function submitSourceCoverage(root: string, source: string, request
       canonicalTextSha256: actual.canonicalTextSha256 || request.results.length ? sha(canonical) : null, locationMapSha256: p.locationMapSha256 ?? null,
       scope: request.scope, tool: request.tool, domains: request.domains.map((d: any) => ({
         ...previous?.domains?.find((old: any) => old.id === d.id), ...d,
+        ...(imageDomains.some(image => image.id === d.id) ? { visualKind: "linked-image", completionRequired: true,
+          references: imageDomains.find(image => image.id === d.id)!.references ?? [] } : {}),
         decisionTool: request.tool, decisionSubmission: request.submission_id,
       })) };
+    for (const domain of c.domains) if (Array.isArray(domain.canonicalRanges)) {
+      domain.canonicalRanges = domain.canonicalRanges.map((range: number[]) => lineEdits.reduce(remapRange, range));
+    }
     if (!validCoverage(c, record.format)) reject(`Invalid coverage. Required domains: ${(coverageDomains[record.format] ?? coverageDomains.opaque!).join(", ")}. Unknown content cannot be marked absent or not material.`);
     const directory = p.locationMapPath?.startsWith(".editorlm/processed/")
       ? path.dirname(path.join(root, p.locationMapPath))
@@ -141,12 +204,21 @@ export async function submitSourceCoverage(root: string, source: string, request
       if ((await fs.stat(file)).size > 25000000) reject("Derivative exceeds 25 MB.");
       const bytes = await fs.readFile(file);
       if (sha(bytes) !== d.sha256) reject("Derivative hash changed.");
+      if (newlyResolvedImages.length && !(bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+        || bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255 || /^(%PDF-|GIF8[79]a|BM|II\*\x00|MM\x00\*)/.test(bytes.subarray(0, 8).toString("latin1"))
+        || bytes.subarray(0, 4).toString() === "RIFF" && bytes.subarray(8, 12).toString() === "WEBP"
+        || /^\s*(?:<\?xml[^>]*>\s*)?<svg\b/i.test(bytes.subarray(0, 4096).toString("utf8")))) reject("Retained image-review evidence must be an image or PDF page rendering, not extracted labels or plain text.");
       const target = path.join(directory, `derivative.${randomUUID()}`);
       await fs.writeFile(target, bytes, { flag: "wx" });
       derivative = { path: relative(root, target), sha256: d.sha256, sourceSha256: actual.sourceSha256,
-        submissionId: request.submission_id, tool: request.tool };
+        submissionId: request.submission_id, tool: request.tool, ...(newlyResolvedImages.length ? { imageDomainIds: newlyResolvedImages } : {}) };
     }
     let canonicalPath = p.parsedTextPath, mapPath = p.locationMapPath;
+    const evidenceRecord = { ...record, lastProcessed: { ...p, derivatives: [...(p.derivatives ?? []), ...(derivative ? [derivative] : [])] } };
+    for (const image of imageDomains) if (["reviewed", "not_material"].includes(request.domains.find((d: any) => d.id === image.id)?.status)) {
+      try { await validateLinkedImageEvidence(root, evidenceRecord, image.id); }
+      catch { reject("Restore the retained image-review evidence or publish a fresh image review; valid canonical text is preserved."); }
+    }
     if (request.results.length) {
       const id = randomUUID();
       canonicalPath = relative(root, path.join(directory, `parsed-text.${id}.txt`));
@@ -163,10 +235,10 @@ export async function submitSourceCoverage(root: string, source: string, request
       || p.locationMapPath && await fileSha256(await safeProjectFile(root, p.locationMapPath)) !== p.locationMapSha256) reject("Input changed during publication; previous registry preserved.");
     record.lastProcessed = { ...p, sourceSha256: actual.sourceSha256, canonicalTextSha256: c.canonicalTextSha256,
       ...(canonicalPath ? { parsedTextPath: canonicalPath } : {}), ...(mapPath ? { locationMapPath: mapPath, locationMapSha256: c.locationMapSha256 } : {}),
-      coverage: c, coverageSubmissions: { ...p.coverageSubmissions, [request.submission_id]: requestSha },
+      coverage: c, coverageSubmissions: { ...p.coverageSubmissions },
       ...(derivative ? { derivatives: [...(p.derivatives ?? []), derivative] } : {}),
       characterCount: canonical.length, lineCount: canonical ? canonical.replace(/\n$/, "").split("\n").length : 0, estimatedTokenCount: Math.ceil(canonical.length / 4) };
-    if (([5, 6, 7].includes(map.schemaVersion) || p.pdfInventoryVersion === 1) && p.visualCoverage) record.lastProcessed.visualCoverage = {
+    if (([5, 6, 7].includes(map.schemaVersion) || p.pdfInventoryVersion === 2) && p.visualCoverage) record.lastProcessed.visualCoverage = {
       ...p.visualCoverage, canonicalTextSha256: c.canonicalTextSha256, locationMapSha256: c.locationMapSha256,
     };
     if (p.sourceContainer === "xlsx") record.lastProcessed.xlsxInventoryBinding = {
@@ -180,8 +252,10 @@ export async function submitSourceCoverage(root: string, source: string, request
     if (record.navigation && (c.canonicalTextSha256 !== actual.canonicalTextSha256 || !sourceCoverageComplete(record, source))) {
       record.navigation.complete = false; record.navigation.stale = true;
     }
+    await synchronizePublishedSourceState(root, source, record);
+    record.lastProcessed.coverageSubmissions[request.submission_id] = { requestSha, version: await currentSourceVersion(root, source, record) };
     const refreshError = await saveSourceRegistry(root, registry);
-    return { source, version: { sourceSha256: actual.sourceSha256, canonicalTextSha256: c.canonicalTextSha256 }, locationMapSha256: c.locationMapSha256,
+    return { source, version: await currentSourceVersion(root, source, record), locationMapSha256: c.locationMapSha256,
       coverageComplete: sourceCoverageComplete(record, source), verification: "agent_reported_not_mechanically_proven", ...(refreshError ? { refreshError } : {}) };
   });
 }

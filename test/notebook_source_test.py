@@ -112,6 +112,10 @@ class NotebookSourceTests(unittest.TestCase):
             original = json.dumps({"nbformat": 4, "cells": [{"cell_type": "code", "source": "x", "outputs": [{"output_type": "stream", "text": "one\ntwo\nthree\n"}]}]})
             (root / "sources/book.ipynb").write_text(original)
             (root / "sources/excluded/book.ipynb").write_text(original)
+            from source_state import create_source_lifecycle, empty_source_registry
+            import hashlib
+            sha = hashlib.sha256((root / "sources/book.ipynb").read_bytes()).hexdigest()
+            (root / ".editorlm/state/source-registry.json").write_text(json.dumps(dict(empty_source_registry(), sources={"sources/book.ipynb": dict(create_source_lifecycle(sha), sourceSha256=sha)})))
             def run(source, limit):
                 return subprocess.run([sys.executable, str(script), "--project-root", str(root), "--source", source,
                                        "--notebook-output-limits", json.dumps({"max_output_lines": limit})], capture_output=True, text=True)

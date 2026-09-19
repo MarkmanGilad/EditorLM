@@ -1,5 +1,5 @@
 export const embeddingModel = "text-embedding-3-large";
-export const embeddingIndexSchemaVersion = 5;
+export const embeddingIndexSchemaVersion = 7;
 
 export interface PageSpan {
   pageNumber: number;
@@ -17,6 +17,8 @@ export interface SourceLocation {
 }
 
 export interface EmbeddableSource {
+  sourceRevision?: import("../shared/sourceState.js").SourceRevision;
+  reviewState?: CanonicalReviewState;
   relativePath: string;
   format: string;
   canonicalTextPath: string;
@@ -25,6 +27,23 @@ export interface EmbeddableSource {
   modifiedAtMs: number;
   sizeBytes: number;
   locations: SourceLocation[];
+  reviewSuggestions?: ReviewSuggestion[];
+}
+
+export interface CanonicalReviewState {
+  verification: "not_assessed";
+  ocrReviewStatus: string | null;
+  pendingOcrPages: number;
+  unresolvedOcrPages: number;
+  pendingVisualItems: number | null;
+  pendingDomains: string[];
+}
+
+export interface ReviewSuggestion {
+  pageNumber: number;
+  sourceLocation: string;
+  note: string;
+  deferred: boolean;
 }
 
 export interface EmbeddingChunk {
@@ -72,6 +91,9 @@ export interface EmbeddingStatus {
 }
 
 export interface SemanticSearchResult {
+  sourceRevision: import("../shared/sourceState.js").SourceRevision;
+  reviewState?: CanonicalReviewState;
+  reviewSuggestions?: ReviewSuggestion[];
   sourcePath: string;
   sourceFingerprint: string;
   lineStart: number;

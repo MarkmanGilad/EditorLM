@@ -1,10 +1,11 @@
 import { sourceCoverageComplete, validCoverage } from "../shared/sourceCoverage.js";
+import { markdownImageDomains } from "../shared/markdownImages.js";
 import { validatedAcquisition } from "./acquisition.js";
 import { activeMarkdown, lineReferences } from "../shared/markdownReferences.js";
 import { existingProjectPath } from "../shared/projectPaths.js";
 import { validPageBounds } from "../shared/locationMap.js";
-import { docxMappingEvidence, visualCoverageComplete } from "../shared/visualSourceContract.js";
-import { createWriterEnvironmentValidator } from "../shared/writerEnvironment.js";
+import { visualCoverageComplete } from "../shared/visualSourceContract.js";
+import { validateRetainedVisualEvidence, validateLinkedImageEvidence } from "./retainedVisualEvidence.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -13,13 +14,16 @@ import { canonicalEvidenceSourcePath, readProjectLayoutVersion } from "../core/p
 import { isDirectTextSourcePath } from "../shared/sourceFormats.js";
 import { textLines } from "../shared/textLines.js";
 import { currentSummaryRequirement, invalidateSummaryRequirement, retireSummaries, summaryWaived, validSummaryRequirement, type SummaryRequirement } from "./summaryPolicy.js";
+import { advanceSourceVersion, publishDomainState, sourceRevision, type SourceLifecycle, validSourceLifecycle, validSourceApproval, type SourceApproval } from "../shared/sourceState.js";
+import { synchronizePublishedSourceState, synchronizeSummaryState, hasRecordedSourceReview } from "./sourceStatePublication.js";
+import { inspectCanonicalTextReadiness } from "./canonicalTextReadiness.js";
 
 export class RegistryError extends Error {
   readonly code = "source_registry_rejected";
   readonly publicMessage = true;
 }
 
-export interface SourceVersion { sourceSha256: string; canonicalTextSha256: string | null }
+export interface SourceVersion { sourceSha256: string; canonicalTextSha256: string | null; sourceId?: string; versionId?: string; canonicalRevision?: number }
 export interface ContextSummary {
   id: string;
   path: string;
@@ -30,7 +34,11 @@ export interface ContextSummary {
   stale?: boolean;
 }
 
-export function sourceSummaryDirectory(source: string): string {
+export function sourceSummaryDirectory(source: string, record?: RegistryRecord): string {
+  if (record?.summaryDirectory !== undefined) {
+    if (typeof record.summaryDirectory !== "string" || !/^\.editorlm\/knowledge\/documents\/[a-z0-9-]+--[a-f0-9]{12}$/.test(record.summaryDirectory)) throw new RegistryError("Invalid registered summary directory.");
+    return record.summaryDirectory;
+  }
   source = source.normalize("NFC");
   const slug = path.posix.parse(source).name.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase() || "source";
   return `.editorlm/knowledge/documents/${slug}--${createHash("sha256").update(source).digest("hex").slice(0, 12)}`;
@@ -49,15 +57,20 @@ export interface RegistryRecord {
     complete?: boolean;
     stale?: boolean;
     summaryHashes?: Record<string, string>;
+    summaryPublication?: { version: SourceVersion; path: string; sha256: string };
     summaryRequirement?: SummaryRequirement;
     retiredSummaries?: Array<{ version: SourceVersion; generalSummaryPath?: string; summaryHashes?: Record<string, string>; context?: string; contextSummaries?: Record<string, ContextSummary> }>;
   };
 }
 export interface SourceRegistry {
-  schemaVersion: 1;
+  schemaVersion: 2;
   updatedAt?: string;
   sources: Record<string, RegistryRecord>;
+  deletedSources: Record<string, { record: RegistryRecord; lastPath: string; deletedAt: string }>;
+  approvals: Record<string, SourceApproval>;
+  unresolvedIdentities: Record<string, Record<string, unknown>>;
 }
+export const emptySourceRegistry = (): SourceRegistry => ({ schemaVersion: 2, sources: {}, deletedSources: {}, approvals: {}, unresolvedIdentities: {} });
 export const registryRelative = ".editorlm/state/source-registry.json";
 export const corpusRelative = ".editorlm/knowledge/corpus/CORPUS_MAP.md";
 
@@ -81,7 +94,7 @@ export async function readSourceRegistry(root: string): Promise<SourceRegistry> 
   let text: string;
   try { text = await fs.readFile(path.join(root, registryRelative), "utf8"); }
   catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { schemaVersion: 1, sources: {} };
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return emptySourceRegistry();
     throw error;
   }
   return parseSourceRegistry(text);
@@ -92,7 +105,19 @@ function parseSourceRegistry(text: string): SourceRegistry {
   let value: SourceRegistry;
   try { value = JSON.parse(text); }
   catch { throw new RegistryError("Source registry JSON is damaged." + recovery); }
-  if (!value || value.schemaVersion !== 1 || !value.sources || Array.isArray(value.sources) || typeof value.sources !== "object") throw new RegistryError("Invalid source registry schema." + recovery);
+  if (value && Number(value.schemaVersion) === 1) throw new RegistryError("Unsupported source registry schema. Use a new test project; existing project data is unchanged. No migration is available.");
+  const dictionary = (item: unknown): item is Record<string, any> => !!item && typeof item === "object" && !Array.isArray(item);
+  if (!value || value.schemaVersion !== 2 || ![value.sources, value.deletedSources, value.approvals, value.unresolvedIdentities].every(dictionary)) throw new RegistryError("Invalid source registry schema." + recovery);
+  const identities = new Set<string>();
+  for (const record of [...Object.values(value.sources), ...Object.values(value.deletedSources).map(item => item?.record)]) {
+    if (!validSourceLifecycle(record) || (record as RegistryRecord).sourceSha256 !== record.versions[record.currentVersion]!.sourceSha256
+      || identities.has(record.sourceId)) throw new RegistryError("Invalid source identity or version history." + recovery);
+    identities.add(record.sourceId);
+  }
+  if (Object.entries(value.deletedSources).some(([id, item]) => id !== item.record.sourceId || typeof item.lastPath !== "string"
+    || typeof item.deletedAt !== "string" || !Number.isFinite(Date.parse(item.deletedAt)))
+    || Object.values(value.approvals).some(approval => !validSourceApproval(approval))
+    || Object.values(value.unresolvedIdentities).some(item => !dictionary(item))) throw new RegistryError("Invalid source registry metadata." + recovery);
   return value;
 }
 
@@ -214,6 +239,7 @@ function duplicateFingerprint(record: RegistryRecord): string | undefined {
     && (record.lastProcessed?.sourceSha256 === undefined || record.lastProcessed.sourceSha256 === hash) ? hash : undefined;
 }
 export function registeredComplete(record: RegistryRecord, source = ""): boolean {
+  if (record.relocationRecovery) return false;
   const nav = record.navigation;
   return Boolean(nav && nav.complete && !nav.stale && nav.description?.trim()
     && (summaryWaived(record) ? !nav.generalSummaryPath && !Object.keys(nav.contextSummaries ?? {}).length
@@ -221,10 +247,11 @@ export function registeredComplete(record: RegistryRecord, source = ""): boolean
     && nav.version.sourceSha256 === record.sourceSha256
     && nav.version.canonicalTextSha256 === (record.lastProcessed?.canonicalTextSha256 ?? null)
     && record.lastAttempt?.outcome === "processed" && !record.lastProcessed?.ocrUnresolvedCount
-    && record.lastProcessed?.ocrReviewStatus !== "complete-with-limitations" && visualCoverageComplete(record, source) && sourceCoverageComplete(record, source));
+    && (!record.lastProcessed?.ocrReviewStatus || record.lastProcessed.ocrReviewStatus === "complete")
+    && visualCoverageComplete(record, source) && sourceCoverageComplete(record, source));
 }
 
-export function renderCorpus(registry: SourceRegistry): string {
+export function renderCorpus(registry: Pick<SourceRegistry, "sources">): string {
   const lines = ["# Corpus Map", "", "Generated from source-registry.json. Do not edit.", ""];
   const representatives = new Map<string, string>();
   for (const [rawSource, record] of Object.entries(registry.sources).sort(([a], [b]) => compareSourcePaths(a, b))) {
@@ -254,6 +281,15 @@ export function renderCorpus(registry: SourceRegistry): string {
     }
     if (nav?.context) lines.push(`- Context: ${clean(nav.context)}`);
     if (record.lastProcessed?.ocrUnresolvedCount) lines.push(`- Unresolved pages: ${record.lastProcessed.ocrUnresolvedCount}`);
+    const coverage = record.lastProcessed?.coverage;
+    if (record.format === "pdf" && validCoverage(coverage, "pdf") && coverage.sourceSha256 === record.sourceSha256
+      && coverage.canonicalTextSha256 === record.lastProcessed?.canonicalTextSha256) {
+      const proposals = coverage.domains.find((domain: any) => domain.id === "appearance")?.reviewSuggestions;
+      if (Array.isArray(proposals) && proposals.length) {
+        const visible = proposals.slice(0, 20).map((item: any) => `${clean(item.sourceLocation)}: vector drawing, not reviewed${item.deferred ? " (deferred by user)" : ""}`);
+        lines.push(`- Optional visual review: ${visible.join("; ")}${proposals.length > 20 ? `; ${proposals.length - 20} more in the review queue` : ""}. Does not block completion.`);
+      }
+    }
     lines.push("");
   }
   return lines.join("\n");
@@ -268,13 +304,22 @@ export async function refreshCorpus(root: string, registry?: SourceRegistry): Pr
 }
 
 export async function saveSourceRegistry(root: string, registry: SourceRegistry): Promise<string | undefined> {
-  for (const record of Object.values(registry.sources)) {
+  parseSourceRegistry(JSON.stringify(registry));
+  for (const [source, record] of Object.entries(registry.sources)) {
+    if (record.observedSourceSha256 && record.observedSourceSha256 !== record.sourceSha256) {
+      if (await fileSha256(await safeProjectFile(root, source)) !== record.observedSourceSha256) throw new RegistryError("Source changed during readiness refresh.");
+      record.sourceSha256 = record.observedSourceSha256;
+      advanceSourceVersion(record as any, record.sourceSha256!, summaryWaived(record));
+    }
+    delete record.observedSourceSha256;
+    if (record.relocationRecovery && record.relocationRecovery.versionId !== record.currentVersion) delete record.relocationRecovery;
     invalidateSummaryRequirement(record);
-    const version = { sourceSha256: record.sourceSha256 ?? "", canonicalTextSha256: record.lastProcessed?.canonicalTextSha256 ?? null };
+    const version = { ...sourceRevision(record as RegistryRecord & SourceLifecycle), sourceSha256: record.sourceSha256 ?? "", canonicalTextSha256: record.lastProcessed?.canonicalTextSha256 ?? null };
     if (record.navigation && !sameVersion(record.navigation.version, version)) { record.navigation.complete = false; record.navigation.stale = true; }
     for (const summary of Object.values(record.navigation?.contextSummaries ?? {})) {
       if (!sameVersion(summary.version, version)) { summary.complete = false; summary.stale = true; }
     }
+    await synchronizePublishedSourceState(root, source, record);
   }
   const target = path.join(root, registryRelative);
   let previous: string | undefined;
@@ -285,6 +330,7 @@ export async function saveSourceRegistry(root: string, registry: SourceRegistry)
     await publish(`${target}.bak`, previous);
   }
   registry.updatedAt = new Date().toISOString();
+  parseSourceRegistry(JSON.stringify(registry));
   await publish(path.join(root, registryRelative), `${JSON.stringify(registry, null, 2)}\n`);
   return (await refreshCorpus(root, registry)).refreshError;
 }
@@ -292,7 +338,7 @@ export async function saveSourceRegistry(root: string, registry: SourceRegistry)
 export async function currentSourceVersion(root: string, source: string, record: RegistryRecord): Promise<SourceVersion> {
   const sourceSha256 = await fileSha256(await safeProjectFile(root, source));
   const canonical = record.lastProcessed?.parsedTextPath ?? (isDirectTextSourcePath(source) ? source : undefined);
-  return { sourceSha256, canonicalTextSha256: canonical ? await fileSha256(await safeProjectFile(root, canonical)) : null };
+  return { ...sourceRevision(record as RegistryRecord & SourceLifecycle), sourceSha256, canonicalTextSha256: canonical ? await fileSha256(await safeProjectFile(root, canonical)) : null };
 }
 
 function readinessFailure(error: unknown, strictIo: boolean): void {
@@ -300,14 +346,18 @@ function readinessFailure(error: unknown, strictIo: boolean): void {
 }
 
 export async function canonicalValid(root: string, source: string, record: RegistryRecord, strictIo = false): Promise<boolean> {
+  if (record.relocationRecovery) return false;
   try {
     const processed = record.lastProcessed;
     if (!processed || record.lastAttempt?.outcome !== "processed" || processed.ocrUnresolvedCount
-      || processed.ocrReviewStatus === "complete-with-limitations" || !visualCoverageComplete(record, source) || !sourceCoverageComplete(record, source)) return false;
+      || (processed.ocrReviewStatus && processed.ocrReviewStatus !== "complete") || !visualCoverageComplete(record, source) || !sourceCoverageComplete(record, source)) return false;
     const canonical = processed.parsedTextPath ?? (isDirectTextSourcePath(source) ? source : undefined);
     if (!canonical || (!isDirectTextSourcePath(source) && !processed.locationMapPath)) return false;
     const text = await fs.readFile(await safeProjectFile(root, canonical), "utf8");
     if (!text.trim()) return false;
+    if (["markdown", "html", "rtf"].includes(record.format)) for (const item of processed.coverage.domains) {
+      if (item.visualKind === "linked-image" || ["img", "image", "input"].includes(item.objectType)) await validateLinkedImageEvidence(root, record, item.id);
+    }
     if (processed.locationMapPath) {
       const map = JSON.parse(await fs.readFile(await safeProjectFile(root, processed.locationMapPath), "utf8"));
       if (!validPageBounds(map) || (map.sourcePath && map.sourcePath !== source)) return false;
@@ -315,12 +365,9 @@ export async function canonicalValid(root: string, source: string, record: Regis
       if (map.entries.some((e: any) => typeof e.sourceLocation !== "string" || !Number.isInteger(e.parsedTextLineStart)
         || !Number.isInteger(e.parsedTextLineEnd) || e.parsedTextLineStart < 1 || e.parsedTextLineEnd < e.parsedTextLineStart || e.parsedTextLineEnd > count)) return false;
       if (processed.locationMapSha256 && await fileSha256(await safeProjectFile(root, processed.locationMapPath)) !== processed.locationMapSha256) return false;
-      const environmentCurrent = createWriterEnvironmentValidator();
       if (record.format === "docx" || processed.sourceContainer === "xlsx") for (const asset of map.visualAssets) for (const item of asset.occurrences) {
         const m = item.review?.mapping;
-        if (!m || m.sourceSha256 !== record.sourceSha256 || m.elementId !== item.elementId || m.contextSha256 !== item.contextSha256
-          || (await Promise.all(docxMappingEvidence(m).map(async ([file, sha]) => await fileSha256(await safeProjectFile(root, file)) === sha))).some(ok => !ok)) return false;
-        if (m.method === "agent_visual" && !await environmentCurrent(JSON.parse(await fs.readFile(await safeProjectFile(root, m.manifestPath), "utf8")))) return false;
+        await validateRetainedVisualEvidence(root, m, item, record.sourceSha256!);
       }
     }
     return true;
@@ -348,6 +395,9 @@ export async function inspectSourceReadiness(root: string, source: string, origi
   // Evaluate canonical artifacts even when navigation is not yet complete.
   // Stored coverage counts alone cannot prove retained visual evidence current.
   const canonicalCurrent = await canonicalValid(root, source, record, strictIo);
+  if (p?.canonicalTextSha256 && p.sourceSha256 === record.sourceSha256 && !record.observedSourceSha256) publishDomainState(record as RegistryRecord & SourceLifecycle, sourceRevision(record as RegistryRecord & SourceLifecycle), "completion",
+    canonicalCurrent ? { status: hasRecordedSourceReview(p) ? "finished" : "not_required", note: "Current coverage has no remaining mandatory obligations." }
+      : { status: "pending", note: "Completion is not established; inspect the current review queue and coverage gaps." });
   if (p?.parsedTextPath && currentSummaryRequirement(record)?.reason === "managed_source" && !registeredComplete(record, source)
     && version && !sourceVersionMismatch(record, version) && canonicalCurrent
     && record.navigation?.description?.trim()) {
@@ -368,6 +418,7 @@ export async function inspectSourceReadiness(root: string, source: string, origi
     record.navigation.complete = false;
     record.navigation.stale = true;
   }
+  await synchronizeSummaryState(root, source, record);
   return { record, version, complete, canonicalCurrent, changed: JSON.stringify(record) !== JSON.stringify(original) };
 }
 
@@ -401,17 +452,22 @@ async function checkSourceComplete(root: string, source: string, record: Registr
     if (!sameVersion(version, record.navigation!.version)) return false;
     if (summaryWaived(record)) return true;
     const summary = record.navigation!.generalSummaryPath!;
-    const artifact = await summaryArtifact(root, source, summary);
+    const artifact = await summaryArtifact(root, source, summary, undefined, undefined, record);
     if (artifact.sha256 !== record.navigation!.summaryHashes?.[summary]) return false;
     validateSummaryCompletion(artifact.text, await canonicalLineCount(root, source, record));
     return true;
   } catch (error) { readinessFailure(error, strictIo); return false; }
 }
 export const sameVersion = (a: SourceVersion, b: SourceVersion) => a.sourceSha256 === b.sourceSha256 && a.canonicalTextSha256 === b.canonicalTextSha256;
+/** Mutation guard: equal bytes are insufficient after replacement or a later canonical revision. */
+export const samePublicationVersion = (a: SourceVersion | undefined, b: SourceVersion) => Boolean(a
+  && typeof a.sourceId === "string" && a.sourceId === b.sourceId && a.versionId === b.versionId
+  && Number.isSafeInteger(a.canonicalRevision) && a.canonicalRevision === b.canonicalRevision && sameVersion(a, b));
+
 
 async function contextSummaryValid(root: string, source: string, record: RegistryRecord, id: string, summary: ContextSummary, strictIo = false): Promise<boolean> {
   try {
-    const artifact = await summaryArtifact(root, source, summary.path, id);
+    const artifact = await summaryArtifact(root, source, summary.path, id, undefined, record);
     if (summary.stale || !sameVersion(summary.version, await currentSourceVersion(root, source, record)) || artifact.sha256 !== summary.sha256) return false;
     validateSummaryCompletion(artifact.text, await canonicalLineCount(root, source, record));
     return true;
@@ -426,7 +482,7 @@ export function sourceVersionMismatch(record: RegistryRecord, version: SourceVer
 
 function markSourceVersionStale(record: RegistryRecord, version: SourceVersion): void {
   // The original's observed hash changes; historical product hashes do not.
-  record.sourceSha256 = version.sourceSha256;
+  if (record.sourceSha256 !== version.sourceSha256) record.observedSourceSha256 = version.sourceSha256;
   if (record.lastProcessed?.coverage) record.lastProcessed.coverage.invalidated = true;
   invalidateSummaryRequirement(record);
   if (record.navigation) { record.navigation.complete = false; record.navigation.stale = true; }
@@ -457,8 +513,8 @@ function validateSummaryCompletion(text: string, totalLines: number): void {
   if (!count) reject(0, "At least one canonical line reference is required.");
 }
 
-async function summaryArtifact(root: string, source: string, relative: string, id?: string, registry?: SourceRegistry): Promise<{ text: string; sha256: string }> {
-  const expected = `${sourceSummaryDirectory(source)}/${id === undefined ? "GENERAL_SUMMARY.md" : `contexts/${id}.md`}`;
+async function summaryArtifact(root: string, source: string, relative: string, id?: string, registry?: SourceRegistry, record?: RegistryRecord): Promise<{ text: string; sha256: string }> {
+  const expected = `${sourceSummaryDirectory(source, record ?? registry?.sources[source])}/${id === undefined ? "GENERAL_SUMMARY.md" : `contexts/${id}.md`}`;
   if (relative !== expected) throw new RegistryError(`Summary must use its source-specific path: ${expected}`);
   const target = await safeProjectFile(root, relative);
   if (path.relative(path.join(await fs.realpath(root), expected), target).normalize("NFC") !== "") throw new RegistryError("Summary cannot alias another path.");
@@ -484,12 +540,13 @@ export async function updateSourceNavigation(root: string, source: string, versi
   source = source.normalize("NFC");
   const layout = await readProjectLayoutVersion(root);
   if (canonicalEvidenceSourcePath(source, layout) !== source) throw new RegistryError("Use an exact registered evidence source path.");
-  const allowed = new Set(["description", "generalSummaryPath", "context", "complete", "contextSummary", "summaryRequirement", "acquisition"]);
+  const allowed = new Set(["description", "generalSummaryPath", "context", "complete", "summaryComplete", "contextSummary", "summaryRequirement", "acquisition", "approval"]);
   if (!fields || typeof fields !== "object" || Array.isArray(fields) || !Object.keys(fields).length || Object.keys(fields).some(key => !allowed.has(key))) throw new RegistryError("Unsupported navigation fields.");
   for (const [key, value] of Object.entries(fields)) {
-    if (key === "contextSummary" || key === "summaryRequirement" || key === "acquisition") continue;
-    if (key === "complete" ? typeof value !== "boolean" : typeof value !== "string" || value.length > (key === "description" ? 2000 : 4000) || !value.trim()) throw new RegistryError(`Invalid ${key}.`);
+    if (["contextSummary", "summaryRequirement", "acquisition", "approval"].includes(key)) continue;
+    if (["complete", "summaryComplete"].includes(key) ? typeof value !== "boolean" : typeof value !== "string" || value.length > (key === "description" ? 2000 : 4000) || !value.trim()) throw new RegistryError(`Invalid ${key}.`);
   }
+  if (fields.complete === true && fields.summaryComplete === false) throw new RegistryError("Source completion cannot retract summary completion.");
   if (!version || !/^[a-f0-9]{64}$/.test(version.sourceSha256) || (version.canonicalTextSha256 !== null && !/^[a-f0-9]{64}$/.test(version.canonicalTextSha256))) throw new RegistryError("Invalid source version.");
   return withRegistryLock(root, async () => {
     const registry = await readSourceRegistry(root);
@@ -501,19 +558,53 @@ export async function updateSourceNavigation(root: string, source: string, versi
       const refreshError = await saveSourceRegistry(root, registry);
       throw new RegistryError("Source version changed; recheck the relevant source before updating." + (refreshError ? ` ${refreshError}` : ""));
     }
-    if (!sameVersion(version, actual)) throw new RegistryError("Source version changed; recheck the relevant source before updating.");
+    if (!samePublicationVersion(version, actual)) throw new RegistryError("Source version changed; recheck the relevant source before updating.");
+    if (fields.approval !== undefined) {
+      if (Object.keys(fields).length !== 1) throw new RegistryError("Report an explicit scope approval separately from processing results.");
+      const input = fields.approval as Record<string, unknown>;
+      if (!input || typeof input !== "object" || Array.isArray(input)
+        || Object.keys(input).some(key => !["id", "domains", "scope", "contexts", "maintainOnUpdate", "requestQuote"].includes(key))
+        || typeof input.id !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(input.id)) throw new RegistryError("Invalid approval report; include an immutable request ID and the exact user request quote.");
+      const { id, ...body } = input;
+      const existing = registry.approvals[id];
+      const approval = { ...body, sourceId: record.sourceId, approvedAt: existing?.approvedAt ?? new Date().toISOString() };
+      if (!validSourceApproval(approval)) throw new RegistryError("Invalid approval domains, scope or request quote.");
+      if (approval.scope.kind === "source_locations" && approval.scope.versionId !== record.currentVersion) {
+        throw new RegistryError("A bounded approval must name the current content version; do not reuse old locations without explicit scope mapping approval.");
+      }
+      if (approval.contexts.some(id => !Object.hasOwn(record.navigation?.contextSummaries ?? {}, id))) throw new RegistryError("Approval contexts must name existing registered context summaries.");
+      if (existing) {
+        const equal = existing.sourceId === approval.sourceId && existing.requestQuote === approval.requestQuote
+          && existing.maintainOnUpdate === approval.maintainOnUpdate
+          && JSON.stringify(existing.domains) === JSON.stringify(approval.domains)
+          && JSON.stringify(existing.contexts) === JSON.stringify(approval.contexts)
+          && existing.scope.kind === approval.scope.kind
+          && (existing.scope.kind === "whole_source" || approval.scope.kind === "source_locations"
+            && existing.scope.versionId === approval.scope.versionId && JSON.stringify(existing.scope.locations) === JSON.stringify(approval.scope.locations));
+        if (!equal) throw new RegistryError("Approval ID already belongs to a different request; preserve it and report a new ID.");
+        return { source, version, approvalId: id, approval: existing, alreadyRecorded: true };
+      }
+      registry.approvals[id] = approval;
+      for (const domain of approval.domains) {
+        record.maintenance.approvalRefs[domain] = [...(record.maintenance.approvalRefs[domain] ?? []), id];
+      }
+      const refreshError = await saveSourceRegistry(root, registry);
+      return { source, version, approvalId: id, approval, ...(refreshError ? { refreshError } : {}) };
+    }
     // A deliberate report may attest a fully read direct-text representation.
     // Registration and readiness reads never enter this publication path.
     if (isDirectTextSourcePath(source) && record.lastProcessed && !record.lastProcessed.coverage) {
       const text = await fs.readFile(await safeProjectFile(root, record.lastProcessed.parsedTextPath ?? source), "utf8");
-      const linked = record.format === "markdown" && /!\[[^\]]*\]|<(?:img|object|iframe|svg|video|audio|canvas|embed|picture)\b/i.test(text);
+      const imageInventory = record.format === "markdown" ? markdownImageDomains(await fs.readFile(await safeProjectFile(root, source), "utf8"), actual.sourceSha256) : undefined;
+      const linked = imageInventory && (imageInventory.images.length > 0 || imageInventory.otherEmbeddedContent);
+      if (imageInventory) record.lastProcessed.markdownImageInventory = { version: 1, sourceSha256: actual.sourceSha256, ...imageInventory };
       record.lastProcessed.coverage = {
         schemaVersion: 1, adapter: `${record.format}:1`, sourceSha256: actual.sourceSha256,
         canonicalTextSha256: actual.canonicalTextSha256, locationMapSha256: record.lastProcessed.locationMapSha256 ?? null,
         scope: { kind: "whole", context: typeof fields.context === "string" ? fields.context : "Direct source report", description: "Complete literal text; code is not executed and external content is not fetched." },
         tool: { name: "EditorLM direct text report", version: "1" },
         domains: [{ id: "text", domain: "text", status: "reviewed", scanned: true, presence: "present", capabilities: ["detect", "extract"], basis: "Complete registered text read at the checked version.", note: "Literal text only; no code execution." },
-          ...(record.format === "markdown" ? [{ id: "linked-content", domain: "linked-content", status: linked ? "pending" : "reviewed", scanned: true, presence: linked ? "present" : "absent", capabilities: ["detect"], basis: "Markdown image and embedded HTML scan.", note: linked ? "Inspect embedded content with an available tool." : "No embedded image/object syntax found." }] : [])],
+          ...(record.format === "markdown" ? [{ id: "linked-content", domain: "linked-content", status: linked ? "pending" : "reviewed", scanned: true, presence: linked ? "present" : "absent", capabilities: ["detect"], basis: "Markdown image and embedded HTML scan.", note: linked ? "Inspect embedded content with an available tool." : "No embedded image/object syntax found." }, ...imageInventory!.domains] : [])],
       };
     }
     if (fields.acquisition !== undefined) {
@@ -548,7 +639,7 @@ export async function updateSourceNavigation(root: string, source: string, versi
         throw new RegistryError("The existing user or managed summary decision takes precedence.");
       }
       if (policy.classification) {
-        if (!sameVersion(policy.classification.version, version) || !await canonicalValid(root, source, record)) throw new RegistryError("Classification requires current converted canonical text.");
+        if (!samePublicationVersion(policy.classification.version, version) || !await canonicalValid(root, source, record)) throw new RegistryError("Classification requires current converted canonical text.");
         const count = await canonicalLineCount(root, source, record);
         for (const range of policy.classification.lineRanges) {
           const [start, end = start] = range.match(/\d+/g)!.map(Number);
@@ -558,7 +649,7 @@ export async function updateSourceNavigation(root: string, source: string, versi
       fields = { ...fields, summaryRequirement: policy };
     }
     const effective = { ...record, navigation: { ...previous, version, ...(fields.summaryRequirement !== undefined ? { summaryRequirement: fields.summaryRequirement as SummaryRequirement } : {}) } };
-    if (summaryWaived(effective) && (fields.generalSummaryPath !== undefined || fields.contextSummary !== undefined || fields.context !== undefined)) {
+    if (summaryWaived(effective) && (fields.generalSummaryPath !== undefined || fields.contextSummary !== undefined || fields.context !== undefined || fields.summaryComplete !== undefined)) {
       throw new RegistryError("A waived source has no active summaries or context. Revoke the waiver before reporting a combined or context summary.");
     }
     if (fields.contextSummary !== undefined) {
@@ -571,7 +662,7 @@ export async function updateSourceNavigation(root: string, source: string, versi
         || typeof summary.id !== "string" || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(summary.id)
         || typeof summary.context !== "string" || !summary.context.trim() || summary.context.length > 4000
         || typeof summary.complete !== "boolean") throw new RegistryError("Invalid additional context summary.");
-      const expected = `${sourceSummaryDirectory(source)}/contexts/${summary.id}.md`;
+      const expected = `${sourceSummaryDirectory(source, record)}/contexts/${summary.id}.md`;
       if (summary.path !== expected || summary.path === previous.generalSummaryPath) throw new RegistryError("Use the source's separate contexts/<id>.md path.");
       const prior = previous.contextSummaries && Object.hasOwn(previous.contextSummaries, summary.id) ? previous.contextSummaries[summary.id] : undefined;
       if (prior && (prior.context !== summary.context || prior.path !== summary.path)) throw new RegistryError("Context IDs retain their original topic and path; use a new ID for another context.");
@@ -583,7 +674,9 @@ export async function updateSourceNavigation(root: string, source: string, versi
       const refreshError = await saveSourceRegistry(root, registry);
       return { source, version, contextSummary: entry, complete: registeredComplete(record, source), ...(refreshError ? { refreshError } : {}) };
     }
-    const nav = { ...previous, version, ...fields,
+    const { summaryComplete, ...navigationFields } = fields;
+    const reportSummary = summaryComplete === true || fields.complete === true;
+    const nav = { ...previous, version, ...navigationFields,
       ...(fields.generalSummaryPath !== undefined ? { summaryKind: "combined" } : {}) } as NonNullable<RegistryRecord["navigation"]>;
     // A content edit invalidates a previous completion report unless explicitly re-reported.
     if (fields.complete === undefined && ((previous && !sameVersion(previous.version, version)) || Object.keys(fields).some(key => key !== "description"))) nav.complete = false;
@@ -594,6 +687,7 @@ export async function updateSourceNavigation(root: string, source: string, versi
       nav.retiredSummaries = retired.retiredSummaries;
       delete nav.generalSummaryPath; delete nav.contextSummaries; delete nav.context;
       delete nav.summaryKind; delete nav.summaryHashes;
+      delete nav.summaryPublication;
       if (fields.complete === true) {
         if (!nav.description?.trim() || !await canonicalValid(root, source, record)) throw new RegistryError("Completion requires valid canonical text, locations where applicable, and a description.");
         nav.stale = false;
@@ -607,9 +701,19 @@ export async function updateSourceNavigation(root: string, source: string, versi
       if (!summary) continue;
       if (Object.values(nav.contextSummaries ?? {}).some(item => item.path === summary)) throw new RegistryError("The combined summary must remain separate from additional contexts.");
       const artifact = await summaryArtifact(root, source, summary, undefined, registry);
-      if (fields.complete === true) validateSummaryCompletion(artifact.text, await canonicalLineCount(root, source, record));
+      if (reportSummary) validateSummaryCompletion(artifact.text, await canonicalLineCount(root, source, record));
       if (fields.complete !== true && previous?.complete && artifact.sha256 !== previous.summaryHashes?.[summary]) { nav.complete = false; nav.stale = true; }
       hashes[summary] = artifact.sha256;
+    }
+    if (reportSummary) {
+      const canonical = await inspectCanonicalTextReadiness(root, source, record);
+      if (!canonical.usableText || nav.summaryKind !== "combined" || !nav.generalSummaryPath || !nav.context?.trim() || !nav.description?.trim()) {
+        throw new RegistryError("Summary completion requires usable current canonical text, valid locations, a description and a current combined summary with context.");
+      }
+      nav.summaryHashes = hashes;
+      nav.summaryPublication = { version, path: nav.generalSummaryPath, sha256: hashes[nav.generalSummaryPath]! };
+    } else if (summaryComplete === false || fields.generalSummaryPath !== undefined || fields.context !== undefined) {
+      delete nav.summaryPublication;
     }
     if (fields.complete === true) {
       if (nav.summaryKind !== "combined" || !nav.generalSummaryPath || !nav.context?.trim() || !nav.description?.trim()

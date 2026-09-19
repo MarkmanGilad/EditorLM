@@ -11,7 +11,7 @@ const { readSourceRegistry, currentSourceVersion, sourceSummaryDirectory, update
 const { loadEmbeddableSources } = require('../out/src/embedding/projectCorpus.js');
 
 (async () => {
-  const root = path.resolve('.test-runtime/group13-physical-render-probe'), source = 'sources/mixed.pdf';
+  const root = path.resolve(process.argv[2] ?? '.test-runtime/group13-physical-render-probe'), source = 'sources/mixed.pdf';
   const viewed = JSON.parse(await fs.readFile(path.join(root, 'result.json'), 'utf8'));
   const original = await fs.readFile(path.join(root, source));
   const digest = bytes => createHash('sha256').update(bytes).digest('hex');

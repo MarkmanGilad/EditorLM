@@ -14,7 +14,15 @@ DOMAINS = {
 }
 
 def coverage_adapter(fmt):
-    return fmt + (':7' if fmt == 'docx' else ':4' if fmt == 'html' else ':3' if fmt in ('rtf', 'pdf') else ':2' if fmt == 'csv' else ':1')
+    return fmt + (':7' if fmt == 'docx' else ':4' if fmt in ('html', 'pdf', 'rtf') else ':2' if fmt == 'csv' else ':1')
+
+
+def coverage_domain_complete(domain, fmt):
+    if domain.get('status') in ('reviewed', 'not_material'): return True
+    return (fmt == 'pdf' and domain.get('id') == 'attachments' and domain.get('domain') == 'attachments'
+            and domain.get('status') == 'pending' and domain.get('presence') == 'unknown'
+            and domain.get('occurrenceCount') == 0 and domain.get('completionRequired') is False
+            and domain.get('inventoryBasis') == 'catalog_scan_no_findings')
 
 def valid_coverage(c, fmt):
     digest = lambda v: isinstance(v, str) and re.fullmatch(r'[a-f0-9]{64}', v) is not None
@@ -56,8 +64,22 @@ def current_xlsx_inventory_binding(record, source=''):
 
 def source_coverage_complete(record, source=''):
     p = record.get('lastProcessed') or {}
+    if record.get('format') == 'markdown':
+        inventory = p.get('markdownImageInventory') or {}
+        domains = (p.get('coverage') or {}).get('domains') or []
+        if (inventory.get('version') != 1 or inventory.get('sourceSha256') != record.get('sourceSha256')
+                or not isinstance(inventory.get('domains'), list)
+                or any(not any(d.get('id') == image.get('id') and d.get('domain') == 'linked-content'
+                               and d.get('presence') == 'present' for d in domains) for image in inventory['domains'])):
+            return False
     c = p.get('coverage')
-    required = {'csv': 2, 'rtf': 3}.get(record.get('format'))
+    if record.get('format') in ('markdown', 'html', 'rtf') and any(
+            (d.get('visualKind') == 'linked-image' or d.get('objectType') in ('img', 'image', 'input'))
+            and d.get('status') in ('reviewed', 'not_material')
+            and not any(e.get('sourceSha256') == record.get('sourceSha256') and d.get('id') in e.get('imageDomainIds', [])
+                        for e in p.get('derivatives', [])) for d in (c or {}).get('domains', [])):
+        return False
+    required = {'csv': 2, 'rtf': 4}.get(record.get('format'))
     if required is not None and (type(p.get('processorVersion')) is not int or p['processorVersion'] != required): return False
     if not current_xlsx_inventory_binding(record, source): return False
     if record.get('format') == 'docx':
@@ -73,7 +95,7 @@ def source_coverage_complete(record, source=''):
                 and c['canonicalTextSha256'] == p.get('canonicalTextSha256')
                 and c.get('locationMapSha256') == p.get('locationMapSha256')
                 and c['scope']['kind'] == 'whole'
-                and all(d['status'] in ('reviewed', 'not_material') for d in c['domains']))
+                and all(coverage_domain_complete(d, record['format']) for d in c['domains']))
 
 def extraction_coverage(original, record, location_map):
     fmt, p = record['format'], record['lastProcessed']
@@ -143,22 +165,39 @@ def extraction_coverage(original, record, location_map):
     if fmt == 'image' and p.get('ocrReviewStatus') == 'complete' and not p.get('ocrUnresolvedCount'):
         resolved('appearance', 'All physical pages passed the existing explicit OCR/vision review queue.')
     if fmt == 'pdf':
-        # Transcription approval is not an interpretation of charts or layout.
-        # Reuse requires a separate appearance basis, not just OCR completion.
         appearance = next(d for d in rows if d['id'] == 'appearance')
-        appearance['note'] = 'Review original physical-page appearance and visual meaning; OCR transcription confirmation alone does not establish visual coverage.'
+        appearance['note'] = 'Review detected independent raster images. Page scans use the OCR review reasons; vector drawings are optional visible suggestions.'
         inventory = location_map.get('pdfInventory') or {}
-        if inventory.get('inventoryVersion') == 1 and inventory.get('sourceSha256') == record['sourceSha256']:
-            appearance.update(presence='present', capabilities=['detect'],
-                inventoryLocation='pdfInventory.pages', occurrenceCount=inventory['pageCount'])
+        if inventory.get('inventoryVersion') == 2 and inventory.get('sourceSha256') == record['sourceSha256']:
+            required_pages = [page for page in inventory['pages'] if page['appearanceRequired']]
+            appearance.update(presence='present' if required_pages else 'absent', capabilities=['detect'],
+                scanned=True, inventoryLocation='pdfInventory.pages', occurrenceCount=len(required_pages))
             attachments = inventory.get('attachments') or {}
+            attachment_scan_complete = attachments.get('coverage') == 'reachable_structural_holders' and attachments.get('scanComplete') is True
             next(d for d in rows if d['id'] == 'attachments').update(
                 presence='present' if attachments.get('items') else 'unknown', capabilities=['detect'],
+                scanned=attachment_scan_complete,
                 inventoryLocation='pdfInventory.attachments', occurrenceCount=len(attachments.get('items', [])),
-                note='Catalog attachment declarations are inventoried but their content is not processed. Catalog-only scanning cannot establish absence of attachments elsewhere in the PDF.')
+                note='Catalog-reachable structural holders are scanned for attachment declarations; payloads and external resources are not opened. Scan limits and unreadable holders remain explicit gaps.')
+            attachment_domain = next(d for d in rows if d['id'] == 'attachments')
+            if attachment_scan_complete and not attachments.get('items'):
+                resolved('attachments', 'No attachment declarations in the bounded catalog-reachable holder scan; embedded payloads and unreachable objects are outside scope.', 'absent')
+                attachment_domain['status'] = 'not_material'
+                attachment_domain['inventoryBasis'] = 'reachable_structural_holders_no_findings'
+            elif not attachments.get('items') and not attachments.get('gaps'):
+                attachment_domain.update(completionRequired=False, inventoryBasis='catalog_scan_no_findings')
             reviews = location_map.get('pdfAppearanceReviews') or {}
-            if inventory['pages'] and all(reviews.get(page['elementId'], {}).get('status') in ('reviewed', 'not_material') for page in inventory['pages']):
-                resolved('appearance', 'Explicit same-source whole-page appearance decisions retained with their published text; OCR confirmation alone is not this evidence.')
+            if not required_pages:
+                resolved('appearance', 'No independent raster image review obligations; page-scan classification is not visual verification.', 'absent')
+                appearance['status'] = 'not_material'
+            elif all(reviews.get(page['elementId'], {}).get('status') in ('reviewed', 'not_material') for page in required_pages):
+                resolved('appearance', 'Explicit same-source whole-page decisions cover the required independent images.')
+            suggestions = [{'pageNumber': page['pageNumber'], 'sourceLocation': page['sourceLocation'],
+                            'deferred': reviews.get(page['elementId'], {}).get('status') == 'deferred',
+                            'note': f"Page {page['pageNumber']}: vector drawing, not reviewed"}
+                           for page in inventory['pages'] if page['vectorReviewSuggested']
+                           and reviews.get(page['elementId'], {}).get('status') not in ('reviewed', 'not_material')]
+            if suggestions: appearance['reviewSuggestions'] = suggestions
             unsupported = [gap for gap in inventory.get('gaps', [])
                            if gap.get('reason') not in ('appearance_requires_visual_review', 'attachment_not_processed')]
             if unsupported:
@@ -174,6 +213,12 @@ def extraction_coverage(original, record, location_map):
                 row.pop('basis', None)
                 row.update(status='pending', scanned=False, missingPhysicalPages=missing,
                     note='No canonical text was published for these physical pages. Inspect them and use OCR or agent vision where needed; empty extraction does not prove an empty page.')
+        if p.get('ocrReviewStatus') and p['ocrReviewStatus'] != 'complete':
+            row = next(d for d in rows if d['id'] == 'text')
+            row.pop('basis', None)
+            row.update(status='unresolved' if p.get('ocrUnresolvedCount') else 'pending',
+                pendingOcrPages=p.get('ocrReviewPendingCount', 0),
+                note='Canonical OCR text is available independently of review. Mandatory transcription review or final review publication is still outstanding; valid text remains usable with these qualifications.')
     if fmt in ('pptx', 'notebook'):
         items = [i for a in location_map.get('visualAssets', []) for i in a['occurrences']]
         if all(i.get('review', {}).get('status') in ('reviewed', 'not_material') for i in items):
@@ -228,6 +273,7 @@ def extraction_coverage(original, record, location_map):
     if fmt == 'rtf':
         inventory = location_map.get('rtfInventory') or {}
         destinations = inventory.get('destinations', [])
+        rows.extend(inventory.get('images', []))
         text_row = next(d for d in rows if d['id'] == 'text')
         text_row['inventoryLocation'] = 'rtfInventory'
         # No absence claim from a text parser: objects and uninterpreted groups

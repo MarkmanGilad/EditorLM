@@ -18,7 +18,7 @@ test("project-workflow client sends no project content and validates the protect
       return new Response(JSON.stringify({
         context,
         droppedCapabilities: [],
-        version: "1.0.17",
+        version: "1.0.18",
         minimumClientVersion: "1.3.3",
         sha256: createHash("sha256").update(workflowBody).digest("hex"),
         body: workflowBody,

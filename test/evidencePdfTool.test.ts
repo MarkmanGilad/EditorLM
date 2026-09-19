@@ -1,3 +1,5 @@
+import { createSourceLifecycle } from "../src/shared/sourceState.js";
+import { emptySourceRegistry } from "../src/sources/sourceRegistry.js";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -205,7 +207,9 @@ async function registerSources(root: string, relativePaths: string[]): Promise<v
   const records: Record<string, unknown> = {};
   for (const relativePath of relativePaths) {
     const info = await stat(path.join(root, ...relativePath.split("/")));
+    const sourceSha256 = createHash("sha256").update(await readFile(path.join(root, ...relativePath.split("/")))).digest("hex");
     records[relativePath] = {
+      ...createSourceLifecycle(sourceSha256),
       format: "pdf",
       sourceSha256: createHash("sha256").update(await readFile(path.join(root, ...relativePath.split("/")))).digest("hex"),
       lastProcessed: { sourceModifiedAtMs: info.mtimeMs, sourceSizeBytes: info.size },
@@ -213,7 +217,7 @@ async function registerSources(root: string, relativePaths: string[]): Promise<v
     };
   }
   await writeFile(path.join(root, ".editorlm", "state", "source-registry.json"), JSON.stringify({
-    schemaVersion: 1,
+    ...emptySourceRegistry(),
     updatedAt: new Date().toISOString(),
     sources: records,
   }, null, 2));

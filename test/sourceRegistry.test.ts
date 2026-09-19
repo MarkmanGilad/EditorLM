@@ -48,7 +48,12 @@ test("readiness inspection projects invalidation without changing registry, back
     const refreshed = await refreshSourceReadiness(root, source, original);
     assert.equal(refreshed.complete, false);
     assert.equal(refreshed.changed, true);
-    assert.deepEqual((await readSourceRegistry(root)).sources[source], result.record);
+    const committed = (await readSourceRegistry(root)).sources[source]!;
+    assert.equal(committed.sourceId, result.record.sourceId);
+    assert.equal(committed.currentVersion, "v2");
+    assert.deepEqual(committed.versions.v1, result.record.versions.v1);
+    assert.equal(committed.sourceSha256, result.record.observedSourceSha256);
+    assert.equal(committed.observedSourceSha256, undefined);
     assert.equal((await refreshSourceReadiness(root, source, result.record)).changed, false);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -111,7 +116,7 @@ test("readiness stats stay linear and scoped embedding never inspects unrelated 
     assert.ok(inspected.length <= 2 * selected.length, `Expected linear summary stats, got ${inspected.length}`);
     inspected.length = 0;
     assert.equal((await loadEmbeddableSources(root, [source])).length, 1);
-    assert.ok(inspected.length > 0);
+    assert.equal(inspected.length, 0, "explicit text eligibility does not inspect any summary");
     assert.ok(inspected.every(item => item === path.join(root, sourceSummaryDirectory(source), "GENERAL_SUMMARY.md")));
   } finally { await rm(root, {recursive: true, force: true}); }
 });
@@ -134,7 +139,10 @@ test("correction, Python publication and readiness persist stale context records
         await writeFile(path.join(root, source), "one\nchanged\n");
         if (route === "readiness") {
           assert.equal((await readCorpusProcessingStatus(root)).processedSources, 0);
+          assert.equal((await readSourceRegistry(root)).sources[source]!.navigation!.complete, true, "inspection is read-only");
+          await refreshSourceReadiness(root, source, (await readSourceRegistry(root)).sources[source]!, true);
         } else {
+          await processBasicTextSource(root, source);
           const script = "import sys,json;from pathlib import Path;sys.path.insert(0,sys.argv[2]);from registry_state import save_registry_state,file_fingerprint;r=Path(sys.argv[1]);d=json.loads((r/'.editorlm/state/source-registry.json').read_text());d['sources']['sources/a.md']['lastProcessed']['sourceSha256']=file_fingerprint(r/'sources/a.md');d['sources']['sources/a.md']['lastProcessed']['parsedTextPath']='sources/a.md';save_registry_state(r,d,{'relativePath':'sources/a.md','at':'test','outcome':'processed'})";
           await promisify(execFile)("python", ["-c", script, root, path.resolve("resources/project-shell/tools")]);
         }
@@ -193,7 +201,7 @@ test("general processing needs a description and complete summary, but no subjec
       await writeFile(path.join(root, registryRelative), JSON.stringify(registry));
       const status = await readCorpusProcessingStatus(root);
       assert.equal(status.processedSources, unresolved ? 0 : 1);
-      assert.equal(status.processedSources, status.embeddableSources);
+      assert.equal(status.embeddableSources, 1, "unresolved review does not revoke current canonical text");
     }
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -268,11 +276,13 @@ test("a combined summary resumes across witness ranges and requires an explicit 
     await writeFile(path.join(root, summary), "# Source summary\n\n## Witness background\n[L1-L99].\n\n## Disputed chronology\n[L100-L110]; continues.\n\n<!-- editorlm-summary-progress: L110 -->\n");
     await updateSourceNavigation(root, source, first.version, {description: "Witness chronology", generalSummaryPath: summary, context: "Chronology", complete: false});
     await assert.rejects(updateSourceNavigation(root, source, first.version, {contextSummary: {id: "second", path: `${sourceSummaryDirectory(source)}/contexts/second.md`, context: "Another initial context", complete: false}}), /all initially known contexts together/);
-    assert.equal((await readCorpusProcessingStatus(root)).embeddableSources, 0);
+    assert.equal((await readCorpusProcessingStatus(root)).processedSources, 0);
+    assert.equal((await readCorpusProcessingStatus(root)).embeddableSources, 1);
     const second = await readSourceText(root, source, {line_start: 100, line_end: 220, max_lines: 121, max_chars: 40000, version: first.version});
     assert.equal(second.lines[0]!.line, 100, "resume includes the witness boundary");
     await writeFile(path.join(root, summary), "# Source summary\n\n## Witness background\n[L1-L99].\n\n## Disputed chronology\n[L100-L220]. Account changes after line 100.\n");
-    assert.equal((await readCorpusProcessingStatus(root)).embeddableSources, 0, "file content alone is not a completion report");
+    assert.equal((await readCorpusProcessingStatus(root)).processedSources, 0, "file content alone is not a completion report");
+    assert.equal((await readCorpusProcessingStatus(root)).embeddableSources, 1);
     await updateSourceNavigation(root, source, second.version, {complete: true});
     assert.equal((await loadEmbeddableSources(root, [source])).length, 1);
     assert.deepEqual(await (await import("node:fs/promises")).readdir(path.dirname(path.join(root, summary))), ["GENERAL_SUMMARY.md"]);
@@ -315,6 +325,7 @@ test("additional contexts preserve primary readiness, prior topics and files, an
     assert.equal((await readSourceRegistry(root)).sources[source]!.navigation!.contextSummaries!.comparison!.complete, true);
     await writeFile(path.join(root, one), "# Edited context\n");
     assert.equal((await readCorpusProcessingStatus(root)).embeddableSources, 1);
+    await refreshSourceReadiness(root, source, (await readSourceRegistry(root)).sources[source]!);
     assert.match(await readFile(path.join(root, corpusRelative), "utf8"), /Additional context appeal \(stale\)/);
     await writeFile(path.join(root, source), "Changed original source\n");
     await processBasicTextSource(root, source);
@@ -335,7 +346,9 @@ test("changed primary and additional summaries both lose completion in one readi
     await updateSourceNavigation(root, source, version, {contextSummary: {id: "later", path: target, context: "Later topic", complete: true}});
     await writeFile(path.join(root, target), "# Changed additional summary\n");
     await writeFile(path.join(root, `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`), "# Changed combined summary\n");
-    assert.equal((await readCorpusProcessingStatus(root)).embeddableSources, 0);
+    assert.equal((await readCorpusProcessingStatus(root)).processedSources, 0);
+    assert.equal((await readCorpusProcessingStatus(root)).embeddableSources, 1);
+    await refreshSourceReadiness(root, source, (await readSourceRegistry(root)).sources[source]!);
     const nav = (await readSourceRegistry(root)).sources[source]!.navigation!;
     assert.equal(nav.complete, false);
     assert.equal(nav.contextSummaries!.later!.complete, false);
@@ -392,7 +405,9 @@ test("full read, update and embedding checks invalidate metadata-hidden changes 
       } else if (boundary === "update") {
         await assert.rejects(updateSourceNavigation(root, source, old, { description: "old reading" }), /version changed/);
       } else {
-        await assert.rejects(loadEmbeddableSources(root, [source]), /not complete or current/);
+        await assert.rejects(loadEmbeddableSources(root, [source]), /Source text version changed/);
+        assert.equal((await readSourceRegistry(root)).sources[source]!.sourceSha256, old.sourceSha256, "embedding reads do not publish invalidation");
+        await refreshSourceReadiness(root, source, (await readSourceRegistry(root)).sources[source]!, true);
       }
       const stale = (await readSourceRegistry(root)).sources[source]!;
       assert.equal(stale.sourceSha256, await fileSha256(target));
@@ -466,6 +481,8 @@ test("changed-source diagnostics are actionable and do not disclose arbitrary st
   assert.equal(sourceProcessingDiagnostic("EditorLM extraction failed: No selectable text was extracted from this PDF. It may require OCR.")?.code, "source_ocr_required");
   assert.equal(sourceProcessingDiagnostic("EditorLM extraction failed: Source changed during processing; canonical output was not registered as current.")?.code, "source_changed_during_processing");
   assert.equal(sourceProcessingDiagnostic("OCR artifacts are stale because the source changed; rerun OCR.")?.code, "source_changed_during_processing");
+  assert.equal(sourceProcessingDiagnostic("Source is not registered at this content version; wait for local registration before extraction.")?.code, "source_registration_pending");
+  assert.equal(sourceProcessingDiagnostic("Unsupported source registry schema. Use a new test project.")?.code, "source_registry_rejected");
   assert.equal(sourceProcessingDiagnostic("unrelated private source text"), undefined);
 });
 
@@ -479,17 +496,17 @@ test("background OCR retains bounded stderr and original diagnostic even when re
     await writeFile(mapDir, "block publication");
     const child = Object.assign(new EventEmitter(), { stderr: new PassThrough(), pid: undefined });
     t.mock.method(require("node:child_process"), "spawn", () => {
-      setTimeout(() => {
+      queueMicrotask(() => {
         child.stderr.end("x".repeat(70_000) + "\nSource changed during processing");
         child.emit("close", 1);
-      }, 30);
+      });
       return child;
     });
     const service = new ManagedToolService(root, async () => {});
     await service.startSourceOcr(source, "ocr");
     const jobPath = path.join(root, ".editorlm/state/ocr-jobs", createHash("sha256").update(source).digest("hex") + ".json");
     let job: any;
-    const deadline = Date.now() + 3000;
+    const deadline = Date.now() + 10000;
     do {
       await new Promise(resolve => setTimeout(resolve, 15));
       job = JSON.parse(await readFile(jobPath, "utf8"));
@@ -646,8 +663,9 @@ test("failed text validation retains the observed fingerprint without relabeling
     await unlink(path.join(root, "sources/b.md"));
     assert.equal((await processBasicTextSource(root, "sources/b.md")).outcome, "failed");
     registry = await readSourceRegistry(root);
-    assert.equal(registry.sources["sources/b.md"]!.sourceSha256, hash);
-    assert.ok(renderCorpus(registry).includes('- Duplicate of: `sources/b.md`'));
+    assert.equal(registry.sources["sources/b.md"], undefined);
+    assert.equal(Object.values(registry.deletedSources).find(item => item.lastPath === "sources/b.md")?.record.sourceSha256, hash);
+    assert.ok(!renderCorpus(registry).includes('- Duplicate of: `sources/b.md`'));
   } finally { await rm(root, {recursive: true, force: true}); }
 });
 
@@ -697,13 +715,13 @@ test("PDF recovery preserves published OCR products after stat or hash failure",
       const record = registry.sources[pdf]!;
       const canonical = ".editorlm/ocr-text.txt", locations = ".editorlm/ocr-map.json";
       await writeFile(path.join(root, canonical), "reviewed OCR text\n");
-      await writeFile(path.join(root, locations), "{}");
       const canonicalHash = await fileSha256(path.join(root, canonical));
+      await writeFile(path.join(root, locations), JSON.stringify({ sourcePath: pdf, sourceSha256: record.sourceSha256, canonicalTextSha256: canonicalHash, entries: [{ pageNumber: 1, lineStart: 1, lineEnd: 1 }] }));
       Object.assign(record.lastProcessed, {
         kind: "ocr", parsedTextPath: canonical, locationMapPath: locations,
         canonicalTextSha256: canonicalHash, locationMapSha256: await fileSha256(path.join(root, locations)),
         ocrReviewStatus: "complete", ocrUnresolvedCount: 0,
-        pdfInventoryVersion: 1,
+        pdfInventoryVersion: 2,
         visualCoverage: { sourceSha256: record.sourceSha256, canonicalTextSha256: canonicalHash,
           locationMapSha256: await fileSha256(path.join(root, locations)),
           occurrenceCount: 1, resolvedCount: 1, pendingCount: 0, unresolvedCount: 0 },
@@ -711,6 +729,7 @@ test("PDF recovery preserves published OCR products after stat or hash failure",
       const summary = `${sourceSummaryDirectory(pdf)}/GENERAL_SUMMARY.md`;
       await mkdir(path.dirname(path.join(root, summary)), {recursive: true});
       await writeFile(path.join(root, summary), "Reviewed OCR [L1]");
+      await saveSourceRegistry(root, registry);
       record.navigation = {version: {sourceSha256: record.sourceSha256!, canonicalTextSha256: canonicalHash},
         summaryKind: "combined", complete: true, description: "Scanned evidence", context: "general",
         generalSummaryPath: summary, summaryHashes: {[summary]: await fileSha256(path.join(root, summary))}};
@@ -885,6 +904,7 @@ test("summary edits invalidate completion while keeping original fingerprint", a
     await writeFile(path.join(root, `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`), "changed findings");
     assert.equal((await readCorpusProcessingStatus(root)).processedSources, 0);
     assert.equal(await fileSha256(path.join(root, source)), original);
+    await refreshSourceReadiness(root, source, (await readSourceRegistry(root)).sources[source]!);
     assert.match(await readFile(path.join(root, corpusRelative), "utf8"), /Status: stale/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -899,7 +919,7 @@ test("a canonical-only edit changes the status version and rejects old navigatio
     const canonical = ".editorlm/knowledge/parsed-text.txt";
     await writeFile(path.join(root, canonical), await readFile(path.join(root, source)));
     record.lastProcessed.parsedTextPath = canonical;
-    await writeFile(path.join(root, registryRelative), JSON.stringify(registry));
+    await saveSourceRegistry(root, registry);
     assert.equal((await readCorpusProcessingStatus(root)).processedSources, 1);
     await writeFile(path.join(root, canonical), "corrected transcription\n");
     const status = await new ManagedToolService(root, async () => {}).sourceProcessingStatus(source);

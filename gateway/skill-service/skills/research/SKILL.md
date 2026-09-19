@@ -14,6 +14,7 @@ description: Cloud-managed workflow for answering questions from processed sourc
 3. Verify material findings against originals with direct precise links.
 4. Offer Source Processing for a useful unprocessed source; do not read it automatically.
 5. Approved notebook processing, including public Colab acquisition, follows Source Processing's Notebook sources reference; raw notebook inspection does not make its contents evidence.
+6. Use current canonical text and valid locations even when its source awaits mandatory reviews or a summary. Read the returned review state and qualify affected conclusions; do not present unreviewed OCR or missing image interpretation as verified. Follow Valid portions of sources for any requested writing and its per-request notice.
 
 ## 2. Research note
 

@@ -1,3 +1,6 @@
+import { fixtureSourceBinding } from "./projectFixture.js";
+import { createSourceLifecycle } from "../src/shared/sourceState.js";
+import { emptySourceRegistry } from "../src/sources/sourceRegistry.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
@@ -224,9 +227,9 @@ test("MCP returns the rendered OCR page to the conversation without opening a PD
     await mkdir(join(root, ".editorlm", "state"), { recursive: true });
     await mkdir(join(root, ".editorlm", "processed", "scan", "ocr", "pages"), { recursive: true });
     await writeFile(join(root, ".editorlm", "state", "source-registry.json"), JSON.stringify({
-      sources: { "sources/scan.pdf": { ocrPending: { reviewQueuePath: ".editorlm/processed/scan/ocr/review-queue.json" } } },
+      ...emptySourceRegistry(), sources: { "sources/scan.pdf": { ...createSourceLifecycle("a".repeat(64)), sourceSha256: "a".repeat(64), ocrPending: { reviewQueuePath: ".editorlm/processed/scan/ocr/review-queue.json" } } },
     }), "utf8");
-    await writeFile(join(root, ".editorlm", "processed", "scan", "ocr", "manifest.json"), JSON.stringify({ sourcePath: "sources/scan.pdf", sourceFingerprint: "a".repeat(64), pages: [{ page: 1, imagePath }] }), "utf8");
+    await writeFile(join(root, ".editorlm", "processed", "scan", "ocr", "manifest.json"), JSON.stringify({ sourceBinding: await fixtureSourceBinding(root, "sources/scan.pdf"), sourcePath: "sources/scan.pdf", sourceFingerprint: "a".repeat(64), pages: [{ page: 1, imagePath }] }), "utf8");
     await writeFile(join(root, ...imagePath.split("/")), tinyPng);
     const service = new ManagedToolService(root, async () => { throw new Error("The PDF viewer must not open for a rendered-page request."); });
     const result = await service.getRenderedPage("sources/scan.pdf", 1);
@@ -248,11 +251,11 @@ test("MCP filters submitted pages from the review queue and retains completed un
     await mkdir(join(root, "sources"), { recursive: true });
     await writeFile(join(root, "sources/scan.pdf"), "original scan");
     await writeFile(join(root, ".editorlm", "state", "source-registry.json"), JSON.stringify({
-      sources: { "sources/scan.pdf": { lastProcessed: { ocrManifestPath: ".editorlm/processed/scan/ocr/manifest.json" } } },
+      ...emptySourceRegistry(), sources: { "sources/scan.pdf": { ...createSourceLifecycle(createHash("sha256").update("original scan").digest("hex")), sourceSha256: createHash("sha256").update("original scan").digest("hex"), lastProcessed: { ocrManifestPath: ".editorlm/processed/scan/ocr/manifest.json" } } },
     }), "utf8");
-    await writeFile(join(ocrRoot, "manifest.json"), JSON.stringify({ sourcePath: "sources/scan.pdf", sourceFingerprint: createHash("sha256").update("original scan").digest("hex"), pages: [{ page: 1, mode: "ocr" }, { page: 2, mode: "agent-vision" }] }), "utf8");
-    await writeFile(join(ocrRoot, "review-queue.json"), JSON.stringify({ sourcePath: "sources/scan.pdf", items: [{ id: "page-0001", page: 1 }, { id: "page-0002", page: 2 }] }), "utf8");
-    await writeFile(join(ocrRoot, "corrections.jsonl"), `${JSON.stringify({ itemId: "page-0001", status: "confirmed" })}\n${JSON.stringify({ itemId: "page-0002", status: "unresolved", note: "handwriting is illegible" })}\n`, "utf8");
+    await writeFile(join(ocrRoot, "manifest.json"), JSON.stringify({ sourceBinding: await fixtureSourceBinding(root, "sources/scan.pdf"), sourcePath: "sources/scan.pdf", sourceFingerprint: createHash("sha256").update("original scan").digest("hex"), pages: [{ page: 1, mode: "ocr" }, { page: 2, mode: "agent-vision" }] }), "utf8");
+    await writeFile(join(ocrRoot, "review-queue.json"), JSON.stringify({ sourceBinding: await fixtureSourceBinding(root, "sources/scan.pdf"), sourcePath: "sources/scan.pdf", items: [{ id: "page-0001", page: 1 }, { id: "page-0002", page: 2 }] }), "utf8");
+    await writeFile(join(ocrRoot, "corrections.jsonl"), `${JSON.stringify({ sourceBinding: await fixtureSourceBinding(root, "sources/scan.pdf"), itemId: "page-0001", status: "confirmed" })}\n${JSON.stringify({ sourceBinding: await fixtureSourceBinding(root, "sources/scan.pdf"), itemId: "page-0002", status: "unresolved", note: "handwriting is illegible" })}\n`, "utf8");
     const service = new ManagedToolService(root, async () => undefined);
     assert.deepEqual((await service.getSourceReviewQueue("sources/scan.pdf")).items, []);
     assert.deepEqual(await service.getSourceUnresolvedPages("sources/scan.pdf"), {
@@ -272,8 +275,8 @@ test("MCP refuses extraction that would overwrite verified canonical OCR state",
     const { fileSha256 } = await import("../src/sources/sourceRegistry.js");
     const sourceSha256 = await fileSha256(join(root, "sources/scan.pdf"));
     await writeFile(join(root, ".editorlm", "state", "source-registry.json"), JSON.stringify({
-      schemaVersion: 1,
-      sources: { "sources/scan.pdf": { sourceSha256, lastProcessed: { sourceSha256, ocrReviewStatus: "complete" }, lastAttempt: { outcome: "processed" } } },
+      ...emptySourceRegistry(),
+      sources: { "sources/scan.pdf": { ...createSourceLifecycle(sourceSha256), sourceSha256, lastProcessed: { sourceSha256, ocrReviewStatus: "complete" }, lastAttempt: { outcome: "processed" } } },
     }), "utf8");
     const service = new ManagedToolService(root, async () => undefined);
     await assert.rejects(
@@ -297,16 +300,17 @@ test("completed OCR reads legacy location-map pointers without changing saved re
     await mkdir(join(root, "sources"), { recursive: true });
     await writeFile(join(root, "sources/scan.pdf"), "original scan");
     const registryPath = join(root, ".editorlm", "state", "source-registry.json");
-    const registry = JSON.stringify({ sources: { [source]: { lastProcessed: {
+    const registry = JSON.stringify({ ...emptySourceRegistry(), sources: { [source]: { ...createSourceLifecycle(createHash("sha256").update("original scan").digest("hex")), sourceSha256: createHash("sha256").update("original scan").digest("hex"), lastProcessed: {
       locationMapPath: `${artifact}/location-map.json`, ocrReviewStatus: "complete-with-limitations", ocrUnresolvedCount: 1,
     } } } });
-    const corrections = `${JSON.stringify({ itemId: "page-0002", status: "unresolved", note: "Reversed text", reviewedText: "Readable portion" })}\n`;
+    await writeFile(registryPath, registry);
+    const corrections = `${JSON.stringify({ sourceBinding: await fixtureSourceBinding(root, "sources/scan.pdf"), itemId: "page-0002", status: "unresolved", note: "Reversed text", reviewedText: "Readable portion" })}\n`;
     await writeFile(registryPath, registry);
     const mapPath = join(root, artifact, "location-map.json");
     await writeFile(mapPath, JSON.stringify({ sourcePath: source, ocrManifestPath: `${artifact}/ocr/manifest.json` }));
-    await writeFile(join(ocrRoot, "manifest.json"), JSON.stringify({ sourcePath: source, sourceFingerprint: createHash("sha256").update("original scan").digest("hex"), pages: [{ page: 2, mode: "ocr", imagePath: `${artifact}/ocr/page.png` }] }));
+    await writeFile(join(ocrRoot, "manifest.json"), JSON.stringify({ sourceBinding: await fixtureSourceBinding(root, source), sourcePath: source, sourceFingerprint: createHash("sha256").update("original scan").digest("hex"), pages: [{ page: 2, mode: "ocr", imagePath: `${artifact}/ocr/page.png` }] }));
     await writeFile(join(ocrRoot, "page.png"), tinyPng);
-    await writeFile(join(ocrRoot, "review-queue.json"), JSON.stringify({ sourcePath: source, items: [{ id: "page-0002", page: 2 }] }));
+    await writeFile(join(ocrRoot, "review-queue.json"), JSON.stringify({ sourceBinding: await fixtureSourceBinding(root, source), sourcePath: source, items: [{ id: "page-0002", page: 2 }] }));
     await writeFile(join(ocrRoot, "corrections.jsonl"), corrections);
     const service = new ManagedToolService(root, async () => undefined);
     assert.deepEqual(await service.getSourceUnresolvedPages(source), {
@@ -319,10 +323,10 @@ test("completed OCR reads legacy location-map pointers without changing saved re
 
     // Pending review state takes precedence over a damaged historical map.
     await writeFile(mapPath, "{broken");
-    await writeFile(registryPath, JSON.stringify({ sources: { [source]: {
-      ocrPending: { reviewQueuePath: `${artifact}/ocr/review-queue.json` },
-      lastProcessed: { locationMapPath: `${artifact}/location-map.json` },
-    } } }));
+    const pendingRegistry = JSON.parse(registry);
+    pendingRegistry.sources[source].ocrPending = { reviewQueuePath: `${artifact}/ocr/review-queue.json` };
+    pendingRegistry.sources[source].lastProcessed = { locationMapPath: `${artifact}/location-map.json` };
+    await writeFile(registryPath, JSON.stringify(pendingRegistry));
     assert.equal((await service.getSourceUnresolvedPages(source)).items.length, 1);
     await writeFile(registryPath, registry);
     const rejectsState = () => assert.rejects(service.getSourceUnresolvedPages(source), (error: any) => error.code === "invalid_ocr_state");

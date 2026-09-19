@@ -4,7 +4,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { canonicalEvidenceSourcePath, readProjectLayoutVersion } from "../core/projectLayout.js";
 import { docxMappingEvidence, validVisualMap } from "../shared/visualSourceContract.js";
 import { createWriterEnvironmentValidator, writerEnvironmentPlatformIssue } from "../shared/writerEnvironment.js";
-import { currentSourceVersion, fileSha256, readSourceRegistry, RegistryError, safeProjectFile, saveSourceRegistry, withRegistryLock } from "./sourceRegistry.js";
+import { validateRetainedVisualEvidence } from "./retainedVisualEvidence.js";
+import { samePublicationVersion, currentSourceVersion, fileSha256, readSourceRegistry, RegistryError, safeProjectFile, saveSourceRegistry, withRegistryLock } from "./sourceRegistry.js";
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 const reject = (message: string): never => { throw new RegistryError(message); };
@@ -73,29 +74,24 @@ async function load(root: string, source: string) {
   const map = JSON.parse(await fs.readFile(mapPath, "utf8"));
   if (!validVisualMap(map) || map.sourcePath !== source || map.format !== record.format || map.sourceSha256 !== version.sourceSha256 || map.canonicalTextSha256 !== version.canonicalTextSha256) reject("Invalid or stale visual locations.");
   const items = map.visualAssets.flatMap((asset: any) => asset.occurrences.map((item: any) => ({ asset, item })));
-  const environmentCurrent = createWriterEnvironmentValidator();
   for (const entry of items) {
     const { item } = entry;
     if (!statuses.includes(item.review?.status ?? "pending")) reject("Invalid visual review state.");
     if ((record.format === "docx" || p.sourceContainer === "xlsx") && ["reviewed", "not_material"].includes(item.review?.status)) {
       const m = item.review.mapping;
-      if (!m || m.sourceSha256 !== version.sourceSha256 || m.elementId !== item.elementId || m.contextSha256 !== item.contextSha256
-        || (await Promise.all(docxMappingEvidence(m).map(async ([file, sha]) => await fileSha256(await safeProjectFile(root, file)) === sha))).some(ok => !ok)) reject("Visual review evidence changed; the mapping must be reviewed again.");
-      if (m.method === "agent_visual" && !await environmentCurrent(JSON.parse(await fs.readFile(await safeProjectFile(root, m.manifestPath), "utf8")))) {
-        entry.staleReview = item.review;
-        // Read-only queue projection. Publication later rebuilds canonical text
-        // without stale visual conclusions, preserving the original history.
-        item.review = { status: "pending", note: writerEnvironmentPlatformIssue()?.message ?? "Writer environment changed or is unavailable; inspect a fresh derivative and resubmit." };
-      }
+      try { await validateRetainedVisualEvidence(root, m, item, version.sourceSha256); }
+      catch { (entry as any).evidenceUnavailable = true; }
     }
   }
   return { registry, record, p, version, mapPath, map, items };
 }
 
-function counts(items: Array<{ item: any }>) {
+const effectiveStatus = (entry: { item: any; evidenceUnavailable?: boolean }) => entry.evidenceUnavailable ? "unresolved" : entry.item.review?.status ?? "pending";
+
+function counts(items: Array<{ item: any; evidenceUnavailable?: boolean }>, recorded = false) {
   const result = { occurrenceCount: items.length, resolvedCount: 0, pendingCount: 0, unresolvedCount: 0 };
-  for (const { item } of items) {
-    const status = item.review?.status ?? "pending";
+  for (const entry of items) {
+    const status = recorded ? entry.item.review?.status ?? "pending" : effectiveStatus(entry);
     if (status === "reviewed" || status === "not_material") result.resolvedCount++;
     else if (status === "unresolved") result.unresolvedCount++;
     else result.pendingCount++;
@@ -106,14 +102,14 @@ function counts(items: Array<{ item: any }>) {
 export async function getVisualReview(root: string, source: string, cursor?: unknown, limit: unknown = 20, filter?: { status: "pending" | "unresolved" | "all"; view: "work" | "history" }) {
   if (!Number.isSafeInteger(limit) || Number(limit) < 1 || Number(limit) > 50) reject("Visual queue limit must be 1-50.");
   const state = await load(root, source);
-  const selected = filter ? state.items.filter(({ item }: any) => {
-    const status = item.review?.status ?? "pending";
+  const selected = filter ? state.items.filter((entry: any) => {
+    const status = effectiveStatus(entry);
     return filter.view === "history" ? status === "reviewed" || status === "not_material"
       : filter.status === "all" ? status === "pending" || status === "unresolved" : status === filter.status;
   }) : state.items;
   // Environment changes can alter the read-only projection without changing the map file.
   // Bind pagination to that projection so a cursor cannot silently skip newly pending items.
-  const projection = state.items.map(({ item }: any) => [item.elementId, item.review?.status ?? "pending"]);
+  const projection = state.items.map((entry: any) => [entry.item.elementId, effectiveStatus(entry)]);
   const cursorVersion = hash(JSON.stringify([state.p.locationMapSha256, filter ?? null, projection]));
   const previous = new Map<string, any>();
   const prior = state.map.priorVisualMap;
@@ -140,14 +136,18 @@ export async function getVisualReview(root: string, source: string, cursor?: unk
   if (offset > selected.length) reject("Visual queue cursor is outside its bounds.");
   const items = [];
   let bytes = 0;
-  for (const { asset, item, staleReview } of selected.slice(offset, offset + Number(limit))) {
+  for (const entry of selected.slice(offset, offset + Number(limit))) {
+    const { asset, item } = entry;
     const old = previous.get(`${asset.id}:${item.elementId}`);
     const reusable = old && old.item.contextSha256 === item.contextSha256 && old.item.sourceLocation === item.sourceLocation;
-    const row = { assetId: asset.id, mimeType: asset.mimeType, assetSha256: asset.sha256, ...item, status: item.review?.status ?? "pending",
+    const row = { assetId: asset.id, mimeType: asset.mimeType, assetSha256: asset.sha256, ...item, status: effectiveStatus(entry),
+      ...((entry as any).evidenceUnavailable ? { evidenceUnavailable: true, verification: "evidence_unavailable",
+        note: "This occurrence's retained evidence is missing or changed. Its recorded reading remains available without a current verification claim.",
+        review: { ...item.review, recordedStatus: item.review.status, status: "unresolved",
+          mapping: { ...item.review.mapping, status: "evidence_unavailable" } } } : {}),
       ...(state.p.sourceContainer === 'xlsx' ? { visualKind: state.map.xlsxInventory.visuals.find((v: any) => v.elementId === item.elementId)?.kind,
         embeddedImageReviewEligible: asset.renderOnly !== true && state.map.xlsxInventory.visuals.some((v: any) => v.elementId === item.elementId && v.embeddedImageReviewEligible === true),
         anchorBasis: 'Original worksheet anchor; not a verified full object extent or printed page.' } : {}),
-      ...(staleReview ? { previousReview: { ...staleReview, requiresContextCheck: true, reason: writerEnvironmentPlatformIssue()?.code ?? "writer_environment_changed_or_unavailable" } } : {}),
       ...(state.record.format === "docx" ? { embeddedImageReviewEligible: asset.renderOnly !== true
         && state.map.docxInventory.visuals.some((v: any) => v.elementId === item.elementId && v.embeddedImageReviewEligible === true) } : {}),
       ...(reusable && !item.review ? { previousReview: { ...old.item.review, canonicalTextSha256: old.canonicalTextSha256, requiresContextCheck: true } } : {}) };
@@ -181,7 +181,7 @@ export async function submitVisualReview(root: string, source: string, request: 
   }
   return withRegistryLock(root, async () => {
     const s = await load(root, source), version = request.version as any;
-    if (!version || version.sourceSha256 !== s.version.sourceSha256 || version.canonicalTextSha256 !== s.version.canonicalTextSha256
+    if (!samePublicationVersion(version, s.version)
       || request.location_map_sha256 !== s.p.locationMapSha256) reject("Visual review version changed; refresh the queue.");
     const mappings = [];
     const environmentCurrent = createWriterEnvironmentValidator();
@@ -201,6 +201,7 @@ export async function submitVisualReview(root: string, source: string, request: 
       } : {}) };
       if (JSON.stringify(target.item.review) !== JSON.stringify(review)) changed = true;
       target.item.review = review;
+      (target as any).evidenceUnavailable = false;
     }
     if (!changed) return { source, version: s.version, locationMapSha256: s.p.locationMapSha256, ...counts(s.items), unchanged: true };
     const base = s.map.visualBase ?? { parsedTextPath: s.p.parsedTextPath, sha256: s.p.canonicalTextSha256 };
@@ -246,10 +247,13 @@ export async function submitVisualReview(root: string, source: string, request: 
     if (await fileSha256(await safeProjectFile(root, source)) !== s.version.sourceSha256
       || await fileSha256(s.mapPath) !== request.location_map_sha256 || await fileSha256(basePath) !== base.sha256) reject("An input changed during visual publication; refresh the queue.");
     const finalEnvironmentCurrent = createWriterEnvironmentValidator();
-    if (s.record.format === "docx" || s.p.sourceContainer === "xlsx") for (const { item } of s.items) {
+    if (s.record.format === "docx" || s.p.sourceContainer === "xlsx") for (const entry of s.items) {
+      const { item } = entry;
+      if ((entry as any).evidenceUnavailable) continue; // Preserve previously unavailable evidence; only a new loss aborts publication.
       const mapping = item.review?.mapping;
       if (mapping && (await Promise.all(docxMappingEvidence(mapping).map(async ([file, sha]) => await fileSha256(await safeProjectFile(root, file)) === sha))).some(ok => !ok)) reject("Visual snapshot changed during visual publication; previous reviews were preserved.");
-      if (mapping?.method === "agent_visual" && !await finalEnvironmentCurrent(JSON.parse(await fs.readFile(await safeProjectFile(root, mapping.manifestPath), "utf8")))) reject("Writer environment changed during visual publication; previous reviews were preserved.");
+      if (mapping?.method === "agent_visual" && mappings.some(prepared => prepared.review === mapping)
+        && !await finalEnvironmentCurrent(JSON.parse(await fs.readFile(await safeProjectFile(root, mapping.manifestPath), "utf8")))) reject("Writer environment changed during visual publication; previous reviews were preserved.");
     }
     s.p.parsedTextPath = path.relative(root, canonicalPath).split(path.sep).join("/");
     s.p.locationMapPath = path.relative(root, mapPath).split(path.sep).join("/");
@@ -264,7 +268,7 @@ export async function submitVisualReview(root: string, source: string, request: 
     if (s.record.format === "docx") s.p.docxInventoryBinding = {
       version: 5, sourceSha256: s.version.sourceSha256, canonicalTextSha256: canonicalSha, locationMapSha256: mapSha,
     };
-    s.p.visualCoverage = { sourceSha256: s.version.sourceSha256, canonicalTextSha256: canonicalSha, locationMapSha256: mapSha, ...counts(s.items) };
+    s.p.visualCoverage = { sourceSha256: s.version.sourceSha256, canonicalTextSha256: canonicalSha, locationMapSha256: mapSha, ...counts(s.items, true) };
     if (s.p.coverage?.sourceSha256 === s.version.sourceSha256) {
       const resolved = s.p.visualCoverage.resolvedCount === s.p.visualCoverage.occurrenceCount;
       s.p.coverage = { ...s.p.coverage, canonicalTextSha256: canonicalSha, locationMapSha256: mapSha,
@@ -276,7 +280,7 @@ export async function submitVisualReview(root: string, source: string, request: 
         }) };
     }
     const refreshError = await saveSourceRegistry(root, s.registry);
-    return { source, version: { sourceSha256: s.version.sourceSha256, canonicalTextSha256: canonicalSha }, locationMapSha256: mapSha,
+    return { source, version: await currentSourceVersion(root, source, s.record), locationMapSha256: mapSha,
       ...counts(s.items), ...(refreshError ? { refreshError } : {}) };
   });
 }

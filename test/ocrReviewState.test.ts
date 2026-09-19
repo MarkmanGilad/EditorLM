@@ -1,6 +1,11 @@
+import { submitFixturePageReview, fixtureSourceBinding } from "./projectFixture.js";
+import { advanceSourceVersion, createSourceLifecycle } from "../src/shared/sourceState.js";
+import { emptySourceRegistry, readSourceRegistry, saveSourceRegistry, withRegistryLock } from "../src/sources/sourceRegistry.js";
+import { reconcileSourceIdentities } from "../src/sources/sourceIdentity.js";
+import { inspectCanonicalTextReadiness } from "../src/sources/canonicalTextReadiness.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile, rm, rename, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createHash } from "node:crypto";
@@ -16,9 +21,10 @@ async function fixture(action: (f: { root: string; ocr: string; corrections: str
     await mkdir(join(root, "sources"));
     await mkdir(join(root, ".editorlm/state"));
     await writeFile(join(root, "sources/test.pdf"), "source bytes");
-    await writeFile(join(root, ".editorlm/state/source-registry.json"), JSON.stringify({ schemaVersion: 1, sources: { "sources/test.pdf": { format: "pdf", sourceSha256: createHash("sha256").update("source bytes").digest("hex"), ocrPending: { reviewQueuePath: ".editorlm/processed/fixture/ocr/review-queue.json" } } } }));
-    await writeFile(join(ocr, "manifest.json"), JSON.stringify({ sourcePath: "sources/test.pdf", sourceFingerprint: createHash("sha256").update("source bytes").digest("hex"), pages: [{ page: 1, mode: "ocr" }, { page: 2, mode: "agent-vision" }] }));
-    await writeFile(join(ocr, "review-queue.json"), JSON.stringify({ sourcePath: "sources/test.pdf", items: [{ id: "page-0001", page: 1 }, { id: "page-0002", page: 2 }] }));
+    await writeFile(join(root, ".editorlm/state/source-registry.json"), JSON.stringify({ ...emptySourceRegistry(), sources: { "sources/test.pdf": { ...createSourceLifecycle(createHash("sha256").update("source bytes").digest("hex")), format: "pdf", sourceSha256: createHash("sha256").update("source bytes").digest("hex"), ocrPending: { reviewQueuePath: ".editorlm/processed/fixture/ocr/review-queue.json" } } } }));
+    const binding = await fixtureSourceBinding(root, "sources/test.pdf");
+    await writeFile(join(ocr, "manifest.json"), JSON.stringify({ sourceBinding: binding, sourcePath: "sources/test.pdf", sourceFingerprint: createHash("sha256").update("source bytes").digest("hex"), pages: [{ page: 1, mode: "ocr" }, { page: 2, mode: "agent-vision" }] }));
+    await writeFile(join(ocr, "review-queue.json"), JSON.stringify({ sourceBinding: binding, sourcePath: "sources/test.pdf", items: [{ id: "page-0001", page: 1 }, { id: "page-0002", page: 2 }] }));
     await action({ root, ocr, corrections: join(ocr, "corrections.jsonl"), service: new ManagedToolService(root, async () => {}) });
   } finally { await rm(root, { recursive: true, force: true }); }
 }
@@ -30,7 +36,7 @@ test("both correction readers reject invalid text origins without hiding review 
   for (const itemId of ["page-0001", "page-0002"]) {
     for (const status of ["confirmed", "corrected", "unresolved"]) {
       for (const textOrigin of ["original_verified", "user_supplied_unverified", "unknown", null, [], {}]) {
-        const row = { itemId, status, textOrigin, reviewedText: "Complete text", note: "Missing words" };
+        const row = { sourceBinding: await fixtureSourceBinding(f.root, source), itemId, status, textOrigin, reviewedText: "Complete text", note: "Missing words" };
         const content = JSON.stringify(row) + "\n";
         await writeFile(f.corrections, content);
         const valid = textOrigin === "original_verified" || textOrigin === "user_supplied_unverified" && status === "corrected";
@@ -52,10 +58,10 @@ test("queue filters are a disjoint work union, exclude completed history and ret
   const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
   manifest.pages.push({ page: 3, mode: "ocr" });
   await writeFile(manifestPath, JSON.stringify(manifest));
-  await writeFile(join(f.ocr, "review-queue.json"), JSON.stringify({ sourcePath: source,
+  await writeFile(join(f.ocr, "review-queue.json"), JSON.stringify({ sourceBinding: await fixtureSourceBinding(f.root, source), sourcePath: source,
     items: [1, 2, 3].map(page => ({ id: `page-000${page}`, page })) }));
-  await f.service.submitSourcePageReview(source, "page-0002", "unresolved", "Readable portion", "Missing words");
-  await f.service.submitSourcePageReview(source, "page-0003", "corrected", "Complete third page");
+  await submitFixturePageReview(f.service, source, "page-0002", "unresolved", "Readable portion", "Missing words");
+  await submitFixturePageReview(f.service, source, "page-0003", "corrected", "Complete third page");
   const pending = await f.service.getSourceReviewQueue(source);
   const unresolved = await f.service.getSourceReviewQueue(source, "unresolved");
   const all = await f.service.getSourceReviewQueue(source, "all");
@@ -78,16 +84,16 @@ test("queue filters are a disjoint work union, exclude completed history and ret
   assert.equal((await f.service.getSourceReviewQueue(source, "all", { limit: 1, cursor: first.nextCursor })).items[0].itemId, "page-0002");
   const history = await f.service.getSourceReviewQueue(source, "pending", { view: "history" });
   assert.deepEqual(history.items.map((i: any) => i.itemId), ["page-0003"]);
-  await f.service.submitSourcePageReview(source, "page-0002", "corrected", "Complete second page");
+  await submitFixturePageReview(f.service, source, "page-0002", "corrected", "Complete second page");
   await assert.rejects(f.service.getSourceReviewQueue(source, "all", { cursor: first.nextCursor }), /queue changed/);
   assert.deepEqual((await f.service.getSourceReviewQueue(source, "all")).items.map((i: any) => i.itemId), ["page-0001"]);
   await assert.rejects(f.service.getSourceReviewQueue(source, "history"), /pending, unresolved or all/);
 }));
 
 test("review submission is mode-aware and rejected vision confirmation does not write", async () => fixture(async f => {
-  await f.service.submitSourceReview(source, { item_id: "page-0001", status: "confirmed" });
+  await f.service.submitSourceReview(source, { version: (await f.service.getSourceReviewQueue(source)).version, item_id: "page-0001", status: "confirmed" });
   const before = await readFile(f.corrections, "utf8");
-  await assert.rejects(f.service.submitSourcePageReview(source, "page-0002", "confirmed"), /Agent-vision requires/);
+  await assert.rejects(submitFixturePageReview(f.service, source, "page-0002", "confirmed"), /Agent-vision requires/);
   assert.equal(await readFile(f.corrections, "utf8"), before);
   for (const mixed of [{ items: [] }, { element_id: "foreign" }, { operation: "complete_source_review" }]) {
     await assert.rejects(f.service.submitSourceReview(source, { item_id: "page-0002", status: "corrected", reviewed_text: "Complete", ...mixed }), /Invalid review submission/);
@@ -95,16 +101,16 @@ test("review submission is mode-aware and rejected vision confirmation does not 
   }
   const queue = await f.service.getSourceReviewQueue(source) as any;
   assert.deepEqual(queue.items.map((i: any) => i.id), ["page-0002"]);
-  await f.service.submitSourcePageReview(source, "page-0002", "corrected", "Complete page transcription");
+  await submitFixturePageReview(f.service, source, "page-0002", "corrected", "Complete page transcription");
   assert.equal((await f.service.getSourceReviewQueue(source) as any).items.length, 0);
 }));
 
 for (const status of ["corrected", "unresolved"] as const) {
   test(`legacy vision confirmed can be repaired as ${status} in both readers`, async () => fixture(async f => {
-    const old = JSON.stringify({ itemId: "page-0002", status: "confirmed" }) + "\n";
+    const old = JSON.stringify({ sourceBinding: await fixtureSourceBinding(f.root, source), itemId: "page-0002", status: "confirmed" }) + "\n";
     await writeFile(f.corrections, old);
     assert.equal((await f.service.getSourceReviewQueue(source) as any).items.length, 2);
-    await f.service.submitSourcePageReview(source, "page-0002", status, "Readable page", status === "unresolved" ? "Missing words" : undefined);
+    await submitFixturePageReview(f.service, source, "page-0002", status, "Readable page", status === "unresolved" ? "Missing words" : undefined);
     assert.ok((await readFile(f.corrections, "utf8")).startsWith(old));
     assert.equal((await f.service.getSourceReviewQueue(source) as any).items.length, 1);
     assert.equal((await f.service.getSourceUnresolvedPages(source)).items.length, status === "unresolved" ? 1 : 0);
@@ -115,12 +121,12 @@ for (const status of ["corrected", "unresolved"] as const) {
 }
 
 test("unknown identity, malformed corrections, stale source and mismatched queue fail explicitly", async () => fixture(async f => {
-  await writeFile(f.corrections, JSON.stringify({ itemId: "page-9999", status: "unresolved", note: "Unknown" }) + "\n");
+  await writeFile(f.corrections, JSON.stringify({ sourceBinding: await fixtureSourceBinding(f.root, source), itemId: "page-9999", status: "unresolved", note: "Unknown" }) + "\n");
   await assert.rejects(f.service.getSourceUnresolvedPages(source), /Invalid OCR correction/);
   await writeFile(f.corrections, "not json\n");
   await assert.rejects(f.service.getSourceReviewQueue(source), /OCR review state is invalid/);
   await writeFile(f.corrections, "");
-  await writeFile(join(f.ocr, "review-queue.json"), JSON.stringify({ sourcePath: source, items: [{ id: "page-0002", page: 1 }] }));
+  await writeFile(join(f.ocr, "review-queue.json"), JSON.stringify({ sourceBinding: await fixtureSourceBinding(f.root, source), sourcePath: source, items: [{ id: "page-0002", page: 1 }] }));
   await assert.rejects(f.service.getSourceReviewQueue(source), /identity is invalid/);
   await writeFile(join(f.root, source), "changed source");
   await assert.rejects(f.service.getSourceReviewQueue(source), /source changed/);
@@ -128,8 +134,8 @@ test("unknown identity, malformed corrections, stale source and mismatched queue
 
 test("concurrent submissions serialize without duplicate correction history", async () => fixture(async f => {
   const attempts = await Promise.allSettled([
-    f.service.submitSourcePageReview(source, "page-0002", "corrected", "First transcription"),
-    f.service.submitSourcePageReview(source, "page-0002", "corrected", "Second transcription"),
+    submitFixturePageReview(f.service, source, "page-0002", "corrected", "First transcription"),
+    submitFixturePageReview(f.service, source, "page-0002", "corrected", "Second transcription"),
   ]);
   assert.equal(attempts.filter(r => r.status === "fulfilled").length, 1);
   assert.equal((await readFile(f.corrections, "utf8")).trim().split("\n").length, 1);
@@ -167,4 +173,87 @@ test("Python OCR and TypeScript review use the same cross-process lock", async (
     await writeFile(release, "release");
     await process;
   }
+}));
+
+
+test("old OCR review cannot cross an identity replacement or a return to identical bytes in a later version", async () => fixture(async f => {
+  const registryPath = join(f.root, ".editorlm/state/source-registry.json");
+  const original = await readFile(registryPath, "utf8");
+  const version = (await f.service.getSourceReviewQueue(source)).version;
+  const python = `import sys,runpy,json
+from pathlib import Path
+sys.path.insert(0,sys.argv[1]);m=runpy.run_path(str(Path(sys.argv[1])/'ocr-source.py'))
+root=Path(sys.argv[2]);source=sys.argv[3]
+m['complete_review'](root,source,root/source,json.loads((root/'.editorlm/state/source-registry.json').read_text()))`;
+  for (const change of ["identity", "version"] as const) {
+    const registry = JSON.parse(original), record = registry.sources[source];
+    if (change === "identity") Object.assign(record, createSourceLifecycle(record.sourceSha256));
+    else { advanceSourceVersion(record, "0".repeat(64)); advanceSourceVersion(record, record.sourceSha256); }
+    const changed = JSON.stringify(registry);
+    await writeFile(registryPath, changed);
+    await assert.rejects(f.service.getSourceReviewQueue(source), /identity or content version changed/);
+    await assert.rejects(f.service.submitSourcePageReview(source, "page-0001", "confirmed", undefined, undefined, undefined, version), /identity or content version changed/);
+    await assert.rejects(promisify(execFile)("python", ["-B", "-c", python, resolve("resources/project-shell/tools"), f.root, source]), /identity or content version changed/);
+    assert.equal(await readFile(registryPath, "utf8"), changed);
+    await assert.rejects(readFile(f.corrections), { code: "ENOENT" });
+  }
+}));
+
+test("page submission requires the exact current queue generation and preserves state on stale requests", async () => fixture(async f => {
+  const original = (await f.service.getSourceReviewQueue(source)).version;
+  const target = join(f.ocr, "manifest.json"), manifest = JSON.parse(await readFile(target, "utf8"));
+  manifest.createdAt = "2026-09-19T13:00:00Z";
+  await writeFile(target, JSON.stringify(manifest));
+  await assert.rejects(f.service.submitSourcePageReview(source, "page-0001", "confirmed", undefined, undefined, undefined, original), /review version changed/);
+  await assert.rejects(f.service.submitSourcePageReview(source, "page-0001", "confirmed"), /review version changed/);
+  await assert.rejects(readFile(f.corrections), { code: "ENOENT" });
+  const current = (await f.service.getSourceReviewQueue(source)).version;
+  await f.service.submitSourcePageReview(source, "page-0001", "confirmed", undefined, undefined, undefined, current);
+  const saved = JSON.parse((await readFile(f.corrections, "utf8")).trim());
+  assert.deepEqual(saved.sourceBinding, await fixtureSourceBinding(f.root, source));
+}));
+
+test("OCR rename preserves the review decisions and old artifacts with a freshly bound queue", async () => fixture(async f => {
+  await submitFixturePageReview(f.service, source, "page-0001", "confirmed");
+  const before = (await f.service.getSourceReviewQueue(source, "all")).version;
+  const snapshots = await Promise.all(["manifest.json", "review-queue.json", "corrections.jsonl"].map(name => readFile(join(f.ocr, name))));
+  const moved = "sources/renamed.pdf";
+  await rename(join(f.root, source), join(f.root, moved));
+  await reconcileSourceIdentities(f.root, [moved]);
+  const queue = await f.service.getSourceReviewQueue(moved, "all");
+  assert.equal(queue.version.sourceId, before.sourceId);
+  assert.equal(queue.version.canonicalRevision, before.canonicalRevision);
+  assert.notEqual(queue.version.reviewRevision, before.reviewRevision);
+  const history = await f.service.getSourceReviewQueue(moved, "all", { view: "history" });
+  assert.equal(history.items.find((item: any) => item.itemId === "page-0001")!.status, "confirmed");
+  await assert.rejects(f.service.submitSourcePageReview(moved, "page-0002", "corrected", "Reviewed page", undefined, "original_verified", before), /review version changed/);
+  await submitFixturePageReview(f.service, moved, "page-0002", "corrected", "Reviewed page");
+  assert.deepEqual(await Promise.all(["manifest.json", "review-queue.json", "corrections.jsonl"].map(name => readFile(join(f.ocr, name)))), snapshots);
+  assert.equal((await readSourceRegistry(f.root)).sources[source], undefined);
+}));
+
+test("a missing OCR queue during relocation keeps valid canonical text usable and completion pending", async () => fixture(async f => {
+  const digest = (text: string) => createHash("sha256").update(text).digest("hex");
+  const canonical = ".editorlm/processed/fixture/canonical.md", mapPath = ".editorlm/processed/fixture/locations.json";
+  await writeFile(join(f.root, canonical), "Usable transcription.\n");
+  const binding = await fixtureSourceBinding(f.root, source);
+  const map = JSON.stringify({ schemaVersion: 4, format: "pdf", pageCount: 2, sourcePath: source, sourceSha256: binding.sourceSha256,
+    canonicalTextSha256: digest("Usable transcription.\n"), entries: [{ sourceLocation: "page[1]", pageNumber: 1, parsedTextLineStart: 1, parsedTextLineEnd: 1 }] });
+  await writeFile(join(f.root, mapPath), map);
+  await withRegistryLock(f.root, async () => {
+    const registry = await readSourceRegistry(f.root);
+    registry.sources[source]!.lastProcessed = { sourceSha256: binding.sourceSha256, canonicalTextSha256: digest("Usable transcription.\n"), parsedTextPath: canonical, locationMapPath: mapPath, locationMapSha256: digest(map), ocrReviewStatus: "pending", ocrRequiredReviewCount: 2 };
+    await saveSourceRegistry(f.root, registry);
+  });
+  await unlink(join(f.ocr, "review-queue.json"));
+  const moved = "sources/renamed.pdf";
+  await rename(join(f.root, source), join(f.root, moved));
+  await reconcileSourceIdentities(f.root, [moved]);
+  const record = (await readSourceRegistry(f.root)).sources[moved]!;
+  assert.equal(record.sourceId, binding.sourceId);
+  assert.equal(record.relocationRecovery.canonical, false);
+  assert.equal(record.relocationRecovery.ocr, true);
+  assert.equal(record.versions.v1.domains.completion.status, "pending");
+  assert.equal((await inspectCanonicalTextReadiness(f.root, moved)).usableText, true);
+  assert.equal(await readFile(join(f.root, canonical), "utf8"), "Usable transcription.\n");
 }));

@@ -1,3 +1,4 @@
+import { createSourceLifecycle } from "../src/shared/sourceState.js";
 import assert from "node:assert/strict";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
 import * as fs from "node:fs/promises";
@@ -6,7 +7,7 @@ import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import { getVisualReview, submitVisualReview } from "../src/sources/visualReview.js";
-import { readSourceRegistry, registryRelative } from "../src/sources/sourceRegistry.js";
+import { readSourceRegistry, registryRelative, emptySourceRegistry } from "../src/sources/sourceRegistry.js";
 import { visualCoverageComplete } from "../src/shared/visualSourceContract.js";
 import { submitSourceCoverage } from "../src/sources/sourceCoverage.js";
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -28,8 +29,8 @@ test("visual review publishes immutable typed evidence, preserves per-occurrence
     const mapText = JSON.stringify(map), mapHash = hash(mapText);
     await fs.writeFile(path.join(root, directory, "parsed-text.txt"), text);
     await fs.writeFile(path.join(root, directory, "location-map.json"), mapText);
-    await fs.writeFile(path.join(root, registryRelative), JSON.stringify({ schemaVersion: 1, sources: { [source]: {
-      format: "notebook", sourceSha256: sourceHash, lastAttempt: { outcome: "processed" },
+    await fs.writeFile(path.join(root, registryRelative), JSON.stringify({ ...emptySourceRegistry(), sources: { [source]: {
+      ...createSourceLifecycle(sourceHash), format: "notebook", sourceSha256: sourceHash, lastAttempt: { outcome: "processed" },
       navigation: { complete: true, version: { sourceSha256: sourceHash, canonicalTextSha256: canonicalHash } },
       lastProcessed: { sourceSha256: sourceHash, canonicalTextSha256: canonicalHash, locationMapSha256: mapHash,
         parsedTextPath: `${directory}/parsed-text.txt`, locationMapPath: `${directory}/location-map.json` },
@@ -129,8 +130,8 @@ for (const count of [1, 40, 50]) test(`unified visual submission accepts ${count
     const mapText = JSON.stringify(map);
     await fs.writeFile(path.join(root, directory, "parsed-text.txt"), text);
     await fs.writeFile(path.join(root, directory, "location-map.json"), mapText);
-    await fs.writeFile(path.join(root, registryRelative), JSON.stringify({ schemaVersion: 1, sources: { [source]: {
-      format: "notebook", sourceSha256, lastAttempt: { outcome: "processed" },
+    await fs.writeFile(path.join(root, registryRelative), JSON.stringify({ ...emptySourceRegistry(), sources: { [source]: {
+      ...createSourceLifecycle(sourceSha256), format: "notebook", sourceSha256, lastAttempt: { outcome: "processed" },
       lastProcessed: { sourceSha256, canonicalTextSha256, locationMapSha256: hash(mapText),
         parsedTextPath: `${directory}/parsed-text.txt`, locationMapPath: `${directory}/location-map.json` },
     } } }));

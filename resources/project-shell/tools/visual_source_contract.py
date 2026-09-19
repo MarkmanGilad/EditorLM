@@ -239,9 +239,9 @@ class VisualAssets:
 
 
 def visual_coverage_complete(record, source=''):
-    if record.get('format') == 'pdf' and (type((record.get('lastProcessed') or {}).get('pdfInventoryVersion')) is not int or (record.get('lastProcessed') or {}).get('pdfInventoryVersion') != 1):
+    if record.get('format') == 'pdf' and (type((record.get('lastProcessed') or {}).get('pdfInventoryVersion')) is not int or (record.get('lastProcessed') or {}).get('pdfInventoryVersion') != 2):
         return False
-    if record.get("format") not in ("pptx", "notebook", "docx") and (record.get('lastProcessed') or {}).get('pdfInventoryVersion') != 1 and (record.get('lastProcessed') or {}).get('sourceContainer') != 'xlsx' and not source.lower().endswith('.xlsx'):
+    if record.get("format") not in ("pptx", "notebook", "docx") and (record.get('lastProcessed') or {}).get('pdfInventoryVersion') != 2 and (record.get('lastProcessed') or {}).get('sourceContainer') != 'xlsx' and not source.lower().endswith('.xlsx'):
         return True
     p = record.get("lastProcessed") or {}
     c = p.get("visualCoverage") or {}

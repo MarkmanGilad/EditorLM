@@ -1,3 +1,5 @@
+import { fixtureSourceBinding } from "./projectFixture.js";
+import { processBasicTextSource } from "../src/sources/basicProcessing.js";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -57,6 +59,25 @@ test("unified view dispatch strips its selector and rejects mixed requests befor
   assert.equal(calls.length, 3);
 });
 
+test("retained review viewing binds one Office occurrence and its source/map versions", async () => {
+  const calls: unknown[][] = [];
+  const service = {
+    getRenderedPage: async (...args: [string, number | undefined, Record<string, unknown>]) => { calls.push(args); return { images: [] }; },
+    getSourceContactSheet: async () => { throw new Error("Not a contact sheet"); },
+  };
+  const request = { operation: "get_rendered_source_page", source: "sources/a.docx", mode: "review",
+    review_element_id: `docx-${"a".repeat(64)}`, source_sha256: "b".repeat(64), location_map_sha256: "c".repeat(64) };
+  await dispatchRenderedRequest(service, request);
+  await dispatchRenderedRequest(service, { ...request, page: 2 });
+  assert.equal(calls[0]![1], undefined);
+  assert.equal(calls[1]![1], 2);
+  for (const change of [{ mode: "current" }, { mode: undefined }, { source_sha256: undefined },
+    { location_map_sha256: undefined }, { asset_id: `asset-${"a".repeat(64)}` }, { page: 0 }, { view_kind: "sheet", page_start: 1, page_end: 2 }]) {
+    assert.throws(() => dispatchRenderedRequest(service, { ...request, ...change }));
+  }
+  assert.equal(calls.length, 2);
+});
+
 test("managed render launch, lease release and MCP image pairs", async () => {
   const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-render-bridge-"));
   try {
@@ -65,8 +86,8 @@ test("managed render launch, lease release and MCP image pairs", async () => {
       "import sys,json,hashlib; from pathlib import Path; from PIL import Image",
       "r=Path(sys.argv[1]); (r/'sources').mkdir(); (r/'.editorlm/state').mkdir()",
       "p=r/'sources/test.png'; Image.new('RGB',(300,200),'red').save(p)",
-      "(r/'.editorlm/state/source-registry.json').write_text(json.dumps({'sources':{'sources/test.png':{'sourceSha256':hashlib.sha256(p.read_bytes()).hexdigest()}}}))",
     ].join(";"), root]);
+    await processBasicTextSource(root, "sources/test.png");
     const service = new ManagedToolService(root, async () => { throw new Error("Must not open viewer"); });
     const result = await dispatchRenderedRequest(service, { operation: "get_rendered_source_page", source: "sources/test.png", page: 1, crops: [{ left: 0, top: 0, right: .6, bottom: 1 }, { left: .4, top: 0, right: 1, bottom: 1 }] });
     assert.equal(result.images.length, 2);
@@ -84,7 +105,7 @@ test("managed render launch, lease release and MCP image pairs", async () => {
     const registry = JSON.parse(await fs.readFile(registryPath, "utf8"));
     registry.sources["sources/test.png"].lastProcessed = { ocrManifestPath: ".editorlm/processed/test/ocr/manifest.json" };
     await fs.writeFile(registryPath, JSON.stringify(registry));
-    await fs.writeFile(path.join(ocr, "manifest.json"), JSON.stringify({ sourcePath: "sources/test.png", sourceFingerprint: result.images[0].sourceSha256,
+    await fs.writeFile(path.join(ocr, "manifest.json"), JSON.stringify({ sourceBinding: await fixtureSourceBinding(root, "sources/test.png"), sourcePath: "sources/test.png", sourceFingerprint: result.images[0].sourceSha256,
       pages: [{ page: 1, imagePath: ".editorlm/processed/test/ocr/missing.png" }] }));
     await assert.rejects(service.getRenderedPage("sources/test.png", 1), { code: "rendered_page_not_found", message: "The OCR snapshot is unavailable. Do not substitute the current source." });
     await fs.unlink(path.join(ocr, "manifest.json"));

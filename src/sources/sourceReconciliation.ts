@@ -2,7 +2,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as vscode from "vscode";
 
-import { processBasicSourcePath, removeBasicSourcePath } from "./basicProcessing.js";
+import { processExistingBasicTextSources } from "./basicProcessing.js";
 import type { SourceRegistrationOptions } from "../capabilities/managedSourceIdentities.js";
 
 export interface SourceReconciliationState {
@@ -38,30 +38,24 @@ export function scheduleSourceReconciliation(
   }
   state.timer = setTimeout(() => {
     state.timer = undefined;
-    const pending = [...state.pending.entries()];
     state.pending.clear();
     state.run = state.run
-      .then(() => runSourceReconciliation(root, pending, provider, state.registrationOptions))
+      .then(() => runSourceReconciliation(root, provider, state.registrationOptions))
       .catch((error) => reportSourceReconciliationError(error));
-  }, 750);
+  }, 60_000);
 }
 
 async function runSourceReconciliation(
   root: vscode.Uri,
-  pending: ReadonlyArray<readonly [string, SourceWatcherChange]>,
   provider: SourceReconciliationRefresher,
   options?: SourceRegistrationOptions,
 ): Promise<void> {
   if (!await pathExists(path.join(root.fsPath, "AGENTS.md"))) {
     return;
   }
-  for (const [relativePath, change] of pending) {
-    if (change === "remove") {
-      await removeBasicSourcePath(root.fsPath, relativePath);
-    } else {
-      await processBasicSourcePath(root.fsPath, relativePath, options);
-    }
-  }
+  // Events are hints only. A settled snapshot avoids choosing a different
+  // identity when the OS reports create before delete for the same rename.
+  await processExistingBasicTextSources(root.fsPath, options);
   provider.refresh();
 }
 

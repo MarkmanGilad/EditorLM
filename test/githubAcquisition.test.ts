@@ -1,3 +1,4 @@
+import { processBasicTextSource } from "../src/sources/basicProcessing.js";
 import assert from "node:assert/strict";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
@@ -40,6 +41,7 @@ test("local repository fixture pins slash branch and Unicode acquisition; proven
     await fs.writeFile(path.join(project, source), acquired, { flag: "wx" });
     await assert.rejects(fs.writeFile(path.join(project, source), "overwrite", { flag: "wx" }), { code: "EEXIST" });
     const service = new ManagedToolService(project, async () => { throw new Error("No viewer expected"); });
+    await processBasicTextSource(project, source);
     await service.extractSource(source, { max_output_lines: 1 });
     const read = await readSourceText(project, source, { max_lines: 100 });
     const acquisition = { sourceUrl: `https://raw.githubusercontent.com/example/lessons/${commit}/${notebookPath.split("/").map(encodeURIComponent).join("/")}`,

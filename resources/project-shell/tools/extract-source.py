@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """EditorLM local extractor for one approved source."""
 
-from registry_state import save_registry_state, file_fingerprint
+from registry_state import save_registry_state, file_fingerprint, read_registry_file
 import argparse
 import csv
 import hashlib
@@ -11,6 +11,7 @@ import re
 import sys
 import uuid
 import warnings
+from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from project_layout import require_evidence_source, existing_project_path
@@ -87,9 +88,10 @@ def extract_rtf(path, metadata=None):
                "fldinst", "datastore", "themedata", "listtable", "listoverridetable",
                "revtbl", "rsidtbl", "generator", "xmlnstbl", "filetbl"}
     state = dict(skip=False, parent_skip=False, uc=1, codepage="cp1252", context="body",
-                 starred=False, start=0)
+                 starred=False, start=0, image_index=None)
     stack, lines, entries, parts, byte_run = [], [], [], [], bytearray()
-    inventory, occurrences = [], {}
+    inventory, occurrences, images = [], {}, []
+    image_count = 0
     index, fallback, segment_start, segment_end, paragraph = 0, 0, 0, 0, 0
 
     def decode_bytes():
@@ -144,12 +146,14 @@ def extract_rtf(path, metadata=None):
             if len(stack) >= 512:
                 raise ValueError("RTF nesting exceeds the local parser limit.")
             stack.append(state)
-            state = {**state, "parent_skip": state["skip"], "starred": False, "start": position}
+            state = {**state, "parent_skip": state["skip"], "starred": False, "start": position, "image_index": None}
             fallback = 0
             continue
         if char == "}":
             if not stack:
                 raise ValueError("Unbalanced RTF closing group.")
+            if state["image_index"] is not None:
+                images[state["image_index"]]["sourceByteEnd"] = index
             parent = stack.pop()
             if parent["context"] != state["context"] or parent["skip"] != state["skip"]:
                 flush()
@@ -196,6 +200,17 @@ def extract_rtf(path, metadata=None):
             inventory.append(dict(destination="binary", sourceByteStart=position, sourceByteEnd=index + int(number)))
             index += int(number)
             continue
+        if word == "pict":
+            # Record even ignored shape/fallback containers, without decoding payloads.
+            flush()
+            state["skip"] = True
+            state["starred"] = False
+            image_count += 1
+            inventory.append(dict(destination="pict", sourceByteStart=state["start"], reason="image occurrence"))
+            if len(images) < 900:
+                state["image_index"] = len(images)
+                images.append(dict(sourceByteStart=state["start"], sourceLocation=f"image[{image_count}]/byte[{state['start']}]"))
+            continue
         if word in visible or word in ignored or state["starred"]:
             starred = state["starred"]
             state["starred"] = False
@@ -240,13 +255,22 @@ def extract_rtf(path, metadata=None):
     if stack:
         raise ValueError("Unbalanced RTF group.")
     flush()
-    if not lines:
-        raise ValueError("No readable text was extracted from this RTF source.")
+    if not lines and not images:
+        raise ValueError("No readable text or image occurrence was extracted from this RTF source.")
     if metadata is not None:
-        metadata["rtfInventory"] = {"version": 3, "destinations": inventory,
+        source_sha = hashlib.sha256(raw.encode("latin-1")).hexdigest()
+        for image in images:
+            image.update(id="rtf-image-" + hashlib.sha256(f"{source_sha}:{image['sourceByteStart']}:{image['sourceByteEnd']}".encode()).hexdigest(),
+                         domain="objects", visualKind="linked-image", completionRequired=True, status="pending", presence="present", scanned=True,
+                         capabilities=["detect"], note="RTF image occurrence requires review at its original byte location; payload was not opened.")
+        if image_count > len(images):
+            images.append(dict(id="rtf-image-inventory-limit", domain="objects", visualKind="linked-image", completionRequired=True,
+                               status="unresolved", presence="present", scanned=True, capabilities=["detect"],
+                               note="Additional RTF images exceed the bounded inventory; keep unlisted occurrences unresolved."))
+        metadata["rtfInventory"] = {"version": 4, "destinations": inventory, "images": images, "imageCount": image_count,
                                     "textDestinations": occurrences,
                                     "limitation": "Logical text extraction only; inspect font-specific encodings, unsupported destinations, objects and layout."}
-    return "\n".join(lines) + "\n", entries
+    return ("\n".join(lines) + "\n" if lines else ""), entries
 
 
 MAX_CSV_BYTES = 64 * 1024 * 1024
@@ -477,13 +501,7 @@ def extract(path, format_name):
 
 
 def read_registry(path):
-    try:
-        parsed = json.loads(path.read_text(encoding="utf-8"))
-        if parsed.get("schemaVersion") == 1 and isinstance(parsed.get("sources"), dict):
-            return parsed
-    except (FileNotFoundError, json.JSONDecodeError):
-        pass
-    return {"schemaVersion": 1, "updatedAt": "1970-01-01T00:00:00Z", "sources": {}}
+    return read_registry_file(path)
 
 
 def save_state(project_root, registry, entry):
@@ -509,6 +527,9 @@ def main():
     registry = read_registry(project_root / ".editorlm" / "state" / "source-registry.json")
     now = utc_now()
     input_sha256 = file_fingerprint(original)
+    if registry['sources'].get(relative_path, {}).get('sourceSha256') != input_sha256:
+        raise SystemExit('Source is not registered at this content version; wait for local registration before extraction.')
+    original_record = deepcopy(registry['sources'][relative_path])
     try:
         prior_visual_map = None
         if format_name in ("notebook", "pptx"):
@@ -611,13 +632,14 @@ def main():
         }, indent=2) + "\n", encoding="utf-8")
         stats = original.stat()
         registry["sources"][relative_path] = {
+            **registry['sources'][relative_path],
             "format": format_name,
             "lastProcessed": {
                 "sourceSha256": input_sha256,
                 "sourceModifiedAtMs": stats.st_mtime_ns / 1_000_000,
                 "sourceSizeBytes": stats.st_size,
                 "processedAt": now,
-                "processorVersion": 4 if format_name == "docx" else 3 if format_name == "rtf" else 2 if format_name in ("pdf", "notebook", "pptx", "csv") or original.suffix.lower() == ".xlsx" else 1,
+                "processorVersion": 4 if format_name in ("docx", "rtf") else 2 if format_name in ("pdf", "notebook", "pptx", "csv") or original.suffix.lower() == ".xlsx" else 1,
                 "kind": f"{format_name}-extracted",
                 **({"sourceContainer": "xlsx"} if original.suffix.lower() == ".xlsx" else {}),
                 "characterCount": len(text),
@@ -638,8 +660,9 @@ def main():
         })
         print(f"Extracted {console_safe(relative_path)} to {parsed_relative}")
     except Exception as error:
-        existing = registry["sources"].get(relative_path, {})
+        existing = original_record
         registry["sources"][relative_path] = {
+            **existing,
             "format": format_name,
             "lastProcessed": existing.get("lastProcessed"),
             "lastAttempt": {"at": now, "outcome": "failed", "error": str(error)},

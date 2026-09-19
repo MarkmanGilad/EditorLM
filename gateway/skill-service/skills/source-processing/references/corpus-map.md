@@ -18,9 +18,9 @@
   - `automatic_processing_pending`: wait for automatic registration and check once more without starting extraction or OCR. If the state is unchanged, report it to the user instead of polling indefinitely.
   - `unsupported` or coverage `partial`: inspect the reported gap using a suitable tool already available to the agent, within the approved local scope. An opaque registration is not format support. Submit checked content and coverage through `editorlm_submit_source_coverage`; use the Convertible Sources fallback procedure. If no suitable tool is available, preserve progress and request one specific conversion or missing input.
   - `incorrectly_placed`: ask the user to move the file to an ordinary source folder before including it.
-- A whole-corpus incomplete count does not block an explicitly selected completed scope. Explicit completed-source embedding remains available for a partial corpus.
+- A whole-corpus incomplete count does not block an explicitly selected scope with current usable canonical text and valid locations, including OCR before review. Missing summaries or pending visual obligations do not make that text ineligible for embedding. Select exact paths; do not expand the scope automatically.
 
-For later writing and verification, follow Valid portions of sources in the workflow. Current processed passages with valid locations can be used while another portion remains incomplete; this does not satisfy source-completion or embedding gates.
+For later writing and verification, follow Valid portions of sources in the workflow. Current processed passages with valid locations can be used while another portion remains incomplete; text availability and embedding do not establish source completion or verification.
 
 ## Update one source
 
@@ -28,9 +28,12 @@ For later writing and verification, follow Valid portions of sources in the work
 
 1. Retain the `version` returned for the source you read; do not invent hashes.
 2. Call `editorlm_update_source_record` with exact `source`, `version`, and only changed `fields`.
-3. Allowed fields: `description`, `generalSummaryPath`, `context`, `complete`, `summaryRequirement`; report a later `contextSummary` separately.
+3. Allowed fields: `description`, `generalSummaryPath`, `context`, `complete`, `summaryComplete`, `summaryRequirement`; report a later `contextSummary` or an explicit `approval` separately.
 4. Set complete only after canonical readiness and the applicable summary policy are satisfied. A required combined summary must cover the full text.
-5. Technical paths, OCR state, hashes and other registry fields cannot be set by the agent.
+5. For a finished combined summary of the available canonical text while mandatory review remains pending, report `summaryComplete: true` with its path, description and context. This validates the current version, file and references independently; it does not close review obligations or claim the whole source complete. Keep affected conclusions qualified. Report `summaryComplete: false` when withdrawing that summary completion. A full `complete: true` report also publishes summary completion.
+6. Record an already-granted explicit user request separately with `approval: {id, domains, scope, contexts, maintainOnUpdate, requestQuote}`. Use an immutable request ID, the exact quote and the actual authorized domains. `scope` is `{kind: "whole_source"}` or `{kind: "source_locations", versionId, locations}`; retain each bounded scope separately. `contexts` contains existing context-summary IDs; an empty list covers the combined summary only. Set ongoing maintenance only as authorized by the approved workflow/request. The tool stamps source identity and time. An approval report is not independent proof of consent and does not execute work. Never infer consent from a summary, completion status or note; never ask again just to record an already-approved action.
+7. The record detail returns `approvals` and derived `maintenanceScopes`. An older bounded scope marked `requiresScopeMapping` needs an exact newly approved mapping before use with changed content; never apply old page numbers automatically. Whole-source maintenance remains whole-source; one-time approvals do not authorize maintenance. Reuse an approval ID only for an identical retry.
+8. Technical paths, OCR state, hashes and other registry fields cannot be set by the agent.
 
 Example fields for a required summary (pass the source's returned version separately):
 
@@ -44,8 +47,10 @@ Example fields for a required summary (pass the source's returned version separa
 ```
 
 - For required summaries, one finished combined summary is sufficient for primary completion; the following summary rules do not apply to a waived source.
+- A uniquely identified rename or restore preserves the registered summary folder; do not rename summary files or reconstruct their path from the new source filename. If status reports `identity_unresolved`, use `identityInquiry` to present candidates and obtain an explicit identity decision before processing or inheriting permissions. Report only `identityResolution: {inquiryRevision, selectedSourceId, requestQuote}` through the update tool, omitting `version`; a null selected ID creates a separate source without inherited permissions. Reload a stale inquiry. All ordinary updates retain the complete version requirement.
 - Use the exact `summaryPaths.combined` returned by the record tool; no summaries under `work/` and no shared files across sources.
 - Completion requires a description, context (`general` without a subject), at least one bounded `[L1]`/`[L1-L2]` reference and no progress marker. The tool checks syntax and bounds; the agent checks coverage and meaning.
+- Missing processing artifacts after a move do not erase the source identity. Follow `processing_recovery_needed` and the returned extraction/OCR action; preserve remaining products, and recheck the canonical text and completion domains after recovery. A missing review queue alone does not make valid text unusable.
 - A stale version requires rechecking affected material, not fetching a fresh key and resubmitting old findings.
 - Report summary edits again through the update tool. Readiness checks invalidate a changed product's completion report and regenerate its map row as `stale`; the map alone is not a live content check.
 

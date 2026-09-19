@@ -1,3 +1,5 @@
+import { createSourceLifecycle } from "../src/shared/sourceState.js";
+import { buildPdfPageLink } from "../src/integrations/pdfPageNavigation.js";
 import { collectSourceInventory } from "../src/sources/sourceDiscovery.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -9,7 +11,7 @@ import { promisify } from "node:util";
 import { checkReferences } from "../src/sources/referenceChecker.js";
 import { activeMarkdown, lineReferences, assertDeliveryMarkdown } from "../src/shared/markdownReferences.js";
 import { existingProjectPath, withProjectPathCache } from "../src/shared/projectPaths.js";
-import { processBasicTextSource } from "../src/sources/basicProcessing.js";
+import { processBasicTextSource, processExistingBasicTextSources } from "../src/sources/basicProcessing.js";
 import { readSourceRegistry, updateSourceNavigation, currentSourceVersion, sourceSummaryDirectory, registryRelative, fileSha256, saveSourceRegistry } from "../src/sources/sourceRegistry.js";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
 import { writeProjectSettings } from "../src/core/projectSettings.js";
@@ -76,6 +78,32 @@ test("registered primary and contextual summaries supply their own source and ve
   } finally { await fs.rm(root, {recursive: true, force: true}); }
 });
 
+test("canonical line references follow identity across moves and reject removed identities and revision mismatches", async () => {
+  const root = await fixture();
+  try {
+    const original = `${await versions(root)}\n[${source}#L2]`;
+    await fs.rename(path.join(root, source), path.join(root, "sources/moved.md"));
+    await processExistingBasicTextSources(root);
+    await fs.writeFile(path.join(root, source), "Different replacement\nline two\n");
+    await processBasicTextSource(root, source);
+    assert.equal((await check(root, original))[0]!.status, "valid");
+    const current = await currentSourceVersion(root, "sources/moved.md", (await readSourceRegistry(root)).sources["sources/moved.md"]!);
+    const changedRevision = { ...current, canonicalRevision: current.canonicalRevision! + 1 };
+    const metadata = (version: unknown) => `<!-- editorlm-source-versions: ${JSON.stringify({ schemaVersion: 1, sources: { [source]: version } })} -->\n[${source}#L2]`;
+    assert.equal((await check(root, metadata(changedRevision)))[0]!.status, "stale");
+    assert.equal((await check(root, metadata({ sourceSha256: current.sourceSha256, canonicalTextSha256: current.canonicalTextSha256 })))[0]!.status, "unverifiable");
+    await fs.unlink(path.join(root, "sources/moved.md"));
+    await processExistingBasicTextSources(root);
+    const deleted = (await check(root, original))[0]!;
+    assert.equal(deleted.status, "unverifiable");
+    assert.match(deleted.reason, /deleted/);
+  } finally {
+    assert.equal(path.dirname(path.resolve(root)), path.resolve(tmpdir()));
+    assert.ok(path.basename(root).startsWith("editorlm-references-"));
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test("explicit anchors, regular links and URLs are checked separately from evidence", async () => {
   const root = await fixture();
   try {
@@ -110,6 +138,7 @@ test("PDF page checks use pageCount including blank pages, never PDF parsing", a
   try {
     const pdf = "sources/בדיקה #1.pdf";
     await fs.writeFile(path.join(root, pdf), "Not a parseable PDF; only fingerprinting is allowed.");
+    await processBasicTextSource(root, pdf);
     const registry = await readSourceRegistry(root);
     const canonical = ".editorlm/text.txt", mapPath = ".editorlm/location-map.json";
     await fs.writeFile(path.join(root, canonical), "page two\n");
@@ -117,18 +146,29 @@ test("PDF page checks use pageCount including blank pages, never PDF parsing", a
     const map: any = {schemaVersion: 4, format: "pdf", sourcePath: pdf, ...version, pageCount: 5, entries: [{sourceLocation: "page[2]", parsedTextLineStart: 1, parsedTextLineEnd: 1}]};
     const publish = async () => {
       await fs.writeFile(path.join(root, mapPath), JSON.stringify(map));
-      registry.sources[pdf] = {sourceSha256: version.sourceSha256, lastAttempt: {outcome: "processed"}, lastProcessed: {...version, parsedTextPath: canonical, locationMapPath: mapPath, locationMapSha256: await fileSha256(path.join(root, mapPath))}};
+      registry.sources[pdf] = {...(registry.sources[pdf] ?? createSourceLifecycle(version.sourceSha256)), sourceSha256: version.sourceSha256, lastAttempt: {outcome: "processed"}, lastProcessed: {...version, parsedTextPath: canonical, locationMapPath: mapPath, locationMapSha256: await fileSha256(path.join(root, mapPath))}};
       await saveSourceRegistry(root, registry);
     };
     await publish();
     const prefix = await versions(root, pdf);
-    const link = (page: number) => `[page](vscode://editorlm.editorlm/open-pdf?path=${encodeURIComponent(pdf)}&page=${page})`;
+    const identity = { sourceId: registry.sources[pdf]!.sourceId, versionId: registry.sources[pdf]!.currentVersion };
+    const link = (page: number) => `[page](${buildPdfPageLink(pdf, page, identity)})`;
+    assert.equal((await check(root, `[legacy](${buildPdfPageLink(pdf, 5)})`))[0]!.status, "unverifiable");
     assert.deepEqual((await check(root, `${prefix}\n${link(5)}\n${link(6)}`)).map(f => f.status), ["valid", "broken"]);
     delete map.pageCount; map.schemaVersion = 3; await publish();
     assert.deepEqual((await check(root, `${prefix}\n${link(2)}\n${link(5)}`)).map(f => f.status), ["valid", "not_checked"]);
-    map.sourceSha256 = "0".repeat(64); await publish();
+    map.sourceSha256 = "0".repeat(64);
+    await fs.writeFile(path.join(root, mapPath), JSON.stringify(map));
     assert.equal((await check(root, `${prefix}\n${link(2)}`))[0]!.status, "stale");
     assert.equal((await check(root, `${prefix}\n[bad](vscode://editorlm.editorlm/open-pdf?path=x&path=y&page=1)`))[0]!.status, "broken");
+    map.sourceSha256 = version.sourceSha256; map.pageCount = 5; map.schemaVersion = 4; await publish();
+    await fs.mkdir(path.join(root, ".editorlm/processed"), { recursive: true });
+    await fs.rename(path.join(root, pdf), path.join(root, "sources/renamed.pdf"));
+    await processExistingBasicTextSources(root);
+    assert.equal((await check(root, link(2)))[0]!.status, "valid", "identity-bound page links need no path-keyed metadata after a rename");
+    await fs.writeFile(path.join(root, "sources/renamed.pdf"), "Changed PDF contents");
+    await processBasicTextSource(root, "sources/renamed.pdf");
+    assert.equal((await check(root, link(2)))[0]!.status, "stale");
   } finally { await fs.rm(root, {recursive: true, force: true}); }
 });
 

@@ -14,6 +14,7 @@ export interface SummaryRequirement {
   decidedAt: string;
   explanation: string;
   userRequestQuote?: string;
+  scope?: "source" | "version";
   classification?: { version: SourceVersion; lineRanges: string[] };
   managedAsset?: ManagedSourceIdentity;
 }
@@ -25,16 +26,17 @@ const isoDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d
 
 /** Validate persisted metadata too: malformed or outdated policy never waives a gate. */
 export function validSummaryRequirement(value: unknown): value is SummaryRequirement {
-  if (!object(value) || Object.keys(value).some(k => !["status", "decidedBy", "reason", "sourceSha256", "decidedAt", "explanation", "userRequestQuote", "classification", "managedAsset"].includes(k))
+  if (!object(value) || Object.keys(value).some(k => !["status", "decidedBy", "reason", "sourceSha256", "decidedAt", "explanation", "userRequestQuote", "scope", "classification", "managedAsset"].includes(k))
     || !["required", "waived"].includes(value.status) || !hash(value.sourceSha256)
     || !isoDate(value.decidedAt) || !nonempty(value.explanation)) return false;
   if (value.decidedBy === "user") return value.reason === "user_decision" && nonempty(value.userRequestQuote)
-    && value.classification === undefined && value.managedAsset === undefined;
+    && value.classification === undefined && value.managedAsset === undefined && (value.scope === undefined || ["source", "version"].includes(value.scope));
+  if (value.scope !== undefined) return false;
   if (value.decidedBy === "agent") {
     const c = value.classification;
     return value.reason === "law_default" && value.status === "waived" && value.userRequestQuote === undefined && value.managedAsset === undefined
       && object(c) && Object.keys(c).every(k => ["version", "lineRanges"].includes(k))
-      && object(c.version) && Object.keys(c.version).every(k => ["sourceSha256", "canonicalTextSha256"].includes(k))
+      && object(c.version) && Object.keys(c.version).every(k => ["sourceSha256", "canonicalTextSha256", "sourceId", "versionId", "canonicalRevision"].includes(k))
       && c.version.sourceSha256 === value.sourceSha256 && hash(c.version.canonicalTextSha256)
       && Array.isArray(c.lineRanges) && c.lineRanges.length > 0 && c.lineRanges.length <= 20
       && c.lineRanges.every((r: unknown) => typeof r === "string" && /^\[L[1-9][0-9]*(?:-L[1-9][0-9]*)?\]$/.test(r));
@@ -48,14 +50,15 @@ export function validSummaryRequirement(value: unknown): value is SummaryRequire
 }
 export function currentSummaryRequirement(record: RegistryRecord): SummaryRequirement | undefined {
   const policy = record.navigation?.summaryRequirement;
-  return validSummaryRequirement(policy) && policy.sourceSha256 === record.sourceSha256 ? policy : undefined;
+  return validSummaryRequirement(policy) && (policy.sourceSha256 === record.sourceSha256
+    || policy.decidedBy === "user" && policy.scope !== "version") ? policy : undefined;
 }
 export function summaryWaived(record: RegistryRecord): boolean {
   return currentSummaryRequirement(record)?.status === "waived";
 }
 export function invalidateSummaryRequirement(record: RegistryRecord): void {
   const nav = record.navigation;
-  if (nav?.summaryRequirement && nav.summaryRequirement.sourceSha256 !== record.sourceSha256) {
+  if (nav?.summaryRequirement && nav.summaryRequirement.sourceSha256 !== record.sourceSha256 && !currentSummaryRequirement(record)) {
     delete nav.summaryRequirement;
     nav.complete = false;
     nav.stale = true;
@@ -71,6 +74,7 @@ export function retireSummaries(nav: NonNullable<RegistryRecord["navigation"]>):
   delete nav.generalSummaryPath;
   delete nav.summaryKind;
   delete nav.summaryHashes;
+  delete nav.summaryPublication;
   delete nav.context;
   delete nav.contextSummaries;
 }

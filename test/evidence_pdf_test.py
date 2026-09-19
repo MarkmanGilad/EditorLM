@@ -122,7 +122,8 @@ class EvidenceTest(unittest.TestCase):
         writer.write(self.original)
         self.hash = pdf.sha256(self.original)
         self.registry = self.root / '.editorlm/state/source-registry.json'
-        self.registry.write_text(json.dumps({'schemaVersion': 1, 'sources': {'sources/a.pdf': {'sourceSha256': self.hash}}}))
+        from source_state import create_source_lifecycle, empty_source_registry
+        self.registry.write_text(json.dumps(dict(empty_source_registry(), sources={'sources/a.pdf': dict(create_source_lifecycle(self.hash), sourceSha256=self.hash)})))
         self.page = {'sourcePath': 'sources/a.pdf', 'pageNumber': 1, 'reason': 'Evidence <text> & details'}
         self.selection = {'schemaVersion': 3, 'outputPath': 'work/packet.pdf', 'pages': [self.page]}
 
@@ -232,7 +233,7 @@ class EvidenceTest(unittest.TestCase):
         record = json.loads(self.registry.read_text())
         record['sources']['sources/a.pdf'].pop('sourceSha256')
         self.registry.write_text(json.dumps(record))
-        with self.assertRaisesRegex(pdf.EvidenceError, 'evidence_source_hash_missing'):
+        with self.assertRaisesRegex(pdf.EvidenceError, 'evidence_pdf_failed'):
             self.build()
         record['sources']['sources/a.pdf']['sourceSha256'] = self.hash
         self.registry.write_text(json.dumps(record))
@@ -258,7 +259,9 @@ class EvidenceTest(unittest.TestCase):
         self.selection['outputPath'] = 'work/encrypted.pdf'
         writer = PdfWriter(); writer.add_blank_page(width=201, height=300); writer.encrypt('secret'); writer.write(self.original)
         record = json.loads(self.registry.read_text())
+        from source_state import advance_source_version
         record['sources']['sources/a.pdf']['sourceSha256'] = pdf.sha256(self.original)
+        advance_source_version(record['sources']['sources/a.pdf'], pdf.sha256(self.original))
         self.registry.write_text(json.dumps(record))
         with self.assertRaisesRegex(pdf.EvidenceError, 'encrypted_evidence_pdf'):
             self.build()

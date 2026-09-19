@@ -9,7 +9,7 @@ description: Cloud-managed workflow for writing, revising, expanding, or restruc
 
 ## 1. Prepare
 
-1. At each new writing or revision request, check `editorlm_project_status` or `editorlm_get_source_processing_status` for every source the request relies on, including the plan's per-section sources. Apply Valid portions of sources in the workflow; report a gap only when it materially affects the requested work.
+1. At each new writing or revision request, check `editorlm_project_status` or `editorlm_get_source_processing_status` for every source the request relies on, including the plan's per-section sources. Apply Valid portions of sources in the workflow, including its single notice for pending mandatory reviews. Continue from valid canonical text, including unreviewed OCR, without extra approval for partial material; qualify conclusions affected by uncertainty.
 2. Read the requested document and its plan or gap review when they exist.
 3. Apply Approval and continuation in the workflow; draft the requested document without creating an unrequested plan, gap review or verification report.
 4. Read one chosen example from `sources/examples/` only after user selection.

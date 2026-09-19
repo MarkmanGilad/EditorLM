@@ -34,7 +34,20 @@ class ManagedContextTests(unittest.TestCase):
             for name in ('editorlm-draft', 'editorlm-plan', 'editorlm-review'):
                 response = self.client.post('/v1/skills/get', headers=self.headers, json={'name': name})
                 self.assertEqual(response.status_code, 200)
-                self.assertEqual(store.load(name).minimum_client_version, '2.2.22')
+                self.assertEqual(store.load(name).minimum_client_version, '2.3.0')
+
+    def test_early_canonical_text_policy_is_client_gated_in_both_hosts(self):
+        with patch('app.authorize_skill_request', new=AsyncMock()):
+            old_headers = {**self.headers, 'X-EditorLM-Client-Version': '2.2.48'}
+            for host in ('codex', 'claude-code'):
+                for endpoint, payload in (('/v1/project-workflow/get', {'host': host}),
+                                          ('/v1/project-tools/get', {'host': host, 'platform': 'windows'})):
+                    self.assertEqual(self.client.post(endpoint, headers=old_headers, json=payload).status_code, 409)
+                    self.assertEqual(self.client.post(endpoint, headers=self.headers, json=payload).status_code, 200)
+            for name in ('editorlm-corpus', 'editorlm-draft', 'editorlm-embedding', 'editorlm-source-processing',
+                         'editorlm-resolve-unclear-sources', 'editorlm-review', 'editorlm-research'):
+                self.assertEqual(self.client.post('/v1/skills/get', headers=old_headers, json={'name': name}).status_code, 409)
+                self.assertEqual(self.client.post('/v1/skills/get', headers=self.headers, json={'name': name}).status_code, 200)
 
     def test_alternative_creation_guidance_is_gated_for_both_hosts(self):
         with patch('app.authorize_skill_request', new=AsyncMock()):
@@ -204,6 +217,34 @@ class ManagedContextTests(unittest.TestCase):
                 for removed in ("editorlm_get_source_visual_review", "editorlm_submit_source_visual_review"):
                     self.assertNotIn(removed, current.json()["body"])
                 self.assertIn("nextCursor", current.json()["body"])
+
+    def test_linked_image_routes_reach_both_hosts_and_the_composed_processing_skill(self):
+        with patch("app.authorize_skill_request", new=AsyncMock()):
+            for host in ("codex", "claude-code"):
+                response = self.client.post("/v1/project-tools/get", headers=self.headers,
+                                            json={"host": host, "platform": "windows"})
+                self.assertEqual(response.status_code, 200)
+                body = response.json()["body"]
+                self.assertIn('reviewMethod: "source_coverage"', body)
+                self.assertIn("Missing or changed retained evidence", body)
+                self.assertIn("cannot be submitted as OCR/page-review decisions", body)
+            response = self.client.post("/v1/skills/get", headers=self.headers,
+                                        json={"name": "editorlm-source-processing"})
+            self.assertEqual(response.status_code, 200)
+            body = response.json()["body"]
+            self.assertIn("## Linked images in Markdown and HTML", body)
+            self.assertIn("`domain_id`", body)
+            self.assertIn("`source_location`", body)
+            self.assertIn('mode: "agent_vision"', body)
+            self.assertIn("Each original occurrence has its own identity", body)
+            self.assertIn("rtf:4", body)
+            self.assertIn("An image-only RTF has review work but no text to embed", body)
+            self.assertIn("offer a focused visual check", body)
+            self.assertIn("do not offer those as optional", body)
+            response = self.client.post("/v1/skills/get", headers=self.headers,
+                                        json={"name": "editorlm-resolve-unclear-sources"})
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("These items do not use page-review submission", response.json()["body"])
 
     def test_future_optional_skill_uses_manifest_owner_not_name_prefix(self):
         record = {"directory": "draft", "version": "1.0.0", "capability": "expertise.test"}

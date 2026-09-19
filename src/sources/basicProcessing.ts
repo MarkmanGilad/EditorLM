@@ -1,16 +1,19 @@
 import { existingProjectPath } from "../shared/projectPaths.js";
-import { withRegistryLock, readSourceRegistry, saveSourceRegistry, fileSha256 } from "./sourceRegistry.js";
+import { markdownImageDomains } from "../shared/markdownImages.js";
+import { withRegistryLock, readSourceRegistry, saveSourceRegistry, fileSha256, type SourceRegistry as RegistryContract } from "./sourceRegistry.js";
+import { advanceSourceVersion, createSourceLifecycle, sourceRevision, publishDomainState } from "../shared/sourceState.js";
+import { reconcileSourceIdentities } from "./sourceIdentity.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { Dirent } from "node:fs";
 import { textLines } from "../shared/textLines.js";
 import { readManagedSourceIdentities, type SourceRegistrationOptions } from "../capabilities/managedSourceIdentities.js";
-import { applyManagedSummaryRequirement, type ManagedSourceIdentity } from "./summaryPolicy.js";
+import { applyManagedSummaryRequirement, summaryWaived, type ManagedSourceIdentity } from "./summaryPolicy.js";
 
 import { getSourceFormat, isDirectTextSourcePath, isRegisterableSourcePath, type SourceFormat } from "../shared/sourceFormats.js";
 import { canonicalEvidenceSourcePath, isEvidenceSourcePath, readProjectLayoutVersion, type ProjectLayoutVersion } from "../core/projectLayout.js";
 
-export type BasicProcessingOutcome = "processed" | "failed" | "not-applicable";
+export type BasicProcessingOutcome = "processed" | "failed" | "not-applicable" | "identity-unresolved";
 
 export interface BasicProcessingResult {
   outcome: BasicProcessingOutcome;
@@ -24,9 +27,7 @@ export interface BasicProcessingSummary {
   pendingRegistration: number;
 }
 
-interface SourceRegistry {
-  schemaVersion: 1;
-  updatedAt: string;
+interface SourceRegistry extends RegistryContract {
   sources: Record<string, SourceRecord>;
 }
 
@@ -47,6 +48,7 @@ interface SourceRecord {
     estimatedTokenCount?: number;
     parsedTextPath?: string;
     locationMapPath?: string;
+    markdownImageInventory?: ReturnType<typeof markdownImageDomains> & { version: number; sourceSha256: string };
   };
   lastAttempt: {
     at: string;
@@ -64,6 +66,7 @@ export async function processBasicTextSource(
   relativePath: string,
   options?: SourceRegistrationOptions,
 ): Promise<BasicProcessingResult> {
+  await reconcileCurrentSourceIdentities(projectRoot);
   return processBasicTextSourceWithIdentities(projectRoot, relativePath, await readManagedSourceIdentities(projectRoot, options));
 }
 
@@ -85,6 +88,7 @@ async function processBasicTextSourceWithIdentities(
   const logPath = path.join(stateDirectory, "processing-log.jsonl");
   const now = new Date().toISOString();
   const registry = await readRegistry(registryPath);
+  if (Object.hasOwn(registry.unresolvedIdentities, relativePath)) return { outcome: "identity-unresolved", relativePath };
   let observedSourceSha256: string | undefined;
 
   try {
@@ -143,6 +147,7 @@ async function processBasicTextSourceWithIdentities(
       lastProcessed.characterCount = source.length;
       lastProcessed.lineCount = textLines(source).length;
       lastProcessed.estimatedTokenCount = source.length === 0 ? 0 : Math.ceil(source.length / 4);
+      if (format === "markdown") lastProcessed.markdownImageInventory = { version: 1, sourceSha256, ...markdownImageDomains(source, sourceSha256) };
     }
 
     const supersededCorrection = existingProcessed?.kind === "direct-text-corrected" && existingProcessed.sourceSha256 !== sourceSha256
@@ -152,6 +157,7 @@ async function processBasicTextSourceWithIdentities(
       : undefined;
     registry.sources[relativePath] = {
       ...existing,
+      ...(!existing ? createSourceLifecycle(sourceSha256) : {}),
       sourceSha256,
       format,
       ...(format === "opaque" ? { extension: path.extname(relativePath).toLowerCase(), mimeType: "application/octet-stream" } : {}),
@@ -159,6 +165,7 @@ async function processBasicTextSourceWithIdentities(
       lastAttempt: { at: now, outcome: "processed" },
       ...(supersededCorrection ? { supersededCorrection } : {}),
     };
+    advanceSourceVersion(registry.sources[relativePath] as any, sourceSha256, summaryWaived(registry.sources[relativePath]!));
     if (supersededCorrection && registry.sources[relativePath].navigation) {
       registry.sources[relativePath].navigation.complete = false;
       registry.sources[relativePath].navigation.stale = true;
@@ -175,8 +182,16 @@ async function processBasicTextSourceWithIdentities(
     return { outcome: "processed", relativePath, ...(refreshError ? { refreshError } : {}) };
   } catch (error) {
     const existing = registry.sources[relativePath];
+    if (!existing && !observedSourceSha256) {
+      // No observed bytes means no content version can truthfully be allocated.
+      // Preserve a registration error in the journal, not a fabricated source.
+      await fs.mkdir(stateDirectory, { recursive: true });
+      await fs.appendFile(logPath, `${JSON.stringify({ at: now, relativePath, outcome: "failed", error: String(error) })}\n`, "utf8");
+      return { outcome: "failed", relativePath };
+    }
     registry.sources[relativePath] = {
       ...existing,
+      ...(!existing ? createSourceLifecycle(observedSourceSha256!) : {}),
       // Retain this attempt's observed bytes even if later validation failed.
       // A transient read/hash failure is not evidence that those bytes changed.
       sourceSha256: observedSourceSha256 ?? existing?.sourceSha256,
@@ -188,6 +203,9 @@ async function processBasicTextSourceWithIdentities(
         error: error instanceof Error ? error.message : String(error),
       },
     };
+    const failed = registry.sources[relativePath]!;
+    advanceSourceVersion(failed as any, failed.sourceSha256, summaryWaived(failed));
+    publishDomainState(failed as any, sourceRevision(failed as any), "extraction", { status: "failed", note: String(failed.lastAttempt.error).slice(0, 4000) });
     const refreshError = await writeProcessingState(registryPath, logPath, registry, {
       at: now,
       relativePath,
@@ -203,7 +221,7 @@ export async function processExistingBasicTextSources(projectRoot: string, optio
   const layoutVersion = await readProjectLayoutVersion(projectRoot);
   const sourcesDirectory = path.join(projectRoot, "sources");
   const relativePaths = await collectSupportedSourcePaths(sourcesDirectory, "sources", layoutVersion);
-  await removeMissingSourceRecords(projectRoot, new Set(relativePaths));
+  await reconcileSourceIdentities(projectRoot, relativePaths);
   return processBasicSourcePaths(projectRoot, relativePaths, options);
 }
 
@@ -242,7 +260,13 @@ export async function processBasicSourcePath(
   }
 
   const relativePaths = await collectSupportedSourcePaths(absolutePath, normalizedPath, layoutVersion);
+  await reconcileCurrentSourceIdentities(projectRoot);
   return processBasicSourcePaths(projectRoot, relativePaths, options);
+}
+
+async function reconcileCurrentSourceIdentities(projectRoot: string): Promise<void> {
+  const layoutVersion = await readProjectLayoutVersion(projectRoot);
+  await reconcileSourceIdentities(projectRoot, await collectSupportedSourcePaths(path.join(projectRoot, "sources"), "sources", layoutVersion));
 }
 
 export async function removeBasicSourcePath(
@@ -276,18 +300,6 @@ async function processBasicSourcePaths(
   return results;
 }
 
-async function removeMissingSourceRecords(
-  projectRoot: string,
-  currentSourcePaths: ReadonlySet<string>,
-): Promise<void> {
-  const registryPath = path.join(projectRoot, ".editorlm", "state", "source-registry.json");
-  const registry = await readRegistry(registryPath);
-  const removedPaths = Object.keys(registry.sources)
-    .filter((relativePath) => !currentSourcePaths.has(relativePath))
-    .sort((left, right) => left.localeCompare(right));
-  await removeRegistryPaths(projectRoot, registry, removedPaths);
-}
-
 async function removeRegistryPaths(
   projectRoot: string,
   registry: SourceRegistry,
@@ -304,7 +316,12 @@ async function removeRegistryPaths(
   }
   await withRegistryLock(projectRoot, async () => {
     const current = await readSourceRegistry(projectRoot);
-    for (const removed of removedPaths) delete current.sources[removed];
+    for (const removed of removedPaths) {
+      const record = current.sources[removed];
+      if (!record) continue;
+      current.deletedSources[record.sourceId] = { record, lastPath: removed, deletedAt: now };
+      delete current.sources[removed];
+    }
     const refreshError = await saveSourceRegistry(projectRoot, current);
     if (refreshError) throw new Error(refreshError);
   });

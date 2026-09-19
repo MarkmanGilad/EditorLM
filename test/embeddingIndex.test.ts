@@ -11,6 +11,7 @@ import type { AccountAllowanceSnapshot, EmbeddableSource, EmbeddingQuote } from 
 import { deserializeVector, rankByCosine, serializeVector } from "../src/embedding/semanticRanker.js";
 
 const source: EmbeddableSource = {
+  sourceRevision: { sourceId: "source-fixture", versionId: "v1", sourceSha256: "a".repeat(64), canonicalRevision: 1 },
   relativePath: "sources/hebrew.md",
   format: "markdown",
   canonicalTextPath: "sources/hebrew.md",
@@ -93,13 +94,32 @@ test("Stage 8 SQLite index stores only local rebuildable chunks, vectors, and qu
     };
     store.saveQuote(quote, chunks, snapshot);
     assert.equal(store.loadQuote(quote.quoteId)?.chunks.length, 1);
-    store.replaceSourceVectors(source.relativePath, source.sourceFingerprint, chunks, [[1, 0, 0]]);
+    store.replaceSourceVectors(source.relativePath, source.sourceFingerprint, chunks, [[1, 0, 0]], source.sourceRevision!);
     assert.deepEqual(store.vectorForChunk(chunks[0]!.id), [1, 0, 0]);
     assert.equal(store.counts().chunks, 1);
   } finally {
     store.close();
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("vector reuse matches exact text and model independently of occurrence, version and coordinates", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "editorlm-vector-input-"));
+  const store = new EmbeddingIndexStore(root);
+  try {
+    const chunk = chunkSource(source)[0]!;
+    store.replaceSourceVectors(source.relativePath, source.sourceFingerprint, [chunk], [[1, 0, 0]], source.sourceRevision!);
+    const moved = { ...chunk, id: "different-occurrence", sourcePath: "sources/copy.pdf", ordinal: 9,
+      sourceFingerprint: "new-version", lineStart: 100, lineEnd: 103, pages: [7], sourceLocations: ["page[7]"] };
+    assert.deepEqual(store.reusableVectorForChunk(moved), [1, 0, 0]);
+    assert.equal(store.reusableVectorForChunk(moved, "different-model"), undefined);
+    assert.equal(store.reusableVectorForChunk({ ...moved, text: "Changed input with a forged matching hash" }), undefined);
+    assert.equal(store.reusableVectorForChunk({ ...moved, textFingerprint: "wrong-hash" }), undefined);
+    assert.equal(store.allVectors()[0]!.lineStart, chunk.lineStart, "lookup must not publish new locations");
+    assert.throws(() => store.replaceSourceVectors(source.relativePath, source.sourceFingerprint, [chunk], [[0, 1, 0]],
+      { ...source.sourceRevision!, sourceId: "another-identity" }), /different source identity/);
+    assert.deepEqual(store.vectorForChunk(chunk.id), [1, 0, 0], "a rejected occurrence reassignment must preserve the committed vector");
+  } finally { store.close(); await rm(root, { recursive: true, force: true }); }
 });
 
 test("Stage 8 readiness cache is signature-bound and shared safely across SQLite connections", async () => {
@@ -151,7 +171,7 @@ test("Stage 8 SQLite round-trips typed page provenance for quotes and indexed ve
 
     store.saveQuote(quote, chunks, snapshot);
     assert.deepEqual(store.loadQuote(quote.quoteId)?.chunks[0]?.pages, [3, 4]);
-    store.replaceSourceVectors(paginated.relativePath, paginated.sourceFingerprint, chunks, [[1, 0]]);
+    store.replaceSourceVectors(paginated.relativePath, paginated.sourceFingerprint, chunks, [[1, 0]], paginated.sourceRevision!);
     assert.deepEqual(store.allVectors()[0]?.pageSpans, [
       { pageNumber: 3, lineStart: 1, lineEnd: 1 },
       { pageNumber: 4, lineStart: 3, lineEnd: 3 },

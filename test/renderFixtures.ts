@@ -11,7 +11,7 @@ export const tinyPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC
 export async function installRenderFixture(root: string) {
   const destination = path.join(root, ".editorlm/tools");
   await fs.mkdir(destination, { recursive: true });
-  for (const file of ["render-source-page.py", "project_layout.py", "runtime_guard.py", "visual_source_contract.py", "office_renderer.py"]) {
+  for (const file of ["render-source-page.py", "project_layout.py", "runtime_guard.py", "visual_source_contract.py", "office_renderer.py", "source_state.py"]) {
     await fs.copyFile(path.join("resources/project-shell/tools", file), path.join(destination, file));
   }
 }

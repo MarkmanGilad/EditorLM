@@ -1,3 +1,5 @@
+import { readSourceRegistry } from "../src/sources/sourceRegistry.js";
+import { submitFixturePageReview, fixtureSourceBinding } from "./projectFixture.js";
 import { capabilityMapSection, readProjectCapabilities, writeProjectCapabilities } from "../src/capabilities/projectState.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -69,6 +71,8 @@ const managedPythonAssets = [
   "docx_creation.py",
   "finalize-word.py",
   "project_layout.py",
+  "registry_state.py",
+  "source_state.py",
 ] as const;
 
 const managedSkillNames = [
@@ -135,6 +139,7 @@ test("managed Python assets install as validated raw bytes", async () => {
 });
 
 async function runSourceExtractor(root: string, source: string, environment?: NodeJS.ProcessEnv): Promise<void> {
+  await processBasicTextSource(root, source);
   await execFileAsync("python", [
     join(root, ".editorlm", "tools", "extract-source.py"),
     "--project-root", root,
@@ -299,6 +304,7 @@ async function runOcrSource(
   agentVision = false,
   agentVisionPages?: string,
 ): Promise<void> {
+  await processBasicTextSource(root, source);
   const args = [
     join(root, ".editorlm", "tools", "ocr-source.py"),
     "--project-root", root,
@@ -1067,6 +1073,7 @@ test("Stage 6.1 tolerates malformed local HTML without changing the source", asy
     const source = "<html><body><h1>Broken heading<p>Still readable";
     await mkdir(join(root, "sources"), { recursive: true });
     await writeFile(join(root, "sources", "broken.htm"), source, "utf8");
+    await processBasicTextSource(root, "sources/broken.htm");
 
     await execFileAsync("python", [
       join(root, ".editorlm", "tools", "extract-source.py"),
@@ -1269,7 +1276,7 @@ test("Stage 10 OCR creates a review queue and only publishes reviewed canonical 
     assert.equal(registry.sources["sources/scan.png"].lastAttempt.outcome, "review-required");
     assert.equal(pending.reviewStatus, "required");
     const queue = JSON.parse(await readFile(join(root, ...pending.reviewQueuePath.split("/")), "utf8")) as {
-      items: Array<{ id: string; reasons: string[]; imagePath: string; lowConfidenceRegions: unknown[] }>;
+      sourceBinding: unknown; items: Array<{ id: string; reasons: string[]; imagePath: string; lowConfidenceRegions: unknown[] }>;
     };
     assert.equal(queue.items[0].id, "page-0001");
     assert.ok(queue.items[0].reasons.includes("low-confidence-rate"));
@@ -1280,7 +1287,7 @@ test("Stage 10 OCR creates a review queue and only publishes reviewed canonical 
     await assert.rejects(runOcrSource(root, "sources/scan.png", true, environment), /OCR review is incomplete/);
     await writeFile(
       join(root, ...pending.correctionsPath.split("/")),
-      `${JSON.stringify({ itemId: "page-0001", status: "corrected", reviewedText: "Reviewed OCR evidence." })}\n`,
+      `${JSON.stringify({ sourceBinding: queue.sourceBinding, itemId: "page-0001", status: "corrected", reviewedText: "Reviewed OCR evidence." })}\n`,
       "utf8",
     );
     await runOcrSource(root, "sources/scan.png", true, environment);
@@ -1326,7 +1333,7 @@ test("user completion republishes immutable OCR text and shifted locations witho
     const service = new ManagedToolService(root, async () => {});
     const queue = await service.getSourceReviewQueue(source) as {items: Array<{id: string}>};
     const id = queue.items[0]!.id;
-    await service.submitSourcePageReview(source, id, "unresolved", "Readable portion", "Missing last sentence");
+    await submitFixturePageReview(service, source, id, "unresolved", "Readable portion", "Missing last sentence");
     assert.equal((await service.getSourceReviewQueue(source) as {items: unknown[]}).items.length, 0);
     assert.equal((await service.getSourceUnresolvedPages(source)).items.length, 1);
     await runOcrSource(root, source, true);
@@ -1339,7 +1346,7 @@ test("user completion republishes immutable OCR text and shifted locations witho
     await writeFile(registryPath, JSON.stringify(registry), "utf8");
     const completionPath = join(root, "work/UNREADABLE_PAGES.md");
     await writeFile(completionPath, "Readable portion\nUser completion\nExtra line", "utf8");
-    await service.submitSourcePageReview(source, id, "corrected", await readFile(completionPath, "utf8"), undefined, "user_supplied_unverified");
+    await submitFixturePageReview(service, source, id, "corrected", await readFile(completionPath, "utf8"), undefined, "user_supplied_unverified");
     const after = await service.completeSourceReview(source) as any;
     assert.equal(typeof after.result.stdout, "string");
     assert.deepEqual(after.version, after.result.version);
@@ -1401,7 +1408,7 @@ test("Stage 10 OCR uses an exact 20-percent content threshold and parses literal
     assert.deepEqual(visionQueue.items[0].reasons, ["agent-vision-transcription"]);
     await writeFile(
       join(root, ...visionPending.correctionsPath.split("/")),
-      `${JSON.stringify({ itemId: "page-0001", status: "corrected", reviewedText: "Visually reviewed complete page." })}\n`,
+      `${JSON.stringify({ sourceBinding: visionQueue.sourceBinding, itemId: "page-0001", status: "corrected", reviewedText: "Visually reviewed complete page." })}\n`,
       "utf8",
     );
     await runOcrSource(root, "sources/threshold.png", true);
@@ -1487,19 +1494,19 @@ test("Stage 10 agent vision renders without Tesseract and requires a complete pa
 
     await writeFile(
       join(root, ...pending.correctionsPath.split("/")),
-      `${JSON.stringify({ itemId: "page-0001", status: "confirmed" })}\n`,
+      `${JSON.stringify({ sourceBinding: queue.sourceBinding, itemId: "page-0001", status: "confirmed" })}\n`,
       "utf8",
     );
     await assert.rejects(runOcrSource(root, "sources/hebrew-scan.png", true), /needs a complete corrected transcription/);
     await writeFile(
       join(root, ...pending.correctionsPath.split("/")),
-      `${JSON.stringify({ itemId: "page-0001", status: "corrected", reviewedText: "Visible page." })}\n${JSON.stringify({ itemId: "page-9999", status: "corrected", reviewedText: "Unknown page." })}\n`,
+      `${JSON.stringify({ sourceBinding: queue.sourceBinding, itemId: "page-0001", status: "corrected", reviewedText: "Visible page." })}\n${JSON.stringify({ sourceBinding: queue.sourceBinding, itemId: "page-9999", status: "corrected", reviewedText: "Unknown page." })}\n`,
       "utf8",
     );
     await assert.rejects(runOcrSource(root, "sources/hebrew-scan.png", true), /unknown page items/);
     await writeFile(
       join(root, ...pending.correctionsPath.split("/")),
-      `${JSON.stringify({ itemId: "page-0001", status: "corrected", reviewedText: "תמלול חזותי מאומת." })}\n`,
+      `${JSON.stringify({ sourceBinding: queue.sourceBinding, itemId: "page-0001", status: "corrected", reviewedText: "תמלול חזותי מאומת." })}\n`,
       "utf8",
     );
     await runOcrSource(root, "sources/hebrew-scan.png", true);
@@ -1570,10 +1577,10 @@ test("Stage 10 OCR preserves usable PDF text and OCRs only the scanned page", as
 
     const registry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8"));
     const queuePath = registry.sources["sources/mixed.pdf"].ocrPending.reviewQueuePath as string;
-    const artifactRoot = join(root, ...queuePath.split("/").slice(0, -2));
-    const manifest = JSON.parse(await readFile(join(artifactRoot, "ocr", "manifest.json"), "utf8"));
+    const artifactRoot = join(root, ...queuePath.split("/").slice(0, -1));
+    const manifest = JSON.parse(await readFile(join(artifactRoot, "manifest.json"), "utf8"));
     assert.deepEqual(manifest.pages.map((page: { mode: string }) => page.mode), ["selectable", "ocr"]);
-    assert.match(await readFile(join(artifactRoot, "ocr", "raw", "page-0001.txt"), "utf8"), /selectable evidence remains authoritative/);
+    assert.match(await readFile(join(artifactRoot, "raw", "page-0001.txt"), "utf8"), /selectable evidence remains authoritative/);
     const queue = JSON.parse(await readFile(join(root, ...queuePath.split("/")), "utf8"));
     assert.equal(queue.items[0].page, 2);
     const log = await readFile(environment.FAKE_TESSERACT_LOG!, "utf8");
@@ -1606,8 +1613,8 @@ test("Stage 10 routes individual scanned pages through OCR or agent vision in on
 
     const registry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8"));
     const queuePath = registry.sources["sources/mixed-routing.pdf"].ocrPending.reviewQueuePath as string;
-    const artifactRoot = join(root, ...queuePath.split("/").slice(0, -2));
-    const manifest = JSON.parse(await readFile(join(artifactRoot, "ocr", "manifest.json"), "utf8"));
+    const artifactRoot = join(root, ...queuePath.split("/").slice(0, -1));
+    const manifest = JSON.parse(await readFile(join(artifactRoot, "manifest.json"), "utf8"));
     assert.deepEqual(manifest.pages.map((page: { mode: string }) => page.mode), ["selectable", "agent-vision", "ocr"]);
     const queue = JSON.parse(await readFile(join(root, ...queuePath.split("/")), "utf8"));
     assert.deepEqual(queue.items.map((item: { page: number }) => item.page), [2, 3]);
@@ -1640,36 +1647,31 @@ test("explicit vision selection queues selectable pages and completed reviews re
     const registryPath = join(root, ".editorlm", "state", "source-registry.json");
     let registry = JSON.parse(await readFile(registryPath, "utf8"));
     const pending = registry.sources[source].ocrPending;
-    const artifact = join(root, ...pending.reviewQueuePath.split("/").slice(0, -2));
-    const rawFirst = await readFile(join(artifact, "ocr/raw/page-0001.txt"), "utf8");
-    const rawSecond = await readFile(join(artifact, "ocr/raw/page-0002.txt"), "utf8");
+    const artifact = join(root, ...pending.reviewQueuePath.split("/").slice(0, -1));
+    const rawFirst = await readFile(join(artifact, "raw/page-0001.txt"), "utf8");
+    const rawSecond = await readFile(join(artifact, "raw/page-0002.txt"), "utf8");
     const correctionPath = join(root, pending.correctionsPath);
-    const priorReview = `${JSON.stringify({ itemId: "page-0003", status: "corrected", reviewedText: "Previously reviewed page." })}\n`;
+    const priorReview = `${JSON.stringify({ sourceBinding: await fixtureSourceBinding(root, source), itemId: "page-0003", status: "corrected", reviewedText: "Previously reviewed page." })}\n`;
     await writeFile(correctionPath, priorReview);
     await runOcrSource(root, source, true, environment);
 
     const service = new ManagedToolService(root, async () => undefined);
     const appearance = await service.getSourceReviewQueue(source, "all", { item_type: "visual" });
-    assert.deepEqual(appearance.items.map((item: any) => item.page), [1, 2, 3]);
-    await service.submitSourceReview(source, { item_type: "visual", version: appearance.version,
-      location_map_sha256: appearance.locationMapSha256, items: appearance.items.map((item: any) => ({
-        element_id: item.elementId, status: "not_material", note: "Controlled plain-text/blank-page fixture has no additional graphic meaning",
-        mapping: { kind: "original_pdf", page: item.page, source_sha256: appearance.version.sourceSha256,
-          review_scope: "whole_physical_page", basis: "All original fixture page content is known; appearance adds no meaning beyond its text" },
-      })) });
+    assert.deepEqual(appearance.items, [], "plain text and reviewed scans need no extra appearance approval");
 
     // A later, explicit request must override usable extraction on only page 2.
     await runOcrSource(root, source, false, environment, false, "2");
-    const manifest = JSON.parse(await readFile(join(artifact, "ocr/manifest.json"), "utf8"));
+    const latest = (await readSourceRegistry(root)).sources[source]!;
+    const manifest = JSON.parse(await readFile(join(root, latest.ocrPending.reviewQueuePath.replace(/review-queue\.json$/, "manifest.json")), "utf8"));
     assert.deepEqual(manifest.pages.map((page: any) => page.mode), ["selectable", "agent-vision", "ocr"]);
     await access(join(root, manifest.pages[1].imagePath));
-    assert.equal(await readFile(join(artifact, "ocr/raw/page-0001.txt"), "utf8"), rawFirst);
-    assert.equal(await readFile(join(artifact, "ocr/raw/page-0002.txt"), "utf8"), rawSecond);
+    assert.equal(await readFile(join(artifact, "raw/page-0001.txt"), "utf8"), rawFirst);
+    assert.equal(await readFile(join(artifact, "raw/page-0002.txt"), "utf8"), rawSecond);
     assert.equal(await readFile(correctionPath, "utf8"), priorReview);
     const queued = await service.getSourceReviewQueue(source) as { items: Array<{ page: number }> };
     assert.deepEqual(queued.items.map(item => item.page), [2]);
     await assert.rejects(runOcrSource(root, source, true, environment), /review is incomplete/);
-    await writeFile(correctionPath, priorReview + `${JSON.stringify({ itemId: "page-0002", status: "unresolved", note: "Some letters remain unclear", reviewedText: "Verified readable portion." })}\n`);
+    await writeFile(join(root, latest.ocrPending.correctionsPath), priorReview + `${JSON.stringify({ sourceBinding: manifest.sourceBinding, itemId: "page-0002", status: "unresolved", note: "Some letters remain unclear", reviewedText: "Verified readable portion." })}\n`);
     await runOcrSource(root, source, true, environment);
     registry = JSON.parse(await readFile(registryPath, "utf8"));
     const processed = registry.sources[source].lastProcessed;
@@ -1688,7 +1690,7 @@ test("explicit vision selection queues selectable pages and completed reviews re
     assert.deepEqual(await readFile(sourcePath), original);
     const log = await readFile(environment.FAKE_TESSERACT_LOG!, "utf8");
     assert.equal((log.match(/ txt tsv$/gm) ?? []).length, 1, "unselected OCR is reused, not processed again");
-    await service.submitSourcePageReview(source, "page-0002", "corrected", "User-completed full page transcription.");
+    await submitFixturePageReview(service, source, "page-0002", "corrected", "User-completed full page transcription.");
     await runOcrSource(root, source, true, environment);
     const republished = JSON.parse(await readFile(registryPath, "utf8")).sources[source].lastProcessed;
     assert.equal(republished.ocrReviewStatus, "complete");
@@ -1696,7 +1698,7 @@ test("explicit vision selection queues selectable pages and completed reviews re
     assert.match(await readFile(join(root, republished.parsedTextPath), "utf8"), /User-completed full page transcription/);
     assert.notEqual(republished.canonicalTextSha256, processed.canonicalTextSha256);
     assert.deepEqual(await service.getSourceUnresolvedPages(source), { source, items: [] });
-    await assert.rejects(service.submitSourcePageReview(source, "page-0002", "corrected", "overwrite completed page"), /already submitted/);
+    await assert.rejects(submitFixturePageReview(service, source, "page-0002", "corrected", "overwrite completed page"), /already submitted/);
     assert.equal(await readFile(environment.FAKE_TESSERACT_LOG!, "utf8"), log, "resolution republishes without another OCR call");
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -1809,7 +1811,7 @@ test("Basic Source Processing registers every supported source already present a
   }
 });
 
-test("a full source rescan replaces noncanonical registry keys", async () => {
+test("a full source rescan preserves noncanonical registry data instead of migrating it", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-canonical-rescan-"));
   try {
     await mkdir(join(root, "sources"));
@@ -1822,12 +1824,9 @@ test("a full source rescan replaces noncanonical registry keys", async () => {
     delete registry.sources["sources/existing.txt"];
     await writeFile(registryPath, `${JSON.stringify(registry, null, 2)}\n`, "utf8");
 
-    await processExistingBasicTextSources(root);
-
-    const repaired = JSON.parse(await readFile(registryPath, "utf8")) as { sources: Record<string, unknown> };
-    assert.deepEqual(Object.keys(repaired.sources), ["sources/existing.txt"]);
-    const log = await readFile(join(root, ".editorlm", "state", "processing-log.jsonl"), "utf8");
-    assert.match(log, /"relativePath":"Sources\/existing\.txt","outcome":"removed"/);
+    const before = await readFile(registryPath);
+    await assert.rejects(processExistingBasicTextSources(root), /Noncanonical registered source path/);
+    assert.deepEqual(await readFile(registryPath), before);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -1891,8 +1890,7 @@ test("opening an initialized project queues its existing directly readable sourc
   assert.match(extensionSource, /scheduleSourceReconciliation\(uri, "remove", provider, sourceReconciliation\)/);
   assert.match(reconciliationSource, /relativePath === "sources" \|\| relativePath\.startsWith\("sources\/"\)/);
   assert.match(reconciliationSource, /state\.run = state\.run/);
-  assert.match(reconciliationSource, /processBasicSourcePath\(root\.fsPath, relativePath, options\)/);
-  assert.match(reconciliationSource, /removeBasicSourcePath\(root\.fsPath, relativePath\)/);
+  assert.match(reconciliationSource, /processExistingBasicTextSources\(root\.fsPath, options\)/);
 });
 
 test("EditorLM contributes its setup and registration-status view in its own Activity Bar container", async () => {

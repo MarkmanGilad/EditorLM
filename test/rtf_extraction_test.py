@@ -52,6 +52,36 @@ class RtfExtractionTests(unittest.TestCase):
         self.assertIn("After", text)
         self.assertIn("unknown", [d["destination"] for d in metadata["rtfInventory"]["destinations"]])
 
+    def test_images_in_fallback_containers_keep_distinct_byte_locations(self):
+        raw = br"{\rtf1 Before{\pict\pngblip 00}{\*\shppict{\pict\jpegblip 11}}After \\pict}"
+        text, _, metadata = self.read(raw)
+        images = metadata["rtfInventory"]["images"]
+        self.assertEqual(len(images), 2)
+        self.assertNotEqual(images[0]["id"], images[1]["id"])
+        for image in images:
+            self.assertTrue(raw[image["sourceByteStart"]:image["sourceByteEnd"]].startswith(br"{\pict"))
+            self.assertTrue(image["completionRequired"])
+            self.assertEqual(image["status"], "pending")
+        self.assertIn("Before", text)
+        self.assertIn("After", text)
+        self.assertNotIn("pngblip", text)
+
+    def test_image_only_rtf_publishes_an_empty_text_inventory_not_fake_text(self):
+        text, entries, metadata = self.read(br"{\rtf1{\pict\pngblip 00}}")
+        self.assertEqual(text, "")
+        self.assertEqual(entries, [])
+        self.assertEqual(metadata["rtfInventory"]["imageCount"], 1)
+
+    def test_rtf_image_limit_is_visible_and_binary_payload_is_not_parsed(self):
+        raw = br"{\rtf1 Body{\object\bin6 \pict }" + br"{\pict 00}" * 902 + b"}"
+        text, _, metadata = self.read(raw)
+        self.assertIn("Body", text)
+        inventory = metadata["rtfInventory"]
+        self.assertEqual(inventory["imageCount"], 902)
+        self.assertEqual(len(inventory["images"]), 901)
+        self.assertEqual(inventory["images"][-1]["id"], "rtf-image-inventory-limit")
+        self.assertEqual(inventory["images"][-1]["status"], "unresolved")
+
     def test_malformed_input_is_rejected_without_guessing(self):
         for raw in (br"{\rtf1 broken", br"{\rtf1\'zz}", br"{\rtf1\bin99 x}",
                     br"{\rtf1\ansicpg99999 x}", br"{\rtf1\u-10179?}", br"{\rtf1 x}tail"):

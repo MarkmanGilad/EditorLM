@@ -5,7 +5,7 @@ import { canonicalEvidenceSourcePath, readProjectLayoutVersion } from "../core/p
 import { validPageBounds } from "../shared/locationMap.js";
 import { validCoverage } from "../shared/sourceCoverage.js";
 import { projectPdfReview, validPdfPageInventory, validPdfAppearanceDecision, type PdfAppearanceDecision } from "../shared/pdfReview.js";
-import { currentSourceVersion, fileSha256, readSourceRegistry, RegistryError, safeProjectFile, saveSourceRegistry, withRegistryLock, type SourceVersion } from "./sourceRegistry.js";
+import { samePublicationVersion, currentSourceVersion, fileSha256, readSourceRegistry, RegistryError, safeProjectFile, saveSourceRegistry, withRegistryLock, type SourceVersion } from "./sourceRegistry.js";
 
 const hash = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
 const reject = (): never => { throw new RegistryError("PDF review inputs changed or are invalid; refresh processing before review."); };
@@ -77,7 +77,7 @@ export async function publishPdfAppearance(root: string, source: string, request
     || !Array.isArray(request.decisions) || !request.decisions.length || request.decisions.length > 50) reject();
   return withRegistryLock(root, async () => {
     const s = await loadPdfReviewState(root, source);
-    if (request.version?.sourceSha256 !== s.version.sourceSha256 || request.version?.canonicalTextSha256 !== s.version.canonicalTextSha256
+    if (!samePublicationVersion(request.version, s.version)
       || request.locationMapSha256 !== s.p.locationMapSha256) reject();
     const decisions = { ...(s.map.pdfAppearanceReviews ?? {}) }, seen = new Set<string>();
     for (const decision of request.decisions) {
@@ -127,12 +127,13 @@ export async function publishPdfAppearance(root: string, source: string, request
     Object.assign(s.p, { parsedTextPath: relative(canonicalPath), locationMapPath: relative(mapPath),
       canonicalTextSha256: canonicalSha, locationMapSha256: mapSha, characterCount: canonical.length,
       lineCount: lines.length, estimatedTokenCount: Math.max(1, Math.ceil(canonical.length / 4)) });
-    const statuses = s.map.pdfInventory.pages.map((page: any) => decisions[page.elementId]?.status ?? "pending");
+    const requiredPages = s.map.pdfInventory.pages.filter((page: any) => page.appearanceRequired);
+    const statuses = requiredPages.map((page: any) => decisions[page.elementId]?.status ?? "pending");
     s.p.visualCoverage = { sourceSha256: s.version.sourceSha256, canonicalTextSha256: canonicalSha, locationMapSha256: mapSha,
       occurrenceCount: statuses.length, resolvedCount: statuses.filter((status: string) => ["reviewed", "not_material"].includes(status)).length,
       pendingCount: statuses.filter((status: string) => status === "pending").length, unresolvedCount: statuses.filter((status: string) => status === "unresolved").length };
     if (s.p.coverage?.sourceSha256 === s.version.sourceSha256) {
-      const complete = s.map.pdfInventory.pages.every((page: any) => ["reviewed", "not_material"].includes(decisions[page.elementId]?.status));
+      const complete = requiredPages.every((page: any) => ["reviewed", "not_material"].includes(decisions[page.elementId]?.status));
       const retainDomain = (domain: any) => {
         if (!domain.canonicalRanges) return domain;
         const ranges: number[][] = [];
@@ -151,13 +152,21 @@ export async function publishPdfAppearance(root: string, source: string, request
       };
       s.p.coverage = { ...s.p.coverage, canonicalTextSha256: canonicalSha, locationMapSha256: mapSha,
         domains: s.p.coverage.domains.map((domain: any) => domain.id !== "appearance" ? retainDomain(domain) : {
-          ...domain, status: complete ? "reviewed" : "pending", scanned: complete, presence: "present",
-          capabilities: ["detect", "verify"], basis: "Explicit whole-physical-page appearance decisions with published visual text.",
+          ...domain, status: !requiredPages.length ? "not_material" : complete ? "reviewed" : "pending", scanned: true,
+          presence: requiredPages.length ? "present" : "absent", occurrenceCount: requiredPages.length,
+          capabilities: complete && requiredPages.length ? ["detect", "verify"] : ["detect"],
+          basis: requiredPages.length ? "Explicit whole-physical-page appearance decisions with published visual text."
+            : "No independent raster image review obligations; scan classification is not visual verification.",
+          reviewSuggestions: s.map.pdfInventory.pages.filter((page: any) => page.vectorReviewSuggested
+            && !["reviewed", "not_material"].includes(decisions[page.elementId]?.status)).map((page: any) => ({
+              pageNumber: page.pageNumber, sourceLocation: page.sourceLocation, deferred: decisions[page.elementId]?.status === "deferred",
+              note: `Page ${page.pageNumber}: vector drawing, not reviewed`,
+            })),
           note: "Transcription and attachment obligations remain independent of appearance review.",
         }) };
     }
     const refreshError = await saveSourceRegistry(root, s.registry);
-    return { source, version: { sourceSha256: s.version.sourceSha256, canonicalTextSha256: canonicalSha }, locationMapSha256: mapSha,
+    return { source, version: await currentSourceVersion(root, source, s.record), locationMapSha256: mapSha,
       ...(refreshError ? { refreshError } : {}) };
   });
 }

@@ -64,7 +64,7 @@ test("waiver reports policy and completion atomically; original gates and canoni
     const registry = await readSourceRegistry(root);
     registry.sources[source]!.lastProcessed.ocrUnresolvedCount = 1;
     await saveSourceRegistry(root, registry);
-    await assert.rejects(loadEmbeddableSources(root, [source]), /not complete/);
+    assert.equal((await loadEmbeddableSources(root, [source]))[0]!.reviewState?.unresolvedOcrPages, 1);
     await assert.rejects(waive(root, version), /precedence/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -82,7 +82,7 @@ test("policy validation, precedence, revocation and source-bound user decisions"
     await assert.rejects(waive(root, version), /precedence/);
     await writeFile(join(root, source), "A different judgment\n");
     await processBasicTextSource(root, source);
-    assert.equal(currentSummaryRequirement((await readSourceRegistry(root)).sources[source]!), undefined);
+    assert.equal(currentSummaryRequirement((await readSourceRegistry(root)).sources[source]!)?.status, "required");
     const next = await currentSourceVersion(root, source, (await readSourceRegistry(root)).sources[source]!);
     await waive(root, next, true);
     await rm(join(root, source));
@@ -90,7 +90,7 @@ test("policy validation, precedence, revocation and source-bound user decisions"
     assert.equal((await readSourceRegistry(root)).sources[source], undefined);
     await writeFile(join(root, source), "A different judgment\n");
     await processBasicTextSource(root, source);
-    assert.equal(currentSummaryRequirement((await readSourceRegistry(root)).sources[source]!), undefined);
+    assert.equal(currentSummaryRequirement((await readSourceRegistry(root)).sources[source]!)?.status, "waived");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -112,7 +112,7 @@ test("retired summaries keep original versions and bytes, without implicit refer
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("Python stale snapshots preserve current decisions and render the same map; new bytes invalidate", async () => {
+test("Python snapshots preserve current decisions and reject unregistered changed bytes", async () => {
   const { root, version } = await fixture();
   try {
     await waive(root, version, true);
@@ -122,9 +122,12 @@ test("Python stale snapshots preserve current decisions and render the same map;
     assert.equal(currentSummaryRequirement(registry.sources[source]!)!.decidedBy, "user");
     assert.equal(await readFile(join(root, ".editorlm/knowledge/corpus/CORPUS_MAP.md"), "utf8"), renderCorpus(registry));
     await writeFile(join(root, source), "replacement bytes");
-    await promisify(execFile)("python", ["-c", script, root, resolve("resources/project-shell/tools")]);
+    const before = await readFile(join(root, registryRelative), "utf8");
+    await assert.rejects(promisify(execFile)("python", ["-c", script, root, resolve("resources/project-shell/tools")]), /Source changed during processing/);
+    assert.equal(await readFile(join(root, registryRelative), "utf8"), before);
+    await processBasicTextSource(root, source);
     registry = await readSourceRegistry(root);
-    assert.equal(registry.sources[source]!.navigation!.summaryRequirement, undefined);
+    assert.equal(currentSummaryRequirement(registry.sources[source]!)?.status, "waived");
     assert.equal(registry.sources[source]!.navigation!.complete, false);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -144,8 +147,11 @@ test("managed lazy readiness and unscoped status avoid summaries and preserve us
     assert.equal(status.sources[0]!.nextAction, "editorlm_embed_sources");
     assert.equal((await loadEmbeddableSources(root))[0]!.text, "Test law\nSection 1\n");
     const before = await readFile(join(root, registryRelative), "utf8");
+    assert.equal(await readFile(join(root, registryRelative), "utf8"), before, "embedding reads preserve the saved navigation");
     assert.equal(await sourceComplete(root, source, (await readSourceRegistry(root)).sources[source]!), true);
-    assert.equal(await readFile(join(root, registryRelative), "utf8"), before);
+    const refreshed = await readFile(join(root, registryRelative), "utf8");
+    assert.equal(await sourceComplete(root, source, (await readSourceRegistry(root)).sources[source]!), true);
+    assert.equal(await readFile(join(root, registryRelative), "utf8"), refreshed);
     await updateSourceNavigation(root, source, version, { summaryRequirement: policy(version, true, "required") });
     assert.equal(await sourceComplete(root, source, registry.sources[source]!), false, "a stale managed snapshot must not overwrite a newer user decision");
     assert.equal(await sourceComplete(root, source, (await readSourceRegistry(root)).sources[source]!), false);

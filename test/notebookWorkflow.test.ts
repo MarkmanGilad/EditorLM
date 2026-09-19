@@ -1,3 +1,4 @@
+import { processBasicTextSource } from "../src/sources/basicProcessing.js";
 import assert from "node:assert/strict";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
@@ -30,6 +31,7 @@ test("notebook extraction, asset viewing, publication, readiness and embedding u
     ].join(";"), path.join(root, source)]);
     const original = await fs.readFile(path.join(root, source));
     const service = new ManagedToolService(root, async () => { throw new Error("No viewer window expected"); });
+    await processBasicTextSource(root, source);
     await service.extractSource(source, { max_output_lines: 1 });
     assert.equal((await service.sourceProcessingStatus(source)).sources[0].state, "awaiting_visual_review");
     let queue = await service.getSourceVisualReview(source) as any;
@@ -48,7 +50,7 @@ test("notebook extraction, asset viewing, publication, readiness and embedding u
     await assert.rejects(updateSourceNavigation(root, source, read.version, { description: "Notebook", generalSummaryPath: summary, context: "Test", complete: true }));
     await updateSourceNavigation(root, source, read.version, { description: "Notebook", generalSummaryPath: summary, context: "Test", complete: false });
     assert.equal((await service.sourceProcessingStatus(source)).sources[0].state, "partial");
-    await assert.rejects(loadEmbeddableSources(root, [source]), /not complete/);
+    assert.equal((await loadEmbeddableSources(root, [source]))[0]!.reviewState?.verification, "not_assessed");
     const before = (await readSourceRegistry(root)).sources[source]!.lastProcessed;
     await service.extractSource(source, { max_output_lines: 1 });
     assert.deepEqual((await readSourceRegistry(root)).sources[source]!.lastProcessed, before);

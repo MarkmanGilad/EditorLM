@@ -47,7 +47,7 @@ class PdfInventoryTests(unittest.TestCase):
                 retain_pdf_appearance(inventory, {**old, 'pdfAppearanceReviews': {page['elementId']: {**decision, 'reviewScope': 'crop'}}}, decision['text'], [], [])
             self.assertEqual(retain_pdf_appearance(inventory, {**old, 'sourceSha256': 'a' * 64}, decision['text'], [], []), {})
 
-    def test_ocr_transcription_completion_does_not_certify_pdf_appearance(self):
+    def test_ocr_completion_without_inventory_does_not_invent_visual_coverage(self):
         record = {'format': 'pdf', 'sourceSha256': 'a' * 64, 'lastProcessed': {
             'canonicalTextSha256': 'b' * 64, 'locationMapSha256': 'c' * 64,
             'ocrReviewStatus': 'complete', 'ocrUnresolvedCount': 0}}
@@ -85,9 +85,9 @@ class PdfInventoryTests(unittest.TestCase):
             self.assertEqual(result['images'][0]['resourceIdentity'], result['images'][1]['resourceIdentity'])
             self.assertNotEqual(result['images'][0]['resourceIdentity'], result['images'][2]['resourceIdentity'])
             self.assertTrue(all(p['appearanceStatus'] == 'pending' and p['componentCoverage'] == 'unknown' for p in result['pages']))
-            self.assertTrue(all(i['region'] is None for i in result['images']))
-            self.assertEqual(result['attachmentsStatus'], 'unknown')
-            self.assertEqual(result['attachments']['coverage'], 'catalog_only')
+            self.assertTrue(all(i['regionStatus'] == 'known' and len(i['region']) == 4 for i in result['images']))
+            self.assertEqual(result['attachmentsStatus'], 'complete')
+            self.assertEqual(result['attachments']['coverage'], 'reachable_structural_holders')
             self.assertEqual(result['attachments']['items'][0]['name'], 'fixture-note.txt')
             self.assertTrue(result['attachments']['items'][0]['embedded'])
             self.assertIn('attachment_not_processed', [g['reason'] for g in result['gaps']])
@@ -141,13 +141,15 @@ class PdfInventoryTests(unittest.TestCase):
             original = source.read_bytes()
             result = inventory_pdf(source)
             self.assertIn('cyclic_form', [g['reason'] for g in result['gaps']])
-            self.assertEqual(result['pages'][0]['appearanceStatus'], 'pending')
+            self.assertEqual(result['pages'][0]['appearanceStatus'], 'not_required')
+            self.assertIn('cyclic_form', [g['reason'] for g in result['gaps']])
             with patch('pdf_source.MAX_OPERATIONS', 1):
                 with self.assertRaisesRegex(ValueError, 'operation limit'):
                     inventory_pdf(source)
             with patch('pdf_source.MAX_ATTACHMENT_NODES', 0):
-                with self.assertRaisesRegex(ValueError, 'attachment inventory limit'):
-                    inventory_pdf(source)
+                limited = inventory_pdf(source)
+                self.assertEqual(limited['attachmentsStatus'], 'unknown')
+                self.assertIn('attachment_scan_node_limit', [g['reason'] for g in limited['attachments']['gaps']])
             self.assertEqual(source.read_bytes(), original)
 
     def test_encrypted_pdf_is_rejected_without_modifying_original(self):

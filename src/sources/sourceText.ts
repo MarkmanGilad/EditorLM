@@ -1,10 +1,11 @@
-import { validPageBounds } from "../shared/locationMap.js";
+import { inspectCanonicalTextReadiness } from "./canonicalTextReadiness.js";
+import { buildPdfPageLink } from "../integrations/pdfPageNavigation.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { isDirectTextSourcePath } from "../shared/sourceFormats.js";
 import { textLines } from "../shared/textLines.js";
-import { currentSourceVersion, readSourceRegistry, safeProjectFile, sameVersion, saveSourceRegistry, sourceVersionMismatch, withRegistryLock, type SourceVersion } from "./sourceRegistry.js";
+import { currentSourceVersion, readSourceRegistry, safeProjectFile, sameVersion, samePublicationVersion, saveSourceRegistry, sourceVersionMismatch, withRegistryLock, type SourceVersion } from "./sourceRegistry.js";
 
 export interface SourceTextRequest {
   line_start?: number; line_end?: number; location?: string; location_end?: string;
@@ -22,39 +23,11 @@ function integer(value: number | undefined, fallback: number, max = Number.MAX_S
   return result;
 }
 
-// Read bytes once: the returned text and map must describe precisely this snapshot.
-async function snapshot(root: string, source: string) {
-  source = source.normalize("NFC");
-  const record = (await readSourceRegistry(root)).sources[source];
-  if (!record) throw new SourceTextError("Source is not registered.");
-  const processed = record.lastProcessed;
-  const canonical = processed?.parsedTextPath ?? (isDirectTextSourcePath(source) ? source : undefined);
-  if (!canonical) throw new SourceTextError("Canonical text is unavailable; process the approved source first.");
-  const bytes = await fs.readFile(await safeProjectFile(root, canonical));
-  const version = await currentSourceVersion(root, source, record);
-  if (hash(bytes) !== version.canonicalTextSha256 || sourceVersionMismatch(record, version)) {
-    throw new SourceTextError("Source text version changed. Call editorlm_get_source_processing_status with source. If the original changed, wait for EditorLM automatic registration; reopen the project folder if registration remains pending. For converted sources, process the changed approved source with editorlm_extract_source or editorlm_start_source_ocr. Never edit canonical files manually.");
-  }
-  const lines = textLines(bytes.toString("utf8"));
-  let entries: Array<{sourceLocation: string; parsedTextLineStart: number; parsedTextLineEnd: number; [key: string]: any}> = [];
-  if (processed?.locationMapPath) {
-    const mapBytes = await fs.readFile(await safeProjectFile(root, processed.locationMapPath));
-    const map = JSON.parse(mapBytes.toString("utf8"));
-    if (hash(mapBytes) !== processed.locationMapSha256 || map.sourcePath !== source
-      || map.canonicalTextSha256 !== version.canonicalTextSha256 || map.sourceSha256 !== version.sourceSha256
-      || !validPageBounds(map)) throw new SourceTextError("Location map does not match canonical text version.");
-    entries = map.entries;
-    if (entries.some(e => typeof e.sourceLocation !== "string" || !Number.isInteger(e.parsedTextLineStart)
-      || !Number.isInteger(e.parsedTextLineEnd) || e.parsedTextLineStart < 1 || e.parsedTextLineEnd < e.parsedTextLineStart
-      || e.parsedTextLineEnd > lines.length)) throw new SourceTextError("Invalid location map boundaries.");
-  }
-  return { record, version, lines, entries };
-}
 
 export async function readSourceText(root: string, source: string, request: SourceTextRequest = {}) {
   source = source.normalize("NFC");
-  const { record, version, lines, entries } = await snapshot(root, source);
-  if (request.version && !sameVersion(request.version, version)) throw new SourceTextError("Source text version changed; restart the reading against the current version.");
+  const { record, version, lines, entries, reviewState } = await inspectCanonicalTextReadiness(root, source);
+  if (request.version && !samePublicationVersion(request.version, version)) throw new SourceTextError("Source text version changed; restart the reading against the current version.");
   let start = integer(request.line_start, 1);
   const requestedEnd = integer(request.line_end, Math.max(1, lines.length));
   let end = Math.min(requestedEnd, lines.length);
@@ -93,8 +66,9 @@ export async function readSourceText(root: string, source: string, request: Sour
     const locations = entries.filter(e => e.parsedTextLineStart <= n && e.parsedTextLineEnd >= n).map(e => ({
       sourceLocation: e.sourceLocation, parsedTextLineStart: e.parsedTextLineStart, parsedTextLineEnd: e.parsedTextLineEnd,
       link: source.toLowerCase().endsWith(".pdf") && /^page\[\d+\]$/.test(e.sourceLocation)
-        ? `vscode://editorlm.editorlm/open-pdf?path=${encodeURIComponent(source)}&page=${e.sourceLocation.slice(5, -1)}` : source,
+        ? buildPdfPageLink(source, Number(e.sourceLocation.slice(5, -1)), { sourceId: version.sourceId!, versionId: version.versionId!, canonicalRevision: version.canonicalRevision! }) : source,
       ...(e.textOrigin ? { textOrigin: e.textOrigin } : {}),
+      ...(e.verification ? { verification: e.verification, reviewStatus: e.reviewStatus } : {}),
       ...(e.unitKind ? { unitKind: e.unitKind, unitIndex: e.unitIndex, elementId: e.elementId,
         ...(e.outputIndex ? { outputIndex: e.outputIndex } : {}), ...(e.cellId ? { cellId: e.cellId } : {}) } : {}),
     }));
@@ -115,6 +89,7 @@ export async function readSourceText(root: string, source: string, request: Sour
   }
   if (next && !output.length) throw new SourceTextError("Output budget cannot hold one mapped line; increase max_chars.");
   return { source, version, totalLines: lines.length, range: { start, end }, rangeClipped: request.line_end !== undefined && requestedEnd > end, lines: output,
+    reviewState,
     textOrigin: record.lastProcessed?.textOrigin ?? (entries.length ? "mapped_per_location" : "original"),
     ...(record.supersededCorrection ? { supersededCorrection: record.supersededCorrection } : {}),
     limitation: entries.length ? "Unmapped separator lines have no original location; non-PDF links open the original file without a location jump." : "No conversion map; line numbers refer only to canonical text.",
@@ -127,8 +102,8 @@ export async function correctDirectSourceText(root: string, source: string, vers
   if (typeof text !== "string" || !text.trim() || text.includes("\0") || text.length > 2_000_000) throw new SourceTextError("Supply complete corrected source text.");
   if (!["original_verified", "user_supplied_unverified"].includes(origin)) throw new SourceTextError("Invalid text origin.");
   return withRegistryLock(root, async () => {
-    const current = await snapshot(root, source);
-    if (!version || !sameVersion(version, current.version)) throw new SourceTextError("Source text version changed; correction rejected.");
+    const current = await inspectCanonicalTextReadiness(root, source);
+    if (!version || !samePublicationVersion(version, current.version)) throw new SourceTextError("Source text version changed; correction rejected.");
     const registry = await readSourceRegistry(root);
     const record = registry.sources[source]!;
     // Immutable artifacts + one registry pointer commit: readers never pair generations.
@@ -166,6 +141,6 @@ export async function correctDirectSourceText(root: string, source: string, vers
     delete record.supersededCorrection;
     if (record.navigation) { record.navigation.complete = false; record.navigation.stale = true; }
     const refreshError = await saveSourceRegistry(root, registry);
-    return { source, version: updatedVersion, textOrigin: origin, limitation: "Corrected direct text has no exact original line mapping.", ...(refreshError ? { refreshError } : {}) };
+    return { source, version: await currentSourceVersion(root, source, record), textOrigin: origin, limitation: "Corrected direct text has no exact original line mapping.", ...(refreshError ? { refreshError } : {}) };
   });
 }

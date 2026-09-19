@@ -13,6 +13,10 @@ import { renderedMcpResult, renderedToolArguments, type RenderedSourcePage } fro
 
 import { reviewSubmissionArguments } from "../tools/sourceReviewRequest.js";
 
+const sourceVersionBindingProperties = {
+  sourceId: { type: "string" }, versionId: { type: "string", pattern: "^v[1-9][0-9]*$" }, canonicalRevision: { type: "integer", minimum: 0 },
+};
+
 interface JsonRpcRequest {
   jsonrpc?: string;
   id?: string | number | null;
@@ -335,16 +339,16 @@ const tools = [
     query: { type: "string", minLength: 1, maxLength: 500 }, context_lines: { type: "integer", minimum: 0, maximum: 10 },
     max_chars: { type: "integer", minimum: 1000, maximum: 40000 }, max_lines: { type: "integer", minimum: 1, maximum: 300 },
     numbered: { type: "boolean" }, cursor_line: { type: "integer", minimum: 1 }, start_column: { type: "integer", minimum: 1 },
-    version: { type: "object", additionalProperties: false, properties: { sourceSha256: { type: "string" }, canonicalTextSha256: { type: ["string", "null"] } }, required: ["sourceSha256", "canonicalTextSha256"] },
+    version: { type: "object", additionalProperties: false, properties: { ...sourceVersionBindingProperties, sourceSha256: { type: "string" }, canonicalTextSha256: { type: ["string", "null"] } }, required: ["sourceSha256", "canonicalTextSha256", "sourceId", "versionId", "canonicalRevision"] },
   }, ["source"]),
   tool("editorlm_correct_source_text", "Publish complete corrected text for one direct text source as a derived canonical file. Preserves the original and invalidates summaries. Use page-review tools for OCR sources.", {
     source: { type: "string" }, text: { type: "string", minLength: 1, maxLength: 2000000 },
     text_origin: { type: "string", enum: ["original_verified", "user_supplied_unverified"] },
-    version: { type: "object", additionalProperties: false, properties: { sourceSha256: { type: "string" }, canonicalTextSha256: { type: ["string", "null"] } }, required: ["sourceSha256", "canonicalTextSha256"] },
+    version: { type: "object", additionalProperties: false, properties: { ...sourceVersionBindingProperties, sourceSha256: { type: "string" }, canonicalTextSha256: { type: ["string", "null"] } }, required: ["sourceSha256", "canonicalTextSha256", "sourceId", "versionId", "canonicalRevision"] },
   }, ["source", "text", "text_origin", "version"]),
   tool("editorlm_update_source_record", "Report source navigation with the read version; refreshes the corpus. Completion requires canonical readiness and description. A valid law/regulation summaryRequirement waiver needs no summary or context; report policy, description and complete together, with classification ranges or an exact userRequestQuote. Managed origin is internal. Otherwise completion requires context (general without a Project Subject) and the combined summary at summaryPaths.combined with valid [L1] or [L1-L2] references and no progress marker. After rechecking changed text, re-report the same file with its new version. Report an approved later context separately; it never blocks primary readiness.", {
     source: { type: "string" },
-    version: { type: "object", additionalProperties: false, properties: { sourceSha256: { type: "string" }, canonicalTextSha256: { type: ["string", "null"] } }, required: ["sourceSha256", "canonicalTextSha256"] },
+    version: { type: "object", additionalProperties: false, properties: { ...sourceVersionBindingProperties, sourceSha256: { type: "string" }, canonicalTextSha256: { type: ["string", "null"] } }, required: ["sourceSha256", "canonicalTextSha256", "sourceId", "versionId", "canonicalRevision"] },
     fields: { type: "object", additionalProperties: false, properties: {
       acquisition: { type: "object", additionalProperties: false, required: ["sourceUrl", "acquiredSourceSha256"], properties: {
         sourceUrl: { type: "string", maxLength: 4000 }, repositoryUrl: { type: "string", maxLength: 4000 },
@@ -352,12 +356,26 @@ const tools = [
         acquiredSourceSha256: { type: "string", pattern: "^[0-9a-f]{64}$" }
       }, description: "Immutable acquisition provenance, not processing evidence. GitHub requires a commit-pinned source URL, repository URL and relative repository path; Colab Drive has no commit." },
       description: { type: "string", maxLength: 2000 }, generalSummaryPath: { type: "string" }, context: { type: "string" }, complete: { type: "boolean" },
+      summaryComplete: { type: "boolean", description: "Report combined-summary completion independently of pending source reviews. Validates the current canonical version, summary file and line references; does not close completion obligations." },
+      identityResolution: { type: "object", additionalProperties: false, description: "Report the user's explicit identity decision alone, omitting version. Copy inquiryRevision from identityInquiry.revision in source status. A null selectedSourceId creates a separate identity without inherited permissions.", properties: {
+        inquiryRevision: { type: "string", pattern: "^[a-f0-9]{64}$" }, selectedSourceId: { type: ["string", "null"] }, requestQuote: { type: "string", minLength: 1, maxLength: 16000 },
+      }, required: ["inquiryRevision", "selectedSourceId", "requestQuote"] },
+      approval: { type: "object", additionalProperties: false, description: "Record an explicit user request separately from result fields. Never infer consent from artifacts or status. Reuse the same immutable id only for an identical retry. This records scope; it does not execute work.", properties: {
+        id: { type: "string", pattern: "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$" },
+        domains: { type: "array", minItems: 1, uniqueItems: true, items: { type: "string", enum: ["extraction", "completion", "summary", "embedding"] } },
+        scope: { oneOf: [
+          { type: "object", additionalProperties: false, properties: { kind: { const: "whole_source" } }, required: ["kind"] },
+          { type: "object", additionalProperties: false, properties: { kind: { const: "source_locations" }, versionId: { type: "string", pattern: "^v[1-9][0-9]*$" }, locations: { type: "array", minItems: 1, maxItems: 10000, items: { type: "string", minLength: 1 } } }, required: ["kind", "versionId", "locations"] },
+        ] },
+        contexts: { type: "array", uniqueItems: true, items: { type: "string" }, description: "Existing context-summary IDs; empty means the combined summary only." },
+        maintainOnUpdate: { type: "boolean" }, requestQuote: { type: "string", minLength: 1, maxLength: 16000 },
+      }, required: ["id", "domains", "scope", "contexts", "maintainOnUpdate", "requestQuote"] },
       summaryRequirement: { type: "object", additionalProperties: false, properties: {
         status: { type: "string", enum: ["required", "waived"] }, decidedBy: { type: "string", enum: ["agent", "user"] },
         reason: { type: "string", enum: ["law_default", "user_decision"] },
         explanation: { type: "string", maxLength: 4000 }, userRequestQuote: { type: "string", maxLength: 4000 },
         classification: { type: "object", additionalProperties: false, properties: {
-          version: { type: "object", additionalProperties: false, properties: { sourceSha256: { type: "string" }, canonicalTextSha256: { type: "string" } }, required: ["sourceSha256", "canonicalTextSha256"] },
+          version: { type: "object", additionalProperties: false, properties: { ...sourceVersionBindingProperties, sourceSha256: { type: "string" }, canonicalTextSha256: { type: "string" } }, required: ["sourceSha256", "canonicalTextSha256", "sourceId", "versionId", "canonicalRevision"] },
           lineRanges: { type: "array", minItems: 1, maxItems: 20, items: { type: "string", pattern: "^\\[L[1-9][0-9]*(?:-L[1-9][0-9]*)?\\]$" } }
         }, required: ["version", "lineRanges"] }
       }, required: ["status", "decidedBy", "reason", "explanation"], description: "The tool stamps sourceSha256 from version and decidedAt from its clock; omit both from the policy input." },
@@ -365,14 +383,14 @@ const tools = [
         id: { type: "string", pattern: "^[a-z0-9][a-z0-9-]{0,63}$" }, path: { type: "string" }, context: { type: "string", minLength: 1, maxLength: 4000 }, complete: { type: "boolean" }
       }, required: ["id", "path", "context", "complete"] }
     } }
-  }, ["source", "version", "fields"]),
+  }, ["source", "fields"]),
   tool("editorlm_get_source_processing_status", "Compute source readiness from current local evidence. Read-only by default, including full record detail; readiness checks may read source/artifact bytes. detail record requires one source and includes computed record, version and summaryPaths. refresh true explicitly saves readiness changes under lock and returns refreshChanges/refreshError. Never creates coverage approval. Reports path collisions for user renaming.", {
     source: { type: "string" }, detail: { type: "string", enum: ["summary", "record"], default: "summary" },
     refresh: { type: "boolean", default: false },
   }, []),
   tool("editorlm_submit_source_coverage", "Publish explicit version-bound source coverage and alternative results. Read source-processing status first. Retain all existing domain IDs. Unknown content cannot be waived as absent or immaterial. Results enter canonical text with agent-reported provenance, not mechanically proven truth. No commands or external requests are executed.", {
     source: { type: "string" }, submission_id: { type: "string", minLength: 1, maxLength: 100 },
-    version: { type: "object", properties: { sourceSha256: { type: "string" }, canonicalTextSha256: { type: ["string", "null"] } }, required: ["sourceSha256", "canonicalTextSha256"], additionalProperties: false },
+    version: { type: "object", properties: { ...sourceVersionBindingProperties, sourceSha256: { type: "string" }, canonicalTextSha256: { type: ["string", "null"] } }, required: ["sourceSha256", "canonicalTextSha256", "sourceId", "versionId", "canonicalRevision"], additionalProperties: false },
     location_map_sha256: { type: ["string", "null"] },
     scope: { type: "object", properties: { kind: { enum: ["whole", "partial"] }, context: { type: "string" }, description: { type: "string" } }, required: ["kind", "context", "description"], additionalProperties: false },
     tool: { type: "object", properties: { name: { type: "string" }, version: { type: "string", description: "Use unknown when unavailable." } }, required: ["name", "version"], additionalProperties: false },
@@ -411,11 +429,13 @@ const tools = [
   tool("editorlm_open_source_page", "Open one exact original PDF page for source review or verification.", {
     source: { type: "string", minLength: 1, maxLength: 1000 }, page: { type: "integer", minimum: 1 },
   }, ["source", "page"]),
-  tool("editorlm_get_rendered_source_page", "View a registered PDF page/image frame, DOCX Writer/XLSX Calc derivative page, or visual asset with up to six close-ups (view_kind: page, default), or a numbered JPEG navigation sheet of up to ten current-source pages (view_kind: sheet, page_start/page_end). Sheets are navigation only, not transcription evidence or OCR review; do not mix sheet fields with page, asset or crop options. Supply either page or asset_id; assets require source_sha256. Use review for a stored snapshot, current for the current source; auto prefers an OCR snapshot for pages. DOCX/XLSX auto/current renders with existing LibreOffice. Calc freezes stored formula results and exposes hidden sheets in a private copy; unsupported formula/link contexts fail explicitly. Returned derivative pages are not original PDF locations or verified component mappings. Viewing never changes processing or review state. Check returned versions and reduced/detailLimited before relying on the image.", {
+  tool("editorlm_get_rendered_source_page", "View a registered PDF page/image frame, DOCX Writer/XLSX Calc derivative page, or visual asset with up to six close-ups (view_kind: page, default), or a numbered JPEG navigation sheet of up to ten current-source pages (view_kind: sheet, page_start/page_end). Sheets are navigation only, not transcription evidence or OCR review; do not mix sheet fields with page, asset or crop options. Supply page, asset_id, or review_element_id. Assets require source_sha256; retained Office reviews require review mode and source/map hashes and reopen saved evidence without Office. Use review for a stored snapshot, current for the current source; auto prefers an OCR snapshot for pages. DOCX/XLSX auto/current renders with existing LibreOffice. Calc freezes stored formula results and exposes hidden sheets in a private copy; unsupported formula/link contexts fail explicitly. Returned derivative pages are not original PDF locations or verified component mappings. Viewing never changes processing or review state. Check returned versions and reduced/detailLimited before relying on the image.", {
     source: { type: "string", minLength: 1, maxLength: 1000 }, page: { type: "integer", minimum: 1 },
     view_kind: { type: "string", enum: ["page", "sheet"], default: "page" },
     page_start: { type: "integer", minimum: 1 }, page_end: { type: "integer", minimum: 1 },
     asset_id: { type: "string", pattern: "^asset-[a-f0-9]{64}$" },
+    review_element_id: { type: "string", pattern: "^(docx|xlsx)-[a-f0-9]{64}$", description: "Recorded Office review occurrence. Requires review mode, source_sha256 and location_map_sha256; opens retained evidence without Office. Omit page for one-page evidence; specify a derivative page only within a multi-page mapping." },
+    location_map_sha256: { type: "string", pattern: "^[a-f0-9]{64}$" },
     mode: { type: "string", enum: ["auto", "current", "review"] },
     source_sha256: { type: "string", pattern: "^[a-f0-9]{64}$" },
     long_edge_px: { type: "integer", minimum: 256, maximum: 3200 },
@@ -423,17 +443,17 @@ const tools = [
     crop: renderCropSchema(),
     crops: { type: "array", minItems: 1, maxItems: 6, items: renderCropSchema(), description: "Overlapping boxes in returned orientation; cannot be combined with crop." },
   }, ["source"]),
-  tool("editorlm_submit_source_page_review", "With item_type page (default), record one OCR/agent-vision page; canonical publication still requires complete_source_review. With item_type visual, record one visual occurrence or a batch of up to 50 as reviewed, not material (with reason), or unresolved. Reviewed text is published as agent visual transcription/description alongside extracted text and invalidates affected summaries. Use the current queue version and location-map hash. Resolved DOCX decisions also require mapping with the viewed Writer derivative path/id/hash, inspected page range and identification basis; a durable snapshot is retained. Resolved XLSX decisions require embedded_image mapping for an eligible plain image, including asset identity and occurrence/context basis, or Calc derivative mapping with inspected pages and an identification basis for charts/images. Unsupported objects remain unresolved. The tool validates provenance and coverage, not semantic truth.", {
+  tool("editorlm_submit_source_page_review", "With item_type page (default), record one OCR/agent-vision page; complete_source_review publishes the reviewed corrections. Current OCR text may already be available while review remains pending. With item_type visual, record one visual occurrence or a batch of up to 50 as reviewed, not material (with reason), or unresolved. Reviewed text is published as agent visual transcription/description alongside extracted text and invalidates affected summaries. Use the current queue version and location-map hash. Resolved DOCX decisions also require mapping with the viewed Writer derivative path/id/hash, inspected page range and identification basis; a durable snapshot is retained. Resolved XLSX decisions require embedded_image mapping for an eligible plain image, including asset identity and occurrence/context basis, or Calc derivative mapping with inspected pages and an identification basis for charts/images. Unsupported objects remain unresolved. The tool validates provenance and coverage, not semantic truth.", {
     item_type: { type: "string", enum: ["page", "visual"], default: "page" },
     item_id: { type: "string", minLength: 1, maxLength: 100 },
     source: { type: "string", minLength: 1, maxLength: 1000 },
-    version: { type: "object", additionalProperties: false, required: ["sourceSha256", "canonicalTextSha256"], properties: {
-      sourceSha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, canonicalTextSha256: { type: "string", pattern: "^[a-f0-9]{64}$" },
+    version: { type: "object", additionalProperties: false, required: ["sourceSha256", "canonicalTextSha256", "sourceId", "versionId", "canonicalRevision"], properties: {
+      ...sourceVersionBindingProperties, reviewRevision: { type: "string", pattern: "^[a-f0-9]{64}$" }, sourceSha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, canonicalTextSha256: { type: ["string", "null"], pattern: "^[a-f0-9]{64}$" },
     } },
     location_map_sha256: { type: "string", pattern: "^[a-f0-9]{64}$" },
     element_id: { type: "string", minLength: 1, maxLength: 512 },
     mapping: docxMappingSchema(),
-    status: { type: "string", enum: ["confirmed", "corrected", "reviewed", "not_material", "unresolved"] },
+    status: { type: "string", enum: ["confirmed", "corrected", "reviewed", "not_material", "unresolved", "deferred"] },
     note: { type: "string", minLength: 1, maxLength: 4000 },
     reviewed_text: { type: "string", minLength: 1, maxLength: 2_000_000 },
     text_origin: { type: "string", enum: ["original_verified", "user_supplied_unverified", "visual_transcription", "visual_description"] },
@@ -441,12 +461,12 @@ const tools = [
       required: ["element_id", "status", "note"], properties: {
         element_id: { type: "string", minLength: 1, maxLength: 512 },
         mapping: docxMappingSchema(),
-        status: { type: "string", enum: ["reviewed", "not_material", "unresolved"] },
+        status: { type: "string", enum: ["reviewed", "not_material", "unresolved", "deferred"] },
         note: { type: "string", minLength: 1, maxLength: 4000 },
         reviewed_text: { type: "string", minLength: 1, maxLength: 16000 },
         text_origin: { type: "string", enum: ["visual_transcription", "visual_description"] },
       } } },
-  }, ["source"]),
+  }, ["source", "version"]),
   tool("editorlm_complete_source_review", "Validate OCR transcription review and publish canonical text. For PDF, retain verified same-source whole-page appearance decisions; transcription completion alone does not resolve pending appearance or attachment coverage.", {
     source: { type: "string", minLength: 1, maxLength: 1000 },
   }, ["source"]),

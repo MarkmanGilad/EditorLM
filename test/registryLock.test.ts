@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { withRegistryLock, RegistryBusyError, saveSourceRegistry } from "../src/sources/sourceRegistry.js";
+import { withRegistryLock, RegistryBusyError, saveSourceRegistry, emptySourceRegistry } from "../src/sources/sourceRegistry.js";
 import { publicError } from "../src/shared/publicError.js";
 import { sourceProcessingDiagnostic, ManagedToolService } from "../src/tools/managedToolService.js";
 
@@ -13,7 +13,7 @@ for (const code of ["EPERM", "EACCES", "EBUSY", "ENOSPC"]) {
   test(`registry replacement handles ${code} without removing the previous registry`, async t => {
     const { root } = await fixture(t);
     const target = path.join(root, ".editorlm/state/source-registry.json");
-    const previous = JSON.stringify({ schemaVersion: 1, sources: {}, updatedAt: "previous" });
+    const previous = JSON.stringify({ ...emptySourceRegistry(), updatedAt: "previous" });
     await fs.writeFile(target, previous);
     const nodeFs = require("node:fs/promises");
     const original = nodeFs.rename;
@@ -25,7 +25,7 @@ for (const code of ["EPERM", "EACCES", "EBUSY", "ENOSPC"]) {
       }
       return original(from, to);
     });
-    const operation = saveSourceRegistry(root, { schemaVersion: 1, sources: {} });
+    const operation = saveSourceRegistry(root, emptySourceRegistry());
     if (code === "ENOSPC") {
       await assert.rejects(operation, { code });
       assert.equal(calls, 1);

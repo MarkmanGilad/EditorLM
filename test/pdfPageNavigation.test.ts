@@ -69,7 +69,7 @@ test("managed guidance documents the production PDF-page link contract", async (
   const readme = await readFile("gateway/skill-service/tool-guide/TOOL_GUIDE.md", "utf8");
   assert.match(
     readme,
-    /vscode:\/\/editorlm\.editorlm\/open-pdf\?path=<URL-encoded project-relative PDF path>&page=<1-based page>/,
+    /vscode:\/\/editorlm\.editorlm\/open-pdf\?sourceId=<registered sourceId>&versionId=<registered versionId>&page=<1-based page>/,
   );
 
   const link = buildPdfPageLink("sources/evidence.pdf", 3);

@@ -18,9 +18,10 @@ import warnings
 
 from project_layout import existing_project_path, require_evidence_source
 from runtime_guard import verify_managed_runtime
-from visual_source_contract import valid_visual_map
+from visual_source_contract import valid_visual_map, valid_docx_mapping
+from source_state import validate_source_registry, source_content_binding
 
-VERSION = 5
+VERSION = 6
 CACHE_BYTES = 256_000_000
 IMAGE_BYTES = 4_000_000
 TOTAL_BYTES = 7_000_000
@@ -83,7 +84,7 @@ class Source:
         self.root = root
         self.source = require_evidence_source(root, request['source'])
         registry = existing_project_path(root, '.editorlm/state/source-registry.json')
-        records = json.loads(registry.read_text(encoding='utf-8'))['sources']
+        records = validate_source_registry(json.loads(registry.read_text(encoding='utf-8')))['sources']
         if self.source not in records:
             fail('source_not_registered', 'Register this source before viewing it.')
         record = records[self.source]
@@ -109,6 +110,10 @@ class Source:
         self.docx = self.original is not None and self.original.suffix.lower() == '.docx'
         self.xlsx = self.original is not None and self.original.suffix.lower() == '.xlsx'
         self.cache_entries = []
+        self.retained_review = None
+        if 'review_element_id' in request:
+            self.load_review(record, request)
+            return
         if 'asset_id' in request:
             self.load_asset(record, request)
             return
@@ -136,6 +141,8 @@ class Source:
                     manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
                 except OSError:
                     fail('invalid_ocr_state', 'The registered OCR manifest is unavailable. Restore the OCR state; do not substitute the current source.')
+                if manifest.get('sourceBinding') != source_content_binding(record):
+                    fail('stale_ocr_state', 'OCR snapshot belongs to another source identity or content version.')
                 if manifest.get('sourcePath') != self.source:
                     fail('invalid_ocr_state', 'OCR manifest belongs to another source.')
                 rows = [p for p in manifest.get('pages', []) if p.get('page') == page]
@@ -169,6 +176,77 @@ class Source:
         self.pdf = self.origin == 'current_source' and self.path.suffix.lower() == '.pdf'
         if not self.pdf and not self.pptx and not self.docx and not self.xlsx and self.path.suffix.lower() not in ('.png', '.jpg', '.jpeg', '.bmp', '.tif', '.tiff', '.webp'):
             fail('unsupported_render_format', 'Viewing supports PDF and registered OCR image formats only.')
+
+    def load_review(self, record, request):
+        """Resolve only committed occurrence evidence, never a caller PDF path."""
+        processed = record.get('lastProcessed') or {}
+        if not (self.docx or self.xlsx) or self.current is None or self.current != self.registered or processed.get('sourceSha256') != self.current:
+            fail('source_version_mismatch', 'Retained review requires its unchanged registered Office source.')
+        if request.get('source_sha256') != self.current or request.get('location_map_sha256') != processed.get('locationMapSha256'):
+            fail('source_version_mismatch', 'Retained review source or location-map version changed.')
+        try:
+            location_path = managed_path(self.root, processed.get('locationMapPath'))
+            self.track(location_path)
+            location = json.loads(location_path.read_text(encoding='utf-8'))
+            if (self.tracked[-1][1] != processed.get('locationMapSha256') or not valid_visual_map(location)
+                    or location.get('sourcePath') != self.source or location.get('sourceSha256') != self.current
+                    or location.get('canonicalTextSha256') != processed.get('canonicalTextSha256')):
+                fail('invalid_visual_state', 'Retained review locations are changed or invalid.')
+            canonical = managed_path(self.root, processed.get('parsedTextPath'))
+            self.track(canonical)
+            if self.tracked[-1][1] != processed.get('canonicalTextSha256'):
+                fail('invalid_visual_state', 'Canonical publication changed since this review.')
+            matches = [o for a in location['visualAssets'] for o in a['occurrences'] if o['elementId'] == request['review_element_id']]
+            if len(matches) != 1 or matches[0].get('review', {}).get('status') not in ('reviewed', 'not_material'):
+                fail('retained_review_unavailable', 'This occurrence has no completed review with retained evidence.')
+            item = matches[0]; mapping = item['review'].get('mapping')
+            if not valid_docx_mapping(mapping, item, self.current):
+                fail('invalid_visual_state', 'Retained evidence belongs to a different occurrence or context.')
+            embedded = mapping['method'] == 'embedded_image'
+            evidence_path = managed_path(self.root, mapping['assetPath' if embedded else 'derivativePath'])
+            self.track(evidence_path)
+            expected_sha = mapping['assetSha256' if embedded else 'derivativeSha256']
+            if self.tracked[-1][1] != expected_sha or evidence_path.stat().st_size > 128_000_000:
+                fail('retained_review_unavailable', 'The recorded visual evidence is damaged; restore it before viewing.')
+            if embedded:
+                if 'page' in request:
+                    fail('invalid_render_request', 'Embedded image evidence has no derivative page selector.')
+                self.review_page = 1
+                self.image_path = evidence_path
+            else:
+                manifest_path = managed_path(self.root, mapping['manifestPath'])
+                self.track(manifest_path)
+                state = json.loads(manifest_path.read_text(encoding='utf-8'))
+                pages = state.get('pages')
+                if (self.tracked[-1][1] != mapping['manifestSha256'] or state.get('sourceSha256') != self.current
+                        or state.get('identity', {}).get('sourceSha256') != self.current
+                        or state.get('identity', {}).get('kind') != ('calc-pdf' if self.xlsx else 'writer-pdf')
+                        or state.get('derivativeId') != mapping['derivativeId'] or state.get('pdfSha256') != expected_sha
+                        or not isinstance(pages, list) or mapping['pageEnd'] > len(pages)
+                        or any(not isinstance(p, dict) or type(p.get('page')) is not int or p['page'] != i for i, p in enumerate(pages, 1))):
+                    fail('retained_review_unavailable', 'The recorded derivative manifest does not match its source or page range.')
+                selected = request.get('page')
+                if selected is None:
+                    if mapping['pageStart'] != mapping['pageEnd']:
+                        fail('invalid_page', 'Select one derivative page within the recorded review range.')
+                    selected = mapping['pageStart']
+                self.review_page = integer(selected, mapping['pageStart'], mapping['pageEnd'], 'page')
+            self.sha = self.current
+            self.path = evidence_path
+            self.pdf = not embedded
+            self.origin = 'retained_visual_evidence'
+            self.retained_review = dict(reviewElementId=item['elementId'], sourceLocation=item['sourceLocation'],
+                contextSha256=item['contextSha256'], evidenceSha256=expected_sha, reviewBasis=mapping['basis'],
+                locationMapSha256=processed['locationMapSha256'], canonicalTextSha256=processed['canonicalTextSha256'],
+                reviewStatus=item['review']['status'],
+                retainedEvidence=True, mappingStatus='verified',
+                unitKind=item['unitKind'] if embedded else ('calc-page' if self.xlsx else 'writer-page'),
+                locationBasis='Recorded original logical location; a derivative page is not an original source page.',
+                reviewRegion=mapping.get('crop'),
+                **({'page': None, 'assetId': mapping['assetId']} if embedded else {'derivativePage': self.review_page, 'reviewPageStart': mapping['pageStart'], 'reviewPageEnd': mapping['pageEnd']}))
+            self.tracked.append((self.original, self.current))
+        except (OSError, ValueError, KeyError, TypeError):
+            fail('retained_review_unavailable', 'Recorded review evidence is missing or invalid. Restore it; a fresh render is not substituted.')
 
     def load_asset(self, record, request):
         processed = record.get('lastProcessed') or {}
@@ -235,6 +313,8 @@ class Source:
                     representedMatchesRegistered=match(self.sha, self.registered),
                     currentMatchesRegistered=match(self.current, self.registered),
                     currentSourceError=self.current_error)
+        if self.retained_review:
+            return {**result, **self.retained_review}
         if self.asset:
             result.update(assetId=self.asset['id'], assetSha256=self.asset['sha256'], page=None,
                           unitKind=self.asset['occurrences'][0]['unitKind'],
@@ -331,7 +411,7 @@ def render_region(source, page_number, crop, rotation, edge):
                 detailLimited=limited)
     if getattr(source, 'pptx', False):
         meta.update(unitKind='slide', unitIndex=page_number)
-    if (getattr(source, 'docx', False) or getattr(source, 'xlsx', False)) and not source.asset:
+    if (getattr(source, 'docx', False) or getattr(source, 'xlsx', False)) and not source.asset and (not getattr(source, 'retained_review', None) or source.pdf):
         meta.update(unitKind='calc-page' if source.xlsx else 'writer-page', unitIndex=page_number, derivativePage=page_number)
     return image, meta
 
@@ -574,7 +654,7 @@ def execute(root, request, lease_id, owner_pid):
     if not isinstance(request, dict):
         fail('invalid_render_request', 'Expected a render request.')
     sheet = request.get('kind') == 'sheet'
-    allowed = {'source', 'source_sha256', 'kind', 'page_start', 'page_end'} if sheet else {'source', 'source_sha256', 'kind', 'page', 'asset_id', 'mode', 'rotation', 'long_edge_px', 'crop', 'crops'}
+    allowed = {'source', 'source_sha256', 'kind', 'page_start', 'page_end'} if sheet else {'source', 'source_sha256', 'kind', 'page', 'asset_id', 'review_element_id', 'location_map_sha256', 'mode', 'rotation', 'long_edge_px', 'crop', 'crops'}
     if set(request) - allowed or request.get('kind', 'page') not in ('page', 'sheet'):
         fail('invalid_render_request', 'Unknown render argument.')
     mode = 'current' if sheet else request.get('mode', 'auto')
@@ -584,9 +664,16 @@ def execute(root, request, lease_id, owner_pid):
     if expected is not None and (not isinstance(expected, str) or not re.fullmatch('[a-f0-9]{64}', expected)):
         fail('invalid_render_request', 'source_sha256 must be a SHA-256 hex digest.')
     asset = 'asset_id' in request
+    review = 'review_element_id' in request
+    if review and (asset or mode != 'review' or not isinstance(request['review_element_id'], str)
+            or not re.fullmatch(r'(docx|xlsx)-[a-f0-9]{64}', request['review_element_id'])
+            or any(not isinstance(request.get(k), str) or not re.fullmatch('[a-f0-9]{64}', request[k]) for k in ('source_sha256', 'location_map_sha256'))):
+        fail('invalid_render_request', 'Retained review requires its occurrence, review mode, source and location-map hashes.')
+    if not review and 'location_map_sha256' in request:
+        fail('invalid_render_request', 'location_map_sha256 requires review_element_id.')
     if asset and ('page' in request or not isinstance(request['asset_id'], str) or not re.fullmatch(r'asset-[a-f0-9]{64}', request['asset_id'])):
         fail('invalid_render_request', 'Use either page or one registered asset_id.')
-    start = 1 if asset else integer(request.get('page_start') if sheet else request.get('page'), 1, 2_147_483_647, 'page')
+    start = 1 if asset or review else integer(request.get('page_start') if sheet else request.get('page'), 1, 2_147_483_647, 'page')
     end = integer(request.get('page_end'), start, start+9, 'page_end') if sheet else start
     edge = integer(request.get('long_edge_px', 1600), 256, 3200, 'long_edge_px')
     if 'rotation' in request and (type(request['rotation']) is not int or request['rotation'] not in (0, 90, 180, 270)):
@@ -598,6 +685,7 @@ def execute(root, request, lease_id, owner_pid):
         fail('invalid_crop', 'Request one to six crops.')
     crops = [checked_crop(c) for c in crops]
     source = Source(root, {**request, 'mode': mode}, start)
+    if review: start = end = source.review_page
     rotation = request.get('rotation', source.rotation)
     cache = root / '.editorlm/tmp/render'
     # Reject redirected ancestors before creating anything (including inside root).
@@ -613,7 +701,7 @@ def execute(root, request, lease_id, owner_pid):
         prune(cache)
         if source.pptx:
             prepare_presentation(source, cache)
-        elif (source.docx or source.xlsx) and not source.asset:
+        elif (source.docx or source.xlsx) and not source.asset and not source.retained_review:
             prepare_document(source, cache)
         identity = dict(version=VERSION, renderer=package_version('pypdfium2'), pillow=package_version('Pillow'), request=request, sha=source.sha, origin=source.origin,
                         rotation=rotation, inputs=[sha for _, sha in source.tracked], office=getattr(source, 'office_version', None))

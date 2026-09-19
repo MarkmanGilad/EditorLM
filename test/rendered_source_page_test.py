@@ -17,12 +17,104 @@ from pypdf import PdfReader, PdfWriter
 
 TOOLS = Path(__file__).resolve().parents[1] / 'resources/project-shell/tools'
 sys.path.insert(0, str(TOOLS))
+from source_state import create_source_lifecycle, empty_source_registry, source_content_binding
 spec = importlib.util.spec_from_file_location('renderer', TOOLS / 'render-source-page.py')
 r = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(r)
 
 
 class RenderTests(unittest.TestCase):
+    def retained_fixture(self, extension, embedded):
+        import runpy
+        if extension == 'docx':
+            from docx_source_probe import build_fixture
+        else:
+            from xlsx_source_probe import build_fixture
+        source = self.register('retained.' + extension, build_fixture(self.root).read_bytes())
+        metadata, files = {}, {}
+        extract = runpy.run_path(str(TOOLS / 'extract-source.py'))['extract_' + extension]
+        text, entries = extract(self.root / source, metadata, files)
+        directory = self.root / ('.editorlm/processed/retained-' + extension)
+        directory.mkdir(parents=True, exist_ok=True)
+        for name, data in files.items():
+            target = directory / name; target.parent.mkdir(exist_ok=True); target.write_bytes(data)
+        canonical = directory / 'text.txt'; canonical.write_text(text, encoding='utf-8')
+        asset = next(a for a in metadata['visualAssets'] if not a.get('renderOnly'))
+        item = asset['occurrences'][0]; sha = self.records[source]['sourceSha256']
+        mapping = dict(status='verified', method='embedded_image' if embedded else 'agent_visual', sourceSha256=sha,
+                       elementId=item['elementId'], contextSha256=item['contextSha256'], basis='Synthetic retained occurrence evidence')
+        relative = lambda file: file.relative_to(self.root).as_posix()
+        if embedded:
+            evidence = directory / asset['path']
+            mapping.update(assetId=asset['id'], assetSha256=asset['sha256'], assetPath=relative(evidence), contextBasis=item['sourceLocation'])
+        else:
+            derivative_id = 'c' * 64
+            evidence = directory / ('review-derivative-' + derivative_id + '.pdf')
+            first, second = Image.new('RGB', (120, 120), 'red'), Image.new('RGB', (120, 120), 'blue')
+            first.save(evidence, 'PDF', save_all=True, append_images=[second]); first.close(); second.close()
+            manifest = evidence.with_suffix('.json')
+            manifest.write_text(json.dumps(dict(identity=dict(kind='writer-pdf' if extension == 'docx' else 'calc-pdf', sourceSha256=sha),
+                sourceSha256=sha, derivativeId=derivative_id, pdfSha256=r.digest(evidence), pages=[dict(page=1), dict(page=2)],
+                rendererEnvironment={'unavailableNow': True})))
+            mapping.update(derivativeId=derivative_id, derivativeSha256=r.digest(evidence), derivativePath=relative(evidence),
+                manifestPath=relative(manifest), manifestSha256=r.digest(manifest), pageStart=1, pageEnd=2)
+        item['review'] = dict(status='not_material', note='Controlled mapping contract; no layout verification claim', mapping=mapping)
+        metadata.update(format='docx' if extension == 'docx' else 'excel', sourcePath=source, entries=entries,
+                        canonicalTextSha256=r.digest(canonical))
+        location = directory / 'map.json'; location.write_text(json.dumps(metadata), encoding='utf-8')
+        self.records[source]['lastProcessed'] = dict(sourceSha256=sha, canonicalTextSha256=r.digest(canonical),
+            parsedTextPath=relative(canonical), locationMapPath=relative(location), locationMapSha256=r.digest(location))
+        self.save()
+        request = dict(source=source, mode='review', source_sha256=sha, location_map_sha256=r.digest(location), review_element_id=item['elementId'])
+        return request, evidence, item
+
+    def test_retained_office_evidence_views_without_office_and_survives_cache_cleanup(self):
+        import shutil
+        for extension in ('docx', 'xlsx'):
+            for embedded in (True, False):
+                with self.subTest(extension=extension, embedded=embedded):
+                    request, evidence, item = self.retained_fixture(extension, embedded)
+                    original = evidence.read_bytes(); registry = self.registry.read_bytes()
+                    if not embedded:
+                        with self.assertRaisesRegex(r.RenderError, 'Select one derivative page'):
+                            r.execute(self.root, request, uuid.uuid4().hex, os.getpid())
+                        request['page'] = 2
+                    with patch.object(r, 'prepare_document', side_effect=AssertionError('Retained evidence must not invoke Office')):
+                        for _ in range(2):
+                            result = r.execute(self.root, request, uuid.uuid4().hex, os.getpid())['images'][0]
+                            self.assertTrue(result['retainedEvidence'])
+                            self.assertEqual(result['reviewElementId'], item['elementId'])
+                            self.assertEqual(result['sourceLocation'], item['sourceLocation'])
+                            self.assertEqual(result['mappingStatus'], 'verified')
+                            if embedded:
+                                self.assertIsNone(result['page'])
+                            else:
+                                self.assertEqual(result['derivativePage'], 2)
+                                with self.pixels(result) as image:
+                                    self.assertGreater(image.getpixel((image.width // 2, image.height // 2))[2], 240)
+                            cache = (self.root / '.editorlm/tmp/render').resolve()
+                            cache.relative_to(self.root.resolve())
+                            shutil.rmtree(cache)
+                    self.assertEqual(evidence.read_bytes(), original)
+                    self.assertEqual(self.registry.read_bytes(), registry)
+                    for invalid in ({'source_sha256': '0' * 64}, {'location_map_sha256': '0' * 64},
+                                    {'review_element_id': extension + '-' + '0' * 64}, {'mode': 'current'},
+                                    {'asset_id': 'asset-' + '0' * 64}, {'page': 3},
+                                    {'derivative_path': str(evidence)}):
+                        with self.assertRaises(r.RenderError):
+                            r.execute(self.root, {**request, **invalid}, uuid.uuid4().hex, os.getpid())
+                    source_path = self.root / request['source']; original_source = source_path.read_bytes()
+                    source_path.write_bytes(original_source + b'changed source')
+                    with self.assertRaisesRegex(r.RenderError, 'unchanged registered Office source'):
+                        r.execute(self.root, request, uuid.uuid4().hex, os.getpid())
+                    source_path.write_bytes(original_source)
+                    evidence.write_bytes(b'damaged retained evidence')
+                    with self.assertRaisesRegex(r.RenderError, 'recorded visual evidence is damaged'):
+                        r.execute(self.root, request, uuid.uuid4().hex, os.getpid())
+                    evidence.unlink()
+                    with self.assertRaisesRegex(r.RenderError, 'Recorded review evidence is missing'):
+                        r.execute(self.root, request, uuid.uuid4().hex, os.getpid())
+
     def test_calc_page_view_is_a_derivative_with_cache_and_navigation_only_sheet(self):
         import office_renderer
         from xlsx_source_probe import build_fixture
@@ -179,12 +271,12 @@ class RenderTests(unittest.TestCase):
         source = 'sources/'+name
         path = self.root/source
         path.write_bytes(content)
-        self.records[source] = dict(sourceSha256=r.digest(path))
+        self.records[source] = dict(**create_source_lifecycle(r.digest(path)), sourceSha256=r.digest(path))
         self.save()
         return source
 
     def save(self):
-        self.registry.write_text(json.dumps(dict(sources=self.records)))
+        self.registry.write_text(json.dumps(dict(empty_source_registry(), sources=self.records)))
 
     def png(self, name='image.png', size=(600, 400)):
         image = Image.new('RGB', size, 'white')
@@ -224,7 +316,7 @@ class RenderTests(unittest.TestCase):
         with Image.open(self.root / (image_source or source)) as image:
             image.rotate(-rotation, expand=True).save(self.root/image_path)
         pointer = '.editorlm/processed/test/ocr/manifest.json'
-        manifest = dict(sourcePath=source, sourceFingerprint=self.records[source]['sourceSha256'],
+        manifest = dict(sourceBinding=source_content_binding(self.records[source]), sourcePath=source, sourceFingerprint=self.records[source]['sourceSha256'],
                         pages=[dict(page=page, imagePath=image_path, rotationApplied=rotation)])
         (self.root/pointer).write_text(json.dumps(manifest))
         self.records[source]['lastProcessed'] = dict(ocrManifestPath=pointer)
@@ -445,7 +537,7 @@ class RenderTests(unittest.TestCase):
         source = self.pdf(pages=2)
         pointer = self.root/'.editorlm/processed/test/ocr/manifest.json'
         pointer.parent.mkdir(parents=True)
-        pointer.write_text(json.dumps(dict(sourcePath=source, sourceFingerprint=self.records[source]['sourceSha256'], pages=[dict(page=1, mode='selectable')])))
+        pointer.write_text(json.dumps(dict(sourceBinding=source_content_binding(self.records[source]), sourcePath=source, sourceFingerprint=self.records[source]['sourceSha256'], pages=[dict(page=1, mode='selectable')])))
         self.records[source]['lastProcessed'] = dict(ocrManifestPath=pointer.relative_to(self.root).as_posix())
         self.save()
         self.assertEqual(self.call(source)[0]['origin'], 'current_source')

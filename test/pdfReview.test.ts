@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory() as directory:
 test("PDF queue projection keeps one row per physical page and separates OCR from appearance", async () => {
   const value = await inventory(), original = structuredClone(value);
   assert.equal(validPdfPageInventory(value, value.sourceSha256), true);
-  const ocr = { sourceSha256: value.sourceSha256, pages: [{ page: 1, mode: "selectable" }, { page: 2, mode: "ocr" }, { page: 3, mode: "agent-vision" }],
+  const ocr = { sourceSha256: value.sourceSha256, pages: [{ page: 1, mode: "selectable" }, { page: 2, mode: "ocr", ocrReviewReasons: ["low-confidence-rate"] }, { page: 3, mode: "agent-vision" }],
     queued: new Set(["page-0002", "page-0003"]), corrections: new Map<string, any>([["page-0002", { status: "confirmed" }], ["page-0003", { status: "confirmed" }]]) };
   const rows = projectPdfReview(value, new Set([1, 2]), {}, ocr);
   assert.equal(rows.length, 3);
@@ -40,6 +40,9 @@ test("PDF appearance reuse requires the same source, physical page and whole-pag
     assert.equal(validPdfAppearanceDecision({ ...decision, ...change }, page, value.sourceSha256), false);
   }
   assert.equal(validPdfAppearanceDecision(decision, value.pages[1], value.sourceSha256), false);
+  assert.equal(validPdfAppearanceDecision({ ...decision, status: "deferred", basis: undefined,
+    reviewScope: undefined, text: undefined, textOrigin: undefined }, page, value.sourceSha256), false,
+    "deferral cannot waive a mandatory image");
   const rows = projectPdfReview(value, new Set([1, 2]), { [page.elementId]: decision });
   assert.equal(rows[0]!.status, "resolved");
   assert.equal(rows[1]!.appearance.status, "pending");
@@ -67,7 +70,7 @@ test("PDF projection rejects missing, duplicated, foreign or mismatched physical
   ]) assert.equal(validPdfPageInventory({ ...value, ...change }, value.sourceSha256), false);
   assert.throws(() => projectPdfReview(value, new Set([4]), {}), /Invalid PDF/);
   assert.throws(() => projectPdfReview(value, new Set(), { foreign: {} as any }), /Invalid PDF/);
-  const ocr = { sourceSha256: value.sourceSha256, pages: [1, 2, 3].map(page => ({ page, mode: "ocr" })),
+  const ocr = { sourceSha256: value.sourceSha256, pages: [1, 2, 3].map(page => ({ page, mode: "ocr", ocrReviewReasons: ["low-confidence-rate"] })),
     queued: new Set(["page-0001", "page-0002", "page-0003"]), corrections: new Map<string, any>() };
   assert.throws(() => projectPdfReview(value, new Set(), {}, { ...ocr, sourceSha256: "a".repeat(64) }), /Invalid PDF/);
   assert.throws(() => projectPdfReview(value, new Set(), {}, { ...ocr, queued: new Set(["page-0001", "page-0002"]) }), /Invalid PDF/);

@@ -11,6 +11,8 @@ const { readSourceRegistry, currentSourceVersion, updateSourceNavigation, source
 const { getVisualReview, submitVisualReview } = require('../out/src/sources/visualReview.js');
 const { submitSourceCoverage } = require('../out/src/sources/sourceCoverage.js');
 const { loadEmbeddableSources } = require('../out/src/embedding/projectCorpus.js');
+const { processBasicTextSource } = require('../out/src/sources/basicProcessing.js');
+const { readSourceText } = require('../out/src/sources/sourceText.js');
 const source = 'sources/fixture.docx';
 async function main() {
   const [phase, supplied] = process.argv.slice(2);
@@ -22,6 +24,7 @@ async function main() {
     const input = path.join(root, '.editorlm/tmp/input'); await fs.mkdir(input, { recursive: true });
     await exec('python', ['-B', '-c', "import sys;from pathlib import Path;sys.path.insert(0,'test');from docx_source_probe import build_fixture;build_fixture(Path(sys.argv[1]))", input]);
     await fs.copyFile(path.join(input, 'fixture.docx'), path.join(root, source));
+    await processBasicTextSource(root, source);
     const extractionStarted = performance.now();
     await exec('python', [path.join(root, '.editorlm/tools/extract-source.py'), '--project-root', root, '--source', source]);
     measurements.extractionMs = Math.round(performance.now() - extractionStarted);
@@ -68,10 +71,12 @@ async function main() {
       ['paragraph[4]/visual[1]', 1, 'C FLOAT in an orange rectangle, right of FLOAT ANCHOR on Writer page 1.'],
       ['paragraph[7]/visual[1]', 2, 'A SHARED in a blue rectangle; second inline occurrence under PAGE TWO on Writer page 2.'],
       ['table[1]/row[1]/cell[2]/paragraph[1]/visual[1]', 2, 'B TABLE in a green rectangle in the second table cell, beside TABLE EVIDENCE on Writer page 2.'],
-      ['paragraph[8]/visual[1]', 2, 'VML GROUP EVIDENCE inside a yellow outlined rectangle above GROUP ANCHOR on Writer page 2.'],
+      ['paragraph[8]/visual[1]', 2, 'VML GROUP EVIDENCE inside a pale-yellow rectangle with a black outline, right of GROUP ANCHOR and below the table image on Writer page 2.'],
     ];
     assert.equal(queue.items.length, observed.length);
-    await assert.rejects(loadEmbeddableSources(root, [source]), /not complete/);
+    const earlyText = await loadEmbeddableSources(root, [source]);
+    assert.equal(earlyText.length, 1);
+    assert.equal(earlyText[0].reviewState.pendingVisualItems, observed.length);
     const items = observed.map(([location, page, text]) => {
       const item = queue.items.find(i => i.sourceLocation === location); assert.ok(item, location);
       const direct = item.embeddedImageReviewEligible && embeddedImages?.some(i => i.assetId === item.assetId);
@@ -138,16 +143,21 @@ with zipfile.ZipFile(sys.argv[1]) as z:
     const history = await getVisualReview(root,source);
     const snapshot = history.items[0].review.mapping.assetPath ?? history.items[0].review.mapping.derivativePath;
     const bytes = await fs.readFile(path.join(root,snapshot));
+    const registryBefore = await fs.readFile(path.join(root,'.editorlm/state/source-registry.json'));
     await fs.writeFile(path.join(root,snapshot),'changed snapshot');
-    await assert.rejects(loadEmbeddableSources(root,[source]),/not complete/);
+    const partial = await loadEmbeddableSources(root,[source]);
+    assert.equal(partial[0].text, corpus[0].text);
+    assert.ok(partial[0].reviewState.unverifiedVisualItems.some(item => item.verification === 'evidence_unavailable'));
+    const affected = await getVisualReview(root, source);
+    assert.ok(affected.items.some(item => item.evidenceUnavailable));
+    const limited = await readSourceText(root, source);
+    assert.ok(limited.lines.some(line => line.locations.some(location => location.verification === 'evidence_unavailable')));
+    assert.deepEqual(await fs.readFile(path.join(root,'.editorlm/state/source-registry.json')),registryBefore);
     await fs.writeFile(path.join(root,snapshot),bytes);
-    // Readiness invalidation persists; restored bytes alone must not silently
-    // restore a previously invalidated completion declaration.
-    await assert.rejects(loadEmbeddableSources(root,[source]),/not complete/);
-    record = (await readSourceRegistry(root)).sources[source];
-    await updateSourceNavigation(root,source,await currentSourceVersion(root,source,record),{description:'Controlled two-page DOCX fixture',context:'general',generalSummaryPath:summary,complete:true});
-    assert.equal((await loadEmbeddableSources(root,[source])).length,1);
-    const report = {source, visualOccurrences:items.length, embeddingInputs:corpus.length, snapshotCorruptionRejected:true, providerCalled:false};
+    assert.equal((await getVisualReview(root,source)).resolvedCount, observed.length);
+    assert.equal((await loadEmbeddableSources(root,[source]))[0].reviewState.unverifiedVisualItems.length,0);
+    const report = {source, visualOccurrences:items.length, embeddingInputs:corpus.length, earlyTextAvailable:true,
+      snapshotCorruptionDowngradesOnlyAffectedOccurrences:true, independentTextPreserved:true, statusReadsWriteNothing:true, providerCalled:false};
     await fs.writeFile(path.join(root,'acceptance-result.json'),JSON.stringify(report,null,2));console.log(JSON.stringify(report));
   } else throw new Error('Use prepare or complete; inspect generated images between phases.');
 }

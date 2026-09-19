@@ -1,15 +1,20 @@
 import type { PathCollisionStatus } from "../sources/sourceDiscovery.js";
 import { randomUUID } from "node:crypto";
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
 import type { EmbeddingUsage } from "../gateway/embeddingInput.js";
 import { maximumEmbeddingChunks, maximumEmbeddingRequestCharacters } from "../gateway/embeddingInput.js";
 
 import { chunkSource } from "./chunker.js";
 import { fingerprintSourceSet, normalizeText, sha256 } from "./fingerprints.js";
 import { EmbeddingIndexStore } from "./indexStore.js";
+import { currentIndexedSourcePaths } from "./indexIdentity.js";
 import { embeddingModel, type AccountAllowanceSnapshot, type EmbeddingChunk, type EmbeddingQuote, type EmbeddingStatus, type SemanticSearchResult } from "./models.js";
 import { assertInitializedProject, loadSearchSources, type SearchSourceExclusion, loadEmbeddableSources, readAccountSnapshot, readCorpusProcessingStatus, writeAccountSnapshot } from "./projectCorpus.js";
 import { rankByCosine } from "./semanticRanker.js";
 import { recordQueryUsage } from "./queryUsage.js";
+import { readSourceRegistry, saveSourceRegistry, withRegistryLock } from "../sources/sourceRegistry.js";
+import { assertSourceRevision, publishDomainState, type SourceLifecycle } from "../shared/sourceState.js";
 
 export interface EmbeddingBridge {
   accountSnapshot(projectRoot: string): Promise<AccountAllowanceSnapshot>;
@@ -53,6 +58,7 @@ export class EditorLmEmbeddingService {
   constructor(private readonly projectRoot: string, private readonly bridge: EmbeddingBridge) {}
 
   async projectStatus(): Promise<{
+    sourceStates: Awaited<ReturnType<typeof readCorpusProcessingStatus>>["sourceStates"];
     initialized: true;
     pathCollisions: PathCollisionStatus[];
     registeredSources: number;
@@ -69,6 +75,7 @@ export class EditorLmEmbeddingService {
     const corpus = await readCorpusProcessingStatus(this.projectRoot);
     const embedding = await this.embeddingStatus();
     return {
+      sourceStates: corpus.sourceStates,
       initialized: true,
       pathCollisions: corpus.pathCollisions,
       registeredSources: corpus.registeredSources,
@@ -92,7 +99,7 @@ export class EditorLmEmbeddingService {
     const chunks = sources.flatMap((source) => chunkSource(source));
     const store = new EmbeddingIndexStore(this.projectRoot);
     try {
-      const changed = chunks.filter((chunk) => !store.hasCurrentVector(chunk));
+      const changed = chunks.filter((chunk) => !store.reusableVectorForChunk(chunk));
       const inputTokens = changed.reduce((total, chunk) => total + chunk.inputTokens, 0);
       const available = snapshot.allowanceTokens - snapshot.usedTokens - snapshot.reservedTokens;
       if (inputTokens > available) throw new EmbeddingBridgeError("allowance_exhausted", "The embedding scope exceeds the current allowance snapshot.");
@@ -139,6 +146,10 @@ export class EditorLmEmbeddingService {
       if (fingerprint !== saved.quote.sourceSetFingerprint || !sameChunkSet(currentChunks, saved.chunks)) {
         throw new EmbeddingBridgeError("requote_required", "One or more selected sources changed after the quote.");
       }
+      const remaining = currentChunks.filter(chunk => !store.reusableVectorForChunk(chunk));
+      if (remaining.reduce((total, chunk) => total + chunk.inputTokens, 0) > saved.quote.inputTokens) {
+        throw new EmbeddingBridgeError("requote_required", "Reusable vectors changed after the quote; request a new quote.");
+      }
       store.markQuoteStatus(quoteId, "executing");
       const batches = makeBatches(currentChunks);
       for (let ordinal = 0; ordinal < batches.length; ordinal += 1) {
@@ -147,8 +158,8 @@ export class EditorLmEmbeddingService {
         const chunksById = new Map(batch.map((chunk) => [chunk.id, chunk]));
         const requestChunks = job?.chunkIds.length
           ? job.chunkIds.map((chunkId) => chunksById.get(chunkId)).filter((chunk): chunk is EmbeddingChunk => Boolean(chunk))
-          : batch.filter((chunk) => !store.hasCurrentVector(chunk));
-        if (requestChunks.length === 0 || requestChunks.every((chunk) => store.hasCurrentVector(chunk))) continue;
+          : batch.filter((chunk) => !store.reusableVectorForChunk(chunk));
+        if (requestChunks.length === 0 || requestChunks.every((chunk) => store.reusableVectorForChunk(chunk))) continue;
         if (!job || job.chunkIds.length === 0) {
           job = {
             quoteId,
@@ -184,13 +195,37 @@ export class EditorLmEmbeddingService {
         store.persistBatchVectors(job, requestChunks, result.embeddings, result.usage);
       }
 
-      for (const source of sources) {
-        const chunks = currentChunks.filter((chunk) => chunk.sourcePath === source.relativePath);
-        const vectors = chunks.map((chunk) => store.vectorForChunk(chunk.id));
-        if (vectors.some((vector) => !vector)) throw new Error(`A vector is missing for ${source.relativePath}.`);
-        store.replaceSourceVectors(source.relativePath, source.sourceFingerprint, chunks, vectors as number[][]);
-      }
-      store.markQuoteStatus(quoteId, "completed");
+      // A provider call may outlive a source edit. Never report completion or
+      // replace the committed source index with an outdated set of locations.
+      await withRegistryLock(this.projectRoot, async () => {
+        const latest = await loadEmbeddableSources(this.projectRoot, saved.quote.sourcePaths);
+        if (!sameChunkSet(currentChunks, latest.flatMap(source => chunkSource(source)))) {
+          throw new EmbeddingBridgeError("requote_required", "One or more selected sources changed during embedding.");
+        }
+        const registry = await readSourceRegistry(this.projectRoot);
+        for (const source of sources) {
+          const record = registry.sources[source.relativePath];
+          if (!record || !source.sourceRevision) throw new Error("Source identity is unavailable for embedding publication.");
+          assertSourceRevision(record as SourceLifecycle, source.sourceRevision);
+        }
+        // Resolve reuse before deleting old occurrences: another selected source
+        // may depend on the same exact vector input.
+        const publications = sources.map(source => {
+          const chunks = currentChunks.filter((chunk) => chunk.sourcePath === source.relativePath);
+          const vectors = chunks.map((chunk) => store.reusableVectorForChunk(chunk));
+          if (vectors.some((vector) => !vector)) throw new Error(`A vector is missing for ${source.relativePath}.`);
+          return { source, chunks, vectors };
+        });
+        for (const { source, chunks, vectors } of publications) {
+          store.replaceSourceVectors(source.relativePath, source.sourceFingerprint, chunks, vectors as number[][], source.sourceRevision!);
+          publishDomainState(registry.sources[source.relativePath] as SourceLifecycle, source.sourceRevision!, "embedding",
+            { status: "finished", note: "The selected canonical chunks are indexed with the current embedding model." });
+        }
+        // If this publication fails, the durable vectors remain usable and the
+        // executing quote can reconcile the domain on retry without recharging.
+        await saveSourceRegistry(this.projectRoot, registry);
+        store.markQuoteStatus(quoteId, "completed");
+      });
       const completed = store.completedJobSummary(quoteId);
       return { quoteId, embeddedChunks: completed.chunks, reusedChunks: currentChunks.length - completed.chunks, totalTokens: completed.actualTokens, chargedTokens: completed.chargedTokens };
     } catch (error) {
@@ -204,13 +239,18 @@ export class EditorLmEmbeddingService {
   }
 
   async embeddingStatus(sourcePaths?: readonly string[]): Promise<EmbeddingStatus> {
-    const store = new EmbeddingIndexStore(this.projectRoot);
+    try { await fs.access(path.join(this.projectRoot, ".editorlm/index.sqlite")); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      return { model: embeddingModel, indexedSources: 0, indexedChunks: 0, staleSources: [], accountSnapshot: await readAccountSnapshot(this.projectRoot) };
+    }
+    const store = new EmbeddingIndexStore(this.projectRoot, true);
     try {
-      const indexed = store.indexedSources();
+      const indexed = await currentIndexedSourcePaths(this.projectRoot, store.indexedSources());
       const statusScope = sourcePaths ?? indexed.map((source) => source.sourcePath);
       const sources = statusScope.length > 0 ? await loadEmbeddableSources(this.projectRoot, statusScope).catch(() => []) : [];
       const current = new Map(sources.map((source) => [source.relativePath, source.sourceFingerprint]));
-      const staleSources = indexed.filter((source) => current.get(source.sourcePath) !== source.sourceFingerprint).map((source) => source.sourcePath);
+      const staleSources = [...new Set(indexed.filter((source) => current.get(source.sourcePath) !== source.sourceFingerprint).map((source) => source.sourcePath))];
       const counts = store.counts();
       return {
         model: embeddingModel,
@@ -230,7 +270,8 @@ export class EditorLmEmbeddingService {
     if (!normalizedQuery || normalizedQuery.length > 4_000) throw new Error("Semantic query must contain between 1 and 4,000 characters.");
     const store = new EmbeddingIndexStore(this.projectRoot);
     try {
-      const candidates = store.allVectors(scope);
+      const projected = await currentIndexedSourcePaths(this.projectRoot, store.allVectors());
+      const candidates = scope?.length ? projected.filter(item => scope.includes(item.sourcePath)) : projected;
       const currentScope = scope ?? [...new Set(candidates.map(item => item.sourcePath))];
       const initial = await loadSearchSources(this.projectRoot, currentScope);
       const current = new Map(initial.sources.map(source => [source.relativePath, source.sourceFingerprint]));
@@ -280,7 +321,10 @@ export class EditorLmEmbeddingService {
       });
       if (!survivors.length) return empty();
       const ranked = rankByCosine(queryVector, survivors.map((item) => ({ item, vector: item.vector })), limit);
+      const suggestions = new Map(final.sources.map(source => [source.relativePath, source.reviewSuggestions ?? []]));
+      const reviewStates = new Map(final.sources.map(source => [source.relativePath, source.reviewState]));
       const results = ranked.map(({ item, score }) => ({
+        sourceRevision: item.sourceRevision,
         sourcePath: item.sourcePath,
         sourceFingerprint: item.sourceFingerprint,
         lineStart: item.lineStart,
@@ -293,6 +337,10 @@ export class EditorLmEmbeddingService {
         excerpt: item.text.length > 600 ? `${item.text.slice(0, 597)}...` : item.text,
         score,
         stale: false,
+        reviewState: reviewStates.get(item.sourcePath),
+        ...(suggestions.get(item.sourcePath)?.length ? { reviewSuggestions: suggestions.get(item.sourcePath)!
+          .filter(proposal => item.pages?.includes(proposal.pageNumber)
+            || item.sourceLocations.includes(proposal.sourceLocation)) } : {}),
       }));
       return { status: "ok", results,
         excludedSources: [...excluded.values()].sort((a, b) => a.sourcePath.localeCompare(b.sourcePath)),
@@ -312,7 +360,7 @@ function sameSearchChunk(indexed: EmbeddingChunk, current: EmbeddingChunk | unde
 }
 
 function sameChunkSet(left: readonly EmbeddingChunk[], right: readonly EmbeddingChunk[]): boolean {
-  return left.length === right.length && left.every((chunk, index) => chunk.id === right[index]?.id && chunk.sourceFingerprint === right[index]?.sourceFingerprint);
+  return left.length === right.length && left.every((chunk, index) => sameSearchChunk(chunk, right[index]) && chunk.sourceFingerprint === right[index]?.sourceFingerprint);
 }
 
 function makeBatches(chunks: readonly EmbeddingChunk[]): EmbeddingChunk[][] {

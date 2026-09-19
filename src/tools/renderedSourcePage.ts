@@ -19,7 +19,7 @@ export function renderedToolArguments(args: Record<string, unknown>): Record<str
   if (kind !== "page" && kind !== "sheet") throw Object.assign(new Error("Use page or sheet for view_kind."), { code: "invalid_tool_request", publicMessage: true });
   const sheet = kind === "sheet";
   const allowed = sheet ? ["source", "source_sha256", "page_start", "page_end"]
-    : ["source", "source_sha256", "page", "asset_id", "mode", "rotation", "long_edge_px", "crop", "crops"];
+    : ["source", "source_sha256", "page", "asset_id", "review_element_id", "location_map_sha256", "mode", "rotation", "long_edge_px", "crop", "crops"];
   if (Object.keys(request).some(key => key !== "view_kind" && !allowed.includes(key))) {
     throw Object.assign(new Error("Unknown source-viewing argument."), { code: "invalid_tool_request", publicMessage: true });
   }
@@ -41,6 +41,15 @@ export function dispatchRenderedRequest(service: {
   };
   if (view_kind === "page") {
     const { page, ...options } = request;
+    if (Object.hasOwn(options, "review_element_id")) {
+      if (Object.hasOwn(options, "asset_id") || options.mode !== "review"
+        || typeof options.review_element_id !== "string" || !/^(docx|xlsx)-[a-f0-9]{64}$/.test(options.review_element_id)
+        || ![options.source_sha256, options.location_map_sha256].every(v => typeof v === "string" && /^[a-f0-9]{64}$/.test(v))) {
+        throw new Error("Retained review viewing requires one review_element_id, review mode, source SHA-256 and location-map SHA-256.");
+      }
+      return service.getRenderedPage(source, page === undefined ? undefined : pageNumber(page), options);
+    }
+    if (Object.hasOwn(options, "location_map_sha256")) throw new Error("location_map_sha256 requires review_element_id.");
     if (Object.hasOwn(options, "asset_id")) {
       if (page !== undefined || typeof options.asset_id !== "string" || !/^asset-[a-f0-9]{64}$/.test(options.asset_id)) throw new Error("Use either page or one registered asset_id.");
       return service.getRenderedPage(source, undefined, options);

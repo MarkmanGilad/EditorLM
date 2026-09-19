@@ -10,10 +10,10 @@ import { registeredComplete } from "../src/sources/sourceRegistry.js";
 test("PDF visual completion requires a current inventory even with a renewed coverage adapter", () => {
   const digest = "a".repeat(64);
   const processed = { sourceSha256: digest, canonicalTextSha256: digest, locationMapSha256: digest,
-    coverage: { adapter: "pdf:3" },
+    coverage: { adapter: "pdf:4" },
     visualCoverage: { sourceSha256: digest, canonicalTextSha256: digest, locationMapSha256: digest,
       occurrenceCount: 1, resolvedCount: 1, pendingCount: 0, unresolvedCount: 0 } };
-  const records = [undefined, 0, 2, "1", true, 1].map(pdfInventoryVersion => ({ format: "pdf", sourceSha256: digest,
+  const records = [undefined, 0, 1, "2", true, 2].map(pdfInventoryVersion => ({ format: "pdf", sourceSha256: digest,
     lastProcessed: { ...processed, pdfInventoryVersion } }));
   const expected = [false, false, false, false, false, true];
   assert.deepEqual(records.map(record => visualCoverageComplete(record)), expected);

@@ -1,3 +1,4 @@
+import { processBasicTextSource } from "../src/sources/basicProcessing.js";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -21,6 +22,7 @@ test('XLSX absolute anchors retain uncertainty and grouped charts cannot be appr
     await initializeTestProject(root);
     await exec('python', ['-B', '-c', "import sys;sys.path.insert(0,'test');from xlsx_source_probe import build_uncertain_group_fixture;build_uncertain_group_fixture(sys.argv[1])", path.join(root, 'sources')]);
     const original = await fs.readFile(path.join(root, source));
+    await processBasicTextSource(root, source);
     await exec('python', [path.join(root, '.editorlm/tools/extract-source.py'), '--project-root', root, '--source', source]);
     const service = new ManagedToolService(root, async () => { throw new Error('No provider call expected'); });
     const queue = await service.getSourceReviewQueue(source, 'pending', { item_type: 'visual' });
@@ -51,6 +53,7 @@ test('legacy XLSX completion requires re-extraction while binary XLS coverage re
   try {
     await initializeTestProject(root);
     await exec('python', ['-B', '-c', "import sys;sys.path.insert(0,'test');from xlsx_source_probe import build_fixture;build_fixture(sys.argv[1])", path.join(root, 'sources')]);
+    await processBasicTextSource(root, source);
     await exec('python', [path.join(root, '.editorlm/tools/extract-source.py'), '--project-root', root, '--source', source]);
     const registry = await readSourceRegistry(root), record = registry.sources[source]!;
     publishFixtureCoverage(record);
@@ -77,10 +80,11 @@ test('legacy XLSX completion requires re-extraction while binary XLS coverage re
       domains: p.coverage.domains, results: [], scope: p.coverage.scope, tool: p.coverage.tool }), /Re-extract this XLSX/);
     assert.deepEqual(await fs.readFile(registryPath), before);
     const { loadEmbeddableSources } = await import('../src/embedding/projectCorpus.js');
-    await assert.rejects(loadEmbeddableSources(root, [source]), /not complete|not registered and ready/);
+    assert.equal((await loadEmbeddableSources(root, [source]))[0]!.reviewState?.verification, "not_assessed");
     const parity = await exec('python', ['-B', '-c', "import sys,json;sys.path.insert(0,'resources/project-shell/tools');from source_coverage import source_coverage_complete;from registry_state import render_corpus;v=json.load(open(sys.argv[1],encoding='utf-8'));r=v['sources']['sources/fixture.xlsx'];print(json.dumps([source_coverage_complete(r,'sources/fixture.xlsx'),source_coverage_complete(r,'sources/fixture.xls'),'Status: complete' in render_corpus(v)]))", registryPath]);
     assert.deepEqual(JSON.parse(parity.stdout), [false, true, false]);
     const original = await fs.readFile(path.join(root, source));
+    await processBasicTextSource(root, source);
     await exec('python', [path.join(root, '.editorlm/tools/extract-source.py'), '--project-root', root, '--source', source]);
     assert.equal((await service.getSourceReviewQueue(source, 'pending', { item_type: 'visual' })).items.length, 4);
     assert.equal((await service.sourceProcessingStatus(source)).sources[0]!.state, 'awaiting_visual_review');
@@ -96,6 +100,7 @@ test('XLSX chart mapping requires a current Calc derivative and retains an immut
   try {
     await initializeTestProject(root);
     await exec('python', ['-B', '-c', "import sys;sys.path.insert(0,'test');from xlsx_source_probe import build_fixture;build_fixture(sys.argv[1])", path.join(root, 'sources')]);
+    await processBasicTextSource(root, source);
     await exec('python', [path.join(root, '.editorlm/tools/extract-source.py'), '--project-root', root, '--source', source]);
     const service = new ManagedToolService(root, async () => { throw new Error('No provider calls'); });
     const queue = await service.getSourceReviewQueue(source, 'pending', { item_type: 'visual' });
@@ -149,10 +154,13 @@ test('XLSX chart mapping requires a current Calc derivative and retains an immut
     assert.equal(result.stdout.trim(), 'True');
     environmentCurrent = false;
     const stale = await service.getSourceReviewQueue(source, 'pending', { item_type: 'visual' });
-    assert.equal(stale.pendingCount, 4);
+    assert.equal(stale.pendingCount, 3, 'The retained reviewed chart survives an environment change');
     environmentCurrent = true;
     await fs.writeFile(path.join(root, mapping.derivativePath), 'damaged');
-    await assert.rejects(service.getSourceReviewQueue(source, 'pending', { item_type: 'visual' }), /evidence changed/);
+    const unavailable = await service.getSourceReviewQueue(source, 'unresolved', { item_type: 'visual' });
+    assert.ok(unavailable.items.length > 0);
+    assert.ok(unavailable.items.some((item:any) => item.evidenceUnavailable));
+    assert.ok(unavailable.items.every((item:any) => item.status === 'unresolved'));
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
@@ -163,6 +171,7 @@ test("installed XLSX extraction enters the unified queue and unresolved publicat
     await initializeTestProject(root);
     await exec('python', ['-B', '-c', "import sys;sys.path.insert(0,'test');from xlsx_source_probe import build_fixture;build_fixture(sys.argv[1])", path.join(root, 'sources')]);
     const original = await fs.readFile(path.join(root, source));
+    await processBasicTextSource(root, source);
     await exec('python', [path.join(root, '.editorlm/tools/extract-source.py'), '--project-root', root, '--source', source]);
     const service = new ManagedToolService(root, async () => {});
     const status = (await service.sourceProcessingStatus(source)).sources[0]!;
@@ -228,7 +237,10 @@ test("installed XLSX extraction enters the unified queue and unresolved publicat
     assert.deepEqual(await fs.readFile(path.join(root, source)), original);
     const savedMapping = history.items[0].review.mapping;
     await fs.writeFile(path.join(root, savedMapping.assetPath), 'changed image');
-    await assert.rejects(service.getSourceReviewQueue(source, 'pending', { item_type: 'visual' }), /evidence changed/);
+    const unavailable = await service.getSourceReviewQueue(source, 'unresolved', { item_type: 'visual' });
+    assert.ok(unavailable.items.length > 0);
+    assert.ok(unavailable.items.some((item:any) => item.evidenceUnavailable));
+    assert.ok(unavailable.items.every((item:any) => item.status === 'unresolved'));
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 

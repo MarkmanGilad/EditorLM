@@ -67,7 +67,7 @@ export function chunkSource(source: EmbeddableSource, options: ChunkingOptions =
     const pages = pageSpans.map((span) => span.pageNumber);
     const pageIdentity = pageSpans.length > 0 ? `\0${JSON.stringify(pageSpans)}` : "";
     return {
-      id: sha256(`${source.relativePath}\0${ordinal}\0${textFingerprint}${pageIdentity}`),
+      id: sha256(`${source.sourceRevision ? JSON.stringify(source.sourceRevision) : source.relativePath}\0${ordinal}\0${textFingerprint}${pageIdentity}`),
       sourcePath: source.relativePath,
       sourceFingerprint: source.sourceFingerprint,
       ordinal,

@@ -11,7 +11,7 @@ Use this route for text, Markdown, code, Office files, HTML, spreadsheets, and P
 - CSV uses strict UTF-8 or BOM-marked UTF-16/32, preserves textual numbers and quoted record line breaks, and rejects malformed/oversized input. For an ambiguous legacy encoding, request an approved UTF-8 copy; do not guess a code page or modify the original. A prior csv:1 coverage report requires current extraction and explicit coverage review.
 
 - Direct text needs no copy. Start with the matching managed converter when available; its absence is not a reason to stop if another available local tool can inspect the approved source.
-- RTF retains body text, notes, annotations, headers/footers and stored field results with logical destination and byte-range locations; these are not rendered pages. Fields are not evaluated. Inspect the registered `rtfInventory` for uninterpreted destinations; font-specific encodings, embedded objects and layout remain coverage gaps. Old rtf:2 approval is not current; use current extraction and explicit review before reporting completion.
+- RTF retains body text, notes, annotations, headers/footers and stored field results with logical destination and byte-range locations; these are not rendered pages. Fields are not evaluated. Inspect the registered `rtfInventory` for uninterpreted destinations; font-specific encodings, embedded objects and layout remain coverage gaps. The current contract is rtf:4. Detected pictures, including nested shape/fallback occurrences, enter the shared visual queue by original byte location; use the linked-image coverage route below with retained evidence. Picture inventory does not verify fallback fidelity. Use current extraction and explicit review before reporting completion.
 - For DOCX, follow [DOCX sources](docx-sources.md) for inventory, selected-view rendering, occurrence mapping and completion.
 - Retain the returned `version` and exact sheet, slide, block or page locations; do not load the full location map.
 - Correct direct text with `editorlm_correct_source_text`, supplying complete text and its read version. It preserves the original; revised lines have no exact original mapping.
@@ -19,6 +19,7 @@ Use this route for text, Markdown, code, Office files, HTML, spreadsheets, and P
 
 ## 2. Describe embedded images
 
+- For Markdown and HTML images, follow [Linked images in Markdown and HTML](visual-sources.md#linked-images-in-markdown-and-html): read the shared queue, inspect each occurrence and publish located results with retained visual evidence through coverage submission. Text remains usable while image review is pending.
 - For PPTX, follow [PPTX sources](pptx-sources.md) before summarizing or reporting completion.
 - For `.ipynb`, follow [Notebook sources](notebook-sources.md); stored images use the shared visual queue.
 - Inspect meaningful images, figures and scanned blocks visually. Publish their checked content into canonical text through visual review or `editorlm_submit_source_coverage` before summarizing it; a summary alone does not close an extraction gap.
@@ -38,4 +39,4 @@ Use this route for text, Markdown, code, Office files, HTML, spreadsheets, and P
 
 ## 4. Update the corpus
 
-Load `editorlm-corpus`, then report description and completion with the source version and policy-appropriate fields through `editorlm_update_source_record`. Do not edit the map or completion markers. If no unresolved content remains, immediately activate `editorlm-embedding` and embed the exact completed source paths before replying; do not offer embedding as a choice. Use Resolve Unclear Sources only when unresolved content prevents that continuation.
+Load `editorlm-corpus`, then report description and completion with the source version and policy-appropriate fields through `editorlm_update_source_record`. Do not edit the map or completion markers. If no unresolved content remains, immediately activate `editorlm-embedding` and embed the exact completed source paths before replying; do not offer embedding as a choice. Use Resolve Unclear Sources for remaining gaps without blocking valid canonical text: offer explicitly scoped embedding, or perform it when that scope was already selected. Keep the source incomplete until its actual obligations are resolved.

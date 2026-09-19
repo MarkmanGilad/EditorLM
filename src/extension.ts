@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import * as path from "node:path";
 import { homedir } from "node:os";
 import * as vscode from "vscode";
+import { readSourceRegistry } from "./sources/sourceRegistry.js";
 
 import { getEditorLmOpenFolderCommand } from "./core/editorLmProfile.js";
 import { getInterfaceLocale, setInterfaceLocale, onInterfaceLocaleChanged, interfaceLocaleKey } from "./ui/interfaceLocale.js";
@@ -56,6 +57,7 @@ import { openCapabilitySetup, closeCapabilitySetup, revealCapabilitySetup, capab
 import { readProjectCapabilitiesOptional } from "./capabilities/projectState.js";
 import { pruneUnreferencedMcpRuntimes } from "./integrations/mcpRuntime.js";
 import { resolvePdfPageTarget } from "./integrations/pdfPageNavigation.js";
+import { resolvePdfEvidenceLink } from "./sources/pdfEvidenceLink.js";
 import { EditorLmPdfViewerProvider, editorLmPdfViewType } from "./integrations/pdfViewer.js";
 import { executeProjectStructureMigration, planProjectStructureMigration } from "./project/projectStructureMigration.js";
 import { isUserSkillPath, syncUserSkillEnvelopes } from "./project/userSkills.js";
@@ -407,8 +409,25 @@ async function reloadCodexForChangedMcpRegistration(): Promise<void> {
 
 async function handlePdfPageUri(uri: vscode.Uri, pdfViewerProvider: EditorLmPdfViewerProvider): Promise<void> {
   try {
-    const target = resolvePdfPageTarget(requireWorkspaceRoot().fsPath, uri.query);
-    await openPdfAtPage(target, pdfViewerProvider);
+    const root = requireWorkspaceRoot().fsPath;
+    const result = await resolvePdfEvidenceLink(root, uri.query);
+    if (result.status === "current") {
+      await openPdfAtPage(result.target, pdfViewerProvider);
+    } else if (result.status === "path_only") {
+      const choice = await vscode.window.showWarningMessage(
+        "This link identifies a path only. EditorLM cannot verify that it still refers to the original evidence.", "Open file",
+      );
+      if (choice !== "Open file") return;
+      const refreshed = await resolvePdfEvidenceLink(root, uri.query);
+      if (refreshed.status === "path_only") await openPdfAtPage(refreshed.target, pdfViewerProvider);
+    } else {
+      const choice = await vscode.window.showWarningMessage(result.reason, "Open current document");
+      if (choice !== "Open current document") return;
+      const refreshed = await resolvePdfEvidenceLink(root, uri.query);
+      // Opening the current document deliberately starts at its beginning, not the old citation's page.
+      const current = refreshed.status === "version_changed" ? refreshed.currentTarget : refreshed.target;
+      await openPdfAtPage({ ...current, page: 1 }, pdfViewerProvider);
+    }
   } catch (error) {
     void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM could not open the PDF page.");
   }
@@ -418,6 +437,9 @@ async function openPdfAtPage(
   target: { absolutePath: string; relativePath: string; projectRoot: string; page: number },
   pdfViewerProvider: EditorLmPdfViewerProvider,
 ): Promise<void> {
+  if (Object.hasOwn((await readSourceRegistry(target.projectRoot)).unresolvedIdentities, target.relativePath)) {
+    throw new Error("Resolve the source identity before opening it as evidence.");
+  }
   const resource = vscode.Uri.file(await existingProjectPath(target.projectRoot, target.relativePath));
   await vscode.workspace.fs.stat(resource);
 

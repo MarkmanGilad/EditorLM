@@ -1,4 +1,5 @@
 import { withProjectPathCache } from "../shared/projectPaths.js";
+import { resolvePdfEvidenceLink } from "./pdfEvidenceLink.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
@@ -19,7 +20,7 @@ export async function checkReferences(root: string, documents: string[]) {
   if (!Array.isArray(documents) || !documents.length || documents.length > 50 || documents.some(d => typeof d !== "string" || !d)) throw new Error("Provide 1–50 project-relative document paths.");
   const registry = await readSourceRegistry(root);
   const findings: Finding[] = [];
-  const cache = new Map<string, Promise<{version: SourceVersion; lines: number; map?: any; mapCurrent: boolean}>>();
+  const cache = new Map<string, Promise<{source: string; version: SourceVersion; lines: number; map?: any; mapCurrent: boolean}>>();
   const snapshot = (source: string) => {
     if (!cache.has(source)) cache.set(source, (async () => {
       const record = registry.sources[source]!;
@@ -37,7 +38,7 @@ export async function checkReferences(root: string, documents: string[]) {
             && digest(bytes) === record.lastProcessed.locationMapSha256;
         } catch { /* Report the unavailable map; never open the PDF for page counts. */ }
       }
-      return {version, lines: textLines(text.toString("utf8")).length, map, mapCurrent};
+      return {source, version, lines: textLines(text.toString("utf8")).length, map, mapCurrent};
     })());
     return cache.get(source)!;
   };
@@ -56,8 +57,8 @@ export async function checkReferences(root: string, documents: string[]) {
     const implied: Array<{source: string; version: SourceVersion}> = [];
     for (const [source, record] of Object.entries(registry.sources)) {
       const nav = record.navigation;
-      if (document === nav?.generalSummaryPath && document === `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`) implied.push({source, version: nav.version});
-      for (const entry of Object.values(nav?.contextSummaries ?? {})) if (document === entry.path && document === `${sourceSummaryDirectory(source)}/contexts/${entry.id}.md`) implied.push({source, version: entry.version});
+      if (document === nav?.generalSummaryPath && document === `${sourceSummaryDirectory(source, record)}/GENERAL_SUMMARY.md`) implied.push({source, version: nav.version});
+      for (const entry of Object.values(nav?.contextSummaries ?? {})) if (document === entry.path && document === `${sourceSummaryDirectory(source, record)}/contexts/${entry.id}.md`) implied.push({source, version: entry.version});
     }
     const versions = new Map<string, SourceVersion>();
     let metadataError: string | undefined;
@@ -107,16 +108,29 @@ export async function checkReferences(root: string, documents: string[]) {
         }
       }
     }
-    const inspect = async (source: string, offset: number, raw: string) => {
+    const inspect = async (source: string, offset: number, raw: string, boundVersion?: SourceVersion) => {
       if (canonicalEvidenceSourcePath(source) !== source) { add(offset, raw, "not_evidence", "Path is not an allowed evidence source."); return; }
-      if (!Object.hasOwn(registry.sources, source)) { add(offset, raw, "unverifiable", "Source is not registered."); return; }
       const implicit = implied.length === 1 && implied[0]!.source === source ? implied[0]!.version : undefined;
-      const version = versions.get(source) ?? progressVersions.get(source) ?? implicit;
+      const version = boundVersion ?? versions.get(source) ?? progressVersions.get(source) ?? implicit;
       if (metadataError || !validVersion(version) || implied.length > 1 || (implicit && versions.has(source) && !sameVersion(implicit, versions.get(source)!))) {
         add(offset, raw, "unverifiable", "Missing or conflicting source version."); return;
       }
+      if (typeof version.sourceId !== "string" || !version.sourceId || !/^v[1-9]\d*$/.test(version.versionId ?? "")
+        || !Number.isSafeInteger(version.canonicalRevision) || version.canonicalRevision! < 0) {
+        add(offset, raw, "unverifiable", "Canonical reference metadata lacks a registered identity, content version or canonical revision."); return;
+      }
+      if (Object.values(registry.unresolvedIdentities).some(inquiry => Array.isArray(inquiry.candidateSourceIds) && inquiry.candidateSourceIds.includes(version.sourceId))) {
+        add(offset, raw, "unverifiable", "Resolve the source identity before verifying this reference."); return;
+      }
+      const entry = Object.entries(registry.sources).find(([, record]) => record.sourceId === version.sourceId);
+      if (!entry) { add(offset, raw, "unverifiable", Object.hasOwn(registry.deletedSources, version.sourceId) ? "The cited source was deleted." : "The cited source identity is not registered."); return; }
+      const [currentPath, record] = entry;
+      if (record.currentVersion !== version.versionId || record.versions[record.currentVersion].canonicalRevision !== version.canonicalRevision) {
+        add(offset, raw, "stale", "The cited content version or canonical revision is no longer current."); return;
+      }
+      if (Object.hasOwn(registry.unresolvedIdentities, currentPath)) { add(offset, raw, "unverifiable", "Resolve the source identity before verifying this reference."); return; }
       try {
-        const actual = await snapshot(source);
+        const actual = await snapshot(currentPath);
         if (!sameVersion(version, actual.version)) { add(offset, raw, "stale", "The cited source version is no longer current; recheck before changing its version."); return; }
         return actual;
       } catch (error) { add(offset, raw, "unverifiable", String(error)); return; }
@@ -128,7 +142,7 @@ export async function checkReferences(root: string, documents: string[]) {
       const actual = await inspect(source, ref.offset, ref.raw);
       if (actual) {
         if (ref.end! > actual.lines) add(ref.offset, ref.raw, "broken", `Range exceeds totalLines=${actual.lines}.`);
-        else if (["pptx", "notebook"].includes(registry.sources[source]!.format)) {
+        else if (["pptx", "notebook"].includes(registry.sources[actual.source]!.format)) {
           if (!actual.mapCurrent || actual.map?.schemaVersion !== 5 || actual.map.entries.some((e: any) => e.parsedTextLineEnd > actual.lines)) {
             add(ref.offset, ref.raw, "stale", "Current typed slide/cell locations are required.");
           } else {
@@ -147,14 +161,14 @@ export async function checkReferences(root: string, documents: string[]) {
           if (/%(?![0-9a-fA-F]{2})/.test(link.target)) throw new Error("Invalid URL encoding.");
           const url = new URL(link.target);
           if (url.hostname !== "editorlm.editorlm" || url.pathname !== "/open-pdf" || url.hash) throw new Error("Unsupported local source URL.");
-          if (url.searchParams.getAll("path").length !== 1 || url.searchParams.getAll("page").length !== 1 || [...url.searchParams.keys()].some(k => !["path", "page"].includes(k))) throw new Error("Invalid or duplicate PDF parameters.");
-          // URLSearchParams has decoded exactly once. Validate UTF-8 before using its replacement-prone result.
-          for (const pair of url.search.slice(1).split("&")) decodeURIComponent(pair.replace(/\+/g, " "));
-          const source = url.searchParams.get("path")!.normalize("NFC");
-          const pageText = url.searchParams.get("page")!;
-          const page = Number(pageText);
-          if (!/^[0-9]+$/.test(pageText) || !Number.isSafeInteger(page) || page < 1 || !source.toLowerCase().endsWith(".pdf")) throw new Error("Invalid PDF source or page number.");
-          const actual = await inspect(source, link.offset, link.target);
+          if (url.username || url.password || url.port) throw new Error("Unsupported local source URL.");
+          const resolved = await resolvePdfEvidenceLink(root, url.search, registry);
+          if (resolved.status === "version_changed") { add(link.offset, link.target, "stale", resolved.reason); continue; }
+          const { relativePath: source, page } = resolved.target;
+          if (resolved.status === "path_only") { add(link.offset, link.target, "unverifiable", "Path-only evidence link: source identity and replacement cannot be verified. No document was opened."); continue; }
+          const record = registry.sources[source]!;
+          const current = record.versions[record.currentVersion];
+          const actual = await inspect(source, link.offset, link.target, { sourceId: record.sourceId, versionId: record.currentVersion, canonicalRevision: current.canonicalRevision, sourceSha256: current.sourceSha256, canonicalTextSha256: current.canonicalTextSha256 });
           if (!actual) continue;
           if (!actual.map) add(link.offset, link.target, "not_checked", "No location map; PDF pages were not opened.");
           else if (!actual.mapCurrent) add(link.offset, link.target, "stale", "Location map is stale or invalid.");

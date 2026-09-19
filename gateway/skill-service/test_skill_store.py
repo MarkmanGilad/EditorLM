@@ -32,11 +32,12 @@ class SkillStoreTests(unittest.TestCase):
                     "Do not require a separate request for a partial artifact",
                     "including partial summaries", "ordinary local search of registered processed text",
                     "Before relying on a match, read it through the managed tools",
-                    "Source-completion and embedding gates remain unchanged",
+                    "eligible for explicitly scoped embedding before review or summary completion",
                     "Separate permission to create an impairment summary",
                 ):
                     self.assertIn(clause, workflow)
                 self.assertNotIn("Only an explicitly requested partial artifact", workflow)
+                self.assertNotIn("embedding gates remain unchanged", workflow)
         for name in ("draft", "review", "evidence-review", "medical-evidence-classification",
                      "medical-committee-argument", "resolve-unclear-sources", "source-processing", "corpus"):
             body = self.store.load(f"editorlm-{name}").body
@@ -72,6 +73,25 @@ class SkillStoreTests(unittest.TestCase):
                     self.assertIn("current valid passages under the workflow passage policy", guide)
                     self.assertIn("For writing, review and research", guide)
                     self.assertNotIn("| Complete sources only |", guide)
+
+    def test_pending_mandatory_review_notice_and_early_text_eligibility_across_hosts(self) -> None:
+        for host in ("codex", "claude-code"):
+            workflow = self.store.load_project_workflow(set(), host).body
+            for clause in ("At each new writing or revision request", "one concise notice of pending mandatory reviews",
+                           "does not block writing or require extra approval", "Do not repeat it per section",
+                           "a new request requires a fresh status check and notice", "remain pending until actually resolved"):
+                self.assertIn(clause, workflow)
+            guide = self.store.load_project_tool_guide("windows", set(), host).body
+            for clause in ("without completed summaries or visual reviews", "identical provider text and model",
+                           "including overlaps", "never expands scope, saves source readiness or deletes vectors"):
+                self.assertIn(clause, guide)
+        embedding = self.store.load("editorlm-embedding").body
+        self.assertIn("pending summary, mandatory visual review or other coverage gap does not block", embedding)
+        self.assertIn("never omit the scope or add other sources", embedding)
+        self.assertNotIn("Embed only sources ready under Corpus Map", embedding)
+        resolve = self.store.load("editorlm-resolve-unclear-sources").body
+        self.assertNotIn("incomplete and unembedded", resolve)
+        self.assertIn("Deferral is not a completed review", resolve)
 
     def test_writing_and_review_readiness_remain_distinct_from_technical_checks(self) -> None:
         draft = self.store.load("editorlm-draft").body
@@ -110,11 +130,24 @@ class SkillStoreTests(unittest.TestCase):
         self.assertNotIn("omitted_by_user", loaded.body)
         self.assertNotIn("Inspect selected content through the tool guide's viewing route", reference)
         self.assertNotIn("OCR-queued", reference)
-        self.assertEqual(loaded.minimum_client_version, "2.2.47")
-        self.assertIn('OCR completion certifies transcription review, not the interpretation of charts', loaded.body)
+        self.assertEqual(loaded.minimum_client_version, "2.3.0")
+        self.assertIn('classified page scans have no separate appearance obligation', loaded.body)
+        self.assertIn('empty-output', loaded.body)
+        self.assertIn('character-noise', loaded.body)
+        self.assertIn('low-confidence-rate', loaded.body)
+        self.assertIn('only `ocr-source.py` computes', loaded.body)
+        self.assertIn('Vector drawing alone creates a visible proposal', loaded.body)
+        self.assertIn('status: "deferred"', loaded.body)
         self.assertIn('empty extraction on a page does not prove that page is blank', loaded.body)
         self.assertIn('whole_physical_page', loaded.body)
-        self.assertIn('Same-source completed appearance decisions survive OCR publication', self.store.load_project_tool_guide('windows').body)
+        self.assertIn('Same-source decisions survive OCR publication', self.store.load_project_tool_guide('windows').body)
+        self.assertIn('Extraction already publishes current OCR text and locations', loaded.body)
+        self.assertIn('node/depth limits and cycle handling', loaded.body)
+        self.assertIn('before review, retaining review reasons and pending counts', self.store.load_project_tool_guide('windows').body)
+        self.assertIn('do not by themselves block explicitly scoped embedding', self.store.load('editorlm-resolve-unclear-sources').body)
+        self.assertIn('not the current Writer or fonts', loaded.body)
+        self.assertIn('review_element_id', loaded.body)
+        self.assertIn('viewing it requires no Office installation', self.store.load_project_tool_guide('windows').body)
 
     def test_summary_waiver_contract_survives_full_skill_delivery(self) -> None:
         corpus = self.store.load("editorlm-corpus").body
@@ -161,7 +194,7 @@ class SkillStoreTests(unittest.TestCase):
         for requirement in (
             "Combined summary rules", "GENERAL_SUMMARY.md",
             "illogical, contradictory, or requires guessing",
-            "Do not ask for approval", 'mode: "agent_vision_pages"',
+            "offer a focused visual check", "Perform already approved review without asking again", 'mode: "agent_vision_pages"',
             "editorlm_submit_source_page_review", "editorlm_complete_source_review",
             "editorlm_read_source_text", "new `version`", "affected summary units",
             "editorlm_update_source_record", "new publication version",
@@ -271,7 +304,8 @@ class SkillStoreTests(unittest.TestCase):
         for name, entry in self.store.manifest["skills"].items():
             references = entry.get("includedReferences", [])
             if any(ref.endswith("source-references.md") or ref.endswith("hebrew-html.md") for ref in references) or name == "editorlm-finalize":
-                self.assertEqual(entry["minimumClientVersion"], "2.2.24" if name == "editorlm-finalize" else "2.2.47" if name == "editorlm-source-processing" else "2.2.22")
+                expected = "2.3.0"
+                self.assertEqual(entry["minimumClientVersion"], expected)
 
     def test_cleanup_preserves_tool_and_approval_contracts(self) -> None:
         guide = self.store.load_project_tool_guide("windows").body

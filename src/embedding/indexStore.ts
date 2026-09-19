@@ -5,8 +5,11 @@ import type { EmbeddingUsage } from "../gateway/embeddingInput.js";
 
 import { embeddingIndexSchemaVersion, embeddingModel, type AccountAllowanceSnapshot, type EmbeddingChunk, type EmbeddingQuote } from "./models.js";
 import { deserializeVector, serializeVector } from "./semanticRanker.js";
+import { sha256 } from "./fingerprints.js";
+import type { SourceRevision } from "../shared/sourceState.js";
 
 export interface StoredVectorChunk extends EmbeddingChunk {
+  sourceRevision: SourceRevision;
   vector: number[];
   model: string;
 }
@@ -32,12 +35,16 @@ export interface StoredReadiness {
 export class EmbeddingIndexStore {
   private readonly database: DatabaseSync;
 
-  constructor(readonly projectRoot: string) {
+  constructor(readonly projectRoot: string, readOnly = false) {
     const indexPath = path.join(projectRoot, ".editorlm", "index.sqlite");
-    fs.mkdirSync(path.dirname(indexPath), { recursive: true });
-    this.database = new DatabaseSync(indexPath);
-    this.database.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
-    try { this.initializeSchema(); } catch (error) { this.database.close(); throw error; }
+    if (!readOnly) fs.mkdirSync(path.dirname(indexPath), { recursive: true });
+    this.database = new DatabaseSync(indexPath, { readOnly });
+    try {
+      this.database.exec(`${readOnly ? "" : "PRAGMA journal_mode = WAL;"} PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;`);
+      if (readOnly) {
+        if (Number(this.getMetadata("schema_version")) !== embeddingIndexSchemaVersion) throw new Error("Unsupported pre-release local index. Use a new test project; existing source files are unchanged.");
+      } else this.initializeSchema();
+    } catch (error) { this.database.close(); throw error; }
   }
 
   close(): void {
@@ -102,28 +109,52 @@ export class EmbeddingIndexStore {
     return Boolean(this.database.prepare("SELECT 1 FROM vectors WHERE chunk_id = ? AND model = ?").get(chunk.id, model));
   }
 
+  /** Vector input identity excludes source version, occurrence and coordinates.
+   * Reuse only exact provider text and model; callers publish current metadata. */
+  reusableVectorForChunk(chunk: EmbeddingChunk, model = embeddingModel): number[] | undefined {
+    const row = (this.database.prepare(`SELECT vector_blob, dimensions FROM vector_inputs
+      WHERE text_fingerprint=? AND text=? AND model=?`).get(chunk.textFingerprint, chunk.text, model)
+      ?? this.database.prepare(`SELECT v.vector_blob, v.dimensions FROM chunks c
+      JOIN vectors v ON v.chunk_id=c.chunk_id
+      WHERE c.text_fingerprint=? AND c.text=? AND v.model=? LIMIT 1`)
+      .get(chunk.textFingerprint, chunk.text, model)) as { vector_blob: Uint8Array; dimensions: number } | undefined;
+    if (!row) return undefined;
+    const vector = deserializeVector(row.vector_blob);
+    if (vector.length !== row.dimensions || !vector.every(Number.isFinite)) throw new Error("Stored embedding vector is invalid.");
+    return vector;
+  }
+
   vectorForChunk(chunkId: string, model = embeddingModel): number[] | undefined {
     const row = this.database.prepare("SELECT vector_blob FROM vectors WHERE chunk_id=? AND model=?").get(chunkId, model) as { vector_blob?: Uint8Array } | undefined;
     return row?.vector_blob ? deserializeVector(row.vector_blob) : undefined;
   }
 
-  replaceSourceVectors(sourcePath: string, sourceFingerprint: string, chunks: readonly EmbeddingChunk[], vectors: readonly number[][]): void {
+  replaceSourceVectors(sourcePath: string, sourceFingerprint: string, chunks: readonly EmbeddingChunk[], vectors: readonly number[][], revision: SourceRevision): void {
     if (chunks.length !== vectors.length) throw new Error("Embedding vector count does not match the chunk count.");
+    if (!revision?.sourceId || !/^v[1-9]\d*$/.test(revision.versionId) || !/^[a-f0-9]{64}$/.test(revision.sourceSha256)
+      || !Number.isSafeInteger(revision.canonicalRevision) || revision.canonicalRevision < 1) throw new Error("Embedding publication requires a registered source revision.");
+    if (chunks.some(chunk => chunk.sourcePath !== sourcePath || chunk.sourceFingerprint !== sourceFingerprint)) throw new Error("Embedding chunks do not match their publication source.");
     this.database.exec("BEGIN IMMEDIATE");
     try {
       const retainedIds = new Set(chunks.map((chunk) => chunk.id));
-      const oldIds = (this.database.prepare("SELECT chunk_id FROM chunks WHERE source_path=?").all(sourcePath) as Array<{ chunk_id: string }>);
+      if (retainedIds.size !== chunks.length) throw new Error("Duplicate embedding occurrence identities.");
+      for (const chunk of chunks) {
+        const owner = this.database.prepare("SELECT source_id FROM chunks WHERE chunk_id=?").get(chunk.id) as { source_id: string } | undefined;
+        if (owner && owner.source_id !== revision.sourceId) throw new Error("An embedding occurrence belongs to a different source identity.");
+      }
+      const oldIds = (this.database.prepare("SELECT chunk_id FROM chunks WHERE source_id=?").all(revision.sourceId) as Array<{ chunk_id: string }>);
       for (const old of oldIds) {
         if (!retainedIds.has(String(old.chunk_id))) this.database.prepare("DELETE FROM chunks WHERE chunk_id=?").run(String(old.chunk_id));
       }
-      this.database.prepare(`INSERT INTO sources (source_path, source_fingerprint, indexed_at, model)
-        VALUES (?, ?, ?, ?) ON CONFLICT(source_path) DO UPDATE SET source_fingerprint=excluded.source_fingerprint,
-        indexed_at=excluded.indexed_at, model=excluded.model`).run(sourcePath, sourceFingerprint, new Date().toISOString(), embeddingModel);
+      this.database.prepare(`INSERT INTO sources (source_id, source_path, source_revision_json, source_fingerprint, indexed_at, model)
+        VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(source_id) DO UPDATE SET source_path=excluded.source_path,
+        source_revision_json=excluded.source_revision_json, source_fingerprint=excluded.source_fingerprint,
+        indexed_at=excluded.indexed_at, model=excluded.model`).run(revision.sourceId, sourcePath, JSON.stringify(revision), sourceFingerprint, new Date().toISOString(), embeddingModel);
       const chunkInsert = this.database.prepare(`INSERT INTO chunks
-        (chunk_id, source_path, source_fingerprint, ordinal, text, text_fingerprint, line_start, line_end, source_locations_json,
+        (chunk_id, source_id, source_path, source_fingerprint, ordinal, text, text_fingerprint, line_start, line_end, source_locations_json,
          page_start, page_end, pages_json, page_spans_json, input_tokens)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(chunk_id) DO UPDATE SET source_fingerprint=excluded.source_fingerprint, ordinal=excluded.ordinal,
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(chunk_id) DO UPDATE SET source_path=excluded.source_path, source_fingerprint=excluded.source_fingerprint, ordinal=excluded.ordinal,
         text=excluded.text, text_fingerprint=excluded.text_fingerprint, line_start=excluded.line_start,
         line_end=excluded.line_end, source_locations_json=excluded.source_locations_json,
         page_start=excluded.page_start, page_end=excluded.page_end, pages_json=excluded.pages_json,
@@ -133,7 +164,7 @@ export class EmbeddingIndexStore {
         VALUES (?, ?, ?, ?, ?) ON CONFLICT(chunk_id) DO UPDATE SET model=excluded.model, dimensions=excluded.dimensions,
         vector_blob=excluded.vector_blob, created_at=excluded.created_at`);
       chunks.forEach((chunk, index) => {
-        chunkInsert.run(chunk.id, chunk.sourcePath, chunk.sourceFingerprint, chunk.ordinal, chunk.text, chunk.textFingerprint,
+        chunkInsert.run(chunk.id, revision.sourceId, chunk.sourcePath, chunk.sourceFingerprint, chunk.ordinal, chunk.text, chunk.textFingerprint,
           chunk.lineStart, chunk.lineEnd, JSON.stringify(chunk.sourceLocations), chunk.pageStart ?? null, chunk.pageEnd ?? null,
           JSON.stringify(chunk.pages ?? []), JSON.stringify(chunk.pageSpans ?? []), chunk.inputTokens);
         vectorInsert.run(chunk.id, embeddingModel, vectors[index]!.length, serializeVector(vectors[index]!), new Date().toISOString());
@@ -147,14 +178,31 @@ export class EmbeddingIndexStore {
 
   allVectors(scope?: readonly string[]): StoredVectorChunk[] {
     const where = scope?.length ? `WHERE c.source_path IN (${scope.map(() => "?").join(",")})` : "";
-    const rows = this.database.prepare(`SELECT c.*, v.model, v.vector_blob FROM chunks c JOIN vectors v ON v.chunk_id=c.chunk_id ${where}`)
+    const rows = this.database.prepare(`SELECT c.*, s.source_revision_json, v.model, v.vector_blob FROM chunks c
+      JOIN sources s ON s.source_id=c.source_id JOIN vectors v ON v.chunk_id=c.chunk_id ${where}`)
       .all(...(scope ?? [])) as Record<string, unknown>[];
-    return rows.map((row) => ({ ...rowToChunk(row), model: String(row.model), vector: deserializeVector(row.vector_blob as Uint8Array) }));
+    return rows.map((row) => ({ ...rowToChunk(row), sourceRevision: parseJson<SourceRevision>(row.source_revision_json), model: String(row.model), vector: deserializeVector(row.vector_blob as Uint8Array) }));
   }
 
-  indexedSources(): Array<{ sourcePath: string; sourceFingerprint: string }> {
-    return (this.database.prepare("SELECT source_path, source_fingerprint FROM sources ORDER BY source_path").all() as Record<string, unknown>[])
-      .map((row) => ({ sourcePath: String(row.source_path), sourceFingerprint: String(row.source_fingerprint) }));
+  indexedSources(): Array<{ sourcePath: string; sourceFingerprint: string; sourceRevision: SourceRevision }> {
+    return (this.database.prepare("SELECT source_path, source_fingerprint, source_revision_json FROM sources ORDER BY source_path, source_id").all() as Record<string, unknown>[])
+      .map((row) => ({ sourcePath: String(row.source_path), sourceFingerprint: String(row.source_fingerprint), sourceRevision: parseJson<SourceRevision>(row.source_revision_json) }));
+  }
+
+  /** Caller holds the registry lock and has verified the current canonical artifacts. */
+  relocateSource(revision: SourceRevision, sourcePath: string): boolean {
+    this.database.exec("BEGIN IMMEDIATE");
+    try {
+      const row = this.database.prepare("SELECT source_revision_json, source_path FROM sources WHERE source_id=?").get(revision.sourceId) as Record<string, unknown> | undefined;
+      if (!row) { this.database.exec("COMMIT"); return false; }
+      const saved = parseJson<SourceRevision>(row.source_revision_json);
+      if (saved.versionId !== revision.versionId || saved.sourceSha256 !== revision.sourceSha256 || saved.canonicalRevision !== revision.canonicalRevision
+        || row.source_path === sourcePath) { this.database.exec("COMMIT"); return false; }
+      this.database.prepare("UPDATE sources SET source_path=? WHERE source_id=?").run(sourcePath, revision.sourceId);
+      this.database.prepare("UPDATE chunks SET source_path=? WHERE source_id=?").run(sourcePath, revision.sourceId);
+      this.database.prepare("DELETE FROM readiness_cache WHERE source_path IN (?, ?)").run(String(row.source_path), sourcePath);
+      this.database.exec("COMMIT"); return true;
+    } catch (error) { this.database.exec("ROLLBACK"); throw error; }
   }
 
   saveJobBatch(batch: StoredJobBatch): void {
@@ -185,33 +233,18 @@ export class EmbeddingIndexStore {
     if (chunks.length !== vectors.length || chunks.map((chunk) => chunk.id).join("\0") !== batch.chunkIds.join("\0")) {
       throw new Error("Embedding batch vectors do not match the persisted request membership.");
     }
+    if (chunks.some(chunk => chunk.textFingerprint !== sha256(chunk.text))) throw new Error("Embedding input fingerprint mismatch.");
     this.database.exec("BEGIN IMMEDIATE");
     try {
-      const sourceFingerprints = new Map(chunks.map((chunk) => [chunk.sourcePath, chunk.sourceFingerprint]));
-      for (const [sourcePath, sourceFingerprint] of sourceFingerprints) {
-        this.database.prepare(`INSERT INTO sources (source_path, source_fingerprint, indexed_at, model)
-          VALUES (?, ?, ?, ?) ON CONFLICT(source_path) DO UPDATE SET source_fingerprint=excluded.source_fingerprint,
-          indexed_at=excluded.indexed_at, model=excluded.model`)
-          .run(sourcePath, sourceFingerprint, new Date().toISOString(), embeddingModel);
-      }
-      const chunkInsert = this.database.prepare(`INSERT INTO chunks
-        (chunk_id, source_path, source_fingerprint, ordinal, text, text_fingerprint, line_start, line_end, source_locations_json,
-         page_start, page_end, pages_json, page_spans_json, input_tokens)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(chunk_id) DO UPDATE SET source_fingerprint=excluded.source_fingerprint, ordinal=excluded.ordinal,
-        text=excluded.text, text_fingerprint=excluded.text_fingerprint, line_start=excluded.line_start,
-        line_end=excluded.line_end, source_locations_json=excluded.source_locations_json,
-        page_start=excluded.page_start, page_end=excluded.page_end, pages_json=excluded.pages_json,
-        page_spans_json=excluded.page_spans_json,
-        input_tokens=excluded.input_tokens`);
-      const vectorInsert = this.database.prepare(`INSERT INTO vectors (chunk_id, model, dimensions, vector_blob, created_at)
-        VALUES (?, ?, ?, ?, ?) ON CONFLICT(chunk_id) DO UPDATE SET model=excluded.model, dimensions=excluded.dimensions,
-        vector_blob=excluded.vector_blob, created_at=excluded.created_at`);
+      // Durable paid input results are independent of evidence occurrences.
+      // Until final guarded publication, an interrupted or stale job must not
+      // replace source fingerprints, locations or searchable chunks.
+      const insert = this.database.prepare(`INSERT INTO vector_inputs
+        (model, text_fingerprint, text, dimensions, vector_blob, created_at)
+        VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(model, text_fingerprint) DO NOTHING`);
       chunks.forEach((chunk, index) => {
-        chunkInsert.run(chunk.id, chunk.sourcePath, chunk.sourceFingerprint, chunk.ordinal, chunk.text, chunk.textFingerprint,
-          chunk.lineStart, chunk.lineEnd, JSON.stringify(chunk.sourceLocations), chunk.pageStart ?? null, chunk.pageEnd ?? null,
-          JSON.stringify(chunk.pages ?? []), JSON.stringify(chunk.pageSpans ?? []), chunk.inputTokens);
-        vectorInsert.run(chunk.id, embeddingModel, vectors[index]!.length, serializeVector(vectors[index]!), new Date().toISOString());
+        insert.run(embeddingModel, chunk.textFingerprint, chunk.text, vectors[index]!.length,
+          serializeVector(vectors[index]!), new Date().toISOString());
       });
       this.saveJobBatch({ ...batch, status: "completed", actualTokens: usage.totalTokens, usageBasis: usage.basis, chargedTokens: usage.chargedTokens });
       this.database.exec("COMMIT");
@@ -291,18 +324,25 @@ export class EmbeddingIndexStore {
     if (version && Number(version) !== embeddingIndexSchemaVersion) throw new Error("Unsupported pre-release local index. Use a new test project; existing source files are unchanged.");
     this.database.exec(`
       CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS sources (source_path TEXT PRIMARY KEY, source_fingerprint TEXT NOT NULL, indexed_at TEXT NOT NULL, model TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS sources (source_id TEXT PRIMARY KEY, source_path TEXT NOT NULL, source_revision_json TEXT NOT NULL, source_fingerprint TEXT NOT NULL, indexed_at TEXT NOT NULL, model TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS sources_path ON sources(source_path);
       CREATE TABLE IF NOT EXISTS chunks (
-        chunk_id TEXT PRIMARY KEY, source_path TEXT NOT NULL REFERENCES sources(source_path) ON DELETE CASCADE,
+        chunk_id TEXT PRIMARY KEY, source_id TEXT NOT NULL REFERENCES sources(source_id) ON DELETE CASCADE, source_path TEXT NOT NULL,
         source_fingerprint TEXT NOT NULL, ordinal INTEGER NOT NULL, text TEXT NOT NULL, text_fingerprint TEXT NOT NULL,
         line_start INTEGER NOT NULL, line_end INTEGER NOT NULL, source_locations_json TEXT NOT NULL,
         page_start INTEGER, page_end INTEGER, pages_json TEXT NOT NULL DEFAULT '[]', page_spans_json TEXT NOT NULL DEFAULT '[]',
         input_tokens INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS chunks_source ON chunks(source_path, ordinal);
+      CREATE INDEX IF NOT EXISTS chunks_text_fingerprint ON chunks(text_fingerprint);
       CREATE TABLE IF NOT EXISTS vectors (
         chunk_id TEXT PRIMARY KEY REFERENCES chunks(chunk_id) ON DELETE CASCADE, model TEXT NOT NULL,
         dimensions INTEGER NOT NULL, vector_blob BLOB NOT NULL, created_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS vector_inputs (
+        model TEXT NOT NULL, text_fingerprint TEXT NOT NULL, text TEXT NOT NULL,
+        dimensions INTEGER NOT NULL, vector_blob BLOB NOT NULL, created_at TEXT NOT NULL,
+        PRIMARY KEY(model, text_fingerprint)
       );
       CREATE TABLE IF NOT EXISTS quotes (
         quote_id TEXT PRIMARY KEY, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, status TEXT NOT NULL,

@@ -42,13 +42,17 @@ test("exact locations map both ways, including empty lines and cross-page ranges
   assert.deepEqual(read.lines[3]!.locations, []);
   assert.equal(read.lines[1]!.text, "2: ");
   assert.equal((read.lines[4]!.locations[0] as any).sourceLocation, "page[2]");
-  assert.match((read.lines[4]!.locations[0] as any).link, /page=2$/);
+  const pageLink = new URL((read.lines[4]!.locations[0] as any).link);
+  assert.equal(pageLink.searchParams.get("page"), "2");
+  assert.equal(pageLink.searchParams.get("sourceId"), read.version.sourceId);
+  assert.equal(pageLink.searchParams.get("versionId"), read.version.versionId);
+  assert.equal(pageLink.searchParams.get("canonicalRevision"), String(read.version.canonicalRevision));
   assert.deepEqual((await readSourceText(root, source, { line_start: 5, line_end: 5 })).lines[0]!.locations, read.lines[4]!.locations);
   await assert.rejects(readSourceText(root, source, { location: "page[99]" }), /not found/);
   await assert.rejects(readSourceText(root, source, { line_start: 9 }), /outside/);
 });
 
-test("an incomplete source permits current mapped passages without opening its embedding gate", async t => {
+test("an incomplete source permits current mapped passages and explicitly scoped embedding", async t => {
   const { root, source } = await fixture(t);
   await fs.writeFile(path.join(root, "AGENTS.md"), "Test project");
   await fs.writeFile(path.join(root, ".editorlm/PROJECT_MAP.md"), "Test project map");
@@ -61,7 +65,8 @@ test("an incomplete source permits current mapped passages without opening its e
   assert.equal((match.lines[0]!.locations[0] as any).sourceLocation, "page[1]");
   const checked = await readSourceText(root, source, { line_start: 1, line_end: 1, version: match.version });
   assert.deepEqual(checked.version, match.version);
-  await assert.rejects(loadEmbeddableSources(root, [source]), /not complete or current/);
+  assert.equal((await loadEmbeddableSources(root, [source]))[0]?.relativePath, source);
+  assert.equal((await readSourceRegistry(root)).sources[source]!.lastProcessed.ocrUnresolvedCount, 1);
   await fs.writeFile(path.join(root, source), "changed original");
   await assert.rejects(readSourceText(root, source, { line_start: 1, line_end: 1, version: match.version }), /version changed/);
 });
@@ -256,9 +261,24 @@ for page,text in enumerate(['','Visible middle page',''],1):
  pages.append({'page':page,'mode':'selectable','rawTextPath':raw.relative_to(root).as_posix()})
 manifest={'sourcePath':source,'sourceFingerprint':m.file_fingerprint(original),'pages':pages,'engineVersion':'fixture','runtimeSignature':'fixture','languages':'eng'}
 (ocr/'manifest.json').write_text(json.dumps(manifest));(ocr/'review-queue.json').write_text('{"items":[]}')
-registry=json.loads((root/'.editorlm/state/source-registry.json').read_text())
-m.complete_review(root,source,original,registry)`;
+`;
   await promisify(execFile)("python", ["-c", script, path.resolve("resources/project-shell/tools"), root, source]);
+  await processBasicTextSource(root, source);
+  const publish = `import importlib.util,sys,json
+from pathlib import Path
+tools=Path(sys.argv[1]);sys.path.insert(0,str(tools))
+spec=importlib.util.spec_from_file_location('ocr',tools/'ocr-source.py');m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+root=Path(sys.argv[2]);source=sys.argv[3]
+registry_path=root/'.editorlm/state/source-registry.json';registry=m.read_registry(registry_path)
+ocr=root/'.editorlm/processed'/m.artifact_id(source)/'ocr'
+binding=m.source_content_binding(registry['sources'][source])
+manifest=json.loads((ocr/'manifest.json').read_text());manifest['sourceBinding']=binding
+(ocr/'manifest.json').write_text(json.dumps(manifest))
+(ocr/'review-queue.json').write_text(json.dumps(dict(sourcePath=source,sourceBinding=binding,items=[])))
+registry['sources'][source]['ocrPending']=dict(reviewQueuePath=(ocr/'review-queue.json').relative_to(root).as_posix())
+registry_path.write_text(json.dumps(registry))
+m.complete_review(root,source,root/source,registry)`;
+  await promisify(execFile)("python", ["-c", publish, path.resolve("resources/project-shell/tools"), root, source]);
   const middle = await readSourceText(root, source, {location: "page[2]"});
   assert.equal(middle.lines[0]!.line, 3);
   assert.equal(middle.lines[0]!.text, "3: Visible middle page");

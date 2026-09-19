@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 
 test("RTF text destinations, encodings, logical provenance and malformed-input rejection", async () => {
   const result = await promisify(execFile)("python", ["-B", "test/rtf_extraction_test.py"], { timeout: 30_000 });
-  assert.match(result.stderr, /Ran 5 tests/);
+  assert.match(result.stderr, /Ran 8 tests/);
   assert.match(result.stderr, /OK/);
 });
 

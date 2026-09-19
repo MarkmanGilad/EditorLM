@@ -17,27 +17,28 @@ import { readSourceText } from "../src/sources/sourceText.js";
 import { submitVisualReview } from "../src/sources/visualReview.js";
 const exec = promisify(execFile);
 
-test("RTF preserved destinations retain logical locations and require explicit coverage before embedding", async () => {
+test("RTF preserved destinations retain logical locations and keep completion separate from usable text", async () => {
   const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-rtf-coverage-"));
   const source = "sources/notes.rtf";
   try {
     await initializeTestProject(root, { conversation: "English", artifact: "English" });
     const raw = String.raw`{\rtf1\ansi\ansicpg1255 Body{\header Header evidence}{\footnote Footnote evidence}{\*\annotation Annotation evidence}{\field{\*\fldinst DATE}{\fldrslt Stored field result}}\par Hebrew: \'f9\'ec\'e5\'ed}`;
     await fs.writeFile(path.join(root, source), raw, "ascii");
+    await processBasicTextSource(root, source);
     await exec("python", [path.join(root, ".editorlm/tools/extract-source.py"), "--project-root", root, "--source", source]);
     const r = (await readSourceRegistry(root)).sources[source]!;
-    assert.equal(r.lastProcessed.processorVersion, 3);
-    assert.equal(r.lastProcessed.coverage.adapter, "rtf:3");
+    assert.equal(r.lastProcessed.processorVersion, 4);
+    assert.equal(r.lastProcessed.coverage.adapter, "rtf:4");
     assert.equal(validCoverage({ ...r.lastProcessed.coverage, adapter: "rtf:2" }, "rtf"), false);
     const map = JSON.parse(await fs.readFile(path.join(root, r.lastProcessed.locationMapPath), "utf8"));
-    assert.equal(map.rtfInventory.version, 3);
+    assert.equal(map.rtfInventory.version, 4);
     for (const [destination, text] of [["header", "Header evidence"], ["footnote", "Footnote evidence"], ["annotation", "Annotation evidence"], ["fldrslt", "Stored field result"]]) {
       const entry = map.entries.find((e: any) => e.rtfDestination.startsWith(destination + "["));
       assert.ok(entry);
       assert.ok(JSON.stringify(await readSourceText(root, source, { location: entry.sourceLocation })).includes(text!));
       assert.equal(entry.pageNumber, undefined);
     }
-    await assert.rejects(loadEmbeddableSources(root, [source]), /not complete/);
+    assert.ok((await loadEmbeddableSources(root, [source]))[0]!.text.trim());
     const q = await request(root, source);
     q.domains = q.domains.map((d: any) => ({ ...d, basis: "Compared all text destinations against this complete synthetic RTF; no embedded objects or font switching; layout not material to these text assertions.", canonicalRanges: [[1, r.lastProcessed.lineCount]] }));
     await submitSourceCoverage(root, source, q);
@@ -48,28 +49,30 @@ test("RTF preserved destinations retain logical locations and require explicit c
     const canonical = await fs.readFile(path.join(root, r.lastProcessed.parsedTextPath));
     const mapBytes = await fs.readFile(path.join(root, r.lastProcessed.locationMapPath));
     await fs.writeFile(path.join(root, source), String.raw`{\rtf1 truncated`, "ascii");
+    await processBasicTextSource(root, source);
     await assert.rejects(exec("python", [path.join(root, ".editorlm/tools/extract-source.py"), "--project-root", root, "--source", source]), /Unbalanced RTF/);
     const failed = (await readSourceRegistry(root)).sources[source]!;
     assert.equal(failed.lastAttempt.outcome, "failed");
-    assert.equal(failed.lastProcessed.parsedTextPath, r.lastProcessed.parsedTextPath);
+    assert.equal(failed.versions.v1.parsedTextPath, r.lastProcessed.parsedTextPath, "the earlier canonical publication remains in its original version history");
     assert.deepEqual(await fs.readFile(path.join(root, r.lastProcessed.parsedTextPath)), canonical);
     assert.deepEqual(await fs.readFile(path.join(root, r.lastProcessed.locationMapPath)), mapBytes);
-    await assert.rejects(loadEmbeddableSources(root, [source]), /not complete/);
+    await assert.rejects(loadEmbeddableSources(root, [source]), /Canonical text is unavailable/);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
-test("UTF-16 CSV publishes multiline record locations and invalidates legacy coverage before embedding", async () => {
+test("UTF-16 CSV publishes multiline record locations and keeps text usable when coverage requires renewal", async () => {
   const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-csv-coverage-"));
   const source = "sources/hebrew.csv";
   try {
     await initializeTestProject(root, { conversation: "English", artifact: "English" });
     const original = Buffer.from('\ufeffname,value\r\n"שלום\r\nעולם",0012\r\n', "utf16le");
     await fs.writeFile(path.join(root, source), original);
+    await processBasicTextSource(root, source);
     await exec("python", [path.join(root, ".editorlm/tools/extract-source.py"), "--project-root", root, "--source", source]);
     const page = await readSourceText(root, source, { location: "row[2]" });
     assert.match(JSON.stringify(page), /שלום/);
     assert.match(JSON.stringify(page), /עולם \| 0012/);
-    await assert.rejects(loadEmbeddableSources(root, [source]), /not complete/);
+    assert.ok((await loadEmbeddableSources(root, [source]))[0]!.text.trim());
     await submitSourceCoverage(root, source, await request(root, source));
     await summarize(root, source);
     const corpus = await loadEmbeddableSources(root, [source]);
@@ -79,7 +82,7 @@ test("UTF-16 CSV publishes multiline record locations and invalidates legacy cov
     assert.equal(coverage.adapter, "csv:2");
     coverage.adapter = "csv:1";
     await saveSourceRegistry(root, registry);
-    await assert.rejects(loadEmbeddableSources(root, [source]), /not complete/);
+    assert.ok((await loadEmbeddableSources(root, [source]))[0]!.text.trim());
     assert.equal((await readSourceRegistry(root)).sources[source]!.lastProcessed.coverage.adapter, "csv:1");
     assert.deepEqual(await fs.readFile(path.join(root, source)), original);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
@@ -101,7 +104,7 @@ async function request(root: string, source: string, id = "review-1") {
     scope, tool, domains: coverageDomains[record.format]!.map(d => row(d)), results: [] as any[] };
 }
 
-for (const [format, content, currentVersion] of [["csv", "name,value\na,1", 2], ["rtf", String.raw`{\rtf1\ansi Current text}`, 3]] as const) {
+for (const [format, content, currentVersion] of [["csv", "name,value\na,1", 2], ["rtf", String.raw`{\rtf1\ansi Current text}`, 4]] as const) {
   test(`${format} obsolete extraction cannot renew coverage even without an old coverage record`, async () => {
     const source = `sources/legacy.${format}`, root = await fixture(source, content);
     try {
@@ -151,11 +154,12 @@ p=d.add_paragraph(v[1]);bidi=OxmlElement('w:bidi');p._p.get_or_add_pPr().append(
 table=d.add_table(rows=1,cols=2);table.cell(0,0).text='MERGED CELL';table.cell(0,0).merge(table.cell(0,1))
 d.save(sys.argv[1])`, path.join(root, source), JSON.stringify([heading, body])]);
     const original = await fs.readFile(path.join(root, source));
+    await processBasicTextSource(root, source);
     await exec('python', [path.join(root, '.editorlm/tools/extract-source.py'), '--project-root', root, '--source', source]);
     const service = new ManagedToolService(root, async () => { throw new Error('No provider call expected'); });
     const queue = await service.getSourceReviewQueue(source, 'all', { item_type: 'visual' });
     assert.equal(queue.occurrenceCount, 0);
-    await assert.rejects(loadEmbeddableSources(root, [source]), /not complete/);
+    assert.ok((await loadEmbeddableSources(root, [source]))[0]!.text.trim());
     const record = (await readSourceRegistry(root)).sources[source]!;
     const text = await fs.readFile(path.join(root, record.lastProcessed.parsedTextPath), 'utf8');
     assert.ok(text.includes(heading)); assert.ok(text.includes(body));
@@ -187,13 +191,14 @@ s.write(2,0,datetime.datetime(2026,9,17),xlwt.easyxf(num_format_str='YYYY-MM-DD'
 h=w.add_sheet('Hidden'); h.visibility=1; h.write(0,0,'hidden evidence')
 w.save(sys.argv[1])`, path.join(root, source)]);
     const original = await fs.readFile(path.join(root, source));
+    await processBasicTextSource(root, source);
     await exec("python", [path.join(root, ".editorlm/tools/extract-source.py"), "--project-root", root, "--source", source]);
     const record = (await readSourceRegistry(root)).sources[source]!;
     assert.ok(record.lastProcessed.coverage.domains.every((d: any) => d.status === "pending"));
     assert.match(record.lastProcessed.coverage.domains.find((d: any) => d.id === "structure").note, /Legacy XLS.*OOXML/);
     assert.match(JSON.stringify(await readSourceText(root, source, { location: "Hidden!A1" })), /hidden evidence/);
     await assert.rejects(summarize(root, source), /Completion requires/);
-    await assert.rejects(loadEmbeddableSources(root, [source]), /not complete/);
+    assert.ok((await loadEmbeddableSources(root, [source]))[0]!.text.trim());
     // Read the actual binary workbook and its formatting independently of the extractor.
     const inspected = await exec("python", ["-c", `import sys,json,xlrd
 w=xlrd.open_workbook(sys.argv[1],formatting_info=True); s=w.sheet_by_name('Data')
@@ -243,7 +248,7 @@ test("opaque registration is metadata-only; alternative results publish once and
     await fs.appendFile(path.join(root, r.lastProcessed.parsedTextPath), "tampered");
     assert.equal(await sourceComplete(root, source, r), false);
     await assert.rejects(submitSourceCoverage(root, source, q), /changed/);
-    await assert.rejects(loadEmbeddableSources(root, [source]), /not complete/);
+    await assert.rejects(loadEmbeddableSources(root, [source]), /Source text version changed/);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
@@ -256,7 +261,7 @@ test("status, estimate and repeated managed-source reads cannot create or renew 
     const service = new ManagedToolService(root, async () => {});
     for (let i = 0; i < 2; i++) {
       assert.notEqual((await service.sourceProcessingStatus(source)).sources[0]!.state, "complete");
-      await assert.rejects(service.estimateEmbeddingTokens([source]), /not complete or current/);
+      assert.ok((await service.estimateEmbeddingTokens([source])).inputTokens > 0);
       assert.equal((await readCorpusProcessingStatus(root)).processedSources, 0);
       assert.equal((await readSourceRegistry(root)).sources[source]!.lastProcessed.coverage, undefined);
     }
@@ -268,7 +273,7 @@ test("status, estimate and repeated managed-source reads cannot create or renew 
     await saveSourceRegistry(root, current);
     for (let i = 0; i < 2; i++) {
       assert.notEqual((await service.sourceProcessingStatus(source)).sources[0]!.state, "complete");
-      await assert.rejects(service.estimateEmbeddingTokens([source]), /not complete or current/);
+      assert.ok((await service.estimateEmbeddingTokens([source])).inputTokens > 0);
       assert.equal((await readSourceRegistry(root)).sources[source]!.lastProcessed.coverage.adapter, "text:999");
     }
   } finally { await fs.rm(root, { recursive: true, force: true }); }
@@ -355,7 +360,7 @@ test("Excel chart XML data can be published but cannot bypass a pending visual o
       text: `Single bar chart uses ${alternative.stdout.trim()}; source cell A2 is 7.`, verification: "Checked all chart series against extracted cells and OOXML relationships", limitations: "No rendering; simple fixture has no color or layout-dependent claim" }];
     await submitSourceCoverage(root, source, q);
     await assert.rejects(summarize(root, source), /Completion requires/);
-    await assert.rejects(loadEmbeddableSources(root, [source]), /not complete/);
+    assert.ok((await loadEmbeddableSources(root, [source]))[0]!.text.trim());
     const updated = (await readSourceRegistry(root)).sources[source]!;
     assert.equal(updated.lastProcessed.visualCoverage.pendingCount, 1);
     assert.equal(updated.lastProcessed.xlsxInventoryBinding.version, 1);
@@ -385,6 +390,7 @@ p._p.append(parse_xml('<w:r xmlns:w="http://schemas.openxmlformats.org/wordproce
 d.save(sys.argv[1])`, path.join(root, source)]);
         await processBasicTextSource(root, source);
       }
+      await processBasicTextSource(root, source);
       await exec('python', [path.join(root, '.editorlm/tools/extract-source.py'), '--project-root', root, '--source', source]);
       const r = (await readSourceRegistry(root)).sources[source]!;
       const extracted = await fs.readFile(path.join(root, r.lastProcessed.parsedTextPath), 'utf8');
@@ -417,7 +423,7 @@ d.save(sys.argv[1])`, path.join(root, source)]);
       assert.equal(textDomain.presence, 'unknown');
       assert.equal(textDomain.basis, undefined);
       assert.match(textDomain.note, /publish missing text/);
-      assert.equal(coverage.adapter, `${format}:${format === "docx" ? 7 : 3}`);
+      assert.equal(coverage.adapter, `${format}:${format === "docx" ? 7 : 4}`);
       if (format === "rtf") assert.match(extracted, /FOOTNOTE_FINDING/);
       assert.equal(validCoverage(coverage, format), true);
       const legacy = { ...coverage, adapter: `${format}:1` };
@@ -428,7 +434,7 @@ d.save(sys.argv[1])`, path.join(root, source)]);
       q.domains = coverage.domains.map((d: any) => d.id === 'text' ? d : row(d.id));
       assert.equal((await submitSourceCoverage(root, source, q)).coverageComplete, false);
       await assert.rejects(summarize(root, source), /Completion requires/);
-      await assert.rejects(loadEmbeddableSources(root, [source]), /not complete/);
+      assert.ok((await loadEmbeddableSources(root, [source]))[0]!.text.trim());
       if (format === 'docx') {
         const service = new ManagedToolService(root, async () => {});
         const queue = await service.getSourceReviewQueue(source, 'all', { item_type: 'visual' });
@@ -475,7 +481,9 @@ d.save(sys.argv[1])`, path.join(root, source)]);
         assert.equal((await service.getSourceReviewQueue(source, 'all', { item_type: 'visual', view: 'history' })).items.length, 1);
         const snapshot = await fs.readFile(path.join(root, saved.derivativePath));
         await fs.writeFile(path.join(root, saved.derivativePath), 'changed');
-        await assert.rejects(service.getSourceReviewQueue(source, 'all', { item_type: 'visual' }), /review evidence changed/);
+        const unavailable = await service.getSourceReviewQueue(source, 'unresolved', { item_type: 'visual' });
+        assert.equal(unavailable.items.length, 1);
+        assert.equal(unavailable.items[0].evidenceUnavailable, true);
         await fs.writeFile(path.join(root, saved.derivativePath), snapshot);
 
         const registry = await readSourceRegistry(root);
@@ -506,6 +514,7 @@ test('HTML static text is retained while every object remains an independent com
   const source = 'sources/static.html';
   const root = await fixture(source, '<html><body><div>BEFORE<p>PARA</p>AFTER</div><section>SECTION</section><span>SPAN</span><img src="local.png" alt="ALT"><svg><title>SVG</title><rect/></svg></body></html>');
   try {
+    await processBasicTextSource(root, source);
     await exec('python', [path.join(root, '.editorlm/tools/extract-source.py'), '--project-root', root, '--source', source]);
     let record = (await readSourceRegistry(root)).sources[source]!;
     const output = await fs.readFile(path.join(root, record.lastProcessed.parsedTextPath), 'utf8');
@@ -521,17 +530,22 @@ test('HTML static text is retained while every object remains an independent com
     const parity = await exec('python', ['-c', "import sys,json;sys.path.insert(0,'resources/project-shell/tools');from source_coverage import valid_coverage;print(json.dumps([valid_coverage(c,'html') for c in json.loads(sys.argv[1])]))", JSON.stringify(cases)]);
     assert.deepEqual(cases.map(value => validCoverage(value, 'html')), [true, false, false, false, false]);
     assert.deepEqual(JSON.parse(parity.stdout), [true, false, false, false, false]);
-    let q = await request(root, source, 'html-presentation');
+    let q: any = await request(root, source, 'html-presentation');
     q.domains = c.domains.map((d: any) => d.domain === 'objects' || d.id === 'text' ? d
       : { ...d, status: 'not_material', presence: 'present', scanned: true, basis: 'Synthetic fixture inspected: no styles; local reference does not add text. Object interpretation is still pending.' });
     assert.equal((await submitSourceCoverage(root, source, q)).coverageComplete, false);
     await assert.rejects(summarize(root, source), /Completion requires/);
-    await assert.rejects(loadEmbeddableSources(root, [source]), /not complete/);
+    assert.ok((await loadEmbeddableSources(root, [source]))[0]!.text.trim());
     q = await request(root, source, 'html-omit-object');
     record = (await readSourceRegistry(root)).sources[source]!;
     q.domains = record.lastProcessed.coverage.domains.filter((d: any) => d.id !== objects[1].id);
     await assert.rejects(submitSourceCoverage(root, source, q), /Keep every existing coverage item/);
     q = await request(root, source, 'html-first-object');
+    const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jVxoAAAAASUVORK5CYII=', 'base64');
+    await fs.writeFile(path.join(root, 'sources/local.png'), image);
+    await fs.writeFile(path.join(root, '.editorlm/tmp/html-image-review.png'), image);
+    const { createHash } = await import('node:crypto');
+    q.derivative = { path: '.editorlm/tmp/html-image-review.png', sha256: createHash('sha256').update(image).digest('hex') };
     q.domains = record.lastProcessed.coverage.domains.map((d: any) => d.id === objects[0].id || d.id === 'objects'
       ? { ...d, status: 'reviewed', presence: 'present', scanned: true, basis: 'Checked synthetic object inventory and first occurrence', canonicalRanges: [[1, record.lastProcessed.lineCount]] } : d);
     q.results = [{ id: 'first', domain_id: objects[0].id, source_location: objects[0].sourceLocation,
@@ -573,6 +587,7 @@ test('Word-style HTML stays bounded and can complete through explicit review', a
   const source = 'sources/word.html';
   const root = await fixture(source, '<html><body>' + Array.from({ length: 600 }, (_, i) => `<p style="font-weight:bold"><span style="color:black">Paragraph ${i}</span></p>`).join('') + '</body></html>');
   try {
+    await processBasicTextSource(root, source);
     await exec('python', [path.join(root, '.editorlm/tools/extract-source.py'), '--project-root', root, '--source', source]);
     const r = (await readSourceRegistry(root)).sources[source]!;
     const c = r.lastProcessed.coverage;

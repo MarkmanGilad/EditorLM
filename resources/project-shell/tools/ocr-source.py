@@ -1,7 +1,8 @@
 #!/usr/bin/env python
 """EditorLM readable-text pipeline for one approved PDF or image source."""
 
-from registry_state import save_registry_state, registry_lock
+from registry_state import save_registry_state, registry_lock, read_registry_file
+from source_state import source_content_binding
 import argparse
 import hashlib
 import io
@@ -21,11 +22,11 @@ verify_managed_runtime()
 
 
 SCHEMA_VERSION = 2
-PROCESSOR_VERSION = 6
+PROCESSOR_VERSION = 9
 OCR_DPI = 300
 DEFAULT_LANGUAGES = "eng+heb"
 LOW_CONFIDENCE = 70.0
-REUSABLE_OCR_PROCESSOR_VERSIONS = {4, 5, PROCESSOR_VERSION}
+REUSABLE_OCR_PROCESSOR_VERSIONS = {4, 5, 6, 7, 8, PROCESSOR_VERSION}
 EXPECTED_TESSDATA_HASHES = {
     "eng": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
     "heb": "11f9e43ab227f786352a50f75c94c2e9906f1baba86d93276da19da7ce0904db",
@@ -81,13 +82,7 @@ def relative_artifact(project_root, path):
 
 
 def read_registry(path):
-    try:
-        parsed = json.loads(path.read_text(encoding="utf-8"))
-        if parsed.get("schemaVersion") == 1 and isinstance(parsed.get("sources"), dict):
-            return parsed
-    except (FileNotFoundError, json.JSONDecodeError):
-        pass
-    return {"schemaVersion": 1, "updatedAt": "1970-01-01T00:00:00Z", "sources": {}}
+    return read_registry_file(path)
 
 
 def save_state(project_root, registry, entry):
@@ -339,16 +334,22 @@ def page_paths(project_root, ocr_root, page_number):
     }
 
 
-def reusable_page(previous, expected_mode, paths):
+def reusable_page_field(previous, field, project_root):
+    try:
+        value = previous.get(field)
+        if not isinstance(value, str): return False
+        target = existing_project_path(project_root, value)
+        expected = (previous.get('artifactHashes') or {}).get(field)
+        return target.is_file() and (expected is None or file_fingerprint(target) == expected)
+    except FileNotFoundError:
+        return False
+
+
+def reusable_page(previous, expected_mode, project_root):
     if not previous or previous.get("mode") != expected_mode:
         return False
-    if not paths["rawText"].is_file():
-        return False
-    if expected_mode == "selectable":
-        return True
-    if expected_mode == "agent-vision":
-        return paths["image"].is_file()
-    return paths["image"].is_file() and paths["rawTsv"].is_file()
+    fields = ['rawTextPath'] + ([] if expected_mode == 'selectable' else ['imagePath']) + (['rawTsvPath'] if expected_mode == 'ocr' else [])
+    return all(reusable_page_field(previous, field, project_root) for field in fields)
 
 
 def correction_resolves_page(correction, mode):
@@ -436,7 +437,21 @@ def parse_page_selection(value):
     return selected
 
 
+def registered_ocr_manifest(project_root, record):
+    pending = record.get('ocrPending') or {}
+    processed = record.get('lastProcessed') or {}
+    pointer = pending.get('reviewQueuePath') or processed.get('ocrManifestPath')
+    if not pointer and processed.get('locationMapPath'):
+        location = json.loads(existing_project_path(project_root, processed['locationMapPath']).read_text(encoding='utf-8'))
+        pointer = location.get('ocrManifestPath')
+    if not pointer: return None
+    try: return existing_project_path(project_root, str(PurePosixPath(pointer).parent / 'manifest.json'))
+    except FileNotFoundError: return None
+
+
 def process_ocr(project_root, relative_path, original, registry, agent_vision=False, agent_vision_pages=None, selected_languages=DEFAULT_LANGUAGES):
+    if registry['sources'].get(relative_path, {}).get('sourceSha256') != file_fingerprint(original):
+        raise ValueError('Source is not registered at this content version; wait for local registration before OCR.')
     suffix = original.suffix.lower()
     if suffix == ".pdf":
         from pypdf import PdfReader
@@ -483,25 +498,59 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
     fingerprint = file_fingerprint(original)
     identifier = artifact_id(relative_path)
     artifact_root = project_root / ".editorlm" / "processed" / identifier
-    ocr_root = artifact_root / "ocr"
+    binding = source_content_binding(registry['sources'][relative_path])
+    identity_key = hashlib.sha256((binding['sourceId'] + '\0' + binding['versionId']).encode('utf-8')).hexdigest()
+    ocr_root = artifact_root / "ocr" / identity_key / runtime_signature
     manifest_path = ocr_root / "manifest.json"
-    previous = {}
-    try:
-        candidate = json.loads(manifest_path.read_text(encoding="utf-8"))
-        candidate_ocr_signature = candidate.get("ocrRuntimeSignature")
-        reusable_ocr_runtime = not ocr_pages or candidate_ocr_signature == ocr_runtime_signature
-        if (candidate.get("sourceFingerprint") == fingerprint
-                and candidate.get("processorVersion") in REUSABLE_OCR_PROCESSOR_VERSIONS
-                and reusable_ocr_runtime):
+    previous, previous_corrections = {}, {}
+    registered_manifest = registered_ocr_manifest(project_root, registry['sources'][relative_path])
+    record = registry['sources'][relative_path]
+    published = record.get('lastProcessed') or {}
+    pending = record.get('ocrPending') or {}
+    registered_pointer = pending.get('reviewQueuePath') or published.get('ocrManifestPath')
+    # A vanished current manifest is not permission to fall back to an older
+    # cache's review decisions. Unreviewed input may be recognized afresh.
+    candidates = [registered_manifest] if registered_pointer else [manifest_path]
+    candidates = [value for value in candidates if value is not None]
+    previous_manifest_path = None
+    reusable_previous_runtime = False
+    for candidate_path in candidates:
+        try:
+            candidate = json.loads(candidate_path.read_text(encoding="utf-8"))
+        except (FileNotFoundError, json.JSONDecodeError):
+            continue
+        reusable_ocr_runtime = not ocr_pages or candidate.get("ocrRuntimeSignature") == ocr_runtime_signature
+        if (candidate.get("sourceBinding") == binding and candidate.get("sourceFingerprint") == fingerprint
+                and candidate.get("processorVersion") in REUSABLE_OCR_PROCESSOR_VERSIONS):
             previous = {page["page"]: page for page in candidate.get("pages", [])}
-    except (FileNotFoundError, json.JSONDecodeError):
-        pass
+            previous_corrections = read_corrections(candidate_path.parent / 'corrections.jsonl')
+            previous_manifest_path = candidate_path
+            reusable_previous_runtime = reusable_ocr_runtime
+            break
+    processed = registry['sources'][relative_path].get('lastProcessed') or {}
+    previously_resolved = max(processed.get('ocrRecordedDecisionCount', 0), processed.get('ocrRequiredReviewCount', 0) - processed.get('ocrReviewPendingCount', 0), 0)
+    orphaned_decisions = False
+    if previous_manifest_path is None and registered_pointer:
+        try:
+            log = existing_project_path(project_root, str(PurePosixPath(registered_pointer).parent / 'corrections.jsonl'))
+            orphaned_decisions = bool(log.read_text(encoding='utf-8').strip())
+        except FileNotFoundError:
+            pass
+    if orphaned_decisions or previously_resolved and (previous_manifest_path is None or len(previous_corrections) < previously_resolved):
+        raise ValueError('Stored OCR review decisions are missing or lack valid metadata; preserve the canonical text and restore the review metadata before rerunning OCR.')
+    # Previously published metadata and decisions remain immutable across reruns.
+    # Raw page outputs can still be reused by their existing registered paths.
+    if ocr_root.exists():
+        ocr_root = ocr_root / 'runs' / uuid.uuid4().hex
+        manifest_path = ocr_root / 'manifest.json'
+    retained_decisions = {}
 
     manifest = {
         "schemaVersion": SCHEMA_VERSION,
         "processorVersion": PROCESSOR_VERSION,
         "sourcePath": relative_path,
         "sourceFingerprint": fingerprint,
+        "sourceBinding": binding,
         "engineVersion": engine_version,
         "ocrRuntimeSignature": ocr_runtime_signature,
         "runtimeSignature": runtime_signature,
@@ -511,14 +560,32 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
         "dpi": OCR_DPI,
         "createdAt": utc_now(),
         "reviewStatus": "processing",
+        "previousManifestPath": relative_artifact(project_root, previous_manifest_path) if previous_manifest_path else None,
         "pages": [],
     }
     for page_number, selected_text in page_inputs:
         paths = page_paths(project_root, ocr_root, page_number)
         mode = "agent-vision" if page_number in vision_pages else ("selectable" if suffix == ".pdf" and selectable_is_usable(selected_text) else "ocr")
         old_page = previous.get(page_number)
-        if reusable_page(old_page, mode, paths):
-            page_record = old_page
+        same_mode = old_page and old_page.get('mode') == mode
+        old_raw_sha = None
+        if same_mode and reusable_page_field(old_page, 'rawTextPath', project_root):
+            old_raw_sha = file_fingerprint(existing_project_path(project_root, old_page['rawTextPath']))
+        if reusable_previous_runtime and reusable_page(old_page, mode, project_root):
+            page_record = dict(old_page)
+        elif (reusable_previous_runtime and same_mode and mode in ('ocr', 'agent-vision') and old_raw_sha
+                and (mode != 'ocr' or reusable_page_field(old_page, 'rawTsvPath', project_root))):
+            # Recover only the rendered image; recognition output is still valid.
+            if suffix == '.pdf':
+                image = save_pdf_page(original, page_number - 1, paths['image'])
+            else:
+                image = image_inputs[page_number - 1]
+                paths['image'].parent.mkdir(parents=True, exist_ok=True)
+                image.save(paths['image'], format='PNG')
+            rotation = old_page.get('rotationApplied', 0)
+            if rotation:
+                image.rotate(-rotation, expand=True).save(paths['image'], format='PNG')
+            page_record = dict(old_page, imagePath=relative_artifact(project_root, paths['image']))
         elif mode == "selectable":
             paths["rawText"].parent.mkdir(parents=True, exist_ok=True)
             paths["rawText"].write_text(selected_text.strip() + "\n", encoding="utf-8")
@@ -527,7 +594,13 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
                 "rawTextPath": relative_artifact(project_root, paths["rawText"]),
             }
         else:
-            if suffix == ".pdf":
+            retained_image = same_mode and reusable_page_field(old_page, 'imagePath', project_root)
+            if retained_image:
+                from PIL import Image
+                paths['image'] = existing_project_path(project_root, old_page['imagePath'])
+                with Image.open(paths['image']) as stored:
+                    image = stored.copy()
+            elif suffix == ".pdf":
                 image = save_pdf_page(original, page_number - 1, paths["image"])
             else:
                 image = image_inputs[page_number - 1]
@@ -542,7 +615,10 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
                     "rawTextPath": relative_artifact(project_root, paths["rawText"]),
                 }
             else:
-                image, rotation = orient_image(project_root, image, paths["image"], command, tessdata)
+                if retained_image:
+                    rotation = old_page.get('rotationApplied', 0)
+                else:
+                    image, rotation = orient_image(project_root, image, paths["image"], command, tessdata)
                 text, words = ocr_image(project_root, paths["image"], paths["rawBase"], command, tessdata, selected_languages)
                 page_record = {
                     "page": page_number, "mode": mode, "rotationApplied": rotation,
@@ -551,19 +627,28 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
                     "rawTsvPath": relative_artifact(project_root, paths["rawTsv"]),
                     "wordCount": len(words),
                 }
+        page_record['artifactHashes'] = {field: file_fingerprint(existing_project_path(project_root, page_record[field]))
+                                         for field in ('rawTextPath', 'rawTsvPath', 'imagePath') if page_record.get(field)}
+        item_id = f"page-{page_number:04d}"
+        decision = previous_corrections.get(item_id)
+        if decision and same_mode:
+            # A full corrected transcription belongs to the unchanged original,
+            # not to disposable OCR/render files. Confirmation binds raw text.
+            confirmed_sha = old_raw_sha or (old_page.get('artifactHashes') or {}).get('rawTextPath')
+            if decision['status'] in ('corrected', 'unresolved') or confirmed_sha == page_record['artifactHashes']['rawTextPath']:
+                retained_decisions[item_id] = decision
         manifest["pages"].append(page_record)
         write_json(manifest_path, manifest)
 
     if file_fingerprint(original) != fingerprint:
         raise RuntimeError("The source changed during OCR; retry the source.")
     corrections_path = ocr_root / "corrections.jsonl"
-    if not previous or not corrections_path.exists():
-        corrections_path.parent.mkdir(parents=True, exist_ok=True)
-        corrections_path.write_text("", encoding="utf-8")
-    corrections = read_corrections(corrections_path) if previous else {}
+    corrections = retained_decisions
+    corrections_path.parent.mkdir(parents=True, exist_ok=True)
+    corrections_path.write_text(''.join(json.dumps(decision, ensure_ascii=False) + '\n' for decision in corrections.values()), encoding='utf-8')
     queue = build_review_queue(project_root, manifest, corrections)
     queue_path = ocr_root / "review-queue.json"
-    write_json(queue_path, {"schemaVersion": 2, "sourcePath": relative_path, "items": queue})
+    write_json(queue_path, {"schemaVersion": 3, "sourcePath": relative_path, "sourceBinding": binding, "items": queue})
     ocr_page_count = sum(page["mode"] == "ocr" for page in manifest["pages"])
     routed_ocr_pages = [page for page in manifest["pages"] if page["mode"] == "ocr" and page.get("ocrReviewReasons")]
     reason_counts = {}
@@ -587,6 +672,7 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
     now = utc_now()
     existing = registry["sources"].get(relative_path, {})
     registry["sources"][relative_path] = {
+        **existing,
         "format": "pdf" if suffix == ".pdf" else "image",
         "lastProcessed": existing.get("lastProcessed"),
         "ocrPending": {
@@ -614,6 +700,9 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
         "ocrReviewReasonCounts": reason_counts,
         "ocrRoutingDiagnostic": routing_diagnostic,
     })
+    # Commit usable text independently of mandatory review. The same publisher
+    # is used again after review; neither publication waives an open queue item.
+    complete_review(project_root, relative_path, original, registry, publish_pending=True)
     label = "mixed OCR/agent-vision review" if recognition_mode == "mixed" else ("agent-vision transcription" if recognition_mode == "agent-vision" else "OCR review")
     print(f"Created {label} artifacts for {console_safe(relative_path)} ({len(queue)} review item(s)).")
 
@@ -641,6 +730,8 @@ def read_corrections(path):
             raise ValueError(f"Invalid corrections.jsonl line {line_number}.") from error
         if not isinstance(item, dict):
             raise ValueError(f"Invalid correction on line {line_number}.")
+        if item.get('sourceBinding') != manifest.get('sourceBinding') or not manifest.get('sourceBinding'):
+            raise ValueError('OCR correction belongs to a different source identity or content version.')
         item_id = item.get("itemId")
         status = item.get("status")
         origin = item.get("textOrigin", "original_verified")
@@ -674,18 +765,29 @@ def append_page(lines, entries, source_path, page, text, kind, metadata=None):
     entries.append(entry)
 
 
-def complete_review(project_root, relative_path, original, registry):
+def complete_review(project_root, relative_path, original, registry, publish_pending=False):
+    if registry['sources'].get(relative_path, {}).get('sourceSha256') != file_fingerprint(original):
+        raise ValueError('Source is not registered at this content version; wait for local registration before review publication.')
     identifier = artifact_id(relative_path)
     artifact_root = project_root / ".editorlm" / "processed" / identifier
-    ocr_root = artifact_root / "ocr"
-    manifest = json.loads((ocr_root / "manifest.json").read_text(encoding="utf-8"))
+    manifest_path = registered_ocr_manifest(project_root, registry['sources'][relative_path])
+    if manifest_path is None:
+        raise ValueError('OCR review has not been prepared for this registered source.')
+    ocr_root = manifest_path.parent
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    binding = source_content_binding(registry['sources'][relative_path])
+    if manifest.get('sourceBinding') != binding:
+        raise ValueError('OCR source identity or content version changed; prepare its review again.')
     if manifest.get("sourcePath") != relative_path or manifest.get("sourceFingerprint") != file_fingerprint(original):
         raise ValueError("OCR artifacts are stale because the source changed; rerun OCR.")
-    queue = json.loads((ocr_root / "review-queue.json").read_text(encoding="utf-8")).get("items", [])
+    queue_state = json.loads((ocr_root / "review-queue.json").read_text(encoding="utf-8"))
+    if queue_state.get('sourceBinding') != binding:
+        raise ValueError('OCR review queue belongs to a different source identity or content version.')
+    queue = queue_state.get("items", [])
     corrections = read_corrections(ocr_root / "corrections.jsonl")
     required = {item["id"] for item in queue}
     missing = sorted(required - corrections.keys())
-    if missing:
+    if missing and not publish_pending:
         raise ValueError(f"OCR review is incomplete; missing: {', '.join(missing)}")
 
     page_modes = {f"page-{page['page']:04d}": page["mode"] for page in manifest["pages"]}
@@ -751,8 +853,12 @@ def complete_review(project_root, relative_path, original, registry):
                 kind = "user-supplied-transcription"
                 metadata["visualReviewStatus"] = "user-supplied-unverified"
                 review_marker = "[User-supplied text; not visually verified against the original.]"
-        elif page["mode"] == "ocr":
+        elif page["mode"] == "ocr" and not page.get("ocrReviewReasons") and item_id not in required:
             kind = "ocr-high-confidence"
+        if not correction and item_id in required:
+            metadata["ocrReviewItem"] = item_id
+            metadata["visualReviewStatus"] = "pending"
+            metadata["ocrReviewReasons"] = page.get("ocrReviewReasons", [])
         if review_marker:
             text = review_marker + "\n" + text.strip()
         if page.get("rawTsvPath"):
@@ -767,16 +873,26 @@ def complete_review(project_root, relative_path, original, registry):
             raise ValueError('Source changed during OCR review publication')
         pdf_metadata['pdfInventory'] = inventory
         previous = (registry['sources'].get(relative_path) or {}).get('lastProcessed') or {}
-        if previous.get('pdfInventoryVersion') == 1 and previous.get('sourceSha256') == inventory['sourceSha256']:
-            old_map_path = existing_project_path(project_root, previous['locationMapPath'])
-            old_text_path = existing_project_path(project_root, previous['parsedTextPath'])
-            if file_fingerprint(old_map_path) != previous.get('locationMapSha256') or file_fingerprint(old_text_path) != previous.get('canonicalTextSha256'):
-                raise ValueError('Retained PDF review artifacts changed; repair before completing OCR')
-            old_map = json.loads(old_map_path.read_text(encoding='utf-8'))
-            if old_map.get('sourcePath') != relative_path or old_map.get('canonicalTextSha256') != previous['canonicalTextSha256']:
-                raise ValueError('Retained PDF review identity changed')
-            pdf_metadata['pdfAppearanceReviews'] = retain_pdf_appearance(inventory, old_map,
-                old_text_path.read_text(encoding='utf-8'), lines, entries)
+        if previous.get('pdfInventoryVersion') == 2 and previous.get('sourceSha256') == inventory['sourceSha256']:
+            try:
+                old_map_path = existing_project_path(project_root, previous['locationMapPath'])
+                old_text_path = existing_project_path(project_root, previous['parsedTextPath'])
+                if file_fingerprint(old_map_path) != previous.get('locationMapSha256') or file_fingerprint(old_text_path) != previous.get('canonicalTextSha256'):
+                    raise ValueError('Retained PDF review artifacts changed')
+                old_map = json.loads(old_map_path.read_text(encoding='utf-8'))
+                if old_map.get('sourcePath') != relative_path or old_map.get('canonicalTextSha256') != previous['canonicalTextSha256']:
+                    raise ValueError('Retained PDF review identity changed')
+            except (FileNotFoundError, ValueError):
+                # A scan-only PDF has no separate visual decisions to recover.
+                # Reconstruct its text/map from the bound OCR page decisions.
+                # Never silently discard independent-image/vector or submitted
+                # alternative evidence when its supporting artifacts are gone.
+                if (any(page['appearanceRequired'] or page['vectorReviewSuggested'] for page in inventory['pages'])
+                        or registry['sources'][relative_path].get('coverageSubmissions')):
+                    raise ValueError('Retained PDF visual evidence is unavailable; preserve existing artifacts and restore that evidence before completing OCR')
+            else:
+                pdf_metadata['pdfAppearanceReviews'] = retain_pdf_appearance(inventory, old_map,
+                    old_text_path.read_text(encoding='utf-8'), lines, entries)
     canonical_text = "\n".join(lines) + "\n"
     generation_root = artifact_root / "generations" / uuid.uuid4().hex
     generation_root.mkdir(parents=True, exist_ok=True)
@@ -793,15 +909,19 @@ def complete_review(project_root, relative_path, original, registry):
         "ocrManifestPath": relative_artifact(project_root, ocr_root / "manifest.json"),
         "entries": entries,
     })
-    manifest["reviewStatus"] = "complete-with-limitations" if unresolved else "complete"
-    manifest["reviewCompletedAt"] = utc_now()
+    manifest["reviewStatus"] = ("required" if missing else "ready-to-complete") if publish_pending else ("complete-with-limitations" if unresolved else "complete")
+    if publish_pending:
+        manifest.pop("reviewCompletedAt", None)
+    else:
+        manifest["reviewCompletedAt"] = utc_now()
     manifest["unresolvedCount"] = unresolved
-    write_json(ocr_root / "manifest.json", manifest)
-    (artifact_root / "OCR_REVIEW.md").write_text(review_markdown(relative_path, queue, True, unresolved), encoding="utf-8")
 
     stats = original.stat()
     now = utc_now()
-    registry["sources"][relative_path] = {
+    pending = (registry["sources"].get(relative_path) or {}).get("ocrPending")
+    outcome = ("review-required" if missing else "review-ready") if publish_pending else "processed"
+    next_record = {
+        **registry['sources'][relative_path],
         "format": "pdf" if original.suffix.lower() == ".pdf" else "image",
         "lastProcessed": {
             "sourceSha256": manifest["sourceFingerprint"],
@@ -831,15 +951,36 @@ def complete_review(project_root, relative_path, original, registry):
             "visionPageCount": sum(page["mode"] == "agent-vision" for page in manifest["pages"]),
             "recognitionMode": manifest.get("recognitionMode", "local-ocr"),
             "ocrReviewStatus": manifest["reviewStatus"],
+            "ocrReviewPendingCount": len(missing),
+            "ocrRecordedDecisionCount": len(corrections),
+            "ocrRequiredReviewCount": len(required),
             "ocrUnresolvedCount": unresolved,
         },
-        "lastAttempt": {"at": now, "outcome": "processed"},
+        "lastAttempt": {"at": now, "outcome": outcome},
     }
-    save_state(project_root, registry, {
-        "at": now, "operation": "ocr-review-completion", "relativePath": relative_path,
-        "outcome": "processed", "unresolvedCount": unresolved,
+    if publish_pending:
+        next_record["lastProcessed"]["kind"] = (
+            "pdf" if original.suffix.lower() == ".pdf" else "image"
+        ) + "-" + manifest.get("recognitionMode", "local-ocr") + "-unreviewed"
+        next_record["ocrPending"] = {
+            **(pending or {}), "sourceFingerprint": manifest["sourceFingerprint"],
+            "reviewStatus": manifest["reviewStatus"],
+            "reviewQueuePath": relative_artifact(project_root, ocr_root / "review-queue.json"),
+            "correctionsPath": relative_artifact(project_root, ocr_root / "corrections.jsonl"),
+        }
+    publication_registry = {**registry, "sources": {**registry["sources"], relative_path: next_record}}
+    save_state(project_root, publication_registry, {
+        "at": now, "operation": "ocr-canonical-publication" if publish_pending else "ocr-review-completion", "relativePath": relative_path,
+        "outcome": outcome, "unresolvedCount": unresolved,
     })
-    print(f"Completed OCR review for {console_safe(relative_path)}.")
+    # The caller's failure handler must see only the last committed generation,
+    # never a candidate that the registry rejected.
+    registry["sources"][relative_path] = publication_registry["sources"][relative_path]
+    # Do not announce completed review in the manifest before the registry
+    # commit succeeds. A rejected publication retains the previous committed text.
+    write_json(ocr_root / "manifest.json", manifest)
+    (artifact_root / "OCR_REVIEW.md").write_text(review_markdown(relative_path, queue, not publish_pending, unresolved), encoding="utf-8")
+    print(f"{'Published unreviewed OCR text' if publish_pending else 'Completed OCR review'} for {console_safe(relative_path)}.")
 
 
 def main():

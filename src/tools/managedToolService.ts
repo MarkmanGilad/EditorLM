@@ -1,11 +1,16 @@
 import { currentExtractionVersion, sourceCoverageComplete, currentXlsxInventoryBinding, coverageDomains, coverageAdapter } from "../shared/sourceCoverage.js";
 import { submitSourceCoverage } from "../sources/sourceCoverage.js";
+import { inspectCanonicalTextReadiness } from "../sources/canonicalTextReadiness.js";
+import { sourceStateSnapshot, sourceRevision, sourceContentBinding, sameSourceContentBinding, maintenanceApprovals, sourceDomains, type SourceApproval, type SourceLifecycle } from "../shared/sourceState.js";
 import { notebookOutputLimits, visualCoverageComplete } from "../shared/visualSourceContract.js";
 import { getVisualReview, submitVisualReview } from "../sources/visualReview.js";
+import { getLinkedImageReview } from "../sources/linkedImageReview.js";
 import { loadPdfReviewState, publishPdfAppearance } from "../sources/pdfReview.js";
 import { projectPdfReview } from "../shared/pdfReview.js";
 import { reviewSubmissionArguments } from "./sourceReviewRequest.js";
-import { sourceVersionMismatch, readSourceRegistry, refreshCorpus, withRegistryLock, updateSourceNavigation, currentSourceVersion, type SourceVersion, fileSha256, type RegistryRecord } from "../sources/sourceRegistry.js";
+import { samePublicationVersion, sourceVersionMismatch, readSourceRegistry, refreshCorpus, withRegistryLock, updateSourceNavigation, currentSourceVersion, type SourceVersion, fileSha256, type RegistryRecord } from "../sources/sourceRegistry.js";
+import { resolveSourceIdentity, sourceIdentityInquiry } from "../sources/sourceIdentity.js";
+import { processBasicTextSource } from "../sources/basicProcessing.js";
 import { execFile, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { readRenderedImages, type RenderedSourcePage } from "./renderedSourcePage.js";
@@ -50,6 +55,10 @@ export interface SourcePageOpener {
 }
 
 export interface SourceStatusItem {
+  approvals?: Record<string, SourceApproval>;
+  maintenanceScopes?: Record<string, ReturnType<typeof maintenanceApprovals>>;
+  sourceState?: ReturnType<typeof sourceStateSnapshot>;
+  canonicalText?: { usable: boolean; version?: SourceVersion; verification: "not_assessed"; reviewState?: Awaited<ReturnType<typeof inspectCanonicalTextReadiness>>["reviewState"] };
   path: string; physicalPaths?: string[]; format?: string; state: string;
   unresolvedPages?: number | null; supersededCorrection?: unknown; coverage?: unknown;
   locationMapSha256?: string | null; version?: SourceVersion; summaryRequirement?: SummaryRequirement;
@@ -78,6 +87,9 @@ export class ManagedToolService {
     inventory.unsupported = inventory.unsupported.filter(item => !blocked.has(item.path));
     const registry = await readSourceRegistry(this.projectRoot);
     const records = registry.sources ?? {};
+    const inquiries = Object.entries(registry.unresolvedIdentities).filter(([source]) => !selected || source === selected);
+    for (const [source] of inquiries) blocked.add(source);
+    inventory.unprocessed = inventory.unprocessed.filter(item => !blocked.has(item.path));
     if (detail === "record" && selected && !records[selected] && !blocked.has(selected)) throw new ManagedToolError("source_not_registered", "Source is not registered.");
     const sources: Array<SourceStatusItem> = await Promise.all(inventory.unprocessed.map(async ({ path: sourcePath }) => {
       const job = await this.ocrJob(sourcePath);
@@ -94,7 +106,7 @@ export class ManagedToolService {
         return { path: sourcePath, format: getSourceFormat(sourcePath), state: "canonically_complete", unresolvedPages,
           ...(ocrStatus === "complete-with-limitations" || unresolvedPages ? { nextAction: "editorlm_get_source_review_queue", nextActionArgs: { status: "unresolved" } } : {}) };
       }
-      if (outcome === "review-required" || outcome === "review-ready") return { path: sourcePath, format: getSourceFormat(sourcePath), state: "awaiting_review", nextAction: "editorlm_get_source_review_queue", nextActionArgs: { status: "pending" } };
+      if (ocrStatus === "required" || ocrStatus === "ready-to-complete" || outcome === "review-required" || outcome === "review-ready") return { path: sourcePath, format: getSourceFormat(sourcePath), state: "awaiting_review", nextAction: "editorlm_get_source_review_queue", nextActionArgs: { status: "pending" } };
       const hasText = processed?.canonicalTextSha256 && (processed.parsedTextPath || isDirectTextSourcePath(sourcePath));
       if (hasText) return { path: sourcePath, format: getSourceFormat(sourcePath), state: "registered" };
       if (outcome === "failed") {
@@ -133,9 +145,15 @@ export class ManagedToolService {
           }
         } else evaluated = await inspectSourceReadiness(this.projectRoot, item.path, record, Boolean(selected));
         record = evaluated.record;
+        item.sourceState = sourceStateSnapshot(record as RegistryRecord & SourceLifecycle);
+        const textReadiness = await inspectCanonicalTextReadiness(this.projectRoot, item.path, record).catch(() => undefined);
+        item.canonicalText = { usable: textReadiness?.usableText ?? false, verification: "not_assessed",
+          ...(textReadiness ? { version: textReadiness.version, reviewState: textReadiness.reviewState } : {}) };
         if (detail === "record") {
           item.record = record;
-          item.summaryPaths = summaryWaived(record) ? {} : { combined: `${sourceSummaryDirectory(item.path)}/GENERAL_SUMMARY.md`, contexts: `${sourceSummaryDirectory(item.path)}/contexts/<id>.md` };
+          item.approvals = Object.fromEntries(Object.entries(registry.approvals).filter(([, approval]) => approval.sourceId === record!.sourceId));
+          item.maintenanceScopes = Object.fromEntries(sourceDomains.map(domain => [domain, maintenanceApprovals(record as RegistryRecord & SourceLifecycle, registry.approvals, domain)]));
+          item.summaryPaths = summaryWaived(record) ? {} : { combined: `${sourceSummaryDirectory(item.path, record)}/GENERAL_SUMMARY.md`, contexts: `${sourceSummaryDirectory(item.path, record)}/contexts/<id>.md` };
         }
         item.format = record.format;
         const outdatedHtml = record.format === "html" && record.lastProcessed?.coverage
@@ -143,7 +161,7 @@ export class ManagedToolService {
         item.coverage = { complete: sourceCoverageComplete(record, item.path), report: outdatedHtml ? { adapter: record.lastProcessed.coverage.adapter, invalidated: true, requiresReextraction: true, domainCount: record.lastProcessed.coverage.domains?.length ?? 0 } : record.lastProcessed?.coverage ?? null, requiredDomains: coverageDomains[record.format] ?? coverageDomains.opaque };
         item.locationMapSha256 = record.lastProcessed?.locationMapSha256 ?? null;
         if (record.supersededCorrection) item.supersededCorrection = record.supersededCorrection;
-        item.version = evaluated.version ?? (selected ? undefined : record.sourceSha256 ? { sourceSha256: record.sourceSha256, canonicalTextSha256: record.lastProcessed?.canonicalTextSha256 ?? null } : undefined);
+        item.version = evaluated.version ?? (selected ? undefined : record.sourceSha256 ? { ...sourceRevision(record as RegistryRecord & SourceLifecycle), sourceSha256: record.sourceSha256, canonicalTextSha256: record.lastProcessed?.canonicalTextSha256 ?? null } : undefined);
         const expected = (record as RegistryRecord).sourceSha256;
         if (expected && (!item.version || sourceVersionMismatch(record, item.version)) && item.state !== "processing") {
           item.state = "stale";
@@ -161,7 +179,7 @@ export class ManagedToolService {
         } else if (outdatedHtml && item.state !== "processing") {
           item.state = "partial";
           item.nextAction = "Re-extract this HTML source with editorlm_extract_source to rebuild its current compact coverage inventory; do not resubmit the obsolete coverage rows.";
-        } else if ((["pptx", "notebook", "docx"].includes(record.format) || record.lastProcessed?.pdfInventoryVersion === 1 || record.lastProcessed?.sourceContainer === 'xlsx') && record.lastProcessed?.canonicalTextSha256
+        } else if ((["pptx", "notebook", "docx"].includes(record.format) || record.lastProcessed?.pdfInventoryVersion === 2 || record.lastProcessed?.sourceContainer === 'xlsx') && record.lastProcessed?.canonicalTextSha256
           && !visualCoverageComplete(record, item.path) && item.state !== "processing") {
           item.state = record.format === "pptx" ? "partial" : "awaiting_visual_review";
           item.nextAction = record.lastProcessed.visualCoverage ? "editorlm_get_source_review_queue" : "editorlm_extract_source";
@@ -188,9 +206,16 @@ export class ManagedToolService {
               : "Read the canonical text and finish or recheck the combined summary and description; report with editorlm_update_source_record.";
         }
         item.summaryRequirement = currentSummaryRequirement(record);
+        if (record.relocationRecovery) {
+          item.state = "processing_recovery_needed";
+          item.errorCode = "source_artifacts_need_recovery";
+          item.error = "Source identity and existing artifacts are retained; restore only missing or invalid processing artifacts.";
+          item.nextAction = record.ocrPending || record.lastProcessed?.ocrManifestPath || record.lastProcessed?.ocrReviewStatus ? "editorlm_start_source_ocr" : "editorlm_extract_source";
+        }
       }
     }
     sources.push(...collisions);
+    sources.push(...inquiries.map(([source, inquiry]) => ({ path: source, state: "identity_unresolved", errorCode: "source_identity_unresolved", error: "Source identity needs a user decision before inheriting approvals or opening it as evidence.", identityCandidates: inquiry.candidateSourceIds, identityInquiry: sourceIdentityInquiry(registry, source), nextAction: "editorlm_update_source_record" })));
     return { sources, excludedCount: inventory.excludedCount };
   }
 
@@ -200,7 +225,7 @@ export class ManagedToolService {
       throw new ManagedToolError("source_ocr_required", "Images require editorlm_start_source_ocr with OCR or agent vision, followed by visual review; editorlm_extract_source does not support images.");
     }
     if (await this.hasCanonicalOcr(sourcePath)) {
-      throw new ManagedToolError("source_already_processed", "This source already has verified canonical OCR text. Continue with its registered summary policy, corpus mapping, and embedding; do not extract it again.");
+      throw new ManagedToolError("source_already_processed", "This source already has current canonical OCR text. Check its pending reviews and registered summary policy; do not replace it with basic extraction.");
     }
     if (limits !== undefined && getSourceFormat(sourcePath) !== "notebook") {
       throw new ManagedToolError("invalid_notebook_limits", "notebook_output_limits requires a notebook source.");
@@ -235,7 +260,9 @@ export class ManagedToolService {
   private async withOcrReview<T>(source: string, action: (root: string, state: any) => Promise<T>): Promise<T> {
     source = this.evidenceSource(source);
     return this.withSourceReviewLock(source, async () => {
-      const root = await this.ocrRoot(source);
+      const record = (await readSourceRegistry(this.projectRoot)).sources[source];
+      if (!record) throw new ManagedToolError("ocr_not_started", "Source is no longer registered.");
+      const root = await this.ocrRoot(source, record);
       const manifest = JSON.parse(await fs.readFile(path.join(root, "manifest.json"), "utf8"));
       const queue = JSON.parse(await fs.readFile(path.join(root, "review-queue.json"), "utf8"));
       const invalid = () => { throw new ManagedToolError("invalid_ocr_state", "OCR manifest, queue or correction identity is invalid."); };
@@ -243,6 +270,12 @@ export class ManagedToolService {
       if (manifest.sourceFingerprint !== await fileSha256(path.join(this.projectRoot, this.canonicalPath(source, "sources")))) {
         throw new ManagedToolError("stale_ocr_state", "OCR source changed; prepare its review again.");
       }
+      const binding = sourceContentBinding(record as RegistryRecord & SourceLifecycle);
+      if (!sameSourceContentBinding(manifest.sourceBinding, binding) || !sameSourceContentBinding(queue.sourceBinding, binding)) {
+        throw new ManagedToolError("stale_ocr_state", "OCR source identity or content version changed; prepare its review again.");
+      }
+      const version = { ...await currentSourceVersion(this.projectRoot, source, record),
+        reviewRevision: createHash("sha256").update(JSON.stringify(manifest)).digest("hex") };
       const pages = new Map<string, { page: number; mode: string }>();
       for (const page of manifest.pages) {
         const id = `page-${String(page.page).padStart(4, "0")}`;
@@ -255,8 +288,8 @@ export class ManagedToolService {
         if (!page || ids.has(item.id) || item.page !== page.page || page.mode === "selectable") invalid();
         ids.add(item.id);
       }
-      const corrections = await this.readCorrections(root, pages);
-      return action(root, { manifest, queue, pages, corrections });
+      const corrections = await this.readCorrections(root, pages, binding);
+      return action(root, { manifest, queue, pages, corrections, version, binding });
     });
   }
 
@@ -269,7 +302,7 @@ export class ManagedToolService {
     // Only a routing hint: the PDF loader validates the full committed state.
     // Legacy OCR supports its old registry pointers without a new-schema read.
     const record = (await readJson<{ sources?: Record<string, RegistryRecord> }>(path.join(this.projectRoot, ".editorlm/state/source-registry.json"), {})).sources?.[sourcePath];
-    if (record?.format === "pdf" && record.lastProcessed?.pdfInventoryVersion === 1) {
+    if (record?.format === "pdf" && record.lastProcessed?.pdfInventoryVersion === 2) {
       const project = async (ocrState?: any) => {
         const state = await loadPdfReviewState(this.projectRoot, sourcePath);
         const rows = projectPdfReview(state.map.pdfInventory, state.canonicalPages, state.map.pdfAppearanceReviews ?? {}, ocrState ? {
@@ -277,8 +310,11 @@ export class ManagedToolService {
           queued: new Set<string>(ocrState.queue.items.map((i: any) => i.id)), corrections: ocrState.corrections,
         } : undefined);
         const selected = rows.filter(row => {
-          const current = itemType === "visual" ? row.appearance.status : row.status;
-          const resolved = ["resolved", "reviewed", "not_material"].includes(current);
+          if (!row.hasReviewItem || itemType === "visual" && row.appearance.status === "not_required") return false;
+          if (itemType === "page" && !["pending", "requires_processing", "unresolved", "reviewed"].includes(row.transcription.status)) return false;
+          const current = itemType === "visual" ? row.appearance.status : itemType === "page"
+            ? row.transcription.status === "requires_processing" ? "pending" : row.transcription.status : row.status;
+          const resolved = ["resolved", "reviewed", "not_material", "deferred"].includes(current);
           return view === "history" ? resolved : !resolved && (status === "all" || current === status);
         });
         const revision = createHash("sha256").update(JSON.stringify([state.p.locationMapSha256, rows, itemType, view, status])).digest("hex");
@@ -295,16 +331,19 @@ export class ManagedToolService {
           const size = Buffer.byteLength(JSON.stringify(row));
           if (items.length && bytes + size > 250000) break;
           items.push({ ...row, itemType: itemType === "visual" ? "visual" : "page",
-            status: itemType === "visual" ? row.appearance.status : row.status }); bytes += size;
+            status: itemType === "visual" ? row.appearance.status : itemType === "page"
+              ? row.transcription.status === "requires_processing" ? "pending" : row.transcription.status : row.status }); bytes += size;
         }
         const next = offset + items.length;
-        return { source: sourcePath, version: state.version, locationMapSha256: state.p.locationMapSha256,
+        return { source: sourcePath, version: { ...state.version, ...(ocrState ? { reviewRevision: ocrState.version.reviewRevision } : {}) }, locationMapSha256: state.p.locationMapSha256,
           itemType, status, view, items, nextCursor: next < selected.length ? `${revision}:${next}` : null };
       };
       return record.ocrPending || record.lastProcessed?.ocrManifestPath || record.lastProcessed?.ocrReviewStatus
         ? this.withOcrReview(sourcePath, async (_root, state) => project(state))
         : this.withSourceReviewLock(sourcePath, () => project());
     }
+    if (["markdown", "html", "rtf"].includes(getSourceFormat(sourcePath))) return getLinkedImageReview(this.projectRoot, sourcePath,
+      { itemType: itemType as string, view: view as string, status: status as string, cursor: options.cursor, limit: Number(limit) });
     const visual = ["pptx", "notebook", "docx"].includes(getSourceFormat(sourcePath)) || sourcePath.toLowerCase().endsWith('.xlsx');
     if (itemType === "visual" && !visual || itemType === "page" && visual) {
       const record = (await readSourceRegistry(this.projectRoot)).sources[sourcePath];
@@ -322,7 +361,7 @@ export class ManagedToolService {
 
   private async getPageReviewQueue(source: string, status: unknown, options: { item_type?: unknown; view?: unknown; cursor?: unknown; limit?: unknown }): Promise<any> {
     if (!["pending", "unresolved", "all"].includes(status as string)) throw new ManagedToolError("invalid_review_filter", "Use pending, unresolved or all for the review queue.");
-    return this.withOcrReview(source, async (_root, { manifest, queue, pages, corrections }) => {
+    return this.withOcrReview(source, async (_root, { manifest, queue, pages, corrections, version }) => {
       const items: any[] = [];
       if (options.view !== "history" && status !== "unresolved") {
         for (const item of queue.items) {
@@ -348,7 +387,7 @@ export class ManagedToolService {
         }
       }
       items.sort((a, b) => a.page - b.page);
-      const cursorVersion = createHash("sha256").update(JSON.stringify([manifest, queue, [...corrections], status, options.view, options.item_type])).digest("hex");
+      const cursorVersion = createHash("sha256").update(JSON.stringify([version, manifest, queue, [...corrections], status, options.view, options.item_type])).digest("hex");
       let offset = 0;
       if (options.cursor !== undefined) {
         if (typeof options.cursor !== "string" || !/^[a-f0-9]{64}:\d{1,10}$/.test(options.cursor)) throw new ManagedToolError("invalid_review_cursor", "Invalid page review cursor.");
@@ -360,7 +399,7 @@ export class ManagedToolService {
       const selected = items.slice(offset, offset + Number(options.limit)).map(item => ({ ...item, itemType: "page" }));
       const next = offset + selected.length;
       return { ...queue, source: manifest.sourcePath, status,
-        version: { sourceSha256: manifest.sourceFingerprint, reviewRevision: createHash("sha256").update(JSON.stringify(manifest)).digest("hex") },
+        version,
         itemType: options.item_type, view: options.view, items: selected, nextCursor: next < items.length ? `${cursorVersion}:${next}` : null };
     });
   }
@@ -370,7 +409,7 @@ export class ManagedToolService {
     let cursor: string | undefined;
     let canonicalSource = source;
     do {
-      const result = await this.getSourceReviewQueue(source, "unresolved", { cursor, limit: 50 });
+      const result = await this.getSourceReviewQueue(source, "unresolved", { item_type: "all", cursor, limit: 50 });
       canonicalSource = result.source;
       items.push(...result.items.map(({ itemId, page, note, hasReviewedText }: any) => ({ itemId, page, note, hasReviewedText })));
       cursor = result.nextCursor ?? undefined;
@@ -378,9 +417,14 @@ export class ManagedToolService {
     return { source: canonicalSource, items };
   }
 
-  async submitSourcePageReview(source: string, itemId: string, status: "confirmed" | "corrected" | "unresolved", reviewedText?: string, note?: string, textOrigin = "original_verified"): Promise<{ itemId: string; status: string }> {
+  async submitSourcePageReview(source: string, itemId: string, status: "confirmed" | "corrected" | "unresolved", reviewedText?: string, note?: string, textOrigin = "original_verified", version?: SourceVersion & { reviewRevision?: string }): Promise<{ itemId: string; status: string }> {
     if (!["original_verified", "user_supplied_unverified"].includes(textOrigin) || (textOrigin === "user_supplied_unverified" && status !== "corrected")) throw new ManagedToolError("invalid_review", "User-supplied text requires a complete corrected transcription.");
-    return this.withOcrReview(source, async (root, { queue, pages, corrections }) => {
+    return this.withOcrReview(source, async (root, { queue, pages, corrections, version: actual, binding }) => withRegistryLock(this.projectRoot, async () => {
+      const record = (await readSourceRegistry(this.projectRoot)).sources[source];
+      if (!record || !samePublicationVersion(version, await currentSourceVersion(this.projectRoot, source, record))
+        || !samePublicationVersion(version, actual) || version?.reviewRevision !== actual.reviewRevision) {
+        throw new ManagedToolError("stale_ocr_state", "OCR review version changed; refresh the queue before submitting.");
+      }
       if (!queue.items.some((item: any) => item.id === itemId)) throw new ManagedToolError("review_item_not_found", "The review item is not currently queued.");
       const mode = pages.get(itemId).mode;
       if (!["confirmed", "corrected", "unresolved"].includes(status) || status === "confirmed" && mode !== "ocr") throw new ManagedToolError("invalid_review", "Agent-vision requires complete corrected text or an unresolved note.");
@@ -389,14 +433,15 @@ export class ManagedToolService {
       const previous = corrections.get(itemId);
       const repair = previous?.status === "confirmed" && mode === "agent-vision";
       if (previous && !(previous.status === "unresolved" && status === "corrected") && !repair) throw new ManagedToolError("review_already_submitted", "A review for this page was already submitted.");
-      await fs.appendFile(path.join(root, "corrections.jsonl"), `${JSON.stringify({ itemId, status, textOrigin, ...(repair ? { replacesInvalidConfirmed: true } : {}), ...(reviewedText ? { reviewedText } : {}), ...(note ? { note } : {}) })}\n`, "utf8");
+      await fs.appendFile(path.join(root, "corrections.jsonl"), `${JSON.stringify({ sourceBinding: binding, itemId, status, textOrigin, ...(repair ? { replacesInvalidConfirmed: true } : {}), ...(reviewedText ? { reviewedText } : {}), ...(note ? { note } : {}) })}\n`, "utf8");
       return { itemId, status };
-    });
+    }));
   }
 
   async submitSourceReview(source: string, request: Record<string, unknown>): Promise<unknown> {
     const { source: selected, item_type = "page", ...fields } = reviewSubmissionArguments({ ...request, source: this.evidenceSource(source) });
     if (item_type === "visual") {
+      if (["markdown", "html", "rtf"].includes(getSourceFormat(selected as string))) throw new ManagedToolError("coverage_review_required", "For linked-image occurrences, publish the located visual result with editorlm_submit_source_coverage and preserve all other coverage items.");
       if (getSourceFormat(selected as string) === "pdf") {
         const batch = fields.items !== undefined;
         const allowed = ["version", "location_map_sha256", ...(batch ? ["items"] : ["element_id", "status", "note", "reviewed_text", "text_origin", "mapping"])];
@@ -409,7 +454,7 @@ export class ManagedToolService {
             if (!item || Object.keys(item).some(k => !["element_id", "status", "note", "reviewed_text", "text_origin", "mapping"].includes(k))) throw new ManagedToolError("invalid_review", "Invalid PDF appearance fields.");
             const page = state.map.pdfInventory.pages.find((p: any) => p.elementId === item.element_id);
             const mapping = item.mapping;
-            if (!page || (item.status === "unresolved" ? mapping !== undefined : !mapping
+            if (!page || (["unresolved", "deferred"].includes(item.status) ? mapping !== undefined : !mapping
               || Object.keys(mapping).some(k => !["kind", "page", "source_sha256", "basis", "review_scope"].includes(k))
               || mapping.kind !== "original_pdf" || mapping.page !== page.pageNumber || mapping.source_sha256 !== state.version.sourceSha256
               || mapping.review_scope !== "whole_physical_page")) throw new ManagedToolError("invalid_review", "PDF appearance requires the same original page/hash and whole-page review basis.");
@@ -425,7 +470,7 @@ export class ManagedToolService {
     }
     return this.submitSourcePageReview(selected as string, fields.item_id as string,
       fields.status as "confirmed" | "corrected" | "unresolved", fields.reviewed_text as string | undefined,
-      fields.note as string | undefined, fields.text_origin as string | undefined);
+      fields.note as string | undefined, fields.text_origin as string | undefined, fields.version as SourceVersion & { reviewRevision?: string });
   }
 
   async completeSourceReview(source: string): Promise<unknown> {
@@ -446,11 +491,19 @@ export class ManagedToolService {
     const status = await this.sourceProcessingStatus(sourcePath, { detail: "record", refresh: true });
     const item = status.sources[0];
     if (!item?.record) throw new ManagedToolError("source_not_registered", "Source is not registered.");
-    return { source: sourcePath, record: item.record, version: item.version, summaryPaths: item.summaryPaths,
+    return { source: sourcePath, record: item.record, version: item.version, sourceState: item.sourceState, summaryPaths: item.summaryPaths,
       refreshChanges: item.refreshChanges, ...(item.refreshError ? { refreshError: item.refreshError } : {}) };
   }
 
-  async updateSourceRecord(source: string, version: SourceVersion, fields: Record<string, unknown>): Promise<unknown> {
+  async updateSourceRecord(source: string, version: SourceVersion | undefined, fields: Record<string, unknown>): Promise<unknown> {
+    if (fields && Object.hasOwn(fields, "identityResolution")) {
+      if (version !== undefined || Object.keys(fields).length !== 1) throw new ManagedToolError("invalid_identity_resolution", "Report identityResolution alone, using its inquiry revision rather than a source version.");
+      source = this.evidenceSource(source);
+      const result = await resolveSourceIdentity(this.projectRoot, source, fields.identityResolution);
+      const registration = await processBasicTextSource(this.projectRoot, source);
+      return { ...result, registration };
+    }
+    if (!version) throw new ManagedToolError("source_version_required", "Copy the complete source version from the source record before reporting results or approvals.");
     return updateSourceNavigation(this.projectRoot, this.evidenceSource(source), version, fields);
   }
 
@@ -470,11 +523,12 @@ export class ManagedToolService {
 
   private async hasCanonicalOcr(source: string): Promise<boolean> {
     const registry = await readSourceRegistry(this.projectRoot);
-    const status = registry.sources?.[source]?.lastProcessed?.ocrReviewStatus;
-    if (status !== "complete" && status !== "complete-with-limitations") return false;
     const record = registry.sources?.[source] as RegistryRecord | undefined;
-    if (record?.lastProcessed?.sourceSha256) return record.lastProcessed.sourceSha256 === await fileSha256(path.join(this.projectRoot, source));
-    return false;
+    const processed = record?.lastProcessed;
+    if (!processed?.ocrReviewStatus || !["required", "ready-to-complete", "complete", "complete-with-limitations"].includes(processed.ocrReviewStatus)) return false;
+    // Even damaged OCR artifacts must be repaired through the OCR route,
+    // rather than overwritten by the basic selectable-text extractor.
+    return Boolean(processed.sourceSha256 && processed.sourceSha256 === await fileSha256(await safeProjectFile(this.projectRoot, source)));
   }
 
   async buildEvidencePdf(selectionPath: string): Promise<unknown> {
@@ -520,6 +574,7 @@ export class ManagedToolService {
     if (!Number.isInteger(page) || page < 1) throw new ManagedToolError("invalid_page", "page must be a positive integer.");
     const sourcePath = this.evidenceSource(source);
     if (!sourcePath.toLowerCase().endsWith(".pdf")) throw new ManagedToolError("invalid_source_page", "Only PDF sources support exact page opening.");
+    if (Object.hasOwn((await readSourceRegistry(this.projectRoot)).unresolvedIdentities, sourcePath)) throw new ManagedToolError("source_identity_unresolved", "Resolve the source identity before opening it as evidence.");
     await this.openSourcePage(this.projectRoot, sourcePath, page);
     return { path: sourcePath, page };
   }
@@ -626,13 +681,16 @@ export class ManagedToolService {
       cwd: this.projectRoot, windowsHide: true, stdio: ["ignore", "ignore", "pipe"],
       env: { ...process.env, EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: pythonVersion },
     });
-    await fs.writeFile(jobPath, JSON.stringify({ source, status: "running", pid: child.pid, startedAt: new Date().toISOString() }) + "\n", "utf8");
+    const initialJobWrite = fs.writeFile(jobPath, JSON.stringify({ source, status: "running", pid: child.pid, startedAt: new Date().toISOString() }) + "\n", "utf8");
     let stderrTail = "";
     child.stderr?.setEncoding("utf8");
     child.stderr?.on("data", (chunk: string) => { stderrTail = (stderrTail + chunk).slice(-65_536); });
     child.once("error", (error) => { stderrTail = (stderrTail + error.message).slice(-65_536); });
     child.once("close", (code) => {
       void (async () => {
+        // Capture fast exits before the first filesystem write finishes, then
+        // publish the terminal state after it so "running" cannot overwrite it.
+        await initialJobWrite;
         let refreshError: string | undefined;
         try { refreshError = (await withRegistryLock(this.projectRoot, () => refreshCorpus(this.projectRoot))).refreshError; }
         catch { refreshError = "Corpus refresh failed; check the registry before retrying generation."; }
@@ -640,6 +698,7 @@ export class ManagedToolService {
         await fs.writeFile(jobPath, JSON.stringify({ source, status: code === 0 ? "completed" : "failed", ...(stderrTail ? { stderrTail } : {}), ...(diagnostic ? { errorCode: diagnostic.code, error: diagnostic.message } : {}), ...(refreshError ? { refreshError } : {}) }) + "\n", "utf8");
       })().catch(() => console.warn("Could not save OCR completion status."));
     });
+    await initialJobWrite;
     return { status: "started", source };
   }
 
@@ -673,9 +732,8 @@ export class ManagedToolService {
     return relative;
   }
 
-  private async ocrRoot(source: string): Promise<string> {
-    const registry = await readJson<{ sources?: Record<string, { ocrPending?: { reviewQueuePath?: string }; lastProcessed?: { ocrManifestPath?: string; locationMapPath?: string } }> }>(path.join(this.projectRoot, ".editorlm", "state", "source-registry.json"), {});
-    const record = registry.sources?.[source];
+  private async ocrRoot(source: string, suppliedRecord?: RegistryRecord): Promise<string> {
+    const record = suppliedRecord ?? (await readSourceRegistry(this.projectRoot)).sources[source];
     let statePath = record?.ocrPending?.reviewQueuePath ?? record?.lastProcessed?.ocrManifestPath;
     // Completed reviews from earlier versions retain the manifest in the location map.
     if (!statePath && record?.lastProcessed?.locationMapPath) {
@@ -702,17 +760,18 @@ export class ManagedToolService {
     return target;
   }
 
-  private async readCorrections(root: string, pages: Map<string, { page: number; mode: string }>): Promise<Map<string, { status?: string; note?: string; reviewedText?: string }>> {
+  private async readCorrections(root: string, pages: Map<string, { page: number; mode: string }>, binding: ReturnType<typeof sourceContentBinding>): Promise<Map<string, { status?: string; note?: string; reviewedText?: string }>> {
     const content = await fs.readFile(path.join(root, "corrections.jsonl"), "utf8").catch(error => { if (error.code === "ENOENT") return ""; throw error; });
     const corrections = new Map<string, { status?: string; note?: string; reviewedText?: string }>();
     for (const line of content.split(/\r?\n/)) {
       if (!line.trim()) continue;
-      let value: { itemId?: unknown; status?: unknown; note?: unknown; reviewedText?: unknown; replacesInvalidConfirmed?: unknown; textOrigin?: unknown };
+      let value: { sourceBinding?: unknown; itemId?: unknown; status?: unknown; note?: unknown; reviewedText?: unknown; replacesInvalidConfirmed?: unknown; textOrigin?: unknown };
       try { value = JSON.parse(line) as typeof value; } catch { throw new ManagedToolError("invalid_ocr_state", "OCR review state is invalid."); }
       const origin = value?.textOrigin === undefined ? "original_verified" : value.textOrigin;
       if (!["original_verified", "user_supplied_unverified"].includes(origin as string)
         || origin === "user_supplied_unverified" && value.status !== "corrected")
         throw new ManagedToolError("invalid_ocr_state", "OCR correction has invalid text origin.");
+      if (!sameSourceContentBinding(value?.sourceBinding, binding)) throw new ManagedToolError("invalid_ocr_state", "OCR correction belongs to another source identity or content version.");
       if (!value || typeof value.itemId !== "string" || !pages.has(value.itemId)
         || !["confirmed", "corrected", "unresolved"].includes(value.status as string)
         || value.status === "corrected" && !(typeof value.reviewedText === "string" && value.reviewedText.trim())
@@ -734,6 +793,12 @@ export class ManagedToolService {
 }
 
 export function sourceProcessingDiagnostic(stderr: string): { code: string; message: string } | undefined {
+  if (/Source is not registered at this content version;/.test(stderr)) {
+    return { code: "source_registration_pending", message: "Wait for local registration of the current source, then process that registered version. Existing processing results are preserved." };
+  }
+  if (/Unsupported source registry schema\./.test(stderr)) {
+    return { code: "source_registry_rejected", message: "This registry format is unsupported. Use a new test project; existing project data is unchanged. No migration is available." };
+  }
   if (/wrong_runtime/i.test(stderr)) {
     return { code: "wrong_runtime", message: "The tool rejected its Python runtime. Repair the EditorLM private runtime before retrying." };
   }

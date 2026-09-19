@@ -1,3 +1,4 @@
+import { processBasicTextSource } from "../src/sources/basicProcessing.js";
 import assert from "node:assert/strict";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
@@ -19,6 +20,7 @@ test('concurrent DOCX visual submissions cannot overwrite each other from one qu
   try {
     await initializeTestProject(root);
     await exec('python', ['-B', '-c', "import sys;from pathlib import Path;sys.path.insert(0,'test');from docx_source_probe import build_fixture;build_fixture(Path(sys.argv[1]))", path.join(root, 'sources')]);
+    await processBasicTextSource(root, source);
     await exec('python', [path.join(root, '.editorlm/tools/extract-source.py'), '--project-root', root, '--source', source]);
     const service = new ManagedToolService(root, async () => { throw new Error('No provider call expected'); });
     const queue = await service.getSourceReviewQueue(source, 'pending', { item_type: 'visual' });
@@ -50,6 +52,7 @@ test('DOCX SmartArt stored labels do not resolve an unseen diagram', async () =>
   try {
     await initializeTestProject(root);
     await exec('python', ['-B', '-c', "import sys;from pathlib import Path;sys.path.insert(0,'test');from docx_smartart_fixture import build_smartart_fixture;build_smartart_fixture(Path(sys.argv[1]))", path.join(root, 'sources')]);
+    await processBasicTextSource(root, source);
     await exec('python', [path.join(root, '.editorlm/tools/extract-source.py'), '--project-root', root, '--source', source]);
     const service = new ManagedToolService(root, async () => { throw new Error('No provider call expected'); });
     const queue = await service.getSourceReviewQueue(source, 'pending', { item_type: 'visual' });
@@ -70,7 +73,7 @@ test('DOCX SmartArt stored labels do not resolve an unseen diagram', async () =>
     assert.equal(unresolved.items[0].elementId, diagram.elementId);
     assert.equal(unresolved.items[0].review.mapping, undefined);
     const { loadEmbeddableSources } = await import('../src/embedding/projectCorpus.js');
-    await assert.rejects(loadEmbeddableSources(root, [source]), /not complete/);
+    assert.equal((await loadEmbeddableSources(root, [source]))[0]!.reviewState?.verification, "not_assessed");
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
@@ -80,6 +83,7 @@ test('DOCX repeated captions keep independent decisions and ambiguous mappings c
   try {
     await initializeTestProject(root);
     await exec('python', ['-B', '-c', "import sys;from pathlib import Path;sys.path.insert(0,'test');from docx_source_probe import build_mapping_fixture;build_mapping_fixture(Path(sys.argv[1]))", path.join(root, 'sources')]);
+    await processBasicTextSource(root, source);
     await exec('python', [path.join(root, '.editorlm/tools/extract-source.py'), '--project-root', root, '--source', source]);
     const service = new ManagedToolService(root, async () => { throw new Error('No provider call expected'); });
     const queue = await service.getSourceReviewQueue(source, 'pending', { item_type: 'visual' });
@@ -113,7 +117,7 @@ test('DOCX repeated captions keep independent decisions and ambiguous mappings c
     const record = (await readSourceRegistry(root)).sources[source]!;
     assert.equal(await canonicalValid(root, source, record), false);
     const { loadEmbeddableSources } = await import('../src/embedding/projectCorpus.js');
-    await assert.rejects(loadEmbeddableSources(root, [source]), /not complete/);
+    assert.equal((await loadEmbeddableSources(root, [source]))[0]!.reviewState?.verification, "not_assessed");
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
@@ -123,6 +127,7 @@ test('DOCX direct image review binds each occurrence and rejects layout-dependen
   try {
     await initializeTestProject(root);
     await exec('python', ['-B', '-c', "import sys;from pathlib import Path;sys.path.insert(0,'test');from docx_source_probe import build_fixture;build_fixture(Path(sys.argv[1]))", path.join(root, 'sources')]);
+    await processBasicTextSource(root, source);
     await exec('python', [path.join(root, '.editorlm/tools/extract-source.py'), '--project-root', root, '--source', source]);
     const original = await fs.readFile(path.join(root, source));
     const service = new ManagedToolService(root, async () => { throw new Error('No provider call expected'); });
@@ -183,7 +188,20 @@ test('DOCX direct image review binds each occurrence and rejects layout-dependen
       assert.deepEqual(await fs.readFile(path.join(root, registryRelative)), publishedRegistry);
     } finally { spy.mock.restore(); await fs.writeFile(assetPath, bytes); }
     await fs.writeFile(assetPath, 'changed image');
-    await assert.rejects(service.getSourceReviewQueue(source, 'all', { item_type: 'visual' }), /review evidence changed/);
+    const affected = await service.getSourceReviewQueue(source, 'all', { item_type: 'visual' });
+    assert.equal(affected.unresolvedCount, 2, 'Only the two occurrences sharing this retained image lose verification');
+    assert.equal(affected.resolvedCount, 1, 'The independent reviewed image remains verified');
+    assert.equal(affected.items.filter((entry:any) => entry.evidenceUnavailable).length, 2);
+    const readable: any = await service.readSourceText(source, {});
+    assert.equal(readable.reviewState.unverifiedVisualItems.filter((entry:any) => entry.verification === 'evidence_unavailable').length, 2);
+    assert.deepEqual(await fs.readFile(path.join(root, registryRelative)), publishedRegistry);
+    const independent = eligible.find((entry:any) => entry.assetId !== eligible[0].assetId);
+    await service.submitSourceReview(source, { item_type:'visual', version:affected.version, location_map_sha256:affected.locationMapSha256,
+      items:[{ ...item(independent), reviewed_text:'Independent image updated while other retained evidence is unavailable.' }] });
+    const afterIndependent: any = await service.readSourceText(source, {});
+    assert.equal(afterIndependent.reviewState.unverifiedVisualItems.filter((entry:any) => entry.verification === 'evidence_unavailable').length, 2);
+    assert.match(JSON.stringify(afterIndependent.lines), /Independent image updated/);
+    assert.match(JSON.stringify(afterIndependent.lines), /Direct image fixture paragraph/);
     await fs.writeFile(assetPath, bytes);
     assert.deepEqual(await fs.readFile(path.join(root, source)), original);
     assert.equal((await service.getSourceReviewQueue(source, 'all', { item_type: 'visual' })).resolvedCount, 3);
@@ -213,6 +231,7 @@ files['word/document.xml']=X.tostring(r)
 with zipfile.ZipFile(p,'w') as z:
  for n,data in files.items():z.writestr(n,data)
 `, path.join(root, 'sources')]);
+    await processBasicTextSource(root, source);
     await exec('python', [path.join(root, '.editorlm/tools/extract-source.py'), '--project-root', root, '--source', source]);
     const original = await fs.readFile(path.join(root,source));
     const service = new ManagedToolService(root, async () => {});
@@ -265,14 +284,13 @@ with zipfile.ZipFile(p,'w') as z:
     assert.equal(new Set(history.items.map((item:any)=>item.elementId)).size,count);
     environmentValid = false;
     const stale = await service.getSourceReviewQueue(source,'pending',{item_type:'visual',limit:50});
-    assert.equal(stale.pendingCount,51);
-    assert.ok(stale.nextCursor);
-    assert.equal(stale.items.filter((item:any)=>item.previousReview?.reason === 'writer_environment_changed_or_unavailable').length,count);
+    assert.equal(stale.pendingCount,51-count);
+    assert.equal(stale.nextCursor,null);
+    assert.equal(stale.items.filter((item:any)=>item.previousReview).length,0);
     assert.deepEqual(await fs.readFile(path.join(root,registryRelative)),saved);
     assert.deepEqual(await fs.readFile(path.join(root,record.lastProcessed.parsedTextPath)),canonical);
     await assert.rejects(service.submitSourceReview(source,{item_type:'visual',version:stale.version,location_map_sha256:stale.locationMapSha256,items:[items[0]]}),/Writer environment changed/);
     environmentValid = true;
-    await assert.rejects(service.getSourceReviewQueue(source,'pending',{item_type:'visual',cursor:stale.nextCursor}),/cursor/i);
     assert.equal((await service.getSourceReviewQueue(source,'pending',{item_type:'visual'})).pendingCount,51-count);
     await service.submitSourceReview(source,{item_type:'visual',version:pending.version,location_map_sha256:pending.locationMapSha256,items:items.slice(count)});
     const completed = (await readSourceRegistry(root)).sources[source]!;
@@ -287,11 +305,9 @@ with zipfile.ZipFile(p,'w') as z:
     assert.equal(currentStatus.state, 'canonically_complete');
     const savedCompleted = await fs.readFile(path.join(root, registryRelative));
     environmentValid = false;
-    assert.equal(await canonicalValid(root,source,completed),false);
-    const staleStatus = (await service.sourceProcessingStatus(source)).sources[0]!;
-    assert.equal(staleStatus.state, 'awaiting_visual_review');
-    assert.match(staleStatus.nextAction!, /editorlm_get_source_review_queue/);
-    assert.deepEqual(staleStatus.nextActionArgs, { item_type: 'visual', status: 'all' });
+    assert.equal(await canonicalValid(root,source,completed),true);
+    const retainedStatus = (await service.sourceProcessingStatus(source)).sources[0]!;
+    assert.equal(retainedStatus.state, 'canonically_complete');
     assert.deepEqual(await fs.readFile(path.join(root, registryRelative)), savedCompleted);
   } finally {await fs.rm(root,{recursive:true,force:true});}
 });

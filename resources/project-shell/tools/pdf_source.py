@@ -1,9 +1,10 @@
 """Read-only PDF page/occurrence inventory, without a graphics interpretation engine.
 
-Every page retains a whole-page appearance candidate. Image/resource detection
-does not establish complete vector, clipping, annotation or semantic coverage.
+Independent raster images require review. Page scans use the existing OCR
+review reasons; vector drawing is an optional, visible suggestion, not a gate.
 """
 import hashlib
+import math
 from io import BytesIO
 from pypdf import PdfReader
 from pypdf.generic import ContentStream
@@ -11,6 +12,70 @@ from pypdf.generic import ContentStream
 MAX_OPERATIONS = 200000
 MAX_FORM_DEPTH = 16
 MAX_ATTACHMENT_NODES = 10000
+PDF_INVENTORY_VERSION = 2
+SCAN_PAGE_COVERAGE = .95
+
+
+def _matrix(value):
+    result = tuple(float(v) for v in value)
+    if len(result) != 6 or not all(math.isfinite(v) for v in result):
+        raise ValueError('Invalid PDF transformation')
+    return result
+
+
+def _point(matrix, x, y):
+    a, b, c, d, e, f = matrix
+    return (a*x + c*y + e, b*x + d*y + f)
+
+
+def _compose(current, local):
+    a, b, c, d, e, f = local
+    x, y = _point(current, e, f)
+    return _matrix((current[0]*a + current[2]*b, current[1]*a + current[3]*b,
+                    current[0]*c + current[2]*d, current[1]*c + current[3]*d, x, y))
+
+
+def _rectangle(box, matrix=(1, 0, 0, 1, 0, 0)):
+    x0, y0, x1, y1 = (float(v) for v in box)
+    return [_point(matrix, x, y) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+
+
+def _signed_area(polygon):
+    return sum(a[0]*b[1] - b[0]*a[1] for a, b in zip(polygon, polygon[1:] + polygon[:1])) / 2
+
+
+def _clip(subject, boundary):
+    """Convex polygon intersection; avoids bounding-box-only scan exemptions."""
+    if not boundary or not subject: return []
+    if _signed_area(boundary) < 0: boundary = list(reversed(boundary))
+    for a, b in zip(boundary, boundary[1:] + boundary[:1]):
+        if not subject: break
+        def side(p): return (b[0]-a[0])*(p[1]-a[1]) - (b[1]-a[1])*(p[0]-a[0])
+        output = []
+        previous = subject[-1]; before = side(previous)
+        for current in subject:
+            after = side(current)
+            if (after >= 0) != (before >= 0):
+                ratio = before / (before - after)
+                output.append((previous[0] + ratio*(current[0]-previous[0]),
+                               previous[1] + ratio*(current[1]-previous[1])))
+            if after >= 0: output.append(current)
+            previous, before = current, after
+        subject = output
+    return subject
+
+
+def _image_geometry(matrix, clip, crop, known):
+    if not known: return {'region': None, 'regionStatus': 'unknown'}
+    polygon = _clip(_rectangle((0, 0, 1, 1), matrix), clip)
+    width, height = crop[2]-crop[0], crop[3]-crop[1]
+    if not polygon:
+        return {'region': None, 'regionStatus': 'outside_crop', 'pageCoverage': {'area': 0, 'width': 0, 'height': 0}}
+    xs, ys = zip(*polygon)
+    region = [min(xs), min(ys), max(xs), max(ys)]
+    return {'region': region, 'regionStatus': 'known', 'pageCoverage': {
+        'area': abs(_signed_area(polygon))/(width*height),
+        'width': (region[2]-region[0])/width, 'height': (region[3]-region[1])/height}}
 
 
 def retain_pdf_appearance(inventory, previous_map, previous_text, lines, entries):
@@ -33,10 +98,12 @@ def retain_pdf_appearance(inventory, previous_map, previous_text, lines, entries
             or set(decision) - {'sourceSha256', 'elementId', 'pageNumber', 'status', 'note', 'basis', 'reviewScope', 'text', 'textOrigin'}
             or decision.get('sourceSha256') != inventory['sourceSha256'] or decision.get('elementId') != element_id
             or type(decision.get('pageNumber')) is not int or decision['pageNumber'] != page['pageNumber']
-            or decision.get('status') not in ('reviewed', 'not_material', 'unresolved') or not text(decision.get('note'), 4000)):
+            or decision.get('status') not in ('reviewed', 'not_material', 'unresolved', 'deferred') or not text(decision.get('note'), 4000)):
             raise ValueError('Invalid retained PDF appearance identity')
         status = decision['status']
-        if status == 'unresolved':
+        if status == 'deferred' and (page['appearanceRequired'] or not page['vectorReviewSuggested']):
+            raise ValueError('Only optional vector proposals may be deferred')
+        if status in ('unresolved', 'deferred'):
             if any(key in decision for key in ('basis', 'reviewScope', 'text', 'textOrigin')):
                 raise ValueError('Unresolved PDF appearance cannot retain approval')
         elif decision.get('reviewScope') != 'whole_physical_page' or not text(decision.get('basis'), 4000):
@@ -73,16 +140,36 @@ def retain_pdf_appearance(inventory, previous_map, previous_text, lines, entries
 
 
 def attachment_inventory(reader, identity):
-    """Inventory declarations only; never open embedded payloads or external files."""
+    """Scan catalog-reachable structural holders, never embedded payload bytes.
+
+    Includes name trees, page annotations, structure elements and /AF on any
+    reachable dictionary. Stream dictionaries are traversed; stream data is not.
+    Parent/back references are handled by identity, not recursively revisited.
+    Unreachable objects and content inside attachments are outside this scope.
+    """
     items, gaps, seen = [], [], set()
     nodes = 0
+    holder_seen = set()
+    exhausted = False
+
+    def budget(location, depth):
+        nonlocal nodes, exhausted
+        if exhausted:
+            return False
+        nodes += 1
+        if nodes > MAX_ATTACHMENT_NODES:
+            exhausted = True
+            gaps.append({'reason': 'attachment_scan_node_limit', 'structuralPath': location})
+            return False
+        if depth > 32:
+            gaps.append({'reason': 'attachment_scan_depth_limit', 'structuralPath': location})
+            return False
+        return True
 
     def resolve(value):
         return value.get_object() if hasattr(value, 'get_object') else value
 
     def add(value, location, name=None):
-        if len(items) >= MAX_ATTACHMENT_NODES:
-            raise ValueError('PDF attachment inventory limit exceeded')
         spec = resolve(value)
         if not isinstance(spec, dict):
             gaps.append({'reason': 'invalid_attachment_specification', 'structuralPath': location})
@@ -93,10 +180,7 @@ def attachment_inventory(reader, identity):
         gaps.append({'reason': 'attachment_not_processed', 'structuralPath': location})
 
     def walk(value, location, depth=0):
-        nonlocal nodes
-        nodes += 1
-        if nodes > MAX_ATTACHMENT_NODES or depth > 32:
-            raise ValueError('PDF attachment inventory limit exceeded')
+        if not budget(location, depth): return
         node = resolve(value)
         ref = getattr(node, 'indirect_reference', None)
         key = (ref.idnum, ref.generation) if ref is not None else id(node)
@@ -111,32 +195,67 @@ def attachment_inventory(reader, identity):
         if not isinstance(names, list) or len(names) % 2:
             gaps.append({'reason': 'invalid_attachment_names', 'structuralPath': location})
         else:
-            if len(names) > MAX_ATTACHMENT_NODES * 2:
-                raise ValueError('PDF attachment inventory limit exceeded')
             for index in range(0, len(names), 2):
+                if not budget(f'{location}/Names[{index // 2 + 1}]', depth + 1): break
                 add(names[index + 1], f'{location}/Names[{index // 2 + 1}]', resolve(names[index]))
         kids = resolve(node.get('/Kids', []))
         if not isinstance(kids, list):
             gaps.append({'reason': 'invalid_attachment_children', 'structuralPath': location})
         else:
-            for index, kid in enumerate(kids, 1): walk(kid, f'{location}/Kids[{index}]', depth + 1)
+            for index, kid in enumerate(kids, 1):
+                if exhausted: break
+                walk(kid, f'{location}/Kids[{index}]', depth + 1)
 
-    root = reader.trailer['/Root']
-    names = resolve(root.get('/Names', {}))
-    if isinstance(names, dict) and '/EmbeddedFiles' in names:
-        walk(names['/EmbeddedFiles'], 'catalog/Names/EmbeddedFiles')
-    elif not isinstance(names, dict):
-        gaps.append({'reason': 'invalid_catalog_names', 'structuralPath': 'catalog/Names'})
-    associated = resolve(root.get('/AF', []))
-    if not isinstance(associated, list):
-        gaps.append({'reason': 'invalid_associated_files', 'structuralPath': 'catalog/AF'})
-    else:
-        if len(associated) > MAX_ATTACHMENT_NODES:
-            raise ValueError('PDF attachment inventory limit exceeded')
-        for index, value in enumerate(associated, 1): add(value, f'catalog/AF[{index}]')
-    # Page annotations, structure elements and arbitrary associated-file holders
-    # are outside this bounded catalog walk. Absence here never proves absence.
-    return {'items': items, 'gaps': gaps, 'coverage': 'catalog_only', 'status': 'unknown'}
+    def holders(value, location, depth=0):
+        if not budget(location, depth): return
+        try:
+            node = resolve(value)
+            if not isinstance(node, (dict, list)): return
+            ref = getattr(node, 'indirect_reference', None)
+            key = (ref.idnum, ref.generation) if ref is not None else id(node)
+            if key in holder_seen: return
+            holder_seen.add(key)
+            if isinstance(node, list):
+                for index, child in enumerate(node, 1):
+                    if exhausted: break
+                    holders(child, f'{location}[{index}]', depth + 1)
+                return
+            if node.get('/Type') == '/Filespec' or '/EF' in node:
+                add(node, location)
+                return  # The declared payload is deliberately opaque.
+            if node.get('/Subtype') == '/FileAttachment' and '/FS' not in node:
+                gaps.append({'reason': 'invalid_attachment_specification', 'structuralPath': location + '/FS'})
+            if location == 'catalog' and '/Names' in node and not isinstance(resolve(node.get('/Names')), dict):
+                gaps.append({'reason': 'invalid_catalog_names', 'structuralPath': location + '/Names'})
+            for name, child in node.items():
+                if exhausted: break
+                target = location + str(name)
+                if name == '/AF':
+                    associated = resolve(child)
+                    if not isinstance(associated, list):
+                        gaps.append({'reason': 'invalid_associated_files', 'structuralPath': target})
+                    else:
+                        for index, spec in enumerate(associated, 1):
+                            item_path = f'{target}[{index}]'
+                            if not budget(item_path, depth + 1): break
+                            add(spec, item_path)
+                elif name == '/EmbeddedFiles':
+                    walk(child, target, depth + 1)
+                elif name == '/FS' and node.get('/Subtype') == '/FileAttachment':
+                    add(child, target)
+                else:
+                    holders(child, target, depth + 1)
+        except Exception as error:
+            # A failed object resolution must not silently certify absence.
+            gaps.append({'reason': 'attachment_holder_unreadable', 'structuralPath': location,
+                         'errorType': type(error).__name__})
+
+    holders(reader.trailer.raw_get('/Root'), 'catalog')
+    complete = not any(gap['reason'] != 'attachment_not_processed' for gap in gaps)
+    return {'items': items, 'gaps': gaps, 'coverage': 'reachable_structural_holders',
+            'scanComplete': complete, 'status': 'complete' if complete else 'unknown',
+            'scope': 'Catalog-reachable dictionaries and arrays, including EmbeddedFiles, AF, pages, annotations and structure; excludes embedded payloads and unreachable objects.',
+            'nodeLimit': MAX_ATTACHMENT_NODES, 'depthLimit': 32}
 
 
 def inventory_pdf(source):
@@ -146,7 +265,7 @@ def inventory_pdf(source):
     reader = PdfReader(BytesIO(original), strict=False)
     if reader.is_encrypted: raise ValueError('Encrypted PDF inventory requires a supported unlocked source')
     if not 1 <= len(reader.pages) <= 10000: raise ValueError('PDF inventory page limit exceeded')
-    result = {'inventoryVersion': 1, 'sourceSha256': source_sha, 'pageCount': len(reader.pages),
+    result = {'inventoryVersion': PDF_INVENTORY_VERSION, 'sourceSha256': source_sha, 'pageCount': len(reader.pages),
               'pages': [], 'images': [], 'gaps': [], 'scanComplete': False}
     operations_seen = 0
     paint = {b'S', b's', b'f', b'F', b'f*', b'B', b'B*', b'b', b'b*', b'sh'}
@@ -157,10 +276,17 @@ def inventory_pdf(source):
         info = {'pageNumber': number, 'sourceLocation': location, 'elementId': 'pdf-page-' + identity(location),
                 'mediaBox': [float(v) for v in page.mediabox], 'cropBox': [float(v) for v in page.cropbox],
                 'rotation': int(page.get('/Rotate', 0)), 'vectorPaintOperations': 0, 'textShowingOperations': 0,
-                'appearanceStatus': 'pending', 'componentCoverage': 'unknown', 'reviewScope': 'whole_physical_page'}
+                'appearanceStatus': 'not_required', 'appearanceRequired': False,
+                'appearanceBasis': 'no_visual_components_detected',
+                'componentCoverage': 'unknown', 'reviewScope': 'whole_physical_page'}
         result['pages'].append(info)
-        def walk(stream, resources, trail, ancestors=()):
+        crop = info['cropBox']
+        if len(crop) != 4 or not all(math.isfinite(v) for v in crop) or crop[0] >= crop[2] or crop[1] >= crop[3]:
+            raise ValueError('Invalid PDF CropBox')
+        def walk(stream, resources, trail, ancestors=(), matrix=(1, 0, 0, 1, 0, 0), clip=None, known=True):
             nonlocal operations_seen
+            clip = _rectangle(crop) if clip is None else clip
+            stack, path_rectangles, path_supported, clipping = [], [], True, False
             resources = resources.get_object() if hasattr(resources, 'get_object') else resources
             if len(ancestors) > MAX_FORM_DEPTH:
                 gap(number, 'form_depth_limit', trail); return
@@ -169,12 +295,27 @@ def inventory_pdf(source):
                 operations_seen += 1
                 if operations_seen > MAX_OPERATIONS: raise ValueError('PDF inventory operation limit exceeded')
                 current = f'{trail}/op[{index}]'
+                if operator == b'q': stack.append((matrix, clip, known))
+                elif operator == b'Q':
+                    if stack: matrix, clip, known = stack.pop()
+                    else: known = False; gap(number, 'unbalanced_graphics_state', current)
+                elif operator == b'cm': matrix = _compose(matrix, _matrix(operands))
+                elif operator == b're':
+                    x, y, w, h = (float(v) for v in operands)
+                    path_rectangles.append(_rectangle((x, y, x+w, y+h), matrix))
+                elif operator in (b'm', b'l', b'c', b'v', b'y', b'h'): path_supported = False
+                elif operator in (b'W', b'W*'): clipping = True
+                if operator in paint - {b'sh'} or operator == b'n':
+                    if clipping:
+                        if path_supported and len(path_rectangles) == 1: clip = _clip(clip, path_rectangles[0])
+                        else: known = False
+                    path_rectangles, path_supported, clipping = [], True, False
                 if operator in paint: info['vectorPaintOperations'] += 1
                 if operator in (b'Tj', b'TJ', b"'", b'"'): info['textShowingOperations'] += 1
                 if operator == b'INLINE IMAGE':
                     result['images'].append({'elementId': 'pdf-image-' + identity(current), 'pageNumber': number,
                         'sourceLocation': location, 'structuralPath': current, 'kind': 'inline', 'resourceIdentity': None,
-                        'region': None, 'regionStatus': 'unknown'})
+                        **_image_geometry(matrix, clip, crop, known)})
                 if operator != b'Do': continue
                 name = str(operands[0]) if operands else ''
                 xobjects = resources.get('/XObject') or {}
@@ -189,15 +330,36 @@ def inventory_pdf(source):
                     result['images'].append({'elementId': 'pdf-image-' + identity(current), 'pageNumber': number,
                         'sourceLocation': location, 'structuralPath': current, 'kind': 'xobject', 'resourceName': name,
                         'resourceIdentity': identity('object:' + key), 'width': int(obj.get('/Width', 0)),
-                        'height': int(obj.get('/Height', 0)), 'region': None, 'regionStatus': 'unknown'})
+                        'height': int(obj.get('/Height', 0)), **_image_geometry(matrix, clip, crop, known)})
                 elif obj.get('/Subtype') == '/Form':
                     if key in ancestors: gap(number, 'cyclic_form', current)
-                    else: walk(obj, obj.get('/Resources', resources), current + '/form', (*ancestors, key))
+                    else:
+                        form_matrix = _compose(matrix, _matrix(obj.get('/Matrix', (1, 0, 0, 1, 0, 0))))
+                        bbox = obj.get('/BBox')
+                        form_clip = _clip(clip, _rectangle(bbox, form_matrix)) if bbox is not None else clip
+                        walk(obj, obj.get('/Resources', resources), current + '/form', (*ancestors, key),
+                             form_matrix, form_clip, known and bbox is not None)
                 else: gap(number, 'unsupported_xobject', current)
         contents = page.get_contents()
         if contents is not None: walk(contents, page.get('/Resources') or {}, location)
         if page.get('/Annots'): gap(number, 'annotations_not_interpreted', location)
-        gap(number, 'appearance_requires_visual_review', location)
+        images = [image for image in result['images'] if image['pageNumber'] == number and image['regionStatus'] != 'outside_crop']
+        if any(image['regionStatus'] == 'unknown' for image in images):
+            info['geometryLimit'] = 'Image clipping could not be classified; detected images retain targeted review obligations.'
+        scan = len(images) == 1 and images[0]['regionStatus'] == 'known' and all(
+            value + 1e-12 >= SCAN_PAGE_COVERAGE for value in images[0]['pageCoverage'].values())
+        info['imageCount'] = len(images)
+        info['scanPage'] = scan
+        info['appearanceRequired'] = bool(images) and not scan
+        info['appearanceBasis'] = 'page_scan_ocr_route' if scan else 'independent_raster_images' if images else 'no_visual_components_detected'
+        info['appearanceStatus'] = 'pending' if info['appearanceRequired'] else 'not_required'
+        info['vectorReviewSuggested'] = info['vectorPaintOperations'] > 0
+        if scan:
+            images[0]['role'] = 'page_scan'
+            info['scanDetectionLimit'] = 'Visual content within a page scan is detected only through available OCR review reasons; embedded selectable text is not visual verification.'
+        else:
+            for image in images: image['role'] = 'independent_image'
+        if info['appearanceRequired']: gap(number, 'appearance_requires_visual_review', location)
     attachments = attachment_inventory(reader, identity)
     result['attachments'] = attachments
     result['attachmentsStatus'] = attachments['status']

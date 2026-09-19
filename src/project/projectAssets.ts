@@ -35,6 +35,7 @@ const managedToolAssets = [
   "project_layout.py",
   "runtime_guard.py",
   "registry_state.py",
+  "source_state.py",
 ] as const;
 
 export async function refreshManagedProjectAssets(

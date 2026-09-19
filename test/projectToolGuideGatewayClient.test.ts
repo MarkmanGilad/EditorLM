@@ -17,7 +17,7 @@ test("project-tool-guide client sends only its platform and validates the protec
       return new Response(JSON.stringify({
         context: { host: "codex", capabilities: [] },
         droppedCapabilities: [],
-        version: "1.0.57",
+        version: "1.0.73",
         minimumClientVersion: "1.3.5",
         sha256: createHash("sha256").update(guideBody).digest("hex"),
         body: guideBody,
