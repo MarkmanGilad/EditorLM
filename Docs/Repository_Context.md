@@ -9,8 +9,6 @@ This is the navigation index for EditorLM's documentation. Update it in the same
 | `Docs/Project_Book/` | The complete current-state description of the application (English, 12 chapters). | The only living description of the product, architecture, tools, services, build and operations. When work finishes, describe the result here; never add status notes or dated narrative. |
 | `Docs/Project_Book_Hebrew/` | The complete Hebrew edition of the project book. | Mirrors all 12 chapters; update it in the same change as the English chapter. |
 | `Docs/Future_Plans/` | Unimplemented plans, deferred scope and open decisions. | Nothing here is committed work. When a plan is implemented, fold the result into the book and move the plan to `Docs/Archive/Future_Plans/`. |
-| `Docs/Document_plan/Automatic_Parsing/` | The automatic-parsing implementation plan (documents 00–07 plus its dated integration reviews), kept while its implementation is completed. | Local implementation and acceptance are recorded in document 06; document 08 tracks integration-review dispositions. The book describes current behavior; detailed run history is archived. |
-| `Docs/Rearange tools/` | `14_Corrections_Implementation_Plan.md` only — the corrections plan kept while its implementation is completed. | Temporary; archive it under `Docs/Archive/Rearange_tools/` when closed. |
 | `Docs/Archive/` | Every former planning, implementation, operations and release document, kept read-only by origin folder. | History only. Never implement from a document in this folder; the book supersedes it. |
 
 The code is the final authority when a document and the code disagree.
@@ -67,14 +65,6 @@ The code is the final authority when a document and the code disagree.
 | [Skills Improvement Review](Future_Plans/Skills_Improvement_Review.md) | Hebrew review of the managed skills with per-file improvement proposals; nothing applied. |
 | `Future_Plans/AI_Tools_Data_Security_Plan.docx` | External Word document. |
 
-## Temporary implementation plans
-
-| Document | Purpose |
-| --- | --- |
-| [Automatic Parsing 00 — Overview](Document_plan/Automatic_Parsing/00_Overview.md) and the later documents in the same folder (01–07 and dated integration reviews) | Automatic local registration, extraction and OCR, usable unreviewed text, approved completion and embedding, identity and updates, skills guidance. Local implementation and acceptance completed; integration-review follow-up is in document 08. |
-| [Corrections Implementation Plan (14)](<Rearange tools/14_Corrections_Implementation_Plan.md>) | Source identity, text readiness, targeted review and early publication corrections. Implementation in progress; the book describes the target behavior as current. |
-| [Automatic Parsing 08 — Integration Review](Document_plan/Automatic_Parsing/08_Integration_Review_2026-09-20.md) | Integration findings, current dispositions and verification evidence after the documentation reorganization. |
-
 ## Archive
 
 Read-only history, grouped by the folder the documents came from. Every file carries an archive banner naming the book as its successor.
@@ -87,12 +77,13 @@ Read-only history, grouped by the folder the documents came from. Every file car
 | `Archive/Operations/` | Release records 2.0.24–2.3.0, release readiness, Windows installer and beta handoff, macOS installer, managed-service deployment, evaluation/privacy/packaging, RTF editor pilot. |
 | `Archive/Accounts_and_Billing/` | Accounts policy, overview, signup and credits, verification record, retention, beta operations, database baseline, production deployment. |
 | `Archive/Document_plan/` | Corpus navigation, source processing design, artifacts list, summary waiver proposal, evidence packet trial and verification, parallel visual review, Osmo/Astra experiment reports, script and skills audits, the planning index. |
+| `Archive/Document_plan/Automatic_Parsing/` | The Automatic Parsing plan, documents 00–07 (archived 2026-09-20 after implementation); the book describes the delivered behavior, and the dated run history is in the implementation log below. |
 | `Archive/Document_plan/implementation/` | Corpus and summaries redesign stages 00–12, Codex feasibility report, model routing proposal, draft-readiness gate, PPTX, notebooks, GitHub, DOCX coverage and source coverage plans, verification records. |
-| `Archive/Rearange_tools/` | Tool consolidation master document, tool groups 01–13, acceptance and logic audits, plan 14 review and host-acceptance records. |
+| `Archive/Rearange_tools/` | Tool consolidation master document, tool groups 01–13, acceptance and logic audits, the Corrections Implementation Plan (14) with its review and host-acceptance records (archived 2026-09-20 after implementation). |
 | `Archive/Future_Plans/` | Plans folded into Open Technical Decisions (Colab notebook agent access, update management). |
 | `Archive/` (root) | Earlier archived documents: stage 1A, 15–17, stage 21 reviews and audits, accounts execution evidence, Track B plan, release history 2.0.x and release notes 2.0.0/2.0.1, migration audit, code and guidance review, OCR accuracy plan, managed asset relocation plan, the rejected work-document semantic index. |
 
-[Automatic Parsing — archived implementation log](Archive/Document_plan/Automatic_Parsing_Implementation_Log.md) preserves dated execution and acceptance history moved out of plans 02–07.
+[Automatic Parsing — archived implementation log](Archive/Document_plan/Automatic_Parsing_Implementation_Log.md) preserves dated execution and acceptance history moved out of plans 02–07. The remaining OCR artifact path-length consideration is recorded in [Open Technical Decisions](Future_Plans/Open_Technical_Decisions.md).
 
 ## Maintaining this index
 

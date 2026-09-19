@@ -1,3 +1,6 @@
+> **הועבר לארכיב ב־20.09.2026.** מסמך היסטורי בלבד; המימוש הושלם ומתואר בספר הפרויקט (`Docs/Project_Book/`, ובעברית `Docs/Project_Book_Hebrew/`). אין לממש, לתכנן או לצטט ממנו התנהגות נוכחית.
+> **Archived 2026-09-20.** Historical record only; the implementation is complete and described in the Project Book (`Docs/Project_Book/`, Hebrew edition in `Docs/Project_Book_Hebrew/`). Do not implement, plan or cite current behaviour from this document.
+
 # תוכנית מימוש לתיקונים — טקסט קנוני, OCR וסקירות חזותיות
 
 <div dir="rtl" align="right">

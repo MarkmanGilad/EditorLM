@@ -1,3 +1,6 @@
+> **הועבר לארכיב ב־20.09.2026.** מסמך היסטורי בלבד; המימוש הושלם ומתואר בספר הפרויקט (`Docs/Project_Book/`, ובעברית `Docs/Project_Book_Hebrew/`). אין לממש, לתכנן או לצטט ממנו התנהגות נוכחית.
+> **Archived 2026-09-20.** Historical record only; the implementation is complete and described in the Project Book (`Docs/Project_Book/`, Hebrew edition in `Docs/Project_Book_Hebrew/`). Do not implement, plan or cite current behaviour from this document.
+
 # תוכנית חילוץ אוטומטי — מסמך 06: עדכון מקורות, זהות ושילוב
 
 ## מטרה וגבולות
@@ -115,4 +118,4 @@
 
 ## תיעוד קבלה
 
-היסטוריית המימוש, ההרצות ומצבי הביניים נשמרה ב[יומן המימוש הארכיוני](../../Archive/Document_plan/Automatic_Parsing_Implementation_Log.md). סגירת הקבלה והצלבת הדרישות ב[מסמך 06](06_Source_Updates_and_Integration.md#סגירת-מימוש-וקבלה-מקומית--2026-09-20). המצב הנוכחי מרוכז ב[ספר הפרויקט — אימות מצב](../../Project_Book/11_Current_State_Verification.md).
+היסטוריית המימוש, ההרצות ומצבי הביניים נשמרה ב[יומן המימוש הארכיוני](../Automatic_Parsing_Implementation_Log.md). סגירת הקבלה והצלבת הדרישות ב[מסמך 06](06_Source_Updates_and_Integration.md#סגירת-מימוש-וקבלה-מקומית--2026-09-20). המצב הנוכחי מרוכז ב[ספר הפרויקט — אימות מצב](../../../Project_Book/11_Current_State_Verification.md).

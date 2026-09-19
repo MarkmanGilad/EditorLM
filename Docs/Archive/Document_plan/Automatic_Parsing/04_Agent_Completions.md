@@ -1,8 +1,11 @@
+> **הועבר לארכיב ב־20.09.2026.** מסמך היסטורי בלבד; המימוש הושלם ומתואר בספר הפרויקט (`Docs/Project_Book/`, ובעברית `Docs/Project_Book_Hebrew/`). אין לממש, לתכנן או לצטט ממנו התנהגות נוכחית.
+> **Archived 2026-09-20.** Historical record only; the implementation is complete and described in the Project Book (`Docs/Project_Book/`, Hebrew edition in `Docs/Project_Book_Hebrew/`). Do not implement, plan or cite current behaviour from this document.
+
 # תוכנית חילוץ אוטומטי — מסמך 04: השלמות וסיכום באמצעות הסוכן
 
 ## מטרה וגבולות
 
-תכנון שאושר כבסיס למימוש ב־2026-09-19; אין כאן דיווח על מימוש. מבוסס על [מסמך 01](01_Source_State_and_Readiness.md), [פרסום הקנון](03_Extraction_and_Canonical_Publication.md) ועל [תיקון 14](../../Rearange%20tools/14_Corrections_Implementation_Plan.md). משתמשים בתור, בכלי הצפייה ובכלי ההגשה הקיימים; אין סוכן רקע, סקיל סיכום חדש או ממשק השלמות נוסף.
+תכנון שאושר כבסיס למימוש ב־2026-09-19; אין כאן דיווח על מימוש. מבוסס על [מסמך 01](01_Source_State_and_Readiness.md), [פרסום הקנון](03_Extraction_and_Canonical_Publication.md) ועל [תיקון 14](../../Rearange_tools/14_Corrections_Implementation_Plan.md). משתמשים בתור, בכלי הצפייה ובכלי ההגשה הקיימים; אין סוכן רקע, סקיל סיכום חדש או ממשק השלמות נוסף.
 
 הסוכן מבצע בדיקה ותיקון בתוך שיחה ובהיקף שאושר. חובת סקירה קובעת מה דרוש להשלמת המקור; היא אינה היתר להפעיל סוכן ללא אישור ואינה חסם על טקסט תקף שכבר פורסם.
 
@@ -63,4 +66,4 @@
 
 ## תיעוד קבלה
 
-היסטוריית המימוש, ההרצות ומצבי הביניים נשמרה ב[יומן המימוש הארכיוני](../../Archive/Document_plan/Automatic_Parsing_Implementation_Log.md). סגירת הקבלה והצלבת הדרישות ב[מסמך 06](06_Source_Updates_and_Integration.md#סגירת-מימוש-וקבלה-מקומית--2026-09-20). המצב הנוכחי מרוכז ב[ספר הפרויקט — אימות מצב](../../Project_Book/11_Current_State_Verification.md).
+היסטוריית המימוש, ההרצות ומצבי הביניים נשמרה ב[יומן המימוש הארכיוני](../Automatic_Parsing_Implementation_Log.md). סגירת הקבלה והצלבת הדרישות ב[מסמך 06](06_Source_Updates_and_Integration.md#סגירת-מימוש-וקבלה-מקומית--2026-09-20). המצב הנוכחי מרוכז ב[ספר הפרויקט — אימות מצב](../../../Project_Book/11_Current_State_Verification.md).

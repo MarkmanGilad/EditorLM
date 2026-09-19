@@ -1,10 +1,13 @@
+> **הועבר לארכיב ב־20.09.2026.** מסמך היסטורי בלבד; המימוש הושלם ומתואר בספר הפרויקט (`Docs/Project_Book/`, ובעברית `Docs/Project_Book_Hebrew/`). אין לממש, לתכנן או לצטט ממנו התנהגות נוכחית.
+> **Archived 2026-09-20.** Historical record only; the implementation is complete and described in the Project Book (`Docs/Project_Book/`, Hebrew edition in `Docs/Project_Book_Hebrew/`). Do not implement, plan or cite current behaviour from this document.
+
 # תוכנית חילוץ אוטומטי — מסמך 03: חילוץ ופרסום טקסט קנוני
 
 ## מטרה ובסיס
 
 תכנון שאושר כבסיס למימוש ב־2026-09-19; אין כאן דיווח על מימוש. [מסמך 01](01_Source_State_and_Readiness.md) מגדיר את הרישום ו[מסמך 02](02_Automatic_Processing_Queue.md) את התור. החילוץ הישיר וה־OCR הם מסלולים של תחום אחד, עם מצב והערה אחדים לכל מקור.
 
-בסיס הפרסום ותור סקירות החובה הוא [תיקון 14](../../Rearange%20tools/14_Corrections_Implementation_Plan.md), לאחר שער הסקירה והאישור ב[מסמך 06](06_Source_Updates_and_Integration.md). סבב א׳ נשאר עצמאי; סבב ב׳ מממש את כשירות הטקסט עם מסמך 01, ובו נבנה הפרסום לפני סקירה. חיבור הקליטה האוטומטית דורש שהחוזה המשותף יושלם וייבדק, לא שכל ההרחבות העצמאיות של 14 יסתיימו. אין לממש שוב אותה בדיקת כשירות או מחלץ.
+בסיס הפרסום ותור סקירות החובה הוא [תיקון 14](../../Rearange_tools/14_Corrections_Implementation_Plan.md), לאחר שער הסקירה והאישור ב[מסמך 06](06_Source_Updates_and_Integration.md). סבב א׳ נשאר עצמאי; סבב ב׳ מממש את כשירות הטקסט עם מסמך 01, ובו נבנה הפרסום לפני סקירה. חיבור הקליטה האוטומטית דורש שהחוזה המשותף יושלם וייבדק, לא שכל ההרחבות העצמאיות של 14 יסתיימו. אין לממש שוב אותה בדיקת כשירות או מחלץ.
 
 ## בחירת מסלול
 
@@ -62,4 +65,4 @@
 
 ## תיעוד קבלה
 
-היסטוריית המימוש, ההרצות ומצבי הביניים נשמרה ב[יומן המימוש הארכיוני](../../Archive/Document_plan/Automatic_Parsing_Implementation_Log.md). סגירת הקבלה והצלבת הדרישות ב[מסמך 06](06_Source_Updates_and_Integration.md#סגירת-מימוש-וקבלה-מקומית--2026-09-20). המצב הנוכחי מרוכז ב[ספר הפרויקט — אימות מצב](../../Project_Book/11_Current_State_Verification.md).
+היסטוריית המימוש, ההרצות ומצבי הביניים נשמרה ב[יומן המימוש הארכיוני](../Automatic_Parsing_Implementation_Log.md). סגירת הקבלה והצלבת הדרישות ב[מסמך 06](06_Source_Updates_and_Integration.md#סגירת-מימוש-וקבלה-מקומית--2026-09-20). המצב הנוכחי מרוכז ב[ספר הפרויקט — אימות מצב](../../../Project_Book/11_Current_State_Verification.md).

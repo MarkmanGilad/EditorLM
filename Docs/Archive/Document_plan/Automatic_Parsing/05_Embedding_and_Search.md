@@ -1,8 +1,11 @@
+> **הועבר לארכיב ב־20.09.2026.** מסמך היסטורי בלבד; המימוש הושלם ומתואר בספר הפרויקט (`Docs/Project_Book/`, ובעברית `Docs/Project_Book_Hebrew/`). אין לממש, לתכנן או לצטט ממנו התנהגות נוכחית.
+> **Archived 2026-09-20.** Historical record only; the implementation is complete and described in the Project Book (`Docs/Project_Book/`, Hebrew edition in `Docs/Project_Book_Hebrew/`). Do not implement, plan or cite current behaviour from this document.
+
 # תוכנית חילוץ אוטומטי — מסמך 05: הטמעה, תחזוקה וחיפוש
 
 ## מטרה וגבולות
 
-תכנון שאושר כבסיס למימוש ב־2026-09-19; אין כאן דיווח על מימוש. משתמשים במודל, ב־gateway, באצוות, ב־quote ובאינדקס המקומי הקיימים. [מסמך 01](01_Source_State_and_Readiness.md) מגדיר אישורים ומצבים; [תיקון 14](../../Rearange%20tools/14_Corrections_Implementation_Plan.md) מספק את הפרדת כשירות הטקסט מהשלמת המקור.
+תכנון שאושר כבסיס למימוש ב־2026-09-19; אין כאן דיווח על מימוש. משתמשים במודל, ב־gateway, באצוות, ב־quote ובאינדקס המקומי הקיימים. [מסמך 01](01_Source_State_and_Readiness.md) מגדיר אישורים ומצבים; [תיקון 14](../../Rearange_tools/14_Corrections_Implementation_Plan.md) מספק את הפרדת כשירות הטקסט מהשלמת המקור.
 
 - אין ספק חדש, חיפוש חדש או מערכת חיוב נוספת. שינוי סכמת האינדקס מצומצם לזיהוי מקור וגרסה, עדכניות קטעים ושימוש חוזר תקף.
 - אין הטמעה ראשונה רק מפני שנוסף קובץ. בחירת מקור להטמעה היא אישור מתמשך לתחום ולצריכת המכסה שלו, ללא רכישת תקציב.
@@ -70,4 +73,4 @@
 
 ## תיעוד קבלה
 
-היסטוריית המימוש, ההרצות ומצבי הביניים נשמרה ב[יומן המימוש הארכיוני](../../Archive/Document_plan/Automatic_Parsing_Implementation_Log.md). סגירת הקבלה והצלבת הדרישות ב[מסמך 06](06_Source_Updates_and_Integration.md#סגירת-מימוש-וקבלה-מקומית--2026-09-20). המצב הנוכחי מרוכז ב[ספר הפרויקט — אימות מצב](../../Project_Book/11_Current_State_Verification.md).
+היסטוריית המימוש, ההרצות ומצבי הביניים נשמרה ב[יומן המימוש הארכיוני](../Automatic_Parsing_Implementation_Log.md). סגירת הקבלה והצלבת הדרישות ב[מסמך 06](06_Source_Updates_and_Integration.md#סגירת-מימוש-וקבלה-מקומית--2026-09-20). המצב הנוכחי מרוכז ב[ספר הפרויקט — אימות מצב](../../../Project_Book/11_Current_State_Verification.md).

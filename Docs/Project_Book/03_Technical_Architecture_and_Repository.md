@@ -99,7 +99,7 @@ The repository root holds `package.json` (version 2.3.1), `tsconfig.json`, `.vsc
 | `.github/workflows/` | `accounts-billing.yml` and `skill-service.yml` CI/deployment workflows |
 | `.vscode/` | Launch, task and workspace settings for extension development |
 | `vendor/` | Third-party extension sources and build inputs used by packaging (`office-viewer-source`, `office-viewer-build`, `rtf-markdown-editor`); not EditorLM domain code |
-| `Docs/` | This book (`Project_Book/`), `Future_Plans/`, `Archive/`, the temporary `Document_plan/Automatic_Parsing/` and `Rearange tools/14_*` plans, and `Repository_Context.md` (index) |
+| `Docs/` | This book (`Project_Book/`), `Future_Plans/`, `Archive/`, and `Repository_Context.md` (index) |
 | `media/`, `Claude outputs/`, `supabase/.temp/` | Marketing images, ad hoc experiment outputs and Supabase CLI link state; not source of truth |
 | `out/`, `release/`, `output/`, `.test-*`, `node_modules/`, `.playwright-cli/` | Generated build, VSIX/installer, review artifacts, local dependencies and test environments; not source of truth |
 

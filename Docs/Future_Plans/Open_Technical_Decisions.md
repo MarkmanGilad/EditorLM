@@ -83,3 +83,9 @@ Record the checked Marketplace version, release URL, test evidence and migration
 ### Office Open XML viewer
 
 The maintained viewer (`editorlm.office-open-xml-viewer`, `editorlm-office-0.86.5.vsix`, source under `vendor/office-viewer-source`) forwards document links to EditorLM (PDF to page, HTML to the internal viewer, Markdown to an anchor in the RTF editor), preserves `w:anchor`, and re-initializes each recreated webview runtime when a hidden tab is restored. Keep its version pinned in `installer/Install-EditorLM.ps1` (`Assert-ProfileExtensionVersion`) and the macOS bundle in step; verify without Google-font fetches or duplicate MCP behaviour. Known limits kept as is: a failed load needs a new runtime to retry, and zoom/scroll state is not preserved across recreated runtimes. No upstream return is planned.
+
+## Left open by the Automatic Parsing integration review (2026-09-20)
+
+### OCR artifact path length on Windows
+
+`ocr-source.py` stages each Tesseract invocation in a short temporary folder under `.editorlm/tmp` whenever the artifact path reaches 240 characters, because the OCR artifact layout is `processed/<id>/ocr/<64-character identity key>/<runtime signature>/run-<uuid>`. The workaround is correct; the open design question is whether to shorten the identity key and runtime signature (with collision protection and generation separation preserved) so that long Dropbox project paths do not trigger a copy per page. No change is required now.

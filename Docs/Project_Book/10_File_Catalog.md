@@ -682,25 +682,25 @@ Unimplemented work only; summarized in [Chapter 9](09_Future_Planning_and_Known_
 | `Skills_Improvement_Review.md` | Hebrew review of the managed skill bodies and references with per-file improvement proposals; proposals only. |
 | `AI_Tools_Data_Security_Plan.docx` | Data-security plan for AI tools (Word document). |
 
-### Temporary implementation plans
+### Archived implementation plans (Automatic Parsing and Corrections 14)
 
 | File | Content |
 | --- | --- |
-| `Docs/Document_plan/Automatic_Parsing/00_Overview.md` | Purpose, boundary, four domains × five states, and the plan index. |
-| `Docs/Document_plan/Automatic_Parsing/01_Source_State_and_Readiness.md` | Registry schema 2, readiness rules, state publication. |
-| `Docs/Document_plan/Automatic_Parsing/02_Automatic_Processing_Queue.md` | Processing requests, queue, run ownership, stability sampling, recovery. |
-| `Docs/Document_plan/Automatic_Parsing/03_Extraction_and_Canonical_Publication.md` | Automatic extraction and canonical publication per format. |
-| `Docs/Document_plan/Automatic_Parsing/04_Agent_Completions.md` | Mandatory reviews and completions in the next agent conversation. |
-| `Docs/Document_plan/Automatic_Parsing/05_Embedding_and_Search.md` | Embedding maintenance, stored scopes (index schema 8), partial search. |
-| `Docs/Document_plan/Automatic_Parsing/06_Source_Updates_and_Integration.md` | Identity across rename, replace and delete; evidence links; integration. |
-| `Docs/Document_plan/Automatic_Parsing/07_Skills_and_Guidance.md` | Workflow, tool guide and skill wording for the automatic model. |
-| `Docs/Rearange tools/14_Corrections_Implementation_Plan.md` | Corrections plan: identities, readiness, mandatory-review thresholds, coverage receipts, retained evidence, identity-bound links, index identity keys, once-per-request notice. |
+| `Docs/Archive/Document_plan/Automatic_Parsing/00_Overview.md` | Purpose, boundary, four domains × five states, and the plan index. |
+| `Docs/Archive/Document_plan/Automatic_Parsing/01_Source_State_and_Readiness.md` | Registry schema 2, readiness rules, state publication. |
+| `Docs/Archive/Document_plan/Automatic_Parsing/02_Automatic_Processing_Queue.md` | Processing requests, queue, run ownership, stability sampling, recovery. |
+| `Docs/Archive/Document_plan/Automatic_Parsing/03_Extraction_and_Canonical_Publication.md` | Automatic extraction and canonical publication per format. |
+| `Docs/Archive/Document_plan/Automatic_Parsing/04_Agent_Completions.md` | Mandatory reviews and completions in the next agent conversation. |
+| `Docs/Archive/Document_plan/Automatic_Parsing/05_Embedding_and_Search.md` | Embedding maintenance, stored scopes (index schema 8), partial search. |
+| `Docs/Archive/Document_plan/Automatic_Parsing/06_Source_Updates_and_Integration.md` | Identity across rename, replace and delete; evidence links; integration. |
+| `Docs/Archive/Document_plan/Automatic_Parsing/07_Skills_and_Guidance.md` | Workflow, tool guide and skill wording for the automatic model. |
+| `Docs/Archive/Rearange_tools/14_Corrections_Implementation_Plan.md` | Corrections plan: identities, readiness, mandatory-review thresholds, coverage receipts, retained evidence, identity-bound links, index identity keys, once-per-request notice. |
 
-Both plans describe behavior that the book already records as current ([Chapter 3](03_Technical_Architecture_and_Repository.md), [Chapter 5](05_VS_Code_Extension.md), [Chapter 6](06_MCP_and_Local_Tools.md)); they are kept as maintainer references only and are archived once folded in.
+Both plans were archived on 2026-09-20 after their implementation closed; the book records their behavior as current ([Chapter 3](03_Technical_Architecture_and_Repository.md), [Chapter 5](05_VS_Code_Extension.md), [Chapter 6](06_MCP_and_Local_Tools.md)); they are kept as maintainer references only and are archived once folded in.
 
 ### Navigation index
 
-`Docs/Repository_Context.md` is the documentation index: it points to the book, `Docs/Future_Plans/`, the two temporary plans and `Docs/Archive/`, and carries no current-state description of its own. It is updated whenever a Markdown document is added, deleted, renamed or repurposed.
+`Docs/Repository_Context.md` is the documentation index: it points to the book, `Docs/Future_Plans/` and `Docs/Archive/`, and carries no current-state description of its own. It is updated whenever a Markdown document is added, deleted, renamed or repurposed.
 
 ### Archive (`Docs/Archive/`)
 
