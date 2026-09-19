@@ -148,6 +148,60 @@ class TargetedPdfTests(unittest.TestCase):
             self.assertFalse(result['attachments']['scanComplete'])
             self.assertIn('attachment_scan_depth_limit', [g['reason'] for g in result['gaps']])
 
+    def test_attachment_budget_only_is_visible_unknown_but_findings_and_failures_block(self):
+        from copy import deepcopy
+        with tempfile.TemporaryDirectory() as root:
+            source = fixture(root, b'BT /F1 12 Tf 40 100 Td (Readable evidence) Tj ET')
+            with patch('pdf_source.MAX_ATTACHMENT_NODES', 0):
+                limited = inventory_pdf(source)
+
+            def coverage_for(inventory):
+                record = {'format': 'pdf', 'sourceSha256': inventory['sourceSha256'], 'lastProcessed': {
+                    'sourceSha256': inventory['sourceSha256'], 'canonicalTextSha256': 'b'*64,
+                    'locationMapSha256': 'c'*64, 'ocrReviewStatus': 'complete', 'ocrUnresolvedCount': 0}}
+                record['lastProcessed']['coverage'] = extraction_coverage(source, record, {'pdfInventory': inventory})
+                return record
+
+            record = coverage_for(limited)
+            rows = {row['id']: row for row in record['lastProcessed']['coverage']['domains']}
+            self.assertTrue(source_coverage_complete(record))
+            self.assertEqual(rows['attachments']['presence'], 'unknown')
+            self.assertEqual(rows['attachments']['status'], 'pending')
+            self.assertFalse(rows['attachments']['scanned'])
+            self.assertFalse(rows['attachments']['completionRequired'])
+            self.assertEqual(rows['attachments']['inventoryBasis'], 'attachment_scan_limit_no_findings')
+            self.assertEqual(rows['attachments']['scanLimits'], limited['attachments']['gaps'])
+            self.assertNotIn('pdf-uninterpreted-content', rows)
+            self.assertIn('does not certify absence', rows['attachments']['note'])
+            for reason in ('attachment_holder_unreadable', 'invalid_attachment_specification',
+                           'repeated_attachment_name_tree_node'):
+                with self.subTest(focused_failure=reason):
+                    failed = deepcopy(limited)
+                    gap = {'reason': reason, 'structuralPath': 'catalog/Names/EmbeddedFiles'}
+                    failed['attachments']['gaps'].append(gap)
+                    failed['gaps'].append(gap)
+                    failed_record = coverage_for(failed)
+                    self.assertFalse(source_coverage_complete(failed_record))
+                    failed_rows = {row['id']: row for row in failed_record['lastProcessed']['coverage']['domains']}
+                    self.assertIn('pdf-uninterpreted-content', failed_rows)
+                    self.assertNotEqual(failed_rows['attachments'].get('completionRequired'), False)
+
+            writer = PdfWriter(clone_from=source)
+            branch = writer.root_object
+            for _ in range(35):
+                child = DictionaryObject(); branch[NameObject('/Nested')] = child; branch = child
+            writer.write(source); writer.close()
+            deep = inventory_pdf(source)
+            self.assertTrue(source_coverage_complete(coverage_for(deep)))
+            self.assertIn('attachment_scan_depth_limit', [g['reason'] for g in deep['attachments']['gaps']])
+            writer = PdfWriter(clone_from=source)
+            writer.add_attachment('evidence.txt', b'Actual attachment remains a mandatory finding.')
+            writer.write(source); writer.close()
+            found = inventory_pdf(source)
+            self.assertTrue(found['attachments']['items'])
+            self.assertFalse(found['attachments']['scanComplete'])
+            self.assertFalse(source_coverage_complete(coverage_for(found)))
+
     def test_ocr_run_publishes_text_before_review_and_failed_completion_preserves_it(self):
         spec = importlib.util.spec_from_file_location('ocr_publication', Path(__file__).resolve().parents[1] / 'resources/project-shell/tools/ocr-source.py')
         ocr = importlib.util.module_from_spec(spec); spec.loader.exec_module(ocr)
@@ -364,6 +418,12 @@ class TargetedPdfTests(unittest.TestCase):
                 self.assertEqual(rows['appearance']['status'], 'not_material')
                 self.assertEqual(rows['attachments']['presence'], 'absent')
                 self.assertEqual(len(rows['appearance'].get('reviewSuggestions', [])), int(b're S' in commands))
+                limitations = rows['appearance'].get('scanDetectionLimits', [])
+                self.assertEqual(len(limitations), int(b'/I Do' in commands))
+                if limitations:
+                    self.assertEqual(limitations[0]['sourceLocation'], 'page[1]')
+                    self.assertEqual(limitations[0]['pageNumber'], 1)
+                    self.assertIn('embedded selectable text is not visual verification', limitations[0]['note'])
                 inventory['gaps'].append({'reason': 'annotations_uninterpreted', 'pageNumber': 1})
                 record['lastProcessed']['coverage'] = extraction_coverage(source, record, {'pdfInventory': inventory})
                 self.assertFalse(source_coverage_complete(record))

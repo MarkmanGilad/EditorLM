@@ -11,7 +11,7 @@ export const coverageAdapter = (format: string) => `${format}:${format === "docx
 export function coverageDomainComplete(domain: any, format: string): boolean {
   return ["reviewed", "not_material"].includes(domain.status) || format === "pdf" && domain.id === "attachments"
     && domain.domain === "attachments" && domain.status === "pending" && domain.presence === "unknown"
-    && domain.occurrenceCount === 0 && domain.completionRequired === false && domain.inventoryBasis === "catalog_scan_no_findings";
+    && domain.occurrenceCount === 0 && domain.completionRequired === false && ["catalog_scan_no_findings", "attachment_scan_limit_no_findings"].includes(domain.inventoryBasis);
 }
 const digest = (v: unknown): v is string => typeof v === "string" && /^[a-f0-9]{64}$/.test(v);
 const nonempty = (v: unknown): v is string => typeof v === "string" && !!v.trim() && v.length <= 4000;

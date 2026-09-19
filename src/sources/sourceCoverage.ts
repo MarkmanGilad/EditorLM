@@ -82,7 +82,7 @@ export async function submitSourceCoverage(root: string, source: string, request
     }
     if (record.format === "pdf") {
       if (!validPdfPageInventory(map.pdfInventory, actual.sourceSha256)) reject("Refresh PDF inventory through current extraction or OCR completion before submitting coverage.");
-      if (map.pdfInventory.gaps.some((gap: any) => !["appearance_requires_visual_review", "attachment_not_processed"].includes(gap.reason))
+      if (map.pdfInventory.gaps.some((gap: any) => !["appearance_requires_visual_review", "attachment_not_processed", "attachment_scan_node_limit", "attachment_scan_depth_limit"].includes(gap.reason))
         && !request.domains.some((domain: any) => domain.id === "pdf-uninterpreted-content" && domain.domain === "appearance")) {
         reject("Keep the pdf-uninterpreted-content coverage gap independently of physical-page appearance review.");
       }

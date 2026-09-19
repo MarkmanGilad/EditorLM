@@ -234,6 +234,9 @@ async function callTool(call: ToolCall): Promise<unknown> {
         return {
           content: [{ type: "text", text: bodyWithDroppedCapabilityNotice(workflow.body, dropped) }],
           structuredContent: {
+            // Claude consumes structuredContent in preference to text blocks.
+            // Keep the complete instructions on that route, not metadata alone.
+            ...(agentHost === "claude-code" ? { body: bodyWithDroppedCapabilityNotice(workflow.body, dropped) } : {}),
             version: workflow.version,
             minimumClientVersion: workflow.minimumClientVersion,
             sha256: workflow.sha256,
@@ -253,6 +256,7 @@ async function callTool(call: ToolCall): Promise<unknown> {
         return {
           content: [{ type: "text", text: bodyWithDroppedCapabilityNotice(guide.body, dropped) }],
           structuredContent: {
+            ...(agentHost === "claude-code" ? { body: bodyWithDroppedCapabilityNotice(guide.body, dropped) } : {}),
             version: guide.version,
             minimumClientVersion: guide.minimumClientVersion,
             sha256: guide.sha256,
@@ -271,6 +275,7 @@ async function callTool(call: ToolCall): Promise<unknown> {
         return {
           content: [{ type: "text", text: skill.body }],
           structuredContent: {
+            ...(agentHost === "claude-code" ? { body: skill.body } : {}),
             name: skill.name,
             version: skill.version,
             minimumClientVersion: skill.minimumClientVersion,

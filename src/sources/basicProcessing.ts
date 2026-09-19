@@ -2,7 +2,7 @@ import { existingProjectPath } from "../shared/projectPaths.js";
 import { markdownImageDomains } from "../shared/markdownImages.js";
 import { withRegistryLock, readSourceRegistry, saveSourceRegistry, fileSha256, type SourceRegistry as RegistryContract } from "./sourceRegistry.js";
 import { advanceSourceVersion, createSourceLifecycle, sourceRevision, publishDomainState } from "../shared/sourceState.js";
-import { reconcileSourceIdentities } from "./sourceIdentity.js";
+import { reconcileSourceIdentities, type SourceAbsenceWindow } from "./sourceIdentity.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { Dirent } from "node:fs";
@@ -52,7 +52,7 @@ interface SourceRecord {
   };
   lastAttempt: {
     at: string;
-    outcome: "processed" | "failed";
+    outcome: "processed" | "failed" | "review-required" | "review-ready";
     error?: string;
   };
 }
@@ -101,7 +101,7 @@ async function processBasicTextSourceWithIdentities(
     // Routine registration is metadata-only once a matching baseline exists.
     // Full checks at use/update boundaries can invalidate that baseline even
     // when a source was changed without changing its size or modification time.
-    if (existing?.lastAttempt.outcome === "processed" && existing.sourceSha256 && existingProcessed
+    if (existing && existing.lastAttempt.outcome !== "failed" && existing.sourceSha256 && existingProcessed
       && existingProcessed.sourceSha256 === existing.sourceSha256
       && existingProcessed.sourceSizeBytes === sourceStats.size
       && Math.abs(existingProcessed.sourceModifiedAtMs - sourceStats.mtimeMs) < 1) {
@@ -118,7 +118,7 @@ async function processBasicTextSourceWithIdentities(
       && existing.sourceSha256 === sourceSha256
       && existingProcessed.sourceSha256 === sourceSha256) {
       const policyChanged = identities.some(identity => applyManagedSummaryRequirement(existing, identity));
-      const recovering = existing.lastAttempt.outcome !== "processed";
+      const recovering = existing.lastAttempt.outcome === "failed";
       if (policyChanged || recovering || existingProcessed.sourceModifiedAtMs !== sourceStats.mtimeMs || existingProcessed.sourceSizeBytes !== sourceStats.size) {
         existingProcessed.sourceModifiedAtMs = sourceStats.mtimeMs;
         existingProcessed.sourceSizeBytes = sourceStats.size;
@@ -223,6 +223,33 @@ export async function processExistingBasicTextSources(projectRoot: string, optio
   const relativePaths = await collectSupportedSourcePaths(sourcesDirectory, "sources", layoutVersion);
   await reconcileSourceIdentities(projectRoot, relativePaths);
   return processBasicSourcePaths(projectRoot, relativePaths, options);
+}
+
+/** Fast metadata registration for a watcher batch. Structural changes use one
+ * settled inventory; ordinary saves inspect only the named registered files. */
+export async function processWatchedSourceChanges(
+  projectRoot: string,
+  changes: ReadonlyMap<string, "upsert" | "remove">,
+  absence: SourceAbsenceWindow,
+  options?: SourceRegistrationOptions,
+): Promise<BasicProcessingResult[]> {
+  const registry = await readSourceRegistry(projectRoot);
+  const paths = [...changes.keys()];
+  let structural = paths.length === 0 && absence.missingSince.size > 0
+    || paths.some(source => changes.get(source) === "remove" || !registry.sources[source]);
+  if (!structural) for (const source of paths) {
+    try { if (!(await fs.stat(await existingProjectPath(projectRoot, source))).isFile()) structural = true; }
+    catch (error) { if (isNotFound(error)) structural = true; else throw error; }
+  }
+  if (!structural) {
+    for (const source of paths) absence.missingSince.delete(source);
+    return processBasicSourcePaths(projectRoot, paths, options);
+  }
+  const layout = await readProjectLayoutVersion(projectRoot);
+  const observed = await collectSupportedSourcePaths(path.join(projectRoot, "sources"), "sources", layout);
+  await reconcileSourceIdentities(projectRoot, observed, absence);
+  const targets = observed.filter(source => !registry.sources[source] || paths.some(hint => source === hint || source.startsWith(hint + "/")));
+  return processBasicSourcePaths(projectRoot, targets, options);
 }
 
 export async function processBasicSourcePath(

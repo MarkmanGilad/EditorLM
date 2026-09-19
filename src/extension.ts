@@ -36,6 +36,7 @@ import {
   processExistingBasicTextSources,
 } from "./sources/basicProcessing.js";
 import {
+  disposeSourceReconciliation,
   reportSourceReconciliationError,
   scheduleSourceReconciliation,
   type SourceReconciliationState,
@@ -364,9 +365,7 @@ export function activate(context: vscode.ExtensionContext): void {
   }, welcomeStartupDelayMs);
   context.subscriptions.push(new vscode.Disposable(() => clearTimeout(welcomeTimer)));
   context.subscriptions.push(new vscode.Disposable(() => {
-    if (sourceReconciliation.timer) {
-      clearTimeout(sourceReconciliation.timer);
-    }
+    disposeSourceReconciliation(sourceReconciliation);
   }));
 
 }

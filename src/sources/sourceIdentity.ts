@@ -11,7 +11,9 @@ import { summaryWaived } from "./summaryPolicy.js";
 
 /** Reconcile a complete, settled inventory of evidence paths, not watcher event
  * order. Call before registering new paths. Does not process source contents. */
-export async function reconcileSourceIdentities(root: string, observedPaths: readonly string[]): Promise<void> {
+export interface SourceAbsenceWindow { missingSince: Map<string, number>; now: number; graceMs: number }
+
+export async function reconcileSourceIdentities(root: string, observedPaths: readonly string[], absence?: SourceAbsenceWindow): Promise<void> {
   const layout = await readProjectLayoutVersion(root);
   if (observedPaths.some(source => canonicalEvidenceSourcePath(source, layout) !== source.normalize("NFC"))) throw new Error("Identity reconciliation accepts evidence paths only.");
   await withRegistryLock(root, async () => {
@@ -20,6 +22,7 @@ export async function reconcileSourceIdentities(root: string, observedPaths: rea
       throw new Error("Noncanonical registered source path. Preserve the registry; automatic repair is unavailable.");
     }
     const observed = new Set(observedPaths.map(value => value.normalize("NFC")));
+    if (absence) for (const source of absence.missingSince.keys()) if (observed.has(source) || !registry.sources[source]) absence.missingSince.delete(source);
     const missing = Object.entries(registry.sources).filter(([source]) => !observed.has(source));
     const candidates = [
       ...Object.values(registry.deletedSources).map(item => ({ source: item.lastPath, record: item.record })),
@@ -37,11 +40,23 @@ export async function reconcileSourceIdentities(root: string, observedPaths: rea
     const counts = new Map<string, number>();
     for (const list of matches.values()) for (const candidate of list) counts.set(candidate.record.sourceId, (counts.get(candidate.record.sourceId) ?? 0) + 1);
     let changed = false;
+    // All earlier candidates returned: a newcomer is now a copy, not an
+    // unresolved restoration. Do not hash a new source repeatedly when there
+    // is no identity candidate; normal registration will hash it once.
+    if (!candidates.length) for (const source of newcomers) if (Object.hasOwn(registry.unresolvedIdentities, source)) {
+      delete registry.unresolvedIdentities[source];
+      changed = true;
+    }
     for (const [source, record] of missing) {
       // Recheck absence under the commit lock; a returned path belongs to the
       // next snapshot and must not be tombstoned using an obsolete inventory.
       try { await safeProjectFile(root, source); throw new Error("Source inventory changed during identity reconciliation; retry the current inventory."); }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+      if (absence) {
+        if (!absence.missingSince.has(source)) absence.missingSince.set(source, absence.now);
+        if (absence.now - absence.missingSince.get(source)! < absence.graceMs) continue;
+        absence.missingSince.delete(source);
+      }
       registry.deletedSources[record.sourceId] = { record, lastPath: source, deletedAt: new Date().toISOString() };
       delete registry.sources[source];
       changed = true;
@@ -60,6 +75,8 @@ export async function reconcileSourceIdentities(root: string, observedPaths: rea
           record.lastProcessed.sourceModifiedAtMs = stat.mtimeMs;
         }
         registry.sources[source] = record;
+        if (candidate.source !== source && registry.sources[candidate.source]?.sourceId === record.sourceId) delete registry.sources[candidate.source];
+        absence?.missingSince.delete(candidate.source);
         delete registry.deletedSources[record.sourceId];
         delete registry.unresolvedIdentities[source];
         changed = true;
@@ -94,7 +111,7 @@ export function sourceIdentityInquiry(registry: SourceRegistry, source: string) 
   if (typeof inquiry.sourceSha256 !== "string" || !/^[a-f0-9]{64}$/.test(inquiry.sourceSha256) || !Array.isArray(inquiry.candidateSourceIds)
     || inquiry.candidateSourceIds.some(id => typeof id !== "string" || !id.trim())) throw new RegistryError("Invalid identity inquiry; preserve the registry and inspect its record.");
   const candidates = (inquiry.candidateSourceIds as string[]).map(id => {
-    const candidate = registry.deletedSources[id];
+    const candidate = registry.deletedSources[id] ?? temporaryAbsentCandidate(registry, id);
     return candidate ? { sourceId: id, lastPath: candidate.lastPath,
       version: sourceRevision(candidate.record as any), description: candidate.record.navigation?.description ?? "" }
       : { sourceId: id, unavailable: true };
@@ -133,8 +150,14 @@ export async function resolveSourceIdentity(root: string, source: string, input:
     if (decision.selectedSourceId === null) {
       record = { ...createSourceLifecycle(hash), sourceSha256: hash, format: getSourceFormat(source), lastAttempt: { at: new Date().toISOString(), outcome: "processed" } };
     } else {
-      const selected = registry.deletedSources[decision.selectedSourceId];
+      const selected = registry.deletedSources[decision.selectedSourceId] ?? temporaryAbsentCandidate(registry, decision.selectedSourceId);
       if (!selected || !inquiry.candidates.some(candidate => candidate.sourceId === decision.selectedSourceId)) throw new RegistryError("The selected identity is not an available candidate in this inquiry.");
+      // A temporarily absent candidate is still active until the watcher grace
+      // expires. Never move its identity if the original path has returned.
+      if (registry.sources[selected.lastPath]?.sourceId === decision.selectedSourceId) {
+        try { await safeProjectFile(root, selected.lastPath); throw new RegistryError("Candidate source returned; reconcile current source identities before deciding."); }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+      }
       record = structuredClone(selected.record);
       if (record.sourceSha256 === hash && record.format === getSourceFormat(source)) {
         await relocateSourceArtifacts(root, selected.lastPath, source, record);
@@ -145,6 +168,7 @@ export async function resolveSourceIdentity(root: string, source: string, input:
         advanceSourceVersion(record as any, hash, summaryWaived(record));
       }
       delete registry.deletedSources[decision.selectedSourceId];
+      if (registry.sources[selected.lastPath]?.sourceId === decision.selectedSourceId) delete registry.sources[selected.lastPath];
     }
     record.identityDecision = { ...decision, sourceSha256: hash, versionId: record.currentVersion, decidedAt: new Date().toISOString() };
     registry.sources[source] = record;
@@ -154,6 +178,11 @@ export async function resolveSourceIdentity(root: string, source: string, input:
     await relocateRegisteredIndexSources(root, registry);
     return { source, sourceId: record.sourceId, alreadyRecorded: false, ...(refreshError ? { refreshError } : {}) };
   });
+}
+
+function temporaryAbsentCandidate(registry: SourceRegistry, sourceId: string) {
+  const candidate = Object.entries(registry.sources).find(([, record]) => record.sourceId === sourceId);
+  return candidate ? { lastPath: candidate[0], record: candidate[1] } : undefined;
 }
 
 /** Publish new metadata snapshots; never overwrite old maps, OCR decisions,

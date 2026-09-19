@@ -108,6 +108,12 @@ test('optional vectors remain visible after completion and deferral never certif
     const queue = await service.getSourceReviewQueue(source, 'all', { item_type: 'all' });
     assert.equal(queue.items.length, 1);
     assert.equal(queue.items[0].appearance.required, false);
+    assert.equal(queue.items[0].appearance.status, 'not_required');
+    assert.equal(queue.items[0].status, 'suggested');
+    assert.deepEqual(queue.optionalSuggestions, { kind: 'vector_drawing', unreviewedPageCount: 1, offeredPageCount: 1, deferredPageCount: 0 });
+    const visual = await service.getSourceReviewQueue(source, 'pending', { item_type: 'visual' });
+    assert.equal(visual.items[0].status, 'suggested', 'the default filter retains the visible optional proposal without calling it a pending obligation');
+    assert.equal((await service.getSourceReviewQueue(source, 'pending', { item_type: 'page' })).items.length, 0);
     assert.match(queue.items[0].appearance.suggestion.note, /not reviewed/);
     await service.submitSourceReview(source, { item_type: 'visual', version: queue.version, location_map_sha256: queue.locationMapSha256,
       element_id: queue.items[0].elementId, status: 'deferred', note: 'User declined the optional vector inspection' });
@@ -120,6 +126,7 @@ test('optional vectors remain visible after completion and deferral never certif
     assert.equal((await service.getSourceReviewQueue(source, 'all', { item_type: 'all' })).items.length, 0);
     const history = await service.getSourceReviewQueue(source, 'all', { item_type: 'all', view: 'history' });
     assert.equal(history.items[0].appearance.status, 'deferred');
+    assert.deepEqual(history.optionalSuggestions, { kind: 'vector_drawing', unreviewedPageCount: 1, offeredPageCount: 0, deferredPageCount: 1 });
     assert.match(history.items[0].appearance.suggestion.note, /not reviewed/);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });

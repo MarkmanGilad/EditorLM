@@ -9,6 +9,34 @@ export function hasRecordedSourceReview(processed: RegistryRecord["lastProcessed
     || (processed?.markdownImageInventory?.images?.length ?? 0) > 0 || processed?.coverage?.domains?.some((d: any) => d.visualKind === "linked-image" || ["img", "image", "input"].includes(d.objectType)));
 }
 
+/** Counts are separate obligations; one physical page can occur in both categories. */
+export async function pendingCompletionNote(root: string, source: string, record: RegistryRecord): Promise<string> {
+  let counts = "Review counts unavailable; inspect current source artifacts.";
+  try {
+    const { reviewState } = await inspectCanonicalTextReadiness(root, source, record);
+    counts = `Mandatory review remaining: OCR pages ${reviewState.pendingOcrPages + reviewState.unresolvedOcrPages}; visual occurrences ${reviewState.pendingVisualItems ?? "unknown"}.`;
+  } catch { /* Preserve honest unknown counts when canonical evidence is unavailable. */ }
+  return `${counts} Other coverage gaps may remain; inspect the current review queue and coverage gaps.${scanDetectionNote(record) ? " " + scanDetectionNote(record) : ""}`;
+}
+
+/** Per-source limitation, never an additional review obligation. Bound the list. */
+export function scanDetectionNote(record: RegistryRecord): string {
+  const p = record.lastProcessed, coverage = p?.coverage;
+  if (record.format !== "pdf" || coverage?.sourceSha256 !== record.sourceSha256 || coverage?.canonicalTextSha256 !== p?.canonicalTextSha256) return "";
+  const items = coverage?.domains?.find((d: any) => d.id === "appearance")?.scanDetectionLimits;
+  if (!Array.isArray(items)) return "";
+  const pages = [...new Set<number>(items.map((item: any) => item.pageNumber).filter((page: any) => Number.isSafeInteger(page) && page > 0))].sort((a, b) => a - b);
+  if (!pages.length) return "";
+  const groups: string[] = [];
+  for (let i = 0; i < pages.length; i++) {
+    const first = pages[i]!; let last = first;
+    while (pages[i + 1] === last + 1) last = pages[++i]!;
+    groups.push(first === last ? String(first) : `${first}-${last}`);
+  }
+  const locations = groups.slice(0, 20).join(", ") + (groups.length > 20 ? `; ${groups.length - 20} more ranges in the inventory` : "");
+  return `Page-scan detection limit (pages ${locations}): visual content inside scans is detected only through available OCR review reasons; embedded selectable text is not visual verification.`;
+}
+
 /** Called by a registry writer under its lock, never by a status read. The
  * detailed processing/coverage records stay authoritative in their own fields. */
 export async function synchronizePublishedSourceState(root: string, source: string, record: RegistryRecord): Promise<void> {
@@ -45,8 +73,8 @@ export async function synchronizePublishedSourceState(root: string, source: stri
       canonicalTextSha256: processed.canonicalTextSha256, locationMapSha256: processed.locationMapSha256 ?? null,
       locationsSha256, parsedTextPath: processed.parsedTextPath ?? source,
       ...(processed.locationMapPath ? { locationMapPath: processed.locationMapPath } : {}),
-    }, finished ? { status: hadReview ? "finished" : "not_required", note: "Current coverage has no remaining mandatory obligations." }
-      : { status: "pending", note: "Completion is not established; inspect the current review queue and coverage gaps." });
+    }, finished ? { status: hadReview ? "finished" : "not_required", note: "Current coverage has no remaining mandatory obligations." + (scanDetectionNote(record) ? " " + scanDetectionNote(record) : "") }
+      : { status: "pending", note: await pendingCompletionNote(root, source, record) });
     if (canonicalChanged && record.navigation) {
       record.navigation.complete = false;
       record.navigation.stale = true;

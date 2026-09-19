@@ -34,7 +34,7 @@ class ManagedContextTests(unittest.TestCase):
             for name in ('editorlm-draft', 'editorlm-plan', 'editorlm-review'):
                 response = self.client.post('/v1/skills/get', headers=self.headers, json={'name': name})
                 self.assertEqual(response.status_code, 200)
-                self.assertEqual(store.load(name).minimum_client_version, '2.3.0')
+                self.assertEqual(store.load(name).minimum_client_version, '2.3.1')
 
     def test_early_canonical_text_policy_is_client_gated_in_both_hosts(self):
         with patch('app.authorize_skill_request', new=AsyncMock()):
@@ -48,6 +48,44 @@ class ManagedContextTests(unittest.TestCase):
                          'editorlm-resolve-unclear-sources', 'editorlm-review', 'editorlm-research'):
                 self.assertEqual(self.client.post('/v1/skills/get', headers=old_headers, json={'name': name}).status_code, 409)
                 self.assertEqual(self.client.post('/v1/skills/get', headers=self.headers, json={'name': name}).status_code, 200)
+
+    def test_plan14_rejects_released_230_client_and_accepts_231(self):
+        # 2.3.0 was already built before these source-state and review contracts.
+        # A body-version floor alone cannot distinguish that installed client.
+        changed_skills = (
+            'editorlm-corpus', 'editorlm-draft', 'editorlm-embedding',
+            'editorlm-evidence-review', 'editorlm-finalize',
+            'editorlm-medical-committee-argument', 'editorlm-medical-evidence-classification',
+            'editorlm-plan', 'editorlm-research', 'editorlm-resolve-unclear-sources',
+            'editorlm-review', 'editorlm-source-processing',
+        )
+        old_headers = {**self.headers, 'X-EditorLM-Client-Version': '2.3.0'}
+        new_headers = {**self.headers, 'X-EditorLM-Client-Version': '2.3.1'}
+        with patch('app.authorize_skill_request', new=AsyncMock()), \
+                patch('app.authorize_capability', new=AsyncMock()):
+            requests = [('/v1/skills/get', {'name': name}) for name in changed_skills]
+            for host in ('codex', 'claude-code'):
+                requests.extend([
+                    ('/v1/project-workflow/get', {'host': host}),
+                    ('/v1/project-tools/get', {'host': host, 'platform': 'windows'}),
+                ])
+            for endpoint, payload in requests:
+                with self.subTest(endpoint=endpoint, payload=payload):
+                    old = self.client.post(endpoint, headers=old_headers, json=payload)
+                    self.assertEqual(old.status_code, 409)
+                    self.assertEqual(old.json()['error'], 'client_update_required')
+                    current = self.client.post(endpoint, headers=new_headers, json=payload)
+                    self.assertEqual(current.status_code, 200)
+                    self.assertEqual(current.json()['minimumClientVersion'], '2.3.1')
+                    self.assertTrue(current.json()['body'])
+            # Do not broaden the change to independent, unchanged managed bodies.
+            for name in ('editorlm-evidence-packet', 'editorlm-handwriting-transcription',
+                         'editorlm-project-subject', 'editorlm-github-projects'):
+                with self.subTest(unchanged_skill=name):
+                    response = self.client.post('/v1/skills/get', headers=old_headers,
+                                                json={'name': name})
+                    self.assertEqual(response.status_code, 200)
+        self.assertEqual(store.manifest['minimumClientVersion'], '2.1.11')
 
     def test_alternative_creation_guidance_is_gated_for_both_hosts(self):
         with patch('app.authorize_skill_request', new=AsyncMock()):

@@ -2,7 +2,7 @@
  * compatibility floors, not a cache or an exact deployment/catalog pin. */
 export const managedContentMinimumVersions: Readonly<Record<string, string>> = {
   workflow: "1.0.18",
-  guide: "1.0.73",
+  guide: "1.0.74",
   "editorlm-corpus": "1.0.14",
   "editorlm-draft": "1.0.17",
   "editorlm-embedding": "1.0.11",
@@ -15,9 +15,9 @@ export const managedContentMinimumVersions: Readonly<Record<string, string>> = {
   "editorlm-plan": "1.0.17",
   "editorlm-project-subject": "1.0.7",
   "editorlm-research": "1.0.15",
-  "editorlm-resolve-unclear-sources": "1.0.24",
+  "editorlm-resolve-unclear-sources": "1.0.25",
   "editorlm-review": "1.0.23",
-  "editorlm-source-processing": "1.0.94",
+  "editorlm-source-processing": "1.0.95",
   "editorlm-github-projects": "1.0.0",
 };
 

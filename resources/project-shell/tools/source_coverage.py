@@ -22,7 +22,7 @@ def coverage_domain_complete(domain, fmt):
     return (fmt == 'pdf' and domain.get('id') == 'attachments' and domain.get('domain') == 'attachments'
             and domain.get('status') == 'pending' and domain.get('presence') == 'unknown'
             and domain.get('occurrenceCount') == 0 and domain.get('completionRequired') is False
-            and domain.get('inventoryBasis') == 'catalog_scan_no_findings')
+            and domain.get('inventoryBasis') in ('catalog_scan_no_findings', 'attachment_scan_limit_no_findings'))
 
 def valid_coverage(c, fmt):
     digest = lambda v: isinstance(v, str) and re.fullmatch(r'[a-f0-9]{64}', v) is not None
@@ -186,6 +186,18 @@ def extraction_coverage(original, record, location_map):
                 attachment_domain['inventoryBasis'] = 'reachable_structural_holders_no_findings'
             elif not attachments.get('items') and not attachments.get('gaps'):
                 attachment_domain.update(completionRequired=False, inventoryBasis='catalog_scan_no_findings')
+            attachment_limits = {'attachment_scan_node_limit', 'attachment_scan_depth_limit'}
+            scan_limits = [gap for gap in attachments.get('gaps', []) if gap.get('reason') in attachment_limits]
+            if scan_limits:
+                attachment_domain['scanLimits'] = scan_limits
+                if not attachments.get('items') and len(scan_limits) == len(attachments.get('gaps', [])):
+                    attachment_domain.update(completionRequired=False, inventoryBasis='attachment_scan_limit_no_findings',
+                        note='The bounded attachment scan reached its node/depth limit without finding an attachment declaration. Attachment presence remains unknown; this limit alone does not block completion and does not certify absence.')
+            scan_detection_limits = [dict(pageNumber=page['pageNumber'], sourceLocation=page['sourceLocation'],
+                                         note=page['scanDetectionLimit'])
+                                     for page in inventory['pages'] if page.get('scanDetectionLimit')]
+            if scan_detection_limits:
+                appearance['scanDetectionLimits'] = scan_detection_limits
             reviews = location_map.get('pdfAppearanceReviews') or {}
             if not required_pages:
                 resolved('appearance', 'No independent raster image review obligations; page-scan classification is not visual verification.', 'absent')
@@ -199,7 +211,8 @@ def extraction_coverage(original, record, location_map):
                            and reviews.get(page['elementId'], {}).get('status') not in ('reviewed', 'not_material')]
             if suggestions: appearance['reviewSuggestions'] = suggestions
             unsupported = [gap for gap in inventory.get('gaps', [])
-                           if gap.get('reason') not in ('appearance_requires_visual_review', 'attachment_not_processed')]
+                           if gap.get('reason') not in ('appearance_requires_visual_review', 'attachment_not_processed')
+                           and gap.get('reason') not in attachment_limits]
             if unsupported:
                 rows.append(dict(id='pdf-uninterpreted-content', domain='appearance', status='pending', presence='unknown',
                     scanned=False, capabilities=['detect'], occurrenceCount=len(unsupported), inventoryLocation='pdfInventory.gaps',

@@ -103,10 +103,11 @@ export function projectPdfReview(inventory: any, canonicalPages: ReadonlySet<num
     else if (mode === "agent-vision") fail();
     const decision = appearance[page.elementId];
     if (decision && !validPdfAppearanceDecision(decision, page, inventory.sourceSha256)) fail();
-    const visual = decision?.status ?? (page.appearanceRequired || page.vectorReviewSuggested ? "pending" : "not_required");
+    const visual = decision?.status ?? (page.appearanceRequired ? "pending" : "not_required");
+    const suggested = !decision && page.vectorReviewSuggested && !page.appearanceRequired;
     const statuses = [transcription, visual];
     const status = statuses.some(s => s === "pending" || s === "requires_processing") ? "pending"
-      : statuses.includes("unresolved") ? "unresolved" : visual === "deferred" ? "deferred" : "resolved";
+      : statuses.includes("unresolved") ? "unresolved" : visual === "deferred" ? "deferred" : suggested ? "suggested" : "resolved";
     return { itemId, page: page.pageNumber, sourceLocation: page.sourceLocation, elementId: page.elementId,
       sourceSha256: inventory.sourceSha256, ...(mode ? { mode } : {}), status,
       ...((transcription === "unresolved" || visual === "unresolved") ? {

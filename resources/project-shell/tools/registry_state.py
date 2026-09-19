@@ -263,6 +263,8 @@ def render_corpus(registry):
         if (record.get('format') == 'pdf' and valid_coverage(coverage, 'pdf')
                 and coverage['sourceSha256'] == record.get('sourceSha256')
                 and coverage['canonicalTextSha256'] == processed.get('canonicalTextSha256')):
+            scan_limit = scan_detection_note(record)
+            if scan_limit: lines.append('- ' + scan_limit)
             proposals = next((row.get('reviewSuggestions', []) for row in coverage['domains'] if row['id'] == 'appearance'), [])
             if proposals:
                 visible = [clean(item['sourceLocation']) + ': vector drawing, not reviewed'
@@ -271,6 +273,59 @@ def render_corpus(registry):
                 lines.append('- Optional visual review: ' + '; '.join(visible) + more + '. Does not block completion.')
         lines.append("")
     return "\n".join(lines)
+
+
+def scan_detection_note(record):
+    processed = record.get('lastProcessed') or {}
+    coverage = processed.get('coverage') or {}
+    if (record.get('format') != 'pdf' or coverage.get('sourceSha256') != record.get('sourceSha256')
+            or coverage.get('canonicalTextSha256') != processed.get('canonicalTextSha256')):
+        return ''
+    appearance = next((d for d in coverage.get('domains', []) if d.get('id') == 'appearance'), {})
+    pages = sorted({item['pageNumber'] for item in appearance.get('scanDetectionLimits', [])
+                    if isinstance(item.get('pageNumber'), int) and not isinstance(item['pageNumber'], bool) and item['pageNumber'] > 0})
+    if not pages: return ''
+    groups = []
+    first = last = pages[0]
+    for page in pages[1:]:
+        if page == last + 1: last = page
+        else:
+            groups.append(str(first) if first == last else f'{first}-{last}')
+            first = last = page
+    groups.append(str(first) if first == last else f'{first}-{last}')
+    locations = ', '.join(groups[:20]) + (f'; {len(groups) - 20} more ranges in the inventory' if len(groups) > 20 else '')
+    return f'Page-scan detection limit (pages {locations}): visual content inside scans is detected only through available OCR review reasons; embedded selectable text is not visual verification.'
+
+
+def pending_completion_note(root, source, record):
+    processed = record.get('lastProcessed') or {}
+    ocr = processed.get('ocrReviewPendingCount', 0) + processed.get('ocrUnresolvedCount', 0)
+    visual = 'unknown'
+    try:
+        mapping = {}
+        if processed.get('locationMapPath'):
+            target = existing_project_path(root, processed['locationMapPath'])
+            if file_fingerprint(target) != processed.get('locationMapSha256'): raise ValueError('Changed map')
+            mapping = json.loads(target.read_text(encoding='utf-8'))
+        domains = (processed.get('coverage') or {}).get('domains', [])
+        if record.get('format') == 'pdf' and (mapping.get('pdfInventory') or {}).get('inventoryVersion') == 2:
+            reviews = mapping.get('pdfAppearanceReviews') or {}
+            visual = sum(1 for page in mapping['pdfInventory']['pages'] if page.get('appearanceRequired')
+                         and reviews.get(page['elementId'], {}).get('status') not in ('reviewed', 'not_material'))
+        elif record.get('format') == 'docx' or processed.get('sourceContainer') == 'xlsx':
+            visual = sum(1 for asset in mapping.get('visualAssets', []) for item in asset['occurrences']
+                         if (item.get('review') or {}).get('status') not in ('reviewed', 'not_material'))
+        elif record.get('format') in ('markdown', 'html', 'rtf'):
+            images = (processed.get('markdownImageInventory') or {}).get('domains', []) if record.get('format') == 'markdown' else [
+                d for d in domains if d.get('visualKind') == 'linked-image' or d.get('objectType') in ('img', 'image', 'input')]
+            visual = sum(1 for image in images if next((d.get('status') for d in domains if d.get('id') == image['id']), None) not in ('reviewed', 'not_material'))
+        elif processed.get('visualCoverage'):
+            visual = processed['visualCoverage'].get('pendingCount', 0) + processed['visualCoverage'].get('unresolvedCount', 0)
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return (f'Mandatory review remaining: OCR pages {ocr}; visual occurrences {visual}. '
+            'Other coverage gaps may remain; inspect the current review queue and coverage gaps.'
+            + (' ' + scan_detection_note(record) if scan_detection_note(record) else ''))
 
 
 def synchronize_published_source_state(root, source, record):
@@ -305,8 +360,8 @@ def synchronize_published_source_state(root, source, record):
                            locationsSha256=locations_sha256, parsedTextPath=processed.get('parsedTextPath', source))
         if processed.get('locationMapPath'):
             publication['locationMapPath'] = processed['locationMapPath']
-        completion = (dict(status='finished' if had_review else 'not_required', note='Current coverage has no remaining mandatory obligations.') if finished
-                      else dict(status='pending', note='Completion is not established; inspect the current review queue and coverage gaps.'))
+        completion = (dict(status='finished' if had_review else 'not_required', note='Current coverage has no remaining mandatory obligations.' + (' ' + scan_detection_note(record) if scan_detection_note(record) else '')) if finished
+                      else dict(status='pending', note=pending_completion_note(root, source, record)))
         changed = publish_canonical_revision(record, source_revision(record), publication, completion)
         if changed and record.get('navigation'):
             record['navigation'].update(complete=False, stale=True)

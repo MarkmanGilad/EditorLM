@@ -2,11 +2,14 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as vscode from "vscode";
 
-import { processExistingBasicTextSources } from "./basicProcessing.js";
+import { processWatchedSourceChanges } from "./basicProcessing.js";
 import type { SourceRegistrationOptions } from "../capabilities/managedSourceIdentities.js";
 
 export interface SourceReconciliationState {
   timer?: ReturnType<typeof setTimeout>;
+  absenceTimer?: ReturnType<typeof setTimeout>;
+  missingSince?: Map<string, number>;
+  disposed?: boolean;
   run: Promise<void>;
   pending: Map<string, SourceWatcherChange>;
   registrationOptions?: SourceRegistrationOptions;
@@ -25,7 +28,7 @@ export function scheduleSourceReconciliation(
   state: SourceReconciliationState,
 ): void {
   const root = vscode.workspace.workspaceFolders?.[0]?.uri;
-  if (!root) {
+  if (!root || state.disposed) {
     return;
   }
   const relativePath = vscode.workspace.asRelativePath(sourceUri, false).replace(/\\/g, "/");
@@ -38,25 +41,44 @@ export function scheduleSourceReconciliation(
   }
   state.timer = setTimeout(() => {
     state.timer = undefined;
+    const changes = new Map(state.pending);
     state.pending.clear();
     state.run = state.run
-      .then(() => runSourceReconciliation(root, provider, state.registrationOptions))
+      .then(() => runSourceReconciliation(root, provider, state, changes))
       .catch((error) => reportSourceReconciliationError(error));
-  }, 60_000);
+  }, 750);
 }
 
 async function runSourceReconciliation(
   root: vscode.Uri,
   provider: SourceReconciliationRefresher,
-  options?: SourceRegistrationOptions,
+  state: SourceReconciliationState,
+  changes: ReadonlyMap<string, SourceWatcherChange>,
 ): Promise<void> {
-  if (!await pathExists(path.join(root.fsPath, "AGENTS.md"))) {
+  if (state.disposed || !await pathExists(path.join(root.fsPath, "AGENTS.md"))) {
     return;
   }
   // Events are hints only. A settled snapshot avoids choosing a different
   // identity when the OS reports create before delete for the same rename.
-  await processExistingBasicTextSources(root.fsPath, options);
+  state.missingSince ??= new Map();
+  await processWatchedSourceChanges(root.fsPath, changes, { missingSince: state.missingSince, now: Date.now(), graceMs: 60_000 }, state.registrationOptions);
+  if (state.absenceTimer) clearTimeout(state.absenceTimer);
+  state.absenceTimer = undefined;
+  if (!state.disposed && state.missingSince.size) {
+    const delay = Math.max(1, Math.min(...state.missingSince.values()) + 60_000 - Date.now());
+    state.absenceTimer = setTimeout(() => {
+      state.absenceTimer = undefined;
+      state.run = state.run.then(() => runSourceReconciliation(root, provider, state, new Map()))
+        .catch(error => reportSourceReconciliationError(error));
+    }, delay);
+  }
   provider.refresh();
+}
+
+export function disposeSourceReconciliation(state: SourceReconciliationState): void {
+  state.disposed = true;
+  if (state.timer) clearTimeout(state.timer);
+  if (state.absenceTimer) clearTimeout(state.absenceTimer);
 }
 
 export function reportSourceReconciliationError(error: unknown): void {

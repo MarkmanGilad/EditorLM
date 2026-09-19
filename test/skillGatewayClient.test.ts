@@ -22,7 +22,7 @@ test("skill client sends only the selected name and validates the complete respo
       headers = init?.headers as Record<string, string>;
       return new Response(JSON.stringify({
         name: request.name,
-        version: "1.0.94",
+        version: "1.0.95",
         minimumClientVersion: "1.2.0",
         sha256: createHash("sha256").update(skillBody).digest("hex"),
         body: skillBody,

@@ -36,6 +36,10 @@ SUPPORTED_IMAGES = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"}
 SUPPORTED = SUPPORTED_IMAGES | {".pdf"}
 
 
+class SourceRegistrationPending(ValueError):
+    code = 'source_registration_pending'
+
+
 def utc_now():
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
@@ -451,7 +455,7 @@ def registered_ocr_manifest(project_root, record):
 
 def process_ocr(project_root, relative_path, original, registry, agent_vision=False, agent_vision_pages=None, selected_languages=DEFAULT_LANGUAGES):
     if registry['sources'].get(relative_path, {}).get('sourceSha256') != file_fingerprint(original):
-        raise ValueError('Source is not registered at this content version; wait for local registration before OCR.')
+        raise SourceRegistrationPending('Source is not registered at this content version; wait for local registration before OCR.')
     suffix = original.suffix.lower()
     if suffix == ".pdf":
         from pypdf import PdfReader
@@ -767,7 +771,7 @@ def append_page(lines, entries, source_path, page, text, kind, metadata=None):
 
 def complete_review(project_root, relative_path, original, registry, publish_pending=False):
     if registry['sources'].get(relative_path, {}).get('sourceSha256') != file_fingerprint(original):
-        raise ValueError('Source is not registered at this content version; wait for local registration before review publication.')
+        raise SourceRegistrationPending('Source is not registered at this content version; wait for local registration before review publication.')
     identifier = artifact_id(relative_path)
     artifact_root = project_root / ".editorlm" / "processed" / identifier
     manifest_path = registered_ocr_manifest(project_root, registry['sources'][relative_path])
@@ -1014,6 +1018,10 @@ def main():
                 if args.agent_vision and args.agent_vision_pages:
                     raise ValueError("Use either --agent-vision or --agent-vision-pages, not both.")
                 process_ocr(project_root, relative_path, original, registry, args.agent_vision, parse_page_selection(args.agent_vision_pages), "+".join(sorted(codes)))
+        except SourceRegistrationPending as error:
+            # No operation started: preserve the registered version and prior
+            # attempts. In particular, do not create an identity-less record.
+            raise SystemExit(f"EDITORLM_DIAGNOSTIC {error.code}\n{error}") from None
         except Exception as error:
             now = utc_now()
             existing = registry["sources"].get(relative_path, {})

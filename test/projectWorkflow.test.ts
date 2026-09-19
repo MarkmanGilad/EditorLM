@@ -1890,7 +1890,7 @@ test("opening an initialized project queues its existing directly readable sourc
   assert.match(extensionSource, /scheduleSourceReconciliation\(uri, "remove", provider, sourceReconciliation\)/);
   assert.match(reconciliationSource, /relativePath === "sources" \|\| relativePath\.startsWith\("sources\/"\)/);
   assert.match(reconciliationSource, /state\.run = state\.run/);
-  assert.match(reconciliationSource, /processExistingBasicTextSources\(root\.fsPath, options\)/);
+  assert.match(reconciliationSource, /processWatchedSourceChanges\(root\.fsPath, changes, /);
 });
 
 test("EditorLM contributes its setup and registration-status view in its own Activity Bar container", async () => {

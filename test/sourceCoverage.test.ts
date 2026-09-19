@@ -8,7 +8,7 @@ import test from "node:test";
 import { initializeTestProject } from "./projectFixture.js";
 import { processBasicTextSource } from "../src/sources/basicProcessing.js";
 import { currentSourceVersion, readSourceRegistry, saveSourceRegistry, sourceComplete, sourceSummaryDirectory, updateSourceNavigation } from "../src/sources/sourceRegistry.js";
-import { coverageDomains, sourceCoverageComplete, validCoverage } from "../src/shared/sourceCoverage.js";
+import { coverageDomainComplete, coverageDomains, sourceCoverageComplete, validCoverage } from "../src/shared/sourceCoverage.js";
 import { submitSourceCoverage } from "../src/sources/sourceCoverage.js";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
 import { loadEmbeddableSources, readCorpusProcessingStatus } from "../src/embedding/projectCorpus.js";
@@ -16,6 +16,61 @@ import { applyManagedSummaryRequirement } from "../src/sources/summaryPolicy.js"
 import { readSourceText } from "../src/sources/sourceText.js";
 import { submitVisualReview } from "../src/sources/visualReview.js";
 const exec = promisify(execFile);
+
+test("PDF attachment scan-limit uncertainty is nonblocking only for zero findings in both coverage implementations", async () => {
+  const limited = { id: "attachments", domain: "attachments", status: "pending", presence: "unknown",
+    occurrenceCount: 0, scanned: false, completionRequired: false, inventoryBasis: "attachment_scan_limit_no_findings" };
+  const cases = [limited, { ...limited, occurrenceCount: 1 }, { ...limited, presence: "present" },
+    { ...limited, completionRequired: true }, { ...limited, inventoryBasis: "unreadable_holder" },
+    { ...limited, status: "unresolved" }, { ...limited, id: "pdf-uninterpreted-content", domain: "appearance" }];
+  const expected = [true, false, false, false, false, false, false];
+  assert.deepEqual(cases.map(row => coverageDomainComplete(row, "pdf")), expected);
+  const { stdout } = await exec("python", ["-B", "-c",
+    "import sys,json;sys.path.insert(0,'resources/project-shell/tools');from source_coverage import coverage_domain_complete;print(json.dumps([coverage_domain_complete(row,'pdf') for row in json.loads(sys.argv[1])]))",
+    JSON.stringify(cases)]);
+  assert.deepEqual(JSON.parse(stdout), expected);
+  assert.equal(coverageDomainComplete(limited, "docx"), false);
+});
+
+test("PDF depth-budget uncertainty remains nonblocking through actual coverage publication", async () => {
+  const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-pdf-budget-"));
+  const source = "sources/targeted.pdf";
+  try {
+    await initializeTestProject(root);
+    const code = [
+      "import sys;sys.path.insert(0,'test')",
+      "from pdf_targeted_review_test import fixture",
+      "from pypdf import PdfWriter",
+      "from pypdf.generic import DictionaryObject,NameObject",
+      "source=fixture(sys.argv[1],b'BT /F1 12 Tf 40 100 Td (Current readable evidence) Tj ET')",
+      "writer=PdfWriter(clone_from=source);branch=writer.root_object",
+      "for _ in range(35):",
+      " child=DictionaryObject();branch[NameObject('/Nested')]=child;branch=child",
+      "writer.write(source);writer.close()",
+    ].join("\n");
+    await exec("python", ["-B", "-c", code, path.join(root, "sources")]);
+    const original = await fs.readFile(path.join(root, source));
+    await processBasicTextSource(root, source);
+    await exec("python", ["-B", path.join(root, ".editorlm/tools/extract-source.py"), "--project-root", root, "--source", source]);
+    const record = (await readSourceRegistry(root)).sources[source]!;
+    const coverage = record.lastProcessed.coverage;
+    const attachments = coverage.domains.find((d: any) => d.id === "attachments");
+    assert.equal(attachments.presence, "unknown");
+    assert.equal(attachments.completionRequired, false);
+    assert.equal(attachments.inventoryBasis, "attachment_scan_limit_no_findings");
+    assert.equal(coverage.domains.some((d: any) => d.id === "pdf-uninterpreted-content"), false);
+    const submission = await request(root, source);
+    submission.domains = structuredClone(coverage.domains);
+    const published = await submitSourceCoverage(root, source, submission);
+    assert.equal(published.coverageComplete, true);
+    const after = (await readSourceRegistry(root)).sources[source]!;
+    const retained = after.lastProcessed.coverage.domains.find((d: any) => d.id === "attachments");
+    assert.equal(retained.presence, "unknown");
+    assert.deepEqual(retained.scanLimits, attachments.scanLimits);
+    assert.equal(sourceCoverageComplete(after, source), true);
+    assert.deepEqual(await fs.readFile(path.join(root, source)), original);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
 
 test("RTF preserved destinations retain logical locations and keep completion separate from usable text", async () => {
   const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-rtf-coverage-"));

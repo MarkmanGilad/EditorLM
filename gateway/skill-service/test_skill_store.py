@@ -130,12 +130,14 @@ class SkillStoreTests(unittest.TestCase):
         self.assertNotIn("omitted_by_user", loaded.body)
         self.assertNotIn("Inspect selected content through the tool guide's viewing route", reference)
         self.assertNotIn("OCR-queued", reference)
-        self.assertEqual(loaded.minimum_client_version, "2.3.0")
+        self.assertEqual(loaded.minimum_client_version, "2.3.1")
         self.assertIn('classified page scans have no separate appearance obligation', loaded.body)
-        self.assertIn('empty-output', loaded.body)
-        self.assertIn('character-noise', loaded.body)
-        self.assertIn('low-confidence-rate', loaded.body)
-        self.assertIn('only `ocr-source.py` computes', loaded.body)
+        self.assertIn('mandatory OCR reasons and exact threshold defined in the tool guide', loaded.body)
+        guide = self.store.load_project_tool_guide('windows').body
+        for reason in ('empty-output', 'character-noise', 'low-confidence-rate', 'len(low) * 5 > content_count'):
+            self.assertIn(reason, guide)
+        self.assertIn('optionalSuggestions.offeredPageCount', loaded.body)
+        self.assertIn('not a separate approval question for every page', guide)
         self.assertIn('Vector drawing alone creates a visible proposal', loaded.body)
         self.assertIn('status: "deferred"', loaded.body)
         self.assertIn('empty extraction on a page does not prove that page is blank', loaded.body)
@@ -304,7 +306,7 @@ class SkillStoreTests(unittest.TestCase):
         for name, entry in self.store.manifest["skills"].items():
             references = entry.get("includedReferences", [])
             if any(ref.endswith("source-references.md") or ref.endswith("hebrew-html.md") for ref in references) or name == "editorlm-finalize":
-                expected = "2.3.0"
+                expected = "2.3.1"
                 self.assertEqual(entry["minimumClientVersion"], expected)
 
     def test_cleanup_preserves_tool_and_approval_contracts(self) -> None:

@@ -309,13 +309,16 @@ export class ManagedToolService {
           sourceSha256: ocrState.manifest.sourceFingerprint, pages: ocrState.manifest.pages,
           queued: new Set<string>(ocrState.queue.items.map((i: any) => i.id)), corrections: ocrState.corrections,
         } : undefined);
+        const visualStatus = (row: typeof rows[number]) => row.appearance.status === "not_required" && row.appearance.suggestion
+          ? "suggested" : row.appearance.status;
+        const queueStatus = (row: typeof rows[number]) => itemType === "visual" ? visualStatus(row) : itemType === "page"
+          ? row.transcription.status === "requires_processing" ? "pending" : row.transcription.status : row.status;
         const selected = rows.filter(row => {
-          if (!row.hasReviewItem || itemType === "visual" && row.appearance.status === "not_required") return false;
+          if (!row.hasReviewItem || itemType === "visual" && visualStatus(row) === "not_required") return false;
           if (itemType === "page" && !["pending", "requires_processing", "unresolved", "reviewed"].includes(row.transcription.status)) return false;
-          const current = itemType === "visual" ? row.appearance.status : itemType === "page"
-            ? row.transcription.status === "requires_processing" ? "pending" : row.transcription.status : row.status;
+          const current = queueStatus(row);
           const resolved = ["resolved", "reviewed", "not_material", "deferred"].includes(current);
-          return view === "history" ? resolved : !resolved && (status === "all" || current === status);
+          return view === "history" ? resolved : !resolved && (status === "all" || current === status || status === "pending" && current === "suggested");
         });
         const revision = createHash("sha256").update(JSON.stringify([state.p.locationMapSha256, rows, itemType, view, status])).digest("hex");
         let offset = 0;
@@ -331,12 +334,16 @@ export class ManagedToolService {
           const size = Buffer.byteLength(JSON.stringify(row));
           if (items.length && bytes + size > 250000) break;
           items.push({ ...row, itemType: itemType === "visual" ? "visual" : "page",
-            status: itemType === "visual" ? row.appearance.status : itemType === "page"
-              ? row.transcription.status === "requires_processing" ? "pending" : row.transcription.status : row.status }); bytes += size;
+            status: queueStatus(row) }); bytes += size;
         }
         const next = offset + items.length;
+        const vectorProposals = rows.filter(row => !row.appearance.required && row.appearance.suggestion
+          && !["reviewed", "not_material"].includes(row.appearance.status));
         return { source: sourcePath, version: { ...state.version, ...(ocrState ? { reviewRevision: ocrState.version.reviewRevision } : {}) }, locationMapSha256: state.p.locationMapSha256,
-          itemType, status, view, items, nextCursor: next < selected.length ? `${revision}:${next}` : null };
+          itemType, status, view, items, nextCursor: next < selected.length ? `${revision}:${next}` : null,
+          optionalSuggestions: { kind: "vector_drawing", unreviewedPageCount: vectorProposals.length,
+            offeredPageCount: vectorProposals.filter(row => !row.appearance.suggestion!.deferred).length,
+            deferredPageCount: vectorProposals.filter(row => row.appearance.suggestion!.deferred).length } };
       };
       return record.ocrPending || record.lastProcessed?.ocrManifestPath || record.lastProcessed?.ocrReviewStatus
         ? this.withOcrReview(sourcePath, async (_root, state) => project(state))
@@ -793,7 +800,7 @@ export class ManagedToolService {
 }
 
 export function sourceProcessingDiagnostic(stderr: string): { code: string; message: string } | undefined {
-  if (/Source is not registered at this content version;/.test(stderr)) {
+  if (/^EDITORLM_DIAGNOSTIC source_registration_pending$/m.test(stderr) || /Source is not registered at this content version;/.test(stderr)) {
     return { code: "source_registration_pending", message: "Wait for local registration of the current source, then process that registered version. Existing processing results are preserved." };
   }
   if (/Unsupported source registry schema\./.test(stderr)) {

@@ -15,7 +15,7 @@ import { isDirectTextSourcePath } from "../shared/sourceFormats.js";
 import { textLines } from "../shared/textLines.js";
 import { currentSummaryRequirement, invalidateSummaryRequirement, retireSummaries, summaryWaived, validSummaryRequirement, type SummaryRequirement } from "./summaryPolicy.js";
 import { advanceSourceVersion, publishDomainState, sourceRevision, type SourceLifecycle, validSourceLifecycle, validSourceApproval, type SourceApproval } from "../shared/sourceState.js";
-import { synchronizePublishedSourceState, synchronizeSummaryState, hasRecordedSourceReview } from "./sourceStatePublication.js";
+import { synchronizePublishedSourceState, synchronizeSummaryState, hasRecordedSourceReview, pendingCompletionNote, scanDetectionNote } from "./sourceStatePublication.js";
 import { inspectCanonicalTextReadiness } from "./canonicalTextReadiness.js";
 
 export class RegistryError extends Error {
@@ -284,6 +284,8 @@ export function renderCorpus(registry: Pick<SourceRegistry, "sources">): string 
     const coverage = record.lastProcessed?.coverage;
     if (record.format === "pdf" && validCoverage(coverage, "pdf") && coverage.sourceSha256 === record.sourceSha256
       && coverage.canonicalTextSha256 === record.lastProcessed?.canonicalTextSha256) {
+      const scanLimit = scanDetectionNote(record);
+      if (scanLimit) lines.push(`- ${scanLimit}`);
       const proposals = coverage.domains.find((domain: any) => domain.id === "appearance")?.reviewSuggestions;
       if (Array.isArray(proposals) && proposals.length) {
         const visible = proposals.slice(0, 20).map((item: any) => `${clean(item.sourceLocation)}: vector drawing, not reviewed${item.deferred ? " (deferred by user)" : ""}`);
@@ -303,9 +305,9 @@ export async function refreshCorpus(root: string, registry?: SourceRegistry): Pr
   catch (error) { return { ...result, refreshError: `Corpus refresh failed; last valid map retained: ${String(error)}` }; }
 }
 
-export async function saveSourceRegistry(root: string, registry: SourceRegistry): Promise<string | undefined> {
+export async function saveSourceRegistry(root: string, registry: SourceRegistry, options: { reconcileProcessing?: boolean } = {}): Promise<string | undefined> {
   parseSourceRegistry(JSON.stringify(registry));
-  for (const [source, record] of Object.entries(registry.sources)) {
+  for (const [source, record] of options.reconcileProcessing === false ? [] : Object.entries(registry.sources)) {
     if (record.observedSourceSha256 && record.observedSourceSha256 !== record.sourceSha256) {
       if (await fileSha256(await safeProjectFile(root, source)) !== record.observedSourceSha256) throw new RegistryError("Source changed during readiness refresh.");
       record.sourceSha256 = record.observedSourceSha256;
@@ -396,8 +398,8 @@ export async function inspectSourceReadiness(root: string, source: string, origi
   // Stored coverage counts alone cannot prove retained visual evidence current.
   const canonicalCurrent = await canonicalValid(root, source, record, strictIo);
   if (p?.canonicalTextSha256 && p.sourceSha256 === record.sourceSha256 && !record.observedSourceSha256) publishDomainState(record as RegistryRecord & SourceLifecycle, sourceRevision(record as RegistryRecord & SourceLifecycle), "completion",
-    canonicalCurrent ? { status: hasRecordedSourceReview(p) ? "finished" : "not_required", note: "Current coverage has no remaining mandatory obligations." }
-      : { status: "pending", note: "Completion is not established; inspect the current review queue and coverage gaps." });
+    canonicalCurrent ? { status: hasRecordedSourceReview(p) ? "finished" : "not_required", note: "Current coverage has no remaining mandatory obligations." + (scanDetectionNote(record) ? " " + scanDetectionNote(record) : "") }
+      : { status: "pending", note: await pendingCompletionNote(root, source, record) });
   if (p?.parsedTextPath && currentSummaryRequirement(record)?.reason === "managed_source" && !registeredComplete(record, source)
     && version && !sourceVersionMismatch(record, version) && canonicalCurrent
     && record.navigation?.description?.trim()) {
