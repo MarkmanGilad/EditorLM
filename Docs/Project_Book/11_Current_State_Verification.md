@@ -300,3 +300,16 @@ One line per version with a release record. Version numbers absent from the tabl
 - [Skill service CI](https://github.com/MarkmanGilad/EditorLM/actions/runs/35474570778) and [Accounts and billing CI](https://github.com/MarkmanGilad/EditorLM/actions/runs/35474570776) passed. The separate GitHub deployment controller stayed disabled; Render native Auto-Deploy performed the deployment.
 - Render deployment `dep-danh6dnf3r2c73e2ehj0` was verified **Deploy succeeded | Live** for that exact commit. Public `/healthz` returned `status: ok`, `skillCatalogRevision: 147`, `datasetVersion: 1.0.0`; an anonymous protected skill request returned HTTP 401.
 - No authenticated production smoke session was run in this release task; protected response bodies and live entitlement behavior are not claimed verified. No account, secret, deployment setting or capability package was changed.
+
+
+## 2.4.3 local package — panel survives source-registry rejection
+
+- The active VS Code window log showed EditorLM 2.4.2 failing inside `EditorLmPanelProvider.render` when a schema-1 source registry was rejected. Default-profile CLI extension inventory was not evidence of the version loaded in that window.
+- Source discovery/registration errors now leave the panel visible with localized guidance, account/help controls and no fabricated registration counts. A later successful refresh restores the counters. No registry conversion, reset or user-source modification was added.
+- Reserved-source-folder notices are saved only when a new folder is acknowledged; unchanged panel renders no longer write a file that triggers their own refresh.
+- TypeScript compilation and 35 targeted panel interaction, live-data and registry-state tests passed. Regression coverage includes both interface languages, inventory and registry failures, stable repeated rendering, recovery, and one-time notice writes. Schema-1 rejection and unchanged registry/backup checks still pass.
+- Packaged locally as 2.4.3 for installation through VSIX in the affected VS Code profile. This client fix does not make the old registry format supported; migrations remain out of scope. Installed-window visual verification has not been performed.
+
+- VSIX isolated module/tokenizer checks and Windows installer compilation passed; packaged panel code matches the compiled tested files.
+- `editorlm-2.4.3.vsix`: SHA-256 `6197b5b30cb477bbab278f838660e6b4739d418246fd64597f6281b7459fcf38`.
+- `EditorLM-Setup-2.4.3.exe`: SHA-256 `aa11c8c6d87cb9da98b49b4586781d7943083c0b648442ef8c51063880d6308a`.

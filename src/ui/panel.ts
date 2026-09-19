@@ -20,6 +20,7 @@ export interface EditorLmPanelState {
   primaryAction?: PanelAction;
   sourceInventory?: SourceInventory;
   basicProcessing?: BasicProcessingSummary;
+  sourceRegistrationUnavailable?: boolean;
 }
 
 /** Only layout/account transitions replace the document; live counters do not. */
@@ -112,6 +113,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
     ${action}
     ${state.initialized && usageConsentAccepted ? `<div class="agent-direction">${t("Ask the agent how to continue", "שאל את הסוכן כיצד להמשיך")}</div>` : ""}
     ${getAccountBalanceHtml(state.accountDisplay, he)}
+    ${state.sourceRegistrationUnavailable ? `<div class="warning" role="alert">${t("Source registration status could not be read. Ask the agent to check this project's registry; do not delete or reset it.", "לא ניתן לקרוא את מצב רישום המקורות. בקש מהסוכן לבדוק את מאגר הרישום של הפרויקט; אין למחוק או לאפס אותו.")}</div>` : ""}
     ${state.initialized && state.sourceInventory ? getSourceInventoryHtml(state.sourceInventory, state.basicProcessing, he) : ""}
     <footer class="panel-footer">
       <div class="footer-actions">

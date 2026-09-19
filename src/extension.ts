@@ -853,12 +853,20 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     const accountDisplay = await this.accountService.getDisplayState();
     const accountState = accountDisplay.state;
     const root = getWorkspaceRoot();
-    const sourceInventory = snapshot.initialized && root
-      ? await discoverSourceInventory(root)
-      : undefined;
-    const basicProcessing = sourceInventory && root
-      ? await getBasicProcessingSummary(root.fsPath, [...sourceInventory.unprocessed, ...sourceInventory.unsupported].map((source) => source.path))
-      : undefined;
+    let sourceInventory: SourceInventory | undefined;
+    let basicProcessing: Awaited<ReturnType<typeof getBasicProcessingSummary>> | undefined;
+    let sourceRegistrationUnavailable = false;
+    if (snapshot.initialized && root) {
+      try {
+        sourceInventory = await discoverSourceInventory(root);
+        basicProcessing = await getBasicProcessingSummary(root.fsPath,
+          [...sourceInventory.unprocessed, ...sourceInventory.unsupported].map((source) => source.path));
+      } catch {
+        // A rejected registry must not hide account/help controls or invent counts.
+        sourceInventory = undefined;
+        sourceRegistrationUnavailable = true;
+      }
+    }
     const primaryAction = getPrimaryInitializationAction(snapshot);
 
     if (revision !== this.renderRevision || this.view !== view) return;
@@ -874,6 +882,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       primaryAction: root ? (primaryAction ? "open-setup" : undefined) : "open-setup",
       sourceInventory,
       basicProcessing,
+      sourceRegistrationUnavailable,
     };
     const signature = JSON.stringify({ ...state, signInEmail: undefined, signInForm: undefined,
       signInFormRevision: this.signInForm.renderRevision });
@@ -924,11 +933,14 @@ async function notifyReservedSourceFolders(root: string, relativePaths: readonly
   try { settings = JSON.parse(await fs.readFile(settingsPath, "utf8")) as Record<string, unknown>; } catch { /* No notices have been recorded yet. */ }
   const acknowledged = new Set(Array.isArray(settings.reservedFolderNotices) ? settings.reservedFolderNotices.filter((v): v is string => typeof v === "string") : []);
   const populated = [...new Set(relativePaths.filter((value) => isReservedSourceMaterialPath(value, 2)).map((value) => value.replace(/\\/g, "/").split("/")[1]!.toLowerCase()))];
+  let changed = false;
   for (const folder of populated) {
     if (acknowledged.has(folder)) continue;
     acknowledged.add(folder);
+    changed = true;
     void vscode.window.showInformationMessage(`Files under sources/${folder}/ are not evidence. Move genuine evidence elsewhere under sources/.`);
   }
+  if (!changed) return; // Rendering must not trigger its own filesystem refresh.
   settings.reservedFolderNotices = [...acknowledged].sort();
   await fs.writeFile(settingsPath, `${JSON.stringify(settings, null, 2)}\n`, "utf8");
 }
