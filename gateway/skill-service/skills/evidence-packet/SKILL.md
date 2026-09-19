@@ -13,7 +13,7 @@ description: Cloud-managed workflow for creating a verified PDF packet from a us
 
 ## 2. Build
 
-1. Read [Selection schema](references/selection-schema.md). For new sectioned packets, save a schema-4 selection under `.editorlm/tmp/`, with explicit document boundaries, short titles/findings, date types, source labels and summary basis from the approved evidence index. The builder generates short impairment-level contents and document tables itself.
+1. Read [Selection schema](references/selection-schema.md). For new sectioned packets, save a schema-4 selection under `.editorlm/tmp/`, with explicit document boundaries, short titles/findings, date types, source labels and summary basis grounded in the approved evidence: exact source references or anchors in an existing working evidence index, such as the approved medical evidence index for a medical packet. The builder generates short section-level contents and document tables itself.
 2. Call `editorlm_build_evidence_pdf`; never assemble a packet ad hoc.
 3. Save the PDF under `work/` and the manifest under `.editorlm/knowledge/evidence/`.
 4. On validation error, correct the named field and retry without changing approved pages. On an unknown failure, report its code; do not recommend an unchanged retry.

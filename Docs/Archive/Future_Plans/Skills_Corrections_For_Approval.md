@@ -457,3 +457,192 @@ description: Cloud-managed workflow for presenting unresolved source pages and r
 ## סגירת ההפצה
 
 גרסה [2.4.1](https://github.com/MarkmanGilad/EditorLM/releases/tag/v2.4.1) פורסמה עם VSIX ומתקין Windows מהקומיט `b337c9f585102c737604c3b5ae977058071a1aa8`. בדיקות GitHub עברו והשירות פרוס על אותו קומיט במצב Live, עם קטלוג 147. אומתו בדיקת בריאות ו־401 לבקשה אנונימית; לא בוצעה בדיקת שירות בחשבון מחובר. הנוסחים והבדיקות המאושרים הושלמו; יתר השיפורים במסמך הבדיקה לא מומשו במסגרת הפצה זו.
+
+
+<a id="conversion-clarification"></a>
+
+## עדכון מאושר לאחר 2.4.1 — הבהרת Conversion
+
+20.09.2026: המשתמש אישר להחליף את משפט Conversion הרחב מדי בנוסח שלהלן, עם שני הדיוקים שאושרו: `canonical source text` וכן `managed converter or renderer` ו־`suitable already available local tool`.
+
+```text
+Follow the active `editorlm-source-processing` skill. Publish canonical source text, coverage and records only through EditorLM managed tools; never run managed scripts directly or guess unreadable text. A coverage gap left by a managed converter or renderer follows Focused source reading below: inspect it with a suitable already available local tool within the approved scope and publish the checked result through `editorlm_submit_source_coverage`.
+```
+
+זהו יישור לחוזה הקיים ב־Focused source reading וב־Convertible Sources, ולפעולה שמחזיר הקוד בפער כיסוי. הפרסום נשאר מנוהל, הרצה ישירה של סקריפטים מנוהלים נשארת אסורה, והיקף מאושר ואישורים נפרדים לפעולות חיצוניות נשמרים. אין שינוי בקוד, בסכמות או בגופי הסקילס.
+
+מומש מקומית ב־`TOOL_GUIDE.md`; גרסת המדריך הועלתה ל־1.0.88 ורוויזיית הקטלוג ל־148. הפריט הוסר ממסמך התיקונים הפתוחים. עדכון זה טרם פורסם ואינו חלק מהפצת קטלוג 147 שתועדה לעיל.
+
+אימות מקומי: כל 33 בדיקות `test_skill_store` עברו; נבדק diff ממוקד — משפט ההנחיה ושני מספרי הגרסה בלבד השתנו במוצר. `git diff --check` עבר.
+
+
+<a id="four-clarifications"></a>
+
+## ארבע הבהרות מאושרות — מימוש לגרסה 2.4.2
+
+20.09.2026: המשתמש אישר מימוש של ארבע ההבהרות, קריאה חוזרת ובדיקות, ולאחר מכן מחיקת מסמך התיקונים שהושלם, אריזה, קומיט ופוש. יתר הצעות Review לא אושרו.
+
+השתנו חמישה קובצי הנחיות: נספח Notebook, נספח Legal and Disability, גוף Evidence Packet והנספח שלו, ו־WORKFLOW. נשמרו הקוד, סכמות הקלט, שמות השדות, מגבלות האורך, העמודים המאושרים, ההגנה על מקורות, חובות האימות וההפרדה בין אישורי עיבוד, הטמעה וסיווג. נוספה כותרת עם עוגן לכלל ההטמעה והפניה לסעיפים הקיימים; אף הוראה קיימת ב־WORKFLOW לא הוזזה או נמחקה.
+
+גרסאות: קטלוג 149; WORKFLOW 1.0.23; Source Processing 1.0.108; Evidence Review 1.0.20; Evidence Packet 1.0.8. TOOL_GUIDE נשאר 1.0.88 מהתיקון הקודם. גרסת האריזה: 2.4.2.
+
+### נוסחי השינוי המדויקים
+
+**gateway/skill-service/skills/source-processing/references/notebook-sources.md**
+
+לפני:
+
+```text
+Refresh affected summaries and embedding.
+```
+
+אחרי:
+
+```text
+Refresh affected summaries. Refresh embedding only within a selected scope under the workflow's Embedding scope rule and Embedding's continuing-maintenance/one-time limits; retain applicable selections without asking again.
+```
+
+**gateway/skill-service/skills/evidence-review/references/legal-and-disability.md**
+
+לפני:
+
+```text
+For a disability or committee issue, use `medical-evidence-classification` first, then `medical-committee-argument` when preparing the legal/committee analysis.
+```
+
+אחרי:
+
+```text
+For a disability or committee issue, use `medical-evidence-classification` first, then `medical-committee-argument` when preparing the legal/committee analysis. Apply classification's explicit medical-scope rules: retain an already approved scope without asking again; a gap-review request alone does not expand it.
+```
+
+**gateway/skill-service/skills/evidence-packet/SKILL.md**
+
+לפני:
+
+```text
+source labels and summary basis from the approved evidence index. The builder generates short impairment-level contents and document tables itself.
+```
+
+אחרי:
+
+```text
+source labels and summary basis grounded in the approved evidence: exact source references or anchors in an existing working evidence index, such as the approved medical evidence index for a medical packet. The builder generates short section-level contents and document tables itself.
+```
+
+**gateway/skill-service/skills/evidence-packet/references/selection-schema.md**
+
+לפני:
+
+```text
+Short finding relevant to this impairment, up to 300 characters.
+```
+
+אחרי:
+
+```text
+Short finding relevant to this section (the selected topic or impairment), up to 300 characters.
+```
+
+לפני:
+
+```text
+Exact working evidence-index anchor/source references grounding this summary, up to 1000 characters;
+```
+
+אחרי:
+
+```text
+Exact source references or working evidence-index anchors grounding this summary in the approved evidence, up to 1000 characters;
+```
+
+לפני:
+
+```text
+Determine boundaries from the approved evidence and existing index,
+```
+
+אחרי:
+
+```text
+Determine boundaries from the approved evidence and any existing index,
+```
+
+לפני:
+
+```text
+not the medical truth of boundaries, dates or summaries.
+```
+
+אחרי:
+
+```text
+not the factual correctness of boundaries, dates or summaries.
+```
+
+לפני:
+
+```text
+Example document covering the first two selected pages:
+```
+
+אחרי:
+
+```text
+Medical example document covering the first two selected pages:
+```
+
+לפני:
+
+```text
+one black text label per impairment and a distinct clickable packet-page number. No paths or per-page medical descriptions.
+```
+
+אחרי:
+
+```text
+one black text label per section (by impairment when requested) and a distinct clickable packet-page number. No paths or per-page evidence descriptions.
+```
+
+**gateway/skill-service/workflow/WORKFLOW.md**
+
+לפני:
+
+```text
+## Approval and continuation
+```
+
+אחרי:
+
+```text
+<a id="embedding-scope-rule"></a>
+
+## Embedding scope rule
+
+Apply Default stages, item 5, together with Approval and continuation and Valid portions of sources below. Use the Embedding skill for recording the selection and distinguishing continuing maintenance from an explicitly one-time request.
+
+## Approval and continuation
+```
+
+### בדיקת כוונה חוזרת
+
+- Notebook: לא הורחבה בחירת מקורות; תחזוקה מתמשכת וביצוע חד־פעמי נשארים כפופים ל־Embedding. נשמרו איסור הרצת תאים, גבולות כיסוי, פרסום מנוהל ואישורי פעולות חיצוניות.
+- Legal and Disability: לא נוצר אישור לסיווג בעקבות בדיקת פערים; היקף רפואי שכבר אושר נשמר ללא אישור חוזר. תנאי הפעלת היכולת, איסור ניחוש ופטור הסיכום נשמרו.
+- Evidence Packet: שפה כללית מאפשרת תיק שאינו רפואי; המקרה הרפואי נשאר דוגמה. כל סיכום עדיין חייב ביסוס בראיות מאושרות, `summaryBasis` לא הוסר, מגבלות 300/1000 התווים ודוגמת JSON נשמרו. אין אישור להוסיף עמודים או לשנות מקור.
+- WORKFLOW: הכותרת והעוגן מרכזים ניווט בלבד; כלל הבחירה, החריג לביצוע חד־פעמי, שימוש בחלקים תקפים ואישורים נפרדים נשארו בסעיפים המקוריים.
+
+מסמך Skills_Mandatory_Corrections.md נמחק לבקשת המשתמש לאחר השלמת כל ארבע ההבהרות. יתר הצעות השיפור נשארו ב־Review. אישור זה אינו טענה שפרישה אוטומטית כבר הסתיימה; לבקשת המשתמש לא תבוצע בדיקה לאחר הפוש.
+
+
+### בדיקות ואריזת 2.4.2
+
+- קריאה חוזרת של כל חמשת קובצי ההנחיות בהקשרם והשוואה הפיכה מול הנוסח שלפני העריכה: רק ההחלפות הרשומות לעיל נוספו. שמות שדות הסכמה, כל המגבלות המספריות ודוגמת ה־JSON נותרו זהים; קוד הבונה והבודקים לא שונה.
+- בדיקת אורך תפסה נוסח ארוך מדי ל־Notebook; ההבהרה קוצרה ל־249 מילים בקובץ כולו, בלי לשנות את מגבלת 250 המילים או בדיקה כלשהי.
+- כל 145 בדיקות השירות עברו. חמש בדיקות Node של סכמת תיק הראיות עברו, כולל קריאה לבדיקות הבנייה והכשלים ב־Python.
+- `npm test` השלים קומפילציה ו־850 בדיקות: 841 עברו, 5 נכשלו ו־4 דולגו. הכשלים היו בשלוש בדיקות DPAPI תחת ההרשאות המוגבלות, נעילת תיקיית בדיקה זמנית, ו־Python ברירת מחדל ללא `httpx`. חמשת קובצי הבדיקות הורצו מחדש עם הרשאות Windows הנדרשות ועם סביבת הבדיקות הקיימת: כל 34 הבדיקות עברו, לרבות ההרצה הפנימית של 145 בדיקות השירות ו־14 תרחישי מפרסם Windows. התוצאה המשולבת: 846 בדיקות עברו, 4 דולגו, ללא כשל פתוח. בדיקות רינדור Office האופציונליות וחשבון חי שלא הורצו אינן מוצגות כמאומתות.
+- חבילות RTF/Office הקיימות אומתו ושולבו ללא שינוי. בדיקת VSIX מבודדת, טעינת המודולים וה־tokenizer/WASM עברו. גרסת החבילה ונכסי הפרויקט הושוו לקבצים המקומיים. מתקין Inno נבנה; ProductVersion אומת כ־2.4.2. לא בוצעה התקנה במחשב נקי.
+- `editorlm-2.4.2.vsix`: SHA-256 `6bd9476b72027933b9447a631bb028d4945a265121c1bdef05496deeb6929ef0`.
+- `EditorLM-Setup-2.4.2.exe`: SHA-256 `b2e3d9e16ae36a84008f7ee5df79d9f2fee0c344175610ccedf00c7d5fff9f57`.
+- זוג מתקיני Windows של 2.4.1 הוסר רק לאחר אימות הזוג החדש. חבילות היכולות, הצופים וחבילת macOS הנפרדת נשמרו. המתקינים הם תוצרים מקומיים מוחרגים מ־Git.
+- הפרישה מוגדרת אוטומטית מ־main לאחר הצלחת הבדיקות (`render.yaml`, `autoDeployTrigger: checksPass`). בהתאם לבקשת המשתמש לא תבוצע בדיקה לאחר הפוש ולא תיטען הצלחת פרישה שלא נבדקה. אריזה ו־push אינם כשלעצמם העלאת המתקינים ל־GitHub Release.
+- יומני הבדיקה והאריזה נמצאים ב־`output/release-2.4.2-*.log` ואינם מופצים.

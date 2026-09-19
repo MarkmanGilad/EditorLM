@@ -48,6 +48,12 @@ Specialized actions support the requested workflow. A relevant procedure under `
 
 - If requested medical organization is unavailable, direct the user to enable the medical capability in EditorLM for the current project; do not guess provisions or substitute web research.
 
+<a id="embedding-scope-rule"></a>
+
+## Embedding scope rule
+
+Apply Default stages, item 5, together with Approval and continuation and Valid portions of sources below. Use the Embedding skill for recording the selection and distinguishing continuing maintenance from an explicitly one-time request.
+
 ## Approval and continuation
 
 - Project Subject approval approves direction only, not agent processing or writing. Automatic local extraction requires no separate conversation approval.

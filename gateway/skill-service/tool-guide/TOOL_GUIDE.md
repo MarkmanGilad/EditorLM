@@ -61,7 +61,7 @@ For location-limited embedding, pass `source_scopes` to `editorlm_quote_embeddin
 
 For XLSX inventory, occurrence mapping, Calc limitations and completion, follow **XLSX Sources** in the active `editorlm-source-processing` skill; use its shared visual-review procedure.
 
-Follow the active `editorlm-source-processing` skill. Use EditorLM managed tools only; never guess unreadable text or run managed scripts directly.
+Follow the active `editorlm-source-processing` skill. Publish canonical source text, coverage and records only through EditorLM managed tools; never run managed scripts directly or guess unreadable text. A coverage gap left by a managed converter or renderer follows Focused source reading below: inspect it with a suitable already available local tool within the approved scope and publish the checked result through `editorlm_submit_source_coverage`.
 
 - Status `path_collision` lists conflicting physical spellings: ask the user to rename one file, then refresh registration and status. Do not select one spelling silently. Project status exposes these items in `pathCollisions`.
 
