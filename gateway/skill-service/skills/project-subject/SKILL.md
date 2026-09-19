@@ -15,7 +15,7 @@ description: Cloud-managed workflow for defining or refining the compact Project
 1. When clear, create `work/PROJECT_SUBJECT.md` immediately.
 2. Write one 3–5 sentence paragraph, maximum 120 words.
 3. State output or thesis, audience or perspective, and source role.
-4. Keep details in sources and `work/PLAN.md`.
+4. Keep details in sources and, when a document plan exists, `work/<document-id>.PLAN.md`. Create a plan only when planning is requested.
 
 ## 3. Respond
 

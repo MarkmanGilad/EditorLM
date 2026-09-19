@@ -37,7 +37,7 @@ description: Cloud-managed workflow for reviewing a draft against registered ori
 
 ## 4. Hand off
 
-- If corrections are needed, ask approval for the first concrete correction or small group.
+- If corrections are needed and not already requested or approved, ask approval for the first concrete correction or small group. Otherwise apply the approved scope under Correct without asking again.
 - If evidence is missing, request the exact source or clarification needed before claiming verification.
 - If the review is clear, recommend the requested final format, or ask which format the user wants.
 - If reviewing an already-final deliverable, ask for user acceptance; do not restart the workflow.

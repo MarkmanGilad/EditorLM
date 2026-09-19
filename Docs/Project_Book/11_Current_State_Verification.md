@@ -20,8 +20,8 @@ This chapter records why the book can be used as the current-state entry point: 
 
 | Fact | Current evidence |
 | --- | --- |
-| Extension version | `package.json` = 2.4.0 |
-| Managed skill catalog | `gateway/skill-service/manifest.json`: `skillCatalogRevision` 146, `workflow/WORKFLOW.md` 1.0.21, `tool-guide/TOOL_GUIDE.md` 1.0.86, sixteen skills, manifest `minimumClientVersion` 2.1.11 (workflow, tool guide and most skills require 2.3.1) |
+| Extension version | `package.json` = 2.4.1 |
+| Managed skill catalog | `gateway/skill-service/manifest.json`: `skillCatalogRevision` 147, `workflow/WORKFLOW.md` 1.0.22, `tool-guide/TOOL_GUIDE.md` 1.0.87, sixteen skills, manifest `minimumClientVersion` 2.1.11 (workflow, tool guide and most skills require 2.3.1) |
 | Managed skills | `gateway/skill-service/skills/`: corpus, draft, embedding, evidence-packet, evidence-review, finalize (with the included `hebrew-docx.md`, `hebrew-html.md` and `docx-templates.md` references), github-projects, handwriting-transcription, medical-committee-argument, medical-evidence-classification, plan, project-subject, research, resolve-unclear-sources, review, source-processing |
 | MCP surface | `src/mcp/server.ts`: 24 `editorlm_*` tools plus `get_skill`, `get_project_workflow`, `get_project_tool_guide`, `semantic_search_sources`, and `search_impairment_schedule` with the medical capability — 29 tools with medical, 28 without |
 | Managed Python tools | 25 files under `resources/project-shell/tools/` |
@@ -279,3 +279,17 @@ One line per version with a release record. Version numbers absent from the tabl
 | --- | ---: | --- |
 | `editorlm-2.4.0.vsix` | 19882963 | `496f3c9f4eafdb7f07fe3f76cd6d0fd301dec4921db5b02a2268b87da8daae47` |
 | `EditorLM-Setup-2.4.0.exe` | 31600062 | `5d2e10a6182dcf4d88423b8aef10b9907d5cc20445492203db4baddad8943fc2` |
+
+### 2.4.1 release verification — 2026-09-20
+
+- Implemented all fourteen approved skill/guidance corrections, preserving product code and schemas. The approval record is archived under `Docs/Archive/Future_Plans/Skills_Corrections_For_Approval.md`; general shortening/policy proposals remain unimplemented.
+- Managed catalog 147, workflow 1.0.22, tool guide 1.0.87; thirteen skill versions advanced, including consumers of shared references and the previously approved GitHub headings/XLSX paragraph breaks. Client templates remove the erroneous pre-embedding Resolve description and blanket impairment-summary readiness gate.
+- Full Node gate: 850 tests; 845 passed in the restricted environment, four Windows DPAPI/installed-Word checks failed under that restriction and passed on focused reruns outside it; one optional live-accounting check skipped. Combined result: 849 passed, zero unresolved failures. The new two-marker reference regression and all 17 reference-checker tests passed; managed-service suite 145 passed, focused skill-store suite 33 passed.
+- VSIX isolated module loading and tokenizer/WASM verification passed. Both changed client templates match the packaged bytes. Inno Setup and PowerShell validation passed; EXE ProductVersion is 2.4.1. Existing RTF/Office VSIX packages were reverified and reused unchanged; a redundant RTF rebuild was stopped by unavailable build dependencies in the restricted environment.
+- No fresh-machine installation, macOS release or authenticated live-accounting check is claimed. Service deployment and release publication are verified separately after push.
+- Evidence: `output/release-2.4.1-vsix.log`, `-references.log`, `-dpapi.log`, `-windows.log`, `-skill-store.log`, `-package.log`, and `-installer.log`.
+
+| Artifact | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `editorlm-2.4.1.vsix` | 19883017 | `f65f37ff0b120221add9cccac8c2756d328288c46f9adbbcce2356cbb2e03553` |
+| `EditorLM-Setup-2.4.1.exe` | 31592485 | `5df546cf81e3104f24267c50fd156a7a57e2edeaf8039c0b2166cd9a8bb54092` |

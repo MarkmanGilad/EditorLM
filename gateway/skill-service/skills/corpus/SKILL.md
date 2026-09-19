@@ -17,7 +17,7 @@ description: Cloud-managed workflow for maintaining the source-to-artifact corpu
 ## 2. Update one source
 
 1. After reading, write a short content description. Submit it through `editorlm_update_source_record` with the version of the text read.
-2. After review and the combined summary, submit `generalSummaryPath`, its context and `complete: true`.
+2. For a source requiring a summary, after review and the combined summary submit `generalSummaryPath`, its context and `complete: true`. For a source with a valid summary waiver, follow Summary policy in the map reference: report its description, current version and completion without summary paths, `context`, summary kind or hashes. Report completion only after the applicable source obligations are resolved.
 3. If unresolved pages remain, report `complete: false`; retain the limitations in the summaries.
 4. On stale-version rejection, recheck the source and affected work. Never replace the version merely to bypass rejection.
 5. A refresh error does not undo the registry save. Report it; `editorlm_update_corpus_map` may retry generation without repeating source processing.

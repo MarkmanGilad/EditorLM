@@ -38,14 +38,14 @@ The page-transcription procedure below applies to page items. For visual items o
 2. Submit `corrected` with `text_origin: "user_supplied_unverified"`, then call `editorlm_complete_source_review`. Use `original_verified` only after checking the additions against the original.
 3. An existing `unresolved` entry may be superseded by this correction; retain its history and do not restart OCR or overwrite a completed correction.
 4. Load `editorlm-corpus` before refreshing records.
-5. Do not embed until required text resolves.
+5. Apply the workflow's Embedding scope rule to current valid canonical text with valid original locations. Unresolved gaps remain open; they do not by themselves block embedding within an explicitly selected scope.
 6. Reread published lines with `editorlm_read_source_text`; update affected summaries using the new `version`.
 7. If skipped: keep the unresolved obligations and source incompletion visible. Valid canonical text can still be embedded in an explicitly selected scope; follow Valid portions of sources for later writing and its per-request mandatory-review notice, qualifying claims affected by the gap. Deferral is not a completed review.
 
 ## 4. Hand off
 
 - Ask the user to complete the marked gaps in `work/UNREADABLE_PAGES.md` or supply the corresponding clearer page.
-- After receiving it, resume approved processing, summaries, corpus updates and embedding before replying.
-- Do not ask separately whether to embed.
+- After receiving it, resume approved processing, summaries and corpus updates before replying. Resume embedding only within an already selected embedding scope.
+- Do not ask again for an embedding selection already granted. If no scope has been selected, follow Embedding to propose a scope and obtain the user's selection before embedding.
 - When the relevant scope is ready, recommend Evidence Review.
 - If the user skips a page, keep processing coverage partial; that status alone does not label later writing partial. Do not repeat the request or claim completion.

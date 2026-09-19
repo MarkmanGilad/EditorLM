@@ -1,22 +1,30 @@
-# הצעות לשיפור הסקילס של EditorLM
+# עדכון סקילס — פעולות הדורשות בדיקה או החלטה
 
-תאריך הבדיקה והעדכון: 20.09.2026. **הצעות בלבד — עודכן מסמך זה בלבד; לא שונו סקילס, קוד או מעטפות.**
+עודכן: 20.09.2026. **ההצעות שנותרו כאן לא מומשו ודורשות בדיקה ואישור נפרדים.** שתי פעולות המבנה שאושרו בנפרד בוצעו: שלוש הפרדות פסקה ב־XLSX ושלוש כותרות בסקיל GitHub, ללא שינוי בהוראות או בסדרן. מסמך הביצוע נמחק לאחר השלמתן, לבקשת המשתמש.
 
-## היקף הבדיקה וספירת המילים
+**תיקונים שבוצעו — רישום בארכיון:** [תיקוני טעויות בסקילס ובהנחיות](../Archive/Future_Plans/Skills_Corrections_For_Approval.md). הטבלאות כאן שומרות את מיפוי הקבצים והספירות; במקום תיקון שהועבר נותר קישור בלבד. כל 14 התיקונים במסמך הנפרד מומשו ונבדקו לקראת גרסה 2.4.1. יתר ההצעות כאן לא אושרו ולא מומשו.
 
-נבדקו כל **16 גופי הסקילס** הרשומים בקטלוג המקומי, גרסה `146`, וכל **14 קובצי ה־references** שלהם — **30 קובצי הנחיות**, שכל אחד מהם מוצג בשורה עם ספירת מילים, הצעות וקישור בטבלה מאוחדת לפי סקיל. קובצי ה־references הם חלק מהסקילס מבחינת היקף הסקירה. מעטפות ההפצה תחת `resources/project-shell/skills/stubs`, וכן `WORKFLOW.md` ו־`TOOL_GUIDE.md`, נבדקו לצורך התאמה בין הוראות המוצר. ההנחיות המשמשות בפרויקט המשתמש מרוכזות בסעיפים א1–א2; מסמכי הפיתוח וקטלוג השירות הופרדו לסעיף ו. העותקים המקומיים תחת `.agents`, סקילס הפיתוח עצמם וטיוטות `Claude outputs` אינם נכללים בממצאים למימוש.
+## גבול האישור
 
-הבדיקה מתייחסת לקבצים המקומיים כפי שהם בזמן הבדיקה, בנקודת הבדיקה `01df69e`; היא אינה קובעת שאלה הגרסאות המותקנות או המפורסמות בשירות. בבדיקה החוזרת Source Processing הוא בגרסה `1.0.106`, והיקפו עם נספחים הוא 9,621 מילים. הספירה והשיוך לנספחים נבדקו מחדש מול הקבצים הנוכחיים; הערך הקודם הוסר כדי שלא יתפרש כספירה עדכנית. זו סקירת תוכן והנחיות, עם קריאה ממוקדת של קוד בודק ההפניות; לא הורצו בדיקות התנהגות או אימות משפטי.
+כל הצעה בטבלאות ובסעיפים להלן דורשת בדיקה ואישור נפרדים לפני מימוש, גם כאשר היא מסומנת „תיקון”, „קיצור” או „הבהרה”. הפעלים „להחליף”, „לרכז” ו„להפנות” מתארים הצעה לבדיקה, לא הוראת ביצוע. אישור שתי פעולות המבנה אינו אישור לממש אף הצעה במסמך זה.
 
-**איתור ממצא לפני מימוש:** מספרי השורות מתייחסים לבדיקה זו בלבד. יש לאתר את כותרת הסעיף ואת הביטוי המצוטט, לקרוא את ההקשר הנוכחי ולוודא שהממצא עדיין קיים. אם הטקסט השתנה, אין להחיל את ההצעה לפי מספר שורה בלבד. אם קיימים שינויים פתוחים באותם קבצים בעת המימוש, מומלץ לתאם עמם קיצור ואיחוד רחבים ולבדוק מחדש לאחר שילובם; זו המלצת סדר עבודה, לא אישור לשנות סקילס או לבצע commit.
+החלוקה שמרנית יותר מהחלוקה לקבוצות 1–2 בהערות: תיקון טעות מוכחת עשוי לשנות את התנהגות הסוכן ולכן לא נכלל בהיקף פעולות המבנה שבוצעו. גם מחיקת כפילות דורשת השוואת נוסח וטעינה, ולא קיבלה אישור גורף. רק שתי פעולות המבנה המדויקות בוצעו; יתר הצעות השיפור נשארו לבדיקה; תיקוני הטעויות הועברו למסמך אישור נפרד.
 
-**שיטת הספירה:** יחידה המופרדת ברווח או בירידת שורה נספרת אם יש בה לפחות אות או ספרה. הספירה כוללת כותרות, תיאור הסקיל, שמות כלים ודוגמאות; סימני Markdown העומדים לבדם אינם נספרים. זו ספירת מילים טכנית אחידה, לא ספירת טוקנים. עמודת „כולל נספחים” כוללת את הקבצים המצורפים בפועל לפי מבנה התיקיות ו־`includedReferences` בקטלוג, פעם אחת לכל קובץ בתוך אותו סקיל. היא אינה כוללת את מעטפת ההגנה של השירות, כותרות שהשרת מוסיף, ההנחיות הכלליות או סקילס אחרים שייטענו בקריאה נפרדת.
+## מסלולי הבדיקה
 
-ההצעות מסומנות כך: **תיקון** — סתירה או הפניה שגויה שנמצאה; **הבהרה** — ניסוח שעלול להוביל לפעולה לא נכונה; **קיצור** — הסרת כפילות או ארגון מחדש תוך שמירת הכללים. נושאים התלויים בסכמה, במדיניות או בהנחיה חדשה הופרדו לסעיף ד, **דורש החלטה או אימות טכני**, ואינם חלק מרשימת תיקוני הניסוח. אין לבחור מדיניות חדשה במסגרת עריכה לשונית.
+- **תיקוני טעויות:** הועברו ל[מסמך האישור הנפרד](../Archive/Future_Plans/Skills_Corrections_For_Approval.md), עם נוסח לפני/אחרי, מקור סמכות והשפעה צפויה.
+- **עריכה לשונית הדורשת הוכחת שקילות:** כל איחוד ומחיקת כפילויות, שינוי מונחים, הגדרת ארבע תוצאות סקירה, הכללת שפת תיק הראיות, וכותרת לכלל היקף ההטמעה המפוזר בכמה סעיפים. בהכללת תיק הראיות יש לשמר גם את שדות הסכמה ואת מגבלת 300 התווים.
+- **החלטת מדיניות או מסלול חדש:** בדיקת PPTX, מיקום ומעמד חומר מחקר, סדר תבניות, גבול הכלים המקומיים, תחולת ספר הליקויים ומספר הדוגמאות בתכנון. מסלול הגדרת נושא מתוך מסמך נשאר לבירור; לכל היותר תיבחן הפניה למקור סמכות עדכני, בלי כתיבת נוהל חדש ובלי החזרת הוראות מארכיון.
+- **שינוי תנאי הפעלה או הפצת לקוח:** תיאור מעטפת GitHub והצעות נוספות לתבניות AGENTS/CLAUDE/PROJECT_MAP של פרויקט המשתמש; תיקוני Resolve והחסם במפת הפרויקט הועברו למסמך האישור. שינוי מעטפת אינו תיקון לשוני בשירות בלבד; הוא מחייב אימות הפעלה ועדכון גרסת לקוח בעת הפצה.
+- **מסמכי סביבת הפיתוח:** נשמרים בסעיף ו בנפרד; אינם חלק מעדכון הסקילס.
 
-הקישורים לקבצים הם נתיבים יחסיים למיקום מסמך זה בתוך המאגר, הן בטבלאות והן בגוף המסמך. הם אינם תלויים בשם המשתמש או במיקום המאגר במחשב; פתיחה בפועל עדיין תלויה בתמיכת המציג בקישורים מקומיים.
+## היקף, ספירות וקישורים
 
-## א1. סקילס ו־references — טבלה מאוחדת לפי סקיל
+נשמר המיפוי של כל 16 גופי הסקילס וכל 14 קובצי references בקטלוג 146: כל נספח מתחת לסקיל שטוען אותו, ובכל צרכן רלוונטי כאשר הוא משותף. גוף התמלול מופיע גם כסקיל עצמאי וגם כנספח; הוא אינו reference ייחודי נוסף. הספירות מתייחסות לתוכן המקומי בנקודת הבדיקה 99e417c, עם עדכון סקיל GitHub ל־276 מילים לאחר הוספת הכותרות; עיבוד המקורות בגרסה 1.0.106 — 1,710 בגוף ו־9,621 כולל נספחים.
+
+שיטת הספירה: יחידה מופרדת ברווח שיש בה אות או ספרה. כולל נספחים: הגוף, קובצי references והקבצים המפורשים ב־includedReferences, פעם אחת לכל קובץ בכל סקיל; ללא מעטפת הגנה, מדריכים כלליים או כותרות שהשירות מוסיף. הקישורים יחסיים למסמך. מספרי שורות מהסקירה הם סימני איתור בלבד; יש לאתר גם את הכותרת והביטוי בקובץ הנוכחי לפני הצעת שינוי.
+
+## א1. מיפוי ההצעות לבדיקה — סקילס ו־references
 
 עמודת הסקיל היא הימנית ביותר. כל סקיל מופיע בשם עברי מודגש, ושמו הטכני באנגלית בשורה נפרדת. מיד מתחתיו ה־references המצורפים אליו, בהזחה ובסימון מפורש „נספח” עם מספור משני (למשל 2.1 שייך לסקיל 2). נספח משותף מופיע תחת כל סקיל שטוען אותו ומסומן כמשותף; זהו אותו קובץ, לא עותק נוסף. גם Handwriting Transcription מוצג כנספח במקומות שבהם הוא מצורף כ־reference, לצד שורת הסקיל העצמאית שלו.
 
@@ -31,34 +39,34 @@
 <div class="editorlm-review-table editorlm-skill-table" dir="rtl">
 <table dir="rtl" style="direction:rtl;text-align:right;width:100%;border-collapse:collapse;table-layout:fixed;color:#172033;background:#fff;">
 <colgroup><col style="width:30%"><col style="width:10%"><col style="width:10%"><col style="width:40%"><col style="width:10%"></colgroup>
-<thead><tr><th dir="rtl" style="direction:rtl;text-align:right;padding:10px;border:1px solid #d7dee8;background:#e7edf4;">הסקיל והנספחים שלו</th><th dir="rtl" style="direction:rtl;text-align:right;padding:10px;border:1px solid #d7dee8;background:#e7edf4;">מילים בקובץ</th><th dir="rtl" style="direction:rtl;text-align:right;padding:10px;border:1px solid #d7dee8;background:#e7edf4;">כולל נספחים</th><th dir="rtl" style="direction:rtl;text-align:right;padding:10px;border:1px solid #d7dee8;background:#e7edf4;">הצעות לשיפור ומיקום</th><th dir="rtl" style="direction:rtl;text-align:right;padding:10px;border:1px solid #d7dee8;background:#e7edf4;">פתיחה מהירה</th></tr></thead>
+<thead><tr><th dir="rtl" style="direction:rtl;text-align:right;padding:10px;border:1px solid #d7dee8;background:#e7edf4;">הסקיל והנספחים שלו</th><th dir="rtl" style="direction:rtl;text-align:right;padding:10px;border:1px solid #d7dee8;background:#e7edf4;">מילים בקובץ</th><th dir="rtl" style="direction:rtl;text-align:right;padding:10px;border:1px solid #d7dee8;background:#e7edf4;">כולל נספחים</th><th dir="rtl" style="direction:rtl;text-align:right;padding:10px;border:1px solid #d7dee8;background:#e7edf4;">הצעות לבדיקה בלבד ומיקום</th><th dir="rtl" style="direction:rtl;text-align:right;padding:10px;border:1px solid #d7dee8;background:#e7edf4;">פתיחה מהירה</th></tr></thead>
 <tbody>
 <tr class="skill-group" style="background:#e9f0f8;border-top:3px solid #90a9c2;">
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>‏1. הגדרת נושא הפרויקט</strong><br><code>editorlm-project-subject</code></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;"><strong>190</strong></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;"><strong>190</strong></td>
-<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;">לתקן את נתיב התוכנית; לברר את מעמד מסלול ההגדרה מתוך מסמך שתואר בתיעוד הארכיוני.</td>
+<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;">לברר את מעמד מסלול ההגדרה מתוך מסמך שתואר בתיעוד הארכיוני. בוצע; רישום בארכיון: <a href="../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-01">ת01</a>.</td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><a href="../../gateway/skill-service/skills/project-subject/SKILL.md">פתיחת הסקיל</a></td>
 </tr>
 <tr class="skill-group" style="background:#e9f0f8;border-top:3px solid #90a9c2;">
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>‏2. עיבוד מקורות</strong><br><code>editorlm-source-processing</code></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;"><strong>1,710</strong></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;"><strong>9,621</strong></td>
-<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;">להתאים ב־Visual Sources את המשפט הקושר הטמעה להשלמת עיבוד לכלל ההיקף הקיים; לרכז כללי סקירה חוזרים.</td>
+<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;">לרכז כללי סקירה חוזרים, בכפוף לשקילות ולבדיקת טעינה. בוצע; רישום בארכיון: <a href="../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-02">ת02</a>.</td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><a href="../../gateway/skill-service/skills/source-processing/SKILL.md">פתיחת הסקיל</a></td>
 </tr>
 <tr class="skill-reference">
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;background:#f7f9fc;"><div dir="rtl" style="direction:rtl;text-align:right;margin-right:24px;padding-right:12px;border-right:3px solid #90a9c2;">נספח 2.1: מקורות הניתנים להמרה<br><code>convertible-sources.md</code><br>נספח של הסקיל</div></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;">998</td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;">—</td>
-<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>ארגון:</strong> פרק Create the combined summary מכיל בעיקר טיפול בפערי כיסוי; לפצל אותו לבדיקת כיסוי ולסיכום. <strong>קיצור:</strong> לרכז כללי פרסום וגרסה ולהפנות לנספחי הפורמט. שם כלי המצב בפתיחת הקובץ נבדק מחדש ונמצא תקין; אין ממצא לתיקון שמו.</td>
+<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>ארגון:</strong> פרק Create the combined summary מכיל בעיקר טיפול בפערי כיסוי; לפצל אותו לבדיקת כיסוי ולסיכום. <strong>קיצור:</strong> לרכז כללי פרסום וגרסה ולהפנות לנספחי הפורמט. </td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><a href="../../gateway/skill-service/skills/source-processing/references/convertible-sources.md">פתיחת הקובץ</a></td>
 </tr>
 <tr class="skill-reference">
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;background:#f7f9fc;"><div dir="rtl" style="direction:rtl;text-align:right;margin-right:24px;padding-right:12px;border-right:3px solid #90a9c2;">נספח 2.2: מפת המקורות ועדכון רשומות<br><code>corpus-map.md</code><br>נספח של הסקיל</div></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;">1,817</td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;">—</td>
-<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>תיקון ניסוח:</strong> ב־Update one source לשנות את הכותרת <code>Allowed fields</code> כך שלא תציג את שדות הסיכום כרשימה מלאה של כל שדות הכלי. <strong>הבהרה:</strong> ב־Tool fields להתנות המשך ממצב <code>registered</code> בזמינות טקסט קנוני. <strong>קיצור:</strong> להעביר את פסקת חידוש ההקשרים שבסוף אל Additional approved context, ולרכז כללי גרסה.</td>
+<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;">בוצע; רישום בארכיון: <a href="../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-06">ת06</a>. <strong>הבהרה:</strong> ב־Tool fields להתנות המשך ממצב <code>registered</code> בזמינות טקסט קנוני. <strong>קיצור:</strong> להעביר את פסקת חידוש ההקשרים שבסוף אל Additional approved context, ולרכז כללי גרסה.</td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><a href="../../gateway/skill-service/skills/source-processing/references/corpus-map.md">פתיחת הקובץ</a></td>
 </tr>
 <tr class="skill-reference">
@@ -86,14 +94,14 @@
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;background:#f7f9fc;"><div dir="rtl" style="direction:rtl;text-align:right;margin-right:24px;padding-right:12px;border-right:3px solid #90a9c2;">נספח 2.6: מקורות חזותיים<br><code>visual-sources.md</code><br>נספח של הסקיל</div></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;">2,107</td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;">—</td>
-<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>תיקון:</strong> ב־Slide and cell assets, הביטוי <code>embedding follows processing completion</code> סותר הטמעה מוקדמת בהיקף נבחר; להפנות לכלל ההטמעה הקיים. <strong>ארגון וקיצור:</strong> להפריד בין תמלול חובה, תמונה עצמאית והצעה אופציונלית; לאחד את פירוט PDF שחוזר במדריך הכלים וב־Resolve. לשמר את המסלולים הנפרדים לפרסום OCR, תמונות ו־coverage.</td>
+<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;">בוצע; רישום בארכיון: <a href="../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-02">ת02</a>. <strong>ארגון וקיצור:</strong> להפריד בין תמלול חובה, תמונה עצמאית והצעה אופציונלית; לאחד את פירוט PDF שחוזר במדריך הכלים וב־Resolve. לשמר את המסלולים הנפרדים לפרסום OCR, תמונות ו־coverage.</td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><a href="../../gateway/skill-service/skills/source-processing/references/visual-sources.md">פתיחת הקובץ</a></td>
 </tr>
 <tr class="skill-reference">
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;background:#f7f9fc;"><div dir="rtl" style="direction:rtl;text-align:right;margin-right:24px;padding-right:12px;border-right:3px solid #90a9c2;">נספח 2.7: מקורות גיליונות<br><code>xlsx-sources.md</code><br>נספח של הסקיל</div></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;">398</td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;">—</td>
-<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>ארגון:</strong> לפצל את הפסקה הראשונה לכותרות מלאי, צפייה, מיפוי מופע ופרסום; להפריד את מגבלות Calc מכללי הראיות השמורות. <strong>קיצור:</strong> לרכז עם DOCX את כללי ראיה חסרה ושימוש חוזר, במקום להחזיק פסקאות זהות. לשמר בדיקות נוסחאות, גיליונות מוסתרים והבחנה בין ערך שמור לחישוב עדכני.</td>
+<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>ארגון לבדיקה:</strong> פיצול בשורות ריקות בלבד בוצע. הוספת כותרות וקיבוץ מגבלות Calc בנפרד מכללי הראיות השמורות דורשים בדיקה כאן. <strong>קיצור:</strong> לרכז עם DOCX את כללי ראיה חסרה ושימוש חוזר, במקום להחזיק פסקאות זהות. לשמר בדיקות נוסחאות, גיליונות מוסתרים והבחנה בין ערך שמור לחישוב עדכני.</td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><a href="../../gateway/skill-service/skills/source-processing/references/xlsx-sources.md">פתיחת הקובץ</a></td>
 </tr>
 <tr class="skill-reference">
@@ -107,28 +115,28 @@
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;background:#f7f9fc;"><div dir="rtl" style="direction:rtl;text-align:right;margin-right:24px;padding-right:12px;border-right:3px solid #90a9c2;">נספח 2.9: הפניות במקורות ומסירה<br><code>source-references.md</code><br>נספח משותף מ־<code>draft</code></div></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;">970</td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;">—</td>
-<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>קיצור:</strong> לרכז ב־Finalize שבקובץ זה את כלל <code>.delivery.md</code> ואת ההבחנה בין יצירה לאימות מסמך קיים; הנספחים האחרים יפנו אליו. <strong>הבהרה:</strong> לשמר במפורש את ההבדל בין בדיקה טכנית, תמיכה בטענה ופתיחה בצופה. סוגיית <code>editorlm-source-versions</code> הופרדה לסעיף ד1, לאחר בדיקת הקוד.</td>
+<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>קיצור:</strong> לרכז ב־Finalize שבקובץ זה את כלל <code>.delivery.md</code> ואת ההבחנה בין יצירה לאימות מסמך קיים; הנספחים האחרים יפנו אליו. <strong>הבהרה:</strong> לשמר במפורש את ההבדל בין בדיקה טכנית, תמיכה בטענה ופתיחה בצופה. בוצע; רישום בארכיון: <a href="../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-07">ת07</a>.</td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><a href="../../gateway/skill-service/skills/draft/references/source-references.md">פתיחת הקובץ</a></td>
 </tr>
 <tr class="skill-group" style="background:#e9f0f8;border-top:3px solid #90a9c2;">
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>‏3. מפת המקורות</strong><br><code>editorlm-corpus</code></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;"><strong>294</strong></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;"><strong>2,111</strong></td>
-<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;">להתנות דרישת סיכום במדיניות המקור ולדייק רשימת שדות.</td>
+<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;">לבחון הבהרת מצבי מקור ואיחוד הוראות הקשר וגרסה. בוצע; רישום בארכיון: <a href="../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-05">ת05</a>, <a href="../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-06">ת06</a>.</td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><a href="../../gateway/skill-service/skills/corpus/SKILL.md">פתיחת הסקיל</a></td>
 </tr>
 <tr class="skill-reference">
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;background:#f7f9fc;"><div dir="rtl" style="direction:rtl;text-align:right;margin-right:24px;padding-right:12px;border-right:3px solid #90a9c2;">נספח 3.1: מפת המקורות ועדכון רשומות<br><code>corpus-map.md</code><br>נספח משותף מ־<code>source-processing</code></div></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;">1,817</td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;">—</td>
-<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>תיקון ניסוח:</strong> ב־Update one source לשנות את הכותרת <code>Allowed fields</code> כך שלא תציג את שדות הסיכום כרשימה מלאה של כל שדות הכלי. <strong>הבהרה:</strong> ב־Tool fields להתנות המשך ממצב <code>registered</code> בזמינות טקסט קנוני. <strong>קיצור:</strong> להעביר את פסקת חידוש ההקשרים שבסוף אל Additional approved context, ולרכז כללי גרסה.</td>
+<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;">בוצע; רישום בארכיון: <a href="../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-06">ת06</a>. <strong>הבהרה:</strong> ב־Tool fields להתנות המשך ממצב <code>registered</code> בזמינות טקסט קנוני. <strong>קיצור:</strong> להעביר את פסקת חידוש ההקשרים שבסוף אל Additional approved context, ולרכז כללי גרסה.</td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><a href="../../gateway/skill-service/skills/source-processing/references/corpus-map.md">פתיחת הקובץ</a></td>
 </tr>
 <tr class="skill-group" style="background:#e9f0f8;border-top:3px solid #90a9c2;">
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>‏4. השלמת מקורות לא ברורים</strong><br><code>editorlm-resolve-unclear-sources</code></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;"><strong>971</strong></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;"><strong>1,320</strong></td>
-<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;">להסיר חסימת הטמעה גורפת שסותרת שימוש בטקסט תקף.</td>
+<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;">לבחון קיצור כללי PDF והפרדת סוגי הפערים. בוצע; רישום בארכיון: <a href="../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-03">ת03</a>, <a href="../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-04">ת04</a>, <a href="../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-13">ת13</a>.</td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><a href="../../gateway/skill-service/skills/resolve-unclear-sources/SKILL.md">פתיחת הסקיל</a></td>
 </tr>
 <tr class="skill-reference">
@@ -170,7 +178,7 @@
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;background:#f7f9fc;"><div dir="rtl" style="direction:rtl;text-align:right;margin-right:24px;padding-right:12px;border-right:3px solid #90a9c2;">נספח 7.2: הפניות במקורות ומסירה<br><code>source-references.md</code><br>נספח משותף מ־<code>draft</code></div></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;">970</td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;">—</td>
-<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>קיצור:</strong> לרכז ב־Finalize שבקובץ זה את כלל <code>.delivery.md</code> ואת ההבחנה בין יצירה לאימות מסמך קיים; הנספחים האחרים יפנו אליו. <strong>הבהרה:</strong> לשמר במפורש את ההבדל בין בדיקה טכנית, תמיכה בטענה ופתיחה בצופה. סוגיית <code>editorlm-source-versions</code> הופרדה לסעיף ד1, לאחר בדיקת הקוד.</td>
+<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>קיצור:</strong> לרכז ב־Finalize שבקובץ זה את כלל <code>.delivery.md</code> ואת ההבחנה בין יצירה לאימות מסמך קיים; הנספחים האחרים יפנו אליו. <strong>הבהרה:</strong> לשמר במפורש את ההבדל בין בדיקה טכנית, תמיכה בטענה ופתיחה בצופה. בוצע; רישום בארכיון: <a href="../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-07">ת07</a>.</td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><a href="../../gateway/skill-service/skills/draft/references/source-references.md">פתיחת הקובץ</a></td>
 </tr>
 <tr class="skill-group" style="background:#e9f0f8;border-top:3px solid #90a9c2;">
@@ -184,7 +192,7 @@
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;background:#f7f9fc;"><div dir="rtl" style="direction:rtl;text-align:right;margin-right:24px;padding-right:12px;border-right:3px solid #90a9c2;">נספח 8.1: הפניות במקורות ומסירה<br><code>source-references.md</code><br>נספח משותף מ־<code>draft</code></div></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;">970</td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;">—</td>
-<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>קיצור:</strong> לרכז ב־Finalize שבקובץ זה את כלל <code>.delivery.md</code> ואת ההבחנה בין יצירה לאימות מסמך קיים; הנספחים האחרים יפנו אליו. <strong>הבהרה:</strong> לשמר במפורש את ההבדל בין בדיקה טכנית, תמיכה בטענה ופתיחה בצופה. סוגיית <code>editorlm-source-versions</code> הופרדה לסעיף ד1, לאחר בדיקת הקוד.</td>
+<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>קיצור:</strong> לרכז ב־Finalize שבקובץ זה את כלל <code>.delivery.md</code> ואת ההבחנה בין יצירה לאימות מסמך קיים; הנספחים האחרים יפנו אליו. <strong>הבהרה:</strong> לשמר במפורש את ההבדל בין בדיקה טכנית, תמיכה בטענה ופתיחה בצופה. בוצע; רישום בארכיון: <a href="../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-07">ת07</a>.</td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><a href="../../gateway/skill-service/skills/draft/references/source-references.md">פתיחת הקובץ</a></td>
 </tr>
 <tr class="skill-group" style="background:#e9f0f8;border-top:3px solid #90a9c2;">
@@ -198,7 +206,7 @@
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;background:#f7f9fc;"><div dir="rtl" style="direction:rtl;text-align:right;margin-right:24px;padding-right:12px;border-right:3px solid #90a9c2;">נספח 9.1: הפניות במקורות ומסירה<br><code>source-references.md</code><br>נספח של הסקיל</div></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;">970</td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;">—</td>
-<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>קיצור:</strong> לרכז ב־Finalize שבקובץ זה את כלל <code>.delivery.md</code> ואת ההבחנה בין יצירה לאימות מסמך קיים; הנספחים האחרים יפנו אליו. <strong>הבהרה:</strong> לשמר במפורש את ההבדל בין בדיקה טכנית, תמיכה בטענה ופתיחה בצופה. סוגיית <code>editorlm-source-versions</code> הופרדה לסעיף ד1, לאחר בדיקת הקוד.</td>
+<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>קיצור:</strong> לרכז ב־Finalize שבקובץ זה את כלל <code>.delivery.md</code> ואת ההבחנה בין יצירה לאימות מסמך קיים; הנספחים האחרים יפנו אליו. <strong>הבהרה:</strong> לשמר במפורש את ההבדל בין בדיקה טכנית, תמיכה בטענה ופתיחה בצופה. בוצע; רישום בארכיון: <a href="../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-07">ת07</a>.</td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><a href="../../gateway/skill-service/skills/draft/references/source-references.md">פתיחת הקובץ</a></td>
 </tr>
 <tr class="skill-reference">
@@ -212,7 +220,7 @@
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>‏10. סקירה ואימות</strong><br><code>editorlm-review</code></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;"><strong>437</strong></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;"><strong>1,756</strong></td>
-<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;">למנוע בקשת אישור חוזרת כאשר התיקון כבר הוזמן ואושר.</td>
+<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;">להגדיר תוצאות בדיקה ולבחון איחוד הוראות סקירה. בוצע; רישום בארכיון: <a href="../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-08">ת08</a>.</td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><a href="../../gateway/skill-service/skills/review/SKILL.md">פתיחת הסקיל</a></td>
 </tr>
 <tr class="skill-reference">
@@ -226,14 +234,14 @@
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;background:#f7f9fc;"><div dir="rtl" style="direction:rtl;text-align:right;margin-right:24px;padding-right:12px;border-right:3px solid #90a9c2;">נספח 10.2: הפניות במקורות ומסירה<br><code>source-references.md</code><br>נספח משותף מ־<code>draft</code></div></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;">970</td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;">—</td>
-<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>קיצור:</strong> לרכז ב־Finalize שבקובץ זה את כלל <code>.delivery.md</code> ואת ההבחנה בין יצירה לאימות מסמך קיים; הנספחים האחרים יפנו אליו. <strong>הבהרה:</strong> לשמר במפורש את ההבדל בין בדיקה טכנית, תמיכה בטענה ופתיחה בצופה. סוגיית <code>editorlm-source-versions</code> הופרדה לסעיף ד1, לאחר בדיקת הקוד.</td>
+<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>קיצור:</strong> לרכז ב־Finalize שבקובץ זה את כלל <code>.delivery.md</code> ואת ההבחנה בין יצירה לאימות מסמך קיים; הנספחים האחרים יפנו אליו. <strong>הבהרה:</strong> לשמר במפורש את ההבדל בין בדיקה טכנית, תמיכה בטענה ופתיחה בצופה. בוצע; רישום בארכיון: <a href="../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-07">ת07</a>.</td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><a href="../../gateway/skill-service/skills/draft/references/source-references.md">פתיחת הקובץ</a></td>
 </tr>
 <tr class="skill-group" style="background:#e9f0f8;border-top:3px solid #90a9c2;">
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>‏11. הפקת תוצר</strong><br><code>editorlm-finalize</code></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;"><strong>496</strong></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;"><strong>2,541</strong></td>
-<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;">לאחד הוראות יצירה ואימות ולהבהיר בחירת תבנית ופתיחת תוצר.</td>
+<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;">לאחד הוראות יצירה ואימות; סדר בחירת תבניות דורש החלטה. בוצע; רישום בארכיון: <a href="../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-09">ת09</a>, <a href="../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-11">ת11</a>.</td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><a href="../../gateway/skill-service/skills/finalize/SKILL.md">פתיחת הסקיל</a></td>
 </tr>
 <tr class="skill-reference">
@@ -261,7 +269,7 @@
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;background:#f7f9fc;"><div dir="rtl" style="direction:rtl;text-align:right;margin-right:24px;padding-right:12px;border-right:3px solid #90a9c2;">נספח 11.4: הפניות במקורות ומסירה<br><code>source-references.md</code><br>נספח משותף מ־<code>draft</code></div></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;">970</td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;">—</td>
-<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>קיצור:</strong> לרכז ב־Finalize שבקובץ זה את כלל <code>.delivery.md</code> ואת ההבחנה בין יצירה לאימות מסמך קיים; הנספחים האחרים יפנו אליו. <strong>הבהרה:</strong> לשמר במפורש את ההבדל בין בדיקה טכנית, תמיכה בטענה ופתיחה בצופה. סוגיית <code>editorlm-source-versions</code> הופרדה לסעיף ד1, לאחר בדיקת הקוד.</td>
+<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>קיצור:</strong> לרכז ב־Finalize שבקובץ זה את כלל <code>.delivery.md</code> ואת ההבחנה בין יצירה לאימות מסמך קיים; הנספחים האחרים יפנו אליו. <strong>הבהרה:</strong> לשמר במפורש את ההבדל בין בדיקה טכנית, תמיכה בטענה ופתיחה בצופה. בוצע; רישום בארכיון: <a href="../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-07">ת07</a>.</td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><a href="../../gateway/skill-service/skills/draft/references/source-references.md">פתיחת הקובץ</a></td>
 </tr>
 <tr class="skill-group" style="background:#e9f0f8;border-top:3px solid #90a9c2;">
@@ -275,7 +283,7 @@
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;background:#f7f9fc;"><div dir="rtl" style="direction:rtl;text-align:right;margin-right:24px;padding-right:12px;border-right:3px solid #90a9c2;">נספח 12.1: הפניות במקורות ומסירה<br><code>source-references.md</code><br>נספח משותף מ־<code>draft</code></div></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;">970</td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;">—</td>
-<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>קיצור:</strong> לרכז ב־Finalize שבקובץ זה את כלל <code>.delivery.md</code> ואת ההבחנה בין יצירה לאימות מסמך קיים; הנספחים האחרים יפנו אליו. <strong>הבהרה:</strong> לשמר במפורש את ההבדל בין בדיקה טכנית, תמיכה בטענה ופתיחה בצופה. סוגיית <code>editorlm-source-versions</code> הופרדה לסעיף ד1, לאחר בדיקת הקוד.</td>
+<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>קיצור:</strong> לרכז ב־Finalize שבקובץ זה את כלל <code>.delivery.md</code> ואת ההבחנה בין יצירה לאימות מסמך קיים; הנספחים האחרים יפנו אליו. <strong>הבהרה:</strong> לשמר במפורש את ההבדל בין בדיקה טכנית, תמיכה בטענה ופתיחה בצופה. בוצע; רישום בארכיון: <a href="../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-07">ת07</a>.</td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><a href="../../gateway/skill-service/skills/draft/references/source-references.md">פתיחת הקובץ</a></td>
 </tr>
 <tr class="skill-group" style="background:#e9f0f8;border-top:3px solid #90a9c2;">
@@ -310,28 +318,28 @@
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;background:#f7f9fc;"><div dir="rtl" style="direction:rtl;text-align:right;margin-right:24px;padding-right:12px;border-right:3px solid #90a9c2;">נספח 14.2: הפניות במקורות ומסירה<br><code>source-references.md</code><br>נספח משותף מ־<code>draft</code></div></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;">970</td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;">—</td>
-<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>קיצור:</strong> לרכז ב־Finalize שבקובץ זה את כלל <code>.delivery.md</code> ואת ההבחנה בין יצירה לאימות מסמך קיים; הנספחים האחרים יפנו אליו. <strong>הבהרה:</strong> לשמר במפורש את ההבדל בין בדיקה טכנית, תמיכה בטענה ופתיחה בצופה. סוגיית <code>editorlm-source-versions</code> הופרדה לסעיף ד1, לאחר בדיקת הקוד.</td>
+<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>קיצור:</strong> לרכז ב־Finalize שבקובץ זה את כלל <code>.delivery.md</code> ואת ההבחנה בין יצירה לאימות מסמך קיים; הנספחים האחרים יפנו אליו. <strong>הבהרה:</strong> לשמר במפורש את ההבדל בין בדיקה טכנית, תמיכה בטענה ופתיחה בצופה. בוצע; רישום בארכיון: <a href="../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-07">ת07</a>.</td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><a href="../../gateway/skill-service/skills/draft/references/source-references.md">פתיחת הקובץ</a></td>
 </tr>
 <tr class="skill-group" style="background:#e9f0f8;border-top:3px solid #90a9c2;">
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>‏15. טיעון לוועדה רפואית</strong><br><code>editorlm-medical-committee-argument</code></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;"><strong>585</strong></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;"><strong>1,555</strong></td>
-<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;">לחדד תנאי מוכנות ואישור נספחים; שאלת התחולה המשפטית הופרדה להחלטה.</td>
+<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;">לחדד תנאי מוכנות; שאלת התחולה המשפטית נשארה להחלטה. בוצע; רישום בארכיון: <a href="../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-10">ת10</a>, <a href="../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-12">ת12</a>.</td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><a href="../../gateway/skill-service/skills/medical-committee-argument/SKILL.md">פתיחת הסקיל</a></td>
 </tr>
 <tr class="skill-reference">
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;background:#f7f9fc;"><div dir="rtl" style="direction:rtl;text-align:right;margin-right:24px;padding-right:12px;border-right:3px solid #90a9c2;">נספח 15.1: הפניות במקורות ומסירה<br><code>source-references.md</code><br>נספח משותף מ־<code>draft</code></div></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;">970</td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;">—</td>
-<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>קיצור:</strong> לרכז ב־Finalize שבקובץ זה את כלל <code>.delivery.md</code> ואת ההבחנה בין יצירה לאימות מסמך קיים; הנספחים האחרים יפנו אליו. <strong>הבהרה:</strong> לשמר במפורש את ההבדל בין בדיקה טכנית, תמיכה בטענה ופתיחה בצופה. סוגיית <code>editorlm-source-versions</code> הופרדה לסעיף ד1, לאחר בדיקת הקוד.</td>
+<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>קיצור:</strong> לרכז ב־Finalize שבקובץ זה את כלל <code>.delivery.md</code> ואת ההבחנה בין יצירה לאימות מסמך קיים; הנספחים האחרים יפנו אליו. <strong>הבהרה:</strong> לשמר במפורש את ההבדל בין בדיקה טכנית, תמיכה בטענה ופתיחה בצופה. בוצע; רישום בארכיון: <a href="../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-07">ת07</a>.</td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><a href="../../gateway/skill-service/skills/draft/references/source-references.md">פתיחת הקובץ</a></td>
 </tr>
 <tr class="skill-group" style="background:#e9f0f8;border-top:3px solid #90a9c2;">
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>‏16. מקורות מ־GitHub</strong><br><code>editorlm-github-projects</code></td>
-<td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;"><strong>267</strong></td>
-<td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;"><strong>267</strong></td>
-<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;">לארגן לפי שלבי עבודה וליישר את תיאור ההפעלה עם גוף הסקיל.</td>
+<td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;"><strong>276</strong></td>
+<td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;"><strong>276</strong></td>
+<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;">שלוש כותרות ניווט נוספו ללא שינוי בהוראות. שינוי גבולות העבודה ותיאור ההפעלה נשאר לבדיקה כאן.</td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><a href="../../gateway/skill-service/skills/github-projects/SKILL.md">פתיחת הסקיל</a></td>
 </tr>
 </tbody>
@@ -371,53 +379,53 @@
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><code>PROJECT_MAP.md</code> שבתבנית</td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;">מפת מסמכים ונתיבי הנחיות בפרויקט משתמש</td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;">249</td>
-<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>תיקון ניסוח:</strong> תחת Work, תיאור <code>IMPAIRMENT_SUMMARY.md</code> מתנה כתיבה בהשלמת עיבוד, הטמעה וסיווג, בעוד מדיניות Valid portions of sources מאפשרת כתיבה מאושרת ממקטעים תקפים. להפנות למדיניות במקום ליצור חסם נוסף. בתיאור Corpus map, להחליף הבטחה ל־<code>exact processing status</code> בהבחנה בין ניווט רשום למצב הנבדק בכלי הסטטוס. Skills כאן הוא מיפוי תיקיות, לא קטלוג חסר שצריך למלא.</td>
+<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;">בוצע; רישום בארכיון: <a href="../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-14">ת14</a>. <strong>הבהרה לבדיקה:</strong> בתיאור Corpus map, להחליף הבטחה ל־<code>exact processing status</code> בהבחנה בין ניווט רשום למצב הנבדק בכלי הסטטוס. Skills כאן הוא מיפוי תיקיות, לא קטלוג חסר שצריך למלא.</td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><a href="../../resources/project-shell/PROJECT_MAP.md">פתיחת מפת הפרויקט</a></td>
 </tr>
 <tr>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><code>WORKFLOW.md</code> — כולל Skill routing</td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;">הנחיות משותפות וטבלת ניתוב של 14 פעולות/סקילס</td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;">2,074</td>
-<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>תיקון:</strong> להוסיף כותרת ועוגן לכלל היקף ההטמעה שאליו כבר מפנים הסקילס. <strong>קיצור:</strong> לצמצם חזרה על היקף מאושר, המשך עבודה ושימוש בחלקים תקפים. <strong>הבהרה ברשימה:</strong> לסמן שטבלת הניתוב אינה הקטלוג המלא; handwriting משולב בהנחיות אחרות ו־GitHub מופנה מ־Research. הוספת שורה אינה צריכה להפעיל יכולת שאינה זמינה.</td>
+<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>ארגון:</strong> להוסיף כותרת ועוגן לכלל היקף ההטמעה שאליו כבר מפנים הסקילס. <strong>קיצור:</strong> לצמצם חזרה על היקף מאושר, המשך עבודה ושימוש בחלקים תקפים. <strong>הבהרה ברשימה:</strong> לסמן שטבלת הניתוב אינה הקטלוג המלא; handwriting משולב בהנחיות אחרות ו־GitHub מופנה מ־Research. הוספת שורה אינה צריכה להפעיל יכולת שאינה זמינה.</td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><a href="../../gateway/skill-service/workflow/WORKFLOW.md">פתיחת ההנחיות והרשימה</a></td>
 </tr>
 <tr>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><code>TOOL_GUIDE.md</code></td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;">מדריך כלים משותף לכל הסקילס</td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;">4,436</td>
-<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>תיקון:</strong> ליישר משפטים גורפים על כלים מנוהלים בלבד עם החריגים שכבר כתובים בו ובסקילס. <strong>קיצור וארגון:</strong> לרכז כללי PDF, ראיות Office וגרסאות בסעיפים ייעודיים במקום תוספות חוזרות. להשאיר כאן פרמטרים וחוזים טכניים; להסיר רק חזרות שההוראה המלאה שלהן זמינה בהפניה ברורה.</td>
+<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;">בוצע; רישום בארכיון: <a href="../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-09">ת09</a>. גבול כלי המרת המקורות המקומיים נשאר החלטת מדיניות בסעיף ג3. <strong>קיצור וארגון:</strong> לרכז כללי PDF, ראיות Office וגרסאות בסעיפים ייעודיים במקום תוספות חוזרות. להשאיר כאן פרמטרים וחוזים טכניים; להסיר רק חזרות שההוראה המלאה שלהן זמינה בהפניה ברורה.</td>
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><a href="../../gateway/skill-service/tool-guide/TOOL_GUIDE.md">פתיחת מדריך הכלים</a></td>
 </tr>
 </tbody>
 </table>
 </div>
 
-## ב. הצעות מפורטות לכל סקיל
+## ב. הצעות מפורטות לבדיקה — אינן הוראות ביצוע
 
 ### 1. הגדרת נושא הפרויקט — `editorlm-project-subject`
 
-- **תיקון — נתיב תוכנית:** בשורה 18 מופיע `work/PLAN.md`, בעוד סקיל Plan וההנחיה המשותפת מגדירים `work/<document-id>.PLAN.md`. להחליף לנתיב הקיים של המסמך, כשיש תוכנית, ולהבהיר שאין ליצור תוכנית רק כדי לשמור פרטים שנשמטו מהגדרת הנושא.
+- בוצע; רישום בארכיון: [ת01](../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-01).
 - **מסלול שתואר בתיעוד ארכיוני:** הסקיל מציע שיחה להגדרת הנושא, אך אינו מסביר מה לעשות כאשר המשתמש מבקש להסיק אותו ממסמך מסוים. [מסמך המוצר שבארכיון][product] מתאר קריאה או המרה מקומית מצומצמת לצורך הזה. אין להציג מסמך ארכיוני לבדו כמקור סמכות עדכני; בירור מעמד המסלול הועבר לסעיף ד7 לפני הוספת הנחיה לסקיל.
 - **קיצור:** סעיפי Respond מספר 3 ו־5 חוזרים על המעבר מאישור הנושא להצעת היקף עיבוד. לאחד אותם להוראה אחת: לאחר אישור הנושא, להציע את היקף העיבוד המדויק ולבקש רק את האישור שעדיין חסר. את חריג החוק הפטור מסיכום להעביר ליד ההוראה העוסקת בשינוי נושא, במקום לפתוח בו את פרק התגובה.
 
 ### 2. עיבוד מקורות — `editorlm-source-processing`
 
-- **תיקון — תנאי הטמעה:** בסוף [Visual Sources][visual], שורה 83, נאמר שהטמעה באה לאחר השלמת העיבוד. לעומת זאת, גוף הסקיל, סקיל Embedding וההנחיות המשותפות מאפשרים הטמעת טקסט קנוני תקף בהיקף שנבחר עוד לפני השלמת סקירות וסיכומים. להחליף את המשפט הישן בהפניה לכלל ההטמעה הנוכחי; השלמת עיבוד והטמעה יישארו מצבים נפרדים.
+- בוצע; רישום בארכיון: [ת02](../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-02).
 - **הבהרה — בדיקה נוספת בעת סיכום:** גוף הסקיל, בפרק Combined summary, כבר מגביל בדיקת מקור בעת גילוי טעות או חוסר להיקף המאושר ומחייב לפרסם תיקון נתמך לפני הסתמכות עליו; הנספח החזותי, שורות 56–57, מורה להציע בדיקה נוספת ולקבל את אישורה כאשר נדרש. לרכז את ההבחנה הקיימת בין בדיקה שכבר נכללה בהיקף המאושר, חובת סקירה שטרם בוצעה והצעה אופציונלית חדשה, ולהפנות אליה משני המקומות. כך לא ייווצר אישור חוזר מצד אחד או ביצוע לא מאושר מצד אחר.
 - **הבהרה — היקף מוגבל:** הוראות „כיסוי מלא של המקור” בפרק Combined summary צריכות להופיע ליד ההבחנה בין סיום המשימה שאושרה לבין הכרזה שהמקור כולו הושלם. בקשה לעמודים מסוימים אינה מתרחבת אוטומטית לכל המקור; סיכום מלא עדיין דורש כיסוי מלא כאשר מבקשים להצהיר עליו ככזה.
-- **קיצור משמעותי:** כללי גרסה, שמירת ראיות, פרסום תיקונים וסיכום חוזרים בגוף הסקיל, ב־Convertible Sources, ב־Visual Sources ובנספחי Office. לרכז את הכללים המשותפים במקום אחד שכבר נכלל בתוכן שנשלח; בנספחי [DOCX][docx-sources], [XLSX][xlsx-sources], [PPTX][pptx-sources] ו־[Notebook][notebook-sources] להשאיר את ההבדלים הספציפיים. בפרט, לפצל את הפסקה הארוכה מאוד ב־XLSX לכותרות: מלאי, צפייה, מיפוי, פרסום וראיות שמורות. אין להסיר חובות סקירה או לשנות את שיטת טעינת הסקיל המלא.
+- **קיצור משמעותי:** כללי גרסה, שמירת ראיות, פרסום תיקונים וסיכום חוזרים בגוף הסקיל, ב־Convertible Sources, ב־Visual Sources ובנספחי Office. לרכז את הכללים המשותפים במקום אחד שכבר נכלל בתוכן שנשלח; בנספחי [DOCX][docx-sources], [XLSX][xlsx-sources], [PPTX][pptx-sources] ו־[Notebook][notebook-sources] להשאיר את ההבדלים הספציפיים. פיצול הפסקה הראשונה ב־XLSX באמצעות שלוש שורות ריקות בוצע; כותרות חדשות, קיבוץ מחדש או העברת משפטים נשארים כאן לבדיקה. אין להסיר חובות סקירה או לשנות את שיטת טעינת הסקיל המלא.
 
 ### 3. מפת המקורות — `editorlm-corpus`
 
-- **תיקון — סיכום אינו חובה בכל מקור:** Update one source, סעיף 2, דורש סיכום משולב ו־`generalSummaryPath` ללא סייג. [מדיניות הסיכום בנספח][corpus-map] מורה שבמקור בעל פטור תקף יש דווקא להשמיט נתיב סיכום והקשר. לפצל את המשפט לפי המדיניות: מקור המחויב בסיכום לעומת מקור פטור.
-- **תיקון — רשימת שדות מוצגת כסגורה:** בנספח, שורה 31, הכותרת `Allowed fields` אינה כוללת `acquisition`, המופיע בסקיל GitHub ובמסלול Colab, או `identityResolution`, המתואר בהמשך אותו נספח. לשנות ל„שדות עדכון סיכום וניווט” ולהפנות במפורש לשדות הייעודיים. אין להרחיב בפועל את הרשאות הכלי.
+- בוצע; רישום בארכיון: [ת05](../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-05).
+- בוצע; רישום בארכיון: [ת06](../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-06).
 - **הבהרה וקיצור:** בנספח, שורה 17, `registered` מלווה בהוראה להמשיך מהטקסט הקנוני הקיים, אף שהמונח רישום כשלעצמו אינו מבטיח שיש טקסט כזה. להתנות זאת בבדיקת זמינות הטקסט. את הוראות ההקשר הנוסף, הפזורות גם בסוף הקובץ, לאחד תחת Additional approved context; את כללי שמירת הגרסה להשאיר בנקודה אחת ולהפנות אליה.
 
 ### 4. השלמת מקורות לא ברורים — `editorlm-resolve-unclear-sources`
 
-- **תיקון — סתירה פנימית:** בשורה 41 כתוב `Do not embed until required text resolves`, אך שורות 13 ו־43 מאפשרות הטמעה בהיקף נבחר של טקסט תקף למרות פערים. להחליף את האיסור הגורף בהבחנה בין תוכן שאינו זמין או תקף לבין שאר הטקסט הזמין; פער שלא נפתר יישאר פתוח.
-- **תיקון — אישור הטמעה:** שורות 48–49 מורות לחדש הטמעה ולא לשאול עליה בנפרד, ללא התנאי של בחירת היקף. לנסח זאת כחזרה להטמעה שכבר נבחרה ואושרה, ולהפנות ל־Embedding כאשר טרם נבחר היקף. כך נשמרת גם הדרישה שלא לבקש שוב אישור קיים.
-- **תיקון — תיאור מעטפת ההפצה:** [מעטפת Resolve שבתבנית המוצר][resolve-envelope] עדיין מתארת החלטות משתמש הנחוצות `before embedding`. גוף הסקיל כבר מגדיר פתרון פערים שאינו תנאי גורף להטמעה. ליישר את תיאור מעטפת ההפצה לגוף המעודכן, לרבות רכיבים חזותיים שאינם עמודים. הממצא אינו מתייחס לעותק המקומי תחת `.agents`.
+- בוצע; רישום בארכיון: [ת03](../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-03).
+- בוצע; רישום בארכיון: [ת04](../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-04).
+- בוצע; רישום בארכיון: [ת13](../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-13).
 - **קיצור:** הפסקה הארוכה בשורה 19 משכפלת את כללי PDF מתוך Visual Sources ומדריך הכלים. להשאיר כאן רק כיצד מזהים פריט לא פתור ולאיזה מסלול מחזירים אותו; להפנות להגדרה המלאה של חובה, הצעה ודחייה. להפריד בטבלה קצרה בין תמלול עמוד, רכיב Office ורכיב במסלול coverage.
 
 ### 5. תמלול כתב יד — `editorlm-handwriting-transcription`
@@ -448,20 +456,20 @@
 
 - **הבהרה — סוג הבקשה:** Draft, סעיף 3, מערבב „כתיבת סעיף” עם „הצעת שינוי אחד או שניים”. להפריד בין כתיבה חדשה בשלבים, תיקון ממוקד שהוזמן, ועריכה רחבה המחייבת הצעות מדורגות. לשמור על החריג הקיים של עבודה מלאה ללא עצירות נוספות כאשר זו בקשת המשתמש.
 - **קיצור:** קריאת המסמך נדרשת גם ב־Prepare וגם ב־Draft; חריג העבודה ברצף מופיע שוב בסוף. לאחד כל אחד מהכללים במקום אחד. גם ההוראות לאי־המצאת הפניות ולבדיקתן יכולות להפנות לנספח המשותף במקום לחזור על פרטיו.
-- סוגיית דוגמת `editorlm-source-versions` בנספח המשותף הועברה לסעיף ד1: זו התאמה לחוזה טכני שנבדק בקוד, ואינה כלולה בקיצור או בתיקון ניסוח אוטומטי.
+- בוצע; רישום בארכיון: [ת07](../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-07).
 
 ### 10. סקירה ואימות — `editorlm-review`
 
-- **תיקון/הבהרה — אישור שכבר ניתן:** Hand off, שורה 40, דורש לבקש אישור לתיקון הראשון בכל מקרה. הדבר אינו מסויג למקרה שבו התבקשו כבר כל התיקונים, בניגוד לחריג בפרק Correct. להוסיף „אם התיקון אינו מאושר כבר”, ולשמור את סדר ההצעות עבור עריכה רחבה שעדיין דורשת אישורים.
+- בוצע; רישום בארכיון: [ת08](../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-08).
 - **ניסוח:** להגדיר במשפט קצר את ארבע תוצאות הבדיקה: מאומת, מאומת בהסתייגות, ללא תמיכה, ולא ניתן לאימות מהחומר הזמין. במיוחד להבחין בין טענה שלא נמצאה לה תמיכה בחומר שנבדק לבין טענה שלא ניתן לבדוק מפני שהחומר הדרוש אינו זמין. אין להחליף חוסר יכולת לבדוק בקביעה שהטענה שגויה.
 - **קיצור:** הוראות צפייה חוזרת, גרסה, כתב יד והחזרה לפתרון פערים מפוזרות בין Review ו־Correct. לרכז את הוראות המקור תחת בדיקת הראיות ואת הוראות השינוי תחת תיקון המסמך. להשאיר יצירת קובץ `VERIFICATION.md` רק עבור סקירה מלאה שהתבקשה.
 
 ### 11. הפקת תוצר — `editorlm-finalize`
 
 - **קיצור:** תנאי `.delivery.md` וההבחנה בין יצירה מ־Markdown לבין אימות מסמך קיים חוזרים בגוף הסקיל, בנספח ההפניות, ב־[DOCX Templates][docx-templates], ב־[Hebrew DOCX][hebrew-docx] וב־[Hebrew HTML][hebrew-html]. לרכז את הכלל בנספח ההפניות, ובנספחי הפורמט להשאיר רק את ההתאמות הייחודיות. כל הנספחים כבר מצורפים; הקיצור אינו מחייב שינוי טעינה.
-- **הבהרה — תבנית:** ב־DOCX Templates, שורות 14–16, מופיעים תבנית מפורשת, ברירת מחדל בעברית, ולאחר מכן תבנית יחידה מתאימה או בחירה בין כמה תבניות. להציג סדר הכרעה חד־משמעי ולהגדיר לאיזה מצב מתייחס כל סעיף. לשמר בחירה מפורשת של המשתמש ואת דרישות התבנית הקיימות.
-- **תיקון בהנחיות משותפות:** הסקיל מאפשר יצירה באמצעות כלי מתאים אחר ולאחריה אימות; מדריך הכלים, Delivery, עדיין אומר להשתמש במסלול Word המנוהל, ללא הצגת החריג במקום זה. ליישר את ההפניה עם הכלל העדכני שכבר מופיע בהמשך המדריך, בלי להחליש את בדיקות התבנית, הציטוטים והכיווניות.
-- **תיקון/הבהרה — פתיחת קובץ:** הסקיל מכבד `open_in: none`, ואילו [ההנחיות הכלליות][workflow], Project rules, דורשות פתיחה מיידית של כל קובץ משתמש שנוצר. לסייג את הכלל הכללי בהוראת הפתיחה של הפורמט ובבקשת המשתמש. הצעה להוספת מסלול בדיקה ל־PPTX הועברה לסעיף ד2, משום שזו הוראה נוספת ולא קיצור.
+- **החלטת מדיניות — סדר תבניות:** ב־DOCX Templates מופיעים תבנית מפורשת, ברירת מחדל בעברית, ולאחר מכן תבנית יחידה מתאימה או בחירה בין כמה תבניות. קביעת סדר העדיפות תשנה את הבחירה בפועל; אין להכריע אותה בעריכה לשונית. להכין חלופות ומקרי דוגמה להחלטה נפרדת, תוך שמירת בחירה מפורשת של המשתמש ודרישות התבנית.
+- בוצע; רישום בארכיון: [ת09](../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-09).
+- בוצע; רישום בארכיון: [ת11](../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-11).
 
 ### 12. מחקר במקורות — `editorlm-research`
 
@@ -470,42 +478,44 @@
 
 ### 13. תיק ראיות — `editorlm-evidence-packet`
 
-- **תיקון — סקיל כללי עם תנאי רפואי:** Build, סעיף 1, מדבר על בסיס סיכום מתוך אינדקס ראיות מאושר ועל תוכן לפי ליקויים. גם [Selection schema][selection] משתמש שוב ושוב ב־impairment. הסקיל מוגדר כפעולת מסירה כללית. לנסח „נושא/קבוצה שנבחרו” ולהציג את האינדקס הרפואי כדוגמה במקרה רפואי, בלי לשנות את שדות הסכמה או את הצורך לבסס כל תיאור בראיות שנבחרו.
+- **ניסוח כללי הדורש בדיקת שקילות:** Build, סעיף 1, מדבר על בסיס סיכום מתוך אינדקס ראיות מאושר ועל תוכן לפי ליקויים. גם [Selection schema][selection] משתמש שוב ושוב ב־impairment. הסקיל מוגדר כפעולת מסירה כללית. לנסח „נושא/קבוצה שנבחרו” ולהציג את האינדקס הרפואי כדוגמה במקרה רפואי, בלי לשנות את שדות הסכמה או את הצורך לבסס כל תיאור בראיות שנבחרו.
 - **הבהרה — רשימה מדויקת מהמשתמש:** „Build immediately” צריך להתפרש כהיעדר צורך באישור חוזר לרשימת העמודים, ולא כדילוג על בדיקת קיומם, הקשרם והגרסה. להצמיד אליו את הסייג הזה ולהימנע מחיפוש מועמדים חדשים כאשר הרשימה כבר מדויקת.
 - **קיצור:** כללי עמוד המשותף לכמה מסמכים, חפיפת טווחים ואיסור הוספת מופעים חוזרים נמצאים בגוף ובנספח. להשאיר בגוף את גבול האישור ולהפנות לדוגמאות בנספח. לשמור במפורש את ההבדל בין בדיקה טכנית לבין בדיקה חזותית של דפי הניווט.
 
 ### 14. סיווג ראיות רפואיות — `editorlm-medical-evidence-classification`
 
 - **הבהרה — בדיקה מול חסימה:** בפרק Coverage, שורה 66, רשימת בדיקות המוכנות כוללת היעדר סמני התקדמות וכיסוי מלא; שורה 69 מאפשרת כתיבה ממקטעים תקפים גם כשהסיווג טרם הושלם. לציין בסמוך לרשימה שהיא בדיקת מצב, ושממצאים חסרים משפיעים על טענת השלמות ועל המסקנות הרלוונטיות, בהתאם למדיניות הקיימת. כך לא תיווצר חסימת כתיבה גורפת בניגוד לחריג המפורש.
-- סוגיית הגרסה שבסמן `editorlm-medical-progress` הועברה לסעיף ד1 לצד חוזה מטא־נתוני ההפניות; אין לשנות את מבנה הסמן במסגרת עריכה לשונית.
+- בוצע; רישום בארכיון: [ת07](../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-07).
 - **קיצור:** כללי זהות ליקוי, נתיב סעיף, קישור קריא ומזהה נסתר חוזרים בגוף הסקיל וב־[Impairment Schedule][schedule]. להשאיר בנספח את מבנה הקישור והמטא־נתונים, ובגוף את אחריות הסיווג והכיסוי. לאחד גם את דרישת שמירת הממצאים השונים עם רשימת סוגי הממצאים, בלי לפגוע בכרונולוגיה או בממצאים סותרים.
 - **הבהרה של עדיפות:** הכלל הרגיל לעריכת מסמך משתמש וההרשאה לעדכון אינדקס במהלך עיבוד מופיעים באותה פסקה. להבהיר שהעדכונים המהותיים שכבר אושרו כחלק מסיווג/עיבוד נמשכים ללא עצירה נוספת, בעוד שכתיבת `IMPAIRMENT_SUMMARY.md` נשארת פעולה נפרדת. אין להוסיף לה הרשאה מתוך אישור האינדקס.
-- **תיקון נקודתי במסירה:** שורה 85 דורשת `.delivery.md` באופן גורף. לסייג למסלול הפקה מנוהל מ־Markdown, כפי שכבר מוגדר ב־Finalize; מסמך קיים אינו דורש המרה חוזרת ל־Markdown לצורך מסירה.
+- בוצע; רישום בארכיון: [ת10](../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-10).
 
 ### 15. טיעון לוועדה רפואית — `editorlm-medical-committee-argument`
 
 - **הבהרה:** Prepare, סעיפים 4–5, חוזר על רשימת המוכנות המלאה של הסיווג, ואחר כך מתיר כתיבה ממקטעים בדוקים. להפנות לבדיקת המצב שבסקיל הסיווג ולהשאיר כאן רק את השפעת הפערים על הטיעון המסוים. קיום הטמעה או סיכום אינו צריך להתפרש כהוכחה שהטענה נתמכת.
-- **ניסוח מטעה:** בסעיף Update and deliver מספר 3 כתוב `do not ask for a complete user list`. בהקשר הנוכחי לא ברור אם הכוונה לא לדרוש מהמשתמש להכין רשימה או לא לבקש אישור חוזר לרשימה שכבר נתן. להחליף לניסוח מפורש: רשימה מלאה ומדויקת שהמשתמש מסר אינה דורשת אישור חוזר; רשימה שהסוכן בחר דורשת אישור.
+- בוצע; רישום בארכיון: [ת12](../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-12).
 - שאלת התחולה המשפטית של ספר הליקויים הועברה לסעיף ד5; אין כאן קביעה שהטענה שגויה או המלצה לשנותה ללא בדיקה משפטית נפרדת.
-- **קיצור ותיקון מסירה:** הפרטים על קישור לאינדקס, עותק מסירה והמרת הפניות חוזרים בנספח המשותף ובסקיל הסיווג. לרכז אותם שם. גם כאן יש לסייג את דרישת עותק המסירה למסלול Markdown הרלוונטי, בהתאם ל־Finalize.
+- **קיצור לבדיקה:** הפרטים על קישור לאינדקס והמרת הפניות חוזרים בנספח המשותף ובסקיל הסיווג; לבחון ריכוז שלהם שם לפי הוכחת טעינה ושקילות.
+- בוצע; רישום בארכיון: [ת10](../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-10).
 
 ### 16. מקורות מ־GitHub — `editorlm-github-projects`
 
-- **ארגון:** הסקיל קצר, אך כמעט כולו רשימת סעיפים ברמה אחת. לחלק לשלוש כותרות: בדיקת מאגר, רכישת קבצים מאושרים, ורישום ומסירה לעיבוד. אין צורך להוסיף פירוט טכני או להרחיב את היקף הפעולה.
+- **ארגון מצומצם:** שלוש כותרות נוספו, ללא שינוי בשמונת הסעיפים או בסדרם. שינוי סדר, תוכן או שיוך סעיף לכותרת אחרת מחייב בדיקה במסמך זה.
 - **הבהרה:** להבחין במשפט קצר בין אישור לבדוק מאגר, אישור לרכוש קבצים מסוימים ואישור לעבד אותם כמקורות. בקשה מפורשת יכולה כבר לכלול את האישורים המתאימים; אין לבקש אותם שוב. כך „העברה לעיבוד” בסיום לא תתפרש כאישור אוטומטי לעיבוד כל קובץ שהורד.
 - **ניסוח במעטפת:** תיאור מעטפת ההפצה כללי יותר מתיאור גוף הסקיל, שמחריג במפורש אזכור GitHub אגבי וקריאה מקומית רגילה. ליישר את תנאי ההפעלה בשני המקומות כדי לצמצם הפעלה מיותרת. אין צורך לשנות את מבנה המעטפת הקצרה.
 
-## ג. תיקונים משותפים שכדאי לבצע פעם אחת
+## ג. נושאים משותפים לבדיקה לפני שינוי
 
 1. **הפניה שאינה ניתנת לאיתור לפי כותרת:** כמה סקילס מפנים ל־`Embedding scope rule`, אבל ב־[WORKFLOW.md][workflow] אין כותרת כזו. הכלל מפוזר בין Default stages, Approval and continuation ו־Valid portions of sources. לתת לכלל הקיים כותרת ועוגן ברורים, ולהפנות אליהם; לא לשנות את המדיניות תוך כדי האיחוד.
-2. **מונחי אימות אחידים:** להשאיר הבחנה בין בדיקת זהות/מיקום, בדיקת תמיכה בטענה ופתיחה בפועל בצופה. אלה בדיקות שונות, לא כפילות שיש למחוק. שינוי דוגמאות הגרסה אינו חלק מפריט לשוני זה; הוא מופיע בסעיף ד1.
-3. **גבול הכלים המקומיים:** [מדריך הכלים][tool-guide], Conversion, אומר להשתמש רק בכלים המנוהלים; Focused source reading והנספח Convertible Sources מתירים כלי מקומי זמין לפערי כיסוי בעיבוד מאושר. לסייג את המשפט הגורף: פרסום ורשומות בכלים המנוהלים; בדיקת פערים לפי מסלול החלופה המאושר. אין להרחיב זאת לעקיפת כלי המקור בזמן כתיבה.
+2. **מונחי אימות אחידים:** להשאיר הבחנה בין בדיקת זהות/מיקום, בדיקת תמיכה בטענה ופתיחה בפועל בצופה. אלה בדיקות שונות, לא כפילות שיש למחוק. שינוי דוגמאות הגרסה הועבר ל[ת07 במסמך האישור](../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-07).
+3. **החלטת מדיניות — גבול הכלים המקומיים:** [מדריך הכלים][tool-guide], Conversion, אומר להשתמש רק בכלים המנוהלים; Focused source reading והנספח Convertible Sources מתירים כלי מקומי זמין לפערי כיסוי בעיבוד מאושר. יש להציג את הסתירה ואת חלופות ההכרעה למשתמש. אין לבחור כלל גובר, להוסיף היתר או לצמצם הרשאה באמצעות ניסוח בלבד.
 4. **שמות מצבים ומונחים:** להקפיד על הבחנה עקבית בין רישום, חילוץ מקומי, טקסט זמין, סקירה, סיכום, השלמת מקור והטמעה. להימנע משימוש ב־„unprocessed” כאשר למעשה חסרה רק סקירה או רק בחירת היקף הטמעה. כללי ההבחנה קיימים, אך חלק מהוראות הסיום והתיאורים עדיין משתמשים במונח הכללי.
 5. **מקור סמכות וקיצוץ בטוח:** כללי אישור והמשך יישארו בהנחיות המשותפות; חוזה גרסה וציטוטים בנספח ההפניות; תנאי סיכום ומפת מקורות ב־Corpus Map; פרטי פורמט בנספח המתאים. להשאיר בכל סקיל את התנאים הנדרשים לביצועו ולהפנות למקום שכבר נכלל בטעינה. חזרה קצרה על גבול קריטי אינה בהכרח מיותרת; אין למחוק אותה אם ההוראה המלאה אינה זמינה באותו שלב.
 
-## ד. דורש החלטה או אימות טכני — מחוץ לתיקוני הניסוח
+## ד. בדיקות טכניות והחלטות נפרדות
 
-1. **חוזה גרסה בהפניות ובסמני התקדמות.** ב־[Working references and delivery][references], המשפט המתחיל `Retain the complete returned source version` דורש זהות וגרסה מלאה, בעוד המשפט המתחיל `Each decoded NFC source path` מציג שני hashes בלבד. נבדק [בודק ההפניות][checker]: בקריאת `editorlm-source-versions` הוא מקבל `schemaVersion: 1`, ובהמשך `inspect` הוא כבר דורש `sourceId`, `versionId` ו־`canonicalRevision`. ב־[בדיקה הקיימת][checker-test] בשם `canonical line references follow identity across moves and reject removed identities and revision mismatches`, גרסה עם שני hashes בלבד צפויה להחזיר `unverifiable`. לכן בקוד הנוכחי אין בסיס לקביעה שעצם הצגת השדות המלאים מחייבת שינוי סכמה או קוד; היא עשויה להיות התאמת הדוגמה לחוזה שכבר קיים. עם זאת, אין לבצע זאת כקיצור לשוני: יש לבדוק את דוגמת ההנחיה מול הבודק בפועל לפני מימוש, ובנפרד את מסלול סמן `editorlm-medical-progress`, ולא להעתיק מבנה מאחד לשני. בבדיקה זו הקוד והבדיקה נקראו בלבד; לא הורצו ולא שונו.
+1. **הועבר למסמך האישור:** [ת07 — דוגמאות הגרסה](../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-07). המספור נשמר כדי שההפניות האחרות לסעיף ד לא ישתנו.
+
 2. **מסלול בדיקת תוצר PPTX ב־Finalize.** הסקיל מציין PPTX כתוצר, אך הוראות הבדיקה המפורטות עוסקות ב־DOCX/HTML/PDF. החלטה אם להוסיף מסלול מפורש, ואילו בדיקות וכלים יחייב, היא הרחבת הנחיות. אין להוסיף אותה אוטומטית במסגרת תיקון ניסוח או לבלבל בינה לבין נספח עיבוד מקורות PPTX הקיים.
 3. **מיקום מועמדים למחקר.** Research, בפרק External material, משתמש ב־`work/retrieved/<site>/`. לפני שינוי נתיב יש להכריע אם מדובר בתוצר משתמש או בחומר זמני, ולבחון את ההוראות הקיימות שמבדילות ביניהם. אין להעביר קבצים או לשנות מדיניות תיקיות כחלק מקיצור הסקיל.
 4. **מעמד ממצאי מחקר חיצוני.** יש להחליט אם ובאילו תנאים ניתן להשיב מתוך חיפוש חיצוני מאושר לפני רישום החומר כראיה בקורפוס. ההבחנה בין תשובת מחקר לבין כתיבה מתוך מקור רשום אינה יוצרת בעצמה היתר חדש. עד להכרעה, אין להסיר תנאי רישום או עיבוד מההנחיות.
@@ -514,15 +524,17 @@
 
 7. **הגדרת נושא מתוך מסמך.** המסלול מתואר ב[מסמך המוצר הארכיוני][product], אך אינו מפורט בפרק הגדרת הנושא בתיעוד הנוכחי או בגוף הסקיל. יש לברר אם זו השמטת תיעוד של החלטה שעדיין תקפה לפני הוספת הנחיה. אין להחזיר מדיניות מהארכיון במסגרת תיקון ניסוח בלבד.
 
-## ה. סדר טיפול מוצע
+## ה. סדר בדיקה ואישור
 
-תחילה לבחור לאישור רק תיקונים מאומתים שנותרו: נתיב התוכנית, תנאי ההטמעה הסותרים, חריג הסיכום הפטור, ההפניה החסרה לכלל היקף ההטמעה ויישור הוראות כלי ההפקה. ההצעה לתקן שם כלי הוסרה: שם הכלי הנוכחי ב־Convertible Sources תקין. גם ממצא מעטפת Embedding המקומית הוסר; מעטפת ההפצה כבר מעודכנת. AGENTS ו־CLAUDE של הפיתוח נוספו מחדש, לבקשה המפורשת הנוספת, בסעיף ו בלבד ובהפרדה מממצאי הסקילס של המוצר.
-
-לאחר מכן לדון בנפרד בסעיף ד. אם קיימים בעת המימוש שינויים פתוחים בסקילס, יש לתאם עמם קיצור ואיחוד רחבים; לפני המימוש יש לרענן את הבדיקה מול הקבצים, הכותרות והביטויים המצוטטים. אין לראות ברשימת ההצעות או בעדכון מסמך זה אישור לשינוי הסקילס.
+1. תיקוני הטעויות נבדקים ומאושרים בנפרד ב[מסמך התיקונים](../Archive/Future_Plans/Skills_Corrections_For_Approval.md); מסמך זה אינו משכפל את הוראות ביצועם.
+2. לכל שיפור שנותר כאן להכין נוסח לפני/אחרי, הוכחת שקילות והשפעה צפויה לפני בקשת אישור למימוש; אין לסווג החלטת מדיניות כעריכה לשונית.
+3. לאיחוד כפילויות להכין מיפוי משפט־מול־משפט והוכחת טעינה לפי תיקיית references ו־includedReferences בקטלוג. אם התנאי, החריג, העיתוי או גבול האישור שונים — אין זו כפילות שניתן להסיר.
+4. לדון בנפרד בהחלטות מדיניות. ממצא על מעטפת הפעלה מחייב בדיקת תנאי ההפעלה וחבילת לקוח; אין לכלול אותו בפרסום שירות בלבד.
+5. אין לבצע כאן שינוי או פרסום מכוח עצם הכנת המסמך. לפני מימוש לבדוק שאין עריכה מקבילה באותם קבצים ולהשתמש ב־git diff --ignore-cr-at-eol קובץ־קובץ.
 
 ## ו. מסמכי פיתוח ותיעוד — מחוץ לפרויקט המשתמש
 
-ארבעת הקבצים הבאים משמשים לפיתוח EditorLM, להגדרת קטלוג השירות או לתיעודו. הם אינם קובצי ההנחיות שמותקנים בפרויקט המשתמש. בפרט, `AGENTS.md` ו־`CLAUDE.md` שבשורש מאגר הפיתוח אינם תבניות המוצר שבסעיף א2. ההצעות כאן נפרדות מהצעות השיפור לסקילס.
+ארבעת הקבצים הבאים משמשים לפיתוח EditorLM, להגדרת קטלוג השירות או לתיעודו. הם אינם קובצי ההנחיות שמותקנים בפרויקט המשתמש. בפרט, `AGENTS.md` ו־`CLAUDE.md` שבשורש מאגר הפיתוח אינם תבניות המוצר שבסעיף א2. ההצעות כאן נשמרות למעקב בלבד, מחוץ לסבב עדכון הסקילס וללא אישור ביצוע. אין להסיק מהן הרשאה לערוך את AGENTS או CLAUDE של הפיתוח.
 
 **רשימת הסקילס של הפיתוח והשירות:** `gateway/skill-service/manifest.json` הוא הקטלוג הטכני המקומי ובו 16 סקילס; `04_Managed_Skills_and_Agent_Hosts.md` כולל רשימה תיאורית. אין להעתיק את הקטלוגים האלה לפרויקט המשתמש לצורך ההפרדה. ספירת המילים ב־JSON היא ספירת יחידות טקסט טכנית, לא מדד לאורך הוראות בשפה טבעית.
 
@@ -563,7 +575,7 @@
 </table>
 </div>
 
-**לא יושמה אף אחת מההצעות בסקילס.** עודכן מסמך הסקירה בלבד, כולל טבלה מאוחדת לסקילס ול־references, טבלה להנחיות פרויקט המשתמש וטבלה נפרדת למסמכי הפיתוח. כיוון RTL נשמר בשלוש הטבלאות. אינדקס התיעוד, קובצי המוצר ו־AGENTS/CLAUDE לא שונו. השלב הבא הוא לעיין ברשימת התיקונים המעודכנת ולבחור אילו מהם לאשר למימוש.
+**מצב המסמכים:** תיקוני הטעויות הופרדו למסמך אישור; יתר השיפורים והחלטות המדיניות נשארו כאן. 14 התיקונים המאושרים מומשו; ההצעות שנותרו במסמך זה לא מומשו. מיפוי 16 הסקילס וה־references וכיוון RTL נשמרו. אינדקסי התיעוד עודכנו בהתאם לפיצול.
 
 [subject]: <../../gateway/skill-service/skills/project-subject/SKILL.md>
 [processing]: <../../gateway/skill-service/skills/source-processing/SKILL.md>

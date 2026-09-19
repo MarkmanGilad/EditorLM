@@ -1,6 +1,6 @@
 ---
 name: editorlm-resolve-unclear-sources
-description: Cloud-managed workflow for presenting unresolved source pages and recording the user decisions needed before embedding. Use when processing found unreadable, unclear, or incomplete pages.
+description: Cloud-managed workflow for presenting unresolved source pages and recording the user decisions needed to resolve source gaps. Use when processing found unreadable, unclear, or incomplete pages.
 ---
 
 # EditorLM managed skill

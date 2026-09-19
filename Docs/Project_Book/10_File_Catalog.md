@@ -679,7 +679,7 @@ Unimplemented work only; summarized in [Chapter 9](09_Future_Planning_and_Known_
 | `13_Subagents_and_Parallel_Processing.md` | One sub-agent per whole document for source processing, with the feasibility evidence. |
 | `23_macOS_Feature_Parity.md` | macOS OCR runtime, Word route, clean-Mac acceptance, and the built but unsupported bundle. |
 | `Open_Technical_Decisions.md` | Living list of open decisions: chunking baseline and vector acceleration, cancellation/resume rules, extraction fallbacks, model routing, in-app update management, remote notebook fetch, RTF editor upstream return. |
-| `Skills_Improvement_Review.md` | Hebrew review of the managed skill bodies and references with per-file improvement proposals; proposals only. |
+| `Skills_Improvement_Requires_Review.md` | Hebrew: skill/reference inventory and remaining shortening, consolidation and policy proposals; corrections are separated for approval. |
 | `AI_Tools_Data_Security_Plan.docx` | Data-security plan for AI tools (Word document). |
 
 ### Archived implementation plans (Automatic Parsing and Corrections 14)
@@ -748,3 +748,5 @@ Read-only history: all former Product, Architecture, Implementation, Operations,
 - `Docs/Project_Book/00_README.html` is retired with this edition and should be deleted from the tree.
 - The eight automatic-parsing modules under `src/` and the eight matching `test/` files are untracked product source; they are added to version control with the next commit.
 - `vendor/` carries tracked maintained forks; every EditorLM change there is mirrored by a patch or the recorded upstream revision, and the viewers are rebuilt only through the build scripts.
+
+The 14 approved skill corrections were implemented and checked for 2.4.1; see the [archived approval and execution record](../Archive/Future_Plans/Skills_Corrections_For_Approval.md). Other skill improvements remain unimplemented.

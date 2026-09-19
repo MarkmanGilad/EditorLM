@@ -54,7 +54,7 @@ Keep these roles separate:
 ### B. Coverage and resumption
 
 - The index's `editorlm-source-versions` comment also records full classification coverage. Add a source only after its processing and classification are complete at that version, even when it has no relevant findings. Missing processed entries need classification; unprocessed approved sources return to Source Processing. Apply the workflow's Embedding scope rule separately.
-- Immediately after `Approved scope`, keep one marker per source in progress: `<!-- editorlm-medical-progress: {"source":"sources/example.pdf","version":{"sourceSha256":"<64hex>","canonicalTextSha256":"<64hex>"},"throughLine":245} -->`. Replace placeholders with the read version; each hash is 64 lowercase hexadecimal characters.
+- Immediately after `Approved scope`, keep one marker per source in progress: `<!-- editorlm-medical-progress: {"source":"sources/example.pdf","version":{"sourceId":"<registered-source-id>","versionId":"v1","canonicalRevision":0,"sourceSha256":"<64hex>","canonicalTextSha256":"<64hex>"},"throughLine":245} -->`. Replace the entire `version` object with the exact version returned when read; `canonicalRevision` must be an integer, not a string, and each hash is 64 lowercase hexadecimal characters. The displayed IDs, revision and hashes are illustrative; never invent or retain them instead of the returned values.
 - `throughLine` is the end of the continuously classified canonical range, initially 0, not the highest citation. Check the version and do not advance across unread or unclassified gaps.
 - Before marking a source's classification complete, reconcile its summary's relevant evidence with its index entries.
 - Restore omitted findings, measurements, qualifications and dated changes from their original locations.
@@ -82,7 +82,7 @@ Keep these roles separate:
 - When a source changes, recheck its affected index entries and citations before updating its index version; preserve unchanged sources and IDs.
 - Updating the index does not validate the impairment summary. Recheck and refresh its claims, citations and version only under §3C approval; otherwise report that it may need updating and offer that action.
 - Obtain approval for an agent-chosen annex list. Create no unrequested plan or verification document.
-- For delivery, use `work/IMPAIRMENT_SUMMARY.delivery.md` and Finalize. Preserve working Markdown links to the visible evidence index. In standalone delivery formats, convert cross-file index links to plain document/impairment labels unless the target is also included in the deliverable; never turn them into unresolved internal references. Keep direct source citations, converted under the shared delivery contract.
+- For delivery, follow Finalize. Use `work/IMPAIRMENT_SUMMARY.delivery.md` only for the managed Markdown creation route; an existing artifact or one produced directly with another available generator goes directly to format-specific validation and available visual review. Preserve working Markdown links to the visible evidence index. In standalone delivery formats, convert cross-file index links to plain document/impairment labels unless the target is also included in the deliverable; never turn them into unresolved internal references. Keep direct source citations, converted under the shared delivery contract.
 
 ## 5. Hand off
 

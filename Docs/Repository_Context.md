@@ -62,7 +62,7 @@ The code is the final authority when a document and the code disagree.
 | [Accounts and Billing — Future Plans](Future_Plans/Accounts_and_Billing_Future_Plans.md) | Hosted evaluation checklist, operational items, Track B payments, company accounts. |
 | [Single Active Computer per Account](Future_Plans/Single_Active_Computer_Per_Account.md) | Approved plan, not implemented. |
 | [Accounts — Operations at Scale](Future_Plans/Accounts_Operations_At_Scale.md) | Deferred operational machinery and its triggers. |
-| [Skills Improvement Review](Future_Plans/Skills_Improvement_Review.md) | Hebrew review of the managed skills with per-file improvement proposals; nothing applied. |
+| [Skills Improvement — Requires Review](Future_Plans/Skills_Improvement_Requires_Review.md) | Full skill/reference inventory, shortening and policy questions; verified corrections are separated into the approval document. |
 | `Future_Plans/AI_Tools_Data_Security_Plan.docx` | External Word document. |
 
 ## Archive
@@ -90,3 +90,5 @@ Read-only history, grouped by the folder the documents came from. Every file car
 - Adding a document means adding a row here in the same change.
 - The book describes the system as it is; do not add status notes, pending items or dated narrative to it. Open work belongs in `Docs/Future_Plans/`; finished work is described in the book and its plan is archived.
 - A document that no longer describes something true belongs in `Docs/Archive/` under its origin folder, with the archive banner, not in place with a stale status line.
+
+The 14 approved skill corrections were implemented and checked for 2.4.1; see the [archived approval and execution record](Archive/Future_Plans/Skills_Corrections_For_Approval.md). Other skill improvements remain unimplemented.

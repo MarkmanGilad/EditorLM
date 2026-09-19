@@ -1,13 +1,13 @@
 {
-  "skillCatalogRevision": "146",
+  "skillCatalogRevision": "147",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
-    "version": "1.0.21",
+    "version": "1.0.22",
     "minimumClientVersion": "2.3.1"
   },
   "projectToolGuide": {
     "file": "tool-guide/TOOL_GUIDE.md",
-    "version": "1.0.86",
+    "version": "1.0.87",
     "minimumClientVersion": "2.3.1"
   },
   "minimumClientVersion": "2.1.11",
@@ -15,7 +15,7 @@
     "editorlm-corpus": {
       "capability": "editorlm.core",
       "directory": "corpus",
-      "version": "1.0.18",
+      "version": "1.0.19",
       "includedReferences": [
         "../source-processing/references/corpus-map.md"
       ],
@@ -24,7 +24,7 @@
     "editorlm-draft": {
       "capability": "editorlm.core",
       "directory": "draft",
-      "version": "1.0.17",
+      "version": "1.0.18",
       "includedReferences": [
         "../finalize/references/hebrew-html.md"
       ],
@@ -45,7 +45,7 @@
     "editorlm-evidence-review": {
       "capability": "editorlm.core",
       "directory": "evidence-review",
-      "version": "1.0.18",
+      "version": "1.0.19",
       "includedReferences": [
         "../draft/references/source-references.md"
       ],
@@ -54,7 +54,7 @@
     "editorlm-finalize": {
       "capability": "editorlm.core",
       "directory": "finalize",
-      "version": "1.0.23",
+      "version": "1.0.24",
       "includedReferences": [
         "../draft/references/source-references.md"
       ],
@@ -69,7 +69,7 @@
     "editorlm-medical-committee-argument": {
       "capability": "medical.il-disability",
       "directory": "medical-committee-argument",
-      "version": "1.1.23",
+      "version": "1.1.24",
       "includedReferences": [
         "../draft/references/source-references.md"
       ],
@@ -78,7 +78,7 @@
     "editorlm-medical-evidence-classification": {
       "capability": "medical.il-disability",
       "directory": "medical-evidence-classification",
-      "version": "1.1.28",
+      "version": "1.1.29",
       "includedReferences": [
         "../draft/references/source-references.md"
       ],
@@ -87,7 +87,7 @@
     "editorlm-plan": {
       "capability": "editorlm.core",
       "directory": "plan",
-      "version": "1.0.18",
+      "version": "1.0.19",
       "includedReferences": [
         "../draft/references/source-references.md"
       ],
@@ -96,13 +96,13 @@
     "editorlm-project-subject": {
       "capability": "editorlm.core",
       "directory": "project-subject",
-      "version": "1.0.7",
+      "version": "1.0.8",
       "minimumClientVersion": "2.1.11"
     },
     "editorlm-research": {
       "capability": "editorlm.core",
       "directory": "research",
-      "version": "1.0.15",
+      "version": "1.0.16",
       "includedReferences": [
         "../draft/references/source-references.md"
       ],
@@ -111,7 +111,7 @@
     "editorlm-resolve-unclear-sources": {
       "capability": "editorlm.core",
       "directory": "resolve-unclear-sources",
-      "version": "1.0.25",
+      "version": "1.0.26",
       "includedReferences": [
         "../handwriting-transcription/SKILL.md"
       ],
@@ -120,7 +120,7 @@
     "editorlm-review": {
       "capability": "editorlm.core",
       "directory": "review",
-      "version": "1.0.23",
+      "version": "1.0.24",
       "includedReferences": [
         "../handwriting-transcription/SKILL.md",
         "../draft/references/source-references.md"
@@ -130,7 +130,7 @@
     "editorlm-source-processing": {
       "capability": "editorlm.core",
       "directory": "source-processing",
-      "version": "1.0.106",
+      "version": "1.0.107",
       "includedReferences": [
         "../handwriting-transcription/SKILL.md",
         "../draft/references/source-references.md"
@@ -140,7 +140,7 @@
     "editorlm-github-projects": {
       "capability": "editorlm.core",
       "directory": "github-projects",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "minimumClientVersion": "2.2.9"
     }
   }

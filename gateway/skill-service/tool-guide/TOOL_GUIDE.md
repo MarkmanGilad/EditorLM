@@ -69,7 +69,7 @@ Follow the active `editorlm-source-processing` skill. Use EditorLM managed tools
 
 - Follow the active `editorlm-finalize` skill and its approval boundary for DOCX, HTML or PDF delivery.
 <!-- editorlm-hebrew-docx-tool: v1 -->
-- Use its managed Word route for DOCX.
+- For DOCX, follow Finalize and the Deliverables rules below: use the managed Word route or another suitable available local generator, then perform the required format-specific validation and available visual review.
 <!-- editorlm-evidence-pdf-tool: v3 -->
 - For evidence PDFs, follow the active `editorlm-evidence-packet` skill and its approved selection contract.
 

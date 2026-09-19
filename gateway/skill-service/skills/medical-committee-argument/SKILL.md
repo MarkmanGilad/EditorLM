@@ -41,8 +41,8 @@ description: Cloud-managed workflow for preparing or revising source-grounded ad
 
 1. Update affected index entries within scope, preserving unchanged sections and normal edit rules. If summary navigation is stale, use the index and originals and report the needed update.
 2. Keep user documents under `work/` and internal records under `.editorlm/`.
-3. Ask approval for an agent-chosen annex/page list; do not ask for a complete user list.
-4. For delivery, load `editorlm-finalize` and its applicable references (`references/hebrew-docx.md` for Hebrew DOCX). Prepare the separate delivery copy; convert cross-file evidence-index links to plain document/impairment labels unless their targets are included in the deliverable, while retaining converted direct citations. Create plans or verification reports only when requested.
+3. Ask approval for an agent-chosen annex/page list. Do not ask again for approval of a complete exact page list already supplied by the user; follow Evidence Packet for source and page checks.
+4. For delivery, load `editorlm-finalize` and its applicable references (`references/hebrew-docx.md` for Hebrew DOCX). Prepare a separate delivery copy only for the managed Markdown creation route; otherwise follow Finalize for direct validation and available visual review. In standalone delivery formats, convert cross-file evidence-index links to plain document/impairment labels unless their targets are included in the deliverable, while retaining converted direct citations. Create plans or verification reports only when requested.
 
 ## 6. Hand off
 

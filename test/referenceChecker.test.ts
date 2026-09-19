@@ -104,6 +104,32 @@ test("canonical line references follow identity across moves and reject removed 
   }
 });
 
+test("both documented version markers require current registered identity as well as hashes", async () => {
+  const root = await fixture();
+  try {
+    const { version } = await readSourceText(root, source);
+    const hashesOnly = { sourceSha256: version.sourceSha256, canonicalTextSha256: version.canonicalTextSha256 };
+    const cases = [
+      { version: hashesOnly, status: "unverifiable" },
+      { version, status: "valid" },
+      { version: { ...version, sourceId: "unregistered-source" }, status: "unverifiable" },
+      { version: { ...version, versionId: "v999999" }, status: "stale" },
+      { version: { ...version, canonicalRevision: version.canonicalRevision! + 1 }, status: "stale" }
+    ];
+    for (const candidate of cases) {
+      const citation = `\n[${source}#L2]`;
+      const metadata = `<!-- editorlm-source-versions: ${JSON.stringify({ schemaVersion: 1, sources: { [source]: candidate.version } })} -->`;
+      const progress = `## Approved scope\n\n- \`${source}\`\n\n<!-- editorlm-medical-progress: ${JSON.stringify({ source, version: candidate.version, throughLine: 1 })} -->`;
+      assert.deepEqual((await check(root, metadata + citation)).map(f => f.status), [candidate.status]);
+      assert.deepEqual((await check(root, progress + citation, "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md")).map(f => f.status), [candidate.status]);
+    }
+  } finally {
+    assert.equal(path.dirname(path.resolve(root)), path.resolve(tmpdir()));
+    assert.ok(path.basename(root).startsWith("editorlm-references-"));
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test("explicit anchors, regular links and URLs are checked separately from evidence", async () => {
   const root = await fixture();
   try {
