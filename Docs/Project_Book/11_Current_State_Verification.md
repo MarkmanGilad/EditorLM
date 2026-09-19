@@ -293,3 +293,10 @@ One line per version with a release record. Version numbers absent from the tabl
 | --- | ---: | --- |
 | `editorlm-2.4.1.vsix` | 19883017 | `f65f37ff0b120221add9cccac8c2756d328288c46f9adbbcce2356cbb2e03553` |
 | `EditorLM-Setup-2.4.1.exe` | 31592485 | `5df546cf81e3104f24267c50fd156a7a57e2edeaf8039c0b2166cd9a8bb54092` |
+
+#### 2.4.1 publication and deployment evidence
+
+- Release commit: `b337c9f585102c737604c3b5ae977058071a1aa8`, pushed to `origin/main` and published as [v2.4.1](https://github.com/MarkmanGilad/EditorLM/releases/tag/v2.4.1) (prerelease), with the VSIX and Windows EXE. GitHub reports uploaded digests matching both artifact hashes above.
+- [Skill service CI](https://github.com/MarkmanGilad/EditorLM/actions/runs/35474570778) and [Accounts and billing CI](https://github.com/MarkmanGilad/EditorLM/actions/runs/35474570776) passed. The separate GitHub deployment controller stayed disabled; Render native Auto-Deploy performed the deployment.
+- Render deployment `dep-danh6dnf3r2c73e2ehj0` was verified **Deploy succeeded | Live** for that exact commit. Public `/healthz` returned `status: ok`, `skillCatalogRevision: 147`, `datasetVersion: 1.0.0`; an anonymous protected skill request returned HTTP 401.
+- No authenticated production smoke session was run in this release task; protected response bodies and live entitlement behavior are not claimed verified. No account, secret, deployment setting or capability package was changed.
