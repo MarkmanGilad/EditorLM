@@ -7,7 +7,7 @@ export const coverageDomains: Record<string, string[]> = {
   docx: ["text", "structure", "objects", "presentation"], pptx: ["text", "visuals"],
   notebook: ["text", "visuals"], opaque: ["structure", "content"],
 };
-export const coverageAdapter = (format: string) => `${format}:${format === "docx" ? 7 : ["html", "pdf", "rtf"].includes(format) ? 4 : format === "csv" ? 2 : 1}`;
+export const coverageAdapter = (format: string) => `${format}:${format === "docx" ? 7 : format === "pdf" ? 5 : ["html", "rtf"].includes(format) ? 4 : format === "csv" ? 2 : 1}`;
 export function coverageDomainComplete(domain: any, format: string): boolean {
   return ["reviewed", "not_material"].includes(domain.status) || format === "pdf" && domain.id === "attachments"
     && domain.domain === "attachments" && domain.status === "pending" && domain.presence === "unknown"

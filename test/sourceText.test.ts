@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { readSourceText, correctDirectSourceText } from "../src/sources/sourceText.js";
+import { readSourceText, getSourceLineMetadata, correctDirectSourceText } from "../src/sources/sourceText.js";
+import { responseFitsBudget } from "../src/shared/responseBudget.js";
 import { processBasicTextSource } from "../src/sources/basicProcessing.js";
 import { readSourceRegistry, saveSourceRegistry, fileSha256 } from "../src/sources/sourceRegistry.js";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
@@ -50,6 +51,43 @@ test("exact locations map both ways, including empty lines and cross-page ranges
   assert.deepEqual((await readSourceText(root, source, { line_start: 5, line_end: 5 })).lines[0]!.locations, read.lines[4]!.locations);
   await assert.rejects(readSourceText(root, source, { location: "page[99]" }), /not found/);
   await assert.rejects(readSourceText(root, source, { line_start: 9 }), /outside/);
+});
+
+test("MCP source reads serialize one compact numbered text body and move locations to metadata", async t => {
+  const { root, source } = await fixture(t);
+  const read = await readSourceText(root, source, { line_start: 1, line_end: 3, query: "beta" });
+  const visible = JSON.parse(JSON.stringify(read));
+  assert.equal(visible.text, "[1?] alpha\n[2?] \n[3?] beta hit");
+  assert.deepEqual(visible.matches, [3]);
+  assert.equal("lines" in visible, false);
+  assert.equal("unverifiedVisualItems" in visible.reviewState, false);
+  assert.equal(responseFitsBudget(visible), true);
+  const metadata = await getSourceLineMetadata(root, source, { version: read.version, line_ranges: [1, { start: 2, end: 3 }, 3] });
+  assert.equal(metadata.versionStatus, "current");
+  assert.equal(metadata.locations.length, 1);
+  assert.deepEqual(metadata.locations[0]!.requestedRanges, [{ start: 1, end: 3 }]);
+  assert.equal(metadata.locations[0]!.sourceLocation, "page[1]");
+  assert.equal(metadata.currentLineTexts, undefined);
+  const links = await getSourceLineMetadata(root, source, { version: read.version, line_ranges: [1], detail: "links" });
+  assert.equal(links.detail, "links");
+  assert.deepEqual(Object.keys(links.locations[0]!).sort(), ["link", "requestedRanges", "sourceLocation"]);
+});
+
+test("line metadata retains the current link and comparison text for an old version", async t => {
+  const { root, source } = await fixture(t, false);
+  const old = await readSourceText(root, source, { line_start: 1, line_end: 2 });
+  await correctDirectSourceText(root, source, old.version, "replacement\nsecond", "original_verified");
+  const metadata = await getSourceLineMetadata(root, source, { version: old.version, line_ranges: [{ start: 1, end: 2 }] });
+  assert.equal(metadata.versionStatus, "changed");
+  assert.equal(metadata.locations[0]!.link, source);
+  assert.deepEqual(metadata.currentLineTexts, [{ line: 1, text: "replacement" }, { line: 2, text: "second" }]);
+  assert.match(metadata.limitation!, /compare/i);
+  const links = await getSourceLineMetadata(root, source, { version: old.version, line_ranges: [1], detail: "links" });
+  assert.equal(links.versionStatus, "changed");
+  assert.deepEqual(links.currentLineTexts, [{ line: 1, text: "replacement" }]);
+  await assert.rejects(getSourceLineMetadata(root, source, { version: old.version, line_ranges: [{ start: 1, end: 101 }] }), /100 lines/);
+  await assert.rejects(getSourceLineMetadata(root, source, { version: { ...old.version, sourceId: "other" }, line_ranges: [1] }), /different source/);
+  await assert.rejects(getSourceLineMetadata(root, source, { version: old.version, line_ranges: [1], detail: "other" as any }), /full or links/);
 });
 
 test("an incomplete source permits current mapped passages and explicitly scoped embedding", async t => {

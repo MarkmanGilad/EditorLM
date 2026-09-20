@@ -27,7 +27,7 @@ For visual items in DOCX, XLSX, PPTX or notebooks, load `editorlm-source-process
 - View an OCR gap with `editorlm_get_rendered_source_page`, `mode: "review"`, using the gap's source version for `source_sha256` when known. Check the returned version before requesting close-ups or relying on the image; a changed current original is not the same evidence. Viewing does not verify user-supplied text.
 - For any unresolved source text, printed or handwritten, create and open editable `work/UNREADABLE_PAGES.md` as a user completion document, not merely a list of problems. Group it by original source and page, or by original logical location for a visual item without an original page; preserve any user additions when updating it.
 - Include each page's reliably recovered transcription, preserving completed corrections. Mark each remaining gap in place as `[TO COMPLETE: short reason]`, in the user's language; never guess.
-- Link PDF sections to their original page using the identity-bound `locations[].link` returned by `editorlm_read_source_text`, or the registered `sourceId`, `versionId` and physical page in `vscode://editorlm.editorlm/open-pdf?sourceId=<registered sourceId>&versionId=<registered versionId>&page=<1-based page>` (or link the original image). For DOCX, PPTX and notebooks, link the original file and name the logical location; never fabricate a PDF page link.
+- Link PDF sections to their original page using the identity-bound `locations[].link` returned by `editorlm_get_source_line_metadata`, or the registered `sourceId`, `versionId` and physical page in `vscode://editorlm.editorlm/open-pdf?sourceId=<registered sourceId>&versionId=<registered-version-id>&page=<1-based page>` (or link the original image). For DOCX, PPTX and notebooks, link the original file and name the logical location; never fabricate a PDF page link.
 - Tell the user to open the linked original beside this document and replace only the marked gaps; do not request retyping text already recovered. If nothing is readable, mark the whole page. Offer a clearer original as an alternative, without modifying originals.
 
 ## 3. Publish
@@ -39,7 +39,7 @@ The page-transcription procedure below applies to page items. For visual items o
 3. An existing `unresolved` entry may be superseded by this correction; retain its history and do not restart OCR or overwrite a completed correction.
 4. Load `editorlm-corpus` before refreshing records.
 5. Apply the workflow's Embedding scope rule to current valid canonical text with valid original locations. Unresolved gaps remain open; they do not by themselves block embedding within an explicitly selected scope.
-6. Reread published lines with `editorlm_read_source_text`; update affected summaries using the new `version`.
+6. Reread published lines with `editorlm_read_source_text`; use `editorlm_get_source_line_metadata` with the returned version before citing or updating affected summaries.
 7. If skipped: keep the unresolved obligations and source incompletion visible. Valid canonical text can still be embedded in an explicitly selected scope; follow Valid portions of sources for later writing and its per-request mandatory-review notice, qualifying claims affected by the gap. Deferral is not a completed review.
 
 ## 4. Hand off

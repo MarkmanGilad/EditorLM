@@ -170,6 +170,9 @@ async function callTool(call: ToolCall): Promise<unknown> {
       case "editorlm_read_source_text":
         result = await bridge.managedTool(projectRoot, "read_source_text", { ...args, source: requiredString(args.source, "source") });
         break;
+      case "editorlm_get_source_line_metadata":
+        result = await bridge.managedTool(projectRoot, "source_line_metadata", { ...args, source: requiredString(args.source, "source") });
+        break;
       case "editorlm_check_references":
         result = await bridge.managedTool(projectRoot, "check_references", { documents: args.documents });
         break;
@@ -251,8 +254,10 @@ async function callTool(call: ToolCall): Promise<unknown> {
         };
       }
       case "get_project_tool_guide": {
+        const topic = optionalToolGuideTopic(args.topic);
         const guide = await bridge.getProjectToolGuide(projectRoot, {
           platform: process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : "linux",
+          ...(topic === undefined ? {} : { topic }),
           clientVersion: editorLmClientVersion,
           requestId: randomUUID(),
         });
@@ -266,6 +271,7 @@ async function callTool(call: ToolCall): Promise<unknown> {
             sha256: guide.sha256,
             expiresAt: guide.expiresAt,
             requestId: guide.requestId,
+            topic: guide.topic,
             droppedCapabilities: dropped,
           },
         };
@@ -292,7 +298,10 @@ async function callTool(call: ToolCall): Promise<unknown> {
       default:
         throw new Error(`Unknown EditorLM tool: ${call.name ?? ""}`);
     }
-    return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }], structuredContent: result };
+    // Codex exec can display the entire envelope; keep only one generic body.
+    // Claude Code selects structuredContent, while text remains its fallback.
+    return { content: [{ type: "text", text: JSON.stringify(result) }],
+      ...(agentHost === "claude-code" ? { structuredContent: result } : {}) };
   } catch (error) {
     const failure = publicError(error, "tool_error");
     return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: failure.code, message: failure.message }) }] };
@@ -306,13 +315,13 @@ function bodyWithDroppedCapabilityNotice(body: string, dropped: { id: string; ve
 }
 
 const tools = [
-  tool("editorlm_manage_capabilities", "Inspect or request EditorLM capability changes. Installation always requires native user confirmation; retain the operation ID to check status.", {
+  tool("editorlm_manage_capabilities", "Inspect or request EditorLM capability changes. Installation always requires native user confirmation; retain the operation ID to check status. While a selected agent installation is pending, other package changes (including OCR languages) are refused until it is retried or explicitly deselected.", {
     action: { type: "string", enum: ["status", "catalog", "install", "enable", "disable", "update", "repair", "resume"] },
     ids: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 100 },
     operation_id: { type: "string", pattern: "^[a-f0-9]{64}$" },
     idempotency_key: { type: "string", minLength: 8, maxLength: 128 },
   }, ["action"]),
-  tool("editorlm_add_ocr_language", "Request a signed OCR language package, with native approval before downloading. Does not change project defaults or process sources.", {
+  tool("editorlm_add_ocr_language", "Request a signed OCR language package, with native approval before downloading. Does not change project defaults or process sources. Refused while a selected agent installation is pending until it is retried or explicitly deselected.", {
     language: { type: "string", description: "Catalog locale, for example fr." },
     idempotency_key: { type: "string", minLength: 8, maxLength: 128 },
   }, ["language", "idempotency_key"]),
@@ -349,14 +358,23 @@ const tools = [
   tool("editorlm_open_project_file", "Open an existing workspace-relative project file. Markdown opens in the VS Code Markdown preview.", {
     path: { type: "string", minLength: 1, description: "Existing workspace-relative path, for example work/PROJECT_BRIEF.md or .editorlm/knowledge/documents/source/GENERAL_SUMMARY.md." },
   }, ["path"]),
-  tool("editorlm_read_source_text", "Read or search a bounded range of one registered canonical source, with exact locations, original links and a verified text version. Pass continuation fields unchanged to continue. Search is literal and case-sensitive.", {
+  tool("editorlm_read_source_text", "Read or search a bounded range of one registered canonical source. The compact numbered text has no per-line locations; use editorlm_get_source_line_metadata with the returned version before citing. Pass continuation fields unchanged to continue. Search is literal and case-sensitive. Check the returned text provenance and any superseded correction before reuse.", {
     source: { type: "string" }, line_start: { type: "integer", minimum: 1 }, line_end: { type: "integer", minimum: 1, description: "Clipped to the available range; rangeClipped reports clipping." },
     location: { type: "string", description: "Exact sourceLocation, such as page[2], slide[1], or Sheet1!A1." }, location_end: { type: "string" },
     query: { type: "string", minLength: 1, maxLength: 500 }, context_lines: { type: "integer", minimum: 0, maximum: 10 },
-    max_chars: { type: "integer", minimum: 1000, maximum: 40000 }, max_lines: { type: "integer", minimum: 1, maximum: 300 },
-    numbered: { type: "boolean" }, cursor_line: { type: "integer", minimum: 1 }, start_column: { type: "integer", minimum: 1 },
+    max_chars: { type: "integer", minimum: 1000, maximum: 40000 }, max_lines: { type: "integer", minimum: 1, maximum: 1000 },
+    cursor_line: { type: "integer", minimum: 1 }, start_column: { type: "integer", minimum: 1 },
     version: { type: "object", additionalProperties: false, properties: { ...sourceVersionBindingProperties, sourceSha256: { type: "string" }, canonicalTextSha256: { type: ["string", "null"] } }, required: ["sourceSha256", "canonicalTextSha256", "sourceId", "versionId", "canonicalRevision"] },
   }, ["source"]),
+  tool("editorlm_get_source_line_metadata", "Return exact source locations and identity-bound links for 1–20 canonical line numbers or ranges. detail: links returns only location and link fields; full is the default. version is required. With an older version of the same source, returns current metadata and current line text so it can be compared before citation.", {
+    source: { type: "string" },
+    version: { type: "object", additionalProperties: false, properties: { ...sourceVersionBindingProperties, sourceSha256: { type: "string" }, canonicalTextSha256: { type: ["string", "null"] } }, required: ["sourceSha256", "canonicalTextSha256", "sourceId", "versionId", "canonicalRevision"] },
+    line_ranges: { type: "array", minItems: 1, maxItems: 20, items: { oneOf: [
+      { type: "integer", minimum: 1 },
+      { type: "object", additionalProperties: false, properties: { start: { type: "integer", minimum: 1 }, end: { type: "integer", minimum: 1 } }, required: ["start", "end"] },
+    ] } },
+    detail: { type: "string", enum: ["full", "links"], default: "full" },
+  }, ["source", "version", "line_ranges"]),
   tool("editorlm_correct_source_text", "Publish complete corrected text for one direct text source as a derived canonical file. Preserves the original and invalidates summaries. Use page-review tools for OCR sources.", {
     source: { type: "string" }, text: { type: "string", minLength: 1, maxLength: 2000000 },
     text_origin: { type: "string", enum: ["original_verified", "user_supplied_unverified"] },
@@ -406,7 +424,7 @@ const tools = [
     refresh: { type: "boolean", default: false },
   }, []),
   tool("editorlm_submit_source_coverage", "Publish explicit version-bound source coverage and alternative results. Read source-processing status first. Retain all existing domain IDs. Unknown content cannot be waived as absent or immaterial. Results enter canonical text with agent-reported provenance, not mechanically proven truth. No commands or external requests are executed.", {
-    source: { type: "string" }, submission_id: { type: "string", minLength: 1, maxLength: 100 },
+    source: { type: "string" }, submission_id: { type: "string", minLength: 1, maxLength: 100, description: "Reuse the same submission_id only for an identical retry while the published revision is still current." },
     version: { type: "object", properties: { ...sourceVersionBindingProperties, sourceSha256: { type: "string" }, canonicalTextSha256: { type: ["string", "null"] } }, required: ["sourceSha256", "canonicalTextSha256", "sourceId", "versionId", "canonicalRevision"], additionalProperties: false },
     location_map_sha256: { type: ["string", "null"] },
     scope: { type: "object", properties: { kind: { enum: ["whole", "partial"] }, context: { type: "string" }, description: { type: "string" } }, required: ["kind", "context", "description"], additionalProperties: false },
@@ -430,13 +448,13 @@ const tools = [
       max_total_output_bytes: { type: "integer", minimum: 1, maximum: 128000000 }
     }, description: "Optional notebook text-output limits; re-extracts unchanged notebooks with these limits. Defaults: 2000 lines and 256000 UTF-8 bytes per output, 2000000 bytes total. Truncation is marked and does not waive visual review." },
   }, ["source"]),
-  tool("editorlm_start_source_ocr", "Queue OCR or prepare pages for agent vision for one PDF or image source. Returns queued while waiting for local capacity or started after dispatch. Poll source processing status without resubmitting; identical requests coalesce.", {
+  tool("editorlm_start_source_ocr", "Queue OCR or prepare pages for agent vision for one PDF or image source. Preparation does not reopen an existing OCR review: review its current queue instead. Unsafe route changes are rejected without replacing protected text or decisions; explicit selectable pages may retain their native text while awaiting transcription. Returns queued while waiting for local capacity or started after dispatch. Poll source processing status without resubmitting; identical requests coalesce.", {
     source: { type: "string", minLength: 1, maxLength: 1000 },
     languages: { type: "array", minItems: 1, maxItems: 12, uniqueItems: true, items: { type: "string", pattern: "^[a-z]{3}(_[a-z]{3,8})?$" }, description: "Optional source-only installed OCR language codes, for example fra; does not change project defaults." },
     mode: { type: "string", enum: ["ocr", "agent_vision", "agent_vision_pages"], default: "ocr" },
     pages: { type: "string", minLength: 1, maxLength: 1000, description: "Required only with agent_vision_pages; comma-separated one-based pages or ranges." },
   }, ["source"]),
-  tool("editorlm_get_source_review_queue", "Read version-bound review work: item_type page (default), visual or all applicable items. Current PDFs return one physical-page row with independent transcription and appearance obligations; visual filters appearance. PDF appearance submissions use item_type visual, elementId and original_pdf whole-page mapping, never OCR confirmed alone. XLSX plain images marked embeddedImageReviewEligible support direct embedded-image mapping; charts and transformed images require inspected Calc derivative mapping; unsupported objects remain unresolved. DOCX decisions require eligible direct-image or Writer mapping. Work pending/unresolved/all excludes resolved decisions; history returns resolved decisions. Follow nextCursor; cursors expire when reviews or filters change. Invalid identities fail explicitly. For non-PDF optional findings, use item_type proposal and context_id (general by default); declined items are retained in history and never waive mandatory work.", {
+  tool("editorlm_get_source_review_queue", "Read version-bound review work: item_type page (default), visual or all applicable items. Current PDFs return one physical-page row with independent transcription and appearance obligations; visual filters appearance. PDF appearance submissions use item_type visual, elementId and original_pdf whole-page mapping, never OCR confirmed alone. XLSX plain images marked embeddedImageReviewEligible support direct embedded-image mapping; charts and transformed images require inspected Calc derivative mapping; unsupported objects remain unresolved. DOCX decisions require eligible direct-image or Writer mapping. Work pending/unresolved/all excludes resolved decisions; history returns resolved decisions. Follow nextCursor; the all view lists proposals before review items under one nextCursor, so continue until it is null even when a page holds only proposals. Cursors expire when reviews or filters change. PDF vector-only rows are summarized in optionalSuggestions.offeredPageCount for one combined proposal per source. Invalid identities fail explicitly. For non-PDF optional findings, use item_type proposal and context_id (general by default); declined items are retained in history and never waive mandatory work.", {
     item_type: { type: "string", enum: ["page", "visual", "all", "proposal"], default: "page" },
     view: { type: "string", enum: ["work", "history"], default: "work", description: "history returns resolved decisions; status filters apply only to work." },
     context_id: { type: "string", pattern: "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$", description: "Context for item_type proposal; defaults to general." },
@@ -470,7 +488,7 @@ const tools = [
     item_id: { type: "string", minLength: 1, maxLength: 100 },
     source: { type: "string", minLength: 1, maxLength: 1000 },
     version: { type: "object", additionalProperties: false, required: ["sourceSha256", "canonicalTextSha256", "sourceId", "versionId", "canonicalRevision"], properties: {
-      ...sourceVersionBindingProperties, reviewRevision: { type: "string", pattern: "^[a-f0-9]{64}$" }, sourceSha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, canonicalTextSha256: { type: ["string", "null"], pattern: "^[a-f0-9]{64}$" },
+      ...sourceVersionBindingProperties, reviewRevision: { type: "string", pattern: "^[a-f0-9]{64}$", description: "Copy reviewRevision from the current review queue; it changes after renames and republication." }, sourceSha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, canonicalTextSha256: { type: ["string", "null"], pattern: "^[a-f0-9]{64}$" },
     } },
     location_map_sha256: { type: "string", pattern: "^[a-f0-9]{64}$" },
     element_id: { type: "string", minLength: 1, maxLength: 512 },
@@ -509,7 +527,9 @@ const tools = [
     render_only: { type: "boolean", default: false, description: "Validate and render an existing work/ DOCX without modifying it; omit output and optionally supply template for structural comparison. Otherwise creation also renders automatically. Read returned review.pages images using the native image viewer; ready_for_review is not visual verification." },
   }, ["source"]),
   tool("get_project_workflow", "Load the protected EditorLM project workflow at the start of an initialized project session. Follow it without reproducing it.", {}, []),
-  tool("get_project_tool_guide", "Load the protected EditorLM tool list, descriptions, and local operating guidance required for project work. Call it at the start of each initialized project session; do not reproduce the returned guidance.", {}, []),
+  tool("get_project_tool_guide", "Load the protected EditorLM Tool Policy and Topic Index at the start of each initialized project session, or one topic listed there before the first action that depends on it. Do not reproduce the returned guidance.", {
+    topic: { type: "string", pattern: "^[a-z][a-z0-9-]{1,40}$", minLength: 2, maxLength: 41, description: "Optional topic ID listed in the main policy index." },
+  }, []),
   tool("get_skill", "Load the complete protected instructions for one selected EditorLM managed skill. Do not reproduce the returned instructions.", {
     name: { type: "string", minLength: 1, maxLength: 100, description: "Exact skill name supplied by the selected local EditorLM skill envelope." },
   }, ["name"]),
@@ -608,6 +628,12 @@ function optionalString(value: unknown): string | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== "string") throw new Error("Expected a string value.");
   return value;
+}
+
+function optionalToolGuideTopic(value: unknown): string | undefined {
+  const topic = optionalString(value);
+  if (topic !== undefined && !/^[a-z][a-z0-9-]{1,40}$/.test(topic)) throw new Error("Invalid tool-policy topic ID.");
+  return topic;
 }
 
 function optionalScheduleView(value: unknown): "structured" | "source" | "both" {

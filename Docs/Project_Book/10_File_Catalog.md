@@ -281,7 +281,7 @@ The eight files marked † are the untracked automatic-parsing modules present i
 | `app.py`, `skill_store.py`, `schedule_store.py`, `build_schedule_release.py`, `capability_routes.py`, `capability_store.py`, `capability_resolution.py`, `capability_assets.py` | Managed service routes, catalog assembly, schedule search, release build, capability transport. |
 | `release_skill.py`, `smoke_service.py`, `deployment_guard.py`, `deployment_snapshot.py`, `deployment_render.py`, `deployment_smoke.py`, `deployment_main.py` | Wording-release helper, authenticated smoke client, and the tested-but-disabled deployment controller. |
 | `Dockerfile`, `requirements.txt`, `PROTECTION.md`, `README.md` | Container build, dependencies, threat model, service contract. |
-| `manifest.json`, `workflow/WORKFLOW.md`, `tool-guide/TOOL_GUIDE.md` | Catalog revision 146, workflow 1.0.21, tool guide 1.0.86. |
+| `manifest.json`, `workflow/WORKFLOW.md`, `tool-guide/TOOL_GUIDE.md`, `tool-guide/topics/` | Catalog revision 154, workflow 1.0.23, Tool Policy and Topic Index 1.1.3, and six versioned topic guides. |
 | `skills/<skill>/SKILL.md` (16) and `references/*.md` (14) | Managed skill bodies and included references: `draft/references/source-references.md`; `evidence-packet/references/selection-schema.md`; `evidence-review/references/legal-and-disability.md`; `finalize/references/docx-templates.md`, `hebrew-docx.md`, `hebrew-html.md`; `medical-evidence-classification/references/impairment-schedule.md`; `source-processing/references/convertible-sources.md`, `corpus-map.md`, `docx-sources.md`, `notebook-sources.md`, `pptx-sources.md`, `visual-sources.md`, `xlsx-sources.md`. |
 | `law/*.json` (6) | Server-only structured schedule dataset (ledger below). |
 | `capability-releases/**` (20) | Immutable signed release envelopes and assets (ledger below). |
@@ -672,13 +672,11 @@ Unimplemented work only; summarized in [Chapter 9](09_Future_Planning_and_Known_
 | File | Content |
 | --- | --- |
 | `README.md` | Index of the future-plans documents and the rule that nothing here is implemented behavior. |
-| `11_Directed_Document_Retrieval_for_Evidence_Gaps.md` | Site-scoped document search through the user's own browser session with separate approval before a file enters `sources/`. |
 | `Accounts_Operations_At_Scale.md` | Administrator dashboard, digests, outbox, monitoring, telemetry, repeat-grant prevention, scheduled retention — deferred until distribution beyond chosen recipients. |
 | `Accounts_and_Billing_Future_Plans.md` | Remaining hosted acceptance checklist, operational items, Track B payments, company accounts. |
 | `Single_Active_Computer_Per_Account.md` | One computer at a time issuing protected server requests per account through a server-side lease. |
-| `13_Subagents_and_Parallel_Processing.md` | One sub-agent per whole document for source processing, with the feasibility evidence. |
 | `23_macOS_Feature_Parity.md` | macOS OCR runtime, Word route, clean-Mac acceptance, and the built but unsupported bundle. |
-| `Open_Technical_Decisions.md` | Living list of open decisions: chunking baseline and vector acceleration, cancellation/resume rules, extraction fallbacks, model routing, in-app update management, remote notebook fetch, RTF editor upstream return. |
+| `Open_Technical_Decisions.md` | Living list of open decisions: retrieval defaults and evaluation corpus, in-app update management, user-level skill library, viewer upstream-return conditions, OCR path length. |
 | `Skills_Improvement_Requires_Review.md` | Hebrew: skill/reference inventory and remaining shortening, consolidation and policy proposals; corrections are separated for approval. |
 | `AI_Tools_Data_Security_Plan.docx` | Data-security plan for AI tools (Word document). |
 

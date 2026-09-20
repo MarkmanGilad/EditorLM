@@ -11,7 +11,7 @@ import test from 'node:test';
 // Claude Code may deliver structuredContent to the model instead of text blocks.
 // Exercise the real stdio server: metadata alone must never replace a skill body.
 for (const host of ['codex', 'claude-code'] as const) {
-  test(`MCP ${host} preserves complete managed guidance for its native consumer`, { timeout: 15_000 }, async () => {
+  test(`MCP ${host} preserves complete managed guidance for its native consumer`, { timeout: 15_000 }, async t => {
     const root = await mkdtemp(join(tmpdir(), 'editorlm-mcp-guidance-'));
     const secret = randomUUID();
     const pipe = process.platform === 'win32' ? `\\\\.\\pipe\\editorlm-guidance-${randomUUID()}` : join(root, 'bridge.sock');
@@ -23,6 +23,10 @@ for (const host of ['codex', 'claude-code'] as const) {
     };
     let dropped: Array<{ id: string; version: string; reason: string }> = [];
     const observed: string[] = [];
+    const generalCalls: string[] = [];
+    const generalResult = { head: 'HEAD_ENVELOPE', rows: [{ line: 1532, text: 'טקסט "מצוטט"\nsecond line \\ source',
+      sourceId: 'source-fixture', versionId: 'v1', link: 'vscode://editorlm.editorlm/open-pdf?page=1', warning: '?' }],
+      middle: 'MIDDLE_ENVELOPE', state: 'awaiting_review', continuation: { start_line: 1533 }, tail: 'TAIL_ENVELOPE' };
     const sockets = new Set<net.Socket>();
     const server = net.createServer(socket => {
       sockets.add(socket); socket.once('close', () => sockets.delete(socket)); socket.on('error', () => undefined);
@@ -34,8 +38,13 @@ for (const host of ['codex', 'claude-code'] as const) {
         if (end < 0) return;
         const request = JSON.parse(buffer.slice(0, end));
         buffer = '';
-        if (request.secret !== secret || request.projectRoot !== root || request.host !== host || !bodies[request.method]) {
+        if (request.secret !== secret || request.projectRoot !== root || request.host !== host || (!bodies[request.method] && request.method !== 'managed_tool')) {
           socket.end(JSON.stringify({ ok: false, error: { code: 'fixture_scope', message: 'Unexpected bridge request.' } }) + '\n');
+          return;
+        }
+        if (request.method === 'managed_tool') {
+          generalCalls.push(request.params.operation);
+          socket.end(JSON.stringify({ ok: true, result: generalResult }) + '\n');
           return;
         }
         observed.push(request.method);
@@ -44,6 +53,7 @@ for (const host of ['codex', 'claude-code'] as const) {
           name: request.params.name, body, version: '1.2.3', minimumClientVersion: '2.3.0',
           sha256: createHash('sha256').update(body).digest('hex'), requestId: request.params.requestId,
           expiresAt: new Date(Date.now() + 60_000).toISOString(), droppedCapabilities: dropped,
+          topic: request.method === 'get_project_tool_guide' ? request.params.topic ?? null : undefined,
         } }) + '\n');
       });
     });
@@ -101,6 +111,27 @@ for (const host of ['codex', 'claude-code'] as const) {
         }
       }
       assert.deepEqual(observed, ['get_project_workflow', 'get_project_workflow', 'get_project_tool_guide', 'get_project_tool_guide', 'get_skill']);
+      for (const name of ['editorlm_read_source_text', 'editorlm_get_source_processing_status', 'editorlm_update_source_record']) {
+        const response = await call('tools/call', { name, arguments: { source: 'sources/fixture.txt', fields: { description: 'fixture' } } });
+        assert.equal(response.error, undefined, stderr);
+        const result = response.result;
+        assert.notEqual(result.isError, true, JSON.stringify(result));
+        assert.deepEqual(result.content, [{ type: 'text', text: JSON.stringify(generalResult) }]);
+        assert.deepEqual(JSON.parse(result.content[0].text), generalResult);
+        if (host === 'claude-code') assert.deepEqual(result.structuredContent, generalResult);
+        else {
+          assert.equal(Object.hasOwn(result, 'structuredContent'), false);
+          const old = JSON.stringify({ content: [{ type: 'text', text: JSON.stringify(generalResult, null, 2) }], structuredContent: generalResult });
+          const current = JSON.stringify(result);
+          assert.ok(current.length < old.length);
+          assert.ok(Buffer.byteLength(current) < Buffer.byteLength(old));
+          if (name === 'editorlm_read_source_text') t.diagnostic(JSON.stringify({ host, measurement: 'serialized MCP result',
+            before: { characters: old.length, utf8Bytes: Buffer.byteLength(old) },
+            after: { characters: current.length, utf8Bytes: Buffer.byteLength(current) } }));
+          for (const marker of ['HEAD_ENVELOPE', 'MIDDLE_ENVELOPE', 'TAIL_ENVELOPE']) assert.equal(current.split(marker).length - 1, 1);
+        }
+      }
+      assert.deepEqual(generalCalls, ['read_source_text', 'source_processing_status', 'update_source_record']);
     } finally {
       child?.stdin.end();
       if (childClosed) {

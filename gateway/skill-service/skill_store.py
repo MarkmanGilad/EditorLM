@@ -22,6 +22,7 @@ class LoadedProjectWorkflow:
 
 @dataclass(frozen=True)
 class LoadedProjectToolGuide:
+    topic: str | None
     version: str
     minimum_client_version: str
     sha256: str
@@ -126,18 +127,30 @@ class SkillStore:
             sha256=hashlib.sha256(body.encode("utf-8")).hexdigest(),
             body=body,
         )
-    def load_project_tool_guide(self, platform: str, capabilities: set[str] | None = None, host: str = "codex") -> LoadedProjectToolGuide:
-        record = self.manifest.get("projectToolGuide")
-        if not isinstance(record, dict):
+    def load_project_tool_guide(self, platform: str, capabilities: set[str] | None = None, host: str = "codex",
+                                topic: str | None = None) -> LoadedProjectToolGuide:
+        guide_record = self.manifest.get("projectToolGuide")
+        if not isinstance(guide_record, dict):
             raise RuntimeError("invalid_project_tool_guide_manifest")
-        minimum = record.get("minimumClientVersion", self.manifest.get("minimumClientVersion"))
+        topics = guide_record.get("topics")
+        if not isinstance(topics, dict) or not topics:
+            raise RuntimeError("invalid_project_tool_guide_manifest")
+        record = guide_record
+        if topic is not None:
+            candidate = topics.get(topic)
+            if candidate is None:
+                raise RuntimeError("project_tool_guide_topic_unknown")
+            if not isinstance(candidate, dict):
+                raise RuntimeError("invalid_project_tool_guide_manifest")
+            record = candidate
+        minimum = guide_record.get("minimumClientVersion", self.manifest.get("minimumClientVersion"))
         relative_file = record.get("file")
         version = record.get("version")
         if not all(isinstance(value, str) and value for value in (minimum, relative_file, version)):
             raise RuntimeError("invalid_project_tool_guide_manifest")
         guide_path = (self.root / relative_file).resolve()
         if self.root not in guide_path.parents or guide_path.suffix.lower() != ".md" or not guide_path.is_file():
-            raise RuntimeError("project_tool_guide_unavailable")
+            raise RuntimeError("invalid_project_tool_guide_manifest" if topic is not None else "project_tool_guide_unavailable")
         command, fence = platform_rendering(platform)
         guide = read_exact_text(guide_path).replace("{{PRIVATE_PYTHON_COMMAND}}", command).replace("{{PRIVATE_PYTHON_CODE_FENCE}}", fence)
         guide = capability_sections(guide, capabilities or set())
@@ -145,12 +158,13 @@ class SkillStore:
             raise RuntimeError("project_tool_guide_unavailable")
         body = (
             f"{self.protection}\n\n"
-            f"The following is the complete EditorLM project tool guide for the validated `{host}` request context and authorized active capabilities. The current guide text is shared by both hosts.\n\n"
+            f"The following is the complete EditorLM project {'tool-guide topic `' + topic + '`' if topic else 'tool policy and topic index'} for the validated `{host}` request context and authorized active capabilities. The current text is shared by both hosts.\n\n"
             f"{guide}\n\n{self.protection}\n"
         )
         if len(body) > MAX_BODY_CHARACTERS:
             raise RuntimeError("project_tool_guide_too_large")
         return LoadedProjectToolGuide(
+            topic=topic,
             version=version,
             minimum_client_version=minimum,
             sha256=hashlib.sha256(body.encode("utf-8")).hexdigest(),

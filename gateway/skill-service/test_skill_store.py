@@ -1,5 +1,6 @@
 from pathlib import Path
 import hashlib
+import re
 import unittest
 
 from skill_store import SkillStore
@@ -17,13 +18,10 @@ class SkillStoreTests(unittest.TestCase):
         self.assertIn("This does not authorize agent vision/review, installing language data", processing)
         for host in ("codex", "claude-code"):
             guide = self.store.load_project_tool_guide("windows", set(), host).body
-            rows = {line.split("|")[1].strip(): line.split("|")[-2].strip()
-                    for line in guide.splitlines() if line.startswith("| `editorlm_")}
-            self.assertIn("No approval for local extraction", rows["`editorlm_extract_source`"])
-            self.assertIn("No approval for local OCR", rows["`editorlm_start_source_ocr`"])
-            self.assertIn("agent vision/review requires approved scope", rows["`editorlm_start_source_ocr`"])
-            self.assertEqual(rows["`editorlm_complete_source_review`"], "Source Processing scope")
-            self.assertIn("Neither form waives mandatory review", guide)
+            self.assertIn("**No new approval:**", guide)
+            self.assertIn("Agent vision and review still need approved source scope", guide)
+            self.assertIn("**Approved source scope:**", guide)
+            self.assertIn("does not waive mandatory review", self.store.load_project_tool_guide("windows", set(), host, "pdf-review").body)
 
     def test_xlsx_instructions_are_composed_once_with_navigation_references(self) -> None:
         body = self.store.load("editorlm-source-processing").body
@@ -33,8 +31,10 @@ class SkillStoreTests(unittest.TestCase):
         self.assertIn("[XLSX sources](xlsx-sources.md)", body)
         for host in ("codex", "claude-code"):
             guide = self.store.load_project_tool_guide("windows", set(), host).body
-            self.assertIn("**XLSX Sources**", guide)
-            self.assertNotIn("Calc views frozen stored results", guide)
+            office = self.store.load_project_tool_guide("windows", set(), host, "office-review").body
+            self.assertIn("`office-review`", guide)
+            self.assertIn("DOCX and XLSX occurrence review", office)
+            self.assertNotIn("Calc views frozen stored results", office)
 
     def test_valid_portions_policy_is_coherent_across_hosts_and_composed_skills(self) -> None:
         for host in ("codex", "claude-code"):
@@ -85,7 +85,7 @@ class SkillStoreTests(unittest.TestCase):
                     ):
                         self.assertIn(clause, workflow)
                     guide = self.store.load_project_tool_guide("windows", capabilities, host).body
-                    self.assertIn("current valid passages under the workflow passage policy", guide)
+                    self.assertIn("For writing, review and research", guide)
                     self.assertIn("For writing, review and research", guide)
                     self.assertNotIn("| Complete sources only |", guide)
 
@@ -96,9 +96,9 @@ class SkillStoreTests(unittest.TestCase):
                            "does not block writing or require extra approval", "Do not repeat it per section",
                            "a new request requires a fresh status check and notice", "remain pending until actually resolved"):
                 self.assertIn(clause, workflow)
-            guide = self.store.load_project_tool_guide("windows", set(), host).body
+            guide = self.store.load_project_tool_guide("windows", set(), host, "search-and-embedding").body
             for clause in ("without completed summaries or visual reviews", "identical provider text and model",
-                           "including overlaps", "never expands scope, saves source readiness or deletes vectors"):
+                           "including overlaps", "it never expands scope, saves readiness or deletes vectors"):
                 self.assertIn(clause, guide)
         embedding = self.store.load("editorlm-embedding").body
         self.assertIn("pending summary, mandatory visual review or other coverage gap does not block", embedding)
@@ -159,29 +159,29 @@ class SkillStoreTests(unittest.TestCase):
         self.assertEqual(loaded.minimum_client_version, "2.3.1")
         self.assertIn('classified page scans have no separate appearance obligation', loaded.body)
         self.assertIn('mandatory OCR reasons and exact threshold defined in the tool guide', loaded.body)
-        guide = self.store.load_project_tool_guide('windows').body
-        for reason in ('empty-output', 'character-noise', 'low-confidence-rate', 'len(low) * 5 > content_count'):
+        guide = self.store.load_project_tool_guide('windows', topic="pdf-review").body
+        for reason in ('empty-output', 'character-noise', 'low-confidence-rate'):
             self.assertIn(reason, guide)
         self.assertIn('optionalSuggestions.offeredPageCount', loaded.body)
-        self.assertIn('not a separate approval question for every page', guide)
+        self.assertIn('one user decision covers its source and version scope', guide)
         self.assertIn('Vector drawing alone creates a visible proposal', loaded.body)
-        self.assertIn('status: "deferred"', loaded.body)
+        self.assertIn('decline remains in history', guide)
         self.assertIn('empty extraction on a page does not prove that page is blank', loaded.body)
         self.assertIn('whole_physical_page', loaded.body)
-        self.assertIn('Same-source decisions survive OCR publication', self.store.load_project_tool_guide('windows').body)
+        self.assertIn('Same-source decisions survive OCR publication', guide)
         self.assertIn('Extraction already publishes current OCR text and locations', loaded.body)
         self.assertIn('node/depth limits and cycle handling', loaded.body)
-        self.assertIn('before review, retaining review reasons and pending counts', self.store.load_project_tool_guide('windows').body)
+        self.assertIn('before review, retaining review reasons and pending counts', guide)
         self.assertIn('do not by themselves block explicitly scoped embedding', self.store.load('editorlm-resolve-unclear-sources').body)
         self.assertIn('not the current Writer or fonts', loaded.body)
         self.assertIn('review_element_id', loaded.body)
-        self.assertIn('viewing it requires no Office installation', self.store.load_project_tool_guide('windows').body)
+        self.assertIn('Viewing it needs no Office installation', self.store.load_project_tool_guide('windows', topic="office-review").body)
 
     def test_summary_waiver_contract_survives_full_skill_delivery(self) -> None:
         corpus = self.store.load("editorlm-corpus").body
         processing = self.store.load("editorlm-source-processing").body
         workflow = self.store.load_project_workflow("windows").body
-        guide = self.store.load_project_tool_guide("windows").body
+        guide = self.store.load_project_tool_guide("windows", topic="source-records").body
         self.assertIn("## Summary policy", corpus)
         self.assertIn("Omit `sourceSha256` and `decidedAt` from the policy input", corpus)
         self.assertIn("Never invent a user request", corpus)
@@ -192,7 +192,7 @@ class SkillStoreTests(unittest.TestCase):
         self.assertIn("Create one combined `GENERAL_SUMMARY.md` only when required", complete)
         self.assertIn("A valid law/regulation waiver requires current canonical text, locations and description instead of a summary", workflow)
         self.assertIn("valid law/regulation waivers do not", guide)
-        self.assertIn("the tool stamps the verified version hash and current time", guide)
+        self.assertIn("The tool stamps the verified version hash and current time", guide)
         self.assertIn("Judgments, opinions, contracts, pleadings, commentary", corpus)
         self.assertIn("Missing or stale canonical text, locations, OCR review or unresolved pages still block completion", corpus)
 
@@ -225,9 +225,11 @@ class SkillStoreTests(unittest.TestCase):
         for requirement in (
             "Combined summary rules", "GENERAL_SUMMARY.md",
             "illogical, contradictory, or requires guessing",
-            "offer a focused visual check", "Perform already approved review without asking again", 'mode: "agent_vision_pages"',
+            "offer a focused visual check", "Perform already approved review without asking again", 'Use `agent_vision_pages` only',
+            "check the current status and review queue first", "do not prepare existing OCR again",
+            "preserve the text and its uncertainty",
             "editorlm_submit_source_page_review", "editorlm_complete_source_review",
-            "editorlm_read_source_text", "new `version`", "affected summary units",
+            "editorlm_read_source_text", "editorlm_get_source_line_metadata", "new `version`", "affected summary units",
             "editorlm_update_source_record", "new publication version",
             "unresolved page limitations", "one-call-per-value cost rule",
             "handwriting has no per-value budget",
@@ -245,14 +247,11 @@ class SkillStoreTests(unittest.TestCase):
         for removed_method in ("read canonical ranges", "update this same summary incrementally"):
             self.assertNotIn(removed_method, combined)
         guide = self.store.load_project_tool_guide("windows").body
-        images = guide.split("## Source images and close-ups", 1)[1]
-        for requirement in ("Before citing a conclusion-changing scanned value", "even on a reviewed page",
-                            "skip immaterial, independently corroborated or already-resolved values",
-                            "Corroboration does not visually verify unreadable text",
-                            "no per-value call budget", "sourceSha256",
-                            "review image may represent an older source version"):
+        for requirement in ("not by OCR confidence", "skip immaterial, independently corroborated or already-resolved values",
+                            "allow one close-up per value", "sourceSha256",
+                            "older-version rendering"):
             with self.subTest(image_requirement=requirement):
-                self.assertIn(requirement, images)
+                self.assertIn(requirement, guide)
 
     def test_guidance_cleanup_removes_agent_method_and_schema_duplication(self) -> None:
         payloads = {
@@ -300,10 +299,10 @@ class SkillStoreTests(unittest.TestCase):
                             "do not call `editorlm_extract_source` or `editorlm_start_source_ocr`"):
             self.assertIn(requirement, visual)
         self.assertIn("do not load the full registry", corpus)
-        self.assertIn("load the full location map", guide)
+        self.assertIn("Never invent a location, load the full location map, write a replacement lookup or guess unreadable text", guide)
         self.assertIn("Register the summary path with the first `complete: false` report before checking references", corpus)
-        self.assertIn("Retain the returned `sourceSha256` for follow-up views", guide)
-        self.assertIn("viewing does not update registration or permit review submission against that stale version", guide)
+        self.assertIn("returned `sourceSha256`", guide)
+        self.assertIn("cannot support a submission", guide)
 
     def test_cleanup_preserves_status_and_medical_outcome_contracts(self) -> None:
         corpus = self.store.load("editorlm-corpus").body
@@ -340,11 +339,13 @@ class SkillStoreTests(unittest.TestCase):
 
     def test_cleanup_preserves_tool_and_approval_contracts(self) -> None:
         guide = self.store.load_project_tool_guide("windows").body
+        source_records = self.store.load_project_tool_guide("windows", topic="source-records").body
+        delivery = self.store.load_project_tool_guide("windows", topic="delivery-validation").body
         workflow = self.store.load_project_workflow({"medical.il-disability"}).body
         finalize = self.store.load("editorlm-finalize").body
         for requirement in ("`path_collision`", "rename one file",
                             "editorlm-hebrew-docx-tool: v1", "editorlm-evidence-pdf-tool: v3"):
-            self.assertIn(requirement, guide)
+            self.assertIn(requirement, source_records if requirement in ("`path_collision`", "rename one file") else delivery)
         self.assertNotIn("validate_structure(template_path, output_path)", finalize)
         self.assertIn("`editorlm_finalize_word` performs managed structural validation", finalize)
         self.assertIn("Do not import, edit or invoke internal managed helper modules directly", finalize)
@@ -361,7 +362,7 @@ class SkillStoreTests(unittest.TestCase):
             path.read_text(encoding="utf-8")
             for path in self.root.rglob("*.md")
         )
-        self.assertEqual(all_guidance.count("Older clients without these tools require an EditorLM update."), 1)
+        self.assertEqual(all_guidance.count("A missing required tool needs an EditorLM update."), 1)
 
     def test_served_asset_versions_and_hashes_are_derived_from_manifest(self) -> None:
         self.assertRegex(str(self.store.manifest["skillCatalogRevision"]), r"^[1-9][0-9]*$")
@@ -374,6 +375,11 @@ class SkillStoreTests(unittest.TestCase):
                 self.assertRegex(loaded.version, r"^[0-9]+\.[0-9]+\.[0-9]+$")
                 self.assertEqual(loaded.version, record["version"])
                 self.assertEqual(loaded.sha256, hashlib.sha256(loaded.body.encode("utf-8")).hexdigest())
+        for topic, record in self.store.manifest["projectToolGuide"]["topics"].items():
+            loaded = self.store.load_project_tool_guide("windows", topic=topic)
+            self.assertEqual(loaded.topic, topic)
+            self.assertEqual(loaded.version, record["version"])
+            self.assertEqual(loaded.sha256, hashlib.sha256(loaded.body.encode("utf-8")).hexdigest())
 
         for name, record in self.store.manifest["skills"].items():
             with self.subTest(skill=name):
@@ -616,15 +622,25 @@ class SkillStoreTests(unittest.TestCase):
     def test_project_tool_guide_is_wrapped_and_platform_rendered(self) -> None:
         loaded = self.store.load_project_tool_guide("windows")
         protection = (self.root / "PROTECTION.md").read_text(encoding="utf-8").strip()
-        self.assertIn("# EditorLM Project Tool Guide", loaded.body)
-        self.assertIn("editorlm_extract_source", loaded.body)
+        self.assertIn("# EditorLM Tool Policy and Topic Index", loaded.body)
+        self.assertIn("## Approval boundaries", loaded.body)
         self.assertNotIn("{{PRIVATE_PYTHON_COMMAND}}", loaded.body)
         self.assertTrue(loaded.body.startswith(protection))
         self.assertTrue(loaded.body.rstrip().endswith(protection))
         self.assertEqual(loaded.version, self.store.manifest["projectToolGuide"]["version"])
-        self.assertNotIn("search_impairment_schedule", loaded.body)
+        self.assertNotIn("<!-- capability:", loaded.body)
         enabled = self.store.load_project_tool_guide("windows", {"medical.il-disability"})
-        self.assertIn("search_impairment_schedule", enabled.body)
+        self.assertEqual(enabled.body, loaded.body)
+        topic = self.store.load_project_tool_guide("windows", topic="pdf-review")
+        self.assertEqual(topic.topic, "pdf-review")
+        self.assertIn("# Topic: PDF review", topic.body)
+        with self.assertRaisesRegex(RuntimeError, "project_tool_guide_topic_unknown"):
+            self.store.load_project_tool_guide("windows", topic="unknown-topic")
         self.assertEqual(len(loaded.sha256), 64)
+
+    def test_policy_index_lists_exactly_the_manifest_topics(self) -> None:
+        policy = (self.root / "tool-guide" / "TOOL_GUIDE.md").read_text(encoding="utf-8")
+        listed = set(re.findall(r"^\| `(?!topic`)([a-z][a-z0-9-]+)` \|", policy, re.MULTILINE))
+        self.assertEqual(listed, set(self.store.manifest["projectToolGuide"]["topics"]))
 if __name__ == "__main__":
     unittest.main()

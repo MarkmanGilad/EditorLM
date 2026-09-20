@@ -14,7 +14,7 @@ DOMAINS = {
 }
 
 def coverage_adapter(fmt):
-    return fmt + (':7' if fmt == 'docx' else ':4' if fmt in ('html', 'pdf', 'rtf') else ':2' if fmt == 'csv' else ':1')
+    return fmt + (':7' if fmt == 'docx' else ':5' if fmt == 'pdf' else ':4' if fmt in ('html', 'rtf') else ':2' if fmt == 'csv' else ':1')
 
 
 def coverage_domain_complete(domain, fmt):
@@ -168,7 +168,7 @@ def extraction_coverage(original, record, location_map):
         appearance = next(d for d in rows if d['id'] == 'appearance')
         appearance['note'] = 'Review detected independent raster images. Page scans use the OCR review reasons; vector drawings are optional visible suggestions.'
         inventory = location_map.get('pdfInventory') or {}
-        if inventory.get('inventoryVersion') == 2 and inventory.get('sourceSha256') == record['sourceSha256']:
+        if inventory.get('inventoryVersion') == 3 and inventory.get('sourceSha256') == record['sourceSha256']:
             required_pages = [page for page in inventory['pages'] if page['appearanceRequired']]
             appearance.update(presence='present' if required_pages else 'absent', capabilities=['detect'],
                 scanned=True, inventoryLocation='pdfInventory.pages', occurrenceCount=len(required_pages))

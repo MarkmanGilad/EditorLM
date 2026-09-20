@@ -214,10 +214,12 @@ async function handleWorkspaceBridgeRequest(request: BridgeRequest, workspace: s
     const serviceUrl = vscode.workspace.getConfiguration("editorlm").get<string>("skillServiceUrl", "");
     const client = new ProjectToolGuideGatewayClient({ serviceUrl, sessionProvider: accountService });
     const params = request.params ?? {};
+    const topic = optionalBridgeToolGuideTopic(params.topic);
     return client.getProjectToolGuide({
       host: request.host === "claude-code" ? "claude-code" : "codex",
       capabilities: Object.entries((await readProjectCapabilities(workspace)).enabled).map(([id, entry]) => ({ id, version: entry.version })),
       platform: process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : "linux",
+      ...(topic === undefined ? {} : { topic }),
       clientVersion: requiredBridgeString(params.clientVersion, "clientVersion"),
       requestId: requiredBridgeString(params.requestId, "requestId"),
     });
@@ -256,6 +258,7 @@ async function dispatchManagedTool(service: ManagedToolService, params: Record<s
   const operation = requiredBridgeString(params.operation, "operation");
   switch (operation) {
     case "read_source_text": return service.readSourceText(requiredBridgeString(params.source, "source"), params);
+    case "source_line_metadata": return service.getSourceLineMetadata(requiredBridgeString(params.source, "source"), params as unknown as import("../sources/sourceText.js").SourceLineMetadataRequest);
     case "check_references": return service.checkReferences(params.documents as string[]);
     case "correct_source_text": return service.correctDirectSourceText(requiredBridgeString(params.source, "source"), params.version as import("../sources/sourceRegistry.js").SourceVersion, requiredBridgeString(params.text, "text"), requiredBridgeString(params.text_origin, "text_origin"));
     case "update_source_record": return service.updateSourceRecord(requiredBridgeString(params.source, "source"), params.version as import("../sources/sourceRegistry.js").SourceVersion, params.fields as Record<string, unknown>);
@@ -310,6 +313,14 @@ function requiredFinalizeFormat(value: unknown): "html" | "pdf" {
 
 function requiredBridgeString(value: unknown, name: string): string {
   if (typeof value !== "string" || !value.trim()) throw codedError("invalid_skill_request", `${name} is required.`);
+  return value;
+}
+
+function optionalBridgeToolGuideTopic(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !/^[a-z][a-z0-9-]{1,40}$/.test(value)) {
+    throw codedError("invalid_project_tool_guide_topic", "topic must be a known lowercase tool-policy topic ID.");
+  }
   return value;
 }
 

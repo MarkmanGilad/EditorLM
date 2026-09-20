@@ -10,16 +10,16 @@ import { initializeTestProject as initializeProject } from "./projectFixture.js"
 
 test("summary-waiver guidance keeps required-source gates and tool-owned policy metadata", async () => {
   const base = "gateway/skill-service";
-  const [corpus, processing, workflow, guide] = await Promise.all([
-    "skills/source-processing/references/corpus-map.md", "skills/source-processing/SKILL.md", "workflow/WORKFLOW.md", "tool-guide/TOOL_GUIDE.md",
+  const [corpus, processing, workflow, records] = await Promise.all([
+    "skills/source-processing/references/corpus-map.md", "skills/source-processing/SKILL.md", "workflow/WORKFLOW.md", "tool-guide/topics/source-records.md",
   ].map(file => readFile(join(base, file), "utf8")));
   assert.match(corpus!, /^## Summary policy$/m);
   const completion = processing!.split("## 3. Complete")[1]!.split("## 4. Respond")[0]!;
   assert.match(completion, /Create one combined `GENERAL_SUMMARY.md` only when required/);
   assert.match(workflow!, /3\. \*\*Source Processing\*\*[^\n]*A valid law\/regulation waiver requires current canonical text, locations and description instead of a summary/);
-  assert.match(guide!, /valid law\/regulation waivers do not/);
+  assert.match(records!, /valid law\/regulation waivers do not/);
   assert.match(corpus!, /Omit `sourceSha256` and `decidedAt` from the policy input/);
-  assert.match(guide!, /the tool stamps the verified version hash and current time/);
+  assert.match(records!, /The tool stamps the verified version hash and current time/);
   assert.match(corpus!, /explicit user decision follows the registered source identity across content updates/);
   assert.match(corpus!, /Content-based agent and managed defaults remain bound to `sourceSha256`/);
   assert.match(corpus!, /Missing or stale canonical text, locations, OCR review or unresolved pages still block completion/);
@@ -30,6 +30,8 @@ test("managed guidance cleanup removes method prose and preserves product contra
   const files = await Promise.all([
     "workflow/WORKFLOW.md",
     "tool-guide/TOOL_GUIDE.md",
+    "tool-guide/topics/source-records.md",
+    "tool-guide/topics/delivery-validation.md",
     "skills/handwriting-transcription/SKILL.md",
     "skills/source-processing/SKILL.md",
     "skills/source-processing/references/corpus-map.md",
@@ -38,7 +40,7 @@ test("managed guidance cleanup removes method prose and preserves product contra
     "skills/medical-evidence-classification/references/impairment-schedule.md",
     "skills/finalize/references/docx-templates.md",
   ].map(file => readFile(join(base, file), "utf8")));
-  const [workflow, guide, handwriting, processing, corpus, visual, medical, schedule, docx] = files;
+  const [workflow, guide, records, delivery, handwriting, processing, corpus, visual, medical, schedule, docx] = files;
   const joined = files.join("\n");
 
   for (const removed of [
@@ -53,13 +55,13 @@ test("managed guidance cleanup removes method prose and preserves product contra
   assert.match(workflow!, /^## Default stages$/m);
   assert.match(workflow!, /^## Handing control back to the user$/m);
   assert.match(workflow!, /Before the next draft section, ask for review/);
-  assert.match(guide!, /^## Original PDF links$/m);
-  assert.match(guide!, /PDF links/);
-  assert.match(guide!, /`path_collision`[\s\S]*rename one file[\s\S]*Do not select one spelling silently/);
-  assert.match(guide!, /editorlm-hebrew-docx-tool: v1/);
-  assert.match(guide!, /editorlm-evidence-pdf-tool: v3/);
-  assert.match(guide!, /one close-up call per value/);
-  assert.match(guide!, /review image may represent an older source version/);
+  assert.match(guide!, /^# EditorLM Tool Policy and Topic Index$/m);
+  assert.match(guide!, /Approval boundaries/);
+  assert.match(records!, /`path_collision`[\s\S]*rename one file/);
+  assert.match(delivery!, /editorlm-hebrew-docx-tool: v1/);
+  assert.match(delivery!, /editorlm-evidence-pdf-tool: v3/);
+  assert.match(guide!, /allow one close-up per value/);
+  assert.match(guide!, /older-version rendering/);
   assert.match(handwriting!, /`unresolved`[\s\S]*useful level of detail[\s\S]*report what was inspected/);
   assert.match(handwriting!, /cover all page content, including margins, additions and continuation/);
   assert.match(processing!, /continuous full-source coverage/);
@@ -118,8 +120,8 @@ test("project guidance bootstraps the protected workflow without duplicating it"
   assert.match(workflow, /editorlm_open_project_file/);
   assert.match(workflow, /get_project_tool_guide/);
   const toolGuide = await readFile(join("gateway", "skill-service", "tool-guide", "TOOL_GUIDE.md"), "utf8");
-  assert.match(toolGuide, /editorlm_open_project_file/);
-  assert.match(toolGuide, /PDF links/);
+  assert.match(toolGuide, /Tool Policy and Topic Index/);
+  assert.match(toolGuide, /`pdf-review`/);
 });
 
 test("managed refresh preserves unrelated native skills and rejects an edited managed envelope", async () => {

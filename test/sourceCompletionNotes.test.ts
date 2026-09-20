@@ -26,6 +26,14 @@ test("stable OCR registration diagnostic survives the process boundary without e
   assert.doesNotMatch(result.message, /private text/);
 });
 
+test("route conflict diagnostic keeps the stable code without exposing source text", () => {
+  const result = managedProcessDiagnostic('ocr-source.py', { code: 1,
+    stderr: 'EDITORLM_DIAGNOSTIC source_review_route_conflict\nprivate diagnostic details' });
+  assert.equal(result.code, 'source_review_route_conflict');
+  assert.match(result.message, /protected text or decisions/);
+  assert.doesNotMatch(result.message, /private diagnostic/);
+});
+
 test("completion notes count mandatory OCR pages separately from image occurrences and exclude optional vectors", async t => {
   const root = await fixture(t), source = "sources/host-evidence.pdf";
   await exec("python", ["-B", "test/plan14_host_fixture.py", "build", root]);

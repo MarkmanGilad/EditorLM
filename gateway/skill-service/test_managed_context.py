@@ -30,7 +30,8 @@ class ManagedContextTests(unittest.TestCase):
                     guide = self.client.post('/v1/project-tools/get', headers=self.headers,
                                              json={'host': host, 'platform': 'windows'})
                     self.assertEqual(guide.status_code, 200)
-                    self.assertIn('current valid passages under the workflow passage policy', guide.json()['body'])
+                    self.assertEqual(guide.json()['topic'], None)
+                    self.assertIn('Tool Policy and Topic Index', guide.json()['body'])
             for name in ('editorlm-draft', 'editorlm-plan', 'editorlm-review'):
                 response = self.client.post('/v1/skills/get', headers=self.headers, json={'name': name})
                 self.assertEqual(response.status_code, 200)
@@ -74,9 +75,10 @@ class ManagedContextTests(unittest.TestCase):
                     old = self.client.post(endpoint, headers=old_headers, json=payload)
                     self.assertEqual(old.status_code, 409)
                     self.assertEqual(old.json()['error'], 'client_update_required')
-                    current = self.client.post(endpoint, headers=new_headers, json=payload)
+                    current_headers = self.headers if endpoint == '/v1/project-tools/get' else new_headers
+                    current = self.client.post(endpoint, headers=current_headers, json=payload)
                     self.assertEqual(current.status_code, 200)
-                    self.assertEqual(current.json()['minimumClientVersion'], '2.3.1')
+                    self.assertEqual(current.json()['minimumClientVersion'], '2.4.4' if endpoint == '/v1/project-tools/get' else '2.3.1')
                     self.assertTrue(current.json()['body'])
             # Do not broaden the change to independent, unchanged managed bodies.
             for name in ('editorlm-evidence-packet', 'editorlm-handwriting-transcription',
@@ -90,12 +92,13 @@ class ManagedContextTests(unittest.TestCase):
     def test_alternative_creation_guidance_is_gated_for_both_hosts(self):
         with patch('app.authorize_skill_request', new=AsyncMock()):
             for host in ('codex', 'claude-code'):
-                payload = {'host': host, 'platform': 'windows'}
+                payload = {'host': host, 'platform': 'windows', 'topic': 'delivery-validation'}
                 old = self.client.post('/v1/project-tools/get', headers={**self.headers, 'X-EditorLM-Client-Version': '2.2.21'}, json=payload)
                 self.assertEqual(old.status_code, 409)
                 current = self.client.post('/v1/project-tools/get', headers=self.headers, json=payload)
                 self.assertEqual(current.status_code, 200)
-                self.assertIn('mode: "validate"', current.json()['body'])
+                self.assertEqual(current.json()['topic'], 'delivery-validation')
+                self.assertIn('Load before finalizing or validating a deliverable', current.json()['body'])
             # Skill delivery is host-independent; the endpoint rejects a host field.
             for name in ('editorlm-finalize', 'editorlm-draft', 'editorlm-plan', 'editorlm-review', 'editorlm-source-processing'):
                 payload = {'name': name}
@@ -142,8 +145,11 @@ class ManagedContextTests(unittest.TestCase):
                 rpc.assert_not_called()
                 enabled = self.client.post(endpoint, headers=self.headers, json={**base, "host": "claude-code", "capabilities": [{"id": "medical.il-disability", "version": "1.4.0"}]})
                 self.assertEqual(enabled.status_code, 200)
-                self.assertIn("search_impairment_schedule" if "tools" in endpoint else "editorlm-medical-", enabled.json()["body"])
-                self.assertNotEqual(core.json()["sha256"], enabled.json()["sha256"])
+                if "tools" in endpoint:
+                    self.assertEqual(core.json()["sha256"], enabled.json()["sha256"])
+                else:
+                    self.assertIn("editorlm-medical-", enabled.json()["body"])
+                    self.assertNotEqual(core.json()["sha256"], enabled.json()["sha256"])
             with patch("app.authorize_skill_request", new=AsyncMock()), patch("capability_routes.rpc", new=AsyncMock(return_value="capability_release_revoked")):
                 denied = self.client.post(endpoint, headers=self.headers, json={**base, "capabilities": [{"id": "medical.il-disability", "version": "1.4.0"}]})
                 self.assertEqual(denied.status_code, 200)
@@ -165,7 +171,7 @@ class ManagedContextTests(unittest.TestCase):
         with patch("app.authorize_skill_request", new=AsyncMock()):
             for host in ("codex", "claude-code"):
                 requests = [
-                    ("/v1/project-tools/get", {"host": host, "platform": "windows"}),
+                    ("/v1/project-tools/get", {"host": host, "platform": "windows", "topic": "pdf-review"}),
                     ("/v1/skills/get", {"name": "editorlm-source-processing"}),
                     ("/v1/skills/get", {"name": "editorlm-resolve-unclear-sources"}),
                 ]
@@ -176,27 +182,27 @@ class ManagedContextTests(unittest.TestCase):
                         self.assertNotIn("body", old.json())
                         current = self.client.post(endpoint, headers=self.headers, json=payload)
                         self.assertEqual(current.status_code, 200)
-                        self.assertIn("editorlm_get_source_review_queue", current.json()["body"])
+                        self.assertIn("PDF review" if endpoint.endswith("tools/get") else "editorlm_get_source_review_queue", current.json()["body"])
                         self.assertIn("unresolved", current.json()["body"])
                         self.assertNotIn("editorlm_get_source_unresolved_pages", current.json()["body"])
 
     def test_unified_render_guide_requires_sheet_capable_client(self):
         with patch("app.authorize_skill_request", new=AsyncMock()):
             for host in ("codex", "claude-code"):
-                payload = {"host": host, "platform": "windows"}
+                payload = {"host": host, "platform": "windows", "topic": "office-review"}
                 old = self.client.post("/v1/project-tools/get", headers={**self.headers, "X-EditorLM-Client-Version": "2.2.12"}, json=payload)
                 self.assertEqual(old.status_code, 409)
                 self.assertNotIn("body", old.json())
                 current = self.client.post("/v1/project-tools/get", headers=self.headers, json=payload)
                 self.assertEqual(current.status_code, 200)
-                self.assertIn("view_kind: sheet", current.json()["body"])
+                self.assertIn("DOCX and XLSX occurrence review", current.json()["body"])
                 self.assertNotIn("editorlm_get_source_contact_sheet", current.json()["body"])
 
     def test_embedding_modes_are_delivered_only_to_compatible_clients(self):
         with patch("app.authorize_skill_request", new=AsyncMock()):
             for endpoint, payload in [
-                ("/v1/project-tools/get", {"host": "codex", "platform": "windows"}),
-                ("/v1/project-tools/get", {"host": "claude-code", "platform": "windows"}),
+                ("/v1/project-tools/get", {"host": "codex", "platform": "windows", "topic": "search-and-embedding"}),
+                ("/v1/project-tools/get", {"host": "claude-code", "platform": "windows", "topic": "search-and-embedding"}),
                 ("/v1/skills/get", {"name": "editorlm-embedding"}),
             ]:
                 old = self.client.post(endpoint, headers={**self.headers, "X-EditorLM-Client-Version": "2.2.13"}, json=payload)
@@ -204,29 +210,28 @@ class ManagedContextTests(unittest.TestCase):
                 self.assertNotIn("body", old.json())
                 current = self.client.post(endpoint, headers=self.headers, json=payload)
                 self.assertEqual(current.status_code, 200)
-                self.assertIn("editorlm_quote_embedding", current.json()["body"])
-                self.assertIn("mode", current.json()["body"])
+                self.assertIn("editorlm_quote_embedding" if endpoint.endswith("tools/get") else "mode", current.json()["body"])
                 self.assertNotIn("editorlm_estimate_embedding_tokens", current.json()["body"])
 
     def test_search_eligibility_contract_is_client_gated(self):
         with patch("app.authorize_skill_request", new=AsyncMock()):
             for endpoint, payload in [
-                ("/v1/project-tools/get", {"host": "codex", "platform": "windows"}),
-                ("/v1/project-tools/get", {"host": "claude-code", "platform": "windows"}),
+                ("/v1/project-tools/get", {"host": "codex", "platform": "windows", "topic": "search-and-embedding"}),
+                ("/v1/project-tools/get", {"host": "claude-code", "platform": "windows", "topic": "search-and-embedding"}),
                 ("/v1/skills/get", {"name": "editorlm-embedding"}),
             ]:
                 old = self.client.post(endpoint, headers={**self.headers, "X-EditorLM-Client-Version": "2.2.18"}, json=payload)
                 self.assertEqual(old.status_code, 409)
                 current = self.client.post(endpoint, headers=self.headers, json=payload)
                 self.assertEqual(current.status_code, 200)
-                self.assertIn("excludedSources", current.json()["body"])
-                self.assertIn("no_eligible_candidates", current.json()["body"])
+                self.assertIn("exclusions" if endpoint.endswith("tools/get") else "excludedSources", current.json()["body"])
+                self.assertIn("No eligible candidates" if endpoint.endswith("tools/get") else "no_eligible_candidates", current.json()["body"])
 
     def test_status_record_contract_is_client_gated(self):
         with patch("app.authorize_skill_request", new=AsyncMock()):
             for endpoint, payload in [
-                ("/v1/project-tools/get", {"host": "codex", "platform": "windows"}),
-                ("/v1/project-tools/get", {"host": "claude-code", "platform": "windows"}),
+                ("/v1/project-tools/get", {"host": "codex", "platform": "windows", "topic": "source-records"}),
+                ("/v1/project-tools/get", {"host": "claude-code", "platform": "windows", "topic": "source-records"}),
                 ("/v1/skills/get", {"name": "editorlm-corpus"}),
                 ("/v1/skills/get", {"name": "editorlm-source-processing"}),
             ]:
@@ -235,15 +240,15 @@ class ManagedContextTests(unittest.TestCase):
                 self.assertNotIn("body", old.json())
                 current = self.client.post(endpoint, headers=self.headers, json=payload)
                 self.assertEqual(current.status_code, 200)
-                self.assertIn("refresh", current.json()["body"])
-                self.assertIn("detail", current.json()["body"])
+                self.assertIn("scoped status" if endpoint.endswith("tools/get") else "refresh", current.json()["body"])
+                self.assertIn("Record detail" if endpoint.endswith("tools/get") else "detail", current.json()["body"])
                 self.assertNotIn("editorlm_get_source_record", current.json()["body"])
 
     def test_visual_review_unification_is_gated_and_has_no_retired_tool_calls(self):
         with patch("app.authorize_skill_request", new=AsyncMock()):
             for endpoint, payload in [
-                ("/v1/project-tools/get", {"host": "codex", "platform": "windows"}),
-                ("/v1/project-tools/get", {"host": "claude-code", "platform": "windows"}),
+                ("/v1/project-tools/get", {"host": "codex", "platform": "windows", "topic": "pdf-review"}),
+                ("/v1/project-tools/get", {"host": "claude-code", "platform": "windows", "topic": "pdf-review"}),
                 ("/v1/skills/get", {"name": "editorlm-source-processing"}),
                 ("/v1/skills/get", {"name": "editorlm-resolve-unclear-sources"}),
             ]:
@@ -254,18 +259,18 @@ class ManagedContextTests(unittest.TestCase):
                 self.assertEqual(current.status_code, 200)
                 for removed in ("editorlm_get_source_visual_review", "editorlm_submit_source_visual_review"):
                     self.assertNotIn(removed, current.json()["body"])
-                self.assertIn("nextCursor", current.json()["body"])
+                self.assertIn("queue returns one row per page" if endpoint.endswith("tools/get") else "nextCursor", current.json()["body"])
 
     def test_linked_image_routes_reach_both_hosts_and_the_composed_processing_skill(self):
         with patch("app.authorize_skill_request", new=AsyncMock()):
             for host in ("codex", "claude-code"):
                 response = self.client.post("/v1/project-tools/get", headers=self.headers,
-                                            json={"host": host, "platform": "windows"})
+                                            json={"host": host, "platform": "windows", "topic": "coverage-and-proposals"})
                 self.assertEqual(response.status_code, 200)
                 body = response.json()["body"]
-                self.assertIn('reviewMethod: "source_coverage"', body)
-                self.assertIn("Missing or changed retained evidence", body)
-                self.assertIn("cannot be submitted as OCR/page-review decisions", body)
+                self.assertIn("Coverage gaps and fallbacks", body)
+                self.assertIn("retained evidence", body)
+                self.assertIn("not OCR or page-review decisions", body)
             response = self.client.post("/v1/skills/get", headers=self.headers,
                                         json={"name": "editorlm-source-processing"})
             self.assertEqual(response.status_code, 200)
@@ -304,6 +309,21 @@ class ManagedContextTests(unittest.TestCase):
             for payload in ({"project": "private source text"}, {"host": "unknown"}, {"capabilities": [{"id": "medical.il-disability", "version": "1.4.0"}] * 2}):
                 result = self.client.post("/v1/project-workflow/get", headers=self.headers, json=payload)
                 self.assertEqual(result.status_code, 400)
+
+    def test_topic_delivery_is_exact_and_unknown_topics_are_not_masked(self):
+        with patch("app.authorize_skill_request", new=AsyncMock()):
+            result = self.client.post("/v1/project-tools/get", headers=self.headers,
+                                      json={"host": "codex", "platform": "windows", "topic": "pdf-review"})
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(result.json()["topic"], "pdf-review")
+            self.assertIn("# Topic: PDF review", result.json()["body"])
+            unknown = self.client.post("/v1/project-tools/get", headers=self.headers,
+                                       json={"host": "codex", "platform": "windows", "topic": "unknown-topic"})
+            self.assertEqual(unknown.status_code, 404)
+            self.assertEqual(unknown.json()["error"], "project_tool_guide_topic_unknown")
+            malformed = self.client.post("/v1/project-tools/get", headers=self.headers,
+                                         json={"host": "codex", "platform": "windows", "topic": "bad_topic"})
+            self.assertEqual(malformed.status_code, 400)
 
 
 if __name__ == "__main__":

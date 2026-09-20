@@ -11,6 +11,7 @@ import { publicError } from "../src/shared/publicError.js";
 test("managed compatibility floors accept the assembled release and newer bodies without pinning a catalog", () => {
   const manifest = JSON.parse(readFileSync("gateway/skill-service/manifest.json", "utf8"));
   const versions: Record<string, string> = { workflow: manifest.projectWorkflow.version, guide: manifest.projectToolGuide.version,
+    "guide-topic": manifest.projectToolGuide.topics["pdf-review"].version,
     ...Object.fromEntries(Object.entries(manifest.skills).map(([name, entry]: [string, any]) => [name, entry.version])) };
   for (const [name, floor] of Object.entries(managedContentMinimumVersions)) {
     assert.ok(versions[name], name);
@@ -30,7 +31,7 @@ for (const kind of ["workflow", "guide", "editorlm-source-processing", "editorlm
     const options = { serviceUrl: "https://skills.editorlm.example", sessionProvider: { getActiveAccessToken: async () => "fixture-token" },
       fetchImplementation: async () => {
         calls++;
-        return new Response(JSON.stringify({ name: kind, version, minimumClientVersion, body,
+        return new Response(JSON.stringify({ name: kind, topic: kind === "guide" ? null : undefined, version, minimumClientVersion, body,
           sha256: createHash("sha256").update(body).digest("hex"), requestId: request.requestId,
           expiresAt: new Date(Date.now() + 60000).toISOString(), context: { host: request.host, capabilities: [] }, droppedCapabilities: [] }),
           { headers: { "Content-Type": "application/json" } });

@@ -240,7 +240,7 @@ export async function submitSourceCoverage(root: string, source: string, request
       coverage: c, coverageSubmissions: { ...p.coverageSubmissions },
       ...(derivative ? { derivatives: [...(p.derivatives ?? []), derivative] } : {}),
       characterCount: canonical.length, lineCount: canonical ? canonical.replace(/\n$/, "").split("\n").length : 0, estimatedTokenCount: Math.ceil(canonical.length / 4) };
-    if (([5, 6, 7].includes(map.schemaVersion) || p.pdfInventoryVersion === 2) && p.visualCoverage) record.lastProcessed.visualCoverage = {
+    if (([5, 6, 7].includes(map.schemaVersion) || p.pdfInventoryVersion === 3) && p.visualCoverage) record.lastProcessed.visualCoverage = {
       ...p.visualCoverage, canonicalTextSha256: c.canonicalTextSha256, locationMapSha256: c.locationMapSha256,
     };
     if (p.sourceContainer === "xlsx") record.lastProcessed.xlsxInventoryBinding = {

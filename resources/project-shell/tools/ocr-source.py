@@ -42,6 +42,10 @@ class SourceRegistrationPending(ValueError):
     code = 'source_registration_pending'
 
 
+class SourceReviewRouteConflict(ValueError):
+    code = 'source_review_route_conflict'
+
+
 def utc_now():
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
@@ -483,6 +487,139 @@ def registered_ocr_manifest(project_root, record):
     except FileNotFoundError: return None
 
 
+def preflight_review_routes(project_root, relative_path, record, page_inputs, vision_pages, explicit_pages):
+    """Read-only safety check under the caller's source lock, before runtime/render/write.
+
+    A route change is not a review operation. Unchanged selectable text has a
+    narrow explicit-page exception. Empty, undecided vision preparation may be
+    abandoned for OCR only after checking its retained and published evidence.
+    """
+    binding = source_content_binding(record)
+    published, pending = record.get('lastProcessed') or {}, record.get('ocrPending') or {}
+    has_canonical = any(published.get(key) for key in ('parsedTextPath', 'locationMapPath', 'canonicalTextSha256'))
+    has_canonical = has_canonical or published.get('kind') not in (None, 'metadata-recorded')
+    pointer = pending.get('reviewQueuePath') or published.get('ocrManifestPath')
+    previous, decisions, queued = {}, {}, set()
+    if pointer:
+        try:
+            path = registered_ocr_manifest(project_root, record)
+            if path is None: raise ValueError('missing manifest')
+            manifest = json.loads(path.read_text(encoding='utf-8'))
+            if (not isinstance(manifest, dict) or manifest.get('sourceBinding') != binding or manifest.get('sourceFingerprint') != record['sourceSha256']
+                    or manifest.get('sourcePath') != relative_path or manifest.get('processorVersion') not in REUSABLE_OCR_PROCESSOR_VERSIONS):
+                raise ValueError('invalid manifest identity')
+            pages = manifest['pages']
+            if (not isinstance(pages, list) or len(pages) != len(page_inputs)
+                    or any(not isinstance(p, dict) or type(p.get('page')) is not int or p['page'] != i
+                    or p.get('mode') not in ('ocr', 'selectable', 'agent-vision') for i, p in enumerate(pages, 1))):
+                raise ValueError('invalid page inventory')
+            previous = {p['page']: p for p in pages}
+            decisions = read_corrections(path.parent / 'corrections.jsonl')
+            try:
+                queue = json.loads((path.parent / 'review-queue.json').read_text(encoding='utf-8'))
+            except FileNotFoundError:
+                # A same-mode recovery can rebuild this derived queue from the
+                # bound manifest and decisions. It cannot authorize a route change.
+                if any(previous[n]['mode'] != ('agent-vision' if n in vision_pages else 'selectable' if selectable_is_usable(t) else 'ocr') for n, t in page_inputs):
+                    raise ValueError('missing queue for route change')
+            else:
+                if not isinstance(queue, dict) or queue.get('sourceBinding') != binding:
+                    raise ValueError('invalid queue identity')
+                if (not isinstance(queue.get('items'), list) or any(not isinstance(item, dict)
+                        or not isinstance(item.get('id'), str) or not item['id'] for item in queue['items'])):
+                    raise ValueError('invalid queue items')
+                queued = {item['id'] for item in queue['items']}
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            raise SourceReviewRouteConflict('Stored OCR review decisions are missing or lack valid metadata; preserve the canonical text and restore the review metadata before rerunning OCR.') from error
+
+    native_baselines, conflicts = {}, []
+    canonical = None
+    def canonical_page(number, expected_kind=None):
+        nonlocal canonical
+        if canonical is None:
+            text_path = existing_project_path(project_root, published['parsedTextPath'])
+            map_path = existing_project_path(project_root, published['locationMapPath'])
+            mapping = json.loads(map_path.read_text(encoding='utf-8'))
+            if (not isinstance(mapping, dict) or published.get('sourceSha256') != record['sourceSha256'] or mapping.get('sourceSha256') != record['sourceSha256']
+                    or mapping.get('sourcePath') != relative_path or file_fingerprint(text_path) != published.get('canonicalTextSha256')
+                    or file_fingerprint(map_path) != published.get('locationMapSha256')
+                    or mapping.get('canonicalTextSha256') != published.get('canonicalTextSha256')):
+                raise ValueError('invalid canonical identity')
+            if not isinstance(mapping.get('entries'), list) or any(not isinstance(entry, dict) for entry in mapping['entries']):
+                raise ValueError('invalid canonical entries')
+            canonical = (text_path.read_text(encoding='utf-8').splitlines(), mapping['entries'])
+        lines, entries = canonical
+        entries = [e for e in entries if e.get('sourceLocation') == f'page[{number}]'
+                   and e.get('kind') not in ('pdf-appearance-review', 'alternative-result')]
+        if not entries and expected_kind is None: return ''
+        allowed_kinds = (expected_kind,) if expected_kind else ('pdf-page', 'pdf-selectable')
+        if len(entries) != 1 or entries[0].get('kind') not in allowed_kinds:
+            raise ValueError('not unchanged native text')
+        entry = entries[0]; start, end = entry.get('parsedTextLineStart'), entry.get('parsedTextLineEnd')
+        if type(start) is not int or type(end) is not int or not 1 <= start <= end <= len(lines):
+            raise ValueError('invalid canonical page range')
+        return '\n'.join(lines[start - 1:end])
+
+    for number, selected in page_inputs:
+        mode = 'agent-vision' if number in vision_pages else 'selectable' if selectable_is_usable(selected) else 'ocr'
+        old = previous.get(number)
+        item_id = f'page-{number:04d}'
+        if old and old['mode'] == mode:
+            if old.get('nativeTextBaseline') is not None:
+                baseline = old['nativeTextBaseline']
+                if (mode != 'agent-vision' or not isinstance(baseline, dict) or baseline.get('kind') != 'pdf-selectable'
+                        or baseline.get('sha256') != hashlib.sha256((selected.strip() + '\n').encode('utf-8')).hexdigest()):
+                    conflicts.append(number)
+                else: native_baselines[number] = baseline
+            continue
+        if old and old['mode'] == 'agent-vision' and mode == 'ocr':
+            try:
+                if item_id in decisions or 'nativeTextBaseline' in old:
+                    raise ValueError('protected vision evidence')
+                if not (path.parent / 'corrections.jsonl').is_file():
+                    raise ValueError('missing decision log')
+                raw_path = existing_project_path(project_root, old['rawTextPath'])
+                hashes = old.get('artifactHashes')
+                if (not isinstance(hashes, dict) or hashes.get('rawTextPath') != file_fingerprint(raw_path)
+                        or raw_path.read_text(encoding='utf-8').strip()):
+                    raise ValueError('nonempty or unverifiable vision text')
+                if has_canonical and canonical_page(number, 'agent-vision-unreviewed').strip():
+                    raise ValueError('protected canonical vision text')
+                continue
+            except (OSError, ValueError, KeyError, TypeError):
+                conflicts.append(number); continue
+        if old and old['mode'] != 'selectable':
+            # Includes empty OCR already queued and protected unselected vision pages.
+            conflicts.append(number); continue
+        if mode == 'agent-vision' and selectable_is_usable(selected) and number in explicit_pages:
+            try:
+                if item_id in decisions: raise ValueError('protected decision')
+                if has_canonical and clean(canonical_page(number)) != clean(selected):
+                    raise ValueError('canonical page differs from selectable baseline')
+                if old and not has_canonical: raise ValueError('missing canonical baseline')
+                native_baselines[number] = {'kind': 'pdf-selectable',
+                    'sha256': hashlib.sha256((selected.strip() + '\n').encode('utf-8')).hexdigest()}
+                continue
+            except (OSError, ValueError, KeyError, TypeError):
+                conflicts.append(number); continue
+        if old:
+            conflicts.append(number)
+        elif has_canonical and not pointer:
+            # A prior canonical map is evidence too, even before the first OCR manifest.
+            try:
+                prior_text = canonical_page(number)
+                if clean(prior_text) and (mode != 'selectable' or clean(prior_text) != clean(selected)):
+                    raise ValueError('cannot replace canonical text')
+            except (OSError, ValueError, KeyError, TypeError):
+                conflicts.append(number)
+    if conflicts:
+        listed = ', '.join(map(str, conflicts[:20])) + (' ...' if len(conflicts) > 20 else '')
+        review = any(f'page-{number:04d}' in queued - decisions.keys() for number in conflicts)
+        action = 'Review the existing pending queue; do not prepare these pages again.' if review else 'No supported route change is available for these pages; preserve their text and decisions.'
+        raise SourceReviewRouteConflict(f'Review route conflict on pages {listed}. {action}')
+    return native_baselines
+
+
 def process_ocr(project_root, relative_path, original, registry, agent_vision=False, agent_vision_pages=None, selected_languages=DEFAULT_LANGUAGES):
     if registry['sources'].get(relative_path, {}).get('sourceSha256') != file_fingerprint(original):
         raise SourceRegistrationPending('Source is not registered at this content version; wait for local registration before OCR.')
@@ -509,6 +646,8 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
     # Whole-source vision mode still preserves usable selectable pages by default.
     vision_pages = requested_vision_pages if agent_vision_pages else requested_vision_pages & non_selectable_pages
     ocr_pages = non_selectable_pages - vision_pages
+    native_baselines = preflight_review_routes(project_root, relative_path, registry['sources'][relative_path],
+        page_inputs, vision_pages, set(agent_vision_pages or set()))
     if ocr_pages:
         command, tessdata, ocr_engine_version, ocr_runtime_signature = verify_runtime(selected_languages)
     else:
@@ -664,6 +803,8 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
                     "rawTsvPath": relative_artifact(project_root, paths["rawTsv"]),
                     "wordCount": len(words),
                 }
+        if page_number in native_baselines:
+            page_record['nativeTextBaseline'] = native_baselines[page_number]
         page_record['artifactHashes'] = {field: file_fingerprint(existing_project_path(project_root, page_record[field]))
                                          for field in ('rawTextPath', 'rawTsvPath', 'imagePath') if page_record.get(field)}
         item_id = f"page-{page_number:04d}"
@@ -856,6 +997,12 @@ def complete_review(project_root, relative_path, original, registry, publish_pen
             kind = "pdf-selectable"
         elif page["mode"] == "agent-vision":
             kind = "agent-vision-unreviewed"
+            baseline = page.get('nativeTextBaseline')
+            if baseline is not None:
+                if (not isinstance(baseline, dict) or baseline.get('kind') != 'pdf-selectable'
+                        or baseline.get('sha256') != hashlib.sha256(text.encode('utf-8')).hexdigest()):
+                    raise ValueError('Selectable text baseline changed; preserve its provenance before publication.')
+                kind = 'pdf-selectable'
         else:
             kind = "ocr-unreviewed"
         metadata = {}
@@ -910,7 +1057,7 @@ def complete_review(project_root, relative_path, original, registry, publish_pen
             raise ValueError('Source changed during OCR review publication')
         pdf_metadata['pdfInventory'] = inventory
         previous = (registry['sources'].get(relative_path) or {}).get('lastProcessed') or {}
-        if previous.get('pdfInventoryVersion') == 2 and previous.get('sourceSha256') == inventory['sourceSha256']:
+        if previous.get('pdfInventoryVersion') == 3 and previous.get('sourceSha256') == inventory['sourceSha256']:
             try:
                 old_map_path = existing_project_path(project_root, previous['locationMapPath'])
                 old_text_path = existing_project_path(project_root, previous['parsedTextPath'])
@@ -1064,12 +1211,15 @@ def main():
             registry["sources"][relative_path] = {
                 **existing,
                 "format": "pdf" if original.suffix.lower() == ".pdf" else "image",
-                "lastAttempt": {"at": now, "outcome": "failed", "error": str(error)},
+                "lastAttempt": {"at": now, "outcome": "failed", "error": str(error),
+                    **({'errorCode': error.code} if isinstance(error, SourceReviewRouteConflict) else {})},
             }
             save_state(project_root, registry, {
                 "at": now, "operation": "ocr-review-completion" if args.complete_review else ("agent-vision-preparation" if args.agent_vision else ("mixed-readable-text-preparation" if args.agent_vision_pages else "ocr-extraction")),
                 "relativePath": relative_path, "outcome": "failed", "error": str(error),
             })
+            if isinstance(error, SourceReviewRouteConflict):
+                raise SystemExit(f"EDITORLM_DIAGNOSTIC {error.code}\n{error}") from None
             raise SystemExit(f"EditorLM OCR failed: {error}") from error
 
 

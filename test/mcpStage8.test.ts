@@ -170,10 +170,14 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
     "editorlm_manage_capabilities", "editorlm_add_ocr_language",
     "editorlm_project_status", "editorlm_quote_embedding", "editorlm_embed_sources",
     "editorlm_embedding_status", "semantic_search_sources", "editorlm_open_project_file",
-    "editorlm_read_source_text", "editorlm_correct_source_text", "editorlm_update_source_record", "editorlm_get_source_processing_status", "editorlm_submit_source_coverage", "editorlm_extract_source", "editorlm_start_source_ocr", "editorlm_get_source_review_queue", "editorlm_open_source_page", "editorlm_get_rendered_source_page", "editorlm_submit_source_page_review", "editorlm_complete_source_review", "editorlm_update_corpus_map", "editorlm_build_evidence_pdf", "editorlm_check_references", "editorlm_finalize_document", "editorlm_finalize_word",
+    "editorlm_read_source_text", "editorlm_get_source_line_metadata", "editorlm_correct_source_text", "editorlm_update_source_record", "editorlm_get_source_processing_status", "editorlm_submit_source_coverage", "editorlm_extract_source", "editorlm_start_source_ocr", "editorlm_get_source_review_queue", "editorlm_open_source_page", "editorlm_get_rendered_source_page", "editorlm_submit_source_page_review", "editorlm_complete_source_review", "editorlm_update_corpus_map", "editorlm_build_evidence_pdf", "editorlm_check_references", "editorlm_finalize_document", "editorlm_finalize_word",
     "get_project_workflow", "get_project_tool_guide", "get_skill",
   ]);
   const skillTool = listed.result?.tools?.find((tool) => tool.name === "get_skill");
+  const metadataTool = listed.result?.tools?.find(tool => tool.name === "editorlm_get_source_line_metadata");
+  assert.deepEqual(metadataTool?.inputSchema?.properties?.detail, {
+    type: "string", enum: ["full", "links"], default: "full",
+  });
   const statusTool = listed.result?.tools?.find(tool => tool.name === "editorlm_get_source_processing_status");
   assert.deepEqual(statusTool?.inputSchema?.properties?.detail, {
     type: "string", enum: ["summary", "record"], default: "summary",
@@ -186,6 +190,15 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
   assert.match(JSON.stringify(projectTool), /processedSources counts completed sources; embeddableSources counts current usable canonical text/);
   const searchTool = listed.result?.tools?.find(tool => tool.name === "semantic_search_sources");
   assert.match(JSON.stringify(searchTool), /partialSources/);
+  // Follow-up 05a: single-tool contracts restored from the trimmed tool guide live in the descriptions.
+  const toolJson = (name: string) => JSON.stringify(listed.result?.tools?.find(tool => tool.name === name));
+  assert.match(toolJson("editorlm_read_source_text"), /Check the returned text provenance and any superseded correction before reuse/);
+  assert.match(toolJson("editorlm_manage_capabilities"), /While a selected agent installation is pending, other package changes \(including OCR languages\) are refused until it is retried or explicitly deselected/);
+  assert.match(toolJson("editorlm_add_ocr_language"), /Refused while a selected agent installation is pending until it is retried or explicitly deselected/);
+  assert.match(toolJson("editorlm_submit_source_coverage"), /Reuse the same submission_id only for an identical retry while the published revision is still current/);
+  assert.match(toolJson("editorlm_submit_source_page_review"), /Copy reviewRevision from the current review queue; it changes after renames and republication/);
+  assert.match(toolJson("editorlm_get_source_review_queue"), /continue until it is null even when a page holds only proposals/);
+  assert.match(toolJson("editorlm_get_source_review_queue"), /optionalSuggestions\.offeredPageCount for one combined proposal per source/);
   assert.doesNotMatch(JSON.stringify(searchTool), /may refresh source records/);
   assert.deepEqual(quoteTool?.inputSchema?.properties?.mode, {
     type: "string", enum: ["estimate", "quote"], default: "quote",

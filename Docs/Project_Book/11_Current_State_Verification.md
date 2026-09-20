@@ -23,7 +23,7 @@ This chapter records why the book can be used as the current-state entry point: 
 | Extension version | `package.json` = 2.4.1 |
 | Managed skill catalog | `gateway/skill-service/manifest.json`: `skillCatalogRevision` 147, `workflow/WORKFLOW.md` 1.0.22, `tool-guide/TOOL_GUIDE.md` 1.0.87, sixteen skills, manifest `minimumClientVersion` 2.1.11 (workflow, tool guide and most skills require 2.3.1) |
 | Managed skills | `gateway/skill-service/skills/`: corpus, draft, embedding, evidence-packet, evidence-review, finalize (with the included `hebrew-docx.md`, `hebrew-html.md` and `docx-templates.md` references), github-projects, handwriting-transcription, medical-committee-argument, medical-evidence-classification, plan, project-subject, research, resolve-unclear-sources, review, source-processing |
-| MCP surface | `src/mcp/server.ts`: 24 `editorlm_*` tools plus `get_skill`, `get_project_workflow`, `get_project_tool_guide`, `semantic_search_sources`, and `search_impairment_schedule` with the medical capability — 29 tools with medical, 28 without |
+| MCP surface | `src/mcp/server.ts`: 25 `editorlm_*` tools plus `get_skill`, `get_project_workflow`, `get_project_tool_guide`, `semantic_search_sources`, and `search_impairment_schedule` with the medical capability — 30 tools with medical, 29 without |
 | Managed Python tools | 25 files under `resources/project-shell/tools/` |
 | Registry and index contracts | Registry schema 2 (`src/shared/sourceState.ts`, `src/sources/sourceRegistry.ts`); embedding index schema 8 (`src/embedding/models.ts`) |
 | Capability releases | `gateway/skill-service/capability-releases/`: `editorlm.core`, `provider.codex`, `provider.claude-code`, `medical.il-disability`, `ocr.fra`, each at 1.4.0 and 2.1.0 |
@@ -168,7 +168,7 @@ Stage numbers are historical labels; they never appear in user-facing text, skil
 | 8 | Embeddings and Semantic Retrieval | Local chunking, SQLite Float32 index, exact cosine search, quotes and recovery, allowance warnings, typed page-aware indexing. |
 | 9 | Planning, Drafting, Verification and Delivery | Plan, Draft, Review and Finalize skills, Hebrew DOCX generation, structural validation, template routing, evidence packets. |
 | 10 | OCR and Agent-Reviewed Text | Windows Tesseract runtime, per-page selectable/OCR/vision routing, review queue with confidence thresholds, canonical publication. |
-| 11 | Directed Document Retrieval | Never implemented; relocated to `Docs/Future_Plans/11_Directed_Document_Retrieval_for_Evidence_Gaps.md`. |
+| 11 | Directed Document Retrieval | Withdrawn; external documents are retrieved by the agent host's own tools under the `research` skill's approval rule and saved under `sources/`. Plan archived. |
 | 12 | Evaluation, Privacy and Packaging | Standing release-gate procedure (now Chapter 8), not a completing stage. |
 | 13 | Server Skills and Protected Hosted Assets | Managed service delivering complete skill bodies through `get_skill`; native envelopes; local bodies removed. |
 | 14 | Production Deployment and Operations | Hosting, distribution, monitoring; delivered within the Accounts track (relocated to the Accounts_and_Billing series as its document 14). |
@@ -200,8 +200,8 @@ Stage numbers are historical labels; they never appear in user-facing text, skil
 | 10 | Summary Waiver Policy | `summaryRequirement` record; managed, law and user origins; regulations route. |
 | 11 | Parallel OCR | Serial-OCR obligation removed; overlap of separate approved sources permitted as guidance only. |
 | 12 | Managed Skill Guidance Cleanup | Agent-method guidance and tool-schema duplication removed; product contracts and progressive review kept. |
-| 13 | Subagents and Parallel Processing | Not implemented; relocated to `Docs/Future_Plans/13_Subagents_and_Parallel_Processing.md` with the feasibility evidence. |
-| 14 | Model Routing | Not implemented; folded into `Docs/Future_Plans/Open_Technical_Decisions.md`. |
+| 13 | Subagents and Parallel Processing | Superseded by the owner's decision that delegation and parallel work are the agent's own choice (`WORKFLOW.md` 1.0.21); plan archived. |
+| 14 | Model Routing | Dropped; model selection stays with the agent host. Proposal archived. |
 | 15 | Draft Readiness Gate | Request-level readiness check before writing, outline sufficiency, deferred actions in the work log; superseded in part by the once-per-request review notice of the Corrections plan. |
 | 16 | PPTX Source Processing | Typed slide/component extraction with the shared visual schema; render-only candidates. |
 | 17 | Jupyter/Colab Notebooks | Notebook extraction (`notebook_source.py`): cells never executed, output and image limits, cell locations. |
@@ -263,7 +263,7 @@ One line per version with a release record. Version numbers absent from the tabl
 | 2.2.48 | Tool reorganization release: consolidated MCP tool catalog (core tools plus the optional medical tool), managed catalog with matching workflow, guide and skills, client rejects obsolete managed bodies; native Render auto-deploy after CI adopted. |
 | 2.2.49 | Review corrections: OCR text provenance, read-only source text access, legacy CSV/RTF coverage rejection, PDF inventory gates, DOCX inventory metadata, Pandoc version parsing, rendering diagnostics, consolidated XLSX guidance. |
 | 2.3.0 | Version milestone on the 2.2.49 implementation. |
-| 2.3.1 (working version) | Automatic source parsing (processing queue, state publication, canonical-text readiness, source identity and operation registry, reconciliation, embedding maintenance with stored scopes) and the Corrections plan; 24 `editorlm_*` MCP tools plus `get_skill`, `get_project_workflow`, `get_project_tool_guide`, `semantic_search_sources` and the optional `search_impairment_schedule`; managed catalog revision 146, `WORKFLOW.md` 1.0.21, `TOOL_GUIDE.md` 1.0.86. |
+| 2.3.1 (working version) | Automatic source parsing (processing queue, state publication, canonical-text readiness, source identity and operation registry, reconciliation, embedding maintenance with stored scopes) and the Corrections plan; 25 `editorlm_*` MCP tools plus `get_skill`, `get_project_workflow`, `get_project_tool_guide`, `semantic_search_sources` and the optional `search_impairment_schedule`; `editorlm_read_source_text` returns compact numbered text and `editorlm_get_source_line_metadata` resolves citation locations, including a links-only detail mode; managed catalog revision 153, `WORKFLOW.md` 1.0.23, `TOOL_GUIDE.md` 1.1.2. |
 
 | 2.4.0 | Windows beta release of automatic source parsing, approved completion/embedding maintenance and the accumulated identity, visual-review and retrieval corrections. Skills improvement proposals remain unimplemented. |
 
@@ -313,3 +313,13 @@ One line per version with a release record. Version numbers absent from the tabl
 - VSIX isolated module/tokenizer checks and Windows installer compilation passed; packaged panel code matches the compiled tested files.
 - `editorlm-2.4.3.vsix`: SHA-256 `6197b5b30cb477bbab278f838660e6b4739d418246fd64597f6281b7459fcf38`.
 - `EditorLM-Setup-2.4.3.exe`: SHA-256 `aa11c8c6d87cb9da98b49b4586781d7943083c0b648442ef8c51063880d6308a`.
+
+## Unreleased working-tree verification — scan and review safety, MCP envelope
+
+- Repair plans 01–03 are implemented and locally verified: PDF inventory v3 / `pdf:5`, contained ImageMask scan classification, pre-write route rejection and preserved native-text provenance. The generic response-envelope change passes dual-host server tests and the approved synthetic delivery experiment through Codex CLI 0.151.0 exec: two complete single-body results match the raw MCP envelopes exactly in model-bound rollout output blocks.
+- Full `npm test`: 854 passed, zero failed, four environment-dependent skips (858 total). Windows DPAPI tests required execution outside the restricted sandbox; service tests used the existing `.test-runtime` Python. No dependencies were installed. A later focused run of 19 tests also passed after additional geometry coverage and size diagnostics.
+- Actual local Tesseract OCR on isolated copies of both Osmo PDFs: 111/185 pages, 11/14 OCR-review pages, zero appearance obligations; rejected route changes retained all protected artifacts. Read-only historical checks covered all 25 flagged pages. Osmo 13 was not modified.
+- Guidance source versions: catalog 150, source-processing 1.0.109, tool guide 1.0.89. No package version increment, build of installers, installation or cloud deployment occurred. These changes are not included in the already-packaged 2.4.3 binaries above.
+- Tool-policy follow-up: catalog 154, Tool Policy and Topic Index 1.1.3 and six topic bodies (follow-up 05a restorations included) are implemented locally; package source is 2.4.4. Service health/smoke and client/MCP tests cover the optional topic contract. No installer or cloud deployment was produced.
+- Detailed evidence, measured layers and reproduction harnesses: [Implementation 01–03 verification](../Corrections/Implementation_01_03_Verification.md). Plan 04 is also implemented locally: compact numbered source text, version-required line metadata and the shared 9,500-token guard. Focused source/MCP/registration tests and the managed-skill store test pass; this is not a packaged release. Plans 05 and later remain separate work.
+- Review follow-up: empty, hash-verified and undecided vision preparation may return to OCR without a native baseline or canonical page text; protected pages still reject the whole request. 28 focused Python tests and both real-worker tests passed; summary and record diagnostics both retain page numbers. The later combined worktree run had one unrelated Tool Guide JSON-order failure, and concurrent source-text changes subsequently blocked compilation; the original green result above is not a claim about that later state. See the verification report for the boundary. No release was produced by this follow-up.

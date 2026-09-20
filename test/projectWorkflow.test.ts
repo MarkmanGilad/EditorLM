@@ -1405,9 +1405,17 @@ test("Stage 10 OCR uses an exact 20-percent content threshold and parses literal
     const parsed = await readFile(join(root, ...registry.sources["sources/threshold.png"].lastProcessed.parsedTextPath.split("/")), "utf8");
     assert.doesNotMatch(parsed, /Visual OCR review/);
 
-    await runOcrSource(root, "sources/threshold.png", false, undefined, false, "1");
+    const preserved = registry.sources["sources/threshold.png"].lastProcessed;
+    await assert.rejects(runOcrSource(root, "sources/threshold.png", false, undefined, false, "1"), /source_review_route_conflict/);
+    const rejected = JSON.parse(await readFile(join(root, ".editorlm/state/source-registry.json"), "utf8"));
+    assert.equal(rejected.sources["sources/threshold.png"].lastAttempt.errorCode, "source_review_route_conflict");
+    assert.deepEqual(rejected.sources["sources/threshold.png"].lastProcessed, preserved);
+    // Vision preparation remains supported for a different, unprocessed source.
+    const visionSource = "sources/vision.png";
+    await execFileAsync("python", ["-c", "from PIL import Image; import sys; Image.new('RGB',(501,300),'white').save(sys.argv[1])", join(root, visionSource)]);
+    await runOcrSource(root, visionSource, false, undefined, false, "1");
     registry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8"));
-    const visionPending = registry.sources["sources/threshold.png"].ocrPending;
+    const visionPending = registry.sources[visionSource].ocrPending;
     const visionQueue = JSON.parse(await readFile(join(root, ...visionPending.reviewQueuePath.split("/")), "utf8"));
     assert.deepEqual(visionQueue.items[0].reasons, ["agent-vision-transcription"]);
     await writeFile(
@@ -1415,14 +1423,14 @@ test("Stage 10 OCR uses an exact 20-percent content threshold and parses literal
       `${JSON.stringify({ sourceBinding: visionQueue.sourceBinding, itemId: "page-0001", status: "corrected", reviewedText: "Visually reviewed complete page." })}\n`,
       "utf8",
     );
-    await runOcrSource(root, "sources/threshold.png", true);
+    await runOcrSource(root, visionSource, true);
     registry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8"));
-    const visuallyReviewed = await readFile(join(root, ...registry.sources["sources/threshold.png"].lastProcessed.parsedTextPath.split("/")), "utf8");
+    const visuallyReviewed = await readFile(join(root, ...registry.sources[visionSource].lastProcessed.parsedTextPath.split("/")), "utf8");
     assert.match(visuallyReviewed, /Visual review completed: page transcribed against the original/);
 
-    await runOcrSource(root, "sources/threshold.png", false, undefined, false, "1");
+    await runOcrSource(root, visionSource, false, undefined, false, "1");
     registry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8"));
-    const repeatedVisionRecord = registry.sources["sources/threshold.png"];
+    const repeatedVisionRecord = registry.sources[visionSource];
     assert.equal(repeatedVisionRecord.ocrPending, undefined);
     assert.equal(repeatedVisionRecord.lastAttempt.outcome, "processed");
     const repeatedVisionQueue = JSON.parse(await readFile(join(root, repeatedVisionRecord.lastProcessed.ocrManifestPath.replace(/manifest\.json$/, "review-queue.json")), "utf8"));
@@ -1626,7 +1634,7 @@ test("Stage 10 routes individual scanned pages through OCR or agent vision in on
     ].join(";"), selectablePath, blankPath, sourcePath]);
     const environment = await fakeOcrEnvironment(root, true);
 
-    await runOcrSource(root, "sources/mixed-routing.pdf", false, environment);
+    await runOcrSource(root, "sources/mixed-routing.pdf", false, environment, false, "2");
     await runOcrSource(root, "sources/mixed-routing.pdf", false, environment, false, "2");
 
     const registry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8"));
@@ -1638,7 +1646,7 @@ test("Stage 10 routes individual scanned pages through OCR or agent vision in on
     assert.deepEqual(queue.items.map((item: { page: number }) => item.page), [2, 3]);
     assert.deepEqual(queue.items[0].reasons, ["agent-vision-transcription"]);
     const log = await readFile(environment.FAKE_TESSERACT_LOG!, "utf8");
-    assert.equal((log.match(/ txt tsv$/gm) ?? []).length, 2, "the unchanged OCR page is reused after routing discovery");
+    assert.equal((log.match(/ txt tsv$/gm) ?? []).length, 1, "the unchanged OCR page is reused on same-mode continuation");
   } finally {
     await rm(root, { recursive: true, force: true });
   }

@@ -14,6 +14,30 @@ with tempfile.TemporaryDirectory() as directory:
   return JSON.parse(result.stdout);
 }
 
+test("PDF scan evidence binds a unique base and all stencil occurrences to the physical page", async () => {
+  const result = await promisify(execFile)("python", ["-B", "-c", `import sys,tempfile,json
+sys.path[:0]=['test','resources/project-shell/tools']
+from pdf_multilayer_scan_test import multilayer_fixture
+from pdf_source import inventory_pdf
+with tempfile.TemporaryDirectory() as directory:
+ print(json.dumps(inventory_pdf(multilayer_fixture(directory))))`]);
+  const value = JSON.parse(result.stdout);
+  assert.equal(validPdfPageInventory(value, value.sourceSha256), true);
+  for (const mutate of [
+    (v: any) => delete v.pages[0].scanEvidence,
+    (v: any) => v.pages[0].scanEvidence.maskElementIds.pop(),
+    (v: any) => v.pages[0].scanEvidence.maskElementIds.push(v.pages[0].scanEvidence.baseElementId),
+    (v: any) => v.images[1].imageMaskStatus = "false",
+    (v: any) => v.images[1].pageNumber = 2,
+    (v: any) => v.images[1].visiblePolygon[0] = [-100, -100],
+    (v: any) => v.images[0].visiblePolygon = [[20, 30], [30, 30], [30, 40], [20, 40]],
+    (v: any) => v.images.push(v.images[1]),
+  ]) {
+    const invalid = structuredClone(value); mutate(invalid);
+    assert.equal(validPdfPageInventory(invalid, invalid.sourceSha256), false);
+  }
+});
+
 test("PDF queue projection keeps one row per physical page and separates OCR from appearance", async () => {
   const value = await inventory(), original = structuredClone(value);
   assert.equal(validPdfPageInventory(value, value.sourceSha256), true);

@@ -7,11 +7,13 @@ import type { SkillGatewaySessionProvider } from "./skillGatewayClient.js";
 
 export interface ProjectToolGuideGatewayRequest extends ManagedProjectContext {
   platform: "windows" | "macos" | "linux";
+  topic?: string;
   clientVersion: string;
   requestId: string;
 }
 
 export interface ProjectToolGuideGatewayResult {
+  topic: string | null;
   version: string;
   minimumClientVersion: string;
   sha256: string;
@@ -55,25 +57,27 @@ export class ProjectToolGuideGatewayClient {
   }
 
   private send(request: ProjectToolGuideGatewayRequest, token: string): Promise<Response> {
-    return managedContentFetch(this.fetchImplementation, this.endpoint, { method: "POST", ...transportOptions(), headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Cache-Control": "no-store", "X-Client-Request-Id": request.requestId, "X-EditorLM-Client-Version": request.clientVersion }, body: JSON.stringify({ platform: request.platform, ...managedProjectContext(request) }) }, "guidance");
+    return managedContentFetch(this.fetchImplementation, this.endpoint, { method: "POST", ...transportOptions(), headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Cache-Control": "no-store", "X-Client-Request-Id": request.requestId, "X-EditorLM-Client-Version": request.clientVersion }, body: JSON.stringify({ platform: request.platform, ...(request.topic === undefined ? {} : { topic: request.topic }), ...managedProjectContext(request) }) }, "guidance");
   }
 }
 
 function validateRequest(value: ProjectToolGuideGatewayRequest): ProjectToolGuideGatewayRequest {
   if (value.platform !== "windows" && value.platform !== "macos" && value.platform !== "linux") throw new Error("Invalid EditorLM platform.");
+  if (value.topic !== undefined && !/^[a-z][a-z0-9-]{1,40}$/.test(value.topic)) throw new Error("Invalid EditorLM project-tool-guide topic.");
   if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(value.clientVersion)) throw new Error("Invalid EditorLM client version.");
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value.requestId)) throw new Error("Invalid EditorLM project-tool-guide request ID.");
   return { ...value, host: value.host ?? "codex", capabilities: value.capabilities ?? [] };
 }
 
 function validateResponse(value: unknown, request: ProjectToolGuideGatewayRequest): ProjectToolGuideGatewayResult {
-  if (!isRecord(value) || typeof value.version !== "string" || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(value.version) || typeof value.minimumClientVersion !== "string" || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(value.minimumClientVersion) || typeof value.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(value.sha256) || typeof value.body !== "string" || value.body.length === 0 || value.body.length > 131_072 || typeof value.expiresAt !== "string" || !Number.isFinite(Date.parse(value.expiresAt)) || value.requestId !== request.requestId) throw new Error("EditorLM received an invalid project-tool-guide response.");
+  if (!isRecord(value) || (value.topic !== null && (typeof value.topic !== "string" || !/^[a-z][a-z0-9-]{1,40}$/.test(value.topic))) || typeof value.version !== "string" || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(value.version) || typeof value.minimumClientVersion !== "string" || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(value.minimumClientVersion) || typeof value.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(value.sha256) || typeof value.body !== "string" || value.body.length === 0 || value.body.length > 131_072 || typeof value.expiresAt !== "string" || !Number.isFinite(Date.parse(value.expiresAt)) || value.requestId !== request.requestId) throw new Error("EditorLM received an invalid project-tool-guide response.");
   requireReturnedContextWithDrops(value.context, value.droppedCapabilities, request);
   const result = value as unknown as ProjectToolGuideGatewayResult;
+  if (result.topic !== (request.topic ?? null)) throw new Error("EditorLM received a mismatched project-tool-guide topic.");
   if (compareVersions(request.clientVersion, result.minimumClientVersion) < 0) throw new Error("EditorLM received an incompatible project-tool-guide response.");
   if (createHash("sha256").update(result.body, "utf8").digest("hex") !== result.sha256) throw new Error("EditorLM received a project-tool-guide response with an invalid digest.");
   requireFreshManagedBody(result.expiresAt);
-  requireCompatibleManagedContent("guide", result.version);
+  requireCompatibleManagedContent(result.topic === null ? "guide" : "guide-topic", result.version);
   return result;
 }
 

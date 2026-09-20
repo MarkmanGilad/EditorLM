@@ -41,6 +41,7 @@ class ProjectContextRequest(BaseModel):
 
 class ProjectToolGuideRequest(ProjectContextRequest):
     platform: Literal["windows", "macos", "linux"]
+    topic: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9-]{1,40}$")
 
 
 class ScheduleRequest(BaseModel):
@@ -58,8 +59,12 @@ async def health(response: Response) -> dict[str, str]:
         loaded = [store.load(name) for name in store.manifest.get("skills", {})]
         workflow = store.load_project_workflow()
         tool_guide = store.load_project_tool_guide("windows")
+        guide_topics = store.manifest.get("projectToolGuide", {}).get("topics", {})
+        if not isinstance(guide_topics, dict) or not guide_topics:
+            raise RuntimeError("invalid_store")
+        topic_guides = [store.load_project_tool_guide("windows", topic=topic) for topic in guide_topics]
         catalog_version = store.manifest.get("skillCatalogRevision")
-        if not loaded or any(not skill.body for skill in loaded) or not workflow.body or not tool_guide.body or not isinstance(catalog_version, str):
+        if not loaded or any(not skill.body for skill in loaded) or not workflow.body or not tool_guide.body or any(not guide.body for guide in topic_guides) or not isinstance(catalog_version, str):
             raise RuntimeError("invalid_store")
     except (KeyError, OSError, RuntimeError):
         raise HTTPException(503, "service_unavailable") from None
@@ -162,8 +167,10 @@ async def get_project_tool_guide(
     await authorize_skill_request(authorization or "")
     capabilities, accepted, dropped = await authorize_project_context(authorization or "", payload)
     try:
-        guide = store.load_project_tool_guide(payload.platform, capabilities, payload.host)
+        guide = store.load_project_tool_guide(payload.platform, capabilities, payload.host, payload.topic)
     except RuntimeError as error:
+        if str(error) == "project_tool_guide_topic_unknown":
+            raise HTTPException(404, "project_tool_guide_topic_unknown") from None
         raise managed_content_error(error, "project_tool_guide_unavailable") from None
     if version_tuple(client_version or "0.0.0") < version_tuple(guide.minimum_client_version):
         raise HTTPException(409, "client_update_required")
@@ -171,6 +178,7 @@ async def get_project_tool_guide(
     response.headers["Pragma"] = "no-cache"
     expires_at = datetime.now(timezone.utc) + timedelta(minutes=15)
     return {
+        "topic": guide.topic,
         "version": guide.version,
         "context": {"host": payload.host, "capabilities": accepted},
         "droppedCapabilities": dropped,

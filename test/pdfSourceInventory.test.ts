@@ -19,6 +19,16 @@ test('PDF physical inventory keeps raster occurrences, vectors and scanned pages
   assert.match(result.stderr, /OK/);
 });
 
+test('PDF multilayer scan masks satisfy the current contract', async () => {
+  const result = await promisify(execFile)('python', ['-B', '-m', 'unittest', 'discover', '-s', 'test', '-p', 'pdf_multilayer_scan_test.py']);
+  assert.match(result.stderr, /OK/);
+});
+
+test('OCR route changes preserve current text and native provenance', async () => {
+  const result = await promisify(execFile)('python', ['-B', '-m', 'unittest', 'discover', '-s', 'test', '-p', 'ocr_route_preservation_test.py']);
+  assert.match(result.stderr, /OK/);
+});
+
 test('PDF targeted scan geometry and vector proposals satisfy the current contract', async () => {
   const result = await promisify(execFile)('python', ['-B', '-m', 'unittest', 'discover', '-s', 'test', '-p', 'pdf_targeted_review_test.py']);
   assert.match(result.stderr, /OK/);
@@ -29,7 +39,7 @@ test('111 scan pages produce exactly five mandatory OCR items and no blanket app
   const exec = promisify(execFile), source = 'sources/targeted.pdf';
   try {
     await initializeTestProject(root);
-    await exec('python', ['-B', '-c', "import sys;sys.path.insert(0,'test');from pdf_targeted_review_test import scanned_fixture;scanned_fixture(sys.argv[1])", path.join(root, 'sources')]);
+    await exec('python', ['-B', '-c', "import sys;sys.path.insert(0,'test');from pdf_multilayer_scan_test import multilayer_fixture;multilayer_fixture(sys.argv[1],count=111)", path.join(root, 'sources')]);
     await processBasicTextSource(root, source);
     await exec('python', ['-B', path.join(root, '.editorlm/tools/extract-source.py'), '--project-root', root, '--source', source]);
     const service = new ManagedToolService(root, async () => { throw new Error('No provider calls'); });
@@ -149,7 +159,7 @@ test('installed PDF extractor preserves physical inventory and leaves missing te
     assert.equal(map.pdfInventory.images.length, 3);
     assert.deepEqual(map.entries.map((entry: any) => entry.sourceLocation), ['page[1]', 'page[2]']);
     const coverage = p.coverage;
-    assert.equal(coverage.adapter, 'pdf:4');
+    assert.equal(coverage.adapter, 'pdf:5');
     assert.equal(validCoverage(coverage, 'pdf'), true);
     const domain = (id: string) => coverage.domains.find((row: any) => row.id === id);
     assert.deepEqual(domain('text').missingPhysicalPages, [3]);

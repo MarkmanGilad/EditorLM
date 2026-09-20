@@ -52,12 +52,17 @@ def fixture(root, commands, form=False, crop=(20, 30, 580, 760), rotation=0):
 
 
 @contextmanager
-def reviewed_ocr_fixture(status='corrected', rotation=0, publish_review=True, low_words=21, independent_image=False):
+def reviewed_ocr_fixture(status='corrected', rotation=0, publish_review=True, low_words=21, independent_image=False,
+                         commands=None, initial_vision_pages=None, page_count=1):
     spec = importlib.util.spec_from_file_location('ocr_recovery', Path(__file__).resolve().parents[1] / 'resources/project-shell/tools/ocr-source.py')
     ocr = importlib.util.module_from_spec(spec); spec.loader.exec_module(ocr)
     with tempfile.TemporaryDirectory() as directory, ExitStack() as mocks:
         root = Path(directory); (root / 'sources').mkdir()
-        source = fixture(root / 'sources', b'q 100 0 0 100 20 30 cm /I Do Q' if independent_image else b'q 560 0 0 730 20 30 cm /I Do Q')
+        source = fixture(root / 'sources', commands if commands is not None else b'q 100 0 0 100 20 30 cm /I Do Q' if independent_image else b'q 560 0 0 730 20 30 cm /I Do Q')
+        if page_count > 1:
+            writer = PdfWriter(clone_from=source)
+            for _ in range(page_count - 1): writer.add_page(writer.pages[0])
+            writer.write(source); writer.close()
         relative = source.relative_to(root).as_posix()
         words = [{'text': 'word', 'confidence': 69 if i < low_words else 99} for i in range(100)]
         def render(_source, _number, target):
@@ -85,7 +90,7 @@ def reviewed_ocr_fixture(status='corrected', rotation=0, publish_review=True, lo
         registry = dict(empty_source_registry(), sources={relative: dict(create_source_lifecycle(sha), sourceSha256=sha, format='pdf')})
         state = root / '.editorlm/state/source-registry.json'; state.parent.mkdir(parents=True)
         state.write_text(json.dumps(registry))
-        ocr.process_ocr(root, relative, source, registry)
+        ocr.process_ocr(root, relative, source, registry, agent_vision_pages=initial_vision_pages)
         record = registry['sources'][relative]
         correction = dict(sourceBinding=ocr.source_content_binding(record), itemId='page-0001', status=status, textOrigin='original_verified')
         if status == 'corrected': correction['reviewedText'] = 'Verified corrected transcription that must survive recovery.'

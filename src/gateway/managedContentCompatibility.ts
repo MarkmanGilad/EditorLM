@@ -3,6 +3,7 @@
 export const managedContentMinimumVersions: Readonly<Record<string, string>> = {
   workflow: "1.0.18",
   guide: "1.0.74",
+  "guide-topic": "1.0.0",
   "editorlm-corpus": "1.0.14",
   "editorlm-draft": "1.0.17",
   "editorlm-embedding": "1.0.11",

@@ -61,6 +61,7 @@ export const editorLmMcpTools = [
   "editorlm_open_project_file",
   "editorlm_get_source_processing_status",
   "editorlm_read_source_text",
+  "editorlm_get_source_line_metadata",
   "editorlm_check_references",
   "editorlm_correct_source_text",
   "editorlm_update_source_record",

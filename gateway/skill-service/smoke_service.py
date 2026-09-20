@@ -106,6 +106,14 @@ def run_smoke(client, access_token: str, client_version: str, medical_version: s
                 verify_body(value, expected, request_id, now)
                 require(value.get("context") == context and value.get("droppedCapabilities") == [], "smoke_context_mismatch")
                 checks += 1
+            for topic in store.manifest["projectToolGuide"]["topics"]:
+                request_id = str(uuid4())
+                value = fetch_json(client, origin, "/v1/project-tools/get", {**headers, "X-Client-Request-Id": request_id},
+                                   {**context, "platform": "windows", "topic": topic})
+                verify_body(value, store.load_project_tool_guide("windows", ids, host, topic), request_id, now)
+                require(value.get("topic") == topic, "smoke_topic_mismatch")
+                require(value.get("context") == context and value.get("droppedCapabilities") == [], "smoke_context_mismatch")
+                checks += 1
     for name in ("editorlm-project-subject", "editorlm-draft", "editorlm-plan", "editorlm-review",
                  "editorlm-source-processing", "editorlm-medical-committee-argument"):
         request_id = str(uuid4())

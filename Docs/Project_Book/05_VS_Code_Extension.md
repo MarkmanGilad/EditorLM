@@ -254,12 +254,12 @@ All remote clients share `src/gateway/transportPolicy.ts`: `trustedServiceUrl` a
 
 ### Managed-content clients
 
-`skillGatewayClient.ts` (`POST /v1/skills/get`, one allowlisted name), `projectWorkflowGatewayClient.ts` (`/v1/project-workflow/get`) and `projectToolGuideGatewayClient.ts` (`/v1/project-tools/get`, platform `windows`/`macos`/`linux`) send the bearer token, client version and request UUID, validate name, request id, version, body digest, `minimumClientVersion` and freshness, and never cache bodies on disk. `managedContentCompatibility.ts` enforces client-side compatibility floors — the minimum managed body versions this client's tool contract understands (`managed_service_update_required` below them; higher versions always pass):
+`skillGatewayClient.ts` (`POST /v1/skills/get`, one allowlisted name), `projectWorkflowGatewayClient.ts` (`/v1/project-workflow/get`) and `projectToolGuideGatewayClient.ts` (`/v1/project-tools/get`, platform plus optional validated topic) send the bearer token, client version and request UUID, validate name, request id, version, body digest, `minimumClientVersion` and freshness, and never cache bodies on disk. The guide client requires the returned topic to equal the request (`null` for the index). `managedContentCompatibility.ts` enforces client-side compatibility floors — the minimum managed body versions this client's tool contract understands (`managed_service_update_required` below them; higher versions always pass):
 
 | Body | Floor | Body | Floor |
 | --- | --- | --- | --- |
 | `workflow` | 1.0.18 | `editorlm-finalize` | 1.0.23 |
-| `guide` | 1.0.74 | `editorlm-handwriting-transcription` | 1.0.6 |
+| `guide` | 1.0.74 | `guide-topic` | 1.0.0 |
 | `editorlm-corpus` | 1.0.14 | `editorlm-medical-committee-argument` | 1.1.23 |
 | `editorlm-draft` | 1.0.17 | `editorlm-medical-evidence-classification` | 1.1.27 |
 | `editorlm-embedding` | 1.0.11 | `editorlm-plan` | 1.0.17 |

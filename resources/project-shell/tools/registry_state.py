@@ -308,7 +308,7 @@ def pending_completion_note(root, source, record):
             if file_fingerprint(target) != processed.get('locationMapSha256'): raise ValueError('Changed map')
             mapping = json.loads(target.read_text(encoding='utf-8'))
         domains = (processed.get('coverage') or {}).get('domains', [])
-        if record.get('format') == 'pdf' and (mapping.get('pdfInventory') or {}).get('inventoryVersion') == 2:
+        if record.get('format') == 'pdf' and (mapping.get('pdfInventory') or {}).get('inventoryVersion') == 3:
             reviews = mapping.get('pdfAppearanceReviews') or {}
             visual = sum(1 for page in mapping['pdfInventory']['pages'] if page.get('appearanceRequired')
                          and reviews.get(page['elementId'], {}).get('status') not in ('reviewed', 'not_material'))
@@ -505,8 +505,8 @@ def save_registry_state(root, supplied, entry):
                 location_map["canonicalTextSha256"] = processed["canonicalTextSha256"]
                 atomic_json(map_path, location_map)
                 processed["locationMapSha256"] = file_fingerprint(map_path)
-                if record.get('format') == 'pdf' and location_map.get('pdfInventory', {}).get('inventoryVersion') == 2:
-                    processed['pdfInventoryVersion'] = 2
+                if record.get('format') == 'pdf' and location_map.get('pdfInventory', {}).get('inventoryVersion') == 3:
+                    processed['pdfInventoryVersion'] = 3
                     pages = [page for page in location_map['pdfInventory']['pages'] if page['appearanceRequired']]
                     reviews = location_map.get('pdfAppearanceReviews') or {}
                     states = [reviews.get(page['elementId'], {}).get('status', 'pending') for page in pages]

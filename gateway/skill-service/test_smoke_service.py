@@ -54,15 +54,15 @@ class SmokeServiceTests(unittest.TestCase):
     def run_smoke(self, client=None, **kwargs):
         return smoke.run_smoke(client or self.client, "synthetic-test-token", self.version, "1.4.0", **kwargs)
 
-    def test_all_sixteen_checks_use_real_routes_both_hosts_and_both_package_contexts(self):
+    def test_all_topic_and_core_checks_use_real_routes_both_hosts_and_both_package_contexts(self):
         client = ObservedClient(self.client)
         result = self.run_smoke(client)
         self.assertEqual(result["status"], "passed")
-        self.assertEqual(result["checks"], 16)
-        self.assertEqual(len(client.calls), 16)
+        self.assertEqual(result["checks"], 40)
+        self.assertEqual(len(client.calls), 40)
         self.assertEqual(result["clientVersion"], self.version)
         self.assertEqual(result["skillCatalogRevision"], store.manifest["skillCatalogRevision"])
-        self.assertEqual(self.authorization.await_count, 15)
+        self.assertEqual(self.authorization.await_count, 39)
         self.assertNotIn("Authorization", client.calls[0][2]["headers"])
         contexts = set()
         for method, url, options in client.calls:
@@ -204,7 +204,7 @@ class SmokeServiceTests(unittest.TestCase):
                 return value
             with patch("smoke_service.httpx.Client", return_value=self.client), patch.object(Path, 'read_text', release_read), contextlib.redirect_stdout(io.StringIO()) as output:
                 self.assertEqual(smoke.main(["--medical-capability-version", "1.4.0", "--token-stdin"]), 0)
-                self.assertEqual(json.loads(output.getvalue())["checks"], 16)
+                self.assertEqual(json.loads(output.getvalue())["checks"], 40)
                 self.assertNotIn("synthetic-test-token", output.getvalue())
         console = Mock()
         console.isatty.return_value = True
