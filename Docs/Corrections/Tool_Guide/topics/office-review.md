@@ -1,6 +1,6 @@
 # Topic: DOCX and XLSX occurrence review
 
-Load before viewing or reviewing a DOCX or XLSX occurrence. View kinds, modes and mapping shapes are in the `editorlm_get_rendered_source_page` and `editorlm_submit_source_page_review` schemas; the review sequence is in the DOCX Sources and XLSX Sources references.
+Load before viewing or reviewing a DOCX or XLSX occurrence. View kinds, modes and mapping shapes are in the `editorlm_get_rendered_source_page` and `editorlm_submit_source_page_review` schemas; Source Processing determines the review sequence.
 
 ## Viewing a derivative page
 

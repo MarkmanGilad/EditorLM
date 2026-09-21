@@ -1,6 +1,6 @@
 # Topic: PDF review
 
-Load before any PDF review-queue work. Queue filters, submission fields and mapping shapes are in the `editorlm_get_source_review_queue` and `editorlm_submit_source_page_review` schemas; the review sequence is in the Visual Sources reference.
+Load before any PDF review-queue work. Queue filters, submission fields and mapping shapes are in the `editorlm_get_source_review_queue` and `editorlm_submit_source_page_review` schemas; Source Processing determines the review sequence.
 
 ## Page classification (`pdf:5`)
 

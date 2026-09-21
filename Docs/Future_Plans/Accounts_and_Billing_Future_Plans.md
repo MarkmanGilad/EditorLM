@@ -2,21 +2,9 @@
 
 Everything in the accounts track that is **not implemented** or that remains an **evaluation the owner repeats against the hosted system**. Nothing here is committed work unless the owner schedules it. The current state of accounts, billing and hosted services is described in [Chapter 7](../Project_Book/07_Hosted_Services_Auth_and_Data.md) and the operator procedures in [Chapter 8](../Project_Book/08_Testing_Build_Installation_and_Operations.md); when an item here is done, describe the result there and remove it here.
 
-## 1. Hosted evaluation checklist for the free beta
+## 1. Hosted evaluation checklist
 
-These checks exercise the deployed system end to end from an installed client. Local suites and public health checks do not replace them; the owner runs them after any server or wire change and records the result in the Project Book's history appendix ([Chapter 11](../Project_Book/11_Current_State_Verification.md)).
-
-| Check | What to exercise |
-| --- | --- |
-| Hosted authenticated round trip on an installed Windows host | Fresh e-mail registration from the installed client, return to the originating VS Code window, one 2,000,000-token grant, My Account browser handoff (new-browser number matching and same-browser reuse), a small approved embedding call with settlement visible in usage history, a credit request and a manual grant, and account closure. |
-| Administrator path | The owner's verified account bootstrapped with `bootstrap_editorlm_admin` on its UUID; TOTP enrolled; `/admin` lookup, grant, removal, pause and Auth-cleanup recording exercised with a reason and audit entry for every action. |
-| Real alert delivery | One synthetic, non-customer embedding incident; the message from `alerts@notify.editorlm.com` reaches the owner's inbox (provider acceptance is not delivery). |
-| Provider usage comparison | `total_tokens` from one real `text-embedding-3-large` response compared with the local exact `cl100k_base` count; record whether a fixed per-request floor is needed (expected: none). |
-| Hosted CPU/memory behaviour of the Edge tokenizer | The 8-chunk / 24,000-code-unit request bound keeps hosted requests under the Edge CPU limit. |
-| Account-service cold start | A real Render Free wake-up during sign-in and My Account, including the 90-second readiness wait. |
-| Deployed-commit parity | The live account service and managed service run the commits the repository describes as current; a deploy always uses the exact approved commit. |
-| Installed-host client acceptance | The installer matrix in [Chapter 8](../Project_Book/08_Testing_Build_Installation_and_Operations.md#windows-installation): setup wizard, MCP registration for Codex and Claude Code, native menus, language switching, sign-out/account switching, uninstall. |
-| Native Windows installer path | Clean-machine run of the current EXE (Windows Sandbox harness `scripts/Start-Clean-Install-Test.cmd`): LibreOffice MSI/UAC path, live progress, Trust prompt, e-mail callback. |
+The end-to-end checks the owner repeats against the deployed system are the standing evaluations in [Chapter 8](../Project_Book/08_Testing_Build_Installation_and_Operations.md#release-procedure-and-checklist); they are not listed twice here.
 
 ## 2. Operational items not yet settled
 
@@ -24,12 +12,10 @@ These checks exercise the deployed system end to end from an installed client. L
 | --- | --- |
 | Database backup arrangement | The Supabase Free plan has no scheduled backups or PITR; balances cannot be restored from a hosted backup today. Choose and record an arrangement (paid backups, or manual encrypted exports with expiry and access rules) and the restore-replay procedure. A paid plan requires the owner's decision. |
 | Managed-service Blueprint plan drift | `render.yaml` still declares the historical `free` plan while the live service runs `0.5c-512mb`. Reconcile before any Blueprint sync or deployment-controller activation; never downgrade the live service. |
-| Automated managed-service deployment controller | Implemented and tested locally, disabled (`EDITORLM_MANAGED_DEPLOY_ENABLED` unset); the managed service deploys through Render's native after-CI auto-deploy instead ([Chapter 8](../Project_Book/08_Testing_Build_Installation_and_Operations.md#continuous-integration)). Activation needs a dedicated non-admin smoke identity with core and medical entitlement, credentials in the protected `managed-service-production` environment, a hosted deploy/rollback rehearsal, plan reconciliation, and a deliberate switch of deployment model, because `deployment_render.py` requires `autoDeploy: no`. |
 | Wider service alerts | Only embedding incidents are e-mailed. Managed-service rate-limit and error alerting, uptime monitoring, heartbeat and digest are deferred to [Operations at Scale](Accounts_Operations_At_Scale.md). |
 | Automated Auth administration | Session revocation and Auth-user deletion use the provider dashboard or the Auth Admin API from an operator script. A narrow server-only adapter for automated revocation/deletion needs a separately approved credential boundary. |
 | Resend allowance | Free plan (100/day, 3,000/month, shared by sign-in and alerts). Upgrading requires an owner decision when testing widens. |
 | Code signing | The Windows installer is unsigned; SmartScreen warns. Signing and macOS notarization are outside the beta. |
-| Supported-version policy | The managed-service manifest carries a `minimumClientVersion`; every server or wire change must either keep the distributed client working or be released together with a client that the owner installs. A formal policy for external users is undecided. |
 
 ## 3. Deferred by design (specified elsewhere)
 

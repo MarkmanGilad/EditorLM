@@ -1,8 +1,14 @@
 # 05 — Tool Policy and Topic Index: implementation record
 
-Status: implemented on 2026-09-20 in the working tree, not yet committed; package `2.4.4`, managed catalog `154`, main policy `1.1.3` (after follow-up 05a below). This implements [section 5 of document 00](00_Repair_Overview.md). The reviewed source drafts and rationale are in [`Tool_Guide/`](Tool_Guide/README.md).
+Status: historical implementation from 2026-09-20 in the working tree, not yet committed; package `2.4.4`, managed catalog `154`, main policy `1.1.3` (after follow-up 05a below). The approved 06B decision supersedes this mechanism for the next delivery: the Tool Guide is retired rather than shortened. This record preserves the work that exists until 06A performs the coordinated removal.
 
-## Result
+## Approved retirement — supersedes the future use of this mechanism
+
+The replacement has no Tool Policy, Topic Index, topic documents, or `get_project_tool_guide` call. Each former rule has one home only: an MCP tool description/schema for that tool's contract; the owning skill/reference for an action-specific procedure; or `WORKFLOW.md` for exactly two cross-tool rules — managed work uses MCP only, and approval is explicit and scope-limited.
+
+06A must remove the main guide and all six topics; `projectToolGuide` from `gateway/skill-service/manifest.json`; the service route, store, client, bridge, MCP registration, config allowlists and deadline handling for `get_project_tool_guide`; startup calls from the project-shell routers; health/smoke/deployment-snapshot handling; and all tests that name a guide file, topic, or response. `projectAssets.ts` has no Tool Guide installation path, so it needs no deletion. Update MCP descriptions before or in the same change, then remove the obsolete assertions. Do not retain a short policy document.
+
+## Historical implementation result
 
 `get_project_tool_guide` remains the only client-visible tool. Without `topic` it returns the compact **Tool Policy and Topic Index**; with one known topic it returns only that topic. The response always echoes `topic` (`null` for the index). The server returns `project_tool_guide_topic_unknown` as a distinct 404; malformed manifest records remain managed-content faults.
 
@@ -35,7 +41,7 @@ The retained topic documents are deliberate intermediate homes, not a second sch
 
 The managed-service suite passes 147 tests. The focused TypeScript tests pass. A later full `npm run compile` is currently blocked by unrelated, already-dirty `src/sources/sourceText.ts` contract changes and their dependent tests; those errors do not involve the topic mechanism files.
 
-Out of scope: changing `get_skill`, moving full topics into skill references, adding a new client-side topic enum, or expanding MCP descriptions to absorb product policy.
+The former scope excluded retiring `get_project_tool_guide` or moving its rules. That exclusion is superseded by the approved retirement above.
 
 ## Follow-up 05a — content lost in the trim (review of 2026-09-20; applied 2026-09-20, uncommitted)
 

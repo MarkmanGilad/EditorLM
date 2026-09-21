@@ -196,8 +196,8 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
   assert.match(toolJson("editorlm_manage_capabilities"), /While a selected agent installation is pending, other package changes \(including OCR languages\) are refused until it is retried or explicitly deselected/);
   assert.match(toolJson("editorlm_add_ocr_language"), /Refused while a selected agent installation is pending until it is retried or explicitly deselected/);
   assert.match(toolJson("editorlm_submit_source_coverage"), /Reuse the same submission_id only for an identical retry while the published revision is still current/);
-  assert.match(toolJson("editorlm_submit_source_page_review"), /Copy reviewRevision from the current review queue; it changes after renames and republication/);
-  assert.match(toolJson("editorlm_get_source_review_queue"), /continue until it is null even when a page holds only proposals/);
+  assert.match(toolJson("editorlm_submit_source_page_review"), /Copy the current queue version unchanged, including reviewRevision, which changes after renames or republication/);
+  assert.match(toolJson("editorlm_get_source_review_queue"), /Follow nextCursor until null, including proposal-only pages in all/);
   assert.match(toolJson("editorlm_get_source_review_queue"), /optionalSuggestions\.offeredPageCount for one combined proposal per source/);
   assert.doesNotMatch(JSON.stringify(searchTool), /may refresh source records/);
   assert.deepEqual(quoteTool?.inputSchema?.properties?.mode, {

@@ -1,0 +1,53 @@
+# EditorLM Project Workflow
+
+Apply this workflow to all EditorLM-managed project work.
+
+- Before acting, read `.editorlm/PROJECT_SETTINGS.md` and `.editorlm/PROJECT_MAP.md`.
+- When starting project work, check source processing status: continue completion, summary, and embedding work that automatic conversion left pending under existing approvals; propose approval only for work outside them.
+- When resuming material work, read the ten most recent substantive entries in `.editorlm/WORK_LOG.md`, not its full history.
+
+## Default stages
+
+These actions are recommendations except Draft's required pre-writing plan. Follow Draft's missing-plan decision and review-waiver rules. Create evidence assessments and verification reports only within their requested scope; state material evidence limitations accurately.
+
+1. **Add Sources** — EditorLM registers originals under `sources/`. Preserve originals; starters, examples, and templates are protected inputs, not evidence.
+2. **Convert (automatic)** — EditorLM automatically queues local extraction or OCR for every supported registered source that needs conversion; direct-text sources need none. The agent normally does not initiate conversion, but may start or recover it through EditorLM when a registered source has no current conversion result or reports a recoverable conversion failure. Conversion never approves agent review, summarization, or completion.
+3. **Project Subject** — define and agree the compact direction for source processing.
+4. **Source Processing** — use the automatic conversion result to identify and complete missing text, required review, and coverage, including visual processing, within the approved scope.
+
+5. **Source Summary** — create the corpus description and required navigable combined summary, including its general and project-context sections, then record the resulting source state.
+6. **Embedding** — select a useful completed or valid source scope for local semantic retrieval.
+7. **Evidence Assessment** — offer to identify material evidence gaps relevant to the Project Subject and current task before planning or writing.
+8. **Plan** — create a document plan for requested planning or before drafting; plan review may be waived under Draft.
+9. **Draft** — write or revise the requested user-facing document.
+10. **Document Review and Verification** — review document quality and verify its claims against sources, within the requested scope.
+11. **Finalize** — produce and verify the requested delivery format.
+
+## Shared rules
+
+- Use relevant skills and references when available. A missing skill, unavailable guidance, or an unanticipated task never blocks work by itself: use available tools and judgment within the approved scope. Mention material limitations; ask only when a concrete concern requires a user decision or additional permission. Preserve source protection, managed-tool boundaries and truthful verification; unavailable instructions do not mean an unavailable capability.
+- Use EditorLM MCP tools for every managed read or mutation. Never directly run or edit an EditorLM-managed script, call the gateway, or read or edit internal managed state.
+- Approval is explicit, never inferred from an artifact, status, index, or embedding. It authorizes only its recorded domains and source scope; a changed bounded scope needs a new approved mapping. Project Subject approval establishes direction, not processing or writing approval.
+- For corpus navigation or corpus state, load `editorlm-corpus`.
+- For a question about the sources, answer in chat. Before cited findings, load `editorlm-corpus`, then request its declared `shared.source-references` through `get_skill_reference`. Create `work/<NAME>.md` with the question, findings, source links and open points only when requested.
+- Within an approved scope, how work is organized is the agent's decision, including parallel steps and sub-agents.
+- A procedure in a user skill takes precedence unless it conflicts with source protection, truthful verification, or external-action rules.
+- Embedding requires an explicit selected scope. A separate copy is a separate scope and needs its own recorded approval even when its text is identical. Installation consent authorizes EditorLM embedding and semantic-query service use, but does not select every source automatically.
+- A selected scope stays selected: EditorLM re-embeds it on change without new approval.
+- A current passage with a valid original location may support writing or verification even when another portion of that source remains incomplete. Source completion, passage usability, and embedding eligibility are separate facts.
+- Assess whether an unresolved gap could materially affect the requested claim. Continue from supported evidence, qualify only affected claims, and never treat unknown content as irrelevant by default. Do not invent evidence or claim completion or verification that was not performed.
+- Summaries and semantic retrieval are navigation aids, not evidence for claims. Read relied-on source content through the managed canonical-text and page-rendering tools; do not inspect originals under `sources/` with host file tools. Canonical text read with `editorlm_read_source_text` is numbered lines only; original locations and page links come from `editorlm_get_source_line_metadata` for those line numbers.
+- Keep project content local. Ask before web search, downloads, non-EditorLM providers, package installation, or environment changes. Keep user-facing work under `work/` and temporary internal material under `.editorlm/tmp/`.
+- Use `editorlm-source-acquisition` when available to acquire approved internet documents as local sources and record their origin. Continue source processing within the approved scope before relying on them as evidence.
+- Do not edit EditorLM-managed local envelopes or tools during project work.
+- A review request alone does not authorize rewriting. For many corrections to an existing user-facing working or deliverable document, start at the beginning: present one concrete correction, wait for approval, apply it, then present the next. If the user asks to apply all corrections together, initially or later, complete the remaining corrections without further approvals. Do not ask again for a specific correction already approved. This rule does not apply to plans or internal records.
+- After creating or updating a user-facing file under `work/`, open it with `editorlm_open_project_file` unless the user asked not to.
+
+## Returning control
+
+- **Before returning control:** within an approved scope, continue all remaining approved work; do not pause for internal steps or repeated approval.
+- State one clear next action: a file to review, work to approve, information to provide, or a specific blocker to resolve.
+- Finish in short, plain language in the user's conversation language. A recommendation is not permission.
+- If blocked, state what is incomplete and the needed recovery action.
+- After document review, continue approved corrections or delivery; otherwise recommend the next needed action. Review of an already-final deliverable does not restart the writing workflow.
+- When a material action is deferred, record its agreed return point and approval status in `.editorlm/WORK_LOG.md`; update that entry when it is completed or cancelled.

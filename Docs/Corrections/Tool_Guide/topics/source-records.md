@@ -1,10 +1,21 @@
 # Topic: source records, approvals and identity
 
-Load before completing a source, reporting a summary, recording an approval or waiver, or acting on `identity_unresolved`, `processing_recovery_needed`, `path_collision` or `agentMaintenance`. Parameter shapes are in the `editorlm_update_source_record` schema; the summary policy itself is in the Corpus Map reference.
+Load before completing a source, reporting a summary, recording an approval or waiver, or acting on `identity_unresolved`, `processing_recovery_needed`, `path_collision` or `agentMaintenance`. Parameter shapes are in the `editorlm_update_source_record` schema; Source Summary owns the summary-policy reference.
+
+## Source registry
+
+- The source registry is an internal implementation store. Do not read or edit `.editorlm/state/source-registry.json` directly. The agent-facing authority for the registered corpus is `CORPUS_MAP.md`.
+- Managed conversion, OCR, review, coverage, correction, and embedding tools publish their own lifecycle state. Do not call `editorlm_update_source_record` merely to duplicate one of those tool results.
+- Use `editorlm_update_source_record` only to publish an allowed agent-owned record value: a description, summary state or path, summary requirement, explicit approval, identity decision, or context summary. Follow the tool schema and the current returned version.
+
+## Corpus Map
+
+- `CORPUS_MAP.md` is the authoritative agent-facing map of registered sources, their recorded state, and available artifacts. Use it for corpus navigation and state. Never write to it or update it directly.
+- Every saved registry change regenerates `CORPUS_MAP.md` automatically. Call `editorlm_update_corpus_map` only to retry a reported rendering failure; it is never a state-update tool.
 
 ## Completion and summaries
 
-- Source completion requires current canonical text, applicable locations, a description and the registered summary policy. Required sources need a combined summary; valid law/regulation waivers do not. Follow the Corpus Map summary policy contract.
+- Source completion requires current canonical text, applicable locations, a description and the registered summary policy. Required sources need a combined summary; valid law/regulation waivers do not. Follow the Source Summary policy reference.
 - Report the registered summary requirement, description and completion together. The tool stamps the verified version hash and current time; do not supply policy-internal identity fields. Agent law classification requires current canonical ranges, and a user decision requires the exact request quote.
 - `summaryComplete: true` reports the combined summary (path, description and context at the checked canonical version) independently of pending mandatory reviews; it validates the file and line references without closing completion. `summaryComplete: false` retracts that report. `complete: true` keeps the full completion checks.
 - A waived source has no active summary or context paths; revoke the waiver before creating a summary. Use scoped status to reconcile a managed source after conversion; unscoped status reports registered readiness only. Retrieval availability comes from project and embedding status, not from the map's waiver line.

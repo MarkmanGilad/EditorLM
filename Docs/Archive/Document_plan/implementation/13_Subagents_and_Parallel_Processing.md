@@ -1,3 +1,6 @@
+> **הועבר לארכיב ב־20.09.2026.** התוכנית בוטלה: הבעלים החליט שעבודה במקביל והאצלה לתת־סוכנים בתוך היקף מאושר הן החלטה של הסוכן עצמו (`WORKFLOW.md` 1.0.21). מסמך היסטורי בלבד; ספר הפרויקט (`Docs/Project_Book/`) מחליף אותו.
+> **Archived 2026-09-20.** Plan withdrawn: the owner decided that parallel work and delegation inside an approved scope are the agent's own decision (`WORKFLOW.md` 1.0.21). Historical record only; superseded by the Project Book.
+
 # סוכני משנה בעיבוד מקורות (תוכנית 13)
 
 - **מצב:** תוכנית מאושרת שטרם מומשה. אין בקטלוג המנוהל סקיל האצלה ואין בקוד המוצר תמיכה ייעודית בסוכני משנה; ההנחיות המנוהלות הנוכחיות מותירות תזמון והאצלה ליכולות סביבת הסוכן. ניסויי ההיתכנות שנערכו מסוכמים בסעיף [ראיות היתכנות](#ראיות-היתכנות) להלן; דוח ההיתכנות המלא נשמר ב־[ארכיון](../Archive/Document_plan/implementation/13_Codex_Feasibility_Report.md).
