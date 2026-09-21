@@ -99,23 +99,13 @@ def run_smoke(client, access_token: str, client_version: str, medical_version: s
             ids = {item["id"] for item in capabilities}
             for endpoint, expected, extra in (
                 ("/v1/project-workflow/get", store.load_project_workflow(ids, host), {}),
-                ("/v1/project-tools/get", store.load_project_tool_guide("windows", ids, host), {"platform": "windows"}),
             ):
                 request_id = str(uuid4())
                 value = fetch_json(client, origin, endpoint, {**headers, "X-Client-Request-Id": request_id}, {**context, **extra})
                 verify_body(value, expected, request_id, now)
                 require(value.get("context") == context and value.get("droppedCapabilities") == [], "smoke_context_mismatch")
                 checks += 1
-            for topic in store.manifest["projectToolGuide"]["topics"]:
-                request_id = str(uuid4())
-                value = fetch_json(client, origin, "/v1/project-tools/get", {**headers, "X-Client-Request-Id": request_id},
-                                   {**context, "platform": "windows", "topic": topic})
-                verify_body(value, store.load_project_tool_guide("windows", ids, host, topic), request_id, now)
-                require(value.get("topic") == topic, "smoke_topic_mismatch")
-                require(value.get("context") == context and value.get("droppedCapabilities") == [], "smoke_context_mismatch")
-                checks += 1
-    for name in ("editorlm-project-subject", "editorlm-draft", "editorlm-plan", "editorlm-review",
-                 "editorlm-source-processing", "editorlm-medical-committee-argument"):
+    for name in store.manifest["skills"]:
         request_id = str(uuid4())
         skill_headers = {**headers, "X-Client-Request-Id": request_id}
         if store.capability_for(name) != "editorlm.core":
@@ -124,6 +114,26 @@ def run_smoke(client, access_token: str, client_version: str, medical_version: s
         verify_body(value, store.load(name), request_id, now)
         require(value.get("name") == name, "smoke_skill_name")
         checks += 1
+        reference_ids = list(store.manifest["skills"][name]["references"])
+        while reference_ids:
+            request_id = str(uuid4())
+            expected, remaining = store.load_references(name, store.load(name).version, reference_ids)
+            value = fetch_json(client, origin, "/v1/skills/references/get",
+                               {**skill_headers, "X-Client-Request-Id": request_id},
+                               {"name": name, "version": store.load(name).version, "reference_ids": reference_ids,
+                                "capabilities": [{"id": "medical.il-disability", "version": medical_version}]})
+            require(value.get("name") == name and value.get("version") == store.load(name).version
+                    and value.get("remaining_reference_ids") == remaining
+                    and value.get("requestId") == request_id, "smoke_reference_binding")
+            actual = value.get("references", [])
+            require(len(actual) == len(expected), "smoke_reference_count")
+            for result, reference in zip(actual, expected):
+                require(result.get("id") == reference["id"], "smoke_reference_id")
+                body = result.get("body")
+                require(body in (reference["body"], reference["body"].replace("\r\n", "\n")), "smoke_body_mismatch")
+                require(result.get("sha256") == hashlib.sha256(body.encode("utf-8")).hexdigest(), "smoke_body_digest")
+            reference_ids = remaining
+            checks += 1
     # Compare the full deterministic lookup to the local release, not merely a
     # server-supplied HTML-source hash or a non-empty list of arbitrary results.
     expected_schedule = schedule.lookup(query="סוכרת", limit=1, view="structured")
@@ -135,7 +145,28 @@ def run_smoke(client, access_token: str, client_version: str, medical_version: s
     require(value.pop("requestId", None) == request_id, "smoke_request_mismatch")
     expected_digest = digest(expected_schedule)
     require(digest(value) == expected_digest, "smoke_schedule_digest")
-    return {"status": "passed", "checks": checks + 1, "clientVersion": client_version,
+    checks += 1
+
+    def navigation_check(arguments):
+        request_id = str(uuid4())
+        expected = schedule.lookup(**arguments)
+        actual = fetch_json(client, origin, "/v1/impairment-schedule/lookup",
+                            {**headers, "X-Client-Request-Id": request_id, "X-EditorLM-Capability-Version": medical_version},
+                            arguments)
+        require(actual.pop("requestId", None) == request_id, "smoke_request_mismatch")
+        require(digest(actual) == digest(expected), "smoke_schedule_navigation")
+        return actual
+
+    chapters = navigation_check({"action": "list_chapters", "limit": 2})["navigation"]
+    require(chapters["nextCursor"] is not None, "smoke_navigation_continuation")
+    navigation_check({"action": "list_chapters", "limit": 2, "cursor": chapters["nextCursor"]})
+    chapter = chapters["items"][0]["chapter"]
+    sections = navigation_check({"action": "list_sections", "chapter": chapter, "limit": 2})["navigation"]
+    require(sections["nextCursor"] is not None, "smoke_navigation_continuation")
+    navigation_check({"action": "list_sections", "chapter": chapter, "limit": 2, "cursor": sections["nextCursor"]})
+    navigation_check({"provision_id": sections["items"][0]["provisionIds"][0], "view": "both"})
+    checks += 5
+    return {"status": "passed", "checks": checks, "clientVersion": client_version,
             "skillCatalogRevision": store.manifest["skillCatalogRevision"],
             "datasetVersion": schedule.manifest["datasetVersion"], "scheduleDigest": expected_digest}
 

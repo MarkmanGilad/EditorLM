@@ -36,14 +36,34 @@ const { spawn } = require('node:child_process');
     'extensions.confirmedUriHandlerExtensionIds': ['editorlm.editorlm'],
   };
   await fs.writeFile(path.join(userData, 'User/settings.json'), JSON.stringify(settings));
-  await fs.writeFile(path.join(root, 'host-test-scope.json'), JSON.stringify({ synthetic: true, isolatedProfile: true, state, appData, userData, userHome, extensions }));
+  let extensionRoot = repo;
+  const vsixIndex = process.argv.indexOf('--vsix');
+  if (vsixIndex !== -1) {
+    const vsix = await fs.realpath(process.argv[vsixIndex + 1]);
+    assert.equal(path.dirname(vsix).toLowerCase(), path.join(repo, 'release').toLowerCase());
+    assert.match(path.basename(vsix), /^editorlm-\d+\.\d+\.\d+\.vsix$/);
+    const exec = require('node:util').promisify(require('node:child_process').execFile);
+    await exec('python', [path.join(repo, 'scripts/verify-vsix.py'), vsix], { windowsHide: true });
+    const unpacked = path.join(state, 'packaged-extension');
+    await exec('python', ['-c', `from pathlib import Path
+import sys,zipfile
+target=Path(sys.argv[2]).resolve()
+with zipfile.ZipFile(sys.argv[1]) as archive:
+ for entry in archive.infolist():
+  destination=(target/entry.filename).resolve()
+  if not destination.is_relative_to(target): raise ValueError('Unsafe VSIX path')
+ archive.extractall(target)
+`, vsix, unpacked], { windowsHide: true });
+    extensionRoot = path.join(unpacked, 'extension');
+  }
+  await fs.writeFile(path.join(root, 'host-test-scope.json'), JSON.stringify({ synthetic: true, isolatedProfile: true, state, appData, userData, userHome, extensions, extensionRoot }));
   const executable = path.join(process.env.LOCALAPPDATA, 'Programs/Microsoft VS Code/Code.exe');
   const args = ['--new-window', '--user-data-dir', userData, '--extensions-dir', extensions, '--sync', 'off',
-    '--disable-gpu', `--extensionDevelopmentPath=${repo}`, `--extensionTestsPath=${path.join(__dirname, 'automaticParsingHostAcceptance.cjs')}`, root];
+    '--disable-gpu', `--extensionDevelopmentPath=${extensionRoot}`, `--extensionTestsPath=${path.join(__dirname, 'automaticParsingHostAcceptance.cjs')}`, root];
   // Installed Windows builds disable portable mode. Isolate the child user's
   // home as well: VS Code stores argv.json/shared storage outside user-data-dir.
   const environment = { ...process.env, LOCALAPPDATA: appData, APPDATA: roamingData,
-    USERPROFILE: userHome, EDITORLM_AP_HOST_TEST_ROOT: root };
+    USERPROFILE: userHome, EDITORLM_AP_HOST_TEST_ROOT: root, EDITORLM_AP_HOST_EXTENSION_ROOT: extensionRoot };
   delete environment.ELECTRON_RUN_AS_NODE;
   const launch = async (phase, proofName) => {
     const child = spawn(executable, args, { env: { ...environment, EDITORLM_AP_HOST_TEST_PHASE: phase }, windowsHide: phase !== 'trust-grant', stdio: ['ignore', 'pipe', 'pipe'] });

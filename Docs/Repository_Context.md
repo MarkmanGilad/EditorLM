@@ -14,17 +14,19 @@ This is the navigation index for EditorLM's documentation. Update it in the same
 
 The code is the final authority when a document and the code disagree.
 
+Active implementation evidence for the approved skill delivery/content replacement is tracked in [06 implementation verification](Corrections/06_Implementation_Verification.md). It records open acceptance and release gates; it does not supersede either approved plan. The replacement production Markdown now lives in `gateway/skill-service/skills/` (14 cores), `gateway/skill-service/shared-references/` and the three single-consumer reference directories (seven references total). Retired Tool Guide, Research, standalone unclear/handwriting skills and source-format reference files are replaced according to the approved 06 catalog; the English/Hebrew book now describes the replacement contracts; final acceptance and release records remain open. The user additionally requested private Osmo quality comparison against early evidence documents; private material and transcripts remain outside Git.
+
 ## Project book
 
 | Chapter | Purpose |
 | --- | --- |
 | [Contents and policy](Project_Book/00_README.md) | Entry point, how to use the book, source-of-truth policy, scope. |
 | [1 — Product Overview](Project_Book/01_Product_Overview.md) | The idea, users, principles, local-first boundary, cost model, lifecycle, packaging, non-goals, what a project produces. |
-| [2 — User Workflow](Project_Book/02_User_Workflow.md) | Installation, sign-in, project creation, automatic source intake, Project Subject, completion and review, summaries, embedding, evidence review, plan/draft/review/finalize, delivery, optional workflows, approval model. |
+| [2 — User Workflow](Project_Book/02_User_Workflow.md) | Installation, sign-in, project creation, automatic source intake, Project Subject, completion and Source Summary, embedding, Evidence Assessment, required Draft plans with review waiver, Document Review, Finalize, approved packet contents, medical classification/summary, acquisition and approvals. |
 | [3 — Technical Architecture and Repository Structure](Project_Book/03_Technical_Architecture_and_Repository.md) | Runtime topology, boundaries, repository and user-project layouts, registry schema 2 and source identity, canonical text and locations, coverage, summaries, waivers, embedding index, capabilities, locking and recovery, invariants. |
-| [4 — Managed Skills and Agent Hosts](Project_Book/04_Managed_Skills_and_Agent_Hosts.md) | Codex and Claude Code integration, guidance layers, protection model, the 16 managed skills, references, user skills, maintenance. |
+| [4 — Managed Skills and Agent Hosts](Project_Book/04_Managed_Skills_and_Agent_Hosts.md) | Codex and Claude Code integration, exact core-only delivery, the 14 managed skills and seven explicit references, per-core version binding, user skills and release maintenance. The English and Hebrew chapters describe the implemented 06 contract; final release acceptance remains open. |
 | [5 — VS Code Extension](Project_Book/05_VS_Code_Extension.md) | Activation, panel and UI, project assets, source registration and automatic extraction queue, capabilities, embedding client, account clients, usage display, complete source-file map. |
-| [6 — MCP and Local Tools](Project_Book/06_MCP_and_Local_Tools.md) | Bridge and MCP server, the 29-tool catalog, retired names, the 25 managed Python tools, per-format processing, processing queue, OCR and visual review, delivery, safety. |
+| [6 — MCP and Local Tools](Project_Book/06_MCP_and_Local_Tools.md) | Bridge and MCP server, 29 base tools plus the medical lookup, explicit references, retired names, the 25 managed Python tools, per-format processing, processing queue, OCR and visual review, delivery, safety. |
 | [7 — Hosted Services, Authentication, and Data](Project_Book/07_Hosted_Services_Auth_and_Data.md) | Account website, accounts policy, Supabase Auth and database, embedding gateway, managed service, capability publication, operator runbook, retention, deployment rules and outage messages. |
 | [8 — Testing, Build, Installation, and Operations](Project_Book/08_Testing_Build_Installation_and_Operations.md) | Build scripts, test layers, CI, Windows installer and Sandbox harness, tester notes, macOS bundle, managed-service deployment, release procedure and checklist, script and installer maps, maintainer runbook. |
 | [9 — Future Planning and Known Gaps](Project_Book/09_Future_Planning_and_Known_Gaps.md) | Standing evaluations, open decisions, delegation and model policy, platform, payments and operations at scale, viewer dependencies, non-goals; links to `Docs/Future_Plans/`. |
@@ -67,6 +69,8 @@ The code is the final authority when a document and the code disagree.
 ## Corrections
 
 Current size measurements: [Skills and references — word and character inventory](Corrections/Skills_Size_Inventory.md) lists all 16 local managed skills, every attached reference, per-file counts and per-skill totals for catalog 149. The [Chapter 06 proposal inventory](Corrections/Skills_Size_Inventory_06_Proposal.md) preserves the historical comparison and adds current word, character and measured o200k_base token counts for all 38 active assets: 14 cores, 7 references, Workflow, 2 routers and 14 native envelopes. Every individual file is below 9,500 tokens; the largest core is 1,358 tokens. It records the local tokenizer, exact-byte fingerprint and exclusions. This is a file-body measurement, not live service/host acceptance; any asset change requires refreshing it.
+
+The [06 release-candidate inventory](Corrections/Skills_Size_Inventory_06_Release.md) measures client 2.4.5/catalog 155 production inputs, confirms exact equality with all 38 approved units, and records complete MCP response measurements for both hosts. Its conservative maxima are 2,372 and 4,542 tokens against the 9,500-token limit. It is separate from native-agent quality and deployment acceptance.
 
 | Document | Status |
 | --- | --- |

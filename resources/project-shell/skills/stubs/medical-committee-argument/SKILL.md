@@ -1,6 +1,6 @@
 ---
 name: editorlm-medical-committee-argument
-description: Cloud-managed workflow for preparing or revising source-grounded advocacy for Israeli medical committees or insurance assessments. Use when the user asks for a committee argument, medical claim, or assessment submission.
+description: Write a concise medical-committee or insurance argument from the existing medical summary. Use for committee arguments, medical claims or assessment submissions.
 ---
 
 # EditorLM managed skill

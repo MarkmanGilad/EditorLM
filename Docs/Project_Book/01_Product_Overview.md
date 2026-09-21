@@ -179,23 +179,23 @@ Every artifact a project can hold, and when it appears:
 | Combined summary | `.editorlm/knowledge/documents/<slug>--<12hex>/GENERAL_SUMMARY.md` | For each source whose summary policy requires one, within an approved scope |
 | Later-context summary | `.editorlm/knowledge/documents/<slug>--<12hex>/contexts/<context-id>.md` | Only for a context introduced after initial processing, with approval |
 | Semantic index | `.editorlm/index.sqlite` | For the user-selected embedding scope |
-| Evidence-gap review | `work/EVIDENCE_GAPS.md` | Only when requested |
-| Plan | `work/<document-id>.PLAN.md` | Only when planning is requested |
+| Evidence assessment | `work/EVIDENCE_GAPS.md` | When assessment finds material open gaps; remove resolved entries |
+| Plan | `work/<document-id>.PLAN.md` | On requested planning or before Draft; review may be waived |
 | Working document | `work/<document-id>.md` | The draft itself |
 | Verification record | `work/<document-id>.VERIFICATION.md` | Only for a requested full review |
 | Delivery copy and deliverable | `work/<document-id>.delivery.md`, `.docx`, `.pdf`, `.html`, `.pptx` | On Finalize |
 | Unreadable pages | `work/UNREADABLE_PAGES.md` | Created by Resolve Unclear Sources for user completion |
 | Research findings | `work/<name>.md` or a chat answer | On request |
-| Evidence packet | `work/<name>.pdf` plus a manifest under `.editorlm/knowledge/evidence/` | On an approved page list |
-| Medical evidence index | `work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md` | On first approved medical use (medical capability) |
-| Impairment summary | `work/IMPAIRMENT_SUMMARY.md` (+ `.delivery.md`) | Only on explicit request after full classification coverage |
+| Evidence packet | `work/<name>.CONTENTS.md`, `.pdf`, and a manifest under `.editorlm/knowledge/evidence/` | Approve linked Markdown contents before generation; retain it |
+| Medical classification | `work/MEDICAL_EVIDENCE.md` | Approved medical task, grouped as the user chooses |
+| Medical summary | `work/MEDICAL_SUMMARY.md` (+ `.delivery.md` for export) | After classification unless declined; earlier on explicit request |
 | Work log | `.editorlm/WORK_LOG.md` | Concise handoff record; never authoritative for status |
 
 Source descriptions are registry fields shown in the corpus map, not files. The semantic index is state, not a document.
 
 ## Current product status
 
-The current version is 2.3.1. EditorLM is a **free Windows x64 beta**; the owner is the only user. The Windows installer, the extension, the managed service, the account website, the hosted account and ledger layer and the embedding gateway are implemented. Source intake is automatic: registration, local extraction and OCR run without agent involvement, and the agent's work begins only where judgement is needed.
+The checked-out version is recorded in `package.json`; [Chapter 11](11_Current_State_Verification.md) distinguishes released verification from development work. EditorLM is a **free Windows x64 beta**; the owner is the only user. The Windows installer, the extension, the managed service, the account website, the hosted account and ledger layer and the embedding gateway are implemented. Source intake is automatic: registration, local extraction and OCR run without agent involvement, and the agent's work begins only where judgement is needed.
 
 A macOS installer bundle exists but macOS support is deferred: it is unsigned, has not been exercised on a Mac, predates capability setup and must not be described as supported. Broader distribution, code signing and notarization, paid accounts, company accounts, automated operations at scale, a standalone Code-OSS application and third-party evidence retrieval are future work ([Chapter 9](09_Future_Planning_and_Known_Gaps.md)).
 
@@ -217,7 +217,7 @@ The product description above is reflected in these current files; later chapter
 | `src/integrations/editorLmBridge.ts` | Connect the chosen agent's MCP process to the trusted local project and to the narrow authenticated EditorLM services. |
 | `src/capabilities/manager.ts` | Install signed modular capabilities transactionally while preserving user-owned files. |
 | `resources/project-shell/` | Supply the project map template, host router, managed Python tools and native skill envelope stubs. |
-| `gateway/skill-service/` | Deliver managed workflow guidance (`WORKFLOW.md`, `TOOL_GUIDE.md`, skills) and signed capabilities without receiving the project corpus. |
+| `gateway/skill-service/` | Deliver managed workflow guidance (`WORKFLOW.md`, whole skill cores and explicit references) and signed capabilities without receiving the project corpus. |
 | `gateway/account-service/` | Implement the independent EditorLM identity, account, allowance, admin and browser flows. |
 | `gateway/supabase/functions/embedding-gateway/` | Implement the only provider-facing source-text boundary: authenticated, metered embedding calls with no project store. |
 

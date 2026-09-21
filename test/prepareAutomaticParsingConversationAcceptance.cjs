@@ -75,7 +75,7 @@ from skill_store import SkillStore
 s=SkillStore();host=sys.argv[2]
 def p(v):
  d=dict(vars(v));d['minimumClientVersion']=d.pop('minimum_client_version');return d
-result={'workflow':p(s.load_project_workflow({'editorlm.core'},host)), 'toolGuide':p(s.load_project_tool_guide('windows',{'editorlm.core'},host)), 'skills':{n:p(s.load(n)) for n,e in s.manifest['skills'].items() if e['capability']=='editorlm.core'}}
+result={'workflow':p(s.load_project_workflow({'editorlm.core'},host)), 'references':{n:{'name':n,'version':s.load(n).version,'minimumClientVersion':s.load(n).minimum_client_version,'references':s.load_references(n,s.load(n).version,list(e['references']))[0]} for n,e in s.manifest['skills'].items() if e['references'] and e['capability']=='editorlm.core'}, 'skills':{n:p(s.load(n)) for n,e in s.manifest['skills'].items() if e['capability']=='editorlm.core'}}
 sys.stdout.buffer.write(json.dumps(result,ensure_ascii=False).encode('utf-8'))`, path.join(repo, 'gateway/skill-service'), host], { maxBuffer: 4000000 });
     await fs.writeFile(path.join(tmp, 'host-guidance.json'), stdout);
     await fs.writeFile(path.join(tmp, 'host-mcp.json'), JSON.stringify({ mcpServers: { editorlm: { command: process.execPath,

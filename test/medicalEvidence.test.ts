@@ -11,9 +11,9 @@ test("managed map names the visible medical index without creating or editing us
   try {
     await initializeTestProject(root);
     await refreshManagedProjectMap(root, 2);
-    const index = path.join(root, "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md");
+    const index = path.join(root, "work/MEDICAL_EVIDENCE.md");
     const map = await fs.readFile(path.join(root, ".editorlm/PROJECT_MAP.md"), "utf8");
-    assert.ok(map.includes("work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md"));
+    assert.ok(map.includes("work/MEDICAL_EVIDENCE.md"));
     assert.ok(!map.includes("{{MEDICAL_EVIDENCE_INDEX}}"));
     await assert.rejects(fs.access(index));
     const content = "User evidence and [reference](relative.md#finding)";

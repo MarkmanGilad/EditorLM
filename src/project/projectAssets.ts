@@ -7,7 +7,7 @@ import { atomicWrite } from "../shared/atomicWrite.js";
 import { readProjectCapabilities, writeProjectCapabilities, capabilityMapSection, medicalCapabilityId, type AgentHost } from "../capabilities/projectState.js";
 import { syncUserSkillEnvelopes } from "./userSkills.js";
 
-const MEDICAL_EVIDENCE_INDEX = "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md";
+const MEDICAL_EVIDENCE_INDEX = "work/MEDICAL_EVIDENCE.md";
 
 const assetRoot = path.join(__dirname, "..", "..", "..", "resources", "project-shell");
 const managedToolAssets = [
@@ -113,7 +113,7 @@ async function replaceManagedSkillsWithEnvelopes(projectRoot: string, layoutVers
   const bundledCore = new Set(allSourceEntries.map(entry => `editorlm-${entry.name}`));
   // Prebundled for a later service release; activate only when signed core
   // metadata declares it. Existing mandatory core declarations remain strict.
-  const deferredCore = new Set(["editorlm-github-projects"]);
+  const deferredCore = new Set(["editorlm-source-acquisition"]);
   // Only transaction rollback can intentionally restore a baseline without core.
   // Normal refresh must still reject missing capability state. Retirement below
   // removes only hash-matching managed envelopes and preserves user edits.
@@ -180,7 +180,7 @@ async function replaceManagedSkillsWithEnvelopes(projectRoot: string, layoutVers
 
   const manifest: ManagedSkillEnvelopeManifest = {
     schemaVersion: 2,
-    envelopeFormatVersion: "2",
+    envelopeFormatVersion: "3",
     skills: next.map(({ name, path: relativePath, sha256: digest, host, packageId, releaseVersion }) => ({ name, path: relativePath, sha256: digest, host, packageId, releaseVersion })),
   };
   await fs.mkdir(path.dirname(manifestPath), { recursive: true });

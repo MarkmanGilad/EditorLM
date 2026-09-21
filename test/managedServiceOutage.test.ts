@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { SkillGatewayClient } from "../src/gateway/skillGatewayClient.js";
 import { ProjectWorkflowGatewayClient } from "../src/gateway/projectWorkflowGatewayClient.js";
-import { ProjectToolGuideGatewayClient } from "../src/gateway/projectToolGuideGatewayClient.js";
 import { ImpairmentScheduleGatewayClient } from "../src/gateway/impairmentScheduleGatewayClient.js";
 import { EditorLmEmbeddingGatewayClient } from "../src/gateway/embeddingGatewayClient.js";
 import { ManagedServiceUnavailableError } from "../src/gateway/managedServiceTransport.js";
@@ -16,7 +15,7 @@ import { readFile } from "node:fs/promises";
 
 const request = { requestId: "f596d54d-b970-4cbc-91de-2cc43e3672ff", clientVersion: "1.4.3" };
 const sessionProvider = { getActiveAccessToken: async () => "synthetic-token" };
-const operations = ["skill", "workflow", "guide", "schedule"] as const;
+const operations = ["skill", "workflow", "reference", "schedule"] as const;
 
 function read(operation: typeof operations[number], fetchImplementation: typeof fetch,
   session = sessionProvider): Promise<unknown> {
@@ -24,7 +23,7 @@ function read(operation: typeof operations[number], fetchImplementation: typeof 
   switch (operation) {
     case "skill": return new SkillGatewayClient(options).getSkill({ ...request, name: "editorlm-draft" });
     case "workflow": return new ProjectWorkflowGatewayClient(options).getProjectWorkflow(request);
-    case "guide": return new ProjectToolGuideGatewayClient(options).getProjectToolGuide({ ...request, platform: "windows" });
+    case "reference": return new SkillGatewayClient(options).getSkillReferences({ ...request, name: "editorlm-draft", version: "9.0.0", referenceIds: ["shared.hebrew"], capabilities: [] });
     case "schedule": return new ImpairmentScheduleGatewayClient(options).lookup({ ...request, query: "synthetic" });
   }
 }
@@ -160,7 +159,7 @@ test("capability transport failures have a typed identity without relabeling den
 test("only non-billable read methods acquire the shared deadline and IPC leaves a response margin", async () => {
   assert.equal(MANAGED_READ_TIMEOUT_MS, 150_000);
   assert.equal(MANAGED_READ_BRIDGE_TIMEOUT_MS, MANAGED_READ_TIMEOUT_MS + 5000);
-  for (const method of ["get_skill", "get_project_workflow", "get_project_tool_guide"]) assert.equal(managedReadOperation(method), "guidance");
+  for (const method of ["get_skill", "get_project_workflow", "get_skill_reference"]) assert.equal(managedReadOperation(method), "guidance");
   for (const method of ["lookup_impairment_schedule", "extract_law_provision"]) assert.equal(managedReadOperation(method), "schedule");
   for (const method of ["embed", "managed_tool", "manage_capabilities", "account_snapshot", undefined]) assert.equal(managedReadOperation(method), undefined);
   const bridge = await readFile("src/integrations/editorLmBridge.ts", "utf8");

@@ -44,7 +44,7 @@ export function evidenceSelectionError(value: unknown): string | undefined {
       const documentIds = new Set<string>();
       const pages = section.pages as Array<{sourcePath: string}>;
       for (const doc of section.documents) {
-        if (!object(doc) || !keys(doc, ["id", "title", "date", "dateType", "summary", "sourceLabel", "kind", "firstOccurrence", "lastOccurrence", "summaryBasis"])) return `${at}.documents contains invalid fields.`;
+        if (!object(doc) || !keys(doc, ["id", "title", "date", "dateType", "summary", "sourceLabel", "firstOccurrence", "lastOccurrence", "summaryBasis"])) return `${at}.documents contains invalid fields.`;
         for (const [key, limit] of Object.entries({id:80,title:140,date:80,summary:300,sourceLabel:100,summaryBasis:1000})) {
           if (!nonempty(doc[key]) || (doc[key] as string).length > limit) return `${at}.documents.${key} is missing or too long.`;
         }
@@ -52,7 +52,7 @@ export function evidenceSelectionError(value: unknown): string | undefined {
         if (!/^[A-Za-z0-9_-]+$/.test(id) || documentIds.has(id)) return `${at}.documents.id is invalid or repeated.`;
         documentIds.add(id);
         if (/[\\/]/.test(doc.sourceLabel as string)) return `${at}.documents.sourceLabel must be a readable name without a path.`;
-        if (!["visit","test","interpretation","document","followup","updated","unknown"].includes(String(doc.dateType)) || !["document","followup","record-sequence"].includes(String(doc.kind))) return `${at}.documents has an invalid dateType or kind.`;
+        if (!["visit","test","interpretation","document","followup","updated","unknown"].includes(String(doc.dateType))) return `${at}.documents has an invalid dateType.`;
         if (!Number.isSafeInteger(doc.firstOccurrence) || !Number.isSafeInteger(doc.lastOccurrence)) return `${at}.documents occurrence bounds must be integers.`;
         const first = doc.firstOccurrence as number, last = doc.lastOccurrence as number;
         if (first < previousFirst || first > coveredThrough + 1 || last < first || last > pages.length) return `${at}.documents must cover all approved occurrences in start order without gaps; shared pages are allowed.`;
@@ -69,7 +69,7 @@ const diagnostics: Record<string, string> = {
   wrong_runtime: "EditorLM managed tools require the configured private EditorLM runtime and version.",
   project_settings_invalid: "Check artifact_language in .editorlm/PROJECT_SETTINGS.md; use English, Hebrew or French.",
   evidence_recovery_conflict: "Evidence publication recovery conflicts with existing files. Inspect the output and recovery marker before retrying.",
-  invalid_evidence_selection: "Use schemaVersion 4 for document navigation (3 remains supported) with outputPath and exactly one of pages or sections; check the selection reference.",
+  invalid_evidence_selection: "Use schemaVersion 4 for document navigation (3 remains supported) with outputPath and exactly one of pages or sections; check the editorlm_build_evidence_pdf tool contract.",
   invalid_evidence_path: "Use safe project-relative paths: originals under sources/, output under work/, selection under .editorlm/tmp/.",
   evidence_source_changed: "A selected original changed after registration or during assembly. Refresh registration and verify the approved pages.",
   evidence_source_unregistered: "A selected source lacks current registration metadata.",

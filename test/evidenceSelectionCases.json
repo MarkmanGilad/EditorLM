@@ -28,7 +28,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 1,
               "summaryBasis": "work/index.md#visit"
@@ -40,7 +39,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 1,
               "summaryBasis": "work/index.md#visit"
@@ -84,7 +82,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 1,
               "summaryBasis": "work/index.md#visit"
@@ -96,7 +93,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 2,
               "summaryBasis": "work/index.md#visit"
@@ -145,7 +141,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 2,
               "summaryBasis": "work/index.md#visit"
@@ -157,7 +152,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 2,
               "lastOccurrence": 3,
               "summaryBasis": "work/index.md#visit"
@@ -206,7 +200,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 3,
               "summaryBasis": "work/index.md#visit"
@@ -218,7 +211,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 2,
               "lastOccurrence": 2,
               "summaryBasis": "work/index.md#visit"
@@ -262,7 +254,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 1,
               "summaryBasis": "work/index.md#visit"
@@ -274,7 +265,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 2,
               "summaryBasis": "work/index.md#visit"
@@ -305,7 +295,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 1,
               "summaryBasis": "work/index.md#visit"
@@ -317,7 +306,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 2,
               "summaryBasis": "work/index.md#visit"
@@ -366,7 +354,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 1,
               "summaryBasis": "work/index.md#visit"
@@ -378,7 +365,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 1,
               "summaryBasis": "work/index.md#visit"
@@ -390,7 +376,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 3,
               "lastOccurrence": 3,
               "summaryBasis": "work/index.md#visit"
@@ -434,7 +419,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 1,
               "summaryBasis": "work/index.md#visit"
@@ -446,7 +430,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 1,
               "summaryBasis": "work/index.md#visit"
@@ -495,7 +478,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 3,
               "summaryBasis": "work/index.md#visit"
@@ -507,7 +489,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 3,
               "lastOccurrence": 3,
               "summaryBasis": "work/index.md#visit"
@@ -519,7 +500,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 2,
               "lastOccurrence": 2,
               "summaryBasis": "work/index.md#visit"
@@ -563,7 +543,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 2,
               "summaryBasis": "work/index.md#visit"
@@ -575,7 +554,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 2,
               "lastOccurrence": 1,
               "summaryBasis": "work/index.md#visit"
@@ -619,7 +597,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 1,
               "summaryBasis": "work/index.md#visit"
@@ -631,7 +608,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 2,
               "summaryBasis": "work/index.md#visit"
@@ -675,7 +651,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 1,
               "summaryBasis": "work/index.md#visit"
@@ -687,7 +662,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 1,
               "summaryBasis": "work/index.md#visit"
@@ -699,7 +673,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 2,
               "lastOccurrence": 2,
               "summaryBasis": "work/index.md#visit"
@@ -743,7 +716,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 1,
               "summaryBasis": "work/index.md#visit"
@@ -755,7 +727,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 2,
               "summaryBasis": "work/index.md#visit"
@@ -794,7 +765,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 1,
               "summaryBasis": "work/index.md#visit"
@@ -806,7 +776,6 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 1,
               "summaryBasis": "work/index.md#visit"
@@ -1507,7 +1476,6 @@
               "dateType": "test",
               "summary": "Possible root involvement.",
               "sourceLabel": "Medical record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 2,
               "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001"
@@ -1551,7 +1519,6 @@
               "dateType": "test",
               "summary": "Possible root involvement.",
               "sourceLabel": "Medical record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 1,
               "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001"
@@ -1595,7 +1562,6 @@
               "dateType": "test",
               "summary": "Possible root involvement.",
               "sourceLabel": "Medical record",
-              "kind": "document",
               "firstOccurrence": 2,
               "lastOccurrence": 2,
               "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001"
@@ -1639,7 +1605,6 @@
               "dateType": "test",
               "summary": "Possible root involvement.",
               "sourceLabel": "sources/a.pdf",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 2,
               "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001"
@@ -1683,7 +1648,6 @@
               "dateType": "printed",
               "summary": "Possible root involvement.",
               "sourceLabel": "Medical record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 2,
               "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001"
@@ -1727,7 +1691,6 @@
               "dateType": "test",
               "summary": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
               "sourceLabel": "Medical record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 2,
               "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001"
@@ -1771,7 +1734,6 @@
               "dateType": "test",
               "summary": "Possible root involvement.",
               "sourceLabel": "Medical record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 2,
               "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001"
@@ -1845,7 +1807,6 @@
               "dateType": "test",
               "summary": "Possible root involvement.",
               "sourceLabel": "Medical record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 1,
               "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001"
@@ -1857,7 +1818,6 @@
               "dateType": "test",
               "summary": "Possible root involvement.",
               "sourceLabel": "Medical record",
-              "kind": "document",
               "firstOccurrence": 2,
               "lastOccurrence": 2,
               "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001"
@@ -1901,11 +1861,109 @@
               "dateType": "test",
               "summary": "Possible root involvement.",
               "sourceLabel": "Medical record",
-              "kind": "document",
               "firstOccurrence": 1,
               "lastOccurrence": 2,
               "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001",
               "unexpected": true
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "v4 rejects removed kind",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 4,
+      "outputPath": "work/packet.pdf",
+      "index": {
+        "title": "Contents"
+      },
+      "sections": [
+        {
+          "id": "one",
+          "title": "Section",
+          "summary": "Findings",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "Approved"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc1",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "firstOccurrence": 1,
+              "lastOccurrence": 1,
+              "summaryBasis": "work/index.md#visit",
+              "kind": "document"
+            },
+            {
+              "id": "doc2",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "firstOccurrence": 1,
+              "lastOccurrence": 1,
+              "summaryBasis": "work/index.md#visit"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "v4 followup dateType",
+    "valid": true,
+    "selection": {
+      "schemaVersion": 4,
+      "outputPath": "work/packet.pdf",
+      "index": {
+        "title": "Contents"
+      },
+      "sections": [
+        {
+          "id": "one",
+          "title": "Section",
+          "summary": "Findings",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "Approved"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc1",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "followup",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "firstOccurrence": 1,
+              "lastOccurrence": 1,
+              "summaryBasis": "work/index.md#visit"
+            },
+            {
+              "id": "doc2",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "firstOccurrence": 1,
+              "lastOccurrence": 1,
+              "summaryBasis": "work/index.md#visit"
             }
           ]
         }

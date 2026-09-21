@@ -12,7 +12,7 @@ const legacyTools = [
   "editorlm_open_source_page", "editorlm_get_rendered_source_page", "editorlm_submit_source_page_review",
   "editorlm_complete_source_review", "editorlm_update_corpus_map", "editorlm_estimate_embedding_tokens",
   "editorlm_build_evidence_pdf", "editorlm_finalize_document", "editorlm_finalize_word",
-  "get_project_workflow", "get_project_tool_guide", "get_skill",
+  "get_project_workflow", "get_skill_reference", "get_skill",
 ];
 
 /** Trusted VS Code storage locations, never paths supplied by project content. */
@@ -78,7 +78,7 @@ export const editorLmMcpTools = [
   "editorlm_finalize_document",
   "editorlm_finalize_word",
   "get_project_workflow",
-  "get_project_tool_guide",
+  "get_skill_reference",
   "get_skill",
 ] as const;
 

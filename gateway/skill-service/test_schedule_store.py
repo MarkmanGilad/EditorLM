@@ -4,13 +4,69 @@ import html
 import re
 import unittest
 
-from schedule_store import ScheduleStore
+from schedule_store import ScheduleStore, node_at
 
 
 class ScheduleStoreTests(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(__file__).resolve().parent
         self.store = ScheduleStore(self.root / "law")
+
+    def test_all_navigation_pages_link_to_full_provisions_and_originals(self):
+        chapters, cursor = [], None
+        while True:
+            result = self.store.lookup(action="list_chapters", limit=3, cursor=cursor)
+            page = result['navigation']
+            self.assertNotIn('structuredInterpretation', result)
+            self.assertEqual(page['offset'], len(chapters))
+            chapters.extend(page['items'])
+            cursor = page['nextCursor']
+            self.assertEqual(page['complete'], cursor is None)
+            if cursor is None:
+                break
+        self.assertEqual([c['chapter'] for c in chapters], list(self.store.chapter_descriptions))
+        for chapter in chapters:
+            self.assertEqual(chapter['description'], self.store.chapter_descriptions[chapter['chapter']])
+            items, cursor = [], None
+            while True:
+                page = self.store.lookup(action='list_sections', chapter=chapter['chapter'], limit=7, cursor=cursor)['navigation']
+                self.assertEqual(page['offset'], len(items))
+                items.extend(page['items'])
+                cursor = page['nextCursor']
+                if cursor is None:
+                    self.assertEqual(page['total'], len(items))
+                    break
+            ids = {item['navigationId'] for item in items}
+            self.assertEqual(len(ids), len(items))
+            for item in items:
+                self.assertEqual(set(item), {'navigationId', 'parentNavigationId', 'title', 'childNavigationIds', 'provisionIds', 'headingOnly'})
+                self.assertEqual(item['title'], node_at(self.store.navigation, item['navigationId'])['שם הסעיף'])
+                self.assertTrue(set(item['childNavigationIds']) <= ids)
+                self.assertIn(item['parentNavigationId'], ids | {chapter['chapter']})
+                if item['headingOnly']:
+                    self.assertNotIn(item['navigationId'], item['provisionIds'])
+                for provision_id in item['provisionIds']:
+                    self.assertIn(provision_id, self.store.provision_ids)
+                    full = self.store.lookup(provision_id=provision_id, view='both')
+                    self.assertEqual(full['structuredInterpretation']['results'][0]['provisionId'], provision_id)
+                    self.assertIn('startAnchor', full['sourceLocator'])
+
+    def test_navigation_cursor_is_bound_to_dataset_action_and_chapter(self):
+        cursor = self.store.lookup(action='list_chapters', limit=1)['navigation']['nextCursor']
+        with self.assertRaisesRegex(ValueError, 'navigation_cursor_stale'):
+            self.store.lookup(action='list_sections', chapter=next(iter(self.store.navigation)), cursor=cursor)
+        self.store._navigation_revision = 'changed'
+        with self.assertRaisesRegex(ValueError, 'navigation_cursor_stale'):
+            self.store.lookup(action='list_chapters', cursor=cursor)
+        for args in [{'action': 'list_sections'}, {'action': 'list_chapters', 'query': 'anything'},
+                     {'action': 'list_chapters', 'view': 'source'}, {'action': 'list_chapters', 'limit': 21}]:
+            with self.assertRaises(ValueError):
+                self.store.lookup(**args)
+
+    def test_missing_navigation_mapping_fails_closed(self):
+        self.store.source_locators.pop(next(iter(self.store.provision_ids)))
+        with self.assertRaisesRegex(RuntimeError, 'schedule_navigation_invalid'):
+            self.store._prepare_navigation()
 
     def test_search_uses_server_data_and_returns_diabetes(self) -> None:
         result = self.store.lookup(query="סוכרת", limit=3, view="structured")

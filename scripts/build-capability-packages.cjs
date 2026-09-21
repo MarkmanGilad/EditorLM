@@ -10,17 +10,17 @@ function buildPackages(repository, output, keyId, version) {
   const target = path.resolve(output);
   if (fs.existsSync(target)) throw Error("Output must be a new directory");
   const service = JSON.parse(fs.readFileSync(path.join(repository, "gateway/skill-service/manifest.json"), "utf8"));
-  const github = service.skills?.["editorlm-github-projects"];
-  if (github && (github.capability !== "editorlm.core" || github.directory !== "github-projects" || !fs.existsSync(path.join(repository, "gateway/skill-service/skills/github-projects/SKILL.md")))) throw Error("GitHub skill must have a core manifest entry and service body before activation");
+  const acquisition = service.skills?.["editorlm-source-acquisition"];
+  if (acquisition && (acquisition.capability !== "editorlm.core" || acquisition.directory !== "source-acquisition" || !fs.existsSync(path.join(repository, "gateway/skill-service/skills/source-acquisition/SKILL.md")))) throw Error("Source Acquisition must have a core manifest entry and service body before activation");
   const skills = fs.readdirSync(path.join(repository, "resources/project-shell/skills/stubs"), { withFileTypes: true })
-    .filter(entry => entry.isDirectory() && (entry.name !== "github-projects" || github)).map(entry => {
+    .filter(entry => entry.isDirectory() && (entry.name !== "source-acquisition" || acquisition)).map(entry => {
       const markdown = fs.readFileSync(path.join(repository, "resources/project-shell/skills/stubs", entry.name, "SKILL.md"), "utf8");
       const name = markdown.match(/^name:\s*(.+)$/m)?.[1].trim();
       const description = markdown.match(/^description:\s*(.+)$/m)?.[1].trim();
       if (!name || !description) throw Error("Invalid managed stub metadata");
       return { name, description: description.replace(/^['"]|['"]$/g, "") };
     });
-  const common = { schemaVersion: 1, keyId, version, minimumClientVersion: "1.4.0", defaultLocale: "en",
+  const common = { schemaVersion: 1, keyId, version, minimumClientVersion: service.minimumClientVersion ?? "1.4.0", defaultLocale: "en",
     targets: [{ os: "win32", arch: "x64" }], dependencies: [], assets: [] };
   const coreDependency = [{ id: "editorlm.core", version }];
   const releases = [
@@ -35,9 +35,17 @@ function buildPackages(repository, output, keyId, version) {
   ];
   // Earlier clients require exact bundled/core equality and cannot activate
   // this prebundled envelope. Publication still requires service acceptance.
-  if (github) {
-    const minimum = github.minimumClientVersion ?? service.minimumClientVersion;
+  if (acquisition) {
+    const minimum = acquisition.minimumClientVersion ?? service.minimumClientVersion;
     releases[0].minimumClientVersion = compareVersions(minimum, "2.2.8") > 0 ? minimum : "2.2.8";
+  }
+  // A package must not advertise compatibility below any core it activates.
+  // This also gates the medical extractor/reference contract on the joint client.
+  for (const release of releases) {
+    const requirements = [common.minimumClientVersion,
+      ...(release.id === "editorlm.core" && service.projectWorkflow?.minimumClientVersion ? [service.projectWorkflow.minimumClientVersion] : []),
+      ...Object.values(service.skills ?? {}).filter(skill => skill.capability === release.id).map(skill => skill.minimumClientVersion ?? common.minimumClientVersion)];
+    for (const minimum of requirements) if (compareVersions(minimum, release.minimumClientVersion) > 0) release.minimumClientVersion = minimum;
   }
   const files = new Map([
     ["DisabilityStatue.html", path.join(repository, "resources/Law/DisabilityStatue.html")],

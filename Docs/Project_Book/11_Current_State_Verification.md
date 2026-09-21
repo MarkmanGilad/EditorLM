@@ -18,21 +18,23 @@ This chapter records why the book can be used as the current-state entry point: 
 
 ## Verified snapshot
 
+The table describes the inspected local release candidate. Final release acceptance is tracked in [06 verification](../Corrections/06_Implementation_Verification.md); historical published-release evidence remains below.
+
 | Fact | Current evidence |
 | --- | --- |
-| Extension version | `package.json` = 2.4.1 |
-| Managed skill catalog | `gateway/skill-service/manifest.json`: `skillCatalogRevision` 147, `workflow/WORKFLOW.md` 1.0.22, `tool-guide/TOOL_GUIDE.md` 1.0.87, sixteen skills, manifest `minimumClientVersion` 2.1.11 (workflow, tool guide and most skills require 2.3.1) |
-| Managed skills | `gateway/skill-service/skills/`: corpus, draft, embedding, evidence-packet, evidence-review, finalize (with the included `hebrew-docx.md`, `hebrew-html.md` and `docx-templates.md` references), github-projects, handwriting-transcription, medical-committee-argument, medical-evidence-classification, plan, project-subject, research, resolve-unclear-sources, review, source-processing |
-| MCP surface | `src/mcp/server.ts`: 25 `editorlm_*` tools plus `get_skill`, `get_project_workflow`, `get_project_tool_guide`, `semantic_search_sources`, and `search_impairment_schedule` with the medical capability — 30 tools with medical, 29 without |
+| Extension version | `package.json` = 2.4.5; release candidate, packaging/deployment pending |
+| Managed skill catalog | `gateway/skill-service/manifest.json`: catalog 156, workflow 1.0.24, fourteen cores and seven explicit references; catalog, workflow and cores require client 2.4.5; Tool Guide retired |
+| Managed skills | `gateway/skill-service/skills/`: corpus, document-review, draft, embedding, evidence-assessment, evidence-packet, finalize, medical-committee-argument, medical-evidence-classification, plan, project-subject, source-acquisition, source-processing, source-summary |
+| MCP surface | `src/mcp/server.ts`: 25 `editorlm_*` tools plus `get_skill`, `get_skill_reference`, `get_project_workflow`, `semantic_search_sources`, and optional `search_impairment_schedule` — 30 with medical, 29 without |
 | Managed Python tools | 25 files under `resources/project-shell/tools/` |
 | Registry and index contracts | Registry schema 2 (`src/shared/sourceState.ts`, `src/sources/sourceRegistry.ts`); embedding index schema 8 (`src/embedding/models.ts`) |
-| Capability releases | `gateway/skill-service/capability-releases/`: `editorlm.core`, `provider.codex`, `provider.claude-code`, `medical.il-disability`, `ocr.fra`, each at 1.4.0 and 2.1.0 |
+| Capability releases | Five capability IDs under `gateway/skill-service/capability-releases/`; historical 1.4.0 and 2.1.0 preserved; 2.2.0 signed and staged locally, publication pending |
 | Bundled viewers | `editorlm-rtf-3.3.5.vsix` and `editorlm-office-0.86.5.vsix` required by `scripts/build-installer.ps1` and `installer/EditorLM.iss` |
 | Supported platform | Windows x64 installer; macOS bundle built but unsupported (Chapter 8, Chapter 9) |
-| Extension source | 148 TypeScript files under `src/`: 139 tracked, the eight automatic-parsing modules present in the working tree, and one Dropbox conflict copy excluded by `tsconfig.json` |
-| Test inventory | 172 files under `test/` (164 tracked plus eight automatic-parsing test files), service-local Python tests in `gateway/account-service/` and `gateway/skill-service/`, Deno tests in `gateway/supabase/functions/embedding-gateway/`, SQL tests in `gateway/supabase/tests/` |
-| Hosted service source | 29 account-service files, 92 managed-service files, 32 Supabase files |
-| Project shell | 42 files: `AGENTS.md`, `PROJECT_MAP.md`, fifteen skill stubs, twenty-five managed tools |
+| Extension source | Current TypeScript sources under `src/`, compiled by `tsconfig.json`; Chapter 10 records file purposes and its original inventory snapshot |
+| Test inventory | 191 current nonignored files under `test/`, plus Python service, Deno and SQL suites; private native-host artifacts remain ignored |
+| Hosted service source | 29 account-service, 93 managed-service and 32 Supabase files in the current nonignored working tree, including the staged capability assets |
+| Project shell | 41 files: `AGENTS.md`, `PROJECT_MAP.md`, fourteen native skill stubs and twenty-five managed tools |
 | Documentation | Twelve book chapters plus `00_README.md` in English and Hebrew; `Docs/Future_Plans/`; the two temporary plans; `Docs/Archive/`; `Docs/Repository_Context.md` |
 
 ## Requirement matrix
@@ -55,7 +57,7 @@ Product requirements and where the book and the code satisfy them.
 | Identity-bound PDF evidence links | Chapters 5 and 6; `src/sources/pdfEvidenceLink.ts`, `src/integrations/pdfViewer.ts`, `src/sources/referenceChecker.ts` |
 | Consolidated MCP tool surface (rendering, embedding, review-queue, status, coverage, search, delivery and opening tools) | [Chapter 6](06_MCP_and_Local_Tools.md); `src/mcp/server.ts`, `src/tools/managedToolService.ts` |
 | Source processing per format (PDF, DOCX, XLSX/XLS, PPTX, notebooks, HTML, RTF, CSV, Markdown images, images, handwriting) | Chapter 6; `resources/project-shell/tools/extract-source.py`, `pdf_source.py`, `docx_source.py`, `xlsx_source.py`, `pptx_source.py`, `notebook_source.py`, `html_source.py`, `office_renderer.py`, `ocr-source.py` |
-| Summaries, corpus map, summary waiver for laws and regulations | Chapters 2, 3 and 4; `src/sources/summaryPolicy.ts`, `sourceRegistry.ts`, `gateway/skill-service/skills/source-processing/references/corpus-map.md` |
+| Summaries, corpus map, summary waiver for laws and regulations | Chapters 2, 3 and 4; `src/sources/summaryPolicy.ts`, `sourceRegistry.ts`, `gateway/skill-service/skills/corpus/SKILL.md` and `skills/source-summary/SKILL.md` |
 | Managed skills delivered from the managed service, native envelopes only in the project | [Chapter 4](04_Managed_Skills_and_Agent_Hosts.md); `gateway/skill-service/skill_store.py`, `resources/project-shell/skills/stubs/`, `src/gateway/skillGatewayClient.ts` |
 | Capability packages, host selection, private MCP runtime | Chapters 3, 4 and 5; `src/capabilities/`, `src/integrations/mcpRuntime.ts`, `gateway/skill-service/capability-releases/` |
 | Accounts, free signup, credit ledger, account website, administration, retention | [Chapter 7](07_Hosted_Services_Auth_and_Data.md); `gateway/account-service/`, `gateway/supabase/baseline/` |
@@ -82,7 +84,7 @@ The book was written from the current code, manifests and managed assets; the ar
 | `src/capabilities/`, `src/integrations/`, `src/impairmentSchedule/` | Chapter 5 | Chapters 4 and 7 |
 | `src/gateway/` | Chapter 5 (client side) and Chapter 7 (server contracts) | — |
 | `resources/project-shell/AGENTS.md`, `PROJECT_MAP.md`, `skills/stubs/`, `.agents/skills/` | Chapter 4 | Chapter 3 |
-| `gateway/skill-service/` (service, catalog, skills, workflow, tool guide, law data, capability releases) | Chapters 4 and 7 | Chapter 8 for deployment |
+| `gateway/skill-service/` (service, catalog, cores, explicit references, workflow, law data, capability releases) | Chapters 4 and 7 | Chapter 8 for deployment |
 | `gateway/account-service/`, `gateway/supabase/` | Chapter 7 | Chapter 8 for operations |
 | `scripts/`, `installer/`, `.github/workflows/`, `render.yaml`, `render-accounts.yaml` | Chapter 8 | Chapter 7 |
 | `resources/pdf-viewer/`, `resources/rtf-editor/`, `resources/runtime-dependencies/`, `vendor/`, `media/`, `resources/templates/`, `resources/Law/`, `resources/capability-trust.json` | Chapter 10 | Chapters 5, 6 and 8 |
@@ -104,11 +106,13 @@ Principal reconciliations applied throughout the book:
 
 ## File-coverage audit
 
+The enumeration below preserves the original audit snapshot. Current working-tree counts appear above; new release work is recorded in the implementation verification register.
+
 The audit combined the tracked file list (`Docs/_to_delete/git_ls_files.txt`, 1,425 paths) with the untracked working-tree entries (`Docs/_to_delete/git_status.txt`) and checked every path against Chapter 10.
 
 - Every top-level tracked directory is accounted for: `.agents/`, `.github/`, `.vscode/`, `Claude outputs/`, `Docs/`, `gateway/`, `installer/`, `media/`, `resources/`, `scripts/`, `skills/`, `src/`, `supabase/`, `test/`, `vendor/`, plus the twelve root files.
 - All 148 `src/` files (139 tracked, eight untracked automatic-parsing modules and the ignored conflict copy) are named individually in Chapter 10 and described in Chapter 5.
-- All 172 `test/` files (164 tracked and eight untracked) are named individually with a one-line purpose in Chapter 10.
+- The original Chapter 10 audit covered 172 `test/` files (164 tracked and eight then-untracked). Later test additions and release evidence are recorded in the current implementation verification register; this historical count is not the current inventory.
 - All 56 `scripts/` files and twelve `installer/` files are named in Chapter 10 and described in Chapter 8.
 - All 29 account-service, 92 managed-service and 32 Supabase files are named in Chapter 10 and described in Chapter 7; the twenty capability-release files, six law-dataset files, ten historical migrations and fourteen managed-service test modules are listed in exact ledgers.
 - All 42 project-shell files are named in Chapter 10 and described in Chapters 4 and 6.

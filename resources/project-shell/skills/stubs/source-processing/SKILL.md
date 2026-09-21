@@ -1,6 +1,6 @@
 ---
 name: editorlm-source-processing
-description: Cloud-managed workflow for converting an approved source scope into verified text, summaries, corpus navigation, and embedding-ready records. Use when the user asks to process, extract, OCR, summarize, or prepare source documents.
+description: Complete only approved items left by EditorLM's automatic source conversion, then hand each ready source to Source Summary. Automatic conversion is not approval for agent completion work.
 ---
 
 # EditorLM managed skill

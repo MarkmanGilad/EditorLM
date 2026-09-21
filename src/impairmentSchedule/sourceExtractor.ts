@@ -10,6 +10,7 @@ export interface LawSourceRequest extends ImpairmentSourceLocator {
 
 export interface ExtractedLawProvision {
   sourceText: string;
+  sourceLink: string;
   sourceLocator: {
     sourceProvisionId: string;
     startAnchor: string;
@@ -34,6 +35,7 @@ export async function extractLawProvision(sourcePath: string, request: LawSource
   if (!sourceText) throw new Error("The requested law provision contains no readable text.");
   return {
     sourceText,
+    sourceLink: `.editorlm/law/impairment-schedule/DisabilityStatue.html#${request.startAnchor}`,
     sourceLocator: {
       sourceProvisionId: request.sourceProvisionId,
       startAnchor: request.startAnchor,

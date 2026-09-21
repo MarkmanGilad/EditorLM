@@ -90,14 +90,13 @@ def validate_selection(value):
             check(isinstance(docs, list) and len(docs) > 0)
             covered_through, previous_first, ids = 0, 1, set()
             for doc in docs:
-                fields(doc, ('id', 'title', 'date', 'dateType', 'summary', 'sourceLabel', 'kind', 'firstOccurrence', 'lastOccurrence', 'summaryBasis'))
+                fields(doc, ('id', 'title', 'date', 'dateType', 'summary', 'sourceLabel', 'firstOccurrence', 'lastOccurrence', 'summaryBasis'))
                 for key, limit in [('id', 80), ('title', 140), ('date', 80), ('summary', 300), ('sourceLabel', 100), ('summaryBasis', 1000)]:
                     check(text(doc[key]) and len(doc[key]) <= limit)
                 check(doc['id'] not in ids and re.fullmatch(r'[A-Za-z0-9_-]+', doc['id']))
                 ids.add(doc['id'])
                 check(not doc['sourceLabel'].startswith('sources/') and '/' not in doc['sourceLabel'] and '\\' not in doc['sourceLabel'])
                 check(doc['dateType'] in ('visit', 'test', 'interpretation', 'document', 'followup', 'updated', 'unknown'))
-                check(doc['kind'] in ('document', 'followup', 'record-sequence'))
                 check(integer(doc['firstOccurrence']) and integer(doc['lastOccurrence'])
                       and previous_first <= doc['firstOccurrence'] <= covered_through + 1
                       and doc['firstOccurrence'] <= doc['lastOccurrence'] <= len(group['pages']))
@@ -316,8 +315,11 @@ def target_map(groups, cover_counts, index_count):
 
 def index_html(title, groups, targets, sources, lang):
     if groups and 'documents' in groups[0]:
-        rows = [f'<tr><td>{html.escape(g["title"])}</td><td class="num">{page_link(g["id"] + "/0", targets)}</td></tr>' for g in groups]
-        return document('<!-- editorlm-document-navigation --><h1>' + html.escape(title) + '</h1><table width="100%" cellpadding="7">' + ''.join(rows) + '</table>', lang)
+        contents = '<!-- editorlm-document-navigation --><h1>' + html.escape(title) + '</h1>'
+        for group in groups:
+            contents += '<h2>' + html.escape(group['title']) + ' — ' + page_link(group['id'] + '/0', targets) + '</h2>'
+            contents += document_table(group, targets, lang, include_return=False)
+        return document(contents, lang)
     rows = []
     source_page = {'English': 'source page', 'Hebrew': 'עמוד מקור', 'French': 'page source'}[lang]
     for group in groups:
@@ -351,6 +353,11 @@ def page_ranges(numbers):
 
 
 def section_html(group, targets, lang):
+    return document('<!-- editorlm-document-navigation --><h1>' + html.escape(group['title']) + '</h1>'
+                    + document_table(group, targets, lang), lang)
+
+
+def document_table(group, targets, lang, include_return=True):
     labels = {
         'Hebrew': ['מסמך וממצא', 'תאריך', 'מקור', 'עמודי מקור', 'עמוד בתיק', 'חזרה לתוכן העניינים'],
         'English': ['Document and finding', 'Date', 'Source', 'Source pages', 'Packet page', 'Contents'],
@@ -365,17 +372,15 @@ def section_html(group, targets, lang):
     rows = []
     for doc in group['documents']:
         selected = group['pages'][int(doc['firstOccurrence'])-1:int(doc['lastOccurrence'])]
-        kind = '' if doc['kind'] == 'document' else ({'Hebrew':'רצף רשומות / מעקבים', 'English':'Record sequence / follow-up', 'French':'Séquence / suivi'}[lang])
         body = '<strong>' + html.escape(doc['title']) + '</strong><div class="detail">' + html.escape(doc['summary']) + '</div>'
-        if kind: body += '<div class="detail">' + kind + '</div>'
         date = html.escape(date_labels[doc['dateType']]) + '<br><span dir="ltr" style="white-space:nowrap">' + html.escape(doc['date']) + '</span>'
         source_pages = page_ranges([p['pageNumber'] for p in selected])
         link = page_link(f'{group["id"]}/{doc["firstOccurrence"]}', targets)
         rows.append(f'<tr><td width="43%">{body}</td><td width="20%" nowrap>{date}</td><td width="16%">{html.escape(doc["sourceLabel"])}</td><td width="11%" dir="ltr">{source_pages}</td><td width="10%" class="num">{link}</td></tr>')
-    heading = f'<h1>{html.escape(group["title"])}</h1>'
     # Repeat the chapter title and table labels on continuation pages.
-    header = '<thead><tr><th colspan="5">' + html.escape(group['title']) + '<br>' + labels[5] + ': ' + page_link('toc', targets) + '</th></tr><tr>' + ''.join('<th>' + label + '</th>' for label in labels[:5]) + '</tr></thead>'
-    return document('<!-- editorlm-document-navigation -->' + heading + '<table width="100%" cellpadding="6" cellspacing="0" frame="hsides" rules="rows">' + header + '<tbody>' + ''.join(rows) + '</tbody></table>', lang)
+    back = '<br>' + labels[5] + ': ' + page_link('toc', targets) if include_return else ''
+    header = '<thead><tr><th colspan="5">' + html.escape(group['title']) + back + '</th></tr><tr>' + ''.join('<th>' + label + '</th>' for label in labels[:5]) + '</tr></thead>'
+    return '<table width="100%" cellpadding="6" cellspacing="0" frame="hsides" rules="rows">' + header + '<tbody>' + ''.join(rows) + '</tbody></table>'
 
 
 def link_annotations(page):

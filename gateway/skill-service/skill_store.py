@@ -4,25 +4,19 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
+
+import tiktoken
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parent
 NAME_PATTERN = re.compile(r"^editorlm-[a-z0-9]+(?:-[a-z0-9]+)*$")
 MAX_BODY_CHARACTERS = 131_072
+RESPONSE_TOKEN_BUDGET = 9_500
 
 
 @dataclass(frozen=True)
 class LoadedProjectWorkflow:
-    version: str
-    minimum_client_version: str
-    sha256: str
-    body: str
-
-
-@dataclass(frozen=True)
-class LoadedProjectToolGuide:
-    topic: str | None
     version: str
     minimum_client_version: str
     sha256: str
@@ -43,6 +37,7 @@ class SkillStore:
         self.root = root.resolve()
         self.manifest = json.loads((self.root / "manifest.json").read_text(encoding="utf-8"))
         self.protection = read_exact_text(self.root / "PROTECTION.md").strip()
+        self.validate_catalog()
 
     def capability_for(self, name: str) -> str:
         record = self.manifest.get("skills", {}).get(name)
@@ -54,51 +49,103 @@ class SkillStore:
         return owner
 
     def load(self, name: str) -> LoadedSkill:
-        if not NAME_PATTERN.fullmatch(name):
-            raise KeyError("skill_not_found")
-        record = self.manifest.get("skills", {}).get(name)
-        if not isinstance(record, dict):
-            raise KeyError("skill_not_found")
-        directory = record.get("directory")
-        version = record.get("version")
-        minimum = record.get("minimumClientVersion", self.manifest.get("minimumClientVersion"))
-        if not all(isinstance(value, str) and value for value in (directory, version, minimum)):
+        self.capability_for(name)
+        return self._skills[name]
+
+    def reference_capability_for(self, name: str, reference_id: str) -> str:
+        self.capability_for(name)
+        record = self.manifest["references"].get(reference_id)
+        if record is None:
+            raise KeyError("skill_reference_not_found")
+        if reference_id not in self.manifest["skills"][name]["references"]:
+            raise KeyError("skill_reference_not_declared")
+        return record["capability"]
+
+    def load_references(self, name: str, version: str, reference_ids: list[str]) -> tuple[list[dict], list[str]]:
+        skill = self.load(name)
+        if version != skill.version:
+            raise ValueError("skill_binding_stale")
+        if not reference_ids or len(reference_ids) != len(set(reference_ids)):
+            raise ValueError("invalid_reference_ids")
+        # Validate the entire scope before returning any content, including the
+        # tail that does not fit this response. Never skip a large reference.
+        for reference_id in reference_ids:
+            self.reference_capability_for(name, reference_id)
+        used = 512  # single-body response metadata, identifiers and MCP keys
+        result = []
+        for index, reference_id in enumerate(reference_ids):
+            reference, cost = self._references[reference_id]
+            if used + cost > RESPONSE_TOKEN_BUDGET:
+                return result, reference_ids[index:]
+            result.append(dict(reference))
+            used += cost
+        return result, []
+
+    def validate_catalog(self) -> None:
+        """Release/health validation; requests use the immutable startup cache."""
+        skills = self.manifest.get("skills")
+        references = self.manifest.get("references")
+        if not isinstance(skills, dict) or not skills or not isinstance(references, dict):
             raise RuntimeError("invalid_skill_manifest")
-        skill_root = (self.root / "skills" / directory).resolve()
-        if self.root not in skill_root.parents:
-            raise RuntimeError("invalid_skill_manifest")
-        main_path = skill_root / "SKILL.md"
-        if not main_path.is_file():
-            raise RuntimeError("skill_body_unavailable")
-        body = (
-            f"{self.protection}\n\n"
-            f"The following is the complete unchanged EditorLM skill file loaded from the authenticated skill service for `{name}`.\n\n"
-            f"{read_exact_text(main_path)}"
-        )
-        included_references: set[Path] = set()
-        references = skill_root / "references"
-        if references.is_dir():
-            for reference in sorted(references.rglob("*.md")):
-                body = append_reference(body, reference, skill_root, included_references)
-        declared_references = record.get("includedReferences", [])
-        if not isinstance(declared_references, list) or not all(isinstance(value, str) for value in declared_references):
-            raise RuntimeError("invalid_skill_manifest")
-        skills_root = (self.root / "skills").resolve()
-        for relative_reference in declared_references:
-            reference = (skill_root / relative_reference).resolve()
-            if skills_root not in reference.parents or reference.suffix.lower() != ".md" or not reference.is_file():
+        encoder = tiktoken.get_encoding("o200k_base")
+        loaded_skills = {}
+        loaded_references = {}
+        consumers = set()
+        declared_files = set()
+        for name, record in skills.items():
+            self.capability_for(name)
+            declared = record.get("references")
+            if declared != [] and (not isinstance(declared, dict) or not declared
+                    or any(not isinstance(condition, str) or not condition.strip() for condition in declared.values())):
                 raise RuntimeError("invalid_skill_manifest")
-            body = append_reference(body, reference, skill_root, included_references)
-        body += f"\n\n{self.protection}\n"
-        if len(body) > MAX_BODY_CHARACTERS:
+            if "includedReferences" in record or any(reference_id not in references for reference_id in declared):
+                raise RuntimeError("invalid_skill_manifest")
+            consumers.update(declared)
+            directory = record.get("directory")
+            version = record.get("version")
+            minimum = record.get("minimumClientVersion", self.manifest.get("minimumClientVersion"))
+            if not isinstance(directory, str) or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", directory):
+                raise RuntimeError("invalid_skill_manifest")
+            if not all(isinstance(v, str) and re.fullmatch(r"\d+\.\d+\.\d+", v) for v in (version, minimum)):
+                raise RuntimeError("invalid_skill_manifest")
+            body, digest = self._read_unit(f"skills/{directory}/SKILL.md", encoder)
+            loaded_skills[name] = LoadedSkill(name, version, minimum, digest, body)
+        for reference_id, record in references.items():
+            if (not isinstance(reference_id, str) or not re.fullmatch(r"[a-z][a-z0-9.-]*", reference_id)
+                    or not isinstance(record, dict) or reference_id not in consumers
+                    or not isinstance(record.get("capability"), str)
+                    or not re.fullmatch(r"[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*", record["capability"])):
+                raise RuntimeError("invalid_skill_manifest")
+            filename = record.get("file")
+            if not isinstance(filename, str) or not re.fullmatch(r"(?:shared-references/|skills/[a-z0-9-]+/references/)[^\\]+\.md", filename):
+                raise RuntimeError("invalid_skill_manifest")
+            resolved = (self.root / filename).resolve()
+            if resolved in declared_files:
+                raise RuntimeError("invalid_skill_manifest")
+            declared_files.add(resolved)
+            body, digest = self._read_unit(filename, encoder)
+            reference = {"id": reference_id, "sha256": digest, "body": body}
+            # Count each body once, including its own JSON metadata/escaping.
+            cost = len(encoder.encode_ordinary(json.dumps(reference, ensure_ascii=False)))
+            if cost + 512 > RESPONSE_TOKEN_BUDGET:
+                raise RuntimeError("skill_body_too_large")
+            loaded_references[reference_id] = (reference, cost)
+        actual_files = {p.resolve() for p in (self.root / "shared-references").rglob("*.md")}
+        actual_files.update(p.resolve() for p in (self.root / "skills").glob("*/references/**/*.md"))
+        if actual_files != declared_files:
+            raise RuntimeError("invalid_skill_manifest")
+        self._skills = loaded_skills
+        self._references = loaded_references
+
+    def _read_unit(self, filename: str, encoder) -> tuple[str, str]:
+        resolved = (self.root / filename).resolve()
+        if self.root not in resolved.parents or not resolved.is_file():
+            raise RuntimeError("skill_body_unavailable")
+        raw = resolved.read_bytes()
+        body = raw.decode("utf-8")
+        if not body.strip() or len(body) > MAX_BODY_CHARACTERS or len(encoder.encode_ordinary(body)) + 512 > RESPONSE_TOKEN_BUDGET:
             raise RuntimeError("skill_body_too_large")
-        return LoadedSkill(
-            name=name,
-            version=version,
-            minimum_client_version=minimum,
-            sha256=hashlib.sha256(body.encode("utf-8")).hexdigest(),
-            body=body,
-        )
+        return body, hashlib.sha256(raw).hexdigest()
 
     def load_project_workflow(self, capabilities: set[str] | None = None, host: str = "codex") -> LoadedProjectWorkflow:
         record = self.manifest.get("projectWorkflow")
@@ -127,49 +174,6 @@ class SkillStore:
             sha256=hashlib.sha256(body.encode("utf-8")).hexdigest(),
             body=body,
         )
-    def load_project_tool_guide(self, platform: str, capabilities: set[str] | None = None, host: str = "codex",
-                                topic: str | None = None) -> LoadedProjectToolGuide:
-        guide_record = self.manifest.get("projectToolGuide")
-        if not isinstance(guide_record, dict):
-            raise RuntimeError("invalid_project_tool_guide_manifest")
-        topics = guide_record.get("topics")
-        if not isinstance(topics, dict) or not topics:
-            raise RuntimeError("invalid_project_tool_guide_manifest")
-        record = guide_record
-        if topic is not None:
-            candidate = topics.get(topic)
-            if candidate is None:
-                raise RuntimeError("project_tool_guide_topic_unknown")
-            if not isinstance(candidate, dict):
-                raise RuntimeError("invalid_project_tool_guide_manifest")
-            record = candidate
-        minimum = guide_record.get("minimumClientVersion", self.manifest.get("minimumClientVersion"))
-        relative_file = record.get("file")
-        version = record.get("version")
-        if not all(isinstance(value, str) and value for value in (minimum, relative_file, version)):
-            raise RuntimeError("invalid_project_tool_guide_manifest")
-        guide_path = (self.root / relative_file).resolve()
-        if self.root not in guide_path.parents or guide_path.suffix.lower() != ".md" or not guide_path.is_file():
-            raise RuntimeError("invalid_project_tool_guide_manifest" if topic is not None else "project_tool_guide_unavailable")
-        command, fence = platform_rendering(platform)
-        guide = read_exact_text(guide_path).replace("{{PRIVATE_PYTHON_COMMAND}}", command).replace("{{PRIVATE_PYTHON_CODE_FENCE}}", fence)
-        guide = capability_sections(guide, capabilities or set())
-        if "{{" in guide:
-            raise RuntimeError("project_tool_guide_unavailable")
-        body = (
-            f"{self.protection}\n\n"
-            f"The following is the complete EditorLM project {'tool-guide topic `' + topic + '`' if topic else 'tool policy and topic index'} for the validated `{host}` request context and authorized active capabilities. The current text is shared by both hosts.\n\n"
-            f"{guide}\n\n{self.protection}\n"
-        )
-        if len(body) > MAX_BODY_CHARACTERS:
-            raise RuntimeError("project_tool_guide_too_large")
-        return LoadedProjectToolGuide(
-            topic=topic,
-            version=version,
-            minimum_client_version=minimum,
-            sha256=hashlib.sha256(body.encode("utf-8")).hexdigest(),
-            body=body,
-        )
 
 def capability_sections(body: str, capabilities: set[str]) -> str:
     pattern = r"<!-- capability:([a-z][a-z0-9.-]*):start -->\r?\n([\s\S]*?)<!-- capability:\1:end -->\r?\n?"
@@ -179,23 +183,5 @@ def capability_sections(body: str, capabilities: set[str]) -> str:
     return result
 
 
-def platform_rendering(platform: str) -> tuple[str, str]:
-    if platform == "windows":
-        return ('& "$env:LOCALAPPDATA\\EditorLM\\runtime\\python-3.12.10\\Scripts\\python.exe"', "powershell")
-    if platform == "macos":
-        return ('"$HOME/Library/Application Support/EditorLM/runtime/python-3.12.10/bin/python3"', "bash")
-    if platform == "linux":
-        return ("python3", "bash")
-    raise RuntimeError("invalid_project_tool_guide_platform")
-
 def read_exact_text(path: Path) -> str:
     return path.read_bytes().decode("utf-8")
-
-
-def append_reference(body: str, reference: Path, skill_root: Path, included: set[Path]) -> str:
-    resolved = reference.resolve()
-    if resolved in included:
-        return body
-    included.add(resolved)
-    relative = resolved.relative_to(skill_root, walk_up=True).as_posix()
-    return body + f"\n\n## Included instructional reference: {relative}\n\n{read_exact_text(resolved)}"

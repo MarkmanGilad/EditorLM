@@ -10,6 +10,7 @@ import { readProjectCapabilities, type AgentHost } from "../src/capabilities/pro
 import { readProjectSettings } from "../src/core/projectSettings.js";
 import { loadCapabilitySetupModel } from "../src/capabilities/setupDefaults.js";
 import { setupConfirmationText } from "../src/ui/capabilityMessages.js";
+import { currentCapabilityReleases } from "./capabilityReleaseFixture.js";
 
 async function settle(service: CapabilityService, id: string) {
   for (let attempt = 0; attempt < 300; attempt++) {
@@ -22,8 +23,7 @@ async function settle(service: CapabilityService, id: string) {
 
 async function fixture(initialHosts: AgentHost[] = ["codex", "claude-code"]) {
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm-settings-test-")), project = join(root, "project");
-  const envelope = JSON.parse(await fs.readFile("gateway/skill-service/capability-releases/editorlm.core/1.4.0/envelope.json", "utf8"));
-  const core = JSON.parse(Buffer.from(envelope.payloadBase64, "base64").toString("utf8")) as CapabilityRelease;
+  const core = currentCapabilityReleases(root).releases.find(release => release.id === "editorlm.core")!;
   const releases: CapabilityRelease[] = [core, ...(["codex", "claude-code"] as AgentHost[]).map(host => ({ ...core,
     id: `provider.${host}`, category: "provider" as const, dependencies: [],
     components: [{ type: "provider" as const, handlerVersion: 1 as const, config: { host } }],

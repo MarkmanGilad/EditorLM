@@ -38,6 +38,7 @@ const defaultProjectRoot = registeredProjectRoot ? path.resolve(registeredProjec
 const agentHost = argumentValue("--agent-host") === "claude-code" ? "claude-code" : "codex";
 const bridge = new LocalExtensionBridgeClient(path.resolve(bridgePath), agentHost);
 const editorLmClientVersion = clientVersion();
+const loadedSkillVersions = new Map<string, string>();
 const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 
 input.on("line", (line) => {
@@ -125,6 +126,8 @@ async function callTool(call: ToolCall): Promise<unknown> {
         break;
       case "search_impairment_schedule": {
         const scheduleResult = await bridge.lookupImpairmentSchedule(projectRoot, {
+          action: optionalScheduleAction(args.action),
+          cursor: optionalString(args.cursor),
           query: optionalString(args.query),
           chapter: optionalString(args.chapter),
           provisionId: optionalString(args.provision_id),
@@ -150,6 +153,8 @@ async function callTool(call: ToolCall): Promise<unknown> {
             currency_warning: scheduleResult.currencyWarning,
             ...(scheduleResult.structuredInterpretation === undefined ? {} : { structured_interpretation: scheduleResult.structuredInterpretation }),
             source_text: extracted.sourceText,
+            source_link: extracted.sourceLink,
+            parent_section: extracted.sourceLocator.sourceProvisionId !== args.provision_id,
             source_locator: extracted.sourceLocator,
           };
         } else {
@@ -159,7 +164,8 @@ async function callTool(call: ToolCall): Promise<unknown> {
             source_version: scheduleResult.sourceVersion,
             source_sha256: scheduleResult.sourceSha256,
             currency_warning: scheduleResult.currencyWarning,
-            structured_interpretation: scheduleResult.structuredInterpretation,
+            ...(scheduleResult.navigation ? { action: scheduleResult.action, navigation: scheduleResult.navigation }
+              : { structured_interpretation: scheduleResult.structuredInterpretation }),
           };
         }
         break;
@@ -253,26 +259,21 @@ async function callTool(call: ToolCall): Promise<unknown> {
           },
         };
       }
-      case "get_project_tool_guide": {
-        const topic = optionalToolGuideTopic(args.topic);
-        const guide = await bridge.getProjectToolGuide(projectRoot, {
-          platform: process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : "linux",
-          ...(topic === undefined ? {} : { topic }),
-          clientVersion: editorLmClientVersion,
-          requestId: randomUUID(),
+      case "get_skill_reference": {
+        if (Object.keys(args).some(key => !["name", "reference_ids", "workspace_root"].includes(key))) throw new Error("invalid_tool_request");
+        const name = requiredString(args.name, "name");
+        const version = loadedSkillVersions.get(`${projectRoot}\0${name}`);
+        if (!version) throw new Error("skill_not_loaded");
+        if (!Array.isArray(args.reference_ids) || args.reference_ids.some(id => typeof id !== "string")) throw new Error("invalid_reference_ids");
+        const references = await bridge.getSkillReferences(projectRoot, {
+          name, version, referenceIds: args.reference_ids as string[], capabilities: [],
+          clientVersion: editorLmClientVersion, requestId: randomUUID(),
         });
-        const dropped = guide.droppedCapabilities ?? [];
         return {
-          content: [{ type: "text", text: bodyWithDroppedCapabilityNotice(guide.body, dropped) }],
+          content: references.references.map(reference => ({ type: "text", text: reference.body })),
           structuredContent: {
-            ...(agentHost === "claude-code" ? { body: bodyWithDroppedCapabilityNotice(guide.body, dropped) } : {}),
-            version: guide.version,
-            minimumClientVersion: guide.minimumClientVersion,
-            sha256: guide.sha256,
-            expiresAt: guide.expiresAt,
-            requestId: guide.requestId,
-            topic: guide.topic,
-            droppedCapabilities: dropped,
+            ...references,
+            references: references.references.map(reference => agentHost === "claude-code" ? reference : { id: reference.id, sha256: reference.sha256 }),
           },
         };
       }
@@ -282,6 +283,7 @@ async function callTool(call: ToolCall): Promise<unknown> {
           clientVersion: editorLmClientVersion,
           requestId: randomUUID(),
         });
+        loadedSkillVersions.set(`${projectRoot}\0${skill.name}`, skill.version);
         return {
           content: [{ type: "text", text: skill.body }],
           structuredContent: {
@@ -337,18 +339,20 @@ const tools = [
           locations: { type: "array", minItems: 1, maxItems: 10000, uniqueItems: true, items: { type: "string", minLength: 1, maxLength: 4000 } } }, required: ["kind", "versionId", "locations"] },
       ] } },
   }, []),
-  tool("editorlm_embed_sources", "Execute exactly one current internal EditorLM embedding quote. Manual execution and maintenance share source ownership; embedding_in_progress requires waiting for the existing operation, not creating a competing request.", {
+  tool("editorlm_embed_sources", "Execute exactly one current internal EditorLM embedding quote. Reuses vectors for identical text and model, refreshes source locations and version metadata, and recomputes changed chunks. Manual execution and maintenance share source ownership; embedding_in_progress requires waiting for the existing operation, not creating a competing request.", {
     quote_id: { type: "string", format: "uuid" },
   }, ["quote_id"]),
   tool("editorlm_embedding_status", "Inspect local embedding readiness and stale sources against current source and canonical evidence. May read source text; does not save source readiness or call the embedding provider.", {
     sources: { type: "array", items: { type: "string" } },
   }, []),
-  tool("semantic_search_sources", "Search current eligible indexed chunks within the requested scope under installed usage consent. Return results, searchedSourcePaths, partialSources and excludedSources with reasons; no_eligible_candidates makes no query embedding call. Rechecks current evidence before returning without saving source readiness. Pending reviews and summaries remain limitations, not blanket exclusions. partialSources limits coverage to its reported locations or chunks; results are navigation only, so verify pointers against originals.", {
+  tool("semantic_search_sources", "Search current eligible indexed chunks within the requested scope under installed usage consent. Return results, searchedSourcePaths, partialSources and excludedSources with reasons; no_eligible_candidates makes no query embedding call. Rechecks current evidence before returning without saving source readiness. Pending reviews and summaries remain limitations, not blanket exclusions. partialSources limits coverage to its reported locations or chunks; results are navigation only, so verify pointers against originals. reviewState reports pending or unresolved source reviews; indexing does not verify content. reviewSuggestions lists suggested reviews at result locations; deferred marks a postponed suggestion. sourceRevision identifies the source identity and version of the indexed result; sourcePath is its current registered path. partialSources reason approved_locations_only means only selected locations were indexed; missing_current_chunks means some current chunks are missing from the searchable index. no_eligible_candidates means no eligible indexed evidence remains in this scope, not that the corpus contains no relevant evidence.", {
     query: { type: "string", minLength: 1, maxLength: 4000 },
     scope: { type: "array", items: { type: "string" } },
     limit: { type: "integer", minimum: 1, maximum: 20, default: 8 },
   }, ["query"]),
-  tool("search_impairment_schedule", "Search the protected Israeli impairment schedule, or retrieve one provision as structured data, exact local source text, or both. Send only a diagnosis, function, symptom, or findingâ€”never a patient name, identifier, narrative, or document. This is navigation support, not a disability determination.", {
+  tool("search_impairment_schedule", "Search the protected Israeli impairment schedule, or retrieve one provision as structured data, exact local source text, or both. Send only a diagnosis, function, symptom, or findingâ€”never a patient name, identifier, narrative, or document. This is navigation support, not a disability determination. Verbatim wording comes only from source_text; build original links only from returned source_link, never provision_id. source_link is relative to the project root; convert it relative to the citing document. parent_section means the locator and link target an enclosing section, which must be disclosed. Read the local original through view: source, not by opening the registered HTML directly.", {
+    action: { type: "string", enum: ["lookup", "list_chapters", "list_sections"], default: "lookup", description: "list_chapters: chapter keys and free-text impairment descriptions; do not split descriptions into invented impairment IDs. list_sections: the chosen chapter's percentage-free section hierarchy, with stable navigationId, parent/child IDs, headingOnly, and explicit provisionIds to retrieve. Lists require neither query nor provision_id and use structured view. lookup: search, full provision with descendants, or requested original. Navigation descriptions are not verbatim legal quotations." },
+    cursor: { type: "string", maxLength: 4096, description: "For list actions only: copy nextCursor unchanged with the same action and chapter. On navigation_cursor_stale restart the list. Collect all pages until nextCursor is null; offset/total identify partial coverage." },
     query: { type: "string", minLength: 1, maxLength: 500, description: "Hebrew or English impairment, condition, or criterion term." },
     chapter: { type: "string", minLength: 1, maxLength: 200, description: "Optional exact Hebrew schedule chapter." },
     provision_id: { type: "string", minLength: 1, maxLength: 500, description: "Optional managed provision ID returned by an earlier search." },
@@ -358,12 +362,12 @@ const tools = [
   tool("editorlm_open_project_file", "Open an existing workspace-relative project file. Markdown opens in the VS Code Markdown preview.", {
     path: { type: "string", minLength: 1, description: "Existing workspace-relative path, for example work/PROJECT_BRIEF.md or .editorlm/knowledge/documents/source/GENERAL_SUMMARY.md." },
   }, ["path"]),
-  tool("editorlm_read_source_text", "Read or search a bounded range of one registered canonical source. The compact numbered text has no per-line locations; use editorlm_get_source_line_metadata with the returned version before citing. Pass continuation fields unchanged to continue. Search is literal and case-sensitive. Check the returned text provenance and any superseded correction before reuse.", {
+  tool("editorlm_read_source_text", "Read or search a bounded range of one registered canonical source. The compact numbered text has no per-line locations; use editorlm_get_source_line_metadata with the returned version before citing. Search is literal and case-sensitive. Check the returned text provenance and any superseded correction before reuse.", {
     source: { type: "string" }, line_start: { type: "integer", minimum: 1 }, line_end: { type: "integer", minimum: 1, description: "Clipped to the available range; rangeClipped reports clipping." },
     location: { type: "string", description: "Exact sourceLocation, such as page[2], slide[1], or Sheet1!A1." }, location_end: { type: "string" },
     query: { type: "string", minLength: 1, maxLength: 500 }, context_lines: { type: "integer", minimum: 0, maximum: 10 },
     max_chars: { type: "integer", minimum: 1000, maximum: 40000 }, max_lines: { type: "integer", minimum: 1, maximum: 1000 },
-    cursor_line: { type: "integer", minimum: 1 }, start_column: { type: "integer", minimum: 1 },
+    cursor_line: { type: "integer", minimum: 1, description: "Copy all returned continuation fields unchanged, including start_column and version; after stale rejection reread the affected range." }, start_column: { type: "integer", minimum: 1 },
     version: { type: "object", description: "Optional binding returned by an earlier EditorLM read. Copy it unchanged; if the source changed, reread the affected range before reuse.", additionalProperties: false, properties: { ...sourceVersionBindingProperties, sourceSha256: { type: "string" }, canonicalTextSha256: { type: ["string", "null"] } }, required: ["sourceSha256", "canonicalTextSha256", "sourceId", "versionId", "canonicalRevision"] },
   }, ["source"]),
   tool("editorlm_get_source_line_metadata", "Return exact source locations and identity-bound links for 1–20 canonical line numbers or ranges. detail: links returns only location and link fields; full is the default. version is required. With an older version of the same source, returns current metadata and current line text so it can be compared before citation.", {
@@ -380,7 +384,7 @@ const tools = [
     text_origin: { type: "string", enum: ["original_verified", "user_supplied_unverified"] },
     version: { type: "object", description: "Copy the current EditorLM version unchanged from the read being corrected. A rejected stale version requires rereading the affected source.", additionalProperties: false, properties: { ...sourceVersionBindingProperties, sourceSha256: { type: "string" }, canonicalTextSha256: { type: ["string", "null"] } }, required: ["sourceSha256", "canonicalTextSha256", "sourceId", "versionId", "canonicalRevision"] },
   }, ["source", "text", "text_origin", "version"]),
-  tool("editorlm_update_source_record", "Publish agent-owned descriptions, summary reports/policy, approvals, identity decisions or approved later contexts. Lifecycle tools own conversion, OCR, review, coverage, correction and embedding state; never duplicate it here or read/edit the internal registry directly. Successful saves regenerate the Corpus Map. Completion requires canonical readiness and description. A valid law/regulation waiver needs summaryRequirement, description and complete together, supported by classification ranges or exact userRequestQuote; no summary/context. Otherwise supply context (general without a Project Subject) and the combined summary at summaryPaths.combined with valid [L1] or [L1-L2] references, without a progress marker. Recheck changed text before re-reporting the same summary file at its current version. Submit approved later contexts separately; they do not block primary readiness.", {
+  tool("editorlm_update_source_record", "Save permitted agent-owned descriptions, summary reports/policy, approvals, identity decisions or approved later contexts in the canonical source record using its current version. Lifecycle tools own conversion, OCR, review, coverage, correction and embedding state; never duplicate it here or read/edit the internal registry directly. Successful saves regenerate the Corpus Map. Completion requires canonical readiness and description. A valid law/regulation waiver needs summaryRequirement, description and complete together, supported by classification ranges or exact userRequestQuote; no summary/context. Otherwise supply context (general without a Project Subject) and the combined summary at summaryPaths.combined with valid [L1] or [L1-L2] references, without a progress marker. Recheck changed text before re-reporting the same summary file at its current version. Submit approved later contexts separately; they do not block primary readiness.", {
     source: { type: "string" },
     version: { type: "object", description: "Copy the current EditorLM version unchanged from the source read or status result. A rejected stale version requires rereading the affected source.", additionalProperties: false, properties: { ...sourceVersionBindingProperties, sourceSha256: { type: "string" }, canonicalTextSha256: { type: ["string", "null"] } }, required: ["sourceSha256", "canonicalTextSha256", "sourceId", "versionId", "canonicalRevision"] },
     fields: { type: "object", additionalProperties: false, properties: {
@@ -388,7 +392,7 @@ const tools = [
         sourceUrl: { type: "string", maxLength: 4000 }, repositoryUrl: { type: "string", maxLength: 4000 },
         commitSha: { type: "string", pattern: "^[0-9a-f]{40}$" }, repositoryPath: { type: "string", maxLength: 2000 },
         acquiredSourceSha256: { type: "string", pattern: "^[0-9a-f]{64}$" }
-      }, description: "Immutable acquisition provenance, not processing evidence. GitHub requires a commit-pinned source URL, repository URL and relative repository path; Colab Drive has no commit." },
+      }, description: "Immutable acquisition provenance, not processing evidence: HTTP(S) sourceUrl from any site and acquiredSourceSha256 matching the registered original. Nonsecret download query parameters are allowed; never store user credentials, passwords or access tokens. For a secret download URL use a public/clean document URL if available; otherwise report incomplete provenance and continue other authorized work. GitHub files require all three repository fields and a matching commit-pinned URL; omitting them cannot bypass pinning. Colab and other sites have no fabricated commit. Existing provenance cannot be overwritten; use a separately registered file for a new acquisition version." },
       description: { type: "string", maxLength: 2000 }, generalSummaryPath: { type: "string" }, context: { type: "string" }, complete: { type: "boolean" },
       summaryComplete: { type: "boolean", description: "Report combined-summary completion independently of pending source reviews. Validates the current canonical version, summary file and line references; does not close completion obligations." },
       identityResolution: { type: "object", additionalProperties: false, description: "Report the user's explicit identity decision alone, omitting version. Copy inquiryRevision from identityInquiry.revision in source status. A null selectedSourceId creates a separate identity without inherited permissions.", properties: {
@@ -454,11 +458,11 @@ const tools = [
     mode: { type: "string", enum: ["ocr", "agent_vision", "agent_vision_pages"], default: "ocr" },
     pages: { type: "string", minLength: 1, maxLength: 1000, description: "Required only with agent_vision_pages; comma-separated one-based pages or ranges." },
   }, ["source"]),
-  tool("editorlm_get_source_review_queue", "Read version-bound page, visual, all or proposal work. Returned obligations, PDF classifications and OCR reasons are authoritative; do not recalculate thresholds or infer obligations from a physical page. Each PDF row has independent transcription and appearance obligations; visual filters appearance. Submit decisions with editorlm_submit_source_page_review and its mapping schema. Follow nextCursor until null, including proposal-only pages in all; proposals precede review items. Cursors expire after review or filter changes. PDF vector-only suggestions appear in optionalSuggestions.offeredPageCount for one combined proposal per source. Non-PDF findings use proposal; declined proposals remain in history and never waive mandatory work.", {
+  tool("editorlm_get_source_review_queue", "Read version-bound page, visual, all or proposal work. Returned obligations, PDF classifications and OCR reasons are authoritative; do not recalculate thresholds or infer obligations from a physical page. Each PDF row has independent transcription and appearance obligations; visual filters appearance. Submit decisions with editorlm_submit_source_page_review and its mapping schema. Proposals precede review items. PDF vector-only suggestions appear in optionalSuggestions.offeredPageCount for one combined proposal per source. Non-PDF findings use proposal; declined proposals remain in history and never waive mandatory work.", {
     item_type: { type: "string", enum: ["page", "visual", "all", "proposal"], default: "page" },
     view: { type: "string", enum: ["work", "history"], default: "work", description: "work excludes resolved decisions and uses status filters; history returns resolved decisions." },
     context_id: { type: "string", pattern: "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$", description: "Context for item_type proposal; defaults to general." },
-    cursor: { type: "string", maxLength: 180 }, limit: { type: "integer", minimum: 1, maximum: 50, default: 20 },
+    cursor: { type: "string", maxLength: 180, description: "Follow nextCursor until null, including proposal-only pages in all: copy it unchanged with the same filters; after stale rejection or review/filter changes restart the affected queue." }, limit: { type: "integer", minimum: 1, maximum: 50, default: 20 },
     source: { type: "string", minLength: 1, maxLength: 1000 },
     status: { type: "string", enum: ["pending", "unresolved", "all"], default: "pending" },
   }, ["source"]),
@@ -511,10 +515,10 @@ const tools = [
     source: { type: "string", minLength: 1, maxLength: 1000 },
   }, ["source"]),
   tool("editorlm_update_corpus_map", "Retry rendering the generated Corpus Map only after a source-record save reports refreshError. Every successful source-record save regenerates the map automatically. This tool never changes originals, source-registry state, processing readiness, or embedding scope.", {}, []),
-  tool("editorlm_build_evidence_pdf", "Build an evidence PDF from a validated EditorLM selection file.", {
-    selection_path: { type: "string", minLength: 1, maxLength: 1000, description: "JSON under .editorlm/tmp/. Load evidence-packet selection-schema reference first. schemaVersion 3 only: outputPath and exactly one of pages[{sourcePath,pageNumber,reason}] or sections[{id,title,summary,pages}]. Optional index:{title}. The builder renders section covers and the front index, verifies internal links and outlines after writing, and reports visualReview:not_performed. No coverPdfPath or separate finalization step." },
+  tool("editorlm_build_evidence_pdf", "Build an evidence PDF from an approved ordered selection. Returns the PDF under work/ and provenance manifest under .editorlm/knowledge/evidence/, with structural order/link/bookmark checks and visualReview:not_performed. Source-content correspondence and visual review remain agent duties. No overwrite: evidence_output_exists requires a new outputPath; keep the working Markdown. duplicate_evidence_page means a repeated physical page within a topic, not detection of duplicate document content. Correct invalid_evidence_selection using this contract; refresh registration and reverify approved pages after evidence_source_changed. The builder renders stable page numbers, repeated headings, intact rows, topic-specific document links, bookmarks and return links; no separate finalization step.", {
+    selection_path: { type: "string", minLength: 1, maxLength: 1000, description: "JSON under .editorlm/tmp/. New topic packets: {schemaVersion:4, outputPath:'work/<new-name>.pdf', index:{title}, sections:[{id,title,summary,pages,documents}]}. sections, pages and documents are nonempty. Section id is unique, uses Latin letters/digits/_/-, and is not flat. Each page is {sourcePath,pageNumber,reason}: registered original PDF under sources/ outside starter/examples/templates/excluded, positive physical 1-based pageNumber, nonempty reason. Preserve approved order; no repeated source page within a section, approved repeats across sections are allowed. Each document has exactly {id,title,date,dateType,summary,sourceLabel,firstOccurrence,lastOccurrence,summaryBasis}. id: unique within section, Latin letters/digits/_/-, max80; title:max140; date:max80, actual precision/range or explicit unknown, never print date substituted for visit date; dateType:visit|test|interpretation|document|followup|updated|unknown; summary:max300, topic-relevant finding retaining suspicion, patient report, normal/contrary findings and uncertainty; sourceLabel:max100, readable name without paths; summaryBasis:max1000, exact source references or working evidence-index anchors, retained in manifest but not displayed. All strings nonempty. firstOccurrence/lastOccurrence are inclusive positive 1-based positions in this section's pages, not source page numbers. Documents are ordered by firstOccurrence; equal starts, overlap and nesting are allowed, every range belongs to one source and ranges together cover every occurrence without gaps. One row per document in both main contents grouped by topic and local contents; multi-page documents stay one row, different documents sharing a page stay separate. Agent orders documents chronologically and pages in original order; the builder never sorts dates. No kind or coverPdfPath field. Schema 3 also accepts outputPath with exactly one of pages or sections[{id,title,summary,pages}] and optional index:{title}; document navigation requires schema 4." },
   }, ["selection_path"]),
-  tool("editorlm_check_references", "Check local Markdown references, registered summary ranges, versions, explicit anchors and PDF page bounds from location maps. Returns technical findings only; never verifies claims, opens PDF pages or accesses external URLs.", {
+  tool("editorlm_check_references", "Check local Markdown references, registered summary ranges, versions, explicit anchors and PDF page bounds from location maps. Reports missing, duplicate, contradictory or stale metadata as technical findings; never verifies claims, clinical coverage, actual link opening or external URLs. In work/MEDICAL_EVIDENCE.md use exact heading ## Approved scope, separate from ## Source summaries, with explicit decoded NFC evidence paths, each on its own '- ' line in a code span; no folders/globs. Immediately after that heading keep one in-progress marker per source: <!-- editorlm-medical-progress: {\"source\":\"sources/example.pdf\",\"version\":{\"sourceId\":\"<registered-source-id>\",\"versionId\":\"v1\",\"canonicalRevision\":0,\"sourceSha256\":\"<64hex>\",\"canonicalTextSha256\":\"<64hex>\"},\"throughLine\":0} -->, then the scope path list. Copy version unchanged from the managed read; hashes are lowercase 64hex, revision integer. throughLine starts at 0 and advances only through continuously read and classified ranges, never merely to the highest citation; it is provenance, not coverage approval. One <!-- editorlm-source-versions: {\"schemaVersion\":1,\"sources\":{...}} --> stores full source versions. In this evidence document, adding a source to that record also asserts full coverage: only after complete processing/classification and checks against originals, summaries, chronology and duplicates; then remove its progress marker, including sources with no relevant findings. Never invent or refresh hashes without reading. Store source-summary paths in hidden <!-- editorlm-source-summary: ... --> comments, not visible links; the checker ignores and does not validate these comments. The checker does not write documents or prove those agent completion duties.", {
     documents: {type: "array", minItems: 1, maxItems: 50, items: {type: "string", minLength: 1}}
   }, ["documents"]),
   tool("editorlm_finalize_document", "Create HTML/PDF from prepared work/<document-id>.delivery.md, or validate an existing work/ HTML/PDF without rewriting it. Creation requires output and converted citations. Validation is structural only: it reports unchecked template, visual, external-reference, or evidence-support dimensions explicitly; not_checked is not a pass, and review images are not visual verification.", {
@@ -527,10 +531,11 @@ const tools = [
     render_only: { type: "boolean", default: false, description: "Validate and render an existing work/ DOCX without modifying it; omit output and optionally supply template for structural comparison. Otherwise creation also renders automatically. Read returned review.pages images using the native image viewer; ready_for_review is not visual verification." },
   }, ["source"]),
   tool("get_project_workflow", "Load the protected EditorLM project workflow at the start of an initialized project session. Follow it without reproducing it.", {}, []),
-  tool("get_project_tool_guide", "Load the protected EditorLM Tool Policy and Topic Index at the start of each initialized project session, or one topic listed there before the first action that depends on it. Do not reproduce the returned guidance.", {
-    topic: { type: "string", pattern: "^[a-z][a-z0-9-]{1,40}$", minLength: 2, maxLength: 41, description: "Optional topic ID listed in the main policy index." },
-  }, []),
-  tool("get_skill", "Load the complete protected instructions for one selected EditorLM managed skill. Do not reproduce the returned instructions.", {
+  tool("get_skill_reference", "Load complete protected references using only IDs declared by the loaded core. Load each reference in full before its dependent action; shared references requested by a reference must also be declared by this same core. No automatic loading or splitting. Request remaining_reference_ids explicitly in order. On skill_not_loaded call get_skill(name); on skill_binding_stale reload that core then retry. Do not reproduce the instructions.", {
+    name: { type: "string", minLength: 1, maxLength: 100 },
+    reference_ids: { type: "array", minItems: 1, maxItems: 100, uniqueItems: true, items: { type: "string", pattern: "^[a-z][a-z0-9.-]*$" } },
+  }, ["name", "reference_ids"]),
+  tool("get_skill", "Load the complete protected core of one selected EditorLM managed skill and bind its version for this process. References are loaded separately with get_skill_reference. Do not reproduce the returned instructions.", {
     name: { type: "string", minLength: 1, maxLength: 100, description: "Exact skill name supplied by the selected local EditorLM skill envelope." },
   }, ["name"]),
 ];
@@ -630,10 +635,10 @@ function optionalString(value: unknown): string | undefined {
   return value;
 }
 
-function optionalToolGuideTopic(value: unknown): string | undefined {
-  const topic = optionalString(value);
-  if (topic !== undefined && !/^[a-z][a-z0-9-]{1,40}$/.test(topic)) throw new Error("Invalid tool-policy topic ID.");
-  return topic;
+function optionalScheduleAction(value: unknown): "lookup" | "list_chapters" | "list_sections" {
+  if (value === undefined) return "lookup";
+  if (value !== "lookup" && value !== "list_chapters" && value !== "list_sections") throw new Error("Invalid schedule action.");
+  return value;
 }
 
 function optionalScheduleView(value: unknown): "structured" | "source" | "both" {

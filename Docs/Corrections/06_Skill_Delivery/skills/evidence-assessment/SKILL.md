@@ -18,9 +18,8 @@ Medical summaries record gaps and proposed examinations under their topics. This
 
 - Create `work/EVIDENCE_GAPS.md` only when material gaps are found.
 - If a gap document already exists, update it instead of creating another file.
-- Keep the gap list limited to open gaps.
-- Remove a gap once its resolution is verified.
-- If no material gaps are found, report that in chat, not in a new document or a no-gaps entry.
+- Remove verified resolved gaps. Record closure in chat or `WORK_LOG.md`, never in this document.
+- Keep only open gaps; if none remain, report this in chat without creating a document or adding a no-gaps entry.
 
 For each gap, include:
 

@@ -66,16 +66,17 @@ try {
     }
     Assert-PublisherIndexEmpty
 
-    git diff --check -- gateway/skill-service/skills gateway/skill-service/workflow gateway/skill-service/manifest.json
+    git diff --check -- gateway/skill-service/skills gateway/skill-service/shared-references gateway/skill-service/workflow gateway/skill-service/manifest.json
     if ($LASTEXITCODE -ne 0) { throw "Server-skill files contain invalid whitespace." }
 
-    git add -- gateway/skill-service/skills gateway/skill-service/workflow gateway/skill-service/manifest.json
+    git add -- gateway/skill-service/skills gateway/skill-service/shared-references gateway/skill-service/workflow gateway/skill-service/manifest.json
     if ($LASTEXITCODE -ne 0) { throw "Could not stage server-skill files." }
     $published = @(git diff --cached --name-only)
     $unexpected = @($published | Where-Object {
         $_ -ne "gateway/skill-service/manifest.json" -and
         $_ -ne "gateway/skill-service/workflow/WORKFLOW.md" -and
-        -not ($_ -cmatch '^gateway/skill-service/skills/[^/]+/.+\.[mM][dD]$')
+        -not ($_ -cmatch '^gateway/skill-service/skills/[^/]+/.+\.[mM][dD]$') -and
+        -not ($_ -cmatch '^gateway/skill-service/shared-references/[^/]+\.[mM][dD]$')
     })
     if ($unexpected.Count -gt 0) { throw "Unexpected files were staged: $($unexpected -join ', ')" }
     if ($published.Count -eq 0) { throw "No managed-guidance changes are ready to publish." }

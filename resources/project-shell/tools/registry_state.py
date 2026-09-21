@@ -222,6 +222,7 @@ def invalidate_summary_requirement(record):
 
 def render_corpus(registry):
     lines = ["# Corpus Map", "", "Generated from source-registry.json. Do not edit.", ""]
+    lines.extend(['## Legend', '', '- **Status:** `complete` was checked at the last registry save; `stale` means source or canonical text changed and must be read again; `failed` means follow the recovery action returned by source status; `incomplete` covers every other registered state.', '- **Description `(stale)`:** the recorded description no longer matches current source or canonical text.', '- **Duplicate of:** identical original bytes; it does not merge source identity, evidence, approvals, or embedding scope.', '- **Summary requirement `waived`:** no summary is required; it is not missing evidence and does not state retrieval availability.', '- **Page-scan detection limit:** a recorded coverage limitation to report, not pending agent work.', '- This map reflects the last saved registry state. Use current source status for live readiness or the next action.', ''])
     representatives = {}
     for source, record in sorted(registry["sources"].items(), key=lambda item: unicodedata.normalize("NFC", item[0])):
         source = unicodedata.normalize("NFC", source)

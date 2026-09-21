@@ -1,30 +1,35 @@
 ---
 name: corpus
-description: Cloud-managed workflow for maintaining the source-to-artifact corpus map. Use when a source becomes complete, changes, or needs corpus navigation.
+description: Use the authoritative, generated Corpus Map to navigate registered sources, recorded corpus state, and available artifacts. The map is never edited directly.
 ---
 
 # Corpus Map
 
-## 1. Read
+## Related guidance
 
-1. Read `CORPUS_MAP.md` to select sources; it includes incomplete sources.
-2. Read [Registry fields and update example](../source-processing/references/corpus-map.md); follow Navigation for source-status checks before reading.
-3. Use `editorlm_get_source_processing_status` with `source` and `detail: "record"` when one full computed record is needed; default reads do not save readiness. Use `refresh: true` only to persist readiness changes; do not load the full registry.
-4. The map refreshes after registry changes. Do not edit it, add completion markers, or refresh on every read.
-5. `Duplicate of:` rules: see Navigation in the map reference.
-6. Retain the returned source `version` and exact locations used.
+`shared.source-references` is declared for cited findings. Load it before producing them; ordinary corpus navigation or state inspection does not require it. The shared Workflow owns the question-answering procedure.
 
-## 2. Update one source
+## Purpose and required rules
 
-1. After reading, write a short content description. Submit it through `editorlm_update_source_record` with the version of the text read.
-2. For a source requiring a summary, after review and the combined summary submit `generalSummaryPath`, its context and `complete: true`. For a source with a valid summary waiver, follow Summary policy in the map reference: report its description, current version and completion without summary paths, `context`, summary kind or hashes. Report completion only after the applicable source obligations are resolved.
-3. If unresolved pages remain, report `complete: false`; retain the limitations in the summaries.
-4. On stale-version rejection, recheck the source and affected work. Never replace the version merely to bypass rejection.
-5. A refresh error does not undo the registry save. Report it; `editorlm_update_corpus_map` may retry generation without repeating source processing.
-6. Follow “Update one source” and “Additional approved context” in the map reference for summary edits and later contexts.
+1. **Purpose.** Use `.editorlm/knowledge/corpus/CORPUS_MAP.md` to understand the registered corpus: which sources exist, each source's recorded state, and the available canonical text, locations, and summaries. It is the agent's authoritative corpus record for the last saved state; a map row is not a live readiness check or proof of completion.
+2. **Authority.** `CORPUS_MAP.md` is the only corpus record the agent reads. The source registry is an internal implementation store; the agent never reads or edits it directly.
+3. **Generated view.** The Corpus Map is a read-only view generated from the source registry. It refreshes automatically after every saved registry update.
+4. **No direct update.** Never edit, annotate, or otherwise update `CORPUS_MAP.md`. Use the EditorLM tool that records the permitted change in the source registry; the map then refreshes automatically. A map-refresh retry repairs only a reported rendering failure and never changes corpus state.
 
-## 3. Hand off
+If a map refresh fails, the registry save remains valid and the last valid map remains in place.
 
-- Return to the calling skill; map updates need no separate approval.
-- Follow the workflow's Embedding scope rule; a map update does not select sources for embedding. For selected incomplete sources, follow the map reference's canonical-text eligibility rule; keep pending reviews and summaries visible without blocking valid text.
-- For a direct corpus request, report readiness and the next unfinished action.
+## Reading the map
+
+The map contains one entry per registered source, including incomplete and failed sources. Its generated **Legend** defines status, stale, duplicate, waiver, and page-scan meanings; read the legend with the entries. Use the map to choose a source, understand its recorded corpus state, or navigate to a listed artifact.
+
+## Tools for reading and updating
+
+1. **Read the corpus and its artifacts:** use the map to select a source or listed artifact, then use the appropriate MCP read tool.
+2. **Inspect the selected source:** the active Source Processing, Review, or Office skill selects the MCP visual route and its required mode.
+3. **Read operation-specific state:** use `editorlm_get_source_processing_status` only when the active skill requires a current response or version. Source Processing uses its review-queue tools to identify visual items that require action.
+4. **Update source state:** use the EditorLM tool owned by the active action. Processing, OCR, review, coverage, correction, and embedding tools update their own registry state. For an agent-owned record value such as a description, summary, approval, identity decision, or context summary, use `editorlm_update_source_record` according to its MCP schema. Every successful registry save refreshes the map automatically.
+5. **Retry rendering:** use `editorlm_update_corpus_map` only after a reported map-refresh failure. It regenerates the view but does not change a source, the registry state, or processing state.
+
+For source completion, summary policy, approvals, identity, recovery, and embedding selection, load the skill that owns that action and follow the current MCP result. Updating internal source state neither selects an embedding scope nor grants approval.
+
+For a direct corpus request, report the map's recorded readiness and the next incomplete action returned by current status; do not present the map alone as completion evidence.

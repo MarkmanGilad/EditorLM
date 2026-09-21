@@ -39,13 +39,16 @@ class ProjectContextRequest(BaseModel):
     capabilities: list[ReleaseReference] = Field(default_factory=list, max_length=100)
 
 
-class ProjectToolGuideRequest(ProjectContextRequest):
-    platform: Literal["windows", "macos", "linux"]
-    topic: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9-]{1,40}$")
+class SkillReferenceRequest(SkillRequest):
+    version: str = Field(min_length=1, max_length=100)
+    reference_ids: list[str] = Field(min_length=1, max_length=100)
+    capabilities: list[ReleaseReference] = Field(default_factory=list, max_length=100)
 
 
 class ScheduleRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    action: Literal["lookup", "list_chapters", "list_sections"] = "lookup"
+    cursor: str | None = Field(default=None, min_length=1, max_length=4096)
     query: str | None = Field(default=None, min_length=1, max_length=500)
     chapter: str | None = Field(default=None, min_length=1, max_length=200)
     provision_id: str | None = Field(default=None, min_length=1, max_length=500)
@@ -58,13 +61,9 @@ async def health(response: Response) -> dict[str, str]:
     try:
         loaded = [store.load(name) for name in store.manifest.get("skills", {})]
         workflow = store.load_project_workflow()
-        tool_guide = store.load_project_tool_guide("windows")
-        guide_topics = store.manifest.get("projectToolGuide", {}).get("topics", {})
-        if not isinstance(guide_topics, dict) or not guide_topics:
-            raise RuntimeError("invalid_store")
-        topic_guides = [store.load_project_tool_guide("windows", topic=topic) for topic in guide_topics]
+        store.validate_catalog()
         catalog_version = store.manifest.get("skillCatalogRevision")
-        if not loaded or any(not skill.body for skill in loaded) or not workflow.body or not tool_guide.body or any(not guide.body for guide in topic_guides) or not isinstance(catalog_version, str):
+        if not loaded or any(not skill.body for skill in loaded) or not workflow.body or not isinstance(catalog_version, str):
             raise RuntimeError("invalid_store")
     except (KeyError, OSError, RuntimeError):
         raise HTTPException(503, "service_unavailable") from None
@@ -155,37 +154,45 @@ async def get_project_workflow(
         "expiresAt": expires_at.isoformat().replace("+00:00", "Z"),
         "requestId": request_id or "",
     }
-@app.post("/v1/project-tools/get")
-async def get_project_tool_guide(
-    payload: ProjectToolGuideRequest,
+@app.post("/v1/skills/references/get")
+async def get_skill_reference(
+    payload: SkillReferenceRequest,
     response: Response,
     authorization: str | None = Header(default=None),
     client_version: str | None = Header(default=None, alias="X-EditorLM-Client-Version"),
     request_id: str | None = Header(default=None, alias="X-Client-Request-Id"),
+    capability_version: str | None = Header(default=None, alias="X-EditorLM-Capability-Version"),
 ) -> dict:
     validate_managed_request(authorization, client_version, request_id)
     await authorize_skill_request(authorization or "")
-    capabilities, accepted, dropped = await authorize_project_context(authorization or "", payload)
     try:
-        guide = store.load_project_tool_guide(payload.platform, capabilities, payload.host, payload.topic)
+        owner = store.capability_for(payload.name)
+        if owner != "editorlm.core":
+            await authorize_capability(authorization or "", owner, capability_version)
+        skill = store.load(payload.name)
+        if version_tuple(client_version or "0.0.0") < version_tuple(skill.minimum_client_version):
+            raise HTTPException(409, "client_update_required")
+        if payload.version != skill.version:
+            raise HTTPException(409, "skill_binding_stale")
+        versions = {item.id: item.version for item in payload.capabilities}
+        for reference_id in payload.reference_ids:
+            reference_owner = store.reference_capability_for(payload.name, reference_id)
+            if reference_owner != "editorlm.core":
+                await authorize_capability(authorization or "", reference_owner, versions.get(reference_owner))
+        references, remaining = store.load_references(payload.name, payload.version, payload.reference_ids)
+    except KeyError as error:
+        raise HTTPException(404, error.args[0]) from None
+    except ValueError as error:
+        raise HTTPException(409 if str(error) == "skill_binding_stale" else 400, str(error)) from None
     except RuntimeError as error:
-        if str(error) == "project_tool_guide_topic_unknown":
-            raise HTTPException(404, "project_tool_guide_topic_unknown") from None
-        raise managed_content_error(error, "project_tool_guide_unavailable") from None
-    if version_tuple(client_version or "0.0.0") < version_tuple(guide.minimum_client_version):
-        raise HTTPException(409, "client_update_required")
+        raise managed_content_error(error, "skill_unavailable") from None
     response.headers["Cache-Control"] = "no-store, private"
     response.headers["Pragma"] = "no-cache"
-    expires_at = datetime.now(timezone.utc) + timedelta(minutes=15)
     return {
-        "topic": guide.topic,
-        "version": guide.version,
-        "context": {"host": payload.host, "capabilities": accepted},
-        "droppedCapabilities": dropped,
-        "minimumClientVersion": guide.minimum_client_version,
-        "sha256": guide.sha256,
-        "body": guide.body,
-        "expiresAt": expires_at.isoformat().replace("+00:00", "Z"),
+        "name": skill.name, "version": skill.version,
+        "minimumClientVersion": skill.minimum_client_version,
+        "references": references, "remaining_reference_ids": remaining,
+        "expiresAt": (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat().replace("+00:00", "Z"),
         "requestId": request_id or "",
     }
 
@@ -210,6 +217,8 @@ async def lookup_impairment_schedule(
         raise HTTPException(409, "client_update_required")
     try:
         result = schedule_store.lookup(
+            action=payload.action,
+            cursor=payload.cursor,
             query=payload.query,
             chapter=payload.chapter,
             provision_id=payload.provision_id,
@@ -236,7 +245,6 @@ def managed_content_error(error: RuntimeError, unavailable: str) -> HTTPExceptio
     content_faults = {
         "invalid_skill_manifest", "skill_body_too_large", "invalid_capability_section",
         "invalid_project_workflow_manifest", "project_workflow_too_large",
-        "invalid_project_tool_guide_manifest", "project_tool_guide_too_large",
     }
     return HTTPException(500 if str(error) in content_faults else 503,
                          "managed_content_invalid" if str(error) in content_faults else unavailable)

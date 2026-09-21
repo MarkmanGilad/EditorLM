@@ -5,8 +5,8 @@ import { initializeProject } from "../src/project/projectInitializer.js";
 import { writeProjectCapabilities } from "../src/capabilities/projectState.js";
 
 const coreSkills = [
-  "corpus", "project-subject", "source-processing", "resolve-unclear-sources", "research", "evidence-review",
-  "embedding", "plan", "draft", "review", "finalize", "evidence-packet",
+  "corpus", "project-subject", "source-processing", "source-summary", "evidence-assessment",
+  "embedding", "plan", "draft", "document-review", "finalize", "evidence-packet",
 ];
 
 export async function initializeTestProject(root: string, languages: Parameters<typeof initializeProject>[1] = { conversation: "English", artifact: "English" }): Promise<void> {

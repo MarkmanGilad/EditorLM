@@ -1,26 +1,38 @@
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import * as net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import test from 'node:test';
+import { get_encoding } from '@dqbd/tiktoken';
+import { estimateResponseTokens, FULL_RESPONSE_TOKEN_BUDGET, MCP_RESPONSE_KEYS_RESERVE } from '../src/shared/responseBudget.js';
 
 // Claude Code may deliver structuredContent to the model instead of text blocks.
 // Exercise the real stdio server: metadata alone must never replace a skill body.
 for (const host of ['codex', 'claude-code'] as const) {
-  test(`MCP ${host} preserves complete managed guidance for its native consumer`, { timeout: 15_000 }, async t => {
+  test(`MCP ${host} preserves complete managed guidance for its native consumer`, { timeout: 30_000 }, async t => {
     const root = await mkdtemp(join(tmpdir(), 'editorlm-mcp-guidance-'));
     const secret = randomUUID();
     const pipe = process.platform === 'win32' ? `\\\\.\\pipe\\editorlm-guidance-${randomUUID()}` : join(root, 'bridge.sock');
     const descriptor = join(root, 'bridge.json');
     const bodies: Record<string, string> = {
       get_project_workflow: '# Full workflow\n\nUse current canonical text while pending reviews remain visible.\n\nסוף הוראות העבודה.\n',
-      get_project_tool_guide: '# Full tool guide\n\nRead status without mutation. Never equate metadata with guidance.\n\nסוף מדריך הכלים.\n',
       get_skill: '# Full draft skill\n\nOne notice per new writing request; continue supported writing.\n\nסוף הסקיל.\n',
     };
+    const serviceRoot = join(process.cwd(), 'gateway/skill-service');
+    const manifest = JSON.parse(await readFile(join(serviceRoot, 'manifest.json'), 'utf8'));
+    const cores = new Map<string, { body: string; version: string }>();
+    const referenceBodies = new Map<string, string>();
+    for (const [name, entry] of Object.entries(manifest.skills) as Array<[string, any]>) {
+      cores.set(name, { body: await readFile(join(serviceRoot, 'skills', entry.directory, 'SKILL.md'), 'utf8'), version: entry.version });
+    }
+    for (const [id, entry] of Object.entries(manifest.references) as Array<[string, any]>) {
+      referenceBodies.set(id, await readFile(join(serviceRoot, entry.file), 'utf8'));
+    }
+    let realCatalog = false;
     let dropped: Array<{ id: string; version: string; reason: string }> = [];
     const observed: string[] = [];
     const generalCalls: string[] = [];
@@ -38,8 +50,12 @@ for (const host of ['codex', 'claude-code'] as const) {
         if (end < 0) return;
         const request = JSON.parse(buffer.slice(0, end));
         buffer = '';
-        if (request.secret !== secret || request.projectRoot !== root || request.host !== host || (!bodies[request.method] && request.method !== 'managed_tool')) {
+        if (request.secret !== secret || request.projectRoot !== root || request.host !== host || (!bodies[request.method] && !['managed_tool', 'get_skill_reference', 'project_capabilities'].includes(request.method))) {
           socket.end(JSON.stringify({ ok: false, error: { code: 'fixture_scope', message: 'Unexpected bridge request.' } }) + '\n');
+          return;
+        }
+        if (request.method === 'project_capabilities') {
+          socket.end(JSON.stringify({ ok: true, result: { hosts: [host], enabled: { 'medical.il-disability': { version: '1.4.0' } } } }) + '\n');
           return;
         }
         if (request.method === 'managed_tool') {
@@ -47,13 +63,25 @@ for (const host of ['codex', 'claude-code'] as const) {
           socket.end(JSON.stringify({ ok: true, result: generalResult }) + '\n');
           return;
         }
+        if (request.method === 'get_skill_reference') {
+          assert.equal(request.params.version, realCatalog ? cores.get(request.params.name)!.version : '1.2.3');
+          const references = request.params.referenceIds.map((id: string) => {
+            if (realCatalog) assert.ok(Object.hasOwn(manifest.skills[request.params.name].references, id));
+            const body = realCatalog ? referenceBodies.get(id)! : `# ${id}\nכל הגוף.\r\n`;
+            return { id, body, sha256: createHash('sha256').update(body).digest('hex') };
+          });
+          socket.end(JSON.stringify({ ok: true, result: { name: request.params.name, version: request.params.version, references,
+            remaining_reference_ids: [], minimumClientVersion: '2.3.0', requestId: request.params.requestId,
+            expiresAt: new Date(Date.now() + 60_000).toISOString() } }) + '\n');
+          return;
+        }
         observed.push(request.method);
-        const body = bodies[request.method]!;
+        const core = realCatalog && request.method === 'get_skill' ? cores.get(request.params.name) : undefined;
+        const body = core?.body ?? bodies[request.method]!;
         socket.end(JSON.stringify({ ok: true, result: {
-          name: request.params.name, body, version: '1.2.3', minimumClientVersion: '2.3.0',
+          name: request.params.name, body, version: core?.version ?? '1.2.3', minimumClientVersion: '2.3.0',
           sha256: createHash('sha256').update(body).digest('hex'), requestId: request.params.requestId,
           expiresAt: new Date(Date.now() + 60_000).toISOString(), droppedCapabilities: dropped,
-          topic: request.method === 'get_project_tool_guide' ? request.params.topic ?? null : undefined,
         } }) + '\n');
       });
     });
@@ -110,7 +138,22 @@ for (const host of ['codex', 'claude-code'] as const) {
           if (method === 'get_skill') assert.equal(result.structuredContent.name, 'editorlm-draft');
         }
       }
-      assert.deepEqual(observed, ['get_project_workflow', 'get_project_workflow', 'get_project_tool_guide', 'get_project_tool_guide', 'get_skill']);
+      assert.deepEqual(observed, ['get_project_workflow', 'get_project_workflow', 'get_skill']);
+      const beforeLoad = await call('tools/call', { name: 'get_skill_reference', arguments: { name: 'editorlm-corpus', reference_ids: ['shared.source-references'] } });
+      assert.equal(JSON.parse(beforeLoad.result.content[0].text).error, 'skill_not_loaded');
+      await call('tools/call', { name: 'get_skill', arguments: { name: 'editorlm-corpus' } });
+      // Loading Corpus must not replace Draft's binding. A shared reference can
+      // be requested under either loaded consumer without hidden file paths.
+      for (const name of ['editorlm-draft', 'editorlm-corpus']) {
+        const reference_ids = ['shared.source-references'];
+        const reply = await call('tools/call', { name: 'get_skill_reference', arguments: { name, reference_ids } });
+        assert.notEqual(reply.result.isError, true, JSON.stringify(reply));
+        assert.equal(reply.result.content[0].text, '# shared.source-references\nכל הגוף.\r\n');
+        assert.equal(reply.result.structuredContent.name, name);
+        assert.equal(reply.result.structuredContent.references[0].id, reference_ids[0]);
+        if (host === 'claude-code') assert.equal(reply.result.structuredContent.references[0].body, reply.result.content[0].text);
+        else assert.equal(reply.result.structuredContent.references[0].body, undefined);
+      }
       for (const name of ['editorlm_read_source_text', 'editorlm_get_source_processing_status', 'editorlm_update_source_record']) {
         const response = await call('tools/call', { name, arguments: { source: 'sources/fixture.txt', fields: { description: 'fixture' } } });
         assert.equal(response.error, undefined, stderr);
@@ -132,6 +175,48 @@ for (const host of ['codex', 'claude-code'] as const) {
         }
       }
       assert.deepEqual(generalCalls, ['read_source_text', 'source_processing_status', 'update_source_record']);
+      // Exercise every current body through the actual MCP transport. Service
+      // authorization and gateway digest validation have separate route tests.
+      realCatalog = true;
+      const encoder = get_encoding('o200k_base');
+      const measurements: Array<{ name: string; kind: string; tokens: number; transportBudgetTokens: number }> = [];
+      try {
+        const listed = await call('tools/list', {});
+        assert.equal(listed.result.tools.length, 30);
+        assert.ok(listed.result.tools.some((tool: any) => tool.name === 'search_impairment_schedule'));
+        t.diagnostic(JSON.stringify({ host, measurement: 'all 30 MCP definitions including medical', encoding: 'o200k_base',
+          tokens: encoder.encode_ordinary(JSON.stringify(listed.result.tools)).length, baseline: 10159 }));
+        for (const [name, core] of cores) {
+          const response = await call('tools/call', { name: 'get_skill', arguments: { name } });
+          assert.notEqual(response.result.isError, true, JSON.stringify(response));
+          assert.equal(response.result.content[0].text, core.body);
+          assert.equal(response.result.structuredContent.sha256, createHash('sha256').update(core.body).digest('hex'));
+          assert.equal(response.result.structuredContent.body, host === 'claude-code' ? core.body : undefined);
+          const measure = (kind: string, result: unknown) => {
+            const wire = JSON.stringify(result);
+            const transportBudgetTokens = estimateResponseTokens(wire) + MCP_RESPONSE_KEYS_RESERVE;
+            assert.ok(transportBudgetTokens <= FULL_RESPONSE_TOKEN_BUDGET, `${name} ${kind}: ${transportBudgetTokens}`);
+            measurements.push({ name, kind, tokens: encoder.encode_ordinary(wire).length, transportBudgetTokens });
+          };
+          measure('core', response);
+          const reference_ids = Object.keys(manifest.skills[name].references);
+          if (!reference_ids.length) continue;
+          const refs = await call('tools/call', { name: 'get_skill_reference', arguments: { name, reference_ids } });
+          assert.notEqual(refs.result.isError, true, JSON.stringify(refs));
+          assert.deepEqual(refs.result.structuredContent.remaining_reference_ids, []);
+          assert.deepEqual(refs.result.structuredContent.references.map((ref: any) => ref.id), reference_ids);
+          for (const [index, id] of reference_ids.entries()) {
+            const body = referenceBodies.get(id)!;
+            assert.equal(refs.result.content[index].text, body);
+            assert.equal(refs.result.structuredContent.references[index].sha256, createHash('sha256').update(body).digest('hex'));
+            assert.equal(refs.result.structuredContent.references[index].body, host === 'claude-code' ? body : undefined);
+          }
+          measure('references', refs);
+        }
+        assert.equal(cores.size, 14);
+        assert.equal(referenceBodies.size, 7);
+        t.diagnostic(JSON.stringify({ host, measurement: 'complete JSON-RPC response including native host representation', measurements }));
+      } finally { encoder.free(); }
     } finally {
       child?.stdin.end();
       if (childClosed) {

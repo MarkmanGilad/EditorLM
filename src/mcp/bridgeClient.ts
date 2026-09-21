@@ -4,9 +4,8 @@ import * as path from "node:path";
 
 import { EmbeddingBridgeError, type EmbeddingBridge } from "../embedding/embeddingService.js";
 import type { AccountAllowanceSnapshot } from "../embedding/models.js";
-import type { SkillGatewayRequest, SkillGatewayResult } from "../gateway/skillGatewayClient.js";
+import type { SkillGatewayRequest, SkillGatewayResult, SkillReferenceGatewayRequest, SkillReferenceGatewayResult } from "../gateway/skillGatewayClient.js";
 import type { ProjectWorkflowGatewayRequest, ProjectWorkflowGatewayResult } from "../gateway/projectWorkflowGatewayClient.js";
-import type { ProjectToolGuideGatewayRequest, ProjectToolGuideGatewayResult } from "../gateway/projectToolGuideGatewayClient.js";
 import type { ImpairmentScheduleGatewayRequest, ImpairmentScheduleGatewayResult } from "../gateway/impairmentScheduleGatewayClient.js";
 import type { ManagedToolService } from "../tools/managedToolService.js";
 import { sameWorkspace } from "../shared/workspaceIdentity.js";
@@ -55,8 +54,8 @@ export class LocalExtensionBridgeClient implements EmbeddingBridge {
     return this.request(projectRoot, "get_project_workflow", request) as Promise<ProjectWorkflowGatewayResult>;
   }
 
-  async getProjectToolGuide(projectRoot: string, request: ProjectToolGuideGatewayRequest): Promise<ProjectToolGuideGatewayResult> {
-    return this.request(projectRoot, "get_project_tool_guide", request) as Promise<ProjectToolGuideGatewayResult>;
+  async getSkillReferences(projectRoot: string, request: SkillReferenceGatewayRequest): Promise<SkillReferenceGatewayResult> {
+    return this.request(projectRoot, "get_skill_reference", request) as Promise<SkillReferenceGatewayResult>;
   }
 
   async lookupImpairmentSchedule(projectRoot: string, request: ImpairmentScheduleGatewayRequest): Promise<ImpairmentScheduleGatewayResult> {

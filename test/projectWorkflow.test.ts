@@ -79,13 +79,12 @@ const managedSkillNames = [
   "corpus",
   "project-subject",
   "source-processing",
-  "resolve-unclear-sources",
-  "research",
-  "evidence-review",
+  "source-summary",
+  "evidence-assessment",
   "embedding",
   "plan",
   "draft",
-  "review",
+  "document-review",
   "finalize",
   "evidence-packet",
   "medical-evidence-classification",
@@ -100,7 +99,7 @@ async function initializeProject(root: string, languages: Parameters<typeof init
       "editorlm.core": {
         version: "1.4.2",
         enabledAt: new Date().toISOString(),
-        skills: managedSkillNames.slice(0, 12).map(name => ({ name: `editorlm-${name}`, description: `Test declaration for ${name}.` })),
+        skills: managedSkillNames.filter(name => !name.startsWith("medical-")).map(name => ({ name: `editorlm-${name}`, description: `Test declaration for ${name}.` })),
       },
     },
     pendingReload: false,
@@ -113,7 +112,7 @@ async function adoptManagedTestRouter(root: string): Promise<void> {
   await writeProjectCapabilities(root, {
     schemaVersion: 1,
     hosts: ["codex"],
-    enabled: { "editorlm.core": { version: "1.4.2", enabledAt: new Date().toISOString(), skills: managedSkillNames.slice(0, 12).map(name => ({ name: `editorlm-${name}`, description: `Test declaration for ${name}.` })) } },
+    enabled: { "editorlm.core": { version: "1.4.2", enabledAt: new Date().toISOString(), skills: managedSkillNames.filter(name => !name.startsWith("medical-")).map(name => ({ name: `editorlm-${name}`, description: `Test declaration for ${name}.` })) } },
     pendingReload: false,
   });
   await mkdir(join(root, ".editorlm", "state"), { recursive: true });
@@ -474,9 +473,9 @@ test("core setup never provisions law; upgrades retain existing law copies", asy
     await restoreEditorLmWorkflowDefaults(root);
     await assert.rejects(access(medical));
     await mkdir(medical, {recursive: true});
-    const index = join(medical, "MEDICAL_REFERENCES_BY_IMPAIRMENT.md");
+    const index = join(medical, "MEDICAL_EVIDENCE.md");
     await writeFile(index, "Approved internal evidence");
-    const visibleIndex = join(root, "work", "MEDICAL_REFERENCES_BY_IMPAIRMENT.md");
+    const visibleIndex = join(root, "work", "MEDICAL_EVIDENCE.md");
     await writeFile(visibleIndex, "User-reviewed medical evidence");
     await restoreEditorLmWorkflowDefaults(root);
     assert.equal(await readFile(index, "utf8"), "Approved internal evidence");
@@ -652,13 +651,13 @@ test("prebundled GitHub skill activates only with a core declaration in both hos
     state.hosts = ["codex", "claude-code"];
     await writeProjectCapabilities(root, state);
     await restoreEditorLmWorkflowDefaults(root);
-    const paths = [".agents", ".claude"].map(host => join(root, host, "skills", "editorlm-github-projects", "SKILL.md"));
+    const paths = [".agents", ".claude"].map(host => join(root, host, "skills", "editorlm-source-acquisition", "SKILL.md"));
     for (const target of paths) await assert.rejects(access(target));
-    state.enabled["editorlm.core"].skills!.push({ name: "editorlm-github-projects", description: "Inspect public repositories." });
+    state.enabled["editorlm.core"].skills!.push({ name: "editorlm-source-acquisition", description: "Inspect public repositories." });
     await writeProjectCapabilities(root, state);
     await restoreEditorLmWorkflowDefaults(root);
     for (const target of paths) {
-      assert.equal(await readFile(target, "utf8"), await readFile(join("resources", "project-shell", "skills", "stubs", "github-projects", "SKILL.md"), "utf8"));
+      assert.equal(await readFile(target, "utf8"), await readFile(join("resources", "project-shell", "skills", "stubs", "source-acquisition", "SKILL.md"), "utf8"));
     }
     state.enabled["editorlm.core"].skills!.pop();
     await writeProjectCapabilities(root, state);
@@ -2618,8 +2617,8 @@ test("initialization creates the approved local project shell from packaged Mark
     const workflowAsset = await readFile(join("gateway", "skill-service", "workflow", "WORKFLOW.md"), "utf8");
     assert.match(workflowAsset, /PROJECT_SETTINGS\.md/);
     assert.match(workflowAsset, /takes precedence/);
-    assert.match(workflowAsset, /Never invent evidence/);
-    assert.match(workflowAsset, /temporary internal artifacts under `\.editorlm\/tmp\//);
+    assert.match(workflowAsset, /Do not invent evidence/);
+    assert.match(workflowAsset, /temporary internal material under `\.editorlm\/tmp\//);
 
     const settings = await readFile(join(root, ".editorlm", "PROJECT_SETTINGS.md"), "utf8");
     assert.match(settings, /^conversation_language: he\r?$/m);

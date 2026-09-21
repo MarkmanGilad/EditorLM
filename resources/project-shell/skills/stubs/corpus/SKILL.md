@@ -1,6 +1,6 @@
 ---
 name: editorlm-corpus
-description: Cloud-managed workflow for maintaining the source-to-artifact corpus map. Use when a source becomes complete, changes, or needs corpus navigation.
+description: Use the authoritative, generated Corpus Map to navigate registered sources, recorded corpus state, and available artifacts. The map is never edited directly.
 ---
 
 # EditorLM managed skill

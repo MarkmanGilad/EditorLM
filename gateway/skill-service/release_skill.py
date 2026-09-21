@@ -15,6 +15,7 @@ REPOSITORY_ROOT = SERVICE_ROOT.parent.parent
 MANIFEST_PATH = SERVICE_ROOT / "manifest.json"
 MANIFEST_REPOSITORY_PATH = "gateway/skill-service/manifest.json"
 SKILLS_REPOSITORY_PREFIX = "gateway/skill-service/skills/"
+SHARED_REFERENCES_REPOSITORY_PREFIX = "gateway/skill-service/shared-references/"
 WORKFLOW_REPOSITORY_PATH = "gateway/skill-service/workflow/WORKFLOW.md"
 SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 
@@ -28,7 +29,8 @@ def main() -> None:
 
     changed_paths = repository_changes()
     unsupported = sorted(path for path in changed_paths if path not in (MANIFEST_REPOSITORY_PATH, WORKFLOW_REPOSITORY_PATH)
-                         and not path.startswith(SKILLS_REPOSITORY_PREFIX))
+                         and not path.startswith(SKILLS_REPOSITORY_PREFIX)
+                         and not path.startswith(SHARED_REFERENCES_REPOSITORY_PREFIX))
     if unsupported:
         raise RuntimeError(
             "The simple skill publisher accepts only skill Markdown and manifest changes. "
@@ -36,14 +38,16 @@ def main() -> None:
         )
     changed_directories = changed_skill_directories(changed_paths)
     workflow_changed = WORKFLOW_REPOSITORY_PATH in changed_paths
-    if not changed_directories and not workflow_changed:
+    reference_files = {path.removeprefix("gateway/skill-service/") for path in changed_paths
+                       if path.startswith(SHARED_REFERENCES_REPOSITORY_PREFIX) or "/references/" in path}
+    if not changed_directories and not workflow_changed and not reference_files:
         raise RuntimeError("No changed managed guidance files were found.")
 
     base = json.loads(git_output("show", f"HEAD:{MANIFEST_REPOSITORY_PATH}"))
     current_bytes = MANIFEST_PATH.read_bytes()
     current_text = current_bytes.decode("utf-8")
     current = json.loads(current_text)
-    expected = build_release_manifest(base, changed_directories, workflow_changed)
+    expected = build_release_manifest(base, changed_directories, workflow_changed, reference_files)
     if current not in (base, expected):
         raise RuntimeError("manifest.json contains unrelated edits; publish them through the normal development flow first.")
 
@@ -56,7 +60,7 @@ def main() -> None:
         MANIFEST_PATH.write_bytes(current_bytes)
         raise
 
-    published = [name for name, record in expected["skills"].items() if record["directory"] in changed_directories]
+    published = [name for name, record in expected["skills"].items() if record["version"] != base["skills"][name]["version"]]
     print("Prepared server skill release:")
     for name in published:
         print(f"- {name} {expected['skills'][name]['version']}")
@@ -86,7 +90,8 @@ def changed_skill_directories(paths: set[str]) -> set[str]:
     return directories
 
 
-def build_release_manifest(base: dict, changed_directories: set[str], workflow_changed: bool = False) -> dict:
+def build_release_manifest(base: dict, changed_directories: set[str], workflow_changed: bool = False,
+                           changed_reference_files: set[str] | None = None) -> dict:
     result = deepcopy(base)
     skills = result.get("skills")
     if not isinstance(skills, dict):
@@ -101,8 +106,13 @@ def build_release_manifest(base: dict, changed_directories: set[str], workflow_c
         if not isinstance(workflow, dict):
             raise RuntimeError("invalid_project_workflow")
         workflow["version"] = bump_patch(str(workflow.get("version")))
+    changed_references = {reference_id for reference_id, record in result.get("references", {}).items()
+                          if record.get("file") in (changed_reference_files or set())}
+    known_files = {record.get("file") for record in result.get("references", {}).values()}
+    if (changed_reference_files or set()) - known_files:
+        raise RuntimeError("Changed reference files are absent from manifest.json")
     for record in skills.values():
-        if record.get("directory") in changed_directories:
+        if record.get("directory") in changed_directories or changed_references.intersection(record.get("references", [])):
             record["version"] = bump_patch(str(record.get("version")))
     return result
 

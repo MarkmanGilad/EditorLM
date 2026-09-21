@@ -202,7 +202,7 @@ export class ManagedToolService {
           if (record.lastProcessed.visualCoverage) item.nextActionArgs = { item_type: record.format === "pdf" ? "all" : "visual", status: "all" };
         } else if (!sourceCoverageComplete(record, item.path) && !item.nextAction && item.state !== "processing") {
           item.state = "partial";
-          item.nextAction = "Inspect missing coverage with an available local tool and submit editorlm_submit_source_coverage; registration is not format support.";
+          item.nextAction = "Within the approved scope, inspect missing coverage and submit verified coverage through editorlm_submit_source_coverage, or request focused user input. Registration is not format support.";
         } else if (record.lastAttempt?.outcome === "processed" && record.lastProcessed?.canonicalTextSha256
           && !evaluated.canonicalCurrent && !item.nextAction && item.state !== "processing") {
           item.state = record.format === "docx" ? "awaiting_visual_review" : "partial";
@@ -237,6 +237,13 @@ export class ManagedToolService {
           } else item.nextAction = "Preserve existing text and decisions. No supported route change is available; do not repeat the preparation request.";
         }
       }
+    }
+    for (const item of sources) {
+      if (item.nextAction) continue;
+      if (item.state === "registered") item.nextAction = "Record a short source description and complete any required summary through editorlm_update_source_record.";
+      else if (item.state === "automatic_processing_pending") item.nextAction = "Wait for automatic local registration, then check status once more. If still pending, report the delay; do not poll repeatedly or start duplicate processing.";
+      else if (item.state === "unsupported" || item.state === "partial") item.nextAction = "Within the approved scope, provide verified coverage using editorlm_submit_source_coverage when supported, or request focused input for the missing content. Do not claim format support from registration.";
+      else if (item.state === "incorrectly_placed") item.nextAction = "Move this source into a regular evidence folder under sources/, outside reserved starter, examples and templates subtrees.";
     }
     sources.push(...collisions);
     sources.push(...inquiries.map(([source, inquiry]) => ({ path: source, state: "identity_unresolved", errorCode: "source_identity_unresolved", error: "Source identity needs a user decision before inheriting approvals or opening it as evidence.", identityCandidates: inquiry.candidateSourceIds, identityInquiry: sourceIdentityInquiry(registry, source), nextAction: "editorlm_update_source_record" })));

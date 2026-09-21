@@ -1,6 +1,6 @@
 ---
 name: editorlm-finalize
-description: Cloud-managed workflow for producing or updating a validated DOCX, PPTX, PDF, or HTML deliverable from project work. Use when the user asks to export, convert, finalize, deliver, or visually verify a document.
+description: Produce or update a validated DOCX, PPTX, PDF, or HTML deliverable from project work. Use when the user asks to export, convert, finalize, deliver, or visually verify a document.
 ---
 
 # EditorLM managed skill
