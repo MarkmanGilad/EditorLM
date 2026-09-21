@@ -72,6 +72,8 @@ Current size measurements: [Skills and references — word and character invento
 
 The [06 release-candidate inventory](Corrections/Skills_Size_Inventory_06_Release.md) measures client 2.5.0/catalog 158 production inputs, confirms exact equality with all 38 approved units, and records complete MCP response measurements for both hosts. Its conservative maxima are 2,372 and 4,542 tokens against the 9,500-token limit. It is separate from native-agent quality and deployment acceptance.
 
+The [06 token-efficiency comparison](Corrections/06_Token_Efficiency_Comparison.md) separates directly measured guidance-size savings from audited Osmo run usage, cache effects, correction costs and the limits of comparing non-equivalent runs.
+
 | Document | Status |
 | --- | --- |
 | [00 — Repair map and remaining design](Corrections/00_Repair_Overview.md) | Plans 01–05 are implemented locally; the remaining design is 06B content replacement, 06A delivery service/MCP, joint acceptance and a post-release continuity experiment. No Osmo 13 recovery, migration, packaging or installation. |

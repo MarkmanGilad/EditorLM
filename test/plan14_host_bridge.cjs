@@ -8,7 +8,7 @@ const net = require('node:net');
 const { spawn, execFile } = require('node:child_process');
 const exec = require('node:util').promisify(execFile);
 const { createHash, randomBytes, randomUUID, timingSafeEqual } = require('node:crypto');
-const { ManagedToolService } = require('../out/src/tools/managedToolService.js');
+const { ManagedToolService, disposeSourceProcessingQueues } = require('../out/src/tools/managedToolService.js');
 const { dispatchRenderedRequest } = require('../out/src/tools/renderedSourcePage.js');
 const { readProjectCapabilities } = require('../out/src/capabilities/projectState.js');
 const { publicError } = require('../out/src/shared/publicError.js');
@@ -50,6 +50,7 @@ async function main() {
   let auditTail = Promise.resolve();
   const audit = entry => { auditTail = auditTail.then(() => fs.appendFile(auditPath, JSON.stringify({ at: new Date().toISOString(), host, pid: process.pid, ...entry }) + '\n', 'utf8')); return auditTail; };
   const service = new ManagedToolService(root, async () => { throw fault('acceptance_ui_unavailable', 'Native PDF opening is unavailable in this controlled bridge. Use the rendered-page tool.'); });
+  if (guidance.automaticSourceConversion === true) await service.resumeSourceProcessing();
 
   function bodyPayload(payload, request) {
     if (!payload || typeof payload.body !== 'string' || digest(payload.body) !== payload.sha256
@@ -193,6 +194,7 @@ async function main() {
   let stopping = false;
   async function stop(code) {
     if (stopping) return; stopping = true;
+    disposeSourceProcessingQueues();
     if (child.exitCode === null) child.kill();
     for (const socket of sockets) socket.destroy();
     server.close();
