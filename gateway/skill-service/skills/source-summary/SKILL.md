@@ -20,7 +20,7 @@ description: Create one navigable, context-aware source summary and a concise co
 - Do not edit canonical text, source records, or `CORPUS_MAP.md` directly.
 - Call `editorlm_get_source_processing_status` with `detail: "record"` for the one source. Write the combined document only at its returned `summaryPaths.combined`; use its returned `summaryPaths.contexts` pattern for a later context.
 - Read current canonical text with `editorlm_read_source_text`. The tool returns numbered lines and a `version`; retain that version for metadata requests and citations.
-- Group up to 20 paragraph line ranges in each `editorlm_get_source_line_metadata` call, with the retained version. Use the returned location only to add a PDF's original-page link; never infer a canonical reference from a source location or line number.
+- Group up to 20 selected citation lines or ranges in each `editorlm_get_source_line_metadata` call, with the retained version. Use the returned location only to add a PDF's original-page link; never infer a canonical reference from a source location or line number.
 - If metadata reports a changed version, compare its returned `currentLineTexts` first. Use the returned location for the former range only as a starting point; if the passage moved, read nearby current text and search the current source for a distinctive phrase. Resolve metadata with the current range and version before replacing the paragraph's `[L…]` reference or PDF link. If it no longer matches, revise the paragraph from current text rather than retaining a stale citation.
 
 ## Unclear or illogical text

@@ -4,7 +4,7 @@
 
 - Read the supporting passage with `editorlm_read_source_text` and obtain the cited lines' original locations from `editorlm_get_source_line_metadata`. Never infer physical pages from line numbers or printed page labels; report missing mappings as unresolved.
 - In multi-source Markdown, put a machine-readable citation right after the visible source link: `<!-- editorlm-source-ref: [sources/example.pdf#L12-L25] -->` (`#L12` for one line). Percent-encode `%`, `[`, `]` and `#` inside the path; Hebrew and spaces stay readable.
-- For PDFs, use the `locations[].link` returned by the metadata tool, labelled with the readable document name and physical page, e.g. `Document name, p. 42`; link every supporting page of a citation. Labels never show paths, encoding or line ranges.
+- For PDFs, use the `locations[].link` returned by the metadata tool, labelled with the readable document name and physical page, e.g. `Document name, p. 42`; Use judgment: a link to the start and/or end of the relevant passage in the source document may suffice. Request metadata only for the lines or ranges needed for the chosen references. Labels never show paths, encoding or line ranges.
 - For PPTX and notebooks, link the original file and label the mapped slide/cell; never invent a slide/cell fragment or link a rendered derivative.
 - A path is not source identity: report deleted, ambiguous or changed targets; never substitute another file or a new version's same-numbered page. Do not rewrite documents merely to upgrade path-only links.
 

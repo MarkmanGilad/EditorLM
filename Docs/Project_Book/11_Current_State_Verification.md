@@ -23,7 +23,7 @@ The table describes the published 2.5.1 installer and deployed managed service. 
 | Fact | Current evidence |
 | --- | --- |
 | Extension version | `package.json` = 2.5.1; published Windows installer with setup preflight, authenticated installer promotion and Windows OCR cleanup correction; user installation acceptance pending |
-| Managed skill catalog | `gateway/skill-service/manifest.json`: catalog 159, workflow 1.0.24, fourteen cores and seven explicit references; catalog, workflow and cores require client 2.4.5; Tool Guide retired |
+| Managed skill catalog | `gateway/skill-service/manifest.json`: catalog 160, workflow 1.0.24, fourteen cores and seven explicit references; catalog, workflow and cores require client 2.4.5; Tool Guide retired |
 | Managed skills | `gateway/skill-service/skills/`: corpus, document-review, draft, embedding, evidence-assessment, evidence-packet, finalize, medical-committee-argument, medical-evidence-classification, plan, project-subject, source-acquisition, source-processing, source-summary |
 | MCP surface | `src/mcp/server.ts`: 25 `editorlm_*` tools plus `get_skill`, `get_skill_reference`, `get_project_workflow`, `semantic_search_sources`, and optional `search_impairment_schedule` — 30 with medical, 29 without |
 | Managed Python tools | 25 files under `resources/project-shell/tools/` |
@@ -336,3 +336,5 @@ PR #7 merged as `932fe3b7bacc1efce83448262e75e2fb69e3bf3e`; both main CI workflo
 The authenticated installer publisher verified every expected signed catalog payload, current production health, and the actual VSIX/EXE before promoting the 2.5.1 pair to `release/` at 22:57:21 UTC. SHA-256: VSIX `2358663ced8774996cab2bd21abf34653561788476e00c8e2831689b3cfbb64b`; EXE `35f199c84ffdbf5f5bf072c4ced33946719f751d5c47756ccae524c282c81e0e`. Superseded root installers and the 2.5.0 candidates were removed; signed capability directories, caches, viewers and historical recovery snapshots were preserved.
 
 Local tests, packaged-host acceptance, native behavior checks and exact scope limits are in [06 verification](../Corrections/06_Implementation_Verification.md). The user will install this replacement. Full authenticated installed-client core/reference/regulatory navigation acceptance and the requested fresh Astra/Terra/Sol comparison remain open; publication does not claim those results.
+
+Catalog 160 follow-up: approved passage-anchor guidance and selected citation metadata ranges are implemented and locally verified (14 focused Node tests, including Python service and publisher suites). This server-only update leaves the published 2.5.1 installer pair unchanged. Deployment verification is pending; see the 06 verification record.

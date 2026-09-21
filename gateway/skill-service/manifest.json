@@ -1,5 +1,5 @@
 {
-  "skillCatalogRevision": "159",
+  "skillCatalogRevision": "160",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
     "version": "1.0.24",
@@ -10,7 +10,7 @@
     "editorlm-corpus": {
       "capability": "editorlm.core",
       "directory": "corpus",
-      "version": "1.0.20",
+      "version": "1.0.21",
       "minimumClientVersion": "2.4.5",
       "references": {
         "shared.source-references": "Required before the consumer creates, revises, reviews, reports, or delivers cited material; for Corpus, before cited findings, not ordinary navigation or state inspection; for Medical Committee Argument, only when checking originals because content is implausible or the user requests it, not when reusing summary findings and links; for Draft, when creating or changing citations; for Evidence Packet, before creating or revising linked contents; for Plan, only when it records citations, versions, or user-facing source links."
@@ -19,7 +19,7 @@
     "editorlm-document-review": {
       "capability": "editorlm.core",
       "directory": "document-review",
-      "version": "1.0.26",
+      "version": "1.0.27",
       "minimumClientVersion": "2.4.5",
       "references": {
         "handwriting.transcription": "Required before transcribing or leaving handwriting unresolved.",
@@ -29,7 +29,7 @@
     "editorlm-draft": {
       "capability": "editorlm.core",
       "directory": "draft",
-      "version": "1.0.20",
+      "version": "1.0.21",
       "minimumClientVersion": "2.4.5",
       "references": {
         "shared.hebrew": "Required for Hebrew or mixed-direction Markdown in Draft and HTML/PDF creation or validation in Finalize.",
@@ -46,7 +46,7 @@
     "editorlm-evidence-assessment": {
       "capability": "editorlm.core",
       "directory": "evidence-assessment",
-      "version": "1.0.22",
+      "version": "1.0.23",
       "minimumClientVersion": "2.4.5",
       "references": {
         "evidence.medical-gaps": "Required when assessing gaps in medical documents. Apply its checks according to the Project Subject and current task. Missing cited legal sources follow the core's general materiality rule.",
@@ -56,7 +56,7 @@
     "editorlm-evidence-packet": {
       "capability": "editorlm.core",
       "directory": "evidence-packet",
-      "version": "1.0.11",
+      "version": "1.0.12",
       "minimumClientVersion": "2.4.5",
       "references": {
         "shared.source-references": "Required before the consumer creates, revises, reviews, reports, or delivers cited material; for Corpus, before cited findings, not ordinary navigation or state inspection; for Medical Committee Argument, only when checking originals because content is implausible or the user requests it, not when reusing summary findings and links; for Draft, when creating or changing citations; for Evidence Packet, before creating or revising linked contents; for Plan, only when it records citations, versions, or user-facing source links."
@@ -65,7 +65,7 @@
     "editorlm-finalize": {
       "capability": "editorlm.core",
       "directory": "finalize",
-      "version": "1.0.26",
+      "version": "1.0.27",
       "minimumClientVersion": "2.4.5",
       "references": {
         "finalize.docx-templates": "Required before DOCX generation, template selection, or DOCX validation; includes a conditional Hebrew/mixed-direction section.",
@@ -76,7 +76,7 @@
     "editorlm-medical-committee-argument": {
       "capability": "medical.il-disability",
       "directory": "medical-committee-argument",
-      "version": "1.1.26",
+      "version": "1.1.27",
       "minimumClientVersion": "2.4.5",
       "references": {
         "shared.source-references": "Required before the consumer creates, revises, reviews, reports, or delivers cited material; for Corpus, before cited findings, not ordinary navigation or state inspection; for Medical Committee Argument, only when checking originals because content is implausible or the user requests it, not when reusing summary findings and links; for Draft, when creating or changing citations; for Evidence Packet, before creating or revising linked contents; for Plan, only when it records citations, versions, or user-facing source links."
@@ -85,7 +85,7 @@
     "editorlm-medical-evidence-classification": {
       "capability": "medical.il-disability",
       "directory": "medical-evidence-classification",
-      "version": "1.1.32",
+      "version": "1.1.33",
       "minimumClientVersion": "2.4.5",
       "references": {
         "medical.topic-summary": "Required before creating or updating the summary document `work/MEDICAL_SUMMARY.md`; never for the classification stage itself.",
@@ -95,7 +95,7 @@
     "editorlm-plan": {
       "capability": "editorlm.core",
       "directory": "plan",
-      "version": "1.0.21",
+      "version": "1.0.22",
       "minimumClientVersion": "2.4.5",
       "references": {
         "shared.source-references": "Required before the consumer creates, revises, reviews, reports, or delivers cited material; for Corpus, before cited findings, not ordinary navigation or state inspection; for Medical Committee Argument, only when checking originals because content is implausible or the user requests it, not when reusing summary findings and links; for Draft, when creating or changing citations; for Evidence Packet, before creating or revising linked contents; for Plan, only when it records citations, versions, or user-facing source links."
@@ -127,7 +127,7 @@
     },
     "editorlm-source-summary": {
       "capability": "editorlm.core",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "minimumClientVersion": "2.4.5",
       "directory": "source-summary",
       "references": {
