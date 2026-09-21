@@ -22,7 +22,7 @@ The table describes the inspected local release candidate. Final release accepta
 
 | Fact | Current evidence |
 | --- | --- |
-| Extension version | `package.json` = 2.4.5; release candidate, packaging/deployment pending |
+| Extension version | `package.json` = 2.5.0; replacement candidate with setup preflight and authenticated installer promotion, packaging/deployment pending |
 | Managed skill catalog | `gateway/skill-service/manifest.json`: catalog 156, workflow 1.0.24, fourteen cores and seven explicit references; catalog, workflow and cores require client 2.4.5; Tool Guide retired |
 | Managed skills | `gateway/skill-service/skills/`: corpus, document-review, draft, embedding, evidence-assessment, evidence-packet, finalize, medical-committee-argument, medical-evidence-classification, plan, project-subject, source-acquisition, source-processing, source-summary |
 | MCP surface | `src/mcp/server.ts`: 25 `editorlm_*` tools plus `get_skill`, `get_skill_reference`, `get_project_workflow`, `semantic_search_sources`, and optional `search_impairment_schedule` — 30 with medical, 29 without |
@@ -139,7 +139,7 @@ The commands below reproduce the verification of a snapshot. Chapter 8 explains 
 | Skill and guidance validation | `node --test out/test/serverSkillAssets.test.js out/test/mcpGuidance.test.js out/test/projectWorkflow.test.js` | Managed guidance invariants, no full skill bodies in the project shell, manifest and catalog consistency |
 | Automatic-parsing host acceptance | `node test/runAutomaticParsingHostAcceptance.cjs` against a real VS Code development host | Extraction triggered by file events, state publication and queue recovery observed on the host |
 | Tool host acceptance | `node test/plan14_host_fixture.cjs <root>`, `node test/plan14_host_acceptance.cjs prepare <root>`, agent review, `node test/plan14_host_acceptance.cjs verify-long <root>` | Real MCP calls through the local bridge, rendered images actually inspected by the agent |
-| Package verification | `npm run package:vsix` (runs `scripts/verify-capability-publication.cjs` first and `python scripts/verify-vsix.py release/editorlm-<version>.vsix` afterwards); `npm run package:release` for the full Windows chain; `python scripts/verify-office-vsix.py` and `python scripts/verify-rtf-vsix.py` for the bundled viewers | VSIX identity, exclusions, isolated module/tokenizer/WASM load, viewer versions, PowerShell ASCII and 5.1 parse checks, Inno compilation |
+| Package verification | `npm run package:vsix` (runs `scripts/verify-capability-publication.cjs` first and `python scripts/verify-vsix.py release/candidates/editorlm-<version>.vsix` afterwards); `npm run package:release` for the full Windows chain; `python scripts/verify-office-vsix.py` and `python scripts/verify-rtf-vsix.py` for the bundled viewers | VSIX identity, exclusions, isolated module/tokenizer/WASM load, viewer versions, PowerShell ASCII and 5.1 parse checks, Inno compilation |
 | Deployed managed service | `./scripts/smoke-managed-service.ps1 -MedicalCapabilityVersion <installed medical version> -PythonPath ./.test-runtime/Scripts/python.exe` (VS Code task **EditorLM: smoke deployed managed service**) | Health identifiers, authenticated workflow/guide/skill bodies for both hosts, one deterministic schedule lookup |
 | Documentation | Link, anchor and backtick-path check of `Docs/Project_Book/` against the working tree | Every anchor, relative link and cited path resolves |
 

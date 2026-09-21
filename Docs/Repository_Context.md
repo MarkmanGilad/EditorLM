@@ -70,7 +70,7 @@ Active implementation evidence for the approved skill delivery/content replaceme
 
 Current size measurements: [Skills and references — word and character inventory](Corrections/Skills_Size_Inventory.md) lists all 16 local managed skills, every attached reference, per-file counts and per-skill totals for catalog 149. The [Chapter 06 proposal inventory](Corrections/Skills_Size_Inventory_06_Proposal.md) preserves the historical comparison and adds current word, character and measured o200k_base token counts for all 38 active assets: 14 cores, 7 references, Workflow, 2 routers and 14 native envelopes. Every individual file is below 9,500 tokens; the largest core is 1,358 tokens. It records the local tokenizer, exact-byte fingerprint and exclusions. This is a file-body measurement, not live service/host acceptance; any asset change requires refreshing it.
 
-The [06 release-candidate inventory](Corrections/Skills_Size_Inventory_06_Release.md) measures client 2.4.5/catalog 155 production inputs, confirms exact equality with all 38 approved units, and records complete MCP response measurements for both hosts. Its conservative maxima are 2,372 and 4,542 tokens against the 9,500-token limit. It is separate from native-agent quality and deployment acceptance.
+The [06 release-candidate inventory](Corrections/Skills_Size_Inventory_06_Release.md) measures the measured client 2.4.5/catalog 156 production inputs, confirms exact equality with all 38 approved units, and records complete MCP response measurements for both hosts. Its conservative maxima are 2,372 and 4,542 tokens against the 9,500-token limit. It is separate from native-agent quality and deployment acceptance.
 
 | Document | Status |
 | --- | --- |

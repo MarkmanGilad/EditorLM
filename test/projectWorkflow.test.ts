@@ -1968,7 +1968,7 @@ test("EditorLM contributes its setup and registration-status view in its own Act
   assert.equal(manifest.extensionDependencies.includes("imfing.office-viewer-vscode"), false);
   assert.match(manifest.scripts["package:vsix"], /vsce package/);
   assert.match(manifest.scripts["package:vsix"], /--no-dependencies/);
-  assert.match(manifest.scripts["package:vsix"], /release\\editorlm-/);
+  assert.match(manifest.scripts["package:vsix"], /release\\candidates\\editorlm-/);
   assert.match(manifest.scripts["install:local"], /--install-extension/);
   assert.match(manifest.scripts["install:local"], /release\\editorlm-/);
   assert.match(manifest.scripts["install:local"], /--force/);

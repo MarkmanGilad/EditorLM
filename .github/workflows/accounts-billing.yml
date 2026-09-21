@@ -13,6 +13,9 @@ on:
       - "src/mcp/bridgeClient.ts"
       - "test/mcpBridgeRegistry.test.ts"
       - "test/capabilityService.test.ts"
+      - "test/installerPublication.test.ts"
+      - "scripts/promote-installers.cjs"
+      - "src/project/coreSkillDeclaration.ts"
       - "test/managedServiceOutage.test.ts"
       - "render-accounts.yaml"
       - "src/extension.ts"
@@ -54,6 +57,9 @@ on:
       - "src/mcp/bridgeClient.ts"
       - "test/mcpBridgeRegistry.test.ts"
       - "test/capabilityService.test.ts"
+      - "test/installerPublication.test.ts"
+      - "scripts/promote-installers.cjs"
+      - "src/project/coreSkillDeclaration.ts"
       - "test/managedServiceOutage.test.ts"
       - "render-accounts.yaml"
       - "src/extension.ts"
@@ -121,13 +127,14 @@ jobs:
           cache: pip
           cache-dependency-path: |
             gateway/account-service/requirements.txt
+            gateway/skill-service/requirements.txt
             installer/python-requirements-runtime.txt
       - uses: actions/setup-go@v7
         with:
           go-version: "1.27.1"
           cache: false
-      - name: Install account service and source-extraction test dependencies
-        run: python -m pip install -r gateway/account-service/requirements.txt -r installer/python-requirements-runtime.txt
+      - name: Install account, managed-service smoke and source-extraction test dependencies
+        run: python -m pip install -r gateway/account-service/requirements.txt -r gateway/skill-service/requirements.txt -r installer/python-requirements-runtime.txt
       - run: python -m unittest discover -s gateway/account-service -p 'test_*.py'
       - name: Build pinned upstream Auth for real email and OAuth contracts
         shell: bash
@@ -155,7 +162,7 @@ jobs:
           node scripts/prepare-accounts-beta-reset.cjs "$RUNNER_TEMP/editorlm-beta-reset"
           node scripts/prepare-accounts-beta-reset.cjs --check "$RUNNER_TEMP/editorlm-beta-reset"
       - name: Client accounting and local persistence
-        run: node --test out/test/embedding*.test.js out/test/gatewayDeployment.test.js out/test/gatewaySecurity.test.js out/test/account*.test.js out/test/managedServiceOutage.test.js out/test/publicError.test.js out/test/capabilityService.test.js out/test/mcpBridgeRegistry.test.js
+        run: node --test out/test/embedding*.test.js out/test/gatewayDeployment.test.js out/test/gatewaySecurity.test.js out/test/account*.test.js out/test/managedServiceOutage.test.js out/test/publicError.test.js out/test/capabilityService.test.js out/test/installerPublication.test.js out/test/mcpBridgeRegistry.test.js
       - name: Offline Edge runtime and failure paths
         run: deno test --no-config --no-npm --no-remote gateway/supabase/functions/embedding-gateway/handler_test.ts
       - name: Real PostgreSQL, without Docker or external credentials

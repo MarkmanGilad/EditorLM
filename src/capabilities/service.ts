@@ -9,6 +9,7 @@ import { verifyCachedRelease } from "./trust.js";
 import { CapabilityGatewayClient, CapabilityServiceUnavailableError, type ResolvedCapabilities } from "../gateway/capabilityGatewayClient.js";
 import { ManagedServiceUnavailableError, type ManagedReadOperation } from "../gateway/managedReadDeadline.js";
 import { refreshManagedProjectAssets } from "../project/projectAssets.js";
+import { validateCoreSkillDeclaration } from "../project/coreSkillDeclaration.js";
 import { readProjectLayoutVersion } from "../core/projectLayout.js";
 import { readProjectSettings, updateProjectLanguageSettings } from "../core/projectSettings.js";
 import { initializeProject } from "../project/projectInitializer.js";
@@ -395,6 +396,11 @@ export class CapabilityService {
     return (await readInstalledState(this.options.root)).profiles[key]?.releases ?? [];
   }
   private async validate(release: CapabilityRelease): Promise<void> {
+    // Reject incompatible server releases before confirmation, downloads, shell
+    // initialization or provider registration. A mismatch needs no rollback.
+    if (release.id === "editorlm.core") await validateCoreSkillDeclaration(
+      release.components.filter(component => component.type === "managed-skills")
+        .flatMap(component => component.config?.skills?.map(skill => skill.name) ?? []));
     for (const component of release.components) {
       const config = component.config;
       if (component.type === "provider") requireContract(config?.host && release.id === `provider.${config.host}`, "capability_provider_invalid");

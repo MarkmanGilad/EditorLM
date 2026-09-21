@@ -25,7 +25,7 @@ def main() -> None:
 
     root = args.repository_root.resolve()
     version = args.version
-    release = root / "release"
+    release = root / "release" / "candidates"
     release.mkdir(parents=True, exist_ok=True)
     vsix = release / f"editorlm-{version}.vsix"
     if not vsix.is_file():
@@ -48,12 +48,12 @@ def main() -> None:
         add_file(archive, f"{prefix}/README.txt", normalized_text(macos_root / "README.txt"), 0o100644)
         add_file(archive, f"{prefix}/python-requirements-runtime.txt", normalized_text(installer_root / "python-requirements-runtime.txt"), 0o100644)
         add_file(archive, f"{prefix}/{vsix.name}", vsix.read_bytes(), 0o100644)
-        rtf = release / "rtf-editor" / "editorlm-rtf-3.3.5.vsix"
+        rtf = root / "release" / "rtf-editor" / "editorlm-rtf-3.3.5.vsix"
         add_file(archive, f"{prefix}/{rtf.name}", rtf.read_bytes(), 0o100644)
-        office = release / "office-viewer" / "editorlm-office-0.86.5.vsix"
+        office = root / "release" / "office-viewer" / "editorlm-office-0.86.5.vsix"
         add_file(archive, f"{prefix}/{office.name}", office.read_bytes(), 0o100644)
 
-    print(f"Created unsigned macOS installer bundle: {output}")
+    print(f"Created unsigned macOS test candidate (not published): {output}")
 
 
 if __name__ == "__main__":
