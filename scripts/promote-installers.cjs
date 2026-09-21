@@ -87,7 +87,7 @@ async function main() {
     const checked = spawnSync('python', [path.join(root, 'scripts/verify-vsix.py'), path.join(candidate, names[0])], { stdio: 'inherit' });
     assert.equal(checked.status, 0, 'Candidate VSIX verification failed.');
     const checkedExe = spawnSync('powershell.exe', ['-NoProfile', '-Command',
-      '$item = Get-Item -LiteralPath $env:EDITORLM_CANDIDATE_EXE; if ($item.VersionInfo.ProductVersion -ne $env:EDITORLM_CANDIDATE_VERSION) { exit 1 }'],
+      '$item = Get-Item -LiteralPath $env:EDITORLM_CANDIDATE_EXE; if ($item.VersionInfo.ProductVersion.Trim() -ne $env:EDITORLM_CANDIDATE_VERSION) { exit 1 }'],
       { env: { ...process.env, EDITORLM_CANDIDATE_EXE: path.join(candidate, names[1]), EDITORLM_CANDIDATE_VERSION: version } });
     assert.equal(checkedExe.status, 0, 'Candidate EXE version verification failed.');
   } });

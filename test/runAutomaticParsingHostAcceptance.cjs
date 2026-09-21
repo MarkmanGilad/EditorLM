@@ -40,7 +40,7 @@ const { spawn } = require('node:child_process');
   const vsixIndex = process.argv.indexOf('--vsix');
   if (vsixIndex !== -1) {
     const vsix = await fs.realpath(process.argv[vsixIndex + 1]);
-    assert.equal(path.dirname(vsix).toLowerCase(), path.join(repo, 'release').toLowerCase());
+    assert.ok(['release', 'release/candidates'].some(directory => path.dirname(vsix).toLowerCase() === path.join(repo, directory).toLowerCase()));
     assert.match(path.basename(vsix), /^editorlm-\d+\.\d+\.\d+\.vsix$/);
     const exec = require('node:util').promisify(require('node:child_process').execFile);
     await exec('python', [path.join(repo, 'scripts/verify-vsix.py'), vsix], { windowsHide: true });

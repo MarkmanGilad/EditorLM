@@ -1,5 +1,5 @@
 {
-  "skillCatalogRevision": "156",
+  "skillCatalogRevision": "158",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
     "version": "1.0.24",
@@ -85,7 +85,7 @@
     "editorlm-medical-evidence-classification": {
       "capability": "medical.il-disability",
       "directory": "medical-evidence-classification",
-      "version": "1.1.31",
+      "version": "1.1.32",
       "minimumClientVersion": "2.4.5",
       "references": {
         "medical.topic-summary": "Required before creating or updating the summary document `work/MEDICAL_SUMMARY.md`; never for the classification stage itself.",
@@ -127,7 +127,7 @@
     },
     "editorlm-source-summary": {
       "capability": "editorlm.core",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "minimumClientVersion": "2.4.5",
       "directory": "source-summary",
       "references": {

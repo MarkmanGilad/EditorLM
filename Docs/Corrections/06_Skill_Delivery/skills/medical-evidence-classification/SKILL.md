@@ -43,7 +43,7 @@ A document that belongs to several topics is listed under each of them, each ent
 
 - Treat a medical file as a collection of documents. Each visit, examination or report gets its own summary, even when several share a source file or page.
 - Exclude duplicate copies only. Updated reports and corrections stay separate; clarify uncertain duplication before omitting a copy.
-- Summarize a document under each relevant topic, emphasizing the findings relevant to that topic.
+- Under each relevant topic, summarize only the document’s findings and context relevant to that topic.
 
 | Content | Required information when available and relevant |
 | --- | --- |
