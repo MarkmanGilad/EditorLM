@@ -37,10 +37,12 @@ const {createHash}=require('node:crypto');
   console.log(JSON.stringify({root,pid:child.pid,startedAt,logPath,model:model??'host default; record actual model from rollout'}));
   const code=await new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',resolve);});
   await Promise.all([writes,errors]);await log.close();await err.close();
-  const unchanged=before===await hash(config);assert.ok(unchanged,'Global configuration changed during acceptance.');
+  const unchanged=before===await hash(config);
   const events=(await fs.readFile(logPath,'utf8')).trim().split(/\r?\n/).filter(Boolean).map(JSON.parse);
   const result={code,startedAt,finishedAt:new Date().toISOString(),configUnchanged:unchanged,threadId:events.find(e=>e.type==='thread.started')?.thread_id,
     final:events.filter(e=>e.type==='item.completed'&&e.item?.type==='agent_message').at(-1)?.item?.text};
   await fs.writeFile(path.join(tmp,`codex-${turn}-result.json`),JSON.stringify(result,null,2));
-  console.log(JSON.stringify(result));if(code!==0)process.exitCode=1;
+  console.log(JSON.stringify(result));
+  assert.ok(unchanged,'Global configuration changed during acceptance; this observation does not identify the writer. The completed transcript and result were retained.');
+  if(code!==0)process.exitCode=1;
 })().catch(e=>{console.error(e);process.exitCode=1;});

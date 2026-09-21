@@ -130,7 +130,9 @@ async function main() {
         if (p.provisionId !== undefined) lookup.provision_id = p.provisionId;
         const { stdout } = await exec('python', ['-B', '-c',
           'import sys,json; from pathlib import Path; sys.path.insert(0,sys.argv[1]); from schedule_store import ScheduleStore; r=ScheduleStore(Path(sys.argv[1])/"law").lookup(**json.loads(sys.argv[2])); sys.stdout.buffer.write(json.dumps(r,ensure_ascii=False).encode("utf-8"))',
-          path.join(repo, 'gateway/skill-service'), JSON.stringify(lookup)], { maxBuffer: 2_000_000, windowsHide: true });
+          path.join(repo, 'gateway/skill-service'), JSON.stringify(lookup)], { maxBuffer: 2_000_000, windowsHide: true,
+          env: { ...process.env, PYTHONPATH: path.join(repo, '.test-runtime/skill-service-deps'),
+            TIKTOKEN_CACHE_DIR: path.join(repo, '.test-runtime/tokenizer-cache') } });
         return { ...JSON.parse(stdout), requestId: p.requestId };
       }
       case 'extract_law_provision': {
