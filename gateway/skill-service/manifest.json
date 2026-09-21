@@ -1,5 +1,5 @@
 {
-  "skillCatalogRevision": "158",
+  "skillCatalogRevision": "159",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
     "version": "1.0.24",
@@ -56,7 +56,7 @@
     "editorlm-evidence-packet": {
       "capability": "editorlm.core",
       "directory": "evidence-packet",
-      "version": "1.0.10",
+      "version": "1.0.11",
       "minimumClientVersion": "2.4.5",
       "references": {
         "shared.source-references": "Required before the consumer creates, revises, reviews, reports, or delivers cited material; for Corpus, before cited findings, not ordinary navigation or state inspection; for Medical Committee Argument, only when checking originals because content is implausible or the user requests it, not when reusing summary findings and links; for Draft, when creating or changing citations; for Evidence Packet, before creating or revising linked contents; for Plan, only when it records citations, versions, or user-facing source links."

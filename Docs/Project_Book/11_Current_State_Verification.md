@@ -23,7 +23,7 @@ The table describes the inspected local release candidate. Final release accepta
 | Fact | Current evidence |
 | --- | --- |
 | Extension version | `package.json` = 2.5.1; verified replacement candidate with setup preflight, authenticated installer promotion and Windows OCR cleanup correction; deployment pending |
-| Managed skill catalog | `gateway/skill-service/manifest.json`: catalog 158, workflow 1.0.24, fourteen cores and seven explicit references; catalog, workflow and cores require client 2.4.5; Tool Guide retired |
+| Managed skill catalog | `gateway/skill-service/manifest.json`: catalog 159, workflow 1.0.24, fourteen cores and seven explicit references; catalog, workflow and cores require client 2.4.5; Tool Guide retired |
 | Managed skills | `gateway/skill-service/skills/`: corpus, document-review, draft, embedding, evidence-assessment, evidence-packet, finalize, medical-committee-argument, medical-evidence-classification, plan, project-subject, source-acquisition, source-processing, source-summary |
 | MCP surface | `src/mcp/server.ts`: 25 `editorlm_*` tools plus `get_skill`, `get_skill_reference`, `get_project_workflow`, `semantic_search_sources`, and optional `search_impairment_schedule` — 30 with medical, 29 without |
 | Managed Python tools | 25 files under `resources/project-shell/tools/` |

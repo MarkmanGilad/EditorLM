@@ -1,14 +1,14 @@
 # Managed guidance inventory — joint release 06
 
-Measured locally on 22 September 2026: client 2.5.1, catalog 158, workflow 1.0.24. This is a release-candidate measurement, not deployment acceptance. Historical [original inventory](Skills_Size_Inventory.md) and the [approved proposal](Skills_Size_Inventory_06_Proposal.md) remain separate snapshots.
+Measured locally on 22 September 2026: client 2.5.1, catalog 159, workflow 1.0.24. This is a release-candidate measurement, not deployment acceptance. Historical [original inventory](Skills_Size_Inventory.md) and the [approved proposal](Skills_Size_Inventory_06_Proposal.md) remain separate snapshots.
 
 ## Method and identity
 
 All 38 production units were compared byte-for-byte with the approved proposal: 14 cores, seven references, workflow, two rendered host routers and 14 activation envelopes. Token counts use the repository's pinned `@dqbd/tiktoken` with `o200k_base` and `encode_ordinary`; characters are Unicode code points, words are whitespace-delimited tokens containing a letter or number. Bytes include the checked-out line endings. CLAUDE is rendered using the production router transformation.
 
-Fingerprint: `49d0169c8b34c3ec262db6a69aefa36746aef369de5b1384ed914ca7c4b573a4`. This is SHA-256 of sorted `relative-proposal-path\tfile-sha256\n` records. A different checkout's line endings require their own measurement; these byte hashes describe this local release input.
+Fingerprint: `b087c31951066416eb9bd4c4609be96583f85b9bbc0073272af8dbf4066e5f2b`. This is SHA-256 of sorted `relative-proposal-path\tfile-sha256\n` records. A different checkout's line endings require their own measurement; these byte hashes describe this local release input.
 
-Total: **16,376 tokens**, 11,230 words, 83,502 characters, 83,571 UTF-8 bytes. These sums are an inventory, not a single model response. Shared references are counted once.
+Total: **16,395 tokens**, 11,247 words, 83,599 characters, 83,668 UTF-8 bytes. These sums are an inventory, not a single model response. Shared references are counted once.
 
 ## Complete MCP response measurement
 
@@ -16,8 +16,8 @@ Both native representations were measured through the actual MCP stdio transport
 
 | Host | Responses | Largest measured response | Conservative maximum including reserve | Limit | Conservative headroom |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| codex | 25 | 1921 | 2372 | 9500 | 7128 (75.0%) |
-| claude-code | 25 | 3627 | 4542 | 9500 | 4958 (52.2%) |
+| codex | 25 | 1920 | 2372 | 9500 | 7128 (75.0%) |
+| claude-code | 25 | 3629 | 4542 | 9500 | 4958 (52.2%) |
 
 The complete 30-tool MCP definition catalog is **11,488 tokens**, versus the preserved 10,159-token baseline (+1,329; 13.1%). This catalog is separate from the 9,500-token response limit. These transport checks passed inside the broader run recorded in [verification](06_Implementation_Verification.md); they do not themselves establish agent behavior or installed-editor acceptance.
 
@@ -30,7 +30,7 @@ The complete 30-tool MCP definition catalog is **11,488 tokens**, versus the pre
 | `skills/draft/SKILL.md` | core | 737 | 5070 | 1053 |
 | `skills/embedding/SKILL.md` | core | 376 | 2699 | 524 |
 | `skills/evidence-assessment/SKILL.md` | core | 316 | 2367 | 458 |
-| `skills/evidence-packet/SKILL.md` | core | 566 | 4059 | 789 |
+| `skills/evidence-packet/SKILL.md` | core | 583 | 4156 | 808 |
 | `skills/finalize/SKILL.md` | core | 370 | 2810 | 543 |
 | `skills/medical-committee-argument/SKILL.md` | core | 178 | 1450 | 269 |
 | `skills/medical-evidence-classification/SKILL.md` | core | 944 | 6973 | 1358 |

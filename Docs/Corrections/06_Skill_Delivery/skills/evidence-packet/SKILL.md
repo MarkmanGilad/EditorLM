@@ -33,7 +33,7 @@ description: Create a PDF containing another document's appendices, grouped by t
 ## 3. Process
 
 1. Create linked contents in `work/<packet-id>.CONTENTS.md` for user review.
-2. Present the Markdown contents and wait for approval before building the PDF.
+2. Present the Markdown contents and wait for approval before building the PDF. A request to create the PDF is not contents approval; only an explicit waiver skips this review.
 3. Build the approved PDF under `work/` using the managed tool. Changes to the selected evidence require renewed approval.
 4. Verify that included documents and link targets match the parent document's references; report mismatches. Inspect the contents/separator pages visually, or report that visual review remains pending.
 5. Open the PDF unless declined, report its name and folder and any verification gaps, and ask the user to review it before sharing.
