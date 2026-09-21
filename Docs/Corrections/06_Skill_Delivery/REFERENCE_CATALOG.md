@@ -16,18 +16,18 @@ Each identifier is immutable for a reference body and is requested after the MCP
 
 `medical.impairment-schedule` has no successor reference or skill. Do not request it. Its tool-contract content belongs to the `search_impairment_schedule` MCP description (06B lists the required `source_link` and parent-section additions); the agent's matching rules and committee applicability are in `medical.topic-summary`; the registered-copy identity check for regulation RAG is in `shared.source-references`.
 
-## Withdrawn pending reassessment
+## Removed former source-format references
 
-These identifiers are not declared by any active core and must not be returned by `get_skill_reference`. Their unchanged source documents are held only for the Chapter 06 review.
+Removed for good by the user decision of 2026-09-21; none has a successor reference, and none may be declared by a core or returned by `get_skill_reference`. Their routes are owned by the `source-processing` core and the MCP conversion, rendering and review contracts. 06B deletes the production files under `skills/source-processing/references/` and their manifest rows; the historical measurement remains in the size inventory.
 
-| ID | Held file | Reason |
+| ID | Former file | Retained owner of its route |
 | --- | --- | --- |
-| `source.convertible` | `skills/temporary/source-processing-references/convertible-sources.md` | Automatic conversion and the Chapter 05 coverage topic now supply its route. |
-| `source.visual` | `skills/temporary/source-processing-references/visual-sources.md` | The Source Processing skill and MCP review contracts supply its route. |
-| `source.docx` | `skills/temporary/source-processing-references/docx-sources.md` | MCP rendering and review contracts supply its route. |
-| `source.xlsx` | `skills/temporary/source-processing-references/xlsx-sources.md` | MCP rendering and review contracts supply its route. |
-| `source.pptx` | `skills/temporary/source-processing-references/pptx-sources.md` | Its unique handling is retained in Source Processing. |
-| `source.notebook` | `skills/temporary/source-processing-references/notebook-sources.md` | Its unique Colab acquisition rule is retained in the standalone `source-acquisition` skill; Source Processing retains the no-execution rule. The held file's old missing-skill blocker is superseded by the shared Workflow fallback. |
+| `source.convertible` | `convertible-sources.md` | Automatic conversion and the `source-processing` coverage rules. |
+| `source.visual` | `visual-sources.md` | The `source-processing` core and the MCP review contracts. |
+| `source.docx` | `docx-sources.md` | MCP rendering and review contracts. |
+| `source.xlsx` | `xlsx-sources.md` | MCP rendering and review contracts. |
+| `source.pptx` | `pptx-sources.md` | Its unique handling is retained in `source-processing`. |
+| `source.notebook` | `notebook-sources.md` | Colab acquisition in the standalone `source-acquisition` skill; the no-execution rule in `source-processing`. Its old missing-skill blocker is superseded by the shared Workflow fallback. |
 
 The future manifest must encode this table as data adjacent to each skill record; prose in this file is not a runtime fallback. A core may name only declared IDs. A reference has one canonical content file even when multiple cores declare it.
 
