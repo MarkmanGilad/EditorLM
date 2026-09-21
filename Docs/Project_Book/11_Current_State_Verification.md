@@ -18,17 +18,17 @@ This chapter records why the book can be used as the current-state entry point: 
 
 ## Verified snapshot
 
-The table describes the inspected local release candidate. Final release acceptance is tracked in [06 verification](../Corrections/06_Implementation_Verification.md); historical published-release evidence remains below.
+The table describes the published 2.5.1 installer and deployed managed service. Remaining installed-client acceptance is tracked in [06 verification](../Corrections/06_Implementation_Verification.md); historical published-release evidence remains below.
 
 | Fact | Current evidence |
 | --- | --- |
-| Extension version | `package.json` = 2.5.1; verified replacement candidate with setup preflight, authenticated installer promotion and Windows OCR cleanup correction; deployment pending |
+| Extension version | `package.json` = 2.5.1; published Windows installer with setup preflight, authenticated installer promotion and Windows OCR cleanup correction; user installation acceptance pending |
 | Managed skill catalog | `gateway/skill-service/manifest.json`: catalog 159, workflow 1.0.24, fourteen cores and seven explicit references; catalog, workflow and cores require client 2.4.5; Tool Guide retired |
 | Managed skills | `gateway/skill-service/skills/`: corpus, document-review, draft, embedding, evidence-assessment, evidence-packet, finalize, medical-committee-argument, medical-evidence-classification, plan, project-subject, source-acquisition, source-processing, source-summary |
 | MCP surface | `src/mcp/server.ts`: 25 `editorlm_*` tools plus `get_skill`, `get_skill_reference`, `get_project_workflow`, `semantic_search_sources`, and optional `search_impairment_schedule` — 30 with medical, 29 without |
 | Managed Python tools | 25 files under `resources/project-shell/tools/` |
 | Registry and index contracts | Registry schema 2 (`src/shared/sourceState.ts`, `src/sources/sourceRegistry.ts`); embedding index schema 8 (`src/embedding/models.ts`) |
-| Capability releases | Five capability IDs under `gateway/skill-service/capability-releases/`; historical 1.4.0 and 2.1.0 preserved; 2.2.0 signed and staged locally, publication pending |
+| Capability releases | Five capability IDs under `gateway/skill-service/capability-releases/`; historical 1.4.0 and 2.1.0 preserved; 2.2.0 signed, deployed and published; exact catalog payloads verified through the authenticated app bridge |
 | Bundled viewers | `editorlm-rtf-3.3.5.vsix` and `editorlm-office-0.86.5.vsix` required by `scripts/build-installer.ps1` and `installer/EditorLM.iss` |
 | Supported platform | Windows x64 installer; macOS bundle built but unsupported (Chapter 8, Chapter 9) |
 | Extension source | Current TypeScript sources under `src/`, compiled by `tsconfig.json`; Chapter 10 records file purposes and its original inventory snapshot |
@@ -327,3 +327,12 @@ One line per version with a release record. Version numbers absent from the tabl
 - Tool-policy follow-up: catalog 154, Tool Policy and Topic Index 1.1.3 and six topic bodies (follow-up 05a restorations included) are implemented locally; package source is 2.4.4. Service health/smoke and client/MCP tests cover the optional topic contract. No installer or cloud deployment was produced.
 - Detailed evidence, measured layers and reproduction harnesses: [Implementation 01–03 verification](../Archive/Implementation/Implementation_01_03_Verification.md). Plan 04 is also implemented locally: compact numbered source text, version-required line metadata and the shared 9,500-token guard. Focused source/MCP/registration tests and the managed-skill store test pass; this is not a packaged release. Plans 05 and later remain separate work.
 - Review follow-up: empty, hash-verified and undecided vision preparation may return to OCR without a native baseline or canonical page text; protected pages still reject the whole request. 28 focused Python tests and both real-worker tests passed; summary and record diagnostics both retain page numbers. The later combined worktree run had one unrelated Tool Guide JSON-order failure, and concurrent source-text changes subsequently blocked compilation; the original green result above is not a claim about that later state. See the verification report for the boundary. No release was produced by this follow-up.
+
+
+## 2.5.1 publication — 22 September 2026
+
+PR #7 merged as `932fe3b7bacc1efce83448262e75e2fb69e3bf3e`; both main CI workflows passed. The existing Render after-CI path deployed catalog 159 and dataset 1.0.1, observed at 2026-09-21 22:56:27 UTC. Five signed capability releases 2.2.0 were then published with the verified immutable publication SQL. No migration, reset or second deployment controller was used.
+
+The authenticated installer publisher verified every expected signed catalog payload, current production health, and the actual VSIX/EXE before promoting the 2.5.1 pair to `release/` at 22:57:21 UTC. SHA-256: VSIX `2358663ced8774996cab2bd21abf34653561788476e00c8e2831689b3cfbb64b`; EXE `35f199c84ffdbf5f5bf072c4ced33946719f751d5c47756ccae524c282c81e0e`. Superseded root installers and the 2.5.0 candidates were removed; signed capability directories, caches, viewers and historical recovery snapshots were preserved.
+
+Local tests, packaged-host acceptance, native behavior checks and exact scope limits are in [06 verification](../Corrections/06_Implementation_Verification.md). The user will install this replacement. Full authenticated installed-client core/reference/regulatory navigation acceptance and the requested fresh Astra/Terra/Sol comparison remain open; publication does not claim those results.
