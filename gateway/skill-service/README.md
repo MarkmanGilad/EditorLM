@@ -18,29 +18,43 @@ These routes depend on the capability contracts now included in the verified fre
 
 ## Existing service
 
-This Python service exposes two authenticated, protected EditorLM capabilities:
+This Python service exposes authenticated, protected EditorLM guidance and schedule data:
 
 - `POST /v1/project-workflow/get` returns the complete managed project workflow.
-- `POST /v1/skills/get` returns one complete managed skill.
-- `POST /v1/impairment-schedule/lookup` searches the server-only impairment
-  schedule or returns one provision's source locator.
+- `POST /v1/skills/get` returns one complete raw managed skill core.
+- `POST /v1/skills/references/get` returns explicitly requested whole references,
+  bound to the loaded core version and authorized for both core and reference.
+- `POST /v1/impairment-schedule/lookup` lists chapters and sections without
+  disability percentages, searches complete provisions, or returns source locators.
 
 It also exposes unauthenticated `GET /healthz` for deployment readiness. That
 endpoint loads both protected local stores and returns only status and release
 version identifiers; it does not call Supabase or disclose the skill catalog.
 
-The project workflow lives under `workflow/`; skill bodies and references live as standalone Markdown under `skills/`. All
+The project workflow lives under `workflow/`; skill bodies and single-owner references live as standalone Markdown under `skills/`, and shared references under `shared-references/`. All
 structured impairment-schedule JSON, including the manifest, lives under
 `law/`. Neither set is embedded in TypeScript, the extension, or the VSIX.
 
-The response assembler preserves each current `SKILL.md` and reference verbatim
-inside the returned payload. It adds only the shared non-disclosure instructions,
-a short server-delivery statement, and neutral headings between included
-references. A skill that depends on an unchanged reference owned by another skill
-declares that exact path in `includedReferences`; the assembler validates that the
-file remains inside the server skill tree and includes it in the same complete
-payload. This is copying resistance, not perfect secrecy: an authorized user
-who controls the client can still inspect content delivered to the model.
+Core and reference bodies preserve the exact UTF-8 files, including front matter
+and whitespace. They have no added headings or protection wrapper and no
+automatically appended references. The manifest's closed reference catalog maps
+IDs to files and capabilities; each core declares its allowed IDs and load
+conditions. The MCP process privately binds successful core loads by workspace
+and core; agents request only the core name and ordered reference IDs.
+
+The service validates the whole request's declarations and authorizations before
+delivery, returns complete references in order until the first one that does not
+fit, and reports the remaining IDs. Every unit must fit alone within the 9,500
+`o200k_base` token budget including reserved overhead. Content hashes and token
+costs are cached during startup/release/health validation, not recalculated on
+reference requests. A changed shared reference increments every declaring core
+version and the catalog revision. The workflow retains its separate protected
+body contract. The retired Tool Guide has no active route, asset or fallback.
+
+This is copying resistance, not perfect secrecy: an authorized user who controls
+the client can inspect content delivered to the model. Implementation, native
+host acceptance and the pending coordinated release are tracked in
+[the verification register](../../Docs/Corrections/06_Implementation_Verification.md).
 
 ## Configuration
 

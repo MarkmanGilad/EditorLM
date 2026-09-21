@@ -164,7 +164,7 @@ class EvidenceTest(unittest.TestCase):
         for group in selection['sections']:
             group['pages'] = [self.page, {**self.page, 'pageNumber': 2}]
             group['documents'] = [{'id': 'doc1', 'title': 'Report', 'date': '2019', 'dateType': 'visit',
-                'summary': 'Possible finding.', 'sourceLabel': 'Medical record', 'kind': 'document',
+                'summary': 'Possible finding.', 'sourceLabel': 'Medical record',
                 'firstOccurrence': 1, 'lastOccurrence': 2, 'summaryBasis': 'work/index.md#finding'}]
         result = self.build(selection)
         manifest = json.loads((self.root / result['manifestPath']).read_text(encoding='utf-8'))
@@ -177,8 +177,20 @@ class EvidenceTest(unittest.TestCase):
         self.assertEqual(pdf.sha256(self.original), self.hash)
         html = pdf.index_html('Contents', selection['sections'], {'one/0':2,'two/0':5}, {}, 'English')
         self.assertNotIn('sources/', html)
-        self.assertNotIn('Possible finding', html)
-        self.assertEqual(html.count('class="page-link"'), 2)
+        self.assertEqual(html.count('Possible finding'), 2)
+        self.assertEqual(html.count('class="page-link"'), 4)
+
+    def test_removed_kind_is_rejected_but_followup_date_type_is_supported(self):
+        selection = self.sections()
+        selection['schemaVersion'] = 4
+        for group in selection['sections']:
+            group['documents'] = [{'id': 'followup', 'title': 'Follow-up', 'date': '2026', 'dateType': 'followup',
+                'summary': 'Observed follow-up.', 'sourceLabel': 'Record',
+                'firstOccurrence': 1, 'lastOccurrence': len(group['pages']), 'summaryBasis': 'work/index.md#followup'}]
+        pdf.validate_selection(selection)
+        selection['sections'][0]['documents'][0]['kind'] = 'document'
+        with self.assertRaises(pdf.EvidenceError):
+            pdf.validate_selection(selection)
 
     def test_shared_document_rows_keep_unique_pages_and_all_link_rectangles(self):
         selection = self.sections()
@@ -187,7 +199,7 @@ class EvidenceTest(unittest.TestCase):
             group['pages'] = [self.page, {**self.page, 'pageNumber': 2}]
             group['documents'] = [
                 {'id': f'doc{i}', 'title': f'Visit {i}', 'date': '2019', 'dateType': 'visit',
-                 'summary': 'Finding', 'sourceLabel': 'Record', 'kind': 'document',
+                 'summary': 'Finding', 'sourceLabel': 'Record',
                  'firstOccurrence': first, 'lastOccurrence': last, 'summaryBasis': 'work/index.md#visit'}
                 for i, (first, last) in enumerate([(1, 1), (1, 2), (2, 2)], 1)]
         result = self.build(selection)
@@ -201,8 +213,8 @@ class EvidenceTest(unittest.TestCase):
             self.assertEqual([d['outputPageStart'] for d in docs], [start, start, start + 1])
             self.assertEqual([d['outputPageEnd'] for d in docs], [start, start + 1, start + 1])
             self.assertEqual([d['sourcePages'] for d in docs], [[1], [1, 2], [2]])
-            self.assertEqual(len(by_id[f'{section["id"]}/1']['annotations']), 4)
-            self.assertEqual(len(by_id[f'{section["id"]}/2']['annotations']), 2)
+            self.assertEqual(len(by_id[f'{section["id"]}/1']['annotations']), 8)
+            self.assertEqual(len(by_id[f'{section["id"]}/2']['annotations']), 4)
         self.assertEqual(manifest['verification']['links'], 'passed')
         self.assertEqual(pdf.sha256(self.original), self.hash)
 

@@ -7,13 +7,14 @@ import hashlib
 import math
 from io import BytesIO
 from pypdf import PdfReader
-from pypdf.generic import ContentStream
+from pypdf.generic import ContentStream, BooleanObject
 
 MAX_OPERATIONS = 200000
 MAX_FORM_DEPTH = 16
 MAX_ATTACHMENT_NODES = 10000
-PDF_INVENTORY_VERSION = 2
+PDF_INVENTORY_VERSION = 3
 SCAN_PAGE_COVERAGE = .95
+GEOMETRY_EPSILON = 1e-7  # PDF user-space units, for boundary round-off only.
 
 
 def _matrix(value):
@@ -69,13 +70,44 @@ def _image_geometry(matrix, clip, crop, known):
     if not known: return {'region': None, 'regionStatus': 'unknown'}
     polygon = _clip(_rectangle((0, 0, 1, 1), matrix), clip)
     width, height = crop[2]-crop[0], crop[3]-crop[1]
-    if not polygon:
+    if not polygon or abs(_signed_area(polygon)) <= 1e-12:
         return {'region': None, 'regionStatus': 'outside_crop', 'pageCoverage': {'area': 0, 'width': 0, 'height': 0}}
     xs, ys = zip(*polygon)
     region = [min(xs), min(ys), max(xs), max(ys)]
-    return {'region': region, 'regionStatus': 'known', 'pageCoverage': {
+    return {'region': region, 'regionStatus': 'known', 'visiblePolygon': polygon, 'pageCoverage': {
         'area': abs(_signed_area(polygon))/(width*height),
         'width': (region[2]-region[0])/width, 'height': (region[3]-region[1])/height}}
+
+
+def _image_mask_status(dictionary, inline=False):
+    key = '/ImageMask' if '/ImageMask' in dictionary else '/IM' if inline and '/IM' in dictionary else None
+    if key is None: return 'absent'
+    value = dictionary[key]
+    if hasattr(value, 'get_object'): value = value.get_object()
+    if not isinstance(value, BooleanObject): return 'invalid'
+    return 'true' if value.value else 'false'
+
+
+def _polygon_contains(boundary, polygon):
+    if len(boundary) < 3 or len(polygon) < 3 or abs(_signed_area(boundary)) <= 1e-12: return False
+    if _signed_area(boundary) < 0: boundary = list(reversed(boundary))
+    return all((b[0]-a[0])*(p[1]-a[1]) - (b[1]-a[1])*(p[0]-a[0])
+               >= -GEOMETRY_EPSILON * math.hypot(b[0]-a[0], b[1]-a[1])
+               for a, b in zip(boundary, boundary[1:] + boundary[:1]) for p in polygon)
+
+
+def _scan_evidence(images):
+    if not images or any(image['regionStatus'] != 'known' or image['imageMaskStatus'] == 'invalid' for image in images):
+        return None
+    bases = [image for image in images if image['imageMaskStatus'] in ('absent', 'false')]
+    if len(bases) != 1: return None
+    base = bases[0]
+    if not all(base['pageCoverage'][key] + 1e-12 >= SCAN_PAGE_COVERAGE for key in ('area', 'width', 'height')):
+        return None
+    masks = [image for image in images if image is not base]
+    if any(image['imageMaskStatus'] != 'true' or not _polygon_contains(base['visiblePolygon'], image['visiblePolygon']) for image in masks):
+        return None
+    return {'baseElementId': base['elementId'], 'maskElementIds': [image['elementId'] for image in masks]}
 
 
 def retain_pdf_appearance(inventory, previous_map, previous_text, lines, entries):
@@ -315,6 +347,7 @@ def inventory_pdf(source):
                 if operator == b'INLINE IMAGE':
                     result['images'].append({'elementId': 'pdf-image-' + identity(current), 'pageNumber': number,
                         'sourceLocation': location, 'structuralPath': current, 'kind': 'inline', 'resourceIdentity': None,
+                        'imageMaskStatus': _image_mask_status(operands['settings'], inline=True),
                         **_image_geometry(matrix, clip, crop, known)})
                 if operator != b'Do': continue
                 name = str(operands[0]) if operands else ''
@@ -330,6 +363,7 @@ def inventory_pdf(source):
                     result['images'].append({'elementId': 'pdf-image-' + identity(current), 'pageNumber': number,
                         'sourceLocation': location, 'structuralPath': current, 'kind': 'xobject', 'resourceName': name,
                         'resourceIdentity': identity('object:' + key), 'width': int(obj.get('/Width', 0)),
+                        'imageMaskStatus': _image_mask_status(obj),
                         'height': int(obj.get('/Height', 0)), **_image_geometry(matrix, clip, crop, known)})
                 elif obj.get('/Subtype') == '/Form':
                     if key in ancestors: gap(number, 'cyclic_form', current)
@@ -346,8 +380,8 @@ def inventory_pdf(source):
         images = [image for image in result['images'] if image['pageNumber'] == number and image['regionStatus'] != 'outside_crop']
         if any(image['regionStatus'] == 'unknown' for image in images):
             info['geometryLimit'] = 'Image clipping could not be classified; detected images retain targeted review obligations.'
-        scan = len(images) == 1 and images[0]['regionStatus'] == 'known' and all(
-            value + 1e-12 >= SCAN_PAGE_COVERAGE for value in images[0]['pageCoverage'].values())
+        evidence = _scan_evidence(images)
+        scan = evidence is not None
         info['imageCount'] = len(images)
         info['scanPage'] = scan
         info['appearanceRequired'] = bool(images) and not scan
@@ -355,7 +389,8 @@ def inventory_pdf(source):
         info['appearanceStatus'] = 'pending' if info['appearanceRequired'] else 'not_required'
         info['vectorReviewSuggested'] = info['vectorPaintOperations'] > 0
         if scan:
-            images[0]['role'] = 'page_scan'
+            info['scanEvidence'] = evidence
+            for image in images: image['role'] = 'page_scan'
             info['scanDetectionLimit'] = 'Visual content within a page scan is detected only through available OCR review reasons; embedded selectable text is not visual verification.'
         else:
             for image in images: image['role'] = 'independent_image'

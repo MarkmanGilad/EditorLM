@@ -1,6 +1,12 @@
 import { ManagedServiceUnavailableError, managedServiceOutageMessage } from "../gateway/managedServiceTransport.js";
 
 const publicMessages: Record<string, string> = {
+  skill_not_loaded: "Call get_skill(name) to load this core before requesting its references.",
+  navigation_cursor_stale: "Restart the requested schedule list without cursor, then follow its new nextCursor values unchanged.",
+  skill_binding_stale: "Call get_skill(name) again to reload this core, then retry its reference request.",
+  skill_reference_not_found: "Use only reference IDs declared by the loaded core.",
+  skill_reference_not_declared: "This reference is not declared by the selected core. Use its declared IDs only.",
+  invalid_reference_ids: "Request a nonempty ordered list of unique reference IDs declared by the loaded core.",
   managed_service_update_required: "The EditorLM service is returning guidance older than this client's tool contract. Contact the EditorLM operator to update the matching guidance or capability release, then retry. Do not use the obsolete instructions; existing project data is unchanged.",
   internal_error: "EditorLM could not complete the request. Retry, and contact support if the problem continues.",
   tool_error: "The EditorLM tool request failed. Retry, and contact support if the problem continues.",

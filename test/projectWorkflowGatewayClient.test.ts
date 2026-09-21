@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 
 import { ProjectWorkflowGatewayClient } from "../src/gateway/projectWorkflowGatewayClient.js";
+import { managedContentMinimumVersions } from "../src/gateway/managedContentCompatibility.js";
 
 const request = { clientVersion: "1.3.3", requestId: "f596d54d-b970-4cbc-91de-2cc43e3672ff" };
 
@@ -18,7 +19,7 @@ test("project-workflow client sends no project content and validates the protect
       return new Response(JSON.stringify({
         context,
         droppedCapabilities: [],
-        version: "1.0.18",
+        version: managedContentMinimumVersions.workflow,
         minimumClientVersion: "1.3.3",
         sha256: createHash("sha256").update(workflowBody).digest("hex"),
         body: workflowBody,

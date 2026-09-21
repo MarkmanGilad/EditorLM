@@ -19,6 +19,7 @@ export interface SourceInventory {
 
 const ignoredTopLevelFolders = new Set([
   "user Skills",
+  ".agents", ".claude",
   ".editorlm", ".git", ".vscode", "base", "deliverables", "docs", "draft", "examples", "excluded", "knowledge", "planning", "skills", "templates", "tools", "work",
 ]);
 

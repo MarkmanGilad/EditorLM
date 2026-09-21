@@ -2,8 +2,42 @@ import { createHash } from "node:crypto";
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const object = (value: any): value is Record<string, any> => Boolean(value && typeof value === "object" && !Array.isArray(value));
-export const pdfInventoryVersion = 2;
+export const pdfInventoryVersion = 3;
 const ocrReasons = new Set(["empty-output", "character-noise", "low-confidence-rate"]);
+
+type Point = [number, number];
+const area = (p: Point[]) => p.reduce((sum, a, i) => { const b = p[(i + 1) % p.length]!; return sum + a[0] * b[1] - b[0] * a[1]; }, 0) / 2;
+const polygon = (p: any): p is Point[] => Array.isArray(p) && p.length >= 3
+  && p.every(v => Array.isArray(v) && v.length === 2 && v.every(n => typeof n === "number" && Number.isFinite(n)))
+  && Math.abs(area(p)) > 1e-12;
+function contains(boundary: Point[], points: Point[]): boolean {
+  const oriented = area(boundary) < 0 ? [...boundary].reverse() : boundary;
+  return oriented.every((a, i) => {
+    const b = oriented[(i + 1) % oriented.length]!;
+    return points.every(p => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+      >= -1e-7 * Math.hypot(b[0] - a[0], b[1] - a[1]));
+  });
+}
+function validScanEvidence(page: any, images: any[]): boolean {
+  if (!page.scanPage) return page.scanEvidence === undefined;
+  const proof = page.scanEvidence;
+  if (!object(proof) || !Array.isArray(proof.maskElementIds) || typeof proof.baseElementId !== "string"
+    || proof.maskElementIds.some((id: any) => typeof id !== "string")) return false;
+  const ids = [proof.baseElementId, ...proof.maskElementIds];
+  if (ids.length !== images.length || new Set(ids).size !== ids.length || images.some(image => !ids.includes(image.elementId)
+    || image.regionStatus !== "known" || image.role !== "page_scan" || !polygon(image.visiblePolygon))) return false;
+  const base = images.find(image => image.elementId === proof.baseElementId);
+  if (!base || !["absent", "false"].includes(base.imageMaskStatus)) return false;
+  const p: Point[] = base.visiblePolygon, crop = page.cropBox;
+  if (!Array.isArray(crop) || crop.length !== 4 || !crop.every(Number.isFinite) || crop[2] <= crop[0] || crop[3] <= crop[1]) return false;
+  const cropPolygon: Point[] = [[crop[0], crop[1]], [crop[2], crop[1]], [crop[2], crop[3]], [crop[0], crop[3]]];
+  if (!contains(cropPolygon, p) || !contains(p, p)) return false;
+  const xs = p.map(v => v[0]), ys = p.map(v => v[1]);
+  const coverage = [Math.abs(area(p)) / ((crop[2] - crop[0]) * (crop[3] - crop[1])),
+    (Math.max(...xs) - Math.min(...xs)) / (crop[2] - crop[0]), (Math.max(...ys) - Math.min(...ys)) / (crop[3] - crop[1])];
+  return coverage.every(value => value + 1e-12 >= .95) && images.every(image => image === base
+    || image.imageMaskStatus === "true" && contains(image.visiblePolygon, image.visiblePolygon) && contains(p, image.visiblePolygon));
+}
 
 /** Physical identity is verified independently of any claimed visual decision. */
 export function validPdfPageInventory(value: any, sourceSha256: string): boolean {
@@ -12,8 +46,19 @@ export function validPdfPageInventory(value: any, sourceSha256: string): boolean
     || !Number.isSafeInteger(value.pageCount) || value.pageCount < 1 || value.pageCount > 10000
     || !Array.isArray(value.pages) || value.pages.length !== value.pageCount
     || !Array.isArray(value.images) || !Array.isArray(value.gaps)) return false;
+  const imageIds = new Set<string>();
+  if (value.images.some((image: any) => {
+    if (!object(image) || !Number.isSafeInteger(image.pageNumber) || image.pageNumber < 1 || image.pageNumber > value.pageCount
+      || image.sourceLocation !== `page[${image.pageNumber}]` || typeof image.structuralPath !== "string"
+      || !image.structuralPath.startsWith(`${image.sourceLocation}/`)
+      || image.elementId !== `pdf-image-${hash(`${sourceSha256}:${image.structuralPath}`)}` || imageIds.has(image.elementId)
+      || !["absent", "false", "true", "invalid"].includes(image.imageMaskStatus)
+      || !["known", "unknown", "outside_crop"].includes(image.regionStatus)) return true;
+    imageIds.add(image.elementId); return false;
+  })) return false;
   return value.pages.every((page: any, index: number) => {
     const location = `page[${index + 1}]`;
+    const images = value.images.filter((image: any) => image.pageNumber === index + 1 && image.regionStatus !== "outside_crop");
     return object(page) && page.pageNumber === index + 1 && page.sourceLocation === location
       && page.elementId === `pdf-page-${hash(`${sourceSha256}:${location}`)}`
       && page.reviewScope === "whole_physical_page" && page.componentCoverage === "unknown"
@@ -24,7 +69,7 @@ export function validPdfPageInventory(value: any, sourceSha256: string): boolean
       && page.appearanceStatus === (page.appearanceRequired ? "pending" : "not_required")
       && page.appearanceBasis === (page.scanPage ? "page_scan_ocr_route" : page.imageCount ? "independent_raster_images" : "no_visual_components_detected")
       && page.appearanceRequired === (page.imageCount > 0 && !page.scanPage)
-      && (!page.scanPage || page.imageCount === 1)
+      && page.imageCount === images.length && validScanEvidence(page, images)
       && [page.mediaBox, page.cropBox].every(box => Array.isArray(box) && box.length === 4
         && box.every(n => typeof n === "number" && Number.isFinite(n)) && box[0] < box[2] && box[1] < box[3])
       && Number.isSafeInteger(page.rotation) && page.rotation % 90 === 0;

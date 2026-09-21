@@ -1,6 +1,6 @@
 ---
 name: editorlm-embedding
-description: Cloud-managed workflow for embedding selected current canonical text, checking index readiness, and using local semantic retrieval. Use when the user asks to embed sources, check retrieval readiness, or search processed sources.
+description: Embed selected current canonical text, check index readiness, and use local semantic retrieval. Use when the user asks to embed sources, check retrieval readiness, or search processed sources.
 ---
 
 # EditorLM managed skill

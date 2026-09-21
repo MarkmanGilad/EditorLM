@@ -24,7 +24,12 @@ exports.run = async () => {
   assert.ok(path.relative(base, marker.appData).startsWith('automatic-parsing-vscode-state-'));
   const extension = vscode.extensions.getExtension('editorlm.editorlm');
   assert.ok(extension, 'Development extension must be present.');
-  assert.equal(await fs.realpath(extension.extensionPath), await fs.realpath(path.resolve(__dirname, '..')));
+  const expectedExtension = process.env.EDITORLM_AP_HOST_EXTENSION_ROOT || path.resolve(__dirname, '..');
+  assert.equal(await fs.realpath(extension.extensionPath), await fs.realpath(expectedExtension));
+  if (expectedExtension !== path.resolve(__dirname, '..')) {
+    assert.equal(path.dirname(path.dirname(path.resolve(expectedExtension))), path.resolve(marker.state));
+    assert.equal(extension.packageJSON.version, require('../package.json').version);
+  }
   let accountFixture;
   if (process.env.EDITORLM_AP_HOST_TEST_PHASE === 'account') {
     assert.equal(extension.isActive, false, 'Install isolated account transport before activation');
@@ -56,7 +61,7 @@ exports.run = async () => {
   if (process.env.EDITORLM_AP_HOST_TEST_PHASE === 'citations') {
     const source = 'sources/host-citation.pdf';
     const record = await awaitRecord(source, () => true);
-    const { buildPdfPageLink } = require('../out/src/integrations/pdfPageNavigation.js');
+    const { buildPdfPageLink } = require(path.join(extension.extensionPath, 'out/src/integrations/pdfPageNavigation.js'));
     const link = buildPdfPageLink(source, 2, { sourceId: record.sourceId, versionId: record.currentVersion });
     const pdfTabs = () => vscode.window.tabGroups.all.flatMap(group => group.tabs).filter(tab =>
       tab.input instanceof vscode.TabInputCustom && tab.input.viewType === 'editorlm.pdfView');

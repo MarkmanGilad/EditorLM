@@ -13,7 +13,9 @@ const sha = b => createHash('sha256').update(b).digest('hex');
 async function main() {
   const [phase, supplied, turn] = process.argv.slice(2);
   const root = await fs.realpath(path.resolve(supplied));
-  assert.equal(path.dirname(root).toLowerCase(), (await fs.realpath(path.join(repo, '.test-runtime'))).toLowerCase());
+  const permittedBases = [await fs.realpath(path.join(repo, '.test-runtime')),
+    await fs.realpath(path.join(require('node:os').tmpdir(), 'editorlm-06-native')).catch(() => undefined)].filter(Boolean);
+  assert.ok(permittedBases.some(base => path.dirname(root).toLowerCase() === base.toLowerCase()));
   assert.match(path.basename(root), /^plan14-host-(codex|claude)-[a-z0-9-]+$/);
   const host = path.basename(root).includes('-claude-') ? 'claude-code' : 'codex';
   const tmp = path.join(root, '.editorlm/tmp');
@@ -100,7 +102,7 @@ from skill_store import SkillStore
 s=SkillStore();host=sys.argv[2]
 def payload(v):
  d=dict(vars(v));d['minimumClientVersion']=d.pop('minimum_client_version');return d
-result={'workflow':payload(s.load_project_workflow({'editorlm.core'},host)), 'toolGuide':payload(s.load_project_tool_guide('windows',{'editorlm.core'},host)), 'skills':{n:payload(s.load(n)) for n,e in s.manifest['skills'].items() if e['capability']=='editorlm.core'}}
+result={'workflow':payload(s.load_project_workflow({'editorlm.core'},host)), 'references':{n:{'name':n,'version':s.load(n).version,'minimumClientVersion':s.load(n).minimum_client_version,'references':s.load_references(n,s.load(n).version,list(e['references']))[0]} for n,e in s.manifest['skills'].items() if e['references'] and e['capability']=='editorlm.core'}, 'skills':{n:payload(s.load(n)) for n,e in s.manifest['skills'].items() if e['capability']=='editorlm.core'}}
 sys.stdout.buffer.write(json.dumps(result,ensure_ascii=False).encode('utf-8'))`, path.join(repo,'gateway/skill-service'), host], { maxBuffer:4_000_000, encoding:'utf8' });
     await fs.writeFile(path.join(tmp,'host-guidance.json'),guidance.stdout,'utf8');
     const { readSourceRegistry, saveSourceRegistry, refreshCorpus } = require('../out/src/sources/sourceRegistry.js');
@@ -141,12 +143,16 @@ sys.stdout.buffer.write(json.dumps(result,ensure_ascii=False).encode('utf-8'))`,
     await fs.writeFile(path.join(tmp,'host-prepared.json'),JSON.stringify({host,preparedAt:new Date().toISOString(),guidanceSha256:sha(guidance.stdout),retainedSource:source,retainedSourceSha256:sha(await fs.readFile(path.join(root,source))),retainedItems:q.items.map(i=>({elementId:i.elementId,sourceLocation:i.sourceLocation,kind:i.review.mapping.kind})),limitations:['Synthetic OCR recognizer outputs are controlled, not an accuracy benchmark.','Office starting state copied from prior actually inspected current-contract synthetic acceptance.','Local guidance/account transport replaces live service; no installation/deployment.']},null,2));
     console.log(JSON.stringify({root,host,retainedResolved:q.resolvedCount})); return;
   }
-  assert.ok(['claude','claude-new'].includes(phase)); assert.equal(host,'claude-code'); assert.match(turn,/^[a-z0-9-]+$/);
+  assert.ok(['claude','claude-new','claude-native','claude-native-new'].includes(phase)); assert.equal(host,'claude-code'); assert.match(turn,/^[a-z0-9-]+$/);
   const prompt=await fs.readFile(path.join(tmp,`prompt-${turn}.txt`),'utf8');
   const sessionPath=path.join(tmp,'claude-session.json');
-  const saved=phase==='claude-new'?null:await fs.readFile(sessionPath,'utf8').then(JSON.parse).catch(e=>{if(e.code!=='ENOENT')throw e;return null;});
+  const saved=phase.endsWith('-new')?null:await fs.readFile(sessionPath,'utf8').then(JSON.parse).catch(e=>{if(e.code!=='ENOENT')throw e;return null;});
   const session=saved?.sessionId??randomUUID();
-  const args=['--print','--verbose','--output-format','stream-json','--restricted','--strict-mcp-config','--mcp-config',path.join(tmp,'host-mcp.json'),'--permission-mode','dontAsk','--permission-prompts','none','--tools','Read,Write,Edit','--allowedTools','mcp__editorlm__*','Read','Write','Edit','--no-chrome',...(saved?['--resume',session]:['--session-id',session])];
+  // Restricted mode disables project settings sources and, in this host build,
+  // project skill discovery. The native-discovery variant reads project settings
+  // only; still no command/network tool, global settings or ambient MCP servers.
+  const hostMode=phase.startsWith('claude-native')?['--setting-sources','project']:['--restricted'];
+  const args=['--print','--verbose','--output-format','stream-json',...hostMode,'--strict-mcp-config','--mcp-config',path.join(tmp,'host-mcp.json'),'--permission-mode','dontAsk','--permission-prompts','none','--tools','Read,Write,Edit,Skill','--allowedTools','mcp__editorlm__*','Read','Write','Edit','Skill','--no-chrome',...(saved?['--resume',session]:['--session-id',session])];
   const executable=path.join(process.env.USERPROFILE,'.vscode/extensions/anthropic.claude-code-2.1.278-win32-x64/resources/native-binary/claude.exe');
   const logPath=path.join(tmp,`claude-${turn}.jsonl`), errorPath=path.join(tmp,`claude-${turn}.stderr.log`);
   const log=await fs.open(logPath,'wx'), errors=await fs.open(errorPath,'wx');

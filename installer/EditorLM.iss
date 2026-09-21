@@ -19,7 +19,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 CreateAppDir=no
 DisableProgramGroupPage=yes
-OutputDir={#RepositoryRoot}\release
+OutputDir={#RepositoryRoot}\release\candidates
 OutputBaseFilename={#SetupOutputName}
 Compression=lzma2/max
 SolidCompression=yes
@@ -36,7 +36,7 @@ Source: "{#RepositoryRoot}\release\rtf-editor\editorlm-rtf-3.3.5.vsix"; DestDir:
 Source: "{#RepositoryRoot}\release\office-viewer\editorlm-office-0.86.5.vsix"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "{#RepositoryRoot}\installer\install-node-runtime.py"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "{#RepositoryRoot}\installer\node-runtime-manifest.json"; DestDir: "{tmp}"; Flags: deleteafterinstall
-Source: "{#RepositoryRoot}\release\editorlm-{#Version}.vsix"; DestDir: "{tmp}"; Flags: deleteafterinstall
+Source: "{#RepositoryRoot}\release\candidates\editorlm-{#Version}.vsix"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "{#RepositoryRoot}\installer\{#InstallerScript}"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "{#RepositoryRoot}\installer\Install-Progress.ps1"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "{#RepositoryRoot}\installer\python-requirements-runtime.txt"; DestDir: "{tmp}"; Flags: deleteafterinstall

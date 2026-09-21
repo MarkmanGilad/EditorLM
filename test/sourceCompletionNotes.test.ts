@@ -26,6 +26,14 @@ test("stable OCR registration diagnostic survives the process boundary without e
   assert.doesNotMatch(result.message, /private text/);
 });
 
+test("route conflict diagnostic keeps the stable code without exposing source text", () => {
+  const result = managedProcessDiagnostic('ocr-source.py', { code: 1,
+    stderr: 'EDITORLM_DIAGNOSTIC source_review_route_conflict\nprivate diagnostic details' });
+  assert.equal(result.code, 'source_review_route_conflict');
+  assert.match(result.message, /protected text or decisions/);
+  assert.doesNotMatch(result.message, /private diagnostic/);
+});
+
 test("completion notes count mandatory OCR pages separately from image occurrences and exclude optional vectors", async t => {
   const root = await fixture(t), source = "sources/host-evidence.pdf";
   await exec("python", ["-B", "test/plan14_host_fixture.py", "build", root]);
@@ -43,7 +51,7 @@ test("completion notes count mandatory OCR pages separately from image occurrenc
   assert.equal(projected.record.versions.v1.domains.completion.note, note);
   assert.deepEqual(await fs.readFile(state), before);
   const corpus = renderCorpus(registry);
-  assert.equal((corpus.match(/Page-scan detection limit/g) ?? []).length, 1);
+  assert.equal((corpus.match(/Page-scan detection limit \(pages 1-4\)/g) ?? []).length, 1);
   assert.match(corpus, /pages 1-4/);
   const script = `import sys,json
 from pathlib import Path
@@ -53,7 +61,7 @@ root=Path(sys.argv[1]);r=read_registry_file(root/'.editorlm/state/source-registr
 print(json.dumps(dict(note=pending_completion_note(root,sys.argv[2],r['sources'][sys.argv[2]]),corpus=render_corpus(r))))`;
   const python = JSON.parse((await exec("python", ["-B", "-c", script, root, source])).stdout);
   assert.equal(python.note, note);
-  assert.equal((python.corpus.match(/Page-scan detection limit/g) ?? []).length, 1);
+  assert.equal((python.corpus.match(/Page-scan detection limit \(pages 1-4\)/g) ?? []).length, 1);
   assert.deepEqual(await fs.readFile(state), before);
 });
 

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 
 import { SkillGatewayClient } from "../src/gateway/skillGatewayClient.js";
+import { managedContentMinimumVersions } from "../src/gateway/managedContentCompatibility.js";
 
 const request = {
   name: "editorlm-source-processing",
@@ -22,7 +23,7 @@ test("skill client sends only the selected name and validates the complete respo
       headers = init?.headers as Record<string, string>;
       return new Response(JSON.stringify({
         name: request.name,
-        version: "1.0.95",
+        version: managedContentMinimumVersions[request.name],
         minimumClientVersion: "1.2.0",
         sha256: createHash("sha256").update(skillBody).digest("hex"),
         body: skillBody,

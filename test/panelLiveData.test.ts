@@ -4,6 +4,8 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import * as panel from "../src/ui/panel.js";
 import { parseAccountSnapshot } from "../src/gateway/accountSnapshot.js";
+import * as path from "node:path";
+import { isReservedSourceMaterialPath } from "../src/core/projectLayout.js";
 
 function fixture(): panel.EditorLmPanelState {
   return { initialized: true, interfaceLocale: "en", accountState: "active", usageConsentAccepted: true,
@@ -125,4 +127,64 @@ test("source name collisions have a separate live registration metric", () => {
   state.sourceInventory!.pathCollisions = [{path: "sources/é.md", physicalPaths: ["sources/é.md", "sources/e\u0301.md"]}];
   assert.equal(panel.getPanelData(state).metrics[5], "1");
   assert.match(panel.getEditorLmPanelHtml(state), /Conflicting source names/);
+});
+
+test("source read failures leave the panel usable without fabricated counts and recover on refresh", async () => {
+  const source = await readFile("out/src/extension.js", "utf8");
+  const start = source.indexOf("resolveWebviewView(view)"), end = source.indexOf("\n}\n", start);
+  for (const locale of ["en", "he"]) for (const failureAt of ["inventory", "registry"]) {
+    const state = fixture(); state.interfaceLocale = locale;
+    let failing = true, html = "", writes = 0;
+    const error = new Error("Unsupported source registry schema: PRIVATE_SOURCE_PATH");
+    const provider = runInNewContext(`new (class { ${source.slice(start, end)} })()`, {
+      panel_js_1: panel, getInitializationSnapshot: async () => ({ initialized: true }),
+      usageConsent_js_1: { hasUsageConsent: async () => true }, getWorkspaceRoot: () => ({ fsPath: "fixture" }),
+      discoverSourceInventory: async () => { if (failing && failureAt === "inventory") throw error; return state.sourceInventory; },
+      basicProcessing_js_1: { getBasicProcessingSummary: async () => { if (failing) throw error; return state.basicProcessing; } },
+      projectWorkflow_js_1: { getPrimaryInitializationAction: () => undefined },
+    });
+    Object.assign(provider, { renderRevision: 0, panelDocument: 0, signInForm: { state: {}, renderRevision: 0 },
+      accountService: { getDisplayState: async () => state.accountDisplay }, interfaceLocale: () => locale,
+      refresh() {}, onStateChanged() {} });
+    provider.resolveWebviewView({ show() {}, onDidChangeVisibility() {}, webview: {
+      set html(value: string) { html = value; writes++; }, postMessage() {}, onDidReceiveMessage() {},
+    } });
+    await provider.render();
+    assert.match(html, /role="alert"/);
+    assert.match(html, locale === "he" ? /אין למחוק או לאפס/ : /do not delete or reset/);
+    assert.match(html, /data-command="account-menu"/);
+    assert.match(html, /data-command="help"/);
+    assert.doesNotMatch(html, /class="metrics"|PRIVATE_SOURCE_PATH/);
+    assert.equal(provider.pendingPanelData.metrics.length, 0);
+    await provider.render();
+    assert.equal(writes, 1, "Repeated errors retain the visible document");
+    failing = false;
+    await provider.render();
+    assert.equal(writes, 2);
+    assert.doesNotMatch(html, /role="alert"/);
+    assert.match(html, /class="metrics"/);
+    assert.equal(provider.pendingPanelData.metrics[0], "1");
+  }
+});
+
+test("source notices write once for new folders, never during unchanged panel refreshes", async () => {
+  const source = await readFile("out/src/extension.js", "utf8");
+  const start = source.indexOf("async function notifyReservedSourceFolders("), end = source.indexOf("async function ensureCleanProjectFileVisibility(", start);
+  let saved = JSON.stringify({ otherSetting: "preserved", reservedFolderNotices: ["templates"] });
+  let writes = 0, notices = 0;
+  const notify = runInNewContext(`(${source.slice(start, end).trim()})`, {
+    path, projectLayout_js_1: { isReservedSourceMaterialPath },
+    fs: { readFile: async () => saved, writeFile: async (_file: string, text: string) => { saved = text; writes++; } },
+    vscode: { window: { showInformationMessage: () => { notices++; } } },
+  });
+  await notify("fixture", ["sources/templates/a.docx"]);
+  assert.equal(writes, 0);
+  await notify("fixture", ["sources/templates/a.docx", "sources/examples/b.pdf"]);
+  assert.equal(writes, 1); assert.equal(notices, 1);
+  assert.equal(JSON.parse(saved).otherSetting, "preserved");
+  await notify("fixture", ["sources/examples/b.pdf"]);
+  assert.equal(writes, 1); assert.equal(notices, 1);
+  saved = "{}";
+  await notify("fixture", []);
+  assert.equal(writes, 1, "An empty inventory does not create a write-refresh loop");
 });

@@ -31,7 +31,7 @@ import { chunkApprovedScope, checkedEmbeddingSourceScopes } from "../embedding/s
 import { evidenceSelectionError, evidencePdfDiagnostic } from "./evidenceSelection.js";
 import { readProjectSettings } from "../core/projectSettings.js";
 import { validateOcrLanguages } from "../core/languages.js";
-import { readSourceText, correctDirectSourceText, type SourceTextRequest } from "../sources/sourceText.js";
+import { readSourceText, getSourceLineMetadata, correctDirectSourceText, type SourceLineMetadataRequest, type SourceTextRequest } from "../sources/sourceText.js";
 import { sourceSummaryDirectory, inspectSourceReadiness, refreshSourceReadiness } from "../sources/sourceRegistry.js";
 import { currentSummaryRequirement, summaryWaived, type SummaryRequirement } from "../sources/summaryPolicy.js";
 import { checkReferences } from "../sources/referenceChecker.js";
@@ -195,14 +195,14 @@ export class ManagedToolService {
         } else if (outdatedHtml && item.state !== "processing") {
           item.state = "partial";
           item.nextAction = "Re-extract this HTML source with editorlm_extract_source to rebuild its current compact coverage inventory; do not resubmit the obsolete coverage rows.";
-        } else if ((["pptx", "notebook", "docx"].includes(record.format) || record.lastProcessed?.pdfInventoryVersion === 2 || record.lastProcessed?.sourceContainer === 'xlsx') && record.lastProcessed?.canonicalTextSha256
+        } else if ((["pptx", "notebook", "docx"].includes(record.format) || record.lastProcessed?.pdfInventoryVersion === 3 || record.lastProcessed?.sourceContainer === 'xlsx') && record.lastProcessed?.canonicalTextSha256
           && !visualCoverageComplete(record, item.path) && item.state !== "processing") {
           item.state = record.format === "pptx" ? "partial" : "awaiting_visual_review";
           item.nextAction = record.lastProcessed.visualCoverage ? "editorlm_get_source_review_queue" : "editorlm_extract_source";
           if (record.lastProcessed.visualCoverage) item.nextActionArgs = { item_type: record.format === "pdf" ? "all" : "visual", status: "all" };
         } else if (!sourceCoverageComplete(record, item.path) && !item.nextAction && item.state !== "processing") {
           item.state = "partial";
-          item.nextAction = "Inspect missing coverage with an available local tool and submit editorlm_submit_source_coverage; registration is not format support.";
+          item.nextAction = "Within the approved scope, inspect missing coverage and submit verified coverage through editorlm_submit_source_coverage, or request focused user input. Registration is not format support.";
         } else if (record.lastAttempt?.outcome === "processed" && record.lastProcessed?.canonicalTextSha256
           && !evaluated.canonicalCurrent && !item.nextAction && item.state !== "processing") {
           item.state = record.format === "docx" ? "awaiting_visual_review" : "partial";
@@ -228,7 +228,22 @@ export class ManagedToolService {
           item.error = "Source identity and existing artifacts are retained; restore only missing or invalid processing artifacts.";
           item.nextAction = record.ocrPending || record.lastProcessed?.ocrManifestPath || record.lastProcessed?.ocrReviewStatus ? "editorlm_start_source_ocr" : "editorlm_extract_source";
         }
+        if (item.errorCode === "source_review_route_conflict") {
+          const queue = await this.getSourceReviewQueue(item.path, "all", { limit: 1 }).catch(() => undefined);
+          delete item.nextActionArgs;
+          if (queue?.items.length) {
+            item.nextAction = "editorlm_get_source_review_queue";
+            item.nextActionArgs = { status: "all" };
+          } else item.nextAction = "Preserve existing text and decisions. No supported route change is available; do not repeat the preparation request.";
+        }
       }
+    }
+    for (const item of sources) {
+      if (item.nextAction) continue;
+      if (item.state === "registered") item.nextAction = "Record a short source description and complete any required summary through editorlm_update_source_record.";
+      else if (item.state === "automatic_processing_pending") item.nextAction = "Wait for automatic local registration, then check status once more. If still pending, report the delay; do not poll repeatedly or start duplicate processing.";
+      else if (item.state === "unsupported" || item.state === "partial") item.nextAction = "Within the approved scope, provide verified coverage using editorlm_submit_source_coverage when supported, or request focused input for the missing content. Do not claim format support from registration.";
+      else if (item.state === "incorrectly_placed") item.nextAction = "Move this source into a regular evidence folder under sources/, outside reserved starter, examples and templates subtrees.";
     }
     sources.push(...collisions);
     sources.push(...inquiries.map(([source, inquiry]) => ({ path: source, state: "identity_unresolved", errorCode: "source_identity_unresolved", error: "Source identity needs a user decision before inheriting approvals or opening it as evidence.", identityCandidates: inquiry.candidateSourceIds, identityInquiry: sourceIdentityInquiry(registry, source), nextAction: "editorlm_update_source_record" })));
@@ -372,7 +387,7 @@ export class ManagedToolService {
     // Only a routing hint: the PDF loader validates the full committed state.
     // Legacy OCR supports its old registry pointers without a new-schema read.
     const record = (await readJson<{ sources?: Record<string, RegistryRecord> }>(path.join(this.projectRoot, ".editorlm/state/source-registry.json"), {})).sources?.[sourcePath];
-    if (record?.format === "pdf" && record.lastProcessed?.pdfInventoryVersion === 2) {
+    if (record?.format === "pdf" && record.lastProcessed?.pdfInventoryVersion === 3) {
       const project = async (ocrState?: any) => {
         const state = await loadPdfReviewState(this.projectRoot, sourcePath);
         const rows = projectPdfReview(state.map.pdfInventory, state.canonicalPages, state.map.pdfAppearanceReviews ?? {}, ocrState ? {
@@ -559,6 +574,10 @@ export class ManagedToolService {
 
   async readSourceText(source: string, request: SourceTextRequest): Promise<unknown> {
     return readSourceText(this.projectRoot, this.evidenceSource(source), request);
+  }
+
+  async getSourceLineMetadata(source: string, request: SourceLineMetadataRequest): Promise<unknown> {
+    return getSourceLineMetadata(this.projectRoot, this.evidenceSource(source), request);
   }
 
   async correctDirectSourceText(source: string, version: SourceVersion, text: string, origin: string): Promise<unknown> {
@@ -876,6 +895,9 @@ export class ManagedToolService {
 }
 
 export function sourceProcessingDiagnostic(stderr: string): { code: string; message: string } | undefined {
+  if (/^EDITORLM_DIAGNOSTIC source_review_route_conflict$/m.test(stderr)) {
+    return { code: "source_review_route_conflict", message: "The requested review route would replace protected text or decisions. Existing results are preserved. Check processing status and the existing review queue; do not repeat the preparation request." };
+  }
   if (/^EDITORLM_DIAGNOSTIC source_registration_pending$/m.test(stderr) || /Source is not registered at this content version;/.test(stderr)) {
     return { code: "source_registration_pending", message: "Wait for local registration of the current source, then process that registered version. Existing processing results are preserved." };
   }

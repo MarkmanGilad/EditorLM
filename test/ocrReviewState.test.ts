@@ -14,7 +14,7 @@ import { promisify } from "node:util";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
 
 async function fixture(action: (f: { root: string; ocr: string; corrections: string; service: ManagedToolService }) => Promise<void>) {
-  const root = await mkdtemp(join(tmpdir(), "editorlm-review-state-"));
+  const root = await mkdtemp(join(tmpdir(), "editorlm-document-review-state-"));
   const ocr = join(root, ".editorlm/processed/fixture/ocr");
   try {
     await mkdir(ocr, { recursive: true });

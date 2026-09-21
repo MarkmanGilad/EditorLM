@@ -79,13 +79,12 @@ const managedSkillNames = [
   "corpus",
   "project-subject",
   "source-processing",
-  "resolve-unclear-sources",
-  "research",
-  "evidence-review",
+  "source-summary",
+  "evidence-assessment",
   "embedding",
   "plan",
   "draft",
-  "review",
+  "document-review",
   "finalize",
   "evidence-packet",
   "medical-evidence-classification",
@@ -100,7 +99,7 @@ async function initializeProject(root: string, languages: Parameters<typeof init
       "editorlm.core": {
         version: "1.4.2",
         enabledAt: new Date().toISOString(),
-        skills: managedSkillNames.slice(0, 12).map(name => ({ name: `editorlm-${name}`, description: `Test declaration for ${name}.` })),
+        skills: managedSkillNames.filter(name => !name.startsWith("medical-")).map(name => ({ name: `editorlm-${name}`, description: `Test declaration for ${name}.` })),
       },
     },
     pendingReload: false,
@@ -113,7 +112,7 @@ async function adoptManagedTestRouter(root: string): Promise<void> {
   await writeProjectCapabilities(root, {
     schemaVersion: 1,
     hosts: ["codex"],
-    enabled: { "editorlm.core": { version: "1.4.2", enabledAt: new Date().toISOString(), skills: managedSkillNames.slice(0, 12).map(name => ({ name: `editorlm-${name}`, description: `Test declaration for ${name}.` })) } },
+    enabled: { "editorlm.core": { version: "1.4.2", enabledAt: new Date().toISOString(), skills: managedSkillNames.filter(name => !name.startsWith("medical-")).map(name => ({ name: `editorlm-${name}`, description: `Test declaration for ${name}.` })) } },
     pendingReload: false,
   });
   await mkdir(join(root, ".editorlm", "state"), { recursive: true });
@@ -474,9 +473,9 @@ test("core setup never provisions law; upgrades retain existing law copies", asy
     await restoreEditorLmWorkflowDefaults(root);
     await assert.rejects(access(medical));
     await mkdir(medical, {recursive: true});
-    const index = join(medical, "MEDICAL_REFERENCES_BY_IMPAIRMENT.md");
+    const index = join(medical, "MEDICAL_EVIDENCE.md");
     await writeFile(index, "Approved internal evidence");
-    const visibleIndex = join(root, "work", "MEDICAL_REFERENCES_BY_IMPAIRMENT.md");
+    const visibleIndex = join(root, "work", "MEDICAL_EVIDENCE.md");
     await writeFile(visibleIndex, "User-reviewed medical evidence");
     await restoreEditorLmWorkflowDefaults(root);
     assert.equal(await readFile(index, "utf8"), "Approved internal evidence");
@@ -652,13 +651,13 @@ test("prebundled GitHub skill activates only with a core declaration in both hos
     state.hosts = ["codex", "claude-code"];
     await writeProjectCapabilities(root, state);
     await restoreEditorLmWorkflowDefaults(root);
-    const paths = [".agents", ".claude"].map(host => join(root, host, "skills", "editorlm-github-projects", "SKILL.md"));
+    const paths = [".agents", ".claude"].map(host => join(root, host, "skills", "editorlm-source-acquisition", "SKILL.md"));
     for (const target of paths) await assert.rejects(access(target));
-    state.enabled["editorlm.core"].skills!.push({ name: "editorlm-github-projects", description: "Inspect public repositories." });
+    state.enabled["editorlm.core"].skills!.push({ name: "editorlm-source-acquisition", description: "Inspect public repositories." });
     await writeProjectCapabilities(root, state);
     await restoreEditorLmWorkflowDefaults(root);
     for (const target of paths) {
-      assert.equal(await readFile(target, "utf8"), await readFile(join("resources", "project-shell", "skills", "stubs", "github-projects", "SKILL.md"), "utf8"));
+      assert.equal(await readFile(target, "utf8"), await readFile(join("resources", "project-shell", "skills", "stubs", "source-acquisition", "SKILL.md"), "utf8"));
     }
     state.enabled["editorlm.core"].skills!.pop();
     await writeProjectCapabilities(root, state);
@@ -1405,9 +1404,17 @@ test("Stage 10 OCR uses an exact 20-percent content threshold and parses literal
     const parsed = await readFile(join(root, ...registry.sources["sources/threshold.png"].lastProcessed.parsedTextPath.split("/")), "utf8");
     assert.doesNotMatch(parsed, /Visual OCR review/);
 
-    await runOcrSource(root, "sources/threshold.png", false, undefined, false, "1");
+    const preserved = registry.sources["sources/threshold.png"].lastProcessed;
+    await assert.rejects(runOcrSource(root, "sources/threshold.png", false, undefined, false, "1"), /source_review_route_conflict/);
+    const rejected = JSON.parse(await readFile(join(root, ".editorlm/state/source-registry.json"), "utf8"));
+    assert.equal(rejected.sources["sources/threshold.png"].lastAttempt.errorCode, "source_review_route_conflict");
+    assert.deepEqual(rejected.sources["sources/threshold.png"].lastProcessed, preserved);
+    // Vision preparation remains supported for a different, unprocessed source.
+    const visionSource = "sources/vision.png";
+    await execFileAsync("python", ["-c", "from PIL import Image; import sys; Image.new('RGB',(501,300),'white').save(sys.argv[1])", join(root, visionSource)]);
+    await runOcrSource(root, visionSource, false, undefined, false, "1");
     registry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8"));
-    const visionPending = registry.sources["sources/threshold.png"].ocrPending;
+    const visionPending = registry.sources[visionSource].ocrPending;
     const visionQueue = JSON.parse(await readFile(join(root, ...visionPending.reviewQueuePath.split("/")), "utf8"));
     assert.deepEqual(visionQueue.items[0].reasons, ["agent-vision-transcription"]);
     await writeFile(
@@ -1415,14 +1422,14 @@ test("Stage 10 OCR uses an exact 20-percent content threshold and parses literal
       `${JSON.stringify({ sourceBinding: visionQueue.sourceBinding, itemId: "page-0001", status: "corrected", reviewedText: "Visually reviewed complete page." })}\n`,
       "utf8",
     );
-    await runOcrSource(root, "sources/threshold.png", true);
+    await runOcrSource(root, visionSource, true);
     registry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8"));
-    const visuallyReviewed = await readFile(join(root, ...registry.sources["sources/threshold.png"].lastProcessed.parsedTextPath.split("/")), "utf8");
+    const visuallyReviewed = await readFile(join(root, ...registry.sources[visionSource].lastProcessed.parsedTextPath.split("/")), "utf8");
     assert.match(visuallyReviewed, /Visual review completed: page transcribed against the original/);
 
-    await runOcrSource(root, "sources/threshold.png", false, undefined, false, "1");
+    await runOcrSource(root, visionSource, false, undefined, false, "1");
     registry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8"));
-    const repeatedVisionRecord = registry.sources["sources/threshold.png"];
+    const repeatedVisionRecord = registry.sources[visionSource];
     assert.equal(repeatedVisionRecord.ocrPending, undefined);
     assert.equal(repeatedVisionRecord.lastAttempt.outcome, "processed");
     const repeatedVisionQueue = JSON.parse(await readFile(join(root, repeatedVisionRecord.lastProcessed.ocrManifestPath.replace(/manifest\.json$/, "review-queue.json")), "utf8"));
@@ -1626,7 +1633,7 @@ test("Stage 10 routes individual scanned pages through OCR or agent vision in on
     ].join(";"), selectablePath, blankPath, sourcePath]);
     const environment = await fakeOcrEnvironment(root, true);
 
-    await runOcrSource(root, "sources/mixed-routing.pdf", false, environment);
+    await runOcrSource(root, "sources/mixed-routing.pdf", false, environment, false, "2");
     await runOcrSource(root, "sources/mixed-routing.pdf", false, environment, false, "2");
 
     const registry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8"));
@@ -1638,7 +1645,7 @@ test("Stage 10 routes individual scanned pages through OCR or agent vision in on
     assert.deepEqual(queue.items.map((item: { page: number }) => item.page), [2, 3]);
     assert.deepEqual(queue.items[0].reasons, ["agent-vision-transcription"]);
     const log = await readFile(environment.FAKE_TESSERACT_LOG!, "utf8");
-    assert.equal((log.match(/ txt tsv$/gm) ?? []).length, 2, "the unchanged OCR page is reused after routing discovery");
+    assert.equal((log.match(/ txt tsv$/gm) ?? []).length, 1, "the unchanged OCR page is reused on same-mode continuation");
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -1961,7 +1968,7 @@ test("EditorLM contributes its setup and registration-status view in its own Act
   assert.equal(manifest.extensionDependencies.includes("imfing.office-viewer-vscode"), false);
   assert.match(manifest.scripts["package:vsix"], /vsce package/);
   assert.match(manifest.scripts["package:vsix"], /--no-dependencies/);
-  assert.match(manifest.scripts["package:vsix"], /release\\editorlm-/);
+  assert.match(manifest.scripts["package:vsix"], /release\\candidates\\editorlm-/);
   assert.match(manifest.scripts["install:local"], /--install-extension/);
   assert.match(manifest.scripts["install:local"], /release\\editorlm-/);
   assert.match(manifest.scripts["install:local"], /--force/);
@@ -2610,8 +2617,8 @@ test("initialization creates the approved local project shell from packaged Mark
     const workflowAsset = await readFile(join("gateway", "skill-service", "workflow", "WORKFLOW.md"), "utf8");
     assert.match(workflowAsset, /PROJECT_SETTINGS\.md/);
     assert.match(workflowAsset, /takes precedence/);
-    assert.match(workflowAsset, /Never invent evidence/);
-    assert.match(workflowAsset, /temporary internal artifacts under `\.editorlm\/tmp\//);
+    assert.match(workflowAsset, /Do not invent evidence/);
+    assert.match(workflowAsset, /temporary internal material under `\.editorlm\/tmp\//);
 
     const settings = await readFile(join(root, ".editorlm", "PROJECT_SETTINGS.md"), "utf8");
     assert.match(settings, /^conversation_language: he\r?$/m);

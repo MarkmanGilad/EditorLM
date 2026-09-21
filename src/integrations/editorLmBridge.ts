@@ -12,7 +12,6 @@ import { hasUsageConsent, editorLmApplicationDataRoot } from "../core/usageConse
 import { EditorLmEmbeddingGatewayClient, EditorLmEmbeddingGatewayHttpError } from "../gateway/embeddingGatewayClient.js";
 import { SkillGatewayClient } from "../gateway/skillGatewayClient.js";
 import { ProjectWorkflowGatewayClient } from "../gateway/projectWorkflowGatewayClient.js";
-import { ProjectToolGuideGatewayClient } from "../gateway/projectToolGuideGatewayClient.js";
 import { secureSecretMatch } from "./bridgeSecurity.js";
 import { ManagedToolService, type SourcePageOpener } from "../tools/managedToolService.js";
 import { dispatchRenderedRequest } from "../tools/renderedSourcePage.js";
@@ -171,7 +170,7 @@ async function handleWorkspaceBridgeRequest(request: BridgeRequest, workspace: s
       throw error;
     }
   }
-  if (request.method === "get_skill") {
+  if (request.method === "get_skill" || request.method === "get_skill_reference") {
     if (!await hasUsageConsent()) {
       throw codedError("usage_consent_required", "Complete the EditorLM installation acknowledgements before loading managed skills.");
     }
@@ -180,12 +179,20 @@ async function handleWorkspaceBridgeRequest(request: BridgeRequest, workspace: s
     const params = request.params ?? {};
     const skillService = await capabilityService(context, accountService, workspace, path.join(editorLmApplicationDataRoot(), "EditorLM", "mcp-bridges"));
     const membership = await skillService.authorizeSkill(requiredBridgeString(params.name, "name"));
-    const result = await client.getSkill({
+    const skillRequest = {
       capabilityVersion: membership.version,
       name: requiredBridgeString(params.name, "name"),
       clientVersion: requiredBridgeString(params.clientVersion, "clientVersion"),
       requestId: requiredBridgeString(params.requestId, "requestId"),
-    });
+    };
+    if (request.method === "get_skill_reference") {
+      return client.getSkillReferences({ ...skillRequest,
+        version: requiredBridgeString(params.version, "version"),
+        referenceIds: requiredBridgeStringArray(params.referenceIds, "referenceIds"),
+        capabilities: Object.entries((await readProjectCapabilities(workspace)).enabled).map(([id, entry]) => ({ id, version: entry.version })),
+      });
+    }
+    const result = await client.getSkill(skillRequest);
     if (request.host === "codex" || request.host === "claude-code") {
       const operationId = (await readProjectCapabilities(workspace)).enabled[`provider.${request.host}`]?.operationId;
       managedReadSignal()?.throwIfAborted();
@@ -207,21 +214,7 @@ async function handleWorkspaceBridgeRequest(request: BridgeRequest, workspace: s
       requestId: requiredBridgeString(params.requestId, "requestId"),
     });
   }
-  if (request.method === "get_project_tool_guide") {
-    if (!await hasUsageConsent()) {
-      throw codedError("usage_consent_required", "Complete the EditorLM installation acknowledgements before loading the managed project tool guide.");
-    }
-    const serviceUrl = vscode.workspace.getConfiguration("editorlm").get<string>("skillServiceUrl", "");
-    const client = new ProjectToolGuideGatewayClient({ serviceUrl, sessionProvider: accountService });
-    const params = request.params ?? {};
-    return client.getProjectToolGuide({
-      host: request.host === "claude-code" ? "claude-code" : "codex",
-      capabilities: Object.entries((await readProjectCapabilities(workspace)).enabled).map(([id, entry]) => ({ id, version: entry.version })),
-      platform: process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : "linux",
-      clientVersion: requiredBridgeString(params.clientVersion, "clientVersion"),
-      requestId: requiredBridgeString(params.requestId, "requestId"),
-    });
-  }  if (request.method === "lookup_impairment_schedule") {
+  if (request.method === "lookup_impairment_schedule") {
     const capability = await requireProjectCapability(workspace, medicalCapabilityId);
     if (!await hasUsageConsent()) {
       throw codedError("usage_consent_required", "Complete the EditorLM installation acknowledgements before searching the managed impairment schedule.");
@@ -232,6 +225,8 @@ async function handleWorkspaceBridgeRequest(request: BridgeRequest, workspace: s
     const params = request.params ?? {};
     return client.lookup({
       capabilityVersion: capability.version,
+      ...(params.action === undefined ? {} : { action: requiredBridgeScheduleAction(params.action) }),
+      ...(params.cursor === undefined ? {} : { cursor: requiredBridgeString(params.cursor, "cursor") }),
       ...(params.query === undefined ? {} : { query: requiredBridgeString(params.query, "query") }),
       ...(params.chapter === undefined ? {} : { chapter: requiredBridgeString(params.chapter, "chapter") }),
       ...(params.provisionId === undefined ? {} : { provisionId: requiredBridgeString(params.provisionId, "provisionId") }),
@@ -256,6 +251,7 @@ async function dispatchManagedTool(service: ManagedToolService, params: Record<s
   const operation = requiredBridgeString(params.operation, "operation");
   switch (operation) {
     case "read_source_text": return service.readSourceText(requiredBridgeString(params.source, "source"), params);
+    case "source_line_metadata": return service.getSourceLineMetadata(requiredBridgeString(params.source, "source"), params as unknown as import("../sources/sourceText.js").SourceLineMetadataRequest);
     case "check_references": return service.checkReferences(params.documents as string[]);
     case "correct_source_text": return service.correctDirectSourceText(requiredBridgeString(params.source, "source"), params.version as import("../sources/sourceRegistry.js").SourceVersion, requiredBridgeString(params.text, "text"), requiredBridgeString(params.text_origin, "text_origin"));
     case "update_source_record": return service.updateSourceRecord(requiredBridgeString(params.source, "source"), params.version as import("../sources/sourceRegistry.js").SourceVersion, params.fields as Record<string, unknown>);
@@ -323,6 +319,11 @@ function requiredBridgeStringArray(value: unknown, name: string): string[] {
 function requiredBridgeInteger(value: unknown, name: string): number {
   if (!Number.isInteger(value)) throw codedError("invalid_schedule_request", `${name} must be an integer.`);
   return value as number;
+}
+
+function requiredBridgeScheduleAction(value: unknown): "lookup" | "list_chapters" | "list_sections" {
+  if (value !== "lookup" && value !== "list_chapters" && value !== "list_sections") throw codedError("invalid_schedule_request", "Invalid schedule action.");
+  return value;
 }
 
 function requiredBridgeView(value: unknown): "structured" | "source" | "both" {

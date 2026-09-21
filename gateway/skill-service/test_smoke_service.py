@@ -41,7 +41,7 @@ class SmokeServiceTests(unittest.TestCase):
         self.addCleanup(self.client.close)
         self.version = json.loads((Path(__file__).resolve().parents[2] / "package.json").read_text(encoding="utf-8"))["version"]
         # Local managed contracts may target the next release before a VSIX bump.
-        self.version = max(self.version, store.load_project_tool_guide('windows').minimum_client_version,
+        self.version = max(self.version, store.load_project_workflow().minimum_client_version,
                            *(store.load(name).minimum_client_version for name in store.manifest['skills']),
                            key=lambda version: tuple(map(int, version.split('.'))))
         self.auth = patch("app.authorize_skill_request", new=AsyncMock())
@@ -54,15 +54,15 @@ class SmokeServiceTests(unittest.TestCase):
     def run_smoke(self, client=None, **kwargs):
         return smoke.run_smoke(client or self.client, "synthetic-test-token", self.version, "1.4.0", **kwargs)
 
-    def test_all_sixteen_checks_use_real_routes_both_hosts_and_both_package_contexts(self):
+    def test_all_reference_and_core_checks_use_real_routes_both_hosts_and_both_package_contexts(self):
         client = ObservedClient(self.client)
         result = self.run_smoke(client)
         self.assertEqual(result["status"], "passed")
-        self.assertEqual(result["checks"], 16)
-        self.assertEqual(len(client.calls), 16)
+        self.assertEqual(result["checks"], len(client.calls))
+        self.assertGreater(len(client.calls), 25)
         self.assertEqual(result["clientVersion"], self.version)
         self.assertEqual(result["skillCatalogRevision"], store.manifest["skillCatalogRevision"])
-        self.assertEqual(self.authorization.await_count, 15)
+        self.assertEqual(self.authorization.await_count, len(client.calls) - 1)
         self.assertNotIn("Authorization", client.calls[0][2]["headers"])
         contexts = set()
         for method, url, options in client.calls:
@@ -79,7 +79,7 @@ class SmokeServiceTests(unittest.TestCase):
         self.assertNotIn("body", result)
 
     def test_readiness_and_processing_bodies_are_individually_verified(self):
-        for name in ("editorlm-draft", "editorlm-plan", "editorlm-review", "editorlm-source-processing"):
+        for name in ("editorlm-draft", "editorlm-plan", "editorlm-document-review", "editorlm-source-processing"):
             def corrupt(body):
                 if body.get("name") == name:
                     body["body"] = "stale served instructions"
@@ -134,7 +134,7 @@ class SmokeServiceTests(unittest.TestCase):
             (lambda body: body.update(context={"host": "wrong", "capabilities": []}), "smoke_context_mismatch"),
             (lambda body: body.update(droppedCapabilities=[{"id": "medical.il-disability"}]), "smoke_context_mismatch"),
         )
-        for endpoint in ("/v1/project-workflow/get", "/v1/project-tools/get"):
+        for endpoint in ("/v1/project-workflow/get",):
             for mutation, code in mutations:
                 with self.subTest(endpoint=endpoint, code=code), self.assertRaisesRegex(smoke.SmokeFailure, "^" + code + "$"):
                     self.run_smoke(ObservedClient(self.client, endpoint, mutation))
@@ -204,7 +204,7 @@ class SmokeServiceTests(unittest.TestCase):
                 return value
             with patch("smoke_service.httpx.Client", return_value=self.client), patch.object(Path, 'read_text', release_read), contextlib.redirect_stdout(io.StringIO()) as output:
                 self.assertEqual(smoke.main(["--medical-capability-version", "1.4.0", "--token-stdin"]), 0)
-                self.assertEqual(json.loads(output.getvalue())["checks"], 16)
+                self.assertGreater(json.loads(output.getvalue())["checks"], 25)
                 self.assertNotIn("synthetic-test-token", output.getvalue())
         console = Mock()
         console.isatty.return_value = True

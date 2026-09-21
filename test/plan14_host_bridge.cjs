@@ -5,9 +5,10 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const net = require('node:net');
-const { spawn } = require('node:child_process');
+const { spawn, execFile } = require('node:child_process');
+const exec = require('node:util').promisify(execFile);
 const { createHash, randomBytes, randomUUID, timingSafeEqual } = require('node:crypto');
-const { ManagedToolService } = require('../out/src/tools/managedToolService.js');
+const { ManagedToolService, disposeSourceProcessingQueues } = require('../out/src/tools/managedToolService.js');
 const { dispatchRenderedRequest } = require('../out/src/tools/renderedSourcePage.js');
 const { readProjectCapabilities } = require('../out/src/capabilities/projectState.js');
 const { publicError } = require('../out/src/shared/publicError.js');
@@ -33,8 +34,10 @@ async function main() {
   const repo = await fs.realpath(path.resolve(__dirname, '..'));
   const testBase = await fs.realpath(path.join(repo, '.test-runtime'));
   const root = await fs.realpath(supplied);
-  if (path.dirname(root).toLowerCase() !== testBase.toLowerCase() || !/^plan14-host-[a-z0-9-]+$/i.test(path.basename(root))) {
-    throw Error('Acceptance bridge only allows direct .test-runtime/plan14-host-* synthetic roots.');
+  const externalTestBase = path.join(require('node:os').tmpdir(), 'editorlm-06-native');
+  const allowedBases = [testBase, await fs.realpath(externalTestBase).catch(() => undefined)].filter(Boolean);
+  if (!allowedBases.some(base => path.dirname(root).toLowerCase() === base.toLowerCase()) || !/^plan14-host-[a-z0-9-]+$/i.test(path.basename(root))) {
+    throw Error('Acceptance bridge only allows direct roots in the dedicated local test directories.');
   }
   const tmp = await fs.realpath(path.join(root, '.editorlm', 'tmp'));
   if (!inside(root, tmp)) throw Error('Synthetic project temporary directory escapes its root.');
@@ -47,6 +50,7 @@ async function main() {
   let auditTail = Promise.resolve();
   const audit = entry => { auditTail = auditTail.then(() => fs.appendFile(auditPath, JSON.stringify({ at: new Date().toISOString(), host, pid: process.pid, ...entry }) + '\n', 'utf8')); return auditTail; };
   const service = new ManagedToolService(root, async () => { throw fault('acceptance_ui_unavailable', 'Native PDF opening is unavailable in this controlled bridge. Use the rendered-page tool.'); });
+  if (guidance.automaticSourceConversion === true) await service.resumeSourceProcessing();
 
   function bodyPayload(payload, request) {
     if (!payload || typeof payload.body !== 'string' || digest(payload.body) !== payload.sha256
@@ -81,6 +85,7 @@ async function main() {
     const source = () => { if (typeof p.source !== 'string' || !p.source.trim()) throw fault('invalid_tool_request', 'source is required.'); return p.source; };
     switch (p.operation) {
       case 'read_source_text': return service.readSourceText(source(), p);
+      case 'source_line_metadata': return service.getSourceLineMetadata(source(), p);
       case 'check_references': return service.checkReferences(p.documents);
       case 'correct_source_text': return service.correctDirectSourceText(source(), p.version, p.text, p.text_origin);
       case 'update_source_record': return service.updateSourceRecord(source(), p.version, p.fields);
@@ -94,18 +99,49 @@ async function main() {
       case 'complete_source_review': return service.completeSourceReview(source());
       case 'update_corpus_map': return service.updateCorpusMap();
       case 'estimate_embedding_tokens': return service.estimateEmbeddingTokens(p.sources);
+      case 'build_evidence_pdf': await localPath(p.selectionPath); return service.buildEvidencePdf(p.selectionPath);
       default: throw fault('acceptance_operation_unavailable', `Operation ${String(p.operation)} is outside the controlled local acceptance bridge.`);
     }
   }
   async function dispatch(request) {
     if (request.host !== host || path.resolve(request.projectRoot ?? '').toLowerCase() !== root.toLowerCase()) throw fault('workspace_mismatch', 'Acceptance request host or workspace differs.');
     const p = request.params ?? {};
+    if (guidance.unavailable?.includes(request.method) && ['get_project_workflow', 'get_skill', 'get_skill_reference'].includes(request.method)) {
+      throw fault('managed_service_unavailable', 'Managed guidance is temporarily unavailable.');
+    }
     switch (request.method) {
       case 'project_capabilities': return readProjectCapabilities(root);
       case 'get_skill': return bodyPayload(guidance.skills?.[p.name], p);
       case 'get_project_workflow': return bodyPayload(guidance.workflow, p);
-      case 'get_project_tool_guide': return bodyPayload(guidance.toolGuide, p);
+      case 'get_skill_reference': {
+        const bundle = guidance.references?.[p.name];
+        if (!bundle || bundle.version !== p.version) throw fault('skill_binding_stale', 'Reload the selected core.');
+        const references = p.referenceIds.map(id => {
+          const reference = bundle.references.find(value => value.id === id);
+          if (!reference) throw fault('skill_reference_not_declared', 'Use declared reference IDs.');
+          return reference;
+        });
+        return { ...bundle, references, remaining_reference_ids: [], requestId: p.requestId, expiresAt: new Date(Date.now() + 60_000).toISOString() };
+      }
       case 'managed_tool': return managed(p);
+      case 'lookup_impairment_schedule': {
+        if (!(await readProjectCapabilities(root)).enabled['medical.il-disability']) throw fault('capability_not_enabled', 'Medical capability is not enabled.');
+        const lookup = {};
+        for (const key of ['action', 'cursor', 'query', 'chapter', 'limit', 'view']) if (p[key] !== undefined) lookup[key] = p[key];
+        if (p.provisionId !== undefined) lookup.provision_id = p.provisionId;
+        const { stdout } = await exec('python', ['-B', '-c',
+          'import sys,json; from pathlib import Path; sys.path.insert(0,sys.argv[1]); from schedule_store import ScheduleStore; r=ScheduleStore(Path(sys.argv[1])/"law").lookup(**json.loads(sys.argv[2])); sys.stdout.buffer.write(json.dumps(r,ensure_ascii=False).encode("utf-8"))',
+          path.join(repo, 'gateway/skill-service'), JSON.stringify(lookup)], { maxBuffer: 2_000_000, windowsHide: true,
+          env: { ...process.env, PYTHONPATH: path.join(repo, '.test-runtime/skill-service-deps'),
+            TIKTOKEN_CACHE_DIR: path.join(repo, '.test-runtime/tokenizer-cache') } });
+        return { ...JSON.parse(stdout), requestId: p.requestId };
+      }
+      case 'extract_law_provision': {
+        if (!(await readProjectCapabilities(root)).enabled['medical.il-disability']) throw fault('capability_not_enabled', 'Medical capability is not enabled.');
+        const { extractLawProvision } = require('../out/src/impairmentSchedule/sourceExtractor.js');
+        return extractLawProvision(path.join(root, '.editorlm/law/impairment-schedule/DisabilityStatue.html'), p);
+      }
+      case 'open_project_file': throw fault('acceptance_ui_unavailable', 'The controlled headless acceptance host has no editor window. Report the file path for the user to open; do not claim it was opened.');
       case 'account_snapshot': return {
         schemaVersion: 1, accountStatus: 'active', model: 'text-embedding-3-large',
         pricingVersion: 'synthetic-acceptance-status-only', allowanceTokens: 0, usedTokens: 0, reservedTokens: 0,
@@ -158,6 +194,7 @@ async function main() {
   let stopping = false;
   async function stop(code) {
     if (stopping) return; stopping = true;
+    disposeSourceProcessingQueues();
     if (child.exitCode === null) child.kill();
     for (const socket of sockets) socket.destroy();
     server.close();

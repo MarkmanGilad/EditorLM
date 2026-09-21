@@ -22,6 +22,16 @@ class ScheduleAppTests(unittest.TestCase):
             "X-Client-Request-Id": str(uuid4()),
         }
 
+    def test_navigation_lists_require_capability_and_no_search_query(self):
+        with patch("app.authorize_skill_request", new=AsyncMock()), patch("app.authorize_medical_capability", new=AsyncMock()) as authorize:
+            chapters = self.client.post('/v1/impairment-schedule/lookup', headers=self.headers, json={'action': 'list_chapters', 'limit': 2})
+            self.assertEqual(chapters.status_code, 200, chapters.text)
+            chapter = chapters.json()['navigation']['items'][0]['chapter']
+            sections = self.client.post('/v1/impairment-schedule/lookup', headers=self.headers, json={'action': 'list_sections', 'chapter': chapter, 'limit': 2})
+            self.assertEqual(sections.status_code, 200, sections.text)
+            self.assertIsNotNone(sections.json()['navigation']['nextCursor'])
+            self.assertEqual(authorize.await_count, 2)
+
     def test_authenticated_lookup_returns_no_store_structured_result(self) -> None:
         with patch("app.authorize_skill_request", new=AsyncMock(return_value=None)), patch("capability_routes.rpc", new=AsyncMock(return_value="allowed")):
             result = self.client.post(

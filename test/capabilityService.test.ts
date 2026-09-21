@@ -20,6 +20,48 @@ import { trackRegistration, removeTrackedRegistration, listTrackedRegistrations 
 import { updateOwnedCodexRegistration } from "../src/integrations/codexMcpOwnership.js";
 import { refreshManagedProjectAssets } from "../src/project/projectAssets.js";
 import { readProjectLayoutVersion } from "../src/core/projectLayout.js";
+import { currentCapabilityReleases } from "./capabilityReleaseFixture.js";
+
+test("incompatible signed core is refused before setup changes and retries with the published replacement", async () => {
+  for (const version of ["1.4.0", "2.1.0"]) {
+    const root = await fs.mkdtemp(join(tmpdir(), "editorlm-core-preflight-"));
+    const project = join(root, "project");
+    const historical = JSON.parse(await fs.readFile(join(process.cwd(), "gateway/skill-service/capability-releases/editorlm.core", version, "envelope.json"), "utf8"));
+    const oldCore = JSON.parse(Buffer.from(historical.payloadBase64, "base64").toString("utf8")) as CapabilityRelease;
+    const current = currentCapabilityReleases(root);
+    const provider = current.releases.find(release => release.id === "provider.codex")!;
+    let core = oldCore;
+    let confirmations = 0, downloads = 0, installs = 0, rollbacks = 0;
+    const service = new CapabilityService({ root: join(root, "cache"), project, scope: "preflight", keys: current.keys,
+      tessdata: join(root, "tessdata"), confirm: async () => { confirmations++; return true; }, confirmChange: async () => true,
+      installHost: async () => { installs++; }, disableHost: async () => { rollbacks++; },
+      gateway: { catalog: async () => [core, provider], resolve: async () => ({ releases: [provider, core], totalBytes: 0 }),
+        authorize: async () => {}, asset: async () => { downloads++; throw Error("No assets expected"); } },
+    });
+    try {
+      await fs.mkdir(project);
+      await fs.writeFile(join(project, "user-note.txt"), "Preserve my project");
+      const operation = await service.installSetup([core.id, provider.id], { hosts: ["codex"], settings: { conversation: "Hebrew", artifact: "Hebrew" } }, "preflight-key");
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (attempt) await service.dispatch({ action: "resume", operation_id: operation.operationId });
+        const result = await settle(service, operation.operationId);
+        assert.equal(result.state, "failed");
+        assert.equal(result.error, "capability_skill_declaration_mismatch");
+        assert.equal(result.externalEffects?.includes("managed-rollback-requires-repair") ?? false, false);
+        assert.deepEqual([confirmations, downloads, installs, rollbacks], [0, 0, 0, 0]);
+        assert.deepEqual(await fs.readdir(project), ["user-note.txt"]);
+        assert.equal(await fs.readFile(join(project, "user-note.txt"), "utf8"), "Preserve my project");
+      }
+      core = current.releases.find(release => release.id === "editorlm.core")!;
+      await service.dispatch({ action: "resume", operation_id: operation.operationId });
+      const recovered = await settle(service, operation.operationId);
+      assert.equal(recovered.state, "awaiting_host_reload", recovered.error);
+      assert.equal(installs, 1);
+      assert.equal(rollbacks, 0);
+      assert.equal(await fs.readFile(join(project, "user-note.txt"), "utf8"), "Preserve my project");
+    } finally { await fs.rm(root, { recursive: true, force: true }); }
+  }
+});
 
 test("fresh setup and repeated retry retire failed Codex intents without rolling back unrelated configuration", async () => {
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm-setup-foreign-connection-"));
@@ -161,20 +203,20 @@ test("when neither provider installs, pending state is truthful and cannot finis
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
-test("chronological setup of published packages verifies each host after restart without duplicate stubs", async () => {
+test("chronological setup of signed current packages verifies each host after restart without duplicate stubs", async () => {
   for (const hosts of [["codex"], ["claude-code"], ["codex", "claude-code"]] as const) {
     const root = await fs.mkdtemp(join(tmpdir(), "editorlm-real-core-"));
     try {
       const ids = ["editorlm.core", ...hosts.map(host => `provider.${host}`)];
-      const envelopes = await Promise.all(ids.map(id => fs.readFile(join("gateway/skill-service/capability-releases", id, "1.4.0/envelope.json"), "utf8").then(JSON.parse)));
+      const fixture = currentCapabilityReleases(root);
+      const envelopes = fixture.envelopes.filter((_, index) => ids.includes(fixture.releases[index].id));
       const releases: CapabilityRelease[] = envelopes.map(envelope => JSON.parse(Buffer.from(envelope.payloadBase64, "base64").toString("utf8")));
-      const trust = JSON.parse(await fs.readFile("resources/capability-trust.json", "utf8"));
       const project = join(root, "project");
       const installed: string[] = [];
       const ready = new Set<AgentHost>();
       let authorizationCalls = 0;
       let sourcesReady = false;
-      const options = { root: join(root, "cache"), project, scope: "real-core", keys: new Map<string, string>(trust.keys.map((key: { id: string; publicKey: string }) => [key.id, key.publicKey])), tessdata: join(root, "tessdata"),
+      const options = { root: join(root, "cache"), project, scope: "real-core", keys: fixture.keys, tessdata: join(root, "tessdata"),
         confirm: async () => { throw Error("Setup must use inline confirmation"); }, confirmChange: async () => false, installHost: async (host: AgentHost) => { installed.push(host); },
         isHostConfigured: async (host: AgentHost) => ready.has(host),
         registerMedicalSource: async () => { if (!sourcesReady) throw Error("medical_source_registration_failed"); },

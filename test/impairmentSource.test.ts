@@ -25,6 +25,7 @@ test("source extraction returns only the requested anchored provision as readabl
     assert.match(result.sourceText, /הנוסח המלא 10%/);
     assert.doesNotMatch(result.sourceText, /מחלות ריאה/);
     assert.equal(result.sourceLocator.startAnchor, "Seif51");
+    assert.equal(result.sourceLink, ".editorlm/law/impairment-schedule/DisabilityStatue.html#Seif51");
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -68,6 +69,7 @@ test("sampled real HTML provisions correspond to their server JSON records", asy
       sourceSha256: manifest.sourceSha256!,
     });
     const node = nodeAt(structured, provisionId);
+    assert.equal(extracted.sourceLink, `.editorlm/law/impairment-schedule/DisabilityStatue.html#${locator.startAnchor}`);
     const title = String(node["שם הסעיף"] ?? "");
     const titleWords = title.split(/[^\p{L}\p{N}]+/u).filter((word) => word.length >= 3);
     assert.ok(titleWords.some((word) => extracted.sourceText.includes(word)), `title mismatch for ${provisionId}`);

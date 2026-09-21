@@ -6,8 +6,9 @@ import type { ProjectLayoutVersion } from "../core/projectLayout.js";
 import { atomicWrite } from "../shared/atomicWrite.js";
 import { readProjectCapabilities, writeProjectCapabilities, capabilityMapSection, medicalCapabilityId, type AgentHost } from "../capabilities/projectState.js";
 import { syncUserSkillEnvelopes } from "./userSkills.js";
+import { validateCoreSkillDeclaration } from "./coreSkillDeclaration.js";
 
-const MEDICAL_EVIDENCE_INDEX = "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md";
+const MEDICAL_EVIDENCE_INDEX = "work/MEDICAL_EVIDENCE.md";
 
 const assetRoot = path.join(__dirname, "..", "..", "..", "resources", "project-shell");
 const managedToolAssets = [
@@ -110,15 +111,11 @@ async function replaceManagedSkillsWithEnvelopes(projectRoot: string, layoutVers
     .filter((entry) => entry.isDirectory() && !entry.name.startsWith("medical-"))
     .sort((left, right) => left.name.localeCompare(right.name));
   const declaredCore = new Set((capabilities.enabled["editorlm.core"]?.skills ?? []).map(skill => skill.name));
-  const bundledCore = new Set(allSourceEntries.map(entry => `editorlm-${entry.name}`));
-  // Prebundled for a later service release; activate only when signed core
-  // metadata declares it. Existing mandatory core declarations remain strict.
-  const deferredCore = new Set(["editorlm-github-projects"]);
   // Only transaction rollback can intentionally restore a baseline without core.
   // Normal refresh must still reject missing capability state. Retirement below
   // removes only hash-matching managed envelopes and preserves user edits.
   if (!declaredCore.size && previous?.skills.some(skill => skill.packageId === "editorlm.core") && !rollbackUninstalledCore) throw new Error("capability_state_repair_required");
-  if (declaredCore.size && ([...bundledCore].some(name => !deferredCore.has(name) && !declaredCore.has(name)) || [...declaredCore].some(name => !bundledCore.has(name)))) throw new Error("capability_skill_declaration_mismatch");
+  if (declaredCore.size) await validateCoreSkillDeclaration([...declaredCore]);
   const sourceEntries = allSourceEntries.filter(entry => declaredCore.has(`editorlm-${entry.name}`));
   const next: Array<ManagedSkillEnvelopeRecord & { content: string; absolutePath: string }> = [];
 
@@ -180,7 +177,7 @@ async function replaceManagedSkillsWithEnvelopes(projectRoot: string, layoutVers
 
   const manifest: ManagedSkillEnvelopeManifest = {
     schemaVersion: 2,
-    envelopeFormatVersion: "2",
+    envelopeFormatVersion: "3",
     skills: next.map(({ name, path: relativePath, sha256: digest, host, packageId, releaseVersion }) => ({ name, path: relativePath, sha256: digest, host, packageId, releaseVersion })),
   };
   await fs.mkdir(path.dirname(manifestPath), { recursive: true });

@@ -719,7 +719,7 @@ test("corpus writers agree on code-point ordering and exact duplicate paths with
   const distinct = {schemaVersion: 1 as const, sources: {[supplementary]: current("a".repeat(64)), [bmp]: current("b".repeat(64))}} as typeof registry;
   assert.equal(await renderPython(distinct), renderCorpus(distinct));
   assert.ok(renderCorpus(distinct).indexOf(`## ${bmp}`) < renderCorpus(distinct).indexOf(`## ${supplementary}`));
-  assert.ok(!renderCorpus(distinct).includes("Duplicate of:"));
+  assert.doesNotMatch(renderCorpus(distinct), /^- Duplicate of:/m);
 });
 test("duplicate hints include failed conversion and OCR-pending sources but exclude conflicting hashes", async () => {
   const hash = "a".repeat(64);
@@ -822,7 +822,7 @@ test("PDF recovery preserves published OCR products after stat or hash failure",
         kind: "ocr", parsedTextPath: canonical, locationMapPath: locations,
         canonicalTextSha256: canonicalHash, locationMapSha256: await fileSha256(path.join(root, locations)),
         ocrReviewStatus: "complete", ocrUnresolvedCount: 0,
-        pdfInventoryVersion: 2,
+        pdfInventoryVersion: 3,
         visualCoverage: { sourceSha256: record.sourceSha256, canonicalTextSha256: canonicalHash,
           locationMapSha256: await fileSha256(path.join(root, locations)),
           occurrenceCount: 1, resolvedCount: 1, pendingCount: 0, unresolvedCount: 0 },

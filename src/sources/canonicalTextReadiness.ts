@@ -45,7 +45,7 @@ export async function inspectCanonicalTextReadiness(root: string, source: string
       || map.canonicalTextSha256 !== version.canonicalTextSha256 || map.sourceSha256 !== version.sourceSha256
       || !validPageBounds(map)) throw new SourceTextError("Location map does not match canonical text version.");
     entries = map.entries;
-    if (record.format === "pdf" && map.pdfInventory?.inventoryVersion === 2 && Array.isArray(map.pdfInventory.pages)) {
+    if (record.format === "pdf" && map.pdfInventory?.inventoryVersion === 3 && Array.isArray(map.pdfInventory.pages)) {
       pendingPdfImages = map.pdfInventory.pages.filter((page: any) => page.appearanceRequired
         && !["reviewed", "not_material"].includes(map.pdfAppearanceReviews?.[page.elementId]?.status)).length;
     }

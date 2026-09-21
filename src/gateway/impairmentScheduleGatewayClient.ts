@@ -7,6 +7,8 @@ export interface ImpairmentScheduleSessionProvider {
 export type ImpairmentScheduleView = "structured" | "source" | "both";
 
 export interface ImpairmentScheduleGatewayRequest {
+  action?: "lookup" | "list_chapters" | "list_sections";
+  cursor?: string;
   query?: string;
   chapter?: string;
   provisionId?: string;
@@ -25,6 +27,8 @@ export interface ImpairmentSourceLocator {
 }
 
 export interface ImpairmentScheduleGatewayResult {
+  action?: "lookup" | "list_chapters" | "list_sections";
+  navigation?: { chapter: string | null; items: Record<string, unknown>[]; total: number; offset: number; nextCursor: string | null; complete: boolean };
   requestId: string;
   view: ImpairmentScheduleView;
   datasetVersion: string;
@@ -85,6 +89,8 @@ export class ImpairmentScheduleGatewayClient {
     if (request.chapter !== undefined) body.chapter = request.chapter;
     if (request.provisionId !== undefined) body.provision_id = request.provisionId;
     if (request.limit !== undefined) body.limit = request.limit;
+    if (request.action !== undefined) body.action = request.action;
+    if (request.cursor !== undefined) body.cursor = request.cursor;
     return managedContentFetch(this.fetchImplementation, this.endpoint, {
       method: "POST", ...transportOptions(),
       headers: {
@@ -101,12 +107,18 @@ export class ImpairmentScheduleGatewayClient {
 }
 
 function validateScheduleRequest(value: ImpairmentScheduleGatewayRequest): ImpairmentScheduleGatewayRequest {
-  const allowed = new Set(["query", "chapter", "provisionId", "limit", "view", "clientVersion", "requestId", "capabilityVersion"]);
+  const allowed = new Set(["action", "cursor", "query", "chapter", "provisionId", "limit", "view", "clientVersion", "requestId", "capabilityVersion"]);
   if (Object.keys(value).some((key) => !allowed.has(key))) throw new Error("Unsupported schedule request field.");
   const view = value.view ?? "structured";
+  const action = value.action ?? "lookup";
+  if (!["lookup", "list_chapters", "list_sections"].includes(action)) throw new Error("Invalid schedule action.");
+  if (action !== "lookup" && (value.query !== undefined || value.provisionId !== undefined || view !== "structured")) throw new Error("Navigation lists require structured view without query or provision ID.");
+  if (action === "list_sections" && !value.chapter?.trim()) throw new Error("Select a returned chapter for list_sections.");
+  if (action === "list_chapters" && value.chapter !== undefined) throw new Error("list_chapters does not accept a chapter filter.");
+  if (value.cursor !== undefined && (action === "lookup" || typeof value.cursor !== "string" || !value.cursor || value.cursor.length > 4096)) throw new Error("Invalid navigation cursor.");
   if (!["structured", "source", "both"].includes(view)) throw new Error("Invalid impairment-schedule view.");
   if (view !== "structured" && !value.provisionId?.trim()) throw new Error("A provision ID is required for source views. Search with view='structured' first, then use a returned provision_id with view='source' or 'both'.");
-  if (!value.query?.trim() && !value.provisionId?.trim()) throw new Error("A query or provision ID is required.");
+  if (action === "lookup" && !value.query?.trim() && !value.provisionId?.trim()) throw new Error("A query or provision ID is required.");
   if (value.query !== undefined && (value.query.length < 1 || value.query.length > 500)) throw new Error("Invalid schedule query.");
   if (value.chapter !== undefined && (value.chapter.length < 1 || value.chapter.length > 200)) throw new Error("Invalid schedule chapter.");
   if (value.provisionId !== undefined && (value.provisionId.length < 1 || value.provisionId.length > 500)) throw new Error("Invalid schedule provision ID.");
@@ -126,13 +138,36 @@ function validateScheduleResponse(value: unknown, request: ImpairmentScheduleGat
     || typeof value.currencyWarning !== "string") {
     throw new Error("EditorLM received an invalid schedule response.");
   }
-  if ((value.view === "structured" || value.view === "both") && !isRecord(value.structuredInterpretation)) {
+  if (request.action === "list_chapters" || request.action === "list_sections") {
+    const nav = value.navigation;
+    if (value.action !== request.action || !isRecord(nav) || nav.chapter !== (request.chapter ?? null)
+      || !Array.isArray(nav.items) || nav.items.length > (request.limit ?? 8)
+      || !Number.isSafeInteger(nav.total) || !Number.isSafeInteger(nav.offset)
+      || Number(nav.offset) < 0 || Number(nav.total) < Number(nav.offset) + nav.items.length
+      || (nav.nextCursor !== null && (typeof nav.nextCursor !== "string" || !nav.nextCursor || nav.nextCursor.length > 4096))
+      || nav.complete !== (nav.nextCursor === null)
+      || (nav.nextCursor === null) !== (Number(nav.offset) + nav.items.length === nav.total)
+      || nav.items.some(item => !validNavigationItem(item, request.action!))
+      || value.sourceLocator !== undefined || value.structuredInterpretation !== undefined) {
+      throw new Error("EditorLM received an invalid schedule navigation response.");
+    }
+  } else if ((value.view === "structured" || value.view === "both") && !isRecord(value.structuredInterpretation)) {
     throw new Error("EditorLM received an invalid structured schedule response.");
   }
   if ((value.view === "source" || value.view === "both") && !validLocator(value.sourceLocator)) {
     throw new Error("EditorLM received an invalid schedule source locator.");
   }
   return value as unknown as ImpairmentScheduleGatewayResult;
+}
+
+function validNavigationItem(value: unknown, action: string): boolean {
+  if (!isRecord(value) || typeof value.navigationId !== "string" || !value.navigationId || typeof value.title !== "string") return false;
+  if (action === "list_chapters") return Object.keys(value).every(key => ["navigationId", "chapter", "title", "description"].includes(key))
+    && typeof value.chapter === "string" && value.chapter === value.navigationId && typeof value.description === "string";
+  return Object.keys(value).every(key => ["navigationId", "parentNavigationId", "title", "childNavigationIds", "provisionIds", "headingOnly"].includes(key))
+    && typeof value.parentNavigationId === "string" && typeof value.headingOnly === "boolean"
+    && Array.isArray(value.childNavigationIds) && value.childNavigationIds.every(id => typeof id === "string" && id)
+    && Array.isArray(value.provisionIds) && value.provisionIds.length > 0 && value.provisionIds.every(id => typeof id === "string" && id);
 }
 
 function validLocator(value: unknown): value is ImpairmentSourceLocator {

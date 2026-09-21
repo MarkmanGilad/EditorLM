@@ -1,6 +1,6 @@
 ---
 name: editorlm-medical-evidence-classification
-description: Cloud-managed workflow for organizing approved medical evidence by impairment before a summary, assessment, or committee argument. Use when the user asks to classify medical findings, impairments, or relevant disability criteria.
+description: Organize medical evidence by user-chosen topics into a linked classification document, then summarize each topic in a separate summary document. Use under an approved medical task or when asked to organize or summarize medical evidence.
 ---
 
 # EditorLM managed skill

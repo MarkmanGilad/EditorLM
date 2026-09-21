@@ -1343,6 +1343,12 @@
     "fragmentSha256": "15cbc2d6a94273f36a5b02d2d78755fb40015fa707a71d8964d315ea3cb0bdf9",
     "endAnchor": "Seif92"
   },
+  "פרק חמישי-44-1": {
+    "sourceProvisionId": "פרק חמישי-44",
+    "startAnchor": "Seif92",
+    "fragmentSha256": "fc8047dd3ddd54b221c65385576c1083aacd99a5e145cf083dd64417de0d80d6",
+    "endAnchor": "Seif94"
+  },
   "פרק חמישי-44-2": {
     "sourceProvisionId": "פרק חמישי-44",
     "startAnchor": "Seif92",

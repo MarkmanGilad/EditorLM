@@ -4,14 +4,15 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { managedContentMinimumVersions, requireCompatibleManagedContent } from "../src/gateway/managedContentCompatibility.js";
 import { SkillGatewayClient } from "../src/gateway/skillGatewayClient.js";
-import { ProjectToolGuideGatewayClient } from "../src/gateway/projectToolGuideGatewayClient.js";
 import { ProjectWorkflowGatewayClient } from "../src/gateway/projectWorkflowGatewayClient.js";
 import { publicError } from "../src/shared/publicError.js";
 
 test("managed compatibility floors accept the assembled release and newer bodies without pinning a catalog", () => {
   const manifest = JSON.parse(readFileSync("gateway/skill-service/manifest.json", "utf8"));
-  const versions: Record<string, string> = { workflow: manifest.projectWorkflow.version, guide: manifest.projectToolGuide.version,
+  const versions: Record<string, string> = { workflow: manifest.projectWorkflow.version,
     ...Object.fromEntries(Object.entries(manifest.skills).map(([name, entry]: [string, any]) => [name, entry.version])) };
+  for (const name of Object.keys(manifest.skills)) assert.ok(managedContentMinimumVersions[name], `${name} must have an explicit floor`);
+  for (const name of ['editorlm-document-review', 'editorlm-evidence-assessment', 'editorlm-source-acquisition', 'editorlm-source-summary']) assert.ok(managedContentMinimumVersions[name], name);
   for (const [name, floor] of Object.entries(managedContentMinimumVersions)) {
     assert.ok(versions[name], name);
     assert.doesNotThrow(() => requireCompatibleManagedContent(name, versions[name]));
@@ -21,7 +22,7 @@ test("managed compatibility floors accept the assembled release and newer bodies
   }
 });
 
-for (const kind of ["workflow", "guide", "editorlm-source-processing", "editorlm-medical-committee-argument"]) {
+for (const kind of ["workflow", "editorlm-source-processing", "editorlm-medical-committee-argument", "editorlm-document-review", "editorlm-evidence-assessment", "editorlm-source-acquisition", "editorlm-source-summary"]) {
   test(`managed ${kind} rejects obsolete authenticated content but accepts matching and future compatible bodies`, async () => {
     const request = { name: kind, clientVersion: "2.2.48", platform: "windows" as const, requestId: randomUUID(),
       host: "claude-code" as const, capabilities: [] };
@@ -36,7 +37,6 @@ for (const kind of ["workflow", "guide", "editorlm-source-processing", "editorlm
           { headers: { "Content-Type": "application/json" } });
       } };
     const invoke = kind === "workflow" ? () => new ProjectWorkflowGatewayClient(options).getProjectWorkflow(request)
-      : kind === "guide" ? () => new ProjectToolGuideGatewayClient(options).getProjectToolGuide(request)
       : () => new SkillGatewayClient(options).getSkill(request);
     await assert.rejects(invoke, error => {
       const response = publicError(error, "internal_error");

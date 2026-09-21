@@ -17,7 +17,7 @@ export class ManagedServiceUnavailableError extends Error {
 const scopes = new AsyncLocalStorage<{ signal: AbortSignal }>();
 
 export function managedReadOperation(method: string | undefined): ManagedReadOperation | undefined {
-  if (["get_skill", "get_project_workflow", "get_project_tool_guide"].includes(method ?? "")) return "guidance";
+  if (["get_skill", "get_project_workflow", "get_skill_reference"].includes(method ?? "")) return "guidance";
   if (["lookup_impairment_schedule", "extract_law_provision"].includes(method ?? "")) return "schedule";
   return undefined;
 }

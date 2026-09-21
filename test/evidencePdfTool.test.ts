@@ -237,7 +237,7 @@ test("installed runtime renders schema 4 document tables with numeric links and 
     await registerSources(root, ["sources/report.pdf"]);
     const pages = Array.from({ length: 26 }, (_, n) => ({ sourcePath: "sources/report.pdf", pageNumber: n + 1, reason: "Synthetic evidence" }));
     const documents = pages.map((_, n) => ({ id: `doc${n + 1}`, title: `DOC${String(n + 1).padStart(2, "0")}`,
-      date: "10/09/2026", dateType: "visit", sourceLabel: "תיק בדיקה", kind: "document",
+      date: "10/09/2026", dateType: "visit", sourceLabel: "תיק בדיקה",
       summary: `FINDING${String(n + 1).padStart(2, "0")} — תיאור סינתטי מפורט לבדיקת שמירת רשומה שלמה בעת מעבר בין עמודים; אינו ראיה רפואית.`,
       firstOccurrence: n + 1, lastOccurrence: n + 1, summaryBasis: "Synthetic acceptance fixture" }));
     documents.splice(1, 0, { ...documents[0], id: "doc27", title: "DOC27",
@@ -258,7 +258,7 @@ test("installed runtime renders schema 4 document tables with numeric links and 
       assert.deepEqual(section.documents[1].sourcePages, [1, 2]);
       const shared = manifest.index.entries.filter((e: { targetId: string }) => e.targetId === `${section.id}/1`);
       assert.equal(shared.length, 1);
-      assert.equal(shared[0].annotations.length, 2, "Both separate rows must retain their numeric link");
+      assert.equal(shared[0].annotations.length, 4, "Both separate rows must retain numeric links in main and local contents");
     }
     assert.ok(manifest.sections[0].coverPageEnd > manifest.sections[0].coverPageStart);
     assert.deepEqual(manifest.pages.filter((p: { type: string }) => p.type === "source").map((p: { sourcePage: number }) => p.sourcePage),
@@ -283,7 +283,7 @@ test("installed runtime renders schema 4 document tables with numeric links and 
       "  if a.get('/Subtype') == '/Link': assert float(a['/Rect'][2])-float(a['/Rect'][0]) < 50, a['/Rect']",
       " bitmap=p.render(scale=1.3); bitmap.to_pil().save(preview/f'page-{n+1:03}.png'); bitmap.close(); p.close()",
       "for i in range(1,28):",
-      " rows=[t for t in texts if f'DOC{i:02}' in t]; assert len(rows)==2, (i,len(rows))",
+      " rows=[t for t in texts if f'DOC{i:02}' in t]; assert sum(t.count(f'DOC{i:02}') for t in rows)==4, (i,len(rows))",
       " assert all(f'FINDING{i:02}' in t and '10/09/2026' in t for t in rows), i",
       "d.close(); print('Schema 4: original occurrences, numeric link rectangles, intact rows and dates passed; navigation rendered.')",
     ].join("\n"), root, response.manifestPath]);

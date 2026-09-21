@@ -9,11 +9,12 @@ $ErrorActionPreference = "Stop"
 
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
 $installerSource = Join-Path $repositoryRoot "installer"
-$releaseRoot = Join-Path $repositoryRoot "release"
+$releaseRoot = Join-Path $repositoryRoot "release\candidates"
+New-Item -ItemType Directory -Force -Path $releaseRoot | Out-Null
 $vsixPath = Join-Path $releaseRoot "editorlm-$Version.vsix"
-$rtfVsixPath = Join-Path $releaseRoot "rtf-editor\editorlm-rtf-3.3.5.vsix"
+$rtfVsixPath = Join-Path $repositoryRoot "release\rtf-editor\editorlm-rtf-3.3.5.vsix"
 if (-not (Test-Path -LiteralPath $rtfVsixPath -PathType Leaf)) { throw "Build the bundled RTF editor first." }
-$officeVsixPath = Join-Path $releaseRoot "office-viewer\editorlm-office-0.86.5.vsix"
+$officeVsixPath = Join-Path $repositoryRoot "release\office-viewer\editorlm-office-0.86.5.vsix"
 if (-not (Test-Path -LiteralPath $officeVsixPath -PathType Leaf)) { throw "Build the bundled Office viewer first." }
 $installerDefinition = Join-Path $installerSource "EditorLM.iss"
 $powerShellInstaller = Join-Path $installerSource "Install-EditorLM.ps1"
@@ -70,4 +71,4 @@ if (-not (Test-Path -LiteralPath $setupPath -PathType Leaf)) {
   throw "Inno Setup completed without creating the expected installer: $setupPath"
 }
 
-Write-Host "Created single-file Windows installer: $setupPath"
+Write-Host "Created test candidate: $setupPath. Run publish:installers after server publication; this is not a released installer."

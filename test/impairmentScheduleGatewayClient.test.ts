@@ -6,6 +6,26 @@ import { publicError } from "../src/shared/publicError.js";
 
 const requestId = "f596d54d-b970-4cbc-91de-2cc43e3672ff";
 
+test("schedule navigation lists need no query and preserve bounded continuation without exposing full provisions", async () => {
+  for (const action of ["list_chapters", "list_sections"] as const) {
+    const chapter = action === "list_sections" ? "פרק ראשון" : undefined;
+    const item = action === "list_chapters" ? { navigationId: "פרק ראשון", chapter: "פרק ראשון", title: "Chapter", description: "Description" }
+      : { navigationId: "פרק ראשון-1", parentNavigationId: "פרק ראשון", title: "Heading", childNavigationIds: ["פרק ראשון-1-1"], provisionIds: ["פרק ראשון-1-1"], headingOnly: true };
+    let corrupt = false;
+    const client = new ImpairmentScheduleGatewayClient({ serviceUrl: "https://skills.editorlm.example/",
+      sessionProvider: { getActiveAccessToken: async () => "token" }, fetchImplementation: async (_url, init) => {
+        assert.deepEqual(JSON.parse(String(init?.body)), { action, ...(chapter ? { chapter } : {}), cursor: "current-cursor", limit: 1, view: "structured" });
+        return Response.json({ requestId, action, view: "structured", datasetVersion: "1.0.0", sourceVersion: "2026-04-15",
+          sourceSha256: "a".repeat(64), currencyWarning: "Not independently verified.",
+          navigation: { chapter: chapter ?? null, items: [{ ...item, ...(corrupt ? { disability: 30 } : {}) }], total: 3, offset: 1, nextCursor: "next-cursor", complete: false } });
+      } });
+    const request = { action, chapter, cursor: "current-cursor", limit: 1, clientVersion: "99.0.0", requestId };
+    assert.equal((await client.lookup(request)).navigation?.nextCursor, "next-cursor");
+    corrupt = true;
+    await assert.rejects(client.lookup(request), /invalid schedule navigation/);
+  }
+});
+
 test("schedule client sends only bounded lookup fields and refreshes once on 401", async () => {
   const bodies: unknown[] = [];
   const refreshes: Array<boolean | undefined> = [];

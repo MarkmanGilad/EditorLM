@@ -8,68 +8,20 @@ import test from "node:test";
 import { restoreEditorLmWorkflowDefaults } from "../src/project/projectInitializer.js";
 import { initializeTestProject as initializeProject } from "./projectFixture.js";
 
-test("summary-waiver guidance keeps required-source gates and tool-owned policy metadata", async () => {
-  const base = "gateway/skill-service";
-  const [corpus, processing, workflow, guide] = await Promise.all([
-    "skills/source-processing/references/corpus-map.md", "skills/source-processing/SKILL.md", "workflow/WORKFLOW.md", "tool-guide/TOOL_GUIDE.md",
-  ].map(file => readFile(join(base, file), "utf8")));
-  assert.match(corpus!, /^## Summary policy$/m);
-  const completion = processing!.split("## 3. Complete")[1]!.split("## 4. Respond")[0]!;
-  assert.match(completion, /Create one combined `GENERAL_SUMMARY.md` only when required/);
-  assert.match(workflow!, /3\. \*\*Source Processing\*\*[^\n]*A valid law\/regulation waiver requires current canonical text, locations and description instead of a summary/);
-  assert.match(guide!, /valid law\/regulation waivers do not/);
-  assert.match(corpus!, /Omit `sourceSha256` and `decidedAt` from the policy input/);
-  assert.match(guide!, /the tool stamps the verified version hash and current time/);
-  assert.match(corpus!, /explicit user decision follows the registered source identity across content updates/);
-  assert.match(corpus!, /Content-based agent and managed defaults remain bound to `sourceSha256`/);
-  assert.match(corpus!, /Missing or stale canonical text, locations, OCR review or unresolved pages still block completion/);
-});
-
-test("managed guidance cleanup removes method prose and preserves product contracts", async () => {
-  const base = "gateway/skill-service";
-  const files = await Promise.all([
-    "workflow/WORKFLOW.md",
-    "tool-guide/TOOL_GUIDE.md",
-    "skills/handwriting-transcription/SKILL.md",
-    "skills/source-processing/SKILL.md",
-    "skills/source-processing/references/corpus-map.md",
-    "skills/source-processing/references/visual-sources.md",
-    "skills/medical-evidence-classification/SKILL.md",
-    "skills/medical-evidence-classification/references/impairment-schedule.md",
-    "skills/finalize/references/docx-templates.md",
-  ].map(file => readFile(join(base, file), "utf8")));
-  const [workflow, guide, handwriting, processing, corpus, visual, medical, schedule, docx] = files;
-  const joined = files.join("\n");
-
-  for (const removed of [
-    "Read visually before consulting OCR", "Work line by line",
-    "read canonical ranges and update this same summary incrementally",
-    "Search headings first when revisiting", "Use workspace search for exact wording and citations",
-    "Ask one focused follow-up only when needed", "Ask for structure or offer one",
-    "more than 20% low-confidence content tokens",
-    "`long_edge_px`", "`reductionReasons`", "`rangeClipped`", "`context_lines`",
-  ]) assert.doesNotMatch(joined, new RegExp(removed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-
-  assert.match(workflow!, /^## Default stages$/m);
-  assert.match(workflow!, /^## Handing control back to the user$/m);
-  assert.match(workflow!, /Before the next draft section, ask for review/);
-  assert.match(guide!, /^## Original PDF links$/m);
-  assert.match(guide!, /PDF links/);
-  assert.match(guide!, /`path_collision`[\s\S]*rename one file[\s\S]*Do not select one spelling silently/);
-  assert.match(guide!, /editorlm-hebrew-docx-tool: v1/);
-  assert.match(guide!, /editorlm-evidence-pdf-tool: v3/);
-  assert.match(guide!, /one close-up call per value/);
-  assert.match(guide!, /review image may represent an older source version/);
-  assert.match(handwriting!, /`unresolved`[\s\S]*useful level of detail[\s\S]*report what was inspected/);
-  assert.match(handwriting!, /cover all page content, including margins, additions and continuation/);
-  assert.match(processing!, /continuous full-source coverage/);
-  assert.match(corpus!, /`automatic_processing_pending`[\s\S]*check once more[\s\S]*instead of polling indefinitely/);
-  assert.match(visual!, /Do not use `editorlm_project_status\.processedSources`/);
-  assert.match(visual!, /`canonically_complete`[\s\S]*do not call `editorlm_extract_source` or `editorlm_start_source_ocr`/);
-  assert.match(medical!, /its own candidate provision path[\s\S]*mark that issue explicitly \*\*to complete\*\*/);
-  assert.match(schedule!, /Do not read the large HTML directly[\s\S]*Do not load original-law text for discarded candidates|do not load original-law text for discarded candidates[\s\S]*Do not read the large HTML directly/);
-  assert.doesNotMatch(docx!, /validate_structure\(template_path, output_path\)/);
-  assert.match(docx!, /`editorlm_finalize_word` performs managed structural validation/);
+test("approved production cores and references have one canonical file and no automatic append catalog", async () => {
+  const manifest = JSON.parse(await readFile("gateway/skill-service/manifest.json", "utf8"));
+  assert.equal(Object.keys(manifest.skills).length, 14);
+  assert.equal(Object.keys(manifest.references).length, 7);
+  assert.equal(manifest.projectToolGuide, undefined);
+  for (const entry of Object.values(manifest.skills) as any[]) {
+    const relative = `skills/${entry.directory}/SKILL.md`;
+    assert.deepEqual(await readFile(join("gateway/skill-service", relative)), await readFile(join("Docs/Corrections/06_Skill_Delivery", relative)));
+    assert.ok(entry.references);
+    assert.equal(entry.includedReferences, undefined);
+  }
+  for (const entry of Object.values(manifest.references) as any[]) {
+    assert.deepEqual(await readFile(join("gateway/skill-service", entry.file)), await readFile(join("Docs/Corrections/06_Skill_Delivery", entry.file)));
+  }
 });
 
 test("Python managed service validates skill and impairment-schedule stores", async () => {
@@ -93,7 +45,7 @@ test("project installation contains native envelopes but no complete managed bod
     const manifest = JSON.parse(await readFile(join(root, ".editorlm", "state", "managed-skill-stubs.json"), "utf8")) as {
       skills: Array<{ path: string }>;
     };
-    assert.equal(manifest.skills.length, 12);
+    assert.equal(manifest.skills.length, 11);
     for (const skill of manifest.skills) {
       const installed = await readFile(join(root, ...skill.path.split("/")), "utf8");
       assert.match(installed, /Call the MCP tool `get_skill`/);
@@ -103,23 +55,12 @@ test("project installation contains native envelopes but no complete managed bod
   }
 });
 
-test("project guidance bootstraps the protected workflow without duplicating it", async () => {
-  const guidance = await readFile(join("resources", "project-shell", "AGENTS.md"), "utf8");
-  const workflow = await readFile(join("gateway", "skill-service", "workflow", "WORKFLOW.md"), "utf8");
-  assert.match(guidance, /First actions in every new EditorLM project session/);
+test("project guidance loads the workflow and supports authorized work when guidance is unavailable", async () => {
+  const guidance = await readFile("resources/project-shell/AGENTS.md", "utf8");
   assert.match(guidance, /get_project_workflow/);
-  assert.match(guidance, /get_project_tool_guide/);
-  assert.match(guidance, /stop managed project work/);
-  assert.match(guidance, /preserve project files/);
-  assert.match(guidance, /restore their account or service connection and retry/);
-  assert.doesNotMatch(guidance, /Source Processing.*Embedding.*Evidence Review/);
-  assert.match(workflow, /## Default stages/);
-  assert.match(workflow, /Resolve Unclear Sources/);
-  assert.match(workflow, /editorlm_open_project_file/);
-  assert.match(workflow, /get_project_tool_guide/);
-  const toolGuide = await readFile(join("gateway", "skill-service", "tool-guide", "TOOL_GUIDE.md"), "utf8");
-  assert.match(toolGuide, /editorlm_open_project_file/);
-  assert.match(toolGuide, /PDF links/);
+  assert.match(guidance, /does not itself block work/);
+  assert.match(guidance, /within the approved scope/);
+  assert.doesNotMatch(guidance, /get_project_tool_guide/);
 });
 
 test("managed refresh preserves unrelated native skills and rejects an edited managed envelope", async () => {
@@ -201,7 +142,7 @@ test("managed service Blueprint deploys main after CI and keeps its subtree isol
 
   const dockerfile = await readFile(join("gateway", "skill-service", "Dockerfile"), "utf8");
   assert.match(dockerfile, /^COPY workflow \.\/workflow$/m);
-  assert.match(dockerfile, /^COPY tool-guide \.\/tool-guide$/m);
+  assert.match(dockerfile, /^COPY shared-references \.\/shared-references$/m);
 
   const app = await readFile(join("gateway", "skill-service", "app.py"), "utf8");
   assert.match(app, /@app\.get\("\/healthz"\)/);
@@ -212,7 +153,7 @@ test("wording-only skill publisher versions, validates, and stages only protecte
   const publisher = await readFile(join("scripts", "publish-server-skills.ps1"), "utf8");
   assert.match(publisher, /release_skill\.py --bump-changed/);
   assert.match(publisher, /validate-skill-service\.ps1/);
-  assert.match(publisher, /git add -- gateway\/skill-service\/skills gateway\/skill-service\/workflow gateway\/skill-service\/manifest\.json/);
+  assert.match(publisher, /git add -- gateway\/skill-service\/skills gateway\/skill-service\/shared-references gateway\/skill-service\/workflow gateway\/skill-service\/manifest\.json/);
   assert.doesNotMatch(publisher, /git add\s+\.|git add\s+-A/);
   assert.match(publisher, /symbolic-ref.*--quiet.*--short.*HEAD/);
   assert.match(publisher, /main must exactly match the current origin\/main/);

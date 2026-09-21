@@ -186,7 +186,6 @@ The eight files marked † are the untracked automatic-parsing modules present i
 | `managedContentCompatibility.ts` | Version floor for managed bodies; the client rejects obsolete managed content. |
 | `managedReadDeadline.ts` | Cancellation and deadlines for non-billable managed reads. |
 | `managedServiceTransport.ts` | Bounded managed-content fetch/JSON and stable outage wording. |
-| `projectToolGuideGatewayClient.ts` | Platform tool guide retrieval (`/v1/project-tools/get`). |
 | `projectWorkflowGatewayClient.ts` | Capability-filtered workflow retrieval. |
 | `signInState.ts` | One-time PKCE sign-in proof bound to callback and window. |
 | `skillGatewayClient.ts` | One allowlisted named skill with version/hash/freshness validation. |
@@ -256,7 +255,7 @@ The eight files marked † are the untracked automatic-parsing modules present i
 | Files | Role |
 | --- | --- |
 | `AGENTS.md`, `PROJECT_MAP.md` | User-project router for Codex and the project map every skill reads first ([Chapter 4](04_Managed_Skills_and_Agent_Hosts.md)). |
-| `skills/stubs/<skill>/SKILL.md` (15) | Native activation envelopes rendered into `.agents/skills/editorlm-<skill>/` and `.claude/skills/editorlm-<skill>/` for the selected hosts ([Chapter 4](04_Managed_Skills_and_Agent_Hosts.md#managed-stubs-envelopes)): `corpus`, `draft`, `embedding`, `evidence-packet`, `evidence-review`, `finalize`, `github-projects`, `medical-committee-argument`, `medical-evidence-classification`, `plan`, `project-subject`, `research`, `resolve-unclear-sources`, `review`, `source-processing`. Each loads its body through `get_skill`; `handwriting-transcription` has no stub because its body is included in the source-processing, review and resolve-unclear-sources bodies. |
+| `skills/stubs/<skill>/SKILL.md` (14) | Native activation envelopes for `corpus`, `document-review`, `draft`, `embedding`, `evidence-assessment`, `evidence-packet`, `finalize`, `medical-committee-argument`, `medical-evidence-classification`, `plan`, `project-subject`, `source-acquisition`, `source-processing`, `source-summary`. Load complete cores, then references explicitly when required; no automatic reference inclusion. |
 | `tools/extract-source.py`, `pdf_source.py`, `docx_source.py`, `xlsx_source.py`, `xlsx_inventory_contract.py`, `pptx_source.py`, `notebook_source.py`, `html_source.py`, `office_renderer.py`, `visual_source_contract.py` | Format extraction, inventories and rendering ([Chapter 6](06_MCP_and_Local_Tools.md#managed-python-tools)). |
 | `tools/ocr-source.py`, `render-source-page.py`, `source_coverage.py`, `source_state.py`, `registry_state.py`, `project_layout.py`, `runtime_guard.py` | OCR with thresholds, page/sheet rendering, coverage publication, registry publication with identity/version contract, layout parity, exact runtime-version guard. |
 | `tools/finalize-word.py`, `docx_creation.py`, `docx_validation.py`, `finalize-document.py`, `document_validation.py`, `local_document_links.py` | Word, HTML and PDF delivery with structural validation and cross-document links. |
@@ -281,8 +280,8 @@ The eight files marked † are the untracked automatic-parsing modules present i
 | `app.py`, `skill_store.py`, `schedule_store.py`, `build_schedule_release.py`, `capability_routes.py`, `capability_store.py`, `capability_resolution.py`, `capability_assets.py` | Managed service routes, catalog assembly, schedule search, release build, capability transport. |
 | `release_skill.py`, `smoke_service.py`, `deployment_guard.py`, `deployment_snapshot.py`, `deployment_render.py`, `deployment_smoke.py`, `deployment_main.py` | Wording-release helper, authenticated smoke client, and the tested-but-disabled deployment controller. |
 | `Dockerfile`, `requirements.txt`, `PROTECTION.md`, `README.md` | Container build, dependencies, threat model, service contract. |
-| `manifest.json`, `workflow/WORKFLOW.md`, `tool-guide/TOOL_GUIDE.md` | Catalog revision 146, workflow 1.0.21, tool guide 1.0.86. |
-| `skills/<skill>/SKILL.md` (16) and `references/*.md` (14) | Managed skill bodies and included references: `draft/references/source-references.md`; `evidence-packet/references/selection-schema.md`; `evidence-review/references/legal-and-disability.md`; `finalize/references/docx-templates.md`, `hebrew-docx.md`, `hebrew-html.md`; `medical-evidence-classification/references/impairment-schedule.md`; `source-processing/references/convertible-sources.md`, `corpus-map.md`, `docx-sources.md`, `notebook-sources.md`, `pptx-sources.md`, `visual-sources.md`, `xlsx-sources.md`. |
+| `manifest.json`, `workflow/WORKFLOW.md`, `shared-references/` | Closed catalog, workflow and shared reference bodies. Release versions come from the manifest; see chapter 4. |
+| `skills/<skill>/SKILL.md` (14), shared and skill-local references (7) | Whole cores; `source.resolve-unclear`, `handwriting.transcription`, `shared.source-references`, `shared.hebrew`, `evidence.medical-gaps`, `medical.topic-summary`, `finalize.docx-templates`. Exact paths and consumer declarations are in the manifest. |
 | `law/*.json` (6) | Server-only structured schedule dataset (ledger below). |
 | `capability-releases/**` (20) | Immutable signed release envelopes and assets (ledger below). |
 | `test_*.py` (14) | Service tests (ledger below). |
@@ -327,7 +326,7 @@ The eight files marked † are the untracked automatic-parsing modules present i
 
 ## Repository activation envelopes
 
-The development repository contains thirteen tracked Codex activation envelopes under `.agents/skills/`. Each has native YAML front matter describing when it applies and one operational instruction: load the complete authenticated body through `get_skill`. The repository `AGENTS.md` prohibits activating them while developing EditorLM itself.
+The development repository retains thirteen historical tracked Codex activation envelopes under `.agents/skills/`. Each has native YAML front matter describing when it applies and one operational instruction: load the complete authenticated body through `get_skill`. The repository `AGENTS.md` prohibits activating them while developing EditorLM itself.
 
 | File | Loaded workflow |
 | --- | --- |
@@ -345,7 +344,7 @@ The development repository contains thirteen tracked Codex activation envelopes 
 | `.agents/skills/editorlm-review/SKILL.md` | Draft review and evidence verification. |
 | `.agents/skills/editorlm-source-processing/SKILL.md` | Source processing, review, summary, and continuation. |
 
-The managed catalog additionally owns `editorlm-corpus`, `editorlm-github-projects` and the included `editorlm-handwriting-transcription` procedure. The absence of matching root envelopes does not remove them from the authenticated catalog; the user-project stubs under `resources/project-shell/skills/stubs/` cover `corpus` and `github-projects`.
+These historical repository envelopes are not the current product catalog and must not be activated for development. User-project templates under `resources/project-shell/skills/stubs/` implement the current 14-core catalog: Evidence Assessment and Document Review replace the old names, Source Acquisition replaces GitHub Projects, Source Summary is separate, and Research/standalone unclear-source/handwriting activation is retired. See chapter 4.
 
 ## Exact ledgers for grouped file families
 
@@ -386,7 +385,7 @@ Fresh deployments use `gateway/supabase/baseline/001_accounts.sql` through `008_
 | `gateway/skill-service/test_capability_store.py` | Catalog schema, platform/locale/category filtering, immutable release metadata. |
 | `gateway/skill-service/test_schedule_app.py` | Protected schedule HTTP authorization, bounded inputs, result modes, response shape. |
 | `gateway/skill-service/test_schedule_store.py` | Dataset validation, hierarchy and ancestor-title search, provision retrieval, locators, source correspondence. |
-| `gateway/skill-service/test_skill_store.py` | Manifest, bodies, references, capability sections, platform filtering, version floors. |
+| `gateway/skill-service/test_skill_store.py`, `test_skill_references.py` | Closed manifest, exact bodies, explicit references, order/budget, cached measurements, authorization and version binding. |
 | `gateway/skill-service/test_managed_context.py` | Managed payload context: package context, host filters, invariants. |
 | `gateway/skill-service/test_release_skill.py` | Wording-release bump helper and Git scope validation. |
 | `gateway/skill-service/test_smoke_service.py` | Authenticated smoke contract: redirects refused, bounded sizes, identifiers verified. |
@@ -467,7 +466,6 @@ All 172 files under `test/` (164 tracked and the eight untracked automatic-parsi
 | `publicError.test.ts` | Curated public diagnostics and exception redaction. |
 | `skillGatewayClient.test.ts` | Named skill request/refresh/size/hash/shape and data minimization. |
 | `projectWorkflowGatewayClient.test.ts` | Project workflow request and response contract. |
-| `projectToolGuideGatewayClient.test.ts` | Platform tool guide request and response contract. |
 | `impairmentScheduleGatewayClient.test.ts` | Bounded schedule inputs, source-view ID, patient-field rejection, refresh. |
 
 ### Capability and host integration tests
@@ -672,13 +670,11 @@ Unimplemented work only; summarized in [Chapter 9](09_Future_Planning_and_Known_
 | File | Content |
 | --- | --- |
 | `README.md` | Index of the future-plans documents and the rule that nothing here is implemented behavior. |
-| `11_Directed_Document_Retrieval_for_Evidence_Gaps.md` | Site-scoped document search through the user's own browser session with separate approval before a file enters `sources/`. |
 | `Accounts_Operations_At_Scale.md` | Administrator dashboard, digests, outbox, monitoring, telemetry, repeat-grant prevention, scheduled retention — deferred until distribution beyond chosen recipients. |
 | `Accounts_and_Billing_Future_Plans.md` | Remaining hosted acceptance checklist, operational items, Track B payments, company accounts. |
 | `Single_Active_Computer_Per_Account.md` | One computer at a time issuing protected server requests per account through a server-side lease. |
-| `13_Subagents_and_Parallel_Processing.md` | One sub-agent per whole document for source processing, with the feasibility evidence. |
 | `23_macOS_Feature_Parity.md` | macOS OCR runtime, Word route, clean-Mac acceptance, and the built but unsupported bundle. |
-| `Open_Technical_Decisions.md` | Living list of open decisions: chunking baseline and vector acceleration, cancellation/resume rules, extraction fallbacks, model routing, in-app update management, remote notebook fetch, RTF editor upstream return. |
+| `Open_Technical_Decisions.md` | Living list of open decisions: retrieval defaults and evaluation corpus, in-app update management, user-level skill library, viewer upstream-return conditions, OCR path length. |
 | `Skills_Improvement_Requires_Review.md` | Hebrew: skill/reference inventory and remaining shortening, consolidation and policy proposals; corrections are separated for approval. |
 | `AI_Tools_Data_Security_Plan.docx` | Data-security plan for AI tools (Word document). |
 
@@ -750,3 +746,5 @@ Read-only history: all former Product, Architecture, Implementation, Operations,
 - `vendor/` carries tracked maintained forks; every EditorLM change there is mirrored by a patch or the recorded upstream revision, and the viewers are rebuilt only through the build scripts.
 
 The 14 approved skill corrections were implemented and checked for 2.4.1; see the [archived approval and execution record](../Archive/Future_Plans/Skills_Corrections_For_Approval.md). Other skill improvements remain unimplemented.
+
+Current manual acceptance additions: `test/prepare06BehaviorAcceptance.cjs`, `test/verify06PacketAcceptance.cjs`, `test/prepare06PrivateMedicalAcceptance.cjs`, `test/run06CodexAcceptance.cjs`; automated contract additions: `test/skillReferenceGatewayClient.test.ts`, `test/regulationRetrieval.test.ts`, `test/sourceStatusActions.test.ts`, `test/capabilityReleaseFixture.ts`. Private input and native-agent transcripts remain ignored local data. Historical file counts above are snapshots, not release totals.

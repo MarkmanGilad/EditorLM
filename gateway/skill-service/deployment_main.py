@@ -79,7 +79,6 @@ class ReleaseVerifier:
                 for host in ("codex", "claude-code"):
                     for capabilities in (set(), {"medical.il-disability"}):
                         store.load_project_workflow(capabilities, host)
-                        store.load_project_tool_guide("windows", capabilities, host)
                 ScheduleStore(service / "law").lookup(query="סוכרת", limit=1, view="structured")
                 self.prepared[commit] = (service, version)
             except DeploymentFailure:

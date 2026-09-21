@@ -6,13 +6,19 @@ import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { isDirectTextSourcePath } from "../shared/sourceFormats.js";
 import { textLines } from "../shared/textLines.js";
+import { responseFitsBudget } from "../shared/responseBudget.js";
 import { currentSourceVersion, readSourceRegistry, safeProjectFile, sameVersion, samePublicationVersion, saveSourceRegistry, sourceVersionMismatch, withRegistryLock, type SourceVersion } from "./sourceRegistry.js";
 
 export interface SourceTextRequest {
   line_start?: number; line_end?: number; location?: string; location_end?: string;
   query?: string; context_lines?: number; max_chars?: number; max_lines?: number;
+  // Retained only for programmatic callers during the transition; the MCP
+  // schema intentionally no longer exposes it.
   numbered?: boolean; version?: SourceVersion; start_column?: number; cursor_line?: number;
 }
+export type SourceLineRange = number | { start: number; end: number };
+export type SourceLineMetadataDetail = "full" | "links";
+export interface SourceLineMetadataRequest { version: SourceVersion; line_ranges: SourceLineRange[]; detail?: SourceLineMetadataDetail; }
 const hash = (text: string | Buffer) => createHash("sha256").update(text).digest("hex");
 class SourceTextError extends Error {
   readonly code = "source_text_rejected";
@@ -24,8 +30,98 @@ function integer(value: number | undefined, fallback: number, max = Number.MAX_S
   return result;
 }
 
+type MappingEntry = { sourceLocation: string; parsedTextLineStart: number; parsedTextLineEnd: number; [key: string]: any };
 
-export async function readSourceText(root: string, source: string, request: SourceTextRequest = {}) {
+function linkFor(source: string, version: SourceVersion, entry?: MappingEntry): string {
+  return entry && source.toLowerCase().endsWith(".pdf") && /^page\[\d+\]$/.test(entry.sourceLocation)
+    ? buildPdfPageLink(source, Number(entry.sourceLocation.slice(5, -1)), { sourceId: version.sourceId!, versionId: version.versionId!, canonicalRevision: version.canonicalRevision! })
+    : source;
+}
+
+function compactReviewState(reviewState: Record<string, any>) {
+  const { unverifiedVisualItems, pendingDomains, ...compact } = reviewState;
+  return { ...compact, pendingDomainCount: Array.isArray(pendingDomains) ? pendingDomains.length : 0 };
+}
+
+function rangesFromLines(lines: Iterable<number>): Array<{ start: number; end: number }> {
+  const ordered = [...lines].sort((a, b) => a - b);
+  const ranges: Array<{ start: number; end: number }> = [];
+  for (const line of ordered) {
+    const last = ranges.at(-1);
+    if (last && line === last.end + 1) last.end = line;
+    else ranges.push({ start: line, end: line });
+  }
+  return ranges;
+}
+
+function mappingLocation(source: string, version: SourceVersion, entry: MappingEntry, requestedLines: Iterable<number>, detail: SourceLineMetadataDetail = "full") {
+  const location = {
+    requestedRanges: rangesFromLines(requestedLines), sourceLocation: entry.sourceLocation,
+    link: linkFor(source, version, entry),
+  };
+  if (detail === "links") return location;
+  return {
+    ...location,
+    parsedTextLineStart: entry.parsedTextLineStart, parsedTextLineEnd: entry.parsedTextLineEnd,
+    ...(entry.kind ? { kind: entry.kind } : {}), ...(entry.textOrigin ? { textOrigin: entry.textOrigin } : {}),
+    ...(entry.verification ? { verification: entry.verification } : {}), ...(entry.reviewStatus ? { reviewStatus: entry.reviewStatus } : {}),
+    ...(entry.visualReviewStatus ? { visualReviewStatus: entry.visualReviewStatus } : {}),
+    ...(entry.ocrReviewReasons ? { ocrReviewReasons: entry.ocrReviewReasons } : {}), ...(entry.ocrReviewItem ? { ocrReviewItem: entry.ocrReviewItem } : {}),
+    ...(entry.unitKind ? { unitKind: entry.unitKind, unitIndex: entry.unitIndex, elementId: entry.elementId,
+      ...(entry.outputIndex ? { outputIndex: entry.outputIndex } : {}), ...(entry.cellId ? { cellId: entry.cellId } : {}),
+      ...(entry.sourcePart ? { sourcePart: entry.sourcePart, structuralPath: entry.structuralPath, story: entry.story } : {}) } : {}),
+  };
+}
+
+function sourceWideQualification(record: any): string | undefined {
+  if (record.lastProcessed?.textOrigin === "user_supplied_unverified") return "The complete canonical text was supplied by the user and was not visually verified against the original.";
+  if (record.supersededCorrection) return "This canonical text is a retained correction whose original source has since changed.";
+  return undefined;
+}
+
+function lineNeedsQualification(entry: MappingEntry | undefined): boolean {
+  if (!entry || !entry.kind) return Boolean(entry);
+  if (entry.kind === "alternative-result" && entry.textOrigin === "agent_alternative") return false;
+  if (entry.visualReviewStatus === "deferred") return false;
+  if (entry.kind === "visual-review") return entry.verification !== "agent_reviewed";
+  if (["pdf-appearance-review", "embedded_image"].includes(entry.kind)) return false;
+  if (entry.visualReviewStatus && !["reviewed", "not_material", "complete"].includes(entry.visualReviewStatus)) return true;
+  if (["ocr-high-confidence", "ocr-reviewed-confirmed", "ocr-reviewed-corrected", "agent-vision-transcribed"].includes(entry.kind)) return false;
+  if (entry.kind && /(ocr|vision)/i.test(entry.kind)) return !["agent_reviewed", "original_verified", "verified"].includes(entry.verification);
+  if (["pdf-selectable", "metadata-recorded", "text-validated", "direct-text-corrected", "cell", "text", "document", "paragraph", "inline", "xobject", "heading", "list", "blockquote", "code", "pre"].includes(entry.kind)) return false;
+  if (/^(?:pdf|docx|pptx|xlsx|csv|markdown|rtf|html|notebook)-extracted$/.test(entry.kind) || /^h[1-6]$/.test(entry.kind)) return false;
+  return true;
+}
+
+function prefixFor(line: number, column: number, qualified: boolean): string {
+  return `[${line}${column > 1 ? `:${column}` : ""}${qualified ? "?" : ""}] `;
+}
+
+function normaliseLineRanges(value: unknown, maxCoverage: number): Array<{ start: number; end: number }> {
+  if (!Array.isArray(value) || !value.length || value.length > 20) throw new SourceTextError("line_ranges must contain 1–20 line numbers or ranges.");
+  const ranges = value.map((item): { start: number; end: number } => {
+    if (Number.isSafeInteger(item) && (item as number) > 0) return { start: item as number, end: item as number };
+    if (item && typeof item === "object" && Number.isSafeInteger((item as any).start) && Number.isSafeInteger((item as any).end)
+      && (item as any).start > 0 && (item as any).end >= (item as any).start) return { start: (item as any).start, end: (item as any).end };
+    throw new SourceTextError("Each line range must be a positive line number or { start, end } with start no greater than end.");
+  }).sort((a, b) => a.start - b.start || a.end - b.end);
+  const normalized: Array<{ start: number; end: number }> = [];
+  for (const range of ranges) {
+    const previous = normalized.at(-1);
+    if (previous && range.start <= previous.end) previous.end = Math.max(previous.end, range.end);
+    else normalized.push({ ...range });
+  }
+  const coverage = normalized.reduce((sum, range) => sum + range.end - range.start + 1, 0);
+  if (coverage > maxCoverage) throw new SourceTextError(`Requested coverage exceeds ${maxCoverage} lines. Request fewer line ranges.`);
+  return normalized;
+}
+
+function metadataDetail(value: unknown): SourceLineMetadataDetail {
+  if (value === undefined || value === "full" || value === "links") return value ?? "full";
+  throw new SourceTextError("detail must be full or links.");
+}
+
+export async function readSourceText(root: string, source: string, request: SourceTextRequest = {}): Promise<{ lines: Array<{ line: number; column: number; text: string; match: boolean; locations: unknown[] }>; reviewState: any; [key: string]: any }> {
   source = source.normalize("NFC");
   const { record, version, lines, entries, reviewState } = await inspectCanonicalTextReadiness(root, source);
   if (request.version && !samePublicationVersion(request.version, version)) throw new SourceTextError("Source text version changed; restart the reading against the current version.");
@@ -42,7 +138,7 @@ export async function readSourceText(root: string, source: string, request: Sour
     end = Math.min(end, Math.max(...last.map(e => e.parsedTextLineEnd)));
   }
   if (start > end && !(lines.length === 0 && start === 1)) throw new SourceTextError("Source text range is outside the selected source or location.");
-  const maxChars = integer(request.max_chars, 12000, 40000), maxLines = integer(request.max_lines, 100, 300);
+  const maxChars = integer(request.max_chars, 20000, 40000), maxLines = integer(request.max_lines, 300, 1000);
   const column = integer(request.start_column, 1);
   const cursor = integer(request.cursor_line, start);
   const context = request.context_lines ?? 2;
@@ -57,44 +153,98 @@ export async function readSourceText(root: string, source: string, request: Sour
       for (let c = Math.max(start, n - context); c <= Math.min(end, n + context); c++) selected.add(c);
     }
   }
-  const output: Array<{ line: number; column: number; text: string; match: boolean; locations: unknown[] }> = [];
-  let used = 0;
+  const selectedLines = [...selected].sort((a, b) => a - b).filter(n => n >= cursor);
+  const body: string[] = [];
+  const returned: number[] = [];
+  const returnedSegments = new Map<number, { column: number; length: number }>();
   let next: { line_start: number; start_column: number } | null = null;
-  for (const n of [...selected].sort((a, b) => a - b)) {
-    if (n < cursor) continue;
-    const offset = n === cursor ? column - 1 : 0;
-    if (offset > lines[n - 1]!.length) throw new SourceTextError("start_column exceeds the line length.");
-    const locations = entries.filter(e => e.parsedTextLineStart <= n && e.parsedTextLineEnd >= n).map(e => ({
-      sourceLocation: e.sourceLocation, parsedTextLineStart: e.parsedTextLineStart, parsedTextLineEnd: e.parsedTextLineEnd,
-      link: source.toLowerCase().endsWith(".pdf") && /^page\[\d+\]$/.test(e.sourceLocation)
-        ? buildPdfPageLink(source, Number(e.sourceLocation.slice(5, -1)), { sourceId: version.sourceId!, versionId: version.versionId!, canonicalRevision: version.canonicalRevision! }) : source,
-      ...(e.textOrigin ? { textOrigin: e.textOrigin } : {}),
-      ...(e.verification ? { verification: e.verification, reviewStatus: e.reviewStatus } : {}),
-      ...(e.unitKind ? { unitKind: e.unitKind, unitIndex: e.unitIndex, elementId: e.elementId,
-        ...(e.outputIndex ? { outputIndex: e.outputIndex } : {}), ...(e.cellId ? { cellId: e.cellId } : {}) } : {}),
-    }));
-    const prefix = request.numbered === false ? "" : `${n}: `;
-    const overhead = JSON.stringify(locations).length + 100 + prefix.length;
-    const remaining = maxChars - used - overhead;
-    if (output.length >= maxLines || remaining < 1) { next = { line_start: n, start_column: offset + 1 }; break; }
-    const raw = lines[n - 1]!.slice(offset);
-    let length = Math.min(raw.length, remaining);
-    const row = (size: number) => ({ line: n, column: offset + 1, text: prefix + raw.slice(0, size), match: matches.includes(n), locations });
-    while (length > 0 && JSON.stringify(row(length)).length + used + 1 > maxChars) length = Math.floor(length / 2);
-    if (raw.length && !length) { next = { line_start: n, start_column: offset + 1 }; break; }
-    const text = raw.slice(0, length);
-    const item = row(length);
-    output.push(item);
-    used += JSON.stringify(item).length + 1;
-    if (text.length < raw.length) { next = { line_start: n, start_column: offset + text.length + 1 }; break; }
-  }
-  if (next && !output.length) throw new SourceTextError("Output budget cannot hold one mapped line; increase max_chars.");
-  return { source, version, totalLines: lines.length, range: { start, end }, rangeClipped: request.line_end !== undefined && requestedEnd > end, lines: output,
-    reviewState,
+  const qualification = sourceWideQualification(record);
+  const resultFor = (text: string, truncated: boolean, continuation: unknown) => ({
+    source, version, totalLines: lines.length, range: { start, end }, rangeClipped: request.line_end !== undefined && requestedEnd > end,
+    returned: returned.length ? { line_start: returned[0], line_end: returned.at(-1), lineCount: returned.length } : { line_start: null, line_end: null, lineCount: 0 },
+    ...(request.query === undefined ? {} : { matches }), text, reviewState: compactReviewState(reviewState),
     textOrigin: record.lastProcessed?.textOrigin ?? (entries.length ? "mapped_per_location" : "original"),
     ...(record.supersededCorrection ? { supersededCorrection: record.supersededCorrection } : {}),
-    limitation: entries.length ? "Unmapped separator lines have no original location; non-PDF links open the original file without a location jump." : "No conversion map; line numbers refer only to canonical text.",
-    truncated: next !== null, continuation: next ? { ...request, cursor_line: next.line_start, start_column: next.start_column, version } : null };
+    ...(qualification ? { qualification: { scope: "all", message: qualification } } : {}),
+    legend: "[line] marks canonical text; ? marks a passage requiring qualification.",
+    limitation: entries.length ? "Use editorlm_get_source_line_metadata with this version and the cited line range for exact source locations." : "No conversion map; line numbers refer only to canonical text.",
+    truncated, continuation,
+  });
+  for (const n of selectedLines) {
+    const offset = n === cursor ? column - 1 : 0;
+    if (offset > lines[n - 1]!.length) throw new SourceTextError("start_column exceeds the line length.");
+    if (returned.length >= maxLines || body.join("\n").length >= maxChars) { next = { line_start: n, start_column: offset + 1 }; break; }
+    const raw = lines[n - 1]!.slice(offset);
+    const entry = entries.find(e => e.parsedTextLineStart <= n && e.parsedTextLineEnd >= n);
+    const prefix = prefixFor(n, offset + 1, !qualification && lineNeedsQualification(entry));
+    const availableChars = Math.max(0, maxChars - body.join("\n").length - (body.length ? 1 : 0) - prefix.length);
+    let length = Math.min(raw.length, availableChars);
+    const fits = (size: number) => responseFitsBudget(resultFor([...body, prefix + raw.slice(0, size)].join("\n"), size < raw.length, { ...request, cursor_line: n, start_column: offset + size + 1, version }));
+    while (length > 0 && !fits(length)) length = Math.floor(length / 2);
+    if (raw.length && !length) { next = { line_start: n, start_column: offset + 1 }; break; }
+    body.push(prefix + raw.slice(0, length));
+    returned.push(n);
+    returnedSegments.set(n, { column: offset + 1, length });
+    if (length < raw.length) { next = { line_start: n, start_column: offset + length + 1 }; break; }
+  }
+  if (next && !body.length) throw new SourceTextError("Output budget cannot hold one numbered line; request a smaller range or shorter line.");
+  const continuation = next ? { ...request, cursor_line: next.line_start, start_column: next.start_column, version } : null;
+  const result = resultFor(body.join("\n"), next !== null, continuation);
+  if (!responseFitsBudget(result)) throw new SourceTextError("Output exceeds the response budget; request a smaller range.");
+  // Keep the direct TypeScript helper usable by in-process callers while the
+  // MCP result remains compact: non-enumerable properties are not serialized.
+  const legacyLines = returned.map(n => {
+    const segment = returnedSegments.get(n)!;
+    const entryLocations = entries.filter(entry => entry.parsedTextLineStart <= n && entry.parsedTextLineEnd >= n)
+      .map(entry => mappingLocation(source, version, entry, [n]));
+    return { line: n, column: segment.column, text: `${request.numbered === false ? "" : `${n}: `}${lines[n - 1]!.slice(segment.column - 1, segment.column - 1 + segment.length)}`,
+      match: matches.includes(n), locations: entryLocations };
+  });
+  Object.defineProperty(result, "lines", { value: legacyLines, enumerable: false });
+  Object.defineProperties(result.reviewState, {
+    pendingVisualItems: { value: reviewState.pendingVisualItems, enumerable: false },
+    unverifiedVisualItems: { value: reviewState.unverifiedVisualItems, enumerable: false },
+    pendingDomains: { value: reviewState.pendingDomains, enumerable: false },
+  });
+  return result as typeof result & { lines: typeof legacyLines };
+}
+
+export async function getSourceLineMetadata(root: string, source: string, request: SourceLineMetadataRequest) {
+  source = source.normalize("NFC");
+  const { version, lines, entries } = await inspectCanonicalTextReadiness(root, source);
+  if (!request.version || request.version.sourceId !== version.sourceId) throw new SourceTextError("The requested version belongs to a different source.");
+  const detail = metadataDetail(request.detail);
+  const versionStatus = samePublicationVersion(request.version, version) ? "current" : "changed";
+  const ranges = normaliseLineRanges(request.line_ranges, versionStatus === "changed" ? 100 : 500);
+  const wanted = new Set<number>();
+  const unavailable = new Set<number>();
+  for (const range of ranges) for (let line = range.start; line <= range.end; line++) (line <= lines.length ? wanted : unavailable).add(line);
+  const mapped = new Map<MappingEntry, Set<number>>();
+  const unmapped = new Set<number>();
+  for (const line of wanted) {
+    const matches = entries.filter(entry => entry.parsedTextLineStart <= line && entry.parsedTextLineEnd >= line);
+    if (!matches.length) unmapped.add(line);
+    for (const entry of matches) {
+      let entryLines = mapped.get(entry);
+      if (!entryLines) { entryLines = new Set(); mapped.set(entry, entryLines); }
+      entryLines.add(line);
+    }
+  }
+  const locations: any[] = [...mapped].map(([entry, requestedLines]) => mappingLocation(source, version, entry, requestedLines, detail));
+  if (unmapped.size) {
+    const location = { requestedRanges: rangesFromLines(unmapped), sourceLocation: null, link: source };
+    locations.push(detail === "links" ? location : { ...location, parsedTextLineStart: null, parsedTextLineEnd: null });
+  }
+  const result = {
+    source, requestedVersion: request.version, version, versionStatus, detail, requestedRanges: ranges,
+    ...(unavailable.size ? { unavailableRanges: rangesFromLines(unavailable) } : {}), locations,
+    ...(versionStatus === "changed" ? {
+      currentLineTexts: [...wanted].sort((a, b) => a - b).map(line => ({ line, text: lines[line - 1] })),
+      limitation: "The requested line belongs to a different canonical version. The returned metadata and current line text describe the current line with the same number; compare them before relying on or citing this passage.",
+    } : {}),
+  };
+  if (!responseFitsBudget(result)) throw new SourceTextError("Metadata exceeds the response budget. Request fewer line ranges.");
+  return result;
 }
 
 export async function correctDirectSourceText(root: string, source: string, version: SourceVersion, text: string, origin: string) {

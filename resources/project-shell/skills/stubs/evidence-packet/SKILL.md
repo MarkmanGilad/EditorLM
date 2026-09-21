@@ -1,6 +1,6 @@
 ---
 name: editorlm-evidence-packet
-description: Cloud-managed workflow for creating a verified PDF packet from a user-approved list of original evidence pages. Use when the user asks to assemble, organize, or export an evidence packet.
+description: Create a verified PDF packet from a user-approved list of original evidence pages. Use when the user asks to assemble, organize, or export an evidence packet.
 ---
 
 # EditorLM managed skill

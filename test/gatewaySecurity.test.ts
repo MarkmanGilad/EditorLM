@@ -7,7 +7,6 @@ import { SignInState } from "../src/gateway/signInState.js";
 import { SkillGatewayClient } from "../src/gateway/skillGatewayClient.js";
 import { ManagedServiceUnavailableError } from "../src/gateway/managedServiceTransport.js";
 import { ProjectWorkflowGatewayClient } from "../src/gateway/projectWorkflowGatewayClient.js";
-import { ProjectToolGuideGatewayClient } from "../src/gateway/projectToolGuideGatewayClient.js";
 import { ImpairmentScheduleGatewayClient } from "../src/gateway/impairmentScheduleGatewayClient.js";
 import { EditorLmEmbeddingGatewayClient } from "../src/gateway/embeddingGatewayClient.js";
 import { CapabilityGatewayClient } from "../src/gateway/capabilityGatewayClient.js";
@@ -39,7 +38,7 @@ test("every managed-content and embedding client refuses redirects and supplies 
   const options = { serviceUrl: "https://skills.editorlm.com", sessionProvider, fetchImplementation };
   await assert.rejects(new SkillGatewayClient(options).getSkill({ ...request, name: "editorlm-draft" }), ManagedServiceUnavailableError);
   await assert.rejects(new ProjectWorkflowGatewayClient(options).getProjectWorkflow(request), ManagedServiceUnavailableError);
-  await assert.rejects(new ProjectToolGuideGatewayClient(options).getProjectToolGuide({ ...request, platform: "windows" }), ManagedServiceUnavailableError);
+  await assert.rejects(new SkillGatewayClient(options).getSkillReferences({ ...request, name: "editorlm-draft", version: "9.0.0", referenceIds: ["shared.hebrew"], capabilities: [] }), ManagedServiceUnavailableError);
   await assert.rejects(new ImpairmentScheduleGatewayClient(options).lookup({ ...request, query: "test", limit: 1, view: "structured" }), ManagedServiceUnavailableError);
   await assert.rejects(new EditorLmEmbeddingGatewayClient({ gatewayUrl: "https://kggaqypblwbpttlovtns.supabase.co", publishableKey: "public", sessionProvider, fetchImplementation }).embed({ requestId: request.requestId, model: "text-embedding-3-large", chunks: ["test"] }), /deadline/);
   assert.equal(calls, 5);

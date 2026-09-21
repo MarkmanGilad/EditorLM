@@ -170,10 +170,14 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
     "editorlm_manage_capabilities", "editorlm_add_ocr_language",
     "editorlm_project_status", "editorlm_quote_embedding", "editorlm_embed_sources",
     "editorlm_embedding_status", "semantic_search_sources", "editorlm_open_project_file",
-    "editorlm_read_source_text", "editorlm_correct_source_text", "editorlm_update_source_record", "editorlm_get_source_processing_status", "editorlm_submit_source_coverage", "editorlm_extract_source", "editorlm_start_source_ocr", "editorlm_get_source_review_queue", "editorlm_open_source_page", "editorlm_get_rendered_source_page", "editorlm_submit_source_page_review", "editorlm_complete_source_review", "editorlm_update_corpus_map", "editorlm_build_evidence_pdf", "editorlm_check_references", "editorlm_finalize_document", "editorlm_finalize_word",
-    "get_project_workflow", "get_project_tool_guide", "get_skill",
+    "editorlm_read_source_text", "editorlm_get_source_line_metadata", "editorlm_correct_source_text", "editorlm_update_source_record", "editorlm_get_source_processing_status", "editorlm_submit_source_coverage", "editorlm_extract_source", "editorlm_start_source_ocr", "editorlm_get_source_review_queue", "editorlm_open_source_page", "editorlm_get_rendered_source_page", "editorlm_submit_source_page_review", "editorlm_complete_source_review", "editorlm_update_corpus_map", "editorlm_build_evidence_pdf", "editorlm_check_references", "editorlm_finalize_document", "editorlm_finalize_word",
+    "get_project_workflow", "get_skill_reference", "get_skill",
   ]);
   const skillTool = listed.result?.tools?.find((tool) => tool.name === "get_skill");
+  const metadataTool = listed.result?.tools?.find(tool => tool.name === "editorlm_get_source_line_metadata");
+  assert.deepEqual(metadataTool?.inputSchema?.properties?.detail, {
+    type: "string", enum: ["full", "links"], default: "full",
+  });
   const statusTool = listed.result?.tools?.find(tool => tool.name === "editorlm_get_source_processing_status");
   assert.deepEqual(statusTool?.inputSchema?.properties?.detail, {
     type: "string", enum: ["summary", "record"], default: "summary",
@@ -186,6 +190,15 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
   assert.match(JSON.stringify(projectTool), /processedSources counts completed sources; embeddableSources counts current usable canonical text/);
   const searchTool = listed.result?.tools?.find(tool => tool.name === "semantic_search_sources");
   assert.match(JSON.stringify(searchTool), /partialSources/);
+  // Follow-up 05a: single-tool contracts restored from the trimmed tool guide live in the descriptions.
+  const toolJson = (name: string) => JSON.stringify(listed.result?.tools?.find(tool => tool.name === name));
+  assert.match(toolJson("editorlm_read_source_text"), /Check the returned text provenance and any superseded correction before reuse/);
+  assert.match(toolJson("editorlm_manage_capabilities"), /While a selected agent installation is pending, other package changes \(including OCR languages\) are refused until it is retried or explicitly deselected/);
+  assert.match(toolJson("editorlm_add_ocr_language"), /Refused while a selected agent installation is pending until it is retried or explicitly deselected/);
+  assert.match(toolJson("editorlm_submit_source_coverage"), /Reuse the same submission_id only for an identical retry while the published revision is still current/);
+  assert.match(toolJson("editorlm_submit_source_page_review"), /Copy the current queue version unchanged, including reviewRevision, which changes after renames or republication/);
+  assert.match(toolJson("editorlm_get_source_review_queue"), /Follow nextCursor until null, including proposal-only pages in all/);
+  assert.match(toolJson("editorlm_get_source_review_queue"), /optionalSuggestions\.offeredPageCount for one combined proposal per source/);
   assert.doesNotMatch(JSON.stringify(searchTool), /may refresh source records/);
   assert.deepEqual(quoteTool?.inputSchema?.properties?.mode, {
     type: "string", enum: ["estimate", "quote"], default: "quote",
@@ -198,6 +211,41 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
   assert.deepEqual(queueTool?.inputSchema?.properties?.status, {
     type: "string", enum: ["pending", "unresolved", "all"], default: "pending",
   });
+  const listedTool = (name: string): any => listed.result?.tools?.find(tool => tool.name === name);
+  const review = listedTool("editorlm_submit_source_page_review");
+  assert.match(review.description, /PDF appearance uses item_type visual with element_id and original_pdf mapping/);
+  assert.match(review.description, /complete_source_review publishes the reviewed corrections/);
+  assert.match(review.description, /Current OCR text may already be available while review remains pending/);
+  const reviewProperties = review.inputSchema.properties;
+  assert.equal(reviewProperties.items.maxItems, 50);
+  assert.match(reviewProperties.version.description, /Refresh the affected queue item after stale rejection/);
+  const mappings = reviewProperties.mapping.oneOf;
+  const pdfMapping = mappings.find((entry: any) => entry.properties.kind?.const === "original_pdf");
+  assert.equal(pdfMapping.properties.review_scope.const, "whole_physical_page");
+  assert.match(pdfMapping.description, /close-up alone or OCR transcription confirmation cannot approve/);
+  assert.ok(mappings.some((entry: any) => entry.required.includes("derivative_sha256") && entry.required.includes("page_end")));
+  assert.ok(mappings.some((entry: any) => entry.properties.kind?.const === "embedded_image"));
+  const render = listedTool("editorlm_get_rendered_source_page");
+  assert.match(listedTool("editorlm_read_source_text").inputSchema.properties.cursor_line.description, /continuation fields unchanged.*stale rejection/);
+  assert.match(listedTool("editorlm_get_source_review_queue").inputSchema.properties.cursor.description, /copy it unchanged.*stale rejection/);
+  assert.equal(render.inputSchema.properties.crops.maxItems, 6);
+  assert.match(render.description, /up to ten current-source pages/);
+  assert.match(render.inputSchema.properties.review_element_id.description, /retained evidence without Office/);
+  assert.match(listedTool("editorlm_get_source_review_queue").inputSchema.properties.view.description, /work excludes resolved decisions.*history returns resolved decisions/);
+  assert.match(toolJson("editorlm_update_source_record"), /summaryRequirement/);
+  assert.match(toolJson("editorlm_embed_sources"), /Reuses vectors for identical text and model.*recomputes changed chunks/);
+  for (const field of ["reviewState", "reviewSuggestions", "sourceRevision", "sourcePath", "approved_locations_only", "missing_current_chunks", "no_eligible_candidates", "searchedSourcePaths", "excludedSources"]) {
+    assert.ok(toolJson("semantic_search_sources").includes(field), `Missing search contract: ${field}`);
+  }
+  assert.deepEqual(Object.keys(listedTool("get_skill_reference").inputSchema.properties), ["workspace_root", "name", "reference_ids"]);
+  const packet = listedTool("editorlm_build_evidence_pdf");
+  for (const field of ["schemaVersion:4", "summaryBasis", "firstOccurrence", "lastOccurrence", "followup", "No kind", "One row per document", "without gaps"]) {
+    assert.ok(packet.inputSchema.properties.selection_path.description.includes(field), `Missing packet contract: ${field}`);
+  }
+  const checker = listedTool("editorlm_check_references");
+  for (const field of ["MEDICAL_EVIDENCE.md", "## Approved scope", "## Source summaries", "editorlm-medical-progress", "throughLine", "editorlm-source-versions", "editorlm-source-summary", "clinical coverage"]) {
+    assert.ok(checker.description.includes(field), `Missing medical metadata contract: ${field}`);
+  }
   assert.deepEqual(Object.keys(skillTool?.inputSchema?.properties ?? {}), ["workspace_root", "name"]);
   assert.doesNotMatch(JSON.stringify(skillTool), /source-processing|evidence-review|finalize/);
   const workflowTool = listed.result?.tools?.find((tool) => tool.name === "get_project_workflow");
@@ -388,22 +436,19 @@ test("completed OCR reads legacy location-map pointers without changing saved re
 
 test("managed skills preserve the OCR recovery, later visual-review, and finalization contracts", async () => {
   const sourceProcessing = await readFile("gateway/skill-service/skills/source-processing/SKILL.md", "utf8");
-  const visualSources = await readFile("gateway/skill-service/skills/source-processing/references/visual-sources.md", "utf8");
-  const resolveUnclear = await readFile("gateway/skill-service/skills/resolve-unclear-sources/SKILL.md", "utf8");
+  const sourceSummary = await readFile("gateway/skill-service/skills/source-summary/SKILL.md", "utf8");
+  const resolveUnclear = await readFile("gateway/skill-service/shared-references/resolve-unclear-sources.md", "utf8");
   const finalize = await readFile("gateway/skill-service/skills/finalize/SKILL.md", "utf8");
-  assert.match(sourceProcessing, /Image or scanned PDF/);
-  assert.match(visualSources, /queued means accepted and waiting for capacity/);
-  assert.match(visualSources, /do not resubmit to advance the queue/);
-  assert.doesNotMatch(visualSources, /Hebrew or handwriting-heavy scans, use .*Agent Vision mode/);
-  assert.match(visualSources, /do not call `editorlm_extract_source` or `editorlm_start_source_ocr`/);
-  assert.match(sourceProcessing, /check Summary policy first/);
-  assert.match(sourceProcessing, /report description\/version\/completion without a summary/);
-  assert.match(sourceProcessing, /follow the workflow's Embedding scope rule/);
-  assert.doesNotMatch(sourceProcessing, /Then embed the completed source immediately/);
-  assert.match(sourceProcessing, /searchable Markdown headings by chapter, witness or topic/);
-  assert.match(sourceProcessing, /all contexts known during initial processing together/);
-  assert.match(sourceProcessing, /Only after initial processing is complete/);
-  assert.doesNotMatch(sourceProcessing, /task_summaries|never task-directed/);
+  assert.match(sourceProcessing, /Do not resubmit a source that is queued or processing/);
+  assert.match(sourceProcessing, /before proposing it, check whether a decision already exists/);
+  assert.match(sourceProcessing, /For each ready source, continue to Source Summary/);
+  assert.match(sourceSummary, /Check `navigation.summaryRequirement` first/);
+  assert.match(sourceSummary, /valid waiver requires only the corpus description/);
+  assert.match(sourceSummary, /Embedding selection belongs to Embedding/);
+  assert.match(sourceSummary, /descriptive Markdown heading in source order/);
+  assert.match(sourceSummary, /Include all initially known contexts without repeating the source map or the same content/);
+  assert.match(sourceSummary, /Project Subject changes after initial completion/);
+  assert.match(sourceSummary, /Read the original through its source-review route/);
   assert.doesNotMatch(resolveUnclear, /editorlm_get_source_unresolved_pages/);
   assert.match(resolveUnclear, /editorlm_get_source_review_queue/);
   assert.match(resolveUnclear, /unresolved/);

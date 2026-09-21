@@ -121,7 +121,7 @@ test("both documented version markers require current registered identity as wel
       const metadata = `<!-- editorlm-source-versions: ${JSON.stringify({ schemaVersion: 1, sources: { [source]: candidate.version } })} -->`;
       const progress = `## Approved scope\n\n- \`${source}\`\n\n<!-- editorlm-medical-progress: ${JSON.stringify({ source, version: candidate.version, throughLine: 1 })} -->`;
       assert.deepEqual((await check(root, metadata + citation)).map(f => f.status), [candidate.status]);
-      assert.deepEqual((await check(root, progress + citation, "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md")).map(f => f.status), [candidate.status]);
+      assert.deepEqual((await check(root, progress + citation, "work/MEDICAL_EVIDENCE.md")).map(f => f.status), [candidate.status]);
     }
   } finally {
     assert.equal(path.dirname(path.resolve(root)), path.resolve(tmpdir()));
@@ -329,7 +329,7 @@ test("HTML references check exact named and ID anchors without claiming viewer n
 
 test("medical progress validates citations without advancing or declaring coverage", async () => {
   const root = await fixture();
-  const document = "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md";
+  const document = "work/MEDICAL_EVIDENCE.md";
   try {
     const version = await currentSourceVersion(root, source, (await readSourceRegistry(root)).sources[source]!);
     const marker = (v = version, throughLine = 1) => `<!-- editorlm-medical-progress: ${JSON.stringify({source, version: v, throughLine})} -->`;

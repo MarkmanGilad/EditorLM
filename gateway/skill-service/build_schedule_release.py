@@ -72,8 +72,6 @@ def main() -> None:
     manifest_path = LAW_ROOT / "editorlm_manifest.json"
     manifest = read_json(manifest_path)
     manifest.update({
-        "datasetVersion": "1.0.0",
-        "minimumClientVersion": "1.4.0",
         "sourceVersion": "2026-04-15",
         "sourceSha256": hashlib.sha256(SOURCE_PATH.read_bytes()).hexdigest(),
         "sourceFile": "DisabilityStatue.html",

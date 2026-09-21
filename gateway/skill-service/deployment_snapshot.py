@@ -14,7 +14,7 @@ from deployment_guard import DeploymentFailure, require, validate_commit
 ASSETS = (
     "package.json", "gateway/skill-service/manifest.json", "gateway/skill-service/PROTECTION.md",
     "gateway/skill-service/skills", "gateway/skill-service/workflow",
-    "gateway/skill-service/tool-guide", "gateway/skill-service/law",
+    "gateway/skill-service/shared-references", "gateway/skill-service/law",
 )
 MAX_BYTES = 64 * 1024 * 1024
 MAX_FILES = 2000

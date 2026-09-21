@@ -81,7 +81,7 @@ export async function checkReferences(root: string, documents: string[]) {
     // Progress supplies citation provenance, never a declaration of coverage.
     // Keep this fallback local to the medical index; do not mutate its markers.
     const progressVersions = new Map<string, SourceVersion>();
-    if (document === "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md") {
+    if (document === "work/MEDICAL_EVIDENCE.md") {
       const active = activeMarkdown(text);
       const scope = /^## Approved scope[^\S\r\n]*\r?\n[\s\S]*?(?=^#{1,2} |$(?![\s\S]))/m.exec(active);
       // activeMarkdown masks inline code, but scope paths are code spans.

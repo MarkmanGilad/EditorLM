@@ -45,7 +45,7 @@ async function fixture(action, validation = 'Write-Host "Fixture validation pass
     // Real release preparation and all current native skill bodies. Only the
     // expensive service test runner is replaced by a fixture validation hook;
     // production Python validation runs independently in the normal test suite.
-    for (const name of ['release_skill.py', 'skill_store.py', 'manifest.json', 'PROTECTION.md', 'skills', 'workflow', 'tool-guide']) {
+    for (const name of ['release_skill.py', 'skill_store.py', 'manifest.json', 'PROTECTION.md', 'skills', 'workflow', 'shared-references']) {
       await fs.cp(join(source, 'gateway/skill-service', name), join(work, 'gateway/skill-service', name), { recursive: true });
     }
     await git('add', '--all');
@@ -138,6 +138,25 @@ async function main() {
     assert.match(result.stdout, /Deployment has not been verified/);
     const before = JSON.parse(f.manifest), after = JSON.parse(await fs.readFile(f.manifestFile, 'utf8'));
     assert.equal(Number(after.skillCatalogRevision), Number(before.skillCatalogRevision) + 1);
+  });
+  await check('shared reference publication versions every consumer and preserves unrelated skills', async f => {
+    const before = JSON.parse(f.manifest);
+    const referenceId = 'shared.source-references';
+    const file = before.references[referenceId].file;
+    await fs.appendFile(join(f.work, 'gateway/skill-service', file), '\n<!-- Shared-reference publisher fixture. -->\n');
+    const result = await f.publish('Update shared source references');
+    assert.equal(result.code, 0, result.stdout + '\n' + result.stderr);
+    assert.equal(await f.remoteHead(), await f.git('rev-parse', 'HEAD'));
+    const after = JSON.parse(await fs.readFile(f.manifestFile, 'utf8'));
+    for (const [name, skill] of Object.entries(before.skills)) {
+      const consumes = Object.hasOwn(skill.references, referenceId);
+      const expected = consumes ? skill.version.replace(/\d+$/, patch => String(Number(patch) + 1)) : skill.version;
+      assert.equal(after.skills[name].version, expected, name);
+    }
+    assert.equal(Number(after.skillCatalogRevision), Number(before.skillCatalogRevision) + 1);
+    assert.deepEqual((await f.git('diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD')).split(/\r?\n/).sort(), [
+      'gateway/skill-service/manifest.json', `gateway/skill-service/${file}`,
+    ].sort());
   });
   await check('new staging during validation is preserved and stops the publisher', async f => {
     await f.edit(); const result = await f.publish();
