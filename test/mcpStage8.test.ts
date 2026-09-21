@@ -446,7 +446,7 @@ test("managed skills preserve the OCR recovery, later visual-review, and finaliz
   assert.match(sourceSummary, /valid waiver requires only the corpus description/);
   assert.match(sourceSummary, /Embedding selection belongs to Embedding/);
   assert.match(sourceSummary, /descriptive Markdown heading in source order/);
-  assert.match(sourceSummary, /Include all contexts known during initial processing here/);
+  assert.match(sourceSummary, /Include all initially known contexts without repeating the source map or the same content/);
   assert.match(sourceSummary, /Project Subject changes after initial completion/);
   assert.match(sourceSummary, /Read the original through its source-review route/);
   assert.doesNotMatch(resolveUnclear, /editorlm_get_source_unresolved_pages/);

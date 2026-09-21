@@ -210,7 +210,9 @@ def run_tesseract(command, tessdata, arguments, cwd=None):
         return _invoke_tesseract(command, tessdata, arguments, cwd)
     temporary_root = Path(cwd or Path.cwd()) / ".editorlm" / "tmp"
     temporary_root.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="ocr-", dir=temporary_root) as temporary:
+    # Windows may briefly retain a handle after Tesseract exits. Cleanup must
+    # not replace the engine's result/error; orientation failures are recoverable.
+    with tempfile.TemporaryDirectory(prefix="ocr-", dir=temporary_root, ignore_cleanup_errors=True) as temporary:
         stage = Path(temporary)
         if len(str(stage / "input.png")) >= 240:
             raise RuntimeError("The project path is too long for the installed Windows OCR engine. Use a shorter project path.")

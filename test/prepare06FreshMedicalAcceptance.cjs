@@ -57,6 +57,8 @@ sys.stdout.buffer.write(json.dumps(r,ensure_ascii=False).encode('utf-8'))`, path
   await fs.writeFile(path.join(tmp, 'prompt-fresh.txt'), prompt);
   await fs.writeFile(path.join(tmp, '06-fresh-prepared.json'), JSON.stringify({ root, label, privateData: true,
     createdAt: new Date().toISOString(), catalog: manifest.skillCatalogRevision, sources,
+    clientVersion: require('../package.json').version,
+    ocrToolSha256: digest(await fs.readFile(path.join(root, '.editorlm/tools/ocr-source.py'))),
     subjectSha256: digest(await fs.readFile(path.join(root, 'work/PROJECT_SUBJECT.md'))),
     guidanceSha256: digest(stdout), promptSha256: digest(prompt), freshOriginalsOnly: true,
     limitations: ['Controlled guidance/account bridge, not authenticated deployment acceptance.', 'No embedding-provider calls; count agent usage separately.', 'Compare model wall times only when runs do not overlap.'] }, null, 2));

@@ -1,6 +1,6 @@
 # Managed guidance inventory — joint release 06
 
-Measured locally on 22 September 2026: client 2.5.0, catalog 158, workflow 1.0.24. This is a release-candidate measurement, not deployment acceptance. Historical [original inventory](Skills_Size_Inventory.md) and the [approved proposal](Skills_Size_Inventory_06_Proposal.md) remain separate snapshots.
+Measured locally on 22 September 2026: client 2.5.1, catalog 158, workflow 1.0.24. This is a release-candidate measurement, not deployment acceptance. Historical [original inventory](Skills_Size_Inventory.md) and the [approved proposal](Skills_Size_Inventory_06_Proposal.md) remain separate snapshots.
 
 ## Method and identity
 
@@ -16,7 +16,7 @@ Both native representations were measured through the actual MCP stdio transport
 
 | Host | Responses | Largest measured response | Conservative maximum including reserve | Limit | Conservative headroom |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| codex | 25 | 1919 | 2372 | 9500 | 7128 (75.0%) |
+| codex | 25 | 1921 | 2372 | 9500 | 7128 (75.0%) |
 | claude-code | 25 | 3627 | 4542 | 9500 | 4958 (52.2%) |
 
 The complete 30-tool MCP definition catalog is **11,488 tokens**, versus the preserved 10,159-token baseline (+1,329; 13.1%). This catalog is separate from the 9,500-token response limit. These transport checks passed inside the broader run recorded in [verification](06_Implementation_Verification.md); they do not themselves establish agent behavior or installed-editor acceptance.

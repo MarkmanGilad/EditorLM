@@ -13,6 +13,42 @@ def artifacts(root):
 
 
 class RoutePreservationTests(unittest.TestCase):
+    def test_windows_staging_cleanup_does_not_mask_success_or_engine_failure(self):
+        for engine_fails in (False, True):
+            with self.subTest(engine_fails=engine_fails), reviewed_ocr_fixture() as (root, source, relative, registry, ocr, *_):
+                original = source.read_bytes()
+                output = root / '.editorlm/processed' / ('long-output-' + 'x' * 150) / ('y' * 80)
+                output.parent.mkdir(parents=True, exist_ok=True)
+                self.assertGreater(len(str(output)), 260)
+                for suffix in ('.txt', '.tsv'):
+                    output.with_suffix(suffix).write_text('previous bytes', encoding='utf-8')
+
+                def invoke(command, tessdata, arguments, cwd):
+                    self.assertEqual(Path(cwd).resolve().parent, (root / '.editorlm/tmp').resolve())
+                    if engine_fails:
+                        raise RuntimeError('Tesseract OCR failed: orientation unavailable')
+                    for suffix in ('.txt', '.tsv'):
+                        (Path(cwd) / ('output' + suffix)).write_text('recognized output', encoding='utf-8')
+                    return subprocess.CompletedProcess(command, 0, 'recognized output', '')
+
+                def denied(directory, onexc):
+                    self.assertEqual(Path(directory).resolve().parent, (root / '.editorlm/tmp').resolve())
+                    onexc(ocr.os.unlink, str(Path(directory) / 'input.png'), PermissionError('sharing violation'))
+
+                with patch.object(ocr.sys, 'platform', 'win32'), patch.object(ocr, '_invoke_tesseract', side_effect=invoke), \
+                        patch('tempfile._shutil.rmtree', side_effect=denied), \
+                        patch('tempfile._os.unlink', side_effect=PermissionError('sharing violation')):
+                    arguments = [str(source), str(output), '-l', 'eng']
+                    if engine_fails:
+                        with self.assertRaisesRegex(RuntimeError, '^Tesseract OCR failed: orientation unavailable$'):
+                            ocr.run_tesseract(['unused'], root, arguments, root)
+                    else:
+                        self.assertEqual(ocr.run_tesseract(['unused'], root, arguments, root).returncode, 0)
+                self.assertEqual(source.read_bytes(), original)
+                for suffix in ('.txt', '.tsv'):
+                    self.assertEqual(output.with_suffix(suffix).read_text(encoding='utf-8'),
+                                     'previous bytes' if engine_fails else 'recognized output')
+
     def test_registered_metadata_is_not_mistaken_for_existing_canonical_text(self):
         with reviewed_ocr_fixture(publish_review=False) as (root, source, relative, registry, ocr, *_):
             record = registry['sources'][relative]
