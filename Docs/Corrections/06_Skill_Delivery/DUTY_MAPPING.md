@@ -421,3 +421,16 @@
 נקודה 2 בשיחת האישור נסגרה בהחלטת המשתמש מ־21.09.2026: הפניה מרפרנס לרפרנס משותף מותרת תחת אותה ליבה המצהירה עליו; 06A עודכן והוראת הטעינה בסיכום הרפואי נשמרה. נקודה 3 הושלמה באישור המשתמש: מלאי `o200k_base` מעודכן לכל 38 הנכסים, וכל ליבה ורפרנס עומדים בתקציב; המניין סונכרן ל־14 ליבות ו־14 מעטפות. השלמות MCP, ניווט תקנות, חבילת ראיות ורצפות תאימות שכבר מתוכננות ב־06A/06B נשארות עבודת מימוש ובדיקות, ולא החלטות מוצר חדשות במסמך זה.
 
 User-approved clarification (2026-09-21): Medical Committee Argument adds “Preserve uncertainty and chronology; undated findings do not establish persistence.” after the summary-reuse rule. This follows a native-agent regression; proposal and production bytes match. No new medical or legal assessment rule is inferred.
+
+## Approved summary ownership clarifications — 22 September 2026
+
+The user approved the following refinements after inspecting the Osmo duplication. These replace the earlier mapping's detailed-content obligation for the general part; they do not remove source coverage or citation requirements.
+
+| Duty | Current owner and disposition |
+| --- | --- |
+| General source summary | Source Summary maps structure and locations, with a brief description of each division. Detailed content belongs in the context summary. |
+| Initial context summary | Source Summary retains all initially known contexts and the relevant content, without repeating the source map or the same content. |
+| Approved medical source summaries | GENERAL_SUMMARY remains a source map. Detailed medical content belongs in MEDICAL_EVIDENCE; the existing prohibition on an additional medical context section/file and the reciprocal document navigation remain. |
+| Topic-focused medical records | Medical Evidence Classification now says: “Under each relevant topic, summarize only the document’s findings and context relevant to that topic.” Facts relevant to several topics may still appear in each. |
+
+The exact approved proposal and production bodies match. Native follow-up evidence and remaining release gates are recorded in [implementation verification](../06_Implementation_Verification.md). The later Evidence Packet wording experiment remains unapproved and is not part of this mapping or the production body.
