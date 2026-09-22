@@ -3,7 +3,7 @@
 -- Opens beta signup and its 2M-token grant. No account, role, credit, package,
 -- schema, provider setting, payment setting or daily/weekly cap is changed.
 -- Refuses existing users and any replay, including after a later kill switch.
--- Pin refreshed for the reviewed offline generator including 2.2.0; never rerun on the live beta.
+-- Pin refreshed for the reviewed offline generator including 2.3.1; never rerun on the live beta.
 begin;
 set local lock_timeout = '5s';
 set local statement_timeout = '15s';
@@ -16,7 +16,7 @@ begin
   end if;
   perform pg_advisory_xact_lock(hashtextextended('editorlm-first-beta-activation-v1', 0));
   if not exists(select 1 from editorlm_private.baseline_installation
-      where source_sha256 = '36a9841293847c309fd24897f02947a843c83004b5a21a0bc58d3e0a6a402c5c') then
+      where source_sha256 = '48433c141130e8111e867e19df95fb7f1601d78d582427098fd6db252c897e4e') then
     raise exception 'beta_activation_baseline_mismatch';
   end if;
   if exists(select 1 from editorlm_private.admin_operation_receipts

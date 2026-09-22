@@ -10,8 +10,13 @@ const passages={
  calibration:'במכשיר K-17 נמדדו 9 יחידות ב־1.8.2026 ו־15 יחידות ב־2.8.2026: הפרש של 6 יחידות. אי־ודאות המדידה היא 0.2 יחידות וטמפרטורת החדר 22 מעלות צלזיוס. נבדק רק המכשיר הזה ונערך ניסוי יחיד; הדוח אינו מבסס חזרתיות ואי אפשר להחיל את התוצאות על מכשירים שלא נבדקו.'
 };
 (async()=>{
- const base=JSON.parse(await fs.readFile(path.join(home,'07-native-acceptance.json'))),previous=JSON.parse(await fs.readFile(path.join(home,'07-native-anchors.json')));
- const oldGuidance=await fs.readFile(path.join(previous.root,'.editorlm/tmp/host-guidance.json'));
+ const base=JSON.parse(await fs.readFile(path.join(home,'07-native-acceptance.json')));
+ const labels=(process.env.EDITORLM_ANCHOR_LABELS||'explicit-1,explicit-2').split(',');
+ let oldGuidance;
+ if(labels.includes('previous')){
+  const previous=JSON.parse(await fs.readFile(path.join(home,'07-native-anchors.json')));
+  oldGuidance=await fs.readFile(path.join(previous.root,'.editorlm/tmp/host-guidance.json'));
+ }
  const env={...process.env,PYTHONPATH:path.join(home,'skill-service-deps'),TIKTOKEN_CACHE_DIR:path.join(home,'tokenizer-cache')};
  const {stdout}=await exec('python',['-B','-c',`import sys,json
 sys.path.insert(0,sys.argv[1]);from skill_store import SkillStore
@@ -22,7 +27,6 @@ r={'workflow':p(s.load_project_workflow({'editorlm.core'},'codex')),'skills':{n:
 sys.stdout.buffer.write(json.dumps(r,ensure_ascii=False).encode('utf-8'))`,path.join(repo,'gateway/skill-service')],{env,windowsHide:true,maxBuffer:4e6});
  const prompt=await fs.readFile(path.join(base.root,'.editorlm/tmp/prompt-draft.txt'),'utf8');state.promptSha256=hash(prompt);
  const sr=require('../out/src/sources/sourceRegistry.js'),{ManagedToolService}=require('../out/src/tools/managedToolService.js');
- const labels=(process.env.EDITORLM_ANCHOR_LABELS||'previous,explicit-1,explicit-2').split(',');
  for(const label of labels){
   const root=path.join(home,'plan14-host-codex-06-linkanchors07-'+label+'-'+Date.now().toString(36));await fs.mkdir(root);await exec('git',['init','--quiet',root]);
   for(const name of ['sources','.editorlm','.agents','AGENTS.md'])await fs.cp(path.join(base.root,name),path.join(root,name),{recursive:true,filter:src=>!src.startsWith(path.join(base.root,'.editorlm/tmp'))&&src!==path.join(base.root,'.editorlm/WORK_LOG.md')});

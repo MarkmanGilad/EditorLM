@@ -18,7 +18,7 @@ This chapter records why the book can be used as the current-state entry point: 
 
 ## Verified snapshot
 
-Client 2.5.3/catalog 162 implement lean source summaries and shared link lookup. Local checks and packaging are recorded in [07 verification](../Corrections/07_Implementation_Verification.md); publication is pending. The previously installed client remains 2.5.1 until the user installs the replacement. Historical release evidence remains below.
+Client 2.5.3/catalog 162 implement lean source summaries and shared link lookup. Local checks, authenticated production acceptance and Windows publication are recorded in [07 verification](../Corrections/07_Implementation_Verification.md). The previously installed client remains 2.5.1 until the user installs the replacement. Historical release evidence remains below.
 
 | Fact | Current evidence |
 | --- | --- |
@@ -345,7 +345,7 @@ Catalog 160 publication verified at 2026-09-21T23:34:29.723191+00:00: commit `68
 
 Catalog 162 / Workflow 1.0.26 implement approved plan 07. Summary creation no longer resolves original links; current summaries are reused, and the shared source-reference guidance resolves missing user-facing links in compact mode. Passage-start/end discretion remains. Source-summary refresh does not update existing work documents. MCP descriptions align summary reading and endpoint selection; tool behavior and validation remain unchanged. No migration change or Osmo evaluation is included.
 
-Local tests, native short-document acceptance, complete response budgets and publication status: [07 verification](../Corrections/07_Implementation_Verification.md). The verified Windows candidates reuse the existing signed capabilities and viewers.
+Local tests, native short-document acceptance, complete response budgets and publication status: [07 verification](../Corrections/07_Implementation_Verification.md). The published Windows pair reuses the existing signed capabilities and viewers. Catalog 162 and Workflow 1.0.26 passed authenticated exact-content checks; service/accounts CI passed. The final two native writing trials used endpoints only, with zero canonical rereads and preserved findings.
 
 - `editorlm-2.5.3.vsix`: 19,895,852 bytes; SHA-256 `2cfb5252bfe8e007ef6a761b65377439590aa71d85965646d2a6ccdf87e79a02`.
 - `EditorLM-Setup-2.5.3.exe`: 31,604,751 bytes; SHA-256 `f1ee78759c7a221bb686142822db6a4f776788f156a0e48e0499a5bbbcd495ea`.
@@ -371,6 +371,14 @@ At the owner's request, local macOS base-package work resumed. This is a tested 
 
 Local evidence: `output/macos-2.5.4-tests.log`, `output/macos-2.5.4-dpapi.log`, `output/macos-2.5.4-rerun-unrestricted.log`, `output/macos-2.5.4-focused.log`, `output/macos-2.5.4-package-verification.json`, and `output/macos-capabilities-2.3.1-verification.json`.
 
+
+### 2.5.4 capability publication — 22 September 2026
+
+The owner separately approved publication after local preparation. This entry supersedes the earlier unpublished status, without claiming native Mac acceptance. [PR #8](https://github.com/MarkmanGilad/EditorLM/pull/8) merged as `4d84fcb4d38807271829054765768594c311d5e8`. Both PR workflows and both main workflows passed ([service](https://github.com/MarkmanGilad/EditorLM/actions/runs/35736602217), [accounts](https://github.com/MarkmanGilad/EditorLM/actions/runs/35736602399)). CI required adding the retained 2.3.1 assets to the offline inventory and refreshing its reviewed fingerprint; no baseline, activation or reset SQL was run against production.
+
+Render's existing after-CI auto-deploy made that exact commit Live as `dep-dap8j03rjlhs73fdkeq0`. Only then was the verified immutable publication SQL applied. All five 2.3.1 rows are published, and the old 2.2.0 hashes remain unchanged. At `2026-09-22T13:59:38.253Z`, the installed test client's authenticated catalog returned all 20 retained releases; every declaration matched its locally verified signature, including the five new releases. The real server resolver, run locally on those authenticated declarations, selected 2.2.0 for Windows client 2.5.3, 2.3.1 for Windows client 2.5.4, and core plus both providers 2.3.1 for both Mac architectures. Medical/OCR remained unavailable on Mac. This is catalog/resolver verification, not native Mac execution. `/healthz` returned `ok`, catalog 162, dataset 1.0.1. Evidence: `output/macos-publication-live-verification.json`.
+
+The installer remains `release/candidates/EditorLM-Setup-2.5.4-macOS.zip` with the hash above; the promoted Windows pair remains 2.5.3. The version difference reflects successive builds in one product sequence, not separate platform version schemes. Next: native Mac installation and host/MCP acceptance.
 
 ## 2.5.5 Windows installation usability candidate — 22 September 2026
 
