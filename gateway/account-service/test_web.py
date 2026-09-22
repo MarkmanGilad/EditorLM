@@ -54,7 +54,7 @@ class WebTests(unittest.TestCase):
         self.client.get("/auth/complete", params={"state": self.state, "code": "test-provider-code"})
         view = self.client.get("/auth/complete/view")
         self.assertIn('lang="he" dir="rtl"', view.text)
-        self.assertIn("פתיחת EditorLM", view.text)
+        self.assertIn("השלמת ההתחברות ב־EditorLM", view.text)
         self.assertEqual(view.text.count("<button"), 1)
 
     def test_desktop_handoff_has_localized_next_step_without_premature_success(self):
@@ -67,7 +67,7 @@ class WebTests(unittest.TestCase):
                 self.assertIn('src="/assets/desktop-handoff.js" defer', view.text)
                 self.assertIn('method="post" action="/auth/complete/open"', view.text)
                 self.assertIn('data-next-title="' + ("המשך בהתקנה בתוך VS Code" if locale == "he" else "Continue setup in VS Code"), view.text)
-                self.assertIn("פתיחת EditorLM שוב" if locale == "he" else "Open EditorLM again", view.text)
+                self.assertIn("ניסיון נוסף להשלמת ההתחברות" if locale == "he" else "Try completing sign-in again", view.text)
                 self.assertNotIn("You’re signed in", view.text)
                 self.assertNotIn("התחברת בהצלחה", view.text)
                 self.assertNotIn("test-provider-code", view.text)
