@@ -18,11 +18,11 @@ This chapter records why the book can be used as the current-state entry point: 
 
 ## Verified snapshot
 
-The table describes the published 2.5.1 installer and deployed managed service. Remaining installed-client acceptance is tracked in [06 verification](../Corrections/06_Implementation_Verification.md); historical published-release evidence remains below.
+The table describes the published and user-installed 2.5.1 client and deployed managed service. Authenticated installed-client guidance and regulatory navigation passed; native setup still reports a pending host reload. Exact scope and quality limitations are tracked in [06 verification](../Corrections/06_Implementation_Verification.md); historical published-release evidence remains below.
 
 | Fact | Current evidence |
 | --- | --- |
-| Extension version | `package.json` = 2.5.1; published Windows installer with setup preflight, authenticated installer promotion and Windows OCR cleanup correction; user installation acceptance pending |
+| Extension version | `package.json` = 2.5.1; published Windows installer with setup preflight, authenticated installer promotion and Windows OCR cleanup correction; user installation confirmed and authenticated guidance/navigation smoke passed; setup UI completion still pending |
 | Managed skill catalog | `gateway/skill-service/manifest.json`: catalog 160, workflow 1.0.24, fourteen cores and seven explicit references; catalog, workflow and cores require client 2.4.5; Tool Guide retired |
 | Managed skills | `gateway/skill-service/skills/`: corpus, document-review, draft, embedding, evidence-assessment, evidence-packet, finalize, medical-committee-argument, medical-evidence-classification, plan, project-subject, source-acquisition, source-processing, source-summary |
 | MCP surface | `src/mcp/server.ts`: 25 `editorlm_*` tools plus `get_skill`, `get_skill_reference`, `get_project_workflow`, `semantic_search_sources`, and optional `search_impairment_schedule` — 30 with medical, 29 without |
