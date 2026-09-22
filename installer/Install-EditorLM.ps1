@@ -121,7 +121,7 @@ function Set-WelcomeFailure([string]$FailedStep, [string]$ErrorMessage) {
 }
 
 function Install-EditorLmNodeRuntime {
-  Publish-InstallerStatus -Message 'Preparing and verifying the private Node runtime'
+  Publish-InstallerStatus -Message 'Preparing and verifying the private Node runtime' -InstallDirectory (Join-Path $env:LOCALAPPDATA "EditorLM\runtime\node")
   & $runtimePython (Join-Path $PSScriptRoot "install-node-runtime.py") --manifest (Join-Path $PSScriptRoot "node-runtime-manifest.json") --runtime-root (Join-Path $env:LOCALAPPDATA "EditorLM\runtime\node")
   if ($LASTEXITCODE -ne 0) { throw "The verified private Node runtime could not be installed. Release metadata may be unavailable." }
 }
@@ -148,7 +148,7 @@ function Install-EditorLmPythonRuntime {
     $pythonLogDirectory = Join-Path $env:LOCALAPPDATA "EditorLM\logs"
     New-Item -ItemType Directory -Path $pythonLogDirectory -Force | Out-Null
     $pythonLog = Join-Path $pythonLogDirectory ("python-$pythonVersion-" + [Guid]::NewGuid().ToString("N") + ".log")
-    Publish-InstallerStatus -Message "Installing Python $pythonVersion" -ActivityPath $pythonLog
+    Publish-InstallerStatus -Message "Installing Python $pythonVersion" -ActivityPath $pythonLog -InstallDirectory (Join-Path $env:LOCALAPPDATA "Programs\Python\Python312")
     $pythonSetup = Start-Process -FilePath $pythonSetupPath -ArgumentList @(
       "/quiet",
       "/log",
@@ -175,7 +175,7 @@ function Install-EditorLmPythonRuntime {
     if (-not $bootstrapPython) {
       throw "Python $pythonVersion setup completed, but its interpreter could not be located."
     }
-    Publish-InstallerStatus -Message "Creating EditorLM's isolated Python environment"
+    Publish-InstallerStatus -Message "Creating EditorLM's isolated Python environment" -InstallDirectory $runtimeRoot
     if (Test-Path -LiteralPath $runtimeRoot) {
       Remove-Item -LiteralPath $runtimeRoot -Recurse -Force
     }
@@ -185,7 +185,7 @@ function Install-EditorLmPythonRuntime {
     }
   }
 
-  Publish-InstallerStatus -Message 'Installing local document-processing libraries (Python packages)'
+  Publish-InstallerStatus -Message 'Installing local document-processing libraries (Python packages)' -InstallDirectory $runtimeRoot
   & $runtimePython -m pip install --disable-pip-version-check --no-warn-script-location --requirement $runtimeRequirements
   if ($LASTEXITCODE -ne 0) {
     throw "EditorLM's private Python package installation failed with exit code $LASTEXITCODE."
@@ -276,7 +276,7 @@ function Install-EditorLmOcrRuntime {
       Remove-Item -LiteralPath $resolvedRuntime -Recurse -Force
     }
 
-    Publish-InstallerStatus -Message "Installing OCR runtime (Tesseract $tesseractVersion)"
+    Publish-InstallerStatus -Message "Installing OCR runtime (Tesseract $tesseractVersion)" -InstallDirectory $tesseractRuntimeRoot
     # This vendor package uses NSIS. /D must be the final, unquoted argument.
     $ocrSetup = Start-Process -FilePath $ocrInstallerPath -ArgumentList @(
       "/S",
@@ -285,7 +285,7 @@ function Install-EditorLmOcrRuntime {
     if ($ocrSetup.ExitCode -ne 0) {
       throw "EditorLM's OCR runtime setup ended with exit code $($ocrSetup.ExitCode)."
     }
-    Publish-InstallerStatus -Message 'Installing English and Hebrew OCR language data'
+    Publish-InstallerStatus -Message 'Installing English and Hebrew OCR language data' -InstallDirectory $tesseractRuntimeRoot
     Install-EditorLmOcrLanguageData
     if (-not (Test-EditorLmOcrRuntime)) {
       throw "EditorLM's OCR runtime or its English/Hebrew language data could not be verified."
@@ -331,7 +331,7 @@ function Install-EditorLmPdfRenderer {
   $rendererLogDirectory = Join-Path $env:LOCALAPPDATA 'EditorLM\logs'
   New-Item -ItemType Directory -Path $rendererLogDirectory -Force | Out-Null
   $rendererLog = Join-Path $rendererLogDirectory "libreoffice-$libreOfficeVersion.log"
-  Publish-InstallerStatus -Message 'Installing LibreOffice for PDF export. Approve the Windows permission prompt if shown.' -ActivityPath $rendererLog
+  Publish-InstallerStatus -Message 'Installing LibreOffice for PDF export. Approve the Windows permission prompt if shown.' -ActivityPath $rendererLog -InstallDirectory (Join-Path $env:ProgramFiles "LibreOffice")
   try {
     $rendererSetup = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\msiexec.exe') -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ArgumentList (
       '/i "' + $msiPath + '" /qn /norestart /L*v "' + $rendererLog + '" REGISTER_NO_MSO_TYPES=1 QUICKSTART=0 REBOOT=ReallySuppress'
@@ -368,7 +368,7 @@ function Install-EditorLmPandocRuntime {
       throw "The downloaded Pandoc runtime failed its integrity check."
     }
     if (Test-Path -LiteralPath $extractRoot) { Remove-Item -LiteralPath $extractRoot -Recurse -Force }
-    Publish-InstallerStatus -Message "Extracting and verifying Pandoc $pandocVersion"
+    Publish-InstallerStatus -Message "Extracting and verifying Pandoc $pandocVersion" -InstallDirectory $extractRoot
     Expand-Archive -LiteralPath $archivePath -DestinationPath $extractRoot -Force
     $extractedRuntime = Join-Path $extractRoot "pandoc-$pandocVersion"
     $extractedExecutable = Join-Path $extractedRuntime "pandoc.exe"
@@ -571,7 +571,7 @@ function Invoke-VsCodeCliCapture([string]$CodeCommand, [string[]]$Arguments) {
 }
 
 function Install-ProfileExtension([string]$CodeCommand, [string]$Extension, [string]$DisplayName, [switch]$Force) {
-  Publish-InstallerStatus -Message "Installing VS Code extension: $DisplayName"
+  Publish-InstallerStatus -Message "Installing VS Code extension: $DisplayName" -InstallDirectory (Join-Path $env:USERPROFILE ".vscode\extensions")
   $installArguments = @(
     "--profile", $editorLmProfile,
     "--install-extension", $Extension,
@@ -690,10 +690,15 @@ if ($RuntimeOnly) {
   # Runtime-only repair runs never touch a VS Code window or the welcome
   # file: nothing would ever display it, so writing it would just be stale
   # state left on disk.
+  Set-InstallerStep 1 5 'Preparing PythonRuntime'
   Install-EditorLmPythonRuntime
+  Set-InstallerStep 2 5 'Preparing NodeRuntime'
   Install-EditorLmNodeRuntime
+  Set-InstallerStep 3 5 'Preparing OcrRuntime'
   Install-EditorLmOcrRuntime
+  Set-InstallerStep 4 5 'Preparing PandocRuntime'
   Install-EditorLmPandocRuntime
+  Set-InstallerStep 5 5 'Preparing PdfRenderer'
   Install-EditorLmPdfRenderer
   Write-Host "EditorLM private runtime installation completed."
   if ($LogPath) {
@@ -715,6 +720,7 @@ if (-not (Test-Path -LiteralPath $officeVsix -PathType Leaf)) { throw "Bundled O
 $codeCommand = $null
 $currentStepName = "Preparing your EditorLM workspace"
 try {
+  Set-InstallerStep 1 13 'Preparing VS Code'
   Set-WelcomeContent -CompletedSteps @() -CurrentStep $currentStepName -PendingSteps @(
     "Preparing local processing tools (Python, OCR)",
     "Installing supporting extensions",
@@ -732,7 +738,7 @@ try {
       throw "The downloaded VS Code installer does not have a valid Windows signature."
     }
 
-    Publish-InstallerStatus -Message 'Installing VS Code'
+    Publish-InstallerStatus -Message 'Installing VS Code' -InstallDirectory (Join-Path $env:LOCALAPPDATA "Programs\Microsoft VS Code")
     $setup = Start-Process -FilePath $setupPath -ArgumentList "/VERYSILENT", "/MERGETASKS=!runcode" -Wait -PassThru
     if ($setup.ExitCode -ne 0) {
       throw "VS Code setup ended with exit code $($setup.ExitCode)."
@@ -751,12 +757,18 @@ try {
     "Opening EditorLM"
   )
 
+  Set-InstallerStep 2 13 'Preparing Python and document libraries'
   Install-EditorLmPythonRuntime
+  Set-InstallerStep 3 13 'Preparing OCR and languages'
   Install-EditorLmOcrRuntime
+  Set-InstallerStep 4 13 'Preparing Node runtime'
   Install-EditorLmNodeRuntime
+  Set-InstallerStep 5 13 'Preparing Pandoc'
   Install-EditorLmPandocRuntime
+  Set-InstallerStep 6 13 'Preparing LibreOffice'
   Install-EditorLmPdfRenderer
 
+  Set-InstallerStep 7 13 'Configuring VS Code profile'
   $profileExistedBeforeInstall = Test-EditorLmProfile $codeCommand
   if (-not $profileExistedBeforeInstall) {
     # Create the named profile only after runtime preparation has completed.
@@ -777,13 +789,16 @@ try {
     "Preparing local processing tools (Python, OCR)"
   ) -CurrentStep $currentStepName -PendingSteps @("Installing EditorLM extensions", "Opening EditorLM")
 
+  Set-InstallerStep 8 13 'Installing Print'
   foreach ($dependency in @(
     @{ Id = "pdconsec.vscode-print"; Name = "Print" }
   )) {
     Install-ProfileExtension $codeCommand $dependency.Id $dependency.Name -Force
   }
 
+  Set-InstallerStep 9 13 'Installing document editor'
   Install-ProfileExtension $codeCommand $rtfVsix "EditorLM RTF Markdown Editor" -Force
+  Set-InstallerStep 10 13 'Installing Office viewer'
   Install-ProfileExtension $codeCommand $officeVsix "EditorLM Office Viewer" -Force
   Assert-ProfileExtensionVersion $codeCommand "editorlm.office-open-xml-viewer" "0.86.5"
 
@@ -796,10 +811,12 @@ try {
     "Installing supporting extensions"
   ) -CurrentStep $currentStepName -PendingSteps @("Opening EditorLM")
 
+  Set-InstallerStep 11 13 'Installing EditorLM'
   Initialize-EditorLmActivationRequest
   Install-ProfileExtension $codeCommand $vsixFiles[0].FullName "EditorLM from $($vsixFiles[0].Name)" -Force
   Remove-LegacyProfileExtension $codeCommand "silurus.office-open-xml-viewer"
 
+  Set-InstallerStep 12 13 'Verifying extensions'
   $currentStepName = "Verifying the installed extensions"
   Publish-InstallerStatus -Message $currentStepName
   $listResult = Invoke-VsCodeCliCapture $codeCommand @("--profile", $editorLmProfile, "--list-extensions")
@@ -814,6 +831,7 @@ try {
     }
   }
 
+  Set-InstallerStep 13 13 'Opening EditorLM and waiting for approval'
   $currentStepName = "Opening EditorLM"
   Set-WelcomeContent -CompletedSteps @(
     "Preparing your EditorLM workspace",

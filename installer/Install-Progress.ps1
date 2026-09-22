@@ -1,10 +1,22 @@
+$script:InstallerStep = 0
+$script:InstallerStepTotal = 0
+function Set-InstallerStep {
+  param([int]$Step, [int]$Total, [string]$Message)
+  if ($Step -lt 1 -or $Step -gt $Total) { throw 'Invalid installer step.' }
+  $script:InstallerStep = $Step
+  $script:InstallerStepTotal = $Total
+  Publish-InstallerStatus -Message $Message
+}
+
 # Shared by the worker and its read-only progress supervisor. ASCII for PS 5.1.
 function Publish-InstallerStatus {
-  param([string]$Message, [string]$DownloadPath = '', [string]$ActivityPath = '', [switch]$Waiting, [long]$WindowHandle = 0, [long]$DownloadTotalBytes = -1)
+  param([string]$Message, [string]$DownloadPath = '', [string]$ActivityPath = '', [switch]$Waiting, [long]$WindowHandle = 0, [long]$DownloadTotalBytes = -1, [string]$InstallDirectory = '')
   Write-Host $Message
   if (-not $ProgressPath) { return }
   $record = @{
     message = $Message; downloadPath = $DownloadPath; activityPath = $ActivityPath; waiting = [bool]$Waiting
+    installDirectory = $InstallDirectory
+    step = $script:InstallerStep; totalSteps = $script:InstallerStepTotal
     downloadTotalBytes = $DownloadTotalBytes
     changed = [DateTime]::UtcNow.ToString('o'); windowHandle = $WindowHandle
   } | ConvertTo-Json -Compress
@@ -17,7 +29,7 @@ function Publish-InstallerStatus {
 }
 
 function Get-InstallerProgressText {
-  param([string]$Message, [int]$ElapsedSeconds, [int]$QuietSeconds, [long]$DownloadBytes = -1, [bool]$Waiting = $false, [long]$DownloadTotalBytes = -1, [string]$Component = '')
+  param([string]$Message, [int]$ElapsedSeconds, [int]$QuietSeconds, [long]$DownloadBytes = -1, [bool]$Waiting = $false, [long]$DownloadTotalBytes = -1, [string]$Component = '', [int]$Step = 0, [int]$TotalSteps = 0, [string]$FileProgress = '')
   # A heartbeat means the supervisor is alive, not that the worker is advancing.
   $detail = 'Elapsed: {0}m {1}s' -f [int][Math]::Floor($ElapsedSeconds / 60), ($ElapsedSeconds % 60)
   if ($DownloadBytes -ge 0) {
@@ -26,6 +38,7 @@ function Get-InstallerProgressText {
       $detail += ' / {0:N1} MB ({1}%)' -f ($DownloadTotalBytes / 1MB), [int][Math]::Floor(100.0 * $DownloadBytes / $DownloadTotalBytes)
     }
   }
+  if ($FileProgress) { $detail += ' | ' + $FileProgress }
   if ($Component) { $detail += ' | Component: ' + $Component }
   if ($Waiting) { $warning = 'ACTION REQUIRED IN VS CODE: Click Restricted Mode, choose Trust, then confirm. Installation continues only after approval.' }
   elseif ($DownloadBytes -ge 0 -and $QuietSeconds -ge 120) {
@@ -34,6 +47,7 @@ function Get-InstallerProgressText {
   # Only trusted status text is sent to the UI, never arbitrary child log lines.
   $safeMessage = ($Message -replace '[\r\n\x00-\x1f]', ' ')
   if ($safeMessage.Length -gt 240) { $safeMessage = $safeMessage.Substring(0, 240) }
+  if ($Step -gt 0 -and $TotalSteps -ge $Step) { $safeMessage = ('Step {0} of {1}: ' -f $Step, $TotalSteps) + $safeMessage }
   # A separate machine-readable signal lets the wizard yield to Trust prompts.
   # Do not infer focus policy from translated/user-visible status text.
   return @('EDITORLM_STATUS:' + $safeMessage; 'EDITORLM_DETAIL:' + $detail; 'EDITORLM_WARNING:' + $warning; 'EDITORLM_WAITING:' + [int]$Waiting)
@@ -106,6 +120,29 @@ function Get-InstallerActivitySignature {
   } catch { return '' }
 }
 
+# Counts files currently present, never calls this an installation percentage.
+# Skip reparse points so observation cannot leave the selected installation tree.
+function Get-InstallerFileProgress {
+  param([string]$Directory)
+  if (-not $Directory) { return '' }
+  $count = 0L; $bytes = 0L
+  $pending = New-Object 'System.Collections.Generic.Stack[string]'
+  $pending.Push($Directory)
+  try {
+    while ($pending.Count -gt 0) {
+      $current = $pending.Pop()
+      if (-not [IO.Directory]::Exists($current)) { continue }
+      if (([IO.File]::GetAttributes($current) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+      foreach ($entry in (Get-ChildItem -LiteralPath $current -Force -ErrorAction Stop)) {
+        if (($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+        if ($entry.PSIsContainer) { $pending.Push($entry.FullName) }
+        else { $count++; $bytes += $entry.Length }
+      }
+    }
+    return ('Files present: {0:N0} ({1:N1} MB)' -f $count, ($bytes / 1MB))
+  } catch { return 'File count temporarily unavailable' }
+}
+
 function Invoke-InstallerMonitor {
   param([string]$InstallerScript, [string]$InstallLog, [switch]$RuntimeOnly)
   $statusPath = Join-Path $env:TEMP ('EditorLM-progress-' + [Guid]::NewGuid().ToString('N') + '.json')
@@ -136,6 +173,8 @@ function Invoke-InstallerMonitor {
   $lastActivity = $started
   $lastSignature = ''; $lastLogSize = -1L; $lastDownloadSize = -1L
   $message = 'Starting installation'; $downloadPath = ''; $activityPath = ''; $lastExtraSignature = ''; $waiting = $false; $windowHandle = 0L; $downloadTotal = -1L
+  $installDirectory = ''; $fileProgress = ''; $nextFileScan = [DateTime]::MinValue
+  $step = 0; $totalSteps = 0
   $completed = $false
   try {
     do {
@@ -147,6 +186,10 @@ function Invoke-InstallerMonitor {
           if ($state.changed -ne $lastSignature) {
             $message = [string]$state.message; $downloadPath = [string]$state.downloadPath; $waiting = [bool]$state.waiting
             $activityPath = [string]$state.activityPath
+            $installDirectory = ''
+            if ($state.PSObject.Properties['installDirectory']) { $installDirectory = [string]$state.installDirectory }
+            $fileProgress = ''; $nextFileScan = [DateTime]::MinValue
+            if ($state.PSObject.Properties['step']) { $step = [int]$state.step; $totalSteps = [int]$state.totalSteps }
             $downloadTotal = -1L
             if ($state.PSObject.Properties['downloadTotalBytes']) { $downloadTotal = [long]$state.downloadTotalBytes }
             if ($state.PSObject.Properties['windowHandle']) { $windowHandle = [long]$state.windowHandle }
@@ -171,7 +214,11 @@ function Invoke-InstallerMonitor {
           if ($downloadSize -ne $lastDownloadSize) { $lastActivity = $now; $lastDownloadSize = $downloadSize }
         }
       } catch { } # Files may be replaced/deleted between observation and stat.
-      Get-InstallerProgressText -Message $message -ElapsedSeconds ([int]($now - $started).TotalSeconds) -QuietSeconds ([int]($now - $lastActivity).TotalSeconds) -DownloadBytes $downloadSize -DownloadTotalBytes $downloadTotal -Component (Get-InstallerComponent $activityPath) -Waiting $waiting | ForEach-Object { [Console]::WriteLine($_) }
+      if ($now -ge $nextFileScan) {
+        $fileProgress = Get-InstallerFileProgress $installDirectory
+        $nextFileScan = $now.AddSeconds(5)
+      }
+      Get-InstallerProgressText -Message $message -ElapsedSeconds ([int]($now - $started).TotalSeconds) -QuietSeconds ([int]($now - $lastActivity).TotalSeconds) -DownloadBytes $downloadSize -DownloadTotalBytes $downloadTotal -Component (Get-InstallerComponent $activityPath) -Step $step -TotalSteps $totalSteps -FileProgress $fileProgress -Waiting $waiting | ForEach-Object { [Console]::WriteLine($_) }
       if ($waiting -and $windowHandle -ne 0) { [Console]::WriteLine('EDITORLM_FOCUS:' + $windowHandle) }
     } until ($completed)
     $worker.WaitForExit()

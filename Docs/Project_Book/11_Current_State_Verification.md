@@ -494,3 +494,8 @@ Paired 2.5.12 EXE/macOS ZIP built successfully with the same verified VSIX; macO
 ### 2026-09-23: Sandbox crash isolation trial
 
 Repeated guest termination remained unexplained by the recent System/Application/Hyper-V events inspected on the host. The clean-test launcher now defaults to VGpu Disable, with an explicit Enable override retained, to isolate graphics acceleration as a possible cause. A fresh 2.5.12 snapshot configuration was validated and launched; WindowsSandboxServer/RemoteSession and vmmemWindowsSandbox were observed running. Full installation stability is not yet verified. Host accounts and server records were not changed.
+
+
+### 2026-09-23: 2.5.13 installation progress candidate
+
+Windows now numbers all 13 installation/verification phases (runtime repair has five); macOS labels its 12 phases. Windows samples files and bytes currently present in the configured destination every five seconds for VS Code, Python bootstrap/venv/packages, OCR, Node, Pandoc extraction, LibreOffice and extension installation. Counts include pre-existing files and are labeled Files present, never installation percent or newly installed files. Download totals retain response-byte measurements. Reparse points are skipped. Fifteen progress/Trust/profile/renderer checks and compilation passed; paired EXE/macOS ZIP and shared VSIX checks passed. Actual fresh-install counter behavior and native Mac acceptance remain pending.

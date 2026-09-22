@@ -34,6 +34,8 @@ test("installer progress distinguishes elapsed time, observed bytes, quiet perio
     if ($waiting[3] -ne 'EDITORLM_WAITING:1') { throw 'Missing user-action focus signal' }
     $unsafe = Get-InstallerProgressText -Message "line1\r\nline2" -ElapsedSeconds 0 -QuietSeconds 0
     if ($unsafe[0] -match '[\r\n]') { throw 'Multiline injection' }
+    $stepText = Get-InstallerProgressText -Message 'Installing VS Code' -ElapsedSeconds 10 -QuietSeconds 0 -Step 1 -TotalSteps 13
+    if ($stepText[0] -ne 'EDITORLM_STATUS:Step 1 of 13: Installing VS Code') { throw 'Missing numbered installation step' }
     Write-Output 'progress-format-passed'
   `);
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -142,6 +144,9 @@ test("component activity includes MSI sibling logs and same-size updates, exclud
       $child = Join-Path $root 'python-run_003_lib_JustForMe.log'
       if (Get-InstallerActivitySignature $main) { throw 'Missing file reported active' }
       [IO.File]::WriteAllText($main, 'main')
+      $filesText = Get-InstallerFileProgress $root
+      if ($filesText -notmatch 'Files present: 1 ') { throw 'Incorrect actual file count' }
+      if ($filesText -match '%') { throw 'Invented installation percent' }
       $first = Get-InstallerActivitySignature $main
       [IO.File]::WriteAllText((Join-Path $root 'other-run.log'), 'unrelated')
       if ((Get-InstallerActivitySignature $main) -ne $first) { throw 'Unrelated log counted' }

@@ -399,16 +399,22 @@ remove_legacy_profile_extension() {
   "$code_command" --profile "$EDITORLM_PROFILE" --uninstall-extension "$extension"
 }
 
+echo "Step 1 of 12: VS Code"
 VSCODE_APP="$(install_vscode_if_needed)"
 CODE_COMMAND="$VSCODE_APP/Contents/Resources/app/bin/code"
 set_welcome_content 0
 CURRENT_STEP="Preparing local processing tools"
 set_welcome_content 1
+echo "Step 2 of 12: Python and document libraries"
 install_python_runtime
+echo "Step 3 of 12: Node runtime"
 "$RUNTIME_PYTHON" "$SCRIPT_DIR/install-node-runtime.py" --manifest "$SCRIPT_DIR/node-runtime-manifest.json" --runtime-root "$APP_SUPPORT_ROOT/runtime/node"
+echo "Step 4 of 12: Pandoc"
 install_pandoc_runtime
+echo "Step 5 of 12: LibreOffice"
 install_libreoffice_renderer
 
+echo "Step 6 of 12: VS Code profile"
 PROFILE_EXISTED=0
 if "$CODE_COMMAND" --profile "$EDITORLM_PROFILE" --list-extensions >/dev/null 2>&1; then
   PROFILE_EXISTED=1
@@ -418,18 +424,23 @@ fi
 
 CURRENT_STEP="Installing supporting extensions"
 set_welcome_content 2
+echo "Step 7 of 12: Document editor"
 install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-rtf-3.3.5.vsix" "EditorLM RTF Markdown Editor" force
+echo "Step 8 of 12: Office viewer"
 install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-office-0.86.5.vsix" "EditorLM Office Viewer" force
 verify_profile_extension_version "$CODE_COMMAND" "editorlm.office-open-xml-viewer" "0.86.5"
+echo "Step 9 of 12: Print"
 install_profile_extension "$CODE_COMMAND" "pdconsec.vscode-print" "Print" force
 remove_legacy_profile_extension "$CODE_COMMAND" "imfing.office-viewer-vscode"
 
 CURRENT_STEP="Installing EditorLM"
 set_welcome_content 3
+echo "Step 10 of 12: EditorLM"
 initialize_editorlm_activation_request
 install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-$EDITORLM_VERSION.vsix" "EditorLM" force
 remove_legacy_profile_extension "$CODE_COMMAND" "silurus.office-open-xml-viewer"
 
+echo "Step 11 of 12: Verifying extensions"
 installed_extensions="$("$CODE_COMMAND" --profile "$EDITORLM_PROFILE" --list-extensions)"
 for required_extension in "editorlm.office-open-xml-viewer" "pdconsec.vscode-print" "editorlm.rtf-markdown-editor" "editorlm.editorlm"; do
   if ! printf '%s\n' "$installed_extensions" | /usr/bin/grep -Fxq "$required_extension"; then
@@ -438,6 +449,7 @@ for required_extension in "editorlm.office-open-xml-viewer" "pdconsec.vscode-pri
   fi
 done
 
+echo "Step 12 of 12: Opening EditorLM and waiting for approval"
 CURRENT_STEP="Opening EditorLM"
 set_welcome_content 4
 if [[ $PROFILE_EXISTED -eq 1 ]]; then
