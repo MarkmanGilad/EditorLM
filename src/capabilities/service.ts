@@ -18,6 +18,7 @@ import { atomicReplace } from "../shared/atomicReplace.js";
 import { installOwnedAsset, rollbackOwnedAssets, commitOwnedAssets, safeAssetTarget } from "./ownedAssets.js";
 import { pathToFileURL } from "node:url";
 import type { LawSourceRequest, ExtractedLawProvision } from "../impairmentSchedule/sourceExtractor.js";
+import { installationFailure, type InstallationFailure } from "../shared/installationDiagnostics.js";
 
 export interface CapabilityServiceOptions {
   root: string;
@@ -411,7 +412,7 @@ export class CapabilityService {
       if (component.type === "node-handler") requireContract(release.id === "medical.il-disability" && config?.handler === "medical-source-extractor" && config.asset?.endsWith(".js") && release.assets.some(asset => asset.path === config.asset), "capability_handler_unsupported");
     }
   }
-  private async apply(release: CapabilityRelease, cache: string, operationId: string, recordEffect?: (effect: string) => Promise<void>): Promise<{ restartRequired: boolean; externalEffects: string[]; pendingProvider?: AgentHost }> {
+  private async apply(release: CapabilityRelease, cache: string, operationId: string, recordEffect?: (effect: string) => Promise<void>): Promise<{ restartRequired: boolean; externalEffects: string[]; pendingProvider?: AgentHost; failure?: InstallationFailure }> {
     // Manager invokes a handler once per component; make each release application idempotent.
     const state = await readProjectCapabilities(this.options.project);
     const receiptPath = join(this.options.project, ".editorlm", "state", "capability-transactions", `${operationId}.json`);
@@ -447,7 +448,7 @@ export class CapabilityService {
           await atomicReplace(receiptPath, JSON.stringify(receipt));
           await writeProjectCapabilities(this.options.project, state);
           await refreshManagedProjectAssets(this.options.project, await readProjectLayoutVersion(this.options.project));
-          return { restartRequired: true, externalEffects: effects, pendingProvider: config.host };
+          return { restartRequired: true, externalEffects: effects, pendingProvider: config.host, failure: installationFailure(error, "applying") };
         }
         effects.push(`provider:${config.host}:configured-native-approval-pending`);
         if (!state.hosts.includes(config.host!)) state.hosts.push(config.host!);

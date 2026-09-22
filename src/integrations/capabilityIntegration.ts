@@ -29,6 +29,7 @@ import { homedir } from "node:os";
 import { accessTokenSubject } from "../gateway/accountIdentity.js";
 import { loadCapabilitySetupModel, readCapabilitySetupDefaults } from "../capabilities/setupDefaults.js";
 import { createPendingCapabilitySetup, readPendingCapabilitySetup, pendingSetupMatchesProject, type PendingCapabilitySetup } from "../capabilities/setupDraft.js";
+import { installationStep, installationFailureMessage } from "../shared/installationDiagnostics.js";
 
 const services = new Map<string, CapabilityService>();
 const pendingSetupKey = "editorlm.pendingCapabilitySetup";
@@ -143,13 +144,15 @@ export async function capabilityService(context: vscode.ExtensionContext, accoun
     installHost: async host => {
       if ((await missingHostConsent([host])).length) throw new CapabilityContractError("capability_consent_required");
       const extensionId = host === "codex" ? "openai.chatgpt" : "anthropic.claude-code";
-      if (!vscode.extensions.getExtension(extensionId)) {
-        try { await vscode.commands.executeCommand("workbench.extensions.installExtension", extensionId); }
-        catch { throw new CapabilityContractError("provider_installation_pending"); }
-      }
-      if (!vscode.extensions.getExtension(extensionId)) throw new CapabilityContractError("provider_installation_pending");
+      await installationStep(`${host}.extension`, async () => {
+        if (!vscode.extensions.getExtension(extensionId)) {
+          try { await vscode.commands.executeCommand("workbench.extensions.installExtension", extensionId); }
+          catch (error) { throw new CapabilityContractError("provider_installation_pending", { cause: error }); }
+        }
+        if (!vscode.extensions.getExtension(extensionId)) throw new CapabilityContractError("provider_installation_pending");
+      });
       if (host === "codex") { await enableEditorLmMcp(context, registry); return; }
-      await applyClaudeMcpRegistration(context, registry, project, true);
+      await installationStep("claude-code.registration", () => applyClaudeMcpRegistration(context, registry, project, true));
     },
   });
   services.set(scope, service);
@@ -225,10 +228,11 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         const hosts = current.hosts;
         if (current.state !== "awaiting_host_reload") verificationError = undefined;
         const effects = [...new Set(current.externalEffects ?? [])].map(effect => capabilityEffectMessage(effect, locale));
+        const failure = current.state === "failed" ? [...(current.failures ?? [])].reverse().find(item => item.phase !== "recovery") ?? current.failures?.at(-1) : undefined;
         void panel.webview.postMessage({ state: current.state,
           canResume: !operationStartedHere && ["awaiting_confirmation", "downloading", "verifying", "applying"].includes(current.state),
           error: current.error ? capabilityMessage(current.error, locale) : verificationError,
-          details: [...effects, ...(current.hostError ? [capabilityMessage(current.hostError, locale)] : [])].join("\n"), hosts });
+          details: [...(failure ? [installationFailureMessage(failure)] : []), ...effects, ...(current.hostError ? [capabilityMessage(current.hostError, locale)] : [])].join("\n"), hosts });
         if (current.state === "completed" && completionRevealedFor !== id) {
           completionRevealedFor = id;
           await revealEditorLmSidebar();

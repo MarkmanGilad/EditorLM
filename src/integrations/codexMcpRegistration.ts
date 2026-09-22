@@ -10,6 +10,7 @@ import { trackRegistration, removeTrackedRegistration } from "./registrationInve
 import { readProjectCapabilities } from "../capabilities/projectState.js";
 import { findSqliteCapableNodeRuntime } from "./nodeRuntime.js";
 import { installMcpRuntime as installRuntime } from "./mcpRuntime.js";
+import { installationStep } from "../shared/installationDiagnostics.js";
 
 const installationRegistrationAppliedKey = "editorlm.mcpInstallationRegistrationApplied.v2";
 
@@ -28,7 +29,7 @@ export async function applyInstallationMcpRegistration(context: vscode.Extension
   if (!(await readProjectCapabilities(selectedProject())).enabled["provider.codex"]) return { applied: false, changed: false };
   // Reconcile on every activation so upgrades can replace an older bridge path.
   const changed = await registerEditorLmMcp(context, registryPath);
-  await context.globalState.update(installationRegistrationAppliedKey, true);
+  await installationStep("codex.state", async () => context.globalState.update(installationRegistrationAppliedKey, true));
   return { applied: true, changed };
 }
 
@@ -38,27 +39,32 @@ export async function enableEditorLmMcp(context: vscode.ExtensionContext, regist
     return { applied: false, changed: false };
   }
   const changed = await registerEditorLmMcp(context, registryPath);
-  await context.globalState.update(installationRegistrationAppliedKey, true);
+  await installationStep("codex.state", async () => context.globalState.update(installationRegistrationAppliedKey, true));
   return { applied: true, changed };
 }
 
 async function registerEditorLmMcp(context: vscode.ExtensionContext, registryPath: string): Promise<boolean> {
-  const runtime = await installRuntime(context);
+  const runtime = await installationStep("codex.runtime", () => installRuntime(context));
   const runtimeServer = runtime.serverPath;
-  const nodeCommand = await findSqliteCapableNodeRuntime();
+  const nodeCommand = await installationStep("codex.node", () => findSqliteCapableNodeRuntime());
   const configPath = codexConfigPath();
-  const project = selectedProject();
-  const state = await readProjectCapabilities(project);
-  if (!state.hosts.includes("codex")) throw new Error("capability_provider_not_enabled");
+  const { project, state } = await installationStep("codex.project", async () => {
+    const project = selectedProject();
+    const state = await readProjectCapabilities(project);
+    if (!state.hosts.includes("codex")) throw new Error("capability_provider_not_enabled");
+    return { project, state };
+  });
   const owner = JSON.stringify([context.globalStorageUri.fsPath, project]);
-  const changed = await trackRegistration({ host: "codex", owner, extensionPath: context.extensionPath, project, configPath }, () => updateOwnedCodexRegistration(configPath, owner, {
+  const changed = await installationStep("codex.registration", () => trackRegistration({ host: "codex", owner, extensionPath: context.extensionPath, project, configPath }, () => updateOwnedCodexRegistration(configPath, owner, {
     command: nodeCommand, serverPath: runtimeServer, registryPath, medical: Boolean(state.enabled["medical.il-disability"]),
     legacyRegistryPaths: legacyEditorLmBridgeRegistryPaths(context.globalStorageUri.fsPath),
-  }));
-  const verified = await fs.readFile(configPath, "utf8");
-  if (!hasCompleteEditorLmMcpRegistration(verified, nodeCommand, runtimeServer, registryPath, verified.includes("[mcp_servers.editorlm.tools.search_impairment_schedule]"))) {
-    throw new Error("EditorLM could not verify its Codex tool registration.");
-  }
+  })));
+  await installationStep("codex.verification", async () => {
+    const verified = await fs.readFile(configPath, "utf8");
+    if (!hasCompleteEditorLmMcpRegistration(verified, nodeCommand, runtimeServer, registryPath, verified.includes("[mcp_servers.editorlm.tools.search_impairment_schedule]"))) {
+      throw new Error("codex_mcp_verification_failed");
+    }
+  });
   return changed || runtime.changed;
 }
 
@@ -68,7 +74,7 @@ export async function disableEditorLmMcp(context: vscode.ExtensionContext): Prom
 
 function selectedProject(): string {
   const roots = vscode.workspace.workspaceFolders;
-  if (roots?.length !== 1 || roots[0].uri.scheme !== "file") throw new Error("Open one local EditorLM project.");
+  if (roots?.length !== 1 || roots[0].uri.scheme !== "file") throw new Error("capability_local_folder_required");
   return roots[0].uri.fsPath;
 }
 

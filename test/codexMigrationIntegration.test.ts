@@ -7,6 +7,7 @@ import { runInNewContext } from "node:vm";
 import test from "node:test";
 import * as config from "../src/integrations/codexMcpConfig.js";
 import * as ownership from "../src/integrations/codexMcpOwnership.js";
+import * as diagnostics from "../src/shared/installationDiagnostics.js";
 
 test("real registration entry point passes old VS Code locations while selecting the new shared registry", async () => {
   const source = await fs.readFile("out/src/integrations/codexMcpRegistration.js", "utf8");
@@ -34,6 +35,7 @@ test("real registration entry point passes old VS Code locations while selecting
       await fs.writeFile(join(root, "config.toml"), original);
       const module = { exports: {} as { enableEditorLmMcp(context: unknown, registry: string): Promise<{ applied: boolean; changed: boolean }> } };
       const dependencies: Record<string, unknown> = {
+        "../shared/installationDiagnostics.js": diagnostics,
         vscode: { workspace: { workspaceFolders: [{ uri: { scheme: "file", fsPath: project } }] } },
         "../core/usageConsent.js": { hasUsageConsent: async () => true, missingHostConsent: async () => [] },
         "./codexMcpConfig.js": config, "./codexMcpOwnership.js": ownership,

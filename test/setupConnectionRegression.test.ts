@@ -4,6 +4,7 @@ import * as path from "node:path";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { secureSecretMatch } from "../src/integrations/bridgeSecurity.js";
+import { installationFailureMessage } from "../src/shared/installationDiagnostics.js";
 
 test("tool discovery is authenticated but never records an assistant connection receipt", async () => {
   const source = await readFile("out/src/integrations/editorLmBridge.js", "utf8");
@@ -65,4 +66,28 @@ test("background setup observations retain local check failures until setup comp
   tick();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(messages.at(-1)?.error, undefined);
+});
+
+test("setup shows the failed installation step before historical effects and hides it after successful retry", async () => {
+  const source = await readFile("out/src/integrations/capabilityIntegration.js", "utf8");
+  const start = source.indexOf("function observe(service, id)"), end = source.indexOf("async function refresh(", start);
+  const messages: { details?: string }[] = [];
+  let state = "failed";
+  const failures = [{ at: new Date().toISOString(), phase: "applying", step: "codex.registration", errorType: "Error", systemCode: "EPERM", syscall: "rename" }];
+  const context = { timer: undefined, observation: 0, disposed: false, checkingConnection: false, verificationAttempted: "operation",
+    completionRevealedFor: undefined, verificationError: undefined, revealEditorLmSidebar: async () => {}, operationStartedHere: true, locale: "he",
+    setInterval: () => 1, clearInterval: () => {}, status: () => assert.fail("Observation failed"),
+    panel: { webview: { postMessage: (data: { details?: string }) => { messages.push(data); } } },
+    setupProgress_js_1: { readSetupProgress: async () => ({ state, hosts: [], failures, externalEffects: ["Historical step"] }) },
+    capabilityMessages_js_1: { capabilityEffectMessage: (s: string) => s, capabilityMessage: (s: string) => s },
+    installationDiagnostics_js_1: { installationFailureMessage },
+  };
+  const observe = runInNewContext(`${source.slice(start, end)}; observe`, context);
+  observe({}, "operation");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(messages.at(-1)?.details ?? "", /^Failed step: Codex.*EPERM.*\nHistorical step/);
+  state = "completed";
+  observe({}, "operation");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(messages.at(-1)?.details, "Historical step");
 });

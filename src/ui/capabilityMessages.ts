@@ -3,6 +3,8 @@ import type { CapabilitySetupSelection } from "../capabilities/manager.js";
 import { capabilityLabel, type CapabilityRelease } from "../capabilities/contracts.js";
 
 const messages: Record<string, [string, string]> = {
+  codex_mcp_verification_failed: ["Codex is installed, but its saved EditorLM tool settings could not be verified. See Installation details and try again.", "Codex מותקן, אך הגדרות כלי EditorLM שנשמרו לא עברו בדיקה. פתח את פרטי ההתקנה ונסה שוב."],
+  node_runtime_unavailable: ["EditorLM could not find a working local Node.js runtime with SQLite support. See Installation details.", "EditorLM לא מצא סביבת Node.js מקומית פעילה עם תמיכה ב־SQLite. פתח את פרטי ההתקנה."],
   project_folder_invalid: ["Choose a local project folder.", "יש לבחור תיקיית פרויקט מקומית."],
   project_folder_protected: ["Choose a separate folder for this project, outside application and system folders.", "בחר תיקייה נפרדת לפרויקט, מחוץ לתיקיות המערכת והאפליקציה."],
   project_folder_not_empty: ["This folder already contains files. Choose a new or empty folder for this test.", "בתיקייה הזו כבר יש קבצים. בחר תיקייה חדשה או ריקה לפרויקט."],

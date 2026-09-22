@@ -9,6 +9,7 @@ import type { EditorLmProjectSettings } from "../core/projectSettings.js";
 import type { AgentHost, ProjectCapabilities } from "./projectState.js";
 import { atomicReplace } from "../shared/atomicReplace.js";
 import { acquireOwnedFileLock } from "../shared/ownedFileLock.js";
+import { installationFailure, knownInstallationError, type InstallationFailure } from "../shared/installationDiagnostics.js";
 
 export interface CapabilitySetupSelection {
   hosts: AgentHost[];
@@ -28,6 +29,8 @@ export interface CapabilityOperation {
   approvalDigest?: string;
   releases?: { id: string; version: string }[];
   error?: string;
+  /** Last five failures, retained after a successful retry; never raw exception text. */
+  failures?: InstallationFailure[];
   pendingProviders?: AgentHost[];
   replacementOperationId?: string;
   retryOf?: string;
@@ -40,7 +43,7 @@ export interface CapabilityOperation {
 export interface CapabilityInstallHandler {
   /** Validate compatibility/configuration without changing the machine. */
   validate(release: CapabilityRelease): Promise<void>;
-  apply(release: CapabilityRelease, stagedPath: string, operationId?: string, recordEffect?: (effect: string) => Promise<void>): Promise<{ restartRequired?: boolean; externalEffects?: string[]; pendingProvider?: AgentHost }>;
+  apply(release: CapabilityRelease, stagedPath: string, operationId?: string, recordEffect?: (effect: string) => Promise<void>): Promise<{ restartRequired?: boolean; externalEffects?: string[]; pendingProvider?: AgentHost; failure?: InstallationFailure }>;
   rollback?(operationId: string): Promise<void>;
   commit?(operationId: string): Promise<void>;
 }
@@ -359,6 +362,7 @@ export class CapabilityManager {
             await this.save(operation);
           });
           reload ||= result.restartRequired === true;
+          if (result.failure) operation.failures = [...(operation.failures ?? []), result.failure].slice(-5);
           if (result.pendingProvider) { pending = true; operation.pendingProviders.push(result.pendingProvider); }
           operation.externalEffects = [...(operation.externalEffects ?? []), ...(result.externalEffects ?? [])];
           await this.save(operation);
@@ -386,12 +390,15 @@ export class CapabilityManager {
           return;
         }
       }
-      if (!locked && (error as NodeJS.ErrnoException).code === "EEXIST") {
+      if (!locked && (error as NodeJS.ErrnoException)?.code === "EEXIST") {
         const owner = JSON.parse(await readFile(join(lock, "owner.json"), "utf8").catch(() => "{}"));
         // A concurrent execution of this operation, or a publisher still in the
         // mkdir-to-owner publication gap, must not overwrite the shared journal.
         if (owner.operationId === operation.operationId || typeof owner.operationId !== "string") return;
       }
+      // Persist the original failure before rollback can fail or the process closes.
+      operation.failures = [...(operation.failures ?? []), installationFailure(error, recovering ? "recovery" : operation.state)].slice(-5);
+      await this.save(operation).catch(() => {}); // Diagnostic I/O must not prevent rollback.
       if (operation.state === "applying") {
         for (const handler of new Set(this.options.handlers.values())) {
           try { await handler.rollback?.(operation.operationId); }
@@ -399,10 +406,8 @@ export class CapabilityManager {
         }
       }
       operation.state = "failed";
-      const safeErrors = new Set(["provider_installation_pending", "capability_skill_collision", "capability_skill_declaration_mismatch", "managed_skill_manifest_missing", "claude_router_collision", "codex_router_collision", "codex_mcp_ownership_conflict", "node_runtime_integrity_invalid", "mcp_runtime_incomplete",
-        "claude_mcp_registration_collision", "claude_mcp_recovery_conflict", "claude_mcp_concurrent_edit", "claude_mcp_unsafe_file", "claude_mcp_receipt_invalid", "codex_mcp_recovery_conflict", "codex_mcp_concurrent_edit", "codex_mcp_receipt_invalid", "editorlm_registration_busy", "registration_inventory_invalid"]);
-      operation.error = recovering && original.error ? original.error : error instanceof Error && safeErrors.has(error.message) ? error.message : error instanceof CapabilityContractError ? error.code
-        : (error as NodeJS.ErrnoException).code === "EEXIST" && !locked ? "capability_installation_busy" : "capability_installation_failed";
+      operation.error = recovering && original.error ? original.error : knownInstallationError(error) ?? (error instanceof CapabilityContractError ? error.code
+        : (error as NodeJS.ErrnoException)?.code === "EEXIST" && !locked ? "capability_installation_busy" : "capability_installation_failed");
       // Handler effects are retained in the journal; never claim external rollback.
       await this.save(operation);
     } finally {

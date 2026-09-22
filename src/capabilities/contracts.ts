@@ -27,8 +27,8 @@ export interface SignedCapabilityRelease {
 }
 
 export class CapabilityContractError extends Error {
-  constructor(readonly code: string) {
-    super(code);
+  constructor(readonly code: string, options?: ErrorOptions) {
+    super(code, options);
     this.name = "CapabilityContractError";
   }
 }

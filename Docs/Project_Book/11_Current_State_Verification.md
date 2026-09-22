@@ -22,7 +22,7 @@ Client 2.5.3/catalog 162 implement lean source summaries and shared link lookup.
 
 | Fact | Current evidence |
 | --- | --- |
-| Extension version | `package.json` = 2.5.5; local Windows installation-UX test candidate; clean-machine acceptance pending, replacement installation not claimed |
+| Extension version | `package.json` = 2.5.6; local Windows installation-diagnostics test candidate; clean-machine acceptance pending, replacement installation not claimed |
 | Managed skill catalog | `gateway/skill-service/manifest.json`: catalog 162, workflow 1.0.26, fourteen cores and seven explicit references; catalog, workflow and cores require client 2.4.5; Tool Guide retired |
 | Managed skills | `gateway/skill-service/skills/`: corpus, document-review, draft, embedding, evidence-assessment, evidence-packet, finalize, medical-committee-argument, medical-evidence-classification, plan, project-subject, source-acquisition, source-processing, source-summary |
 | MCP surface | `src/mcp/server.ts`: 25 `editorlm_*` tools plus `get_skill`, `get_skill_reference`, `get_project_workflow`, `semantic_search_sources`, and optional `search_impairment_schedule` — 30 with medical, 29 without |
@@ -387,3 +387,20 @@ The Windows wizard stays above the early VS Code profile window during automatic
 | `release/candidates/EditorLM-Setup-2.5.5.exe` | 31605477 | `a4cd79f21197a7cc2d88b261d3200047169190b9780300ec9deaf86f4c01842a` |
 
 Local evidence: `output/windows-2.5.5-tests.log`, `output/windows-2.5.5-rerun.log`, `output/windows-2.5.5-final-checks.log`, `output/windows-2.5.5-vsix.log`, `output/windows-2.5.5-installer.log`, and `output/windows-2.5.5-package-verification.json`.
+
+## 2.5.6 Windows installation diagnostics candidate — 22 September 2026
+
+The existing installed client recorded a generic failure during Codex setup. The user reported success after Retry on two computers and first-attempt success in a subsequent new folder. Local transaction metadata confirmed the successful retry. These observations suggest an initial machine-setup issue but do not establish its cause; the original exception had already been discarded.
+
+Setup now records the failing Codex step (extension installation, local runtime files, Node/SQLite discovery, project state, tool registration, saved-configuration verification or VS Code state). Local transaction journals retain the last five failures through successful retry, with allowlisted error/system codes, syscall and product code coordinates. Raw exception text, paths and credentials are omitted. Failure evidence is saved before rollback when storage permits; diagnostic-write failure cannot prevent rollback. Recoverable extension-install errors retain their safe underlying system cause. Installation details lead with the actual failed step and do not present old failures as current after success. Retry and rollback policy is unchanged; no automatic retry is added for an unproven cause.
+
+Verification: TypeScript compile and all 136 relevant installation, capability, registration, runtime and UI regression tests passed. Fault-injection tests exercised first-attempt failure followed by successful retry, Codex extension/runtime/Node/registration/verification/state failures, privacy filtering, and failure display/clearing. This verifies the diagnostic correction, not reproduction or repair of the original machine failure. Evidence: `output/windows-2.5.6-tests.log`. Clean-machine first-run acceptance remains open.
+
+VSIX isolated extension-module loading and tokenizer/WASM execution passed; the native Inno Setup build and EXE version check passed. A fresh Sandbox configuration was prepared from the exact candidate at `.test-runtime/sandbox-runs/19e0a423dd2e4832846eca2701b60162/EditorLM-Clean-Test.wsb`. No host installation, Sandbox launch or production publication was performed. Superseded Windows candidate installer pairs were removed; the published pair, Mac test candidate and independently versioned capability packages were retained.
+
+| Candidate | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `release/candidates/editorlm-2.5.6.vsix` | 19898869 | `0e149faa2e2d178d1354df7e03f2fd0cb169e0e1ac2debb8658976c13a09f721` |
+| `release/candidates/EditorLM-Setup-2.5.6.exe` | 31608609 | `d4531a47d47196b796acc89b35f945d4caed9b18ff1fda1a3da9c9c1bb15351c` |
+
+Packaging evidence: `output/windows-2.5.6-vsix.log`, `output/windows-2.5.6-vsix-check.log`, and `output/windows-2.5.6-installer.log`.
