@@ -1,0 +1,28 @@
+"""Verify archive integrity and the exact shared VSIX, without native Mac claims."""
+import json
+import re
+import sys
+from pathlib import Path
+from zipfile import ZipFile
+
+vsix_path, zip_path = map(Path, sys.argv[1:])
+with ZipFile(vsix_path) as vsix:
+    version = json.loads(vsix.read('extension/package.json'))['version']
+assert re.fullmatch(r'\d+\.\d+\.\d+', version)
+assert zip_path.name == f'EditorLM-Setup-{version}-macOS.zip'
+prefix = f'EditorLM-Setup-{version}-macOS/'
+with ZipFile(zip_path) as archive:
+    assert archive.testzip() is None, 'Corrupt macOS archive'
+    names = archive.namelist()
+    assert len(names) == len(set(names)), 'Duplicate archive entry'
+    assert all(name.startswith(prefix) and '..' not in Path(name).parts for name in names)
+    assert archive.read(prefix + vsix_path.name) == vsix_path.read_bytes(), 'Mac VSIX differs'
+    command_name = prefix + 'Install EditorLM.command'
+    command = archive.read(command_name)
+    assert b'\r' not in command and b'__EDITORLM_VERSION__' not in command
+    assert version.encode() in command
+    assert (archive.getinfo(command_name).external_attr >> 16) & 0o111, 'Command is not executable'
+    for name in ['EditorLM-Consent.js', 'README.txt', 'install-node-runtime.py',
+                 'node-runtime-manifest.json', 'python-requirements-runtime.txt']:
+        assert archive.read(prefix + name), f'Missing {name}'
+print('macOS archive integrity, executable mode and shared VSIX identity passed; native execution not tested.')

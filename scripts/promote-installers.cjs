@@ -4,6 +4,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
+const { installerNames, uploadInstallers } = require('./upload-installers.cjs');
 
 async function verifyLiveRelease({ expected, catalogRevision, datasetVersion, readHealth, readCatalog }) {
   const health = await readHealth();
@@ -21,7 +22,7 @@ async function verifyLiveRelease({ expected, catalogRevision, datasetVersion, re
 
 async function promote({ root, version, verify, validateArtifacts }) {
   assert.match(version, /^\d+\.\d+\.\d+$/);
-  const names = [`editorlm-${version}.vsix`, `EditorLM-Setup-${version}.exe`];
+  const names = installerNames(version);
   const candidate = path.join(root, 'release', 'candidates');
   const buffers = await Promise.all(names.map(name => fs.readFile(path.join(candidate, name))));
   await validateArtifacts(candidate, names);
@@ -90,8 +91,12 @@ async function main() {
       '$item = Get-Item -LiteralPath $env:EDITORLM_CANDIDATE_EXE; if ($item.VersionInfo.ProductVersion.Trim() -ne $env:EDITORLM_CANDIDATE_VERSION) { exit 1 }'],
       { env: { ...process.env, EDITORLM_CANDIDATE_EXE: path.join(candidate, names[1]), EDITORLM_CANDIDATE_VERSION: version } });
     assert.equal(checkedExe.status, 0, 'Candidate EXE version verification failed.');
+    const checkedMac = spawnSync('python', [path.join(root, 'scripts/verify-macos-installer.py'),
+      path.join(candidate, names[0]), path.join(candidate, names[2])], { stdio: 'inherit' });
+    assert.equal(checkedMac.status, 0, 'Candidate macOS archive verification failed.');
   } });
-  console.log(`Published verified Windows installer pair ${version} to release/.`);
+  const published = await uploadInstallers({ root, version });
+  console.log(`Published verified Windows/macOS installer set ${version}: ${published.url}`);
 }
 
 module.exports = { verifyLiveRelease, promote };

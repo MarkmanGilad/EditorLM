@@ -5,7 +5,9 @@ import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 
-const { verifyLiveRelease, promote } = createRequire(resolve("package.json"))("./scripts/promote-installers.cjs");
+const requireScript = createRequire(resolve("package.json"));
+const { verifyLiveRelease, promote } = requireScript("./scripts/promote-installers.cjs");
+const { installerNames, uploadInstallers } = requireScript("./scripts/upload-installers.cjs");
 const expected = [{ id: "editorlm.core", version: "2.2.0", components: [{ skills: ["new-core"] }] }];
 const healthy = { status: "ok", skillCatalogRevision: "156", datasetVersion: "1.0.1" };
 
@@ -13,7 +15,7 @@ test("installer publication refuses old services, missing releases, altered decl
   for (const failure of ["old-service", "old-dataset", "old-catalog", "altered", "unauthorized"] as const) {
     const root = await fs.mkdtemp(join(tmpdir(), "editorlm-publication-"));
     const candidate = join(root, "release", "candidates");
-    const names = ["editorlm-2.5.0.vsix", "EditorLM-Setup-2.5.0.exe"];
+    const names = installerNames("2.5.0");
     try {
       await fs.mkdir(candidate, { recursive: true });
       for (const name of names) await fs.writeFile(join(candidate, name), `candidate ${name}`);
@@ -43,14 +45,74 @@ test("installer publication rechecks live state on retry and preserves different
     await fs.mkdir(candidate, { recursive: true });
     await fs.writeFile(join(candidate, "editorlm-2.5.0.vsix"), "VSIX");
     await fs.writeFile(join(candidate, "EditorLM-Setup-2.5.0.exe"), "EXE");
+    await fs.writeFile(join(candidate, "EditorLM-Setup-2.5.0-macOS.zip"), "MAC");
     for (let i = 0; i < 2; i++) {
       const receipt = await promote({ root, version: "2.5.0", verify, validateArtifacts: async () => {} });
-      assert.equal(receipt.artifacts.length, 2);
+      assert.equal(receipt.artifacts.length, 3);
       assert.equal(await fs.readFile(join(root, "release", "EditorLM-Setup-2.5.0.exe"), "utf8"), "EXE");
     }
     assert.equal(checks, 2);
     await fs.writeFile(join(candidate, "editorlm-2.5.0.vsix"), "different VSIX");
     await assert.rejects(promote({ root, version: "2.5.0", verify, validateArtifacts: async () => {} }), /different bytes/);
     assert.equal(await fs.readFile(join(root, "release", "editorlm-2.5.0.vsix"), "utf8"), "VSIX");
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("GitHub upload allows only the exact verified set, publishes after all hashes match, and retries without replacement", async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), "editorlm-downloads-"));
+  const names = installerNames("2.5.0") as string[];
+  let remote: any = null;
+  let uploads = 0;
+  let publications = 0;
+  let rejectUpload = true;
+  const { createHash } = await import("node:crypto");
+  const client = {
+    get: async () => remote,
+    create: async (tag: string) => remote = { id: 1, tag_name: tag, draft: true, assets: [], html_url: "https://example.invalid/release" },
+    upload: async (_tag: string, file: string) => {
+      uploads++;
+      if (rejectUpload && uploads === 2) throw Error("interrupted");
+      const bytes = await fs.readFile(file);
+      remote.assets.push({ name: file.split(/[\\/]/).at(-1), state: "uploaded", size: bytes.length,
+        digest: `sha256:${createHash("sha256").update(bytes).digest("hex")}` });
+    },
+    publish: async () => { assert.equal(remote.assets.length, 3); publications++; remote.draft = false; },
+  };
+  try {
+    const candidate = join(root, "release", "candidates");
+    await fs.mkdir(candidate, { recursive: true });
+    for (const name of names) await fs.writeFile(join(candidate, name), name);
+    await promote({ root, version: "2.5.0", verify: async () => ({}), validateArtifacts: async () => {} });
+    await fs.writeFile(join(root, "release", "private-data.json"), "NEVER UPLOAD");
+    await assert.rejects(uploadInstallers({ root, version: "2.5.0", client }), /interrupted/);
+    assert.equal(remote.draft, true);
+    assert.equal(publications, 0);
+    rejectUpload = false;
+    await uploadInstallers({ root, version: "2.5.0", client });
+    assert.equal(publications, 1);
+    assert.deepEqual(remote.assets.map((a: any) => a.name).sort(), [...names].sort());
+    assert.equal((await uploadInstallers({ root, version: "2.5.0", client })).unchanged, true);
+    assert.equal(uploads, 4);
+    remote.assets[0].digest = `sha256:${"0".repeat(64)}`;
+    await assert.rejects(uploadInstallers({ root, version: "2.5.0", client }), /SHA-256/);
+    assert.equal(publications, 1);
+    await fs.writeFile(join(root, "release", names[0]), "tampered");
+    await assert.rejects(uploadInstallers({ root, version: "2.5.0", client }), /changed/);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("installer publication rejects a missing Mac companion, an injected receipt path and unverified uploads", async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), "editorlm-downloads-block-"));
+  let networkCalls = 0;
+  const client = { get: async () => { networkCalls++; throw Error("Network must not be reached"); } };
+  try {
+    const candidate = join(root, "release", "candidates");
+    await fs.mkdir(candidate, { recursive: true });
+    for (const name of installerNames("2.5.0").slice(0, 2)) await fs.writeFile(join(candidate, name), name);
+    await assert.rejects(promote({ root, version: "2.5.0", verify: async () => { throw Error("not reached"); }, validateArtifacts: async () => {} }), /ENOENT/);
+    await assert.rejects(uploadInstallers({ root, version: "2.5.0", client }), /ENOENT/);
+    await fs.writeFile(join(root, "release", "verified-2.5.0.json"), JSON.stringify({ clientVersion: "2.5.0", verifiedAt: new Date().toISOString(), artifacts: [{ name: "../secret" }] }));
+    await assert.rejects(uploadInstallers({ root, version: "2.5.0", client }), /verified Windows/);
+    assert.equal(networkCalls, 0);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });

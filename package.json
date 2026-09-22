@@ -213,6 +213,7 @@
     "package:macos": "python scripts\\build-macos-installer.py --version %npm_package_version%",
     "package:release": "npm run package:rtf && npm run package:office && npm run package:vsix && npm run package:installer && npm run package:macos",
     "publish:installers": "node scripts/promote-installers.cjs",
+    "upload:installers": "node scripts/upload-installers.cjs",
     "install:local": "code --install-extension release\\editorlm-%npm_package_version%.vsix --force",
     "package:rtf": "node scripts/build-rtf-editor.cjs",
     "package:office": "node scripts/build-office-viewer.cjs"
