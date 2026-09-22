@@ -44,6 +44,7 @@ Source: "{#RepositoryRoot}\installer\python-requirements-runtime.txt"; DestDir: 
 [Code]
 const
   SW_RESTORE = 9;
+  SW_MINIMIZE = 6;
 var
   UsageConsentPage: TInputOptionWizardPage;
   ProgressDetail: TNewStaticText;
@@ -109,6 +110,8 @@ begin
     ProgressWarning.Font.Color := $00CC7A00;
     ProgressWarning.Font.Style := [fsBold];
     TrustNotice.Visible := True;
+    { Foreground activation can be refused by Windows. Never cover Trust. }
+    ShowWindow(WizardForm.Handle, SW_MINIMIZE);
   end
   else if (S = 'EDITORLM_WAITING:0') and WaitingForVsCode then
   begin
@@ -117,6 +120,7 @@ begin
     ProgressWarning.Font.Color := clWindowText;
     ProgressWarning.Font.Style := [];
     TrustNotice.Visible := False;
+    ShowWindow(WizardForm.Handle, SW_RESTORE);
     SetForegroundWindow(WizardForm.Handle);
   end;
   if (Pos('EDITORLM_FOCUS:', S) = 1) and WaitingForVsCode and (not FocusedCodeWindow) then
@@ -263,6 +267,7 @@ begin
       Parameters, ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ResultCode, @InstallerOutput);
   finally
     WizardForm.FormStyle := fsNormal;
+    ShowWindow(WizardForm.Handle, SW_RESTORE);
   end;
   if (not WorkerSucceeded) or (ResultCode <> 0) then
   begin

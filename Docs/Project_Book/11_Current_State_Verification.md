@@ -483,3 +483,9 @@ Evidence: `output/windows-2.5.10-tests.log`, `output/windows-2.5.10-workflow-tes
 ### 2026-09-23: 2.5.11 installer progress candidate
 
 Restored missing Python `/log` and activity-path wiring; the existing compact display reports the observed component and successful component count during installation, without estimated installation percentages. Eight progress/renderer checks passed, along with TypeScript compilation, isolated VSIX verification and Windows compilation. Paired Windows/macOS candidates share the verified VSIX; clean Windows and native Mac acceptance remain pending.
+
+
+### 2026-09-23: 2.5.12 Trust window visibility
+
+Sandbox 2.5.10 showed the installer covering the Trust instructions despite releasing topmost state. The Windows wizard now minimizes when the explicit waiting signal begins, continues restoring/focusing the identified VS Code window, and restores itself after the matching approval receipt ends the wait (or worker termination for error reporting). Ten progress/Trust tests passed. Native Sandbox acceptance of foreground behavior remains pending.
+Paired 2.5.12 EXE/macOS ZIP built successfully with the same verified VSIX; macOS archive verification passed, native Mac execution not tested.
