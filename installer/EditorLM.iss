@@ -42,6 +42,8 @@ Source: "{#RepositoryRoot}\installer\Install-Progress.ps1"; DestDir: "{tmp}"; Fl
 Source: "{#RepositoryRoot}\installer\python-requirements-runtime.txt"; DestDir: "{tmp}"; Flags: deleteafterinstall
 
 [Code]
+const
+  SW_RESTORE = 9;
 var
   UsageConsentPage: TInputOptionWizardPage;
   ProgressDetail: TNewStaticText;
@@ -49,20 +51,42 @@ var
   OpenLogButton: TNewButton;
   ActiveInstallLog: String;
   WaitingForVsCode: Boolean;
+  FocusedCodeWindow: Boolean;
+
+function SetForegroundWindow(hWnd: HWND): Boolean;
+  external 'SetForegroundWindow@user32.dll stdcall';
+function ShowWindow(hWnd: HWND; nCmdShow: Integer): Boolean;
+  external 'ShowWindow@user32.dll stdcall';
+function EnableWindow(hWnd: HWND; Enable: Boolean): Boolean;
+  external 'EnableWindow@user32.dll stdcall';
+
+function AvailableInstallLog(): String;
+begin
+  Result := ActiveInstallLog;
+  if FileExists(ActiveInstallLog + '.monitor.log') then
+    Result := ActiveInstallLog + '.monitor.log';
+end;
 
 procedure OpenInstallLog(Sender: TObject);
 var Code: Integer;
 begin
   { Let the explicitly opened log remain readable above the installer. }
   WizardForm.FormStyle := fsNormal;
-  if FileExists(ActiveInstallLog) then
-    ShellExec('', 'notepad.exe', '"' + ActiveInstallLog + '"', '', SW_SHOWNORMAL, ewNoWait, Code)
+  if FileExists(AvailableInstallLog()) then
+  begin
+    if not ShellExec('', 'notepad.exe', '"' + AvailableInstallLog() + '"', '', SW_SHOWNORMAL, ewNoWait, Code) then
+      MsgBox('Could not open Notepad. Open this log manually:' + #13#10 + AvailableInstallLog(), mbError, MB_OK);
+  end
   else
     MsgBox('The installation log has not been created yet.', mbInformation, MB_OK);
 end;
 
 procedure InstallerOutput(const S: String; const Error, FirstLine: Boolean);
+var FocusHandle: HWND;
 begin
+  { Waiting Exec disables the wizard; keep the log action usable without allowing cancellation mid-install. }
+  EnableWindow(WizardForm.Handle, True);
+  WizardForm.CancelButton.Enabled := False;
   if Error then
   begin
     ProgressWarning.Caption := 'Live reporting was interrupted. Check the installation log; this does not confirm an installation failure.';
@@ -75,15 +99,31 @@ begin
   else if Pos('EDITORLM_WARNING:', S) = 1 then
     ProgressWarning.Caption := Copy(S, 18, MaxInt);
   { Yield when user action is needed; never repeatedly steal keyboard focus. }
-  if S = 'EDITORLM_WAITING:1' then
+  if (S = 'EDITORLM_WAITING:1') and (not WaitingForVsCode) then
   begin
     WaitingForVsCode := True;
     WizardForm.FormStyle := fsNormal;
+    FocusedCodeWindow := False;
+    ProgressWarning.Font.Color := $00CC7A00;
+    ProgressWarning.Font.Style := [fsBold];
   end
   else if (S = 'EDITORLM_WAITING:0') and WaitingForVsCode then
   begin
     WaitingForVsCode := False;
     WizardForm.FormStyle := fsStayOnTop;
+    ProgressWarning.Font.Color := clWindowText;
+    ProgressWarning.Font.Style := [];
+    SetForegroundWindow(WizardForm.Handle);
+  end;
+  if (Pos('EDITORLM_FOCUS:', S) = 1) and WaitingForVsCode and (not FocusedCodeWindow) then
+  begin
+    FocusHandle := StrToIntDef(Copy(S, 16, MaxInt), 0);
+    if FocusHandle <> 0 then
+    begin
+      ShowWindow(FocusHandle, SW_RESTORE);
+      SetForegroundWindow(FocusHandle);
+      FocusedCodeWindow := True;
+    end;
   end;
   WizardForm.Refresh;
 end;
@@ -192,6 +232,8 @@ begin
     until the worker needs user action, the user opens the log, or we finish. }
   WizardForm.FormStyle := fsStayOnTop;
   WaitingForVsCode := False;
+  FocusedCodeWindow := False;
+  WizardForm.CancelButton.Enabled := False;
   try
     WorkerSucceeded := ExecAndLogOutput(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
       Parameters, ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ResultCode, @InstallerOutput);
@@ -200,6 +242,7 @@ begin
   end;
   if (not WorkerSucceeded) or (ResultCode <> 0) then
   begin
+    LogPath := AvailableInstallLog();
     if LoadStringFromFile(LogPath, LogContents) and (Length(LogContents) > 0) then
     begin
       if MsgBox('EditorLM installation did not complete (PowerShell exit code ' +
@@ -211,11 +254,12 @@ begin
     end
     else
     begin
-      MsgBox('EditorLM installation did not start correctly (PowerShell exit code ' +
+      MsgBox('EditorLM installation did not complete (PowerShell exit code ' +
         IntToStr(ResultCode) + ').' + #13#10 + #13#10 +
-        'No diagnostic log was written. Do not create the empty log file. ' +
-        'Use a newer EditorLM installer or report this installer version.', mbError, MB_OK);
-      RaiseException('EditorLM installation failed before diagnostic logging started.');
+        'The diagnostic log could not be read.' + #13#10 +
+        'Last reported step: ' + WizardForm.StatusLabel.Caption + #13#10 +
+        'Expected log: ' + LogPath, mbError, MB_OK);
+      RaiseException('EditorLM installation failed. The diagnostic log could not be read.');
     end;
   end;
 

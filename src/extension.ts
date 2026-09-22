@@ -58,6 +58,7 @@ import { EditorLmAccountService, type EditorLmAccountState } from "./gateway/acc
 import { EditorLmEmbeddingGatewayClient } from "./gateway/embeddingGatewayClient.js";
 import { localEmbeddingBridge, startEditorLmBridge } from "./integrations/editorLmBridge.js";
 import { applyInstallationMcpRegistration } from "./integrations/codexMcpRegistration.js";
+import { waitForInstallerTrust } from "./ui/installerTrust.js";
 import { openCapabilitySetup, closeCapabilitySetup, revealCapabilitySetup, capabilityService, applyClaudeMcpRegistration, hasPendingCapabilitySetup, hasIncompleteCapabilitySetup } from "./integrations/capabilityIntegration.js";
 import { readProjectCapabilitiesOptional } from "./capabilities/projectState.js";
 import { pruneUnreferencedMcpRuntimes } from "./integrations/mcpRuntime.js";
@@ -434,6 +435,7 @@ async function handlePendingInstallerActivation(
   try {
     const installerActivation = await readPendingInstallerActivationRequest();
     if (!installerActivation) return;
+    await waitForInstallerTrust();
     await vscode.commands.executeCommand("workbench.view.extension.editorlm-activitybar");
     await vscode.commands.executeCommand("editorlm.home.focus");
     await mcpRegistrationPromise;

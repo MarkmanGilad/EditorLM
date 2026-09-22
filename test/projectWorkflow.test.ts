@@ -2117,7 +2117,7 @@ test("the canonical Windows installer opens one setup window and installs the ad
   assert.match(installerDefinition, /ewWaitUntilTerminated/);
   assert.match(installerDefinition, /install-\{#Version\}\.log/);
   assert.match(installerDefinition, /LoadStringFromFile\(LogPath, LogContents\)/);
-  assert.match(installerDefinition, /No diagnostic log was written/);
+  assert.match(installerDefinition, /The diagnostic log could not be read/);
   assert.match(installerDefinition, /npbstMarquee/);
   assert.match(installerDefinition, /CreateInputOptionPage/);
   assert.match(installerDefinition, /UsageConsentPage\.Values\[0\]/);
@@ -2288,7 +2288,7 @@ test("the macOS beta installer uses the verified single-window flow and preserve
   assert.match(builder, /create_system = 3/);
   assert.match(manifest.scripts["package:macos"], /build-macos-installer\.py/);
   assert.match(manifest.scripts["package:release"], /npm run package:installer/);
-  assert.doesNotMatch(manifest.scripts["package:release"], /package:macos/); // Mac remains an explicit packaging step.
+  assert.match(manifest.scripts["package:release"], /package:macos/); // Both platforms are always packaged together.
 });
 
 test("EditorLM opens its welcome page only until the project is initialized", () => {

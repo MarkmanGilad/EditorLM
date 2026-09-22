@@ -1,11 +1,11 @@
 # Shared by the worker and its read-only progress supervisor. ASCII for PS 5.1.
 function Publish-InstallerStatus {
-  param([string]$Message, [string]$DownloadPath = '', [string]$ActivityPath = '', [switch]$Waiting)
+  param([string]$Message, [string]$DownloadPath = '', [string]$ActivityPath = '', [switch]$Waiting, [long]$WindowHandle = 0)
   Write-Host $Message
   if (-not $ProgressPath) { return }
   $record = @{
     message = $Message; downloadPath = $DownloadPath; activityPath = $ActivityPath; waiting = [bool]$Waiting
-    changed = [DateTime]::UtcNow.ToString('o')
+    changed = [DateTime]::UtcNow.ToString('o'); windowHandle = $WindowHandle
   } | ConvertTo-Json -Compress
   $temporaryStatus = $ProgressPath + '.tmp'
   try {
@@ -20,7 +20,7 @@ function Get-InstallerProgressText {
   # A heartbeat means the supervisor is alive, not that the worker is advancing.
   $detail = 'Elapsed: {0}m {1}s' -f [int][Math]::Floor($ElapsedSeconds / 60), ($ElapsedSeconds % 60)
   if ($DownloadBytes -ge 0) { $detail += ' | Downloaded: {0:N1} MB' -f ($DownloadBytes / 1MB) }
-  if ($Waiting) { $warning = 'Waiting for your action in VS Code. Review any Trust/permission prompt there.' }
+  if ($Waiting) { $warning = 'ACTION REQUIRED IN VS CODE: Click Restricted Mode, choose Trust, then confirm. Installation continues only after approval.' }
   elseif ($QuietSeconds -ge 120) {
     $warning = 'No new log output or download growth for {0}m {1}s. The process is still running; it may be slow or waiting. Open the log to investigate.' -f [int][Math]::Floor($QuietSeconds / 60), ($QuietSeconds % 60)
   } else { $warning = 'Installer process is running. Downloads and silent installers can take several minutes.' }
@@ -35,13 +35,33 @@ function Get-InstallerProgressText {
 function Invoke-InstallerMonitor {
   param([string]$InstallerScript, [string]$InstallLog, [switch]$RuntimeOnly)
   $statusPath = Join-Path $env:TEMP ('EditorLM-progress-' + [Guid]::NewGuid().ToString('N') + '.json')
+  $monitorLog = $InstallLog + '.monitor.log'
+  $stdoutLog = $InstallLog + '.stdout.log'
+  $stderrLog = $InstallLog + '.stderr.log'
+  [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($InstallLog)) | Out-Null
+  [IO.File]::WriteAllText($monitorLog, "EditorLM installation supervisor started.`r`n", [Text.UTF8Encoding]::new($false))
   $arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $InstallerScript + '" -LogPath "' + $InstallLog + '" -ProgressPath "' + $statusPath + '"'
   if ($RuntimeOnly) { $arguments += ' -RuntimeOnly' }
-  $worker = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $arguments -WindowStyle Hidden -PassThru
+  $worker = New-Object System.Diagnostics.Process
+  $worker.StartInfo.FileName = Join-Path $PSHOME 'powershell.exe'
+  $worker.StartInfo.Arguments = $arguments
+  $worker.StartInfo.UseShellExecute = $false
+  $worker.StartInfo.CreateNoWindow = $true
+  $worker.StartInfo.RedirectStandardOutput = $true
+  $worker.StartInfo.RedirectStandardError = $true
+  try {
+    if (-not $worker.Start()) { throw 'The installation worker could not start.' }
+    $stdoutRead = $worker.StandardOutput.ReadToEndAsync()
+    $stderrRead = $worker.StandardError.ReadToEndAsync()
+  } catch {
+    [IO.File]::AppendAllText($monitorLog, "Worker could not start: $($_.Exception.Message)`r`n")
+    $worker.Dispose()
+    throw
+  }
   $started = [DateTime]::UtcNow
   $lastActivity = $started
   $lastSignature = ''; $lastLogSize = -1L; $lastDownloadSize = -1L
-  $message = 'Starting installation'; $downloadPath = ''; $activityPath = ''; $lastExtraSize = -1L; $waiting = $false
+  $message = 'Starting installation'; $downloadPath = ''; $activityPath = ''; $lastExtraSize = -1L; $waiting = $false; $windowHandle = 0L
   $completed = $false
   try {
     do {
@@ -53,6 +73,8 @@ function Invoke-InstallerMonitor {
           if ($state.changed -ne $lastSignature) {
             $message = [string]$state.message; $downloadPath = [string]$state.downloadPath; $waiting = [bool]$state.waiting
             $activityPath = [string]$state.activityPath
+            if ($state.PSObject.Properties['windowHandle']) { $windowHandle = [long]$state.windowHandle }
+            [IO.File]::AppendAllText($monitorLog, ([DateTime]::UtcNow.ToString('o') + ' ' + $message + "`r`n"))
             $lastSignature = $state.changed; $lastActivity = $now; $lastDownloadSize = -1L; $lastExtraSize = -1L
           }
         } catch { } # A status read must never interrupt an otherwise valid install.
@@ -73,8 +95,17 @@ function Invoke-InstallerMonitor {
         }
       } catch { } # Files may be replaced/deleted between observation and stat.
       Get-InstallerProgressText -Message $message -ElapsedSeconds ([int]($now - $started).TotalSeconds) -QuietSeconds ([int]($now - $lastActivity).TotalSeconds) -DownloadBytes $downloadSize -Waiting $waiting | ForEach-Object { [Console]::WriteLine($_) }
+      if ($waiting -and $windowHandle -ne 0) { [Console]::WriteLine('EDITORLM_FOCUS:' + $windowHandle) }
     } until ($completed)
     $worker.WaitForExit()
+    [IO.File]::WriteAllText($stdoutLog, $stdoutRead.Result)
+    [IO.File]::WriteAllText($stderrLog, $stderrRead.Result)
+    [IO.File]::AppendAllText($monitorLog, "Worker exit code: $($worker.ExitCode)`r`n")
+    foreach ($capturedLog in @($stdoutLog, $stderrLog)) {
+      if ([IO.File]::Exists($capturedLog)) {
+        [IO.File]::AppendAllText($monitorLog, "`r`n--- $([IO.Path]::GetFileName($capturedLog)) ---`r`n" + [IO.File]::ReadAllText($capturedLog))
+      }
+    }
     return $worker.ExitCode
   } finally {
     # Never kill a potentially healthy worker just because observation failed.

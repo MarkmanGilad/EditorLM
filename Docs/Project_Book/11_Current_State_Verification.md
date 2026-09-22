@@ -22,7 +22,7 @@ Client 2.5.3/catalog 162 implement lean source summaries and shared link lookup.
 
 | Fact | Current evidence |
 | --- | --- |
-| Extension version | `package.json` = 2.5.6; matching Windows/macOS installation-diagnostics test candidates; clean-machine acceptance pending, replacement installation not claimed |
+| Extension version | `package.json` = 2.5.7; matching Windows/macOS installation-diagnostics test candidates; clean-machine acceptance pending, replacement installation not claimed |
 | Managed skill catalog | `gateway/skill-service/manifest.json`: catalog 162, workflow 1.0.26, fourteen cores and seven explicit references; catalog, workflow and cores require client 2.4.5; Tool Guide retired |
 | Managed skills | `gateway/skill-service/skills/`: corpus, document-review, draft, embedding, evidence-assessment, evidence-packet, finalize, medical-committee-argument, medical-evidence-classification, plan, project-subject, source-acquisition, source-processing, source-summary |
 | MCP surface | `src/mcp/server.ts`: 25 `editorlm_*` tools plus `get_skill`, `get_skill_reference`, `get_project_workflow`, `semantic_search_sources`, and optional `search_impairment_schedule` — 30 with medical, 29 without |
@@ -433,3 +433,20 @@ The owner requested automatic installer-only uploads to `MarkmanGilad/EditorLM-D
 [Private 2.5.6 beta release](https://github.com/MarkmanGilad/EditorLM-Downloads/releases/tag/v2.5.6) contains exactly the three installers. GitHub reports each as uploaded with its expected size and SHA-256. A repeated upload returned unchanged and replaced nothing. An initial upload left all assets safely in a draft because GitHub's tag endpoint cannot locate an unpublished draft tag; the client now falls back to authenticated release enumeration, and the retry verified the existing assets before publication.
 
 TypeScript compilation and five publisher tests passed: live/catalog failures, paired-platform requirement, altered/injected input, interrupted-upload recovery, remote hash mismatch, draft discovery, API errors and idempotent retry. Actual VSIX isolation/tokenizer checks, EXE version and Mac archive/shared-VSIX checks passed. No project content or credentials were exported. Native Mac and clean Windows first-run acceptance remain open; the release is explicitly a beta test build. The source changes connect `publish:installers` to automatic upload and add `upload:installers` for receipt-bound recovery.
+
+
+## 2.5.7 Trust handoff and durable installer diagnostics — 22 September 2026
+
+Windows and macOS candidates were packaged together. The shared extension waits for native workspace Trust before issuing its installer activation receipt and presents a blue approval panel. Windows requests VS Code foreground while waiting, then returns the installer to the foreground after the receipt. macOS requests VS Code activation and uses the same Trust panel. Approval is never granted automatically.
+
+The Windows worker flushes its transcript on failure; the monitor independently records stages, process exit code and captured stdout/stderr. The log button falls back to that monitor log. Missing logs no longer imply that installation never started. The reported Pandoc failure has no recovered underlying exception, so its root cause remains unconfirmed.
+
+Verification: TypeScript compilation, 34 focused installer/setup tests, seven installer workflow tests, and three Mac capability tests passed. VSIX isolation/tokenizer validation, native Inno compilation, ZIP integrity, embedded VSIX byte identity, shared compiled Trust code, executable permissions, LF and Bash syntax passed. Two Mac tests initially failed with ENOSPC: drive C had only 606208 bytes free. Removing only superseded 2.5.6 candidate installers allowed all three tests to pass. Published installers and capability packages were preserved. Native Windows foreground/log-button acceptance and native Mac execution remain pending. No host installation or publication was performed.
+
+| Candidate | Bytes | SHA-256 |
+| --- | ---: | --- |
+| editorlm-2.5.7.vsix | 19900644 | 9d60c33d84f8bbc1d580ce428ded138c65a586db32b076f1638ca35cdcacd4aa |
+| EditorLM-Setup-2.5.7.exe | 31611355 | dbf73869843afccc8f618b27543eb85e5b36a9afb1ef05a690bdf7ca798884e7 |
+| EditorLM-Setup-2.5.7-macOS.zip | 31726674 | 7972cb0a6b43b120cde2a7e35ff225582cb026879199c9918c58e77360006747 |
+
+Candidates are under `release/candidates/`. Build evidence is under ignored `output/windows-2.5.7-*.log` and `output/macos-2.5.7-package.log`.

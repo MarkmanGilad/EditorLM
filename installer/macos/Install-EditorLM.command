@@ -352,6 +352,8 @@ initialize_editorlm_activation_request() {
 wait_for_editorlm_activation() {
   local deadline
   echo "Waiting for the installed EditorLM extension in the open window..."
+  printf '\033[1;34mACTION REQUIRED: In VS Code, click Restricted Mode, choose Trust, and confirm.\033[0m\n'
+  /usr/bin/open -a "Visual Studio Code" || true
   deadline=$((SECONDS + 600))
   while (( SECONDS < deadline )); do
     if [[ -f "$ACTIVATION_RECEIPT_PATH" ]] && "$RUNTIME_PYTHON" -c \

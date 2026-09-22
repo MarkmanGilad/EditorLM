@@ -25,7 +25,7 @@ test("installer progress distinguishes elapsed time, observed bytes, quiet perio
     $quiet = Get-InstallerProgressText -Message 'Installing Python' -ElapsedSeconds 360 -QuietSeconds 121
     if ($quiet[2] -notmatch 'No new log output or download growth for 2m 1s' -or $quiet[2] -notmatch 'may be slow or waiting') { throw 'Missing qualified warning' }
     $waiting = Get-InstallerProgressText -Message 'VS Code approval' -ElapsedSeconds 360 -QuietSeconds 300 -Waiting $true
-    if ($waiting[2] -notmatch 'Waiting for your action in VS Code' -or $waiting[2] -match 'No new') { throw 'Approval treated as a stall' }
+    if ($waiting[2] -notmatch 'ACTION REQUIRED IN VS CODE' -or $waiting[2] -match 'No new') { throw 'Approval treated as a stall' }
     if ($waiting[3] -ne 'EDITORLM_WAITING:1') { throw 'Missing user-action focus signal' }
     $unsafe = Get-InstallerProgressText -Message "line1\r\nline2" -ElapsedSeconds 0 -QuietSeconds 0
     if ($unsafe[0] -match '[\r\n]') { throw 'Multiline injection' }
@@ -61,7 +61,7 @@ exit 23
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.match(result.stdout, /EDITORLM_STATUS:Downloading fixture/);
     assert.match(result.stdout, /Downloaded: 1[.,]0 MB/);
-    assert.match(result.stdout, /Waiting for your action in VS Code/);
+    assert.match(result.stdout, /ACTION REQUIRED IN VS CODE/);
     assert.match(result.stdout, /EDITORLM_WAITING:0/);
     assert.match(result.stdout, /EDITORLM_WAITING:1/);
     assert.match(result.stdout, /worker-exit-preserved/);
@@ -78,20 +78,45 @@ test("native wizard subscribes to live output and packages the supervisor withou
   assert.match(main, /-DownloadPath \$pythonSetupPath/);
   assert.match(main, /-DownloadPath \$ocrInstallerPath/);
   assert.match(main, /-DownloadPath \$archivePath/);
-  assert.match(main, /Publish-InstallerStatus.*Trust.*-Waiting/);
+  assert.match(main, /Publish-InstallerStatus -Message \$activationMessage -Waiting -WindowHandle/);
   assert.match(definition, /Install-Progress\.ps1.*DestDir: "\{tmp\}"/);
   assert.match(definition, /ExecAndLogOutput/);
   assert.match(definition, /@InstallerOutput/);
   assert.match(definition, /Open installation log/);
   assert.match(definition, /-Monitor -LogPath/);
   assert.match(definition, /npbstMarquee/);
-  assert.match(definition, /WizardForm\.FormStyle := fsStayOnTop;\s*WaitingForVsCode := False;\s*try\s*WorkerSucceeded := ExecAndLogOutput/);
+  assert.match(definition, /WizardForm\.FormStyle := fsStayOnTop;\s*WaitingForVsCode := False;\s*FocusedCodeWindow := False;\s*WizardForm.CancelButton.Enabled := False;\s*try\s*WorkerSucceeded := ExecAndLogOutput/);
   assert.match(definition, /finally\s*WizardForm\.FormStyle := fsNormal;/);
-  assert.match(definition, /if S = 'EDITORLM_WAITING:1' then\s*begin\s*WaitingForVsCode := True;\s*WizardForm\.FormStyle := fsNormal;/);
+  assert.match(definition, /if \(S = 'EDITORLM_WAITING:1'\) and \(not WaitingForVsCode\) then\s*begin\s*WaitingForVsCode := True;\s*WizardForm\.FormStyle := fsNormal;/);
   assert.match(definition, /else if \(S = 'EDITORLM_WAITING:0'\) and WaitingForVsCode then\s*begin\s*WaitingForVsCode := False;\s*WizardForm\.FormStyle := fsStayOnTop;/);
   assert.match(main, /if \(\$activationReceipt\.nonce -eq \$activationNonce -and \$activationReceipt\.activated -eq \$true\) \{\s*Publish-InstallerStatus -Message 'Finishing EditorLM installation'/);
   const logAction = definition.slice(definition.indexOf("procedure OpenInstallLog"), definition.indexOf("procedure InstallerOutput"));
   assert.ok(logAction.indexOf("fsNormal") < logAction.indexOf("ShellExec"), "Opening the log must release the installer's topmost state first");
   const progressAction = definition.slice(definition.indexOf("procedure InstallerOutput"), definition.indexOf("function InitializeSetup"));
-  assert.doesNotMatch(progressAction, /SetForegroundWindow|BringToFront/, "Progress updates must not repeatedly steal keyboard focus");
+  assert.match(progressAction, /WaitingForVsCode and \(not FocusedCodeWindow\)/);
+  assert.match(progressAction, /FocusedCodeWindow := True/);
+  assert.match(progressAction, /ProgressWarning.Font.Color := \$00CC7A00/);
+});
+
+test("supervisor preserves the actual failure even when no transcript was created", windows, async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), "editorlm-missing-transcript-"));
+  try {
+    const worker = join(root, "worker.ps1"), log = join(root, "install.log");
+    await fs.writeFile(worker, `param([string]$LogPath, [string]$ProgressPath)
+. $env:EDITORLM_PROGRESS_HELPER
+Publish-InstallerStatus -Message 'Extracting and verifying Pandoc'
+[Console]::Error.WriteLine('fixture extraction failure')
+exit 1
+`);
+    const result = powershell(`
+      . $env:EDITORLM_PROGRESS_HELPER
+      $code = Invoke-InstallerMonitor -InstallerScript $env:EDITORLM_PROGRESS_WORKER -InstallLog $env:EDITORLM_PROGRESS_LOG
+      if ($code -ne 1) { throw 'Lost failure exit code' }
+    `, { EDITORLM_PROGRESS_WORKER: worker, EDITORLM_PROGRESS_LOG: log });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const fallback = await fs.readFile(log + ".monitor.log", "utf8");
+    assert.match(fallback, /Extracting and verifying Pandoc/);
+    assert.match(fallback, /fixture extraction failure/);
+    assert.match(fallback, /Worker exit code: 1/);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
 });

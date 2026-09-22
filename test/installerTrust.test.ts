@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { runInNewContext } from "node:vm";
+import test from "node:test";
+
+test("blue installer guidance waits for native Trust, not its button or panel closure", async () => {
+  let granted = () => {}, receive = (_data: unknown) => Promise.resolve();
+  let disposed = false, finished = false, html = "";
+  const commands: string[] = [];
+  const workspace = { isTrusted: false, onDidGrantWorkspaceTrust: (listener: () => void) => { granted = listener; return { dispose() {} }; } };
+  const panel = { webview: { set html(value: string) { html = value; },
+    onDidReceiveMessage: (listener: typeof receive) => { receive = listener; return { dispose() {} }; } }, dispose: () => { disposed = true; } };
+  const module = { exports: {} as { waitForInstallerTrust(): Promise<void> } };
+  const vscode = { workspace, ViewColumn: { Active: 1 }, window: { createWebviewPanel: () => panel },
+    commands: { executeCommand: async (command: string) => { commands.push(command); } } };
+  runInNewContext(await readFile("out/src/ui/installerTrust.js", "utf8"), { module, exports: module.exports, require: () => vscode });
+  const waiting = module.exports.waitForInstallerTrust().then(() => { finished = true; });
+  assert.match(html, /Restricted Mode/);
+  assert.match(html, /--vscode-button-background,#007acc/);
+  await receive({ action: "trust" });
+  assert.deepEqual(commands, ["workbench.trust.manage"]);
+  assert.equal(finished, false);
+  assert.equal(disposed, false);
+  workspace.isTrusted = true;
+  granted();
+  await waiting;
+  assert.equal(disposed, true);
+  await module.exports.waitForInstallerTrust();
+  assert.equal(commands.length, 1);
+});
+
+test("installer activation does not issue its receipt before Trust completes", async () => {
+  const source = await readFile("out/src/extension.js", "utf8");
+  const start = source.indexOf("async function handlePendingInstallerActivation(");
+  const end = source.indexOf("async function reloadCodexForChangedMcpRegistration(", start);
+  let approve = () => {}, receipts = 0;
+  const approval = new Promise<void>(resolve => { approve = resolve; });
+  const handle = runInNewContext(source.slice(start, end) + ";handlePendingInstallerActivation", {
+    installerActivation_js_1: { readPendingInstallerActivationRequest: async () => ({}), writeInstallerActivationReceipt: async () => { receipts++; }, removePendingInstallerActivationRequest: async () => {} },
+    installerTrust_js_1: { waitForInstallerTrust: () => approval },
+    vscode: { commands: { executeCommand: async () => {} }, window: { showErrorMessage: (error: string) => assert.fail(error) } },
+    openWelcome: async () => {}, closeInstallerTabs: async () => {}, setTimeout: (fn: () => void) => { fn(); },
+  });
+  const activation = handle({ state: async () => "inactive" }, {}, Promise.resolve());
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(receipts, 0);
+  approve();
+  await activation;
+  assert.equal(receipts, 1);
+});

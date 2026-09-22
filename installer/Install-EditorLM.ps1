@@ -23,8 +23,10 @@ if ($LogPath) {
   New-Item -ItemType Directory -Path (Split-Path -Parent $LogPath) -Force | Out-Null
   Start-Transcript -LiteralPath $LogPath -Append | Out-Null
   trap {
-    Write-Error $_
-    Stop-Transcript | Out-Null
+    # Write-Error with ErrorAction=Stop used to abort the trap before the
+    # transcript was flushed, hiding failures after many minutes of work.
+    Write-Output ($_ | Out-String)
+    try { Stop-Transcript -ErrorAction SilentlyContinue | Out-Null } catch { }
     exit 1
   }
 }
@@ -637,7 +639,14 @@ function Wait-EditorLmActivation {
   }
 
   try {
-    Publish-InstallerStatus -Message 'Waiting for EditorLM to open in VS Code; check Restricted Mode / Trust' -Waiting
+    $activationMessage = 'ACTION REQUIRED: In VS Code, click Restricted Mode, choose Trust, and confirm.'
+    $codeExecutable = (Resolve-VsCodeInstallation $codeCommand).Executable
+    $approvalWindow = Get-Process -Name Code -ErrorAction SilentlyContinue | Where-Object {
+      $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -match 'WELCOME\.md|EditorLM' -and $_.Path -eq $codeExecutable
+    } | Select-Object -First 1
+    $approvalHandle = 0L
+    if ($approvalWindow) { $approvalHandle = $approvalWindow.MainWindowHandle.ToInt64() }
+    Publish-InstallerStatus -Message $activationMessage -Waiting -WindowHandle $approvalHandle
     $activationDeadline = [DateTime]::UtcNow.AddMinutes(10)
     while ([DateTime]::UtcNow -lt $activationDeadline) {
       if (Test-Path -LiteralPath $activationReceiptPath -PathType Leaf) {
