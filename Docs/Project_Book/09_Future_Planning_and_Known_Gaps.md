@@ -65,15 +65,15 @@ Practical conclusions recorded: the right next experiment is one clean single-ag
 
 ### macOS parity
 
-Distribution targets Windows x64 only. macOS work is deferred until native test hardware exists; the platform code and bundle are retained but not advertised. Scope ([`23_macOS_Feature_Parity.md`](../Future_Plans/23_macOS_Feature_Parity.md)):
+Verified distribution still targets Windows x64 only. Local preparation of macOS core/provider packages and schema-3 installer consent resumed at the owner's request on 22 September 2026; native acceptance and publication remain pending. Scope ([`23_macOS_Feature_Parity.md`](../Future_Plans/23_macOS_Feature_Parity.md)):
 
 - a redistributable, pinned Tesseract 5 build with `heb` and `eng` data for Apple silicon and Intel (or an explicit Apple-silicon-only decision), recorded in `installer/ocr-runtime-manifest.json` and provisioned under `~/Library/Application Support/EditorLM/runtime/ocr/`, never on the system `PATH`; optional OCR language packages for that layout; pinned Pillow and pypdfium2 resolved on both architectures;
 - the Word AppleScript route in `finalize-word.py` with the automation-permission prompt explained beforehand and a truthful Pandoc fallback; `--open-in` semantics preserved;
-- the capability-package setup (host selection, private Node runtime, signed releases, automatic MCP check) that the bundle predates;
+- production signing/publication and native acceptance of the prepared core/provider packages, shared host selection, private Node runtime and automatic MCP check;
 - signing and notarization;
 - the clean-Mac acceptance matrix; no document, installer or UI text claims macOS OCR or Word support until it passes.
 
-Bundle as built: `npm run package:macos` (`scripts/build-macos-installer.py`) assembles `EditorLM-Setup-<version>-macOS.zip` from `installer/macos/` (`Install-EditorLM.command`, `EditorLM-Consent.js`, `README.txt`) and the VSIX files already in `release/`, after `npm run package:release`, so both installers carry identical extension bytes. It follows the Windows single-window design — native consent for both acknowledgements before VS Code starts, signed universal VS Code, one `EditorLM` profile window, isolated Python runtime and pinned libraries, Office viewer, Print and EditorLM VSIX, a UUID activation request under the temporary directory with a nonce-bound receipt, a ten-minute wait covering Restricted Mode, then the shared onboarding — but installs Codex unconditionally, provisions neither the OCR nor the private Node runtime, is unsigned and not notarized, and has never been executed on a Mac. Windows-host tests cover the ZIP contents, consent and runtime ordering, receipt validation and `0755` permissions only.
+Bundle as built: the local ZIP is assembled under `release/candidates/` from the existing extension set. The installer provisions private Python and Node, writes current base consent and leaves agent selection/approval to shared Setup. Opt-in core/provider package candidates cover both Mac architectures; medical/OCR packages remain Windows-only. No Mac execution, Apple signing/notarization or production publication is claimed. The current mechanism and local verification boundary are described in [Chapter 8](08_Testing_Build_Installation_and_Operations.md#macos-bundle).
 
 ### Windows distribution
 
@@ -153,7 +153,7 @@ These remain out of scope unless product direction changes explicitly:
 | --- | --- | --- |
 | [`../Future_Plans/README.md`](../Future_Plans/README.md) | Index | One row per document with purpose and status; the rule that nothing there is committed work. |
 | [`../Future_Plans/Open_Technical_Decisions.md`](../Future_Plans/Open_Technical_Decisions.md) | Open decisions | Retrieval defaults and evaluation corpus, in-app update management, user-level skill library, viewer upstream-return checklists, OCR path length. |
-| [`../Future_Plans/23_macOS_Feature_Parity.md`](../Future_Plans/23_macOS_Feature_Parity.md) | Deferred | macOS OCR runtime, Word route, capability setup, signing, acceptance matrix, bundle as built. |
+| [`../Future_Plans/23_macOS_Feature_Parity.md`](../Future_Plans/23_macOS_Feature_Parity.md) | Remaining work | macOS OCR runtime, Word route, capability publication, signing and native acceptance. |
 | [`../Future_Plans/Accounts_and_Billing_Future_Plans.md`](../Future_Plans/Accounts_and_Billing_Future_Plans.md) | Deferred / open decisions | Hosted evaluation checklist, unsettled operational items, Track B payments, company accounts. |
 | [`../Future_Plans/Accounts_Operations_At_Scale.md`](../Future_Plans/Accounts_Operations_At_Scale.md) | Deferred | Monitoring, administration and retention machinery with implementation triggers. |
 | [`../Future_Plans/Single_Active_Computer_Per_Account.md`](../Future_Plans/Single_Active_Computer_Per_Account.md) | Unimplemented plan (approved) | Work-lease rule, parameters, enforced routes, handover and acceptance tests. |
