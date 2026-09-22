@@ -22,7 +22,7 @@ Client 2.5.3/catalog 162 implement lean source summaries and shared link lookup.
 
 | Fact | Current evidence |
 | --- | --- |
-| Extension version | `package.json` = 2.5.6; local Windows installation-diagnostics test candidate; clean-machine acceptance pending, replacement installation not claimed |
+| Extension version | `package.json` = 2.5.6; matching Windows/macOS installation-diagnostics test candidates; clean-machine acceptance pending, replacement installation not claimed |
 | Managed skill catalog | `gateway/skill-service/manifest.json`: catalog 162, workflow 1.0.26, fourteen cores and seven explicit references; catalog, workflow and cores require client 2.4.5; Tool Guide retired |
 | Managed skills | `gateway/skill-service/skills/`: corpus, document-review, draft, embedding, evidence-assessment, evidence-packet, finalize, medical-committee-argument, medical-evidence-classification, plan, project-subject, source-acquisition, source-processing, source-summary |
 | MCP surface | `src/mcp/server.ts`: 25 `editorlm_*` tools plus `get_skill`, `get_skill_reference`, `get_project_workflow`, `semantic_search_sources`, and optional `search_impairment_schedule` — 30 with medical, 29 without |
@@ -139,7 +139,7 @@ The commands below reproduce the verification of a snapshot. Chapter 8 explains 
 | Skill and guidance validation | `node --test out/test/serverSkillAssets.test.js out/test/mcpGuidance.test.js out/test/projectWorkflow.test.js` | Managed guidance invariants, no full skill bodies in the project shell, manifest and catalog consistency |
 | Automatic-parsing host acceptance | `node test/runAutomaticParsingHostAcceptance.cjs` against a real VS Code development host | Extraction triggered by file events, state publication and queue recovery observed on the host |
 | Tool host acceptance | `node test/plan14_host_fixture.cjs <root>`, `node test/plan14_host_acceptance.cjs prepare <root>`, agent review, `node test/plan14_host_acceptance.cjs verify-long <root>` | Real MCP calls through the local bridge, rendered images actually inspected by the agent |
-| Package verification | `npm run package:vsix` (runs `scripts/verify-capability-publication.cjs` first and `python scripts/verify-vsix.py release/candidates/editorlm-<version>.vsix` afterwards); `npm run package:release` for the full Windows chain; `python scripts/verify-office-vsix.py` and `python scripts/verify-rtf-vsix.py` for the bundled viewers | VSIX identity, exclusions, isolated module/tokenizer/WASM load, viewer versions, PowerShell ASCII and 5.1 parse checks, Inno compilation |
+| Package verification | `npm run package:vsix` (runs `scripts/verify-capability-publication.cjs` first and `python scripts/verify-vsix.py release/candidates/editorlm-<version>.vsix` afterwards); `npm run package:release` for the Windows and macOS chain; `python scripts/verify-office-vsix.py` and `python scripts/verify-rtf-vsix.py` for the bundled viewers | VSIX identity, exclusions, isolated module/tokenizer/WASM load, viewer versions, PowerShell ASCII and 5.1 parse checks, Inno compilation |
 | Deployed managed service | `./scripts/smoke-managed-service.ps1 -MedicalCapabilityVersion <installed medical version> -PythonPath ./.test-runtime/Scripts/python.exe` (VS Code task **EditorLM: smoke deployed managed service**) | Health identifiers, authenticated workflow/guide/skill bodies for both hosts, one deterministic schedule lookup |
 | Documentation | Link, anchor and backtick-path check of `Docs/Project_Book/` against the working tree | Every anchor, relative link and cited path resolves |
 
@@ -404,3 +404,15 @@ VSIX isolated extension-module loading and tokenizer/WASM execution passed; the 
 | `release/candidates/EditorLM-Setup-2.5.6.exe` | 31608609 | `d4531a47d47196b796acc89b35f945d4caed9b18ff1fda1a3da9c9c1bb15351c` |
 
 Packaging evidence: `output/windows-2.5.6-vsix.log`, `output/windows-2.5.6-vsix-check.log`, and `output/windows-2.5.6-installer.log`.
+
+## 2.5.6 macOS companion package — 22 September 2026
+
+Per the user's standing instruction, every packaging run must now produce Windows and macOS at one version. `package:release` invokes both builders; `AGENTS.md` and the packaging chapters record the requirement. The existing verified 2.5.6 VSIX and Windows EXE were retained without rebuilding or changing their bytes. The macOS companion embeds that exact VSIX, so it includes the same visible failed-step diagnostics and locally retained failure history.
+
+The macOS archive, shell LF normalization/executable permissions, substituted version and Bash syntax were verified. Its embedded VSIX is byte-identical to the Windows input; the bundled diagnostics, registration, setup UI integration and transaction manager modules match the verified compiled sources. Nine targeted Mac capability/consent and shared diagnostic/UI tests passed (including simulated Apple Silicon and Intel setup); this is not execution on a Mac. Apple signing/notarization, clean-Mac acceptance and publication of Mac-compatible capabilities remain open. No server publication or host installation was performed.
+
+| Candidate | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `release/candidates/EditorLM-Setup-2.5.6-macOS.zip` | 31725196 | `485e47512a119b5de05a2d3b82e5c3d54b21c4d2caeb4690d4828df3d2e7137b` |
+
+Evidence: `output/macos-2.5.6-package.log`, `output/macos-2.5.6-tests.log`, and `output/macos-2.5.6-verification.json`. Superseded Mac candidate ZIPs and the no-longer-needed 2.5.4 VSIX were removed after verification; published installers and independently versioned capability packages were preserved.

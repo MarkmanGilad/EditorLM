@@ -41,12 +41,12 @@ The extension is strict TypeScript targeting ES2022 with Node16 module resolutio
 | `package:rtf` | `node scripts/build-rtf-editor.cjs` | Builds `release/rtf-editor/editorlm-rtf-3.3.5.vsix` from `vendor/rtf-markdown-editor`. |
 | `package:office` | `node scripts/build-office-viewer.cjs` | Builds `release/office-viewer/editorlm-office-0.86.5.vsix` from `vendor/office-viewer-build`. |
 | `package:installer` | `powershell -File scripts\build-installer.ps1 -Version <version>` | Compiles the Windows EXE from existing packages only. |
-| `package:macos` | `python scripts\build-macos-installer.py --version <version>` | Assembles the deferred macOS ZIP from the same VSIX set. |
-| `package:release` | `package:rtf` → `package:office` → `package:vsix` → `package:installer` | The complete Windows release build. |
+| `package:macos` | `python scripts\build-macos-installer.py --version <version>` | Assembles the macOS test ZIP from the same VSIX set; native Mac acceptance remains separate. |
+| `package:release` | `package:rtf` → `package:office` → `package:vsix` → `package:installer` → `package:macos` | Builds Windows and macOS at the same version. |
 | `install:local` | `npm run package:vsix && code --install-extension release\editorlm-<version>.vsix --force` | Developer path: test, package and force-install the VSIX into the current VS Code. |
 | `vscode:uninstall` | `node ./out/src/integrations/uninstall.js` | VS Code's uninstall hook; performs registration cleanup (see [Uninstall and registration cleanup](#uninstall-and-registration-cleanup)). |
 
-Packaging reuses one extension build. `package:release` builds the RTF editor, the Office viewer and the main VSIX once and then assembles Windows; `package:installer` only assembles from the packages already in `release/` and refreshes nothing; `package:macos` consumes the same three VSIX files so both bundles carry identical extension bytes.
+Packaging reuses one extension build. `package:release` builds the RTF editor, the Office viewer and the main VSIX once and then assembles both Windows and macOS at the same version; `package:installer` only assembles from the packages already in `release/` and refreshes nothing; `package:macos` consumes the same three VSIX files so both bundles carry identical extension bytes.
 
 ### Bundled viewer packages
 
@@ -285,7 +285,7 @@ Activation would need a dedicated smoke identity with core and medical entitleme
 ### Client release
 
 1. **Version.** Increment `package.json` for every local VSIX or installer update. Bump the managed manifest (`skillCatalogRevision`, skill versions, `minimumClientVersion` where a skill needs the new client) through the wording publisher or a reviewed commit when guidance changed, and the capability release versions only when packages are rebuilt and re-signed.
-2. **Build.** `npm run package:release` — the full test gate, the `verify-capability-publication.cjs` preflight, the VSIX exclusion and isolated module/tokenizer/WASM checks in `verify-vsix.py`, the PowerShell ASCII/parse checks and Inno compilation. Set `EDITORLM_TEST_SERVICE_PYTHON`, `EDITORLM_TEST_WORD_RENDER=1` and `EDITORLM_TEST_EVIDENCE_RENDER=1` in a normal Windows session so the optional tests run. Optionally `npm run package:macos` from the same VSIX set.
+2. **Build.** `npm run package:release` — the full test gate, the `verify-capability-publication.cjs` preflight, the VSIX exclusion and isolated module/tokenizer/WASM checks in `verify-vsix.py`, the PowerShell ASCII/parse checks and Inno compilation. Set `EDITORLM_TEST_SERVICE_PYTHON`, `EDITORLM_TEST_WORD_RENDER=1` and `EDITORLM_TEST_EVIDENCE_RENDER=1` in a normal Windows session so the optional tests run. The chain also runs `package:macos` from the same VSIX set. Both platforms must be packaged for every client version, including shared installation error diagnostics.
 3. **Diff review.** Confirm the release diff contains substantive changes only and that `.gitattributes` still preserves LF for the managed Python tools and byte-exact signed capability assets.
 4. **Verify and record.** Record each artifact's bytes and SHA-256, the checks run and any remaining manual acceptance in the release-history appendix of [Chapter 11](11_Current_State_Verification.md).
 5. **Housekeeping.** Remove the superseded main EXE/VSIX pair only after the replacement pair is verified (a locked EXE is left until its process closes; never terminate a user's process). Preserve the independently versioned capability packages (`release/capabilities-<version>/`) and viewer packages (`release/rtf-editor/`, `release/office-viewer/`).

@@ -74,9 +74,10 @@ At the end of every Codex response in an initialized project, provide one clear 
 ## Verification and releases
 
 - Run relevant tests and build checks before reporting an implementation complete.
+- Always package Windows and macOS together at the same version, using the same verified VSIX (including shared installation diagnostics). `npm run package:release` builds both platforms. Report native-platform checks separately from archive/build verification.
 - Keep evaluation coverage for ingestion, source locations, retrieval, and unsupported claims.
 - Increment `package.json` for every local VSIX update. Keep only the latest `editorlm-*.vsix` in `release/`.
-- After verifying a new release, delete superseded EXE and VSIX installers from `release/`; keep only the newest verified installer pair. Independently versioned capability packages still in use are not obsolete installers and must be preserved.
+- After verifying a new release, delete superseded EXE, macOS ZIP and VSIX installers from `release/`; keep the newest verified Windows/macOS installer set. Retain the currently published set until a candidate is promoted. Independently versioned capability packages still in use are not obsolete installers and must be preserved.
 - Commit the release's source, version and verification-documentation changes after every release. Do not commit ignored installer binaries or private/generated operator data.
 - Version `0.1.0` was the first working closed beta. Version `0.2.0` is the OCR and DOCX-template beta; its remaining representative OCR, rendered-deliverable, and clean-Mac checks stay release-evaluation gates. Increment the package version for every later local VSIX or installer update.
 

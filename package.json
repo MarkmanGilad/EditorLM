@@ -211,7 +211,7 @@
     "package:vsix": "npm test && powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"New-Item -ItemType Directory -Force -Path release/candidates | Out-Null\" && npx.cmd --yes --package=@vscode/vsce vsce package --allow-missing-repository --no-dependencies --out release\\candidates\\editorlm-%npm_package_version%.vsix && python scripts/verify-vsix.py release/candidates/editorlm-%npm_package_version%.vsix",
     "package:installer": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\\build-installer.ps1 -Version %npm_package_version%",
     "package:macos": "python scripts\\build-macos-installer.py --version %npm_package_version%",
-    "package:release": "npm run package:rtf && npm run package:office && npm run package:vsix && npm run package:installer",
+    "package:release": "npm run package:rtf && npm run package:office && npm run package:vsix && npm run package:installer && npm run package:macos",
     "publish:installers": "node scripts/promote-installers.cjs",
     "install:local": "code --install-extension release\\editorlm-%npm_package_version%.vsix --force",
     "package:rtf": "node scripts/build-rtf-editor.cjs",
