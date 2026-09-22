@@ -80,7 +80,7 @@ try {
   $escapedInput = [Security.SecurityElement]::Escape($inputRoot)
   $configuration = @"
 <Configuration>
-  <VGpu>Disable</VGpu>
+  <VGpu>Enable</VGpu>
   <Networking>Enable</Networking>
   <AudioInput>Disable</AudioInput>
   <VideoInput>Disable</VideoInput>

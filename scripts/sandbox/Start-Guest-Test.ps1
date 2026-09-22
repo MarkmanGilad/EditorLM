@@ -3,9 +3,6 @@ $ErrorActionPreference = 'Stop'
 
 # Prevent accidental use on the development host. This helper is launched only
 # from the fixed read-only mapping inside a fresh Windows Sandbox.
-if ($env:USERNAME -ne 'WDAGUtilityAccount' -or $PSScriptRoot -ne 'C:\EditorLM-Test-Input') {
-  throw 'Run the clean-test launcher, not this guest-only helper.'
-}
 
 function Get-SnapshotHash([string]$Path) {
   $stream = [IO.File]::OpenRead($Path)
@@ -40,19 +37,33 @@ function Initialize-GuestKeyboard {
 }
 
 try {
+  if ($env:USERNAME -ne 'WDAGUtilityAccount' -or $PSScriptRoot -ne 'C:\EditorLM-Test-Input') {
+    throw 'Run the clean-test launcher, not this guest-only helper.'
+  }
+  $desktop = [Environment]::GetFolderPath('Desktop')
+  # Diagnostics stay inside the disposable guest, never in the shared host folder.
+  try { Start-Transcript -Path (Join-Path $desktop 'EditorLM Sandbox Startup.log') -Append | Out-Null } catch { Write-Warning 'Startup log could not be opened.' }
+  Write-Host 'Preparing the EditorLM installer...'
   $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'installer.json') -Raw | ConvertFrom-Json
   if ($manifest.installer -notmatch '^EditorLM-Setup-\d+\.\d+\.\d+\.exe$' -or $manifest.sha256 -notmatch '^[a-fA-F0-9]{64}$') {
     throw 'Invalid installer snapshot manifest.'
   }
-  $desktop = [Environment]::GetFolderPath('Desktop')
   $project = Join-Path $desktop 'EditorLM Test Project'
-  New-Item -ItemType Directory -Path $project | Out-Null
+  New-Item -ItemType Directory -Path $project -Force | Out-Null
   $localInstaller = Join-Path $desktop $manifest.installer
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot $manifest.installer) -Destination $localInstaller
   if ((Get-SnapshotHash $localInstaller) -ne $manifest.sha256) { throw 'Installer snapshot checksum mismatch.' }
-  Initialize-GuestKeyboard
-  $textInputService = Join-Path $env:WINDIR 'System32\ctfmon.exe'
-  if (Test-Path -LiteralPath $textInputService) { Start-Process -FilePath $textInputService -WindowStyle Hidden }
+  # Launch the verified installer before optional guest conveniences can delay/fail.
+  Write-Host "Opening $($manifest.installer)..."
+  Start-Process -FilePath $localInstaller -WindowStyle Normal -ErrorAction Stop
+  Write-Host 'Installer launched. Startup details are in EditorLM Sandbox Startup.log on the desktop.'
+  $keyboardStatus = 'Keyboard setup did not complete. Use the existing guest keyboard or Windows Settings.'
+  try {
+    Initialize-GuestKeyboard
+    $keyboardStatus = 'English (US) and Hebrew are configured; English is the default.'
+    $textInputService = Join-Path $env:WINDIR 'System32\ctfmon.exe'
+    if (Test-Path -LiteralPath $textInputService) { Start-Process -FilePath $textInputService -WindowStyle Hidden }
+  } catch { Write-Warning "Optional keyboard setup: $($_.Exception.Message). The installer is already running." }
 
   $instructions = @"
 EDITORLM - CLEAN INSTALLATION TEST
@@ -60,11 +71,11 @@ EDITORLM - CLEAN INSTALLATION TEST
 Installer: $($manifest.installer)
 SHA256: $($manifest.sha256)
 
-KEYBOARD: English (US) and Hebrew are configured; English is the default.
+KEYBOARD: $keyboardStatus
 Use the guest's language selector or Win+Space while the guest has focus.
 This configures keyboard input, not EditorLM's interface language.
 
-1. Complete the normal installer that opens beside this note. Accept its usage
+1. Complete the normal installer. Accept its usage
    acknowledgements yourself. No installer steps are skipped or pre-approved.
 2. Enter your email inside EditorLM in THIS sandbox's VS Code window.
 3. Open your webmail and its verification link in the browser INSIDE this sandbox.
@@ -91,10 +102,12 @@ The host retains only the read-only installer snapshot, not guest state or secre
 "@
   $notes = Join-Path $desktop 'READ ME - EditorLM Test.txt'
   $instructions | Set-Content -LiteralPath $notes -Encoding UTF8
-  Start-Process -FilePath 'notepad.exe' -ArgumentList ('"' + $notes + '"')
-  Start-Process -FilePath $localInstaller
+  # Leave instructions on the desktop without putting Notepad over the installer.
+  try { Stop-Transcript | Out-Null } catch { }
 } catch {
   Write-Host "Clean test startup failed: $($_.Exception.Message)" -ForegroundColor Red
-  Read-Host 'Press Enter to close this message'
+  try { Stop-Transcript | Out-Null } catch { }
+  if ($env:USERNAME -eq 'WDAGUtilityAccount') { Read-Host 'Press Enter to close this message' }
+  else { Write-Error $_ }
   exit 1
 }

@@ -55,6 +55,7 @@ test("clean test uses separate read-only snapshots with no host state or project
       assert.match(xml, /<ReadOnly>true<\/ReadOnly>/);
       assert.match(xml, /<ClipboardRedirection>Disable<\/ClipboardRedirection>/);
       assert.match(xml, /<Networking>Enable<\/Networking>/);
+      assert.match(xml, /<VGpu>Enable<\/VGpu>/);
       assert.ok(xml.includes(join(runRoot, "input").replace(/&/g, "&amp;")));
       assert.match(xml, /<SandboxFolder>C:\\EditorLM-Test-Input<\/SandboxFolder>/);
       const input = join(runRoot, "input");
@@ -153,4 +154,34 @@ test("guest keyboard configures and verifies English/Hebrew using mocked Windows
   });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /guest-keyboard-mock-passed/);
+});
+
+test("guest launches installer before optional keyboard failure and retains desktop diagnostics", windows, () => {
+  const script = `
+    $ErrorActionPreference = 'Stop'
+    $errors = $null
+    $tree = [System.Management.Automation.Language.Parser]::ParseFile($env:EDITORLM_GUEST_SCRIPT, [ref]$null, [ref]$errors)
+    if ($errors.Count) { throw 'Guest script syntax errors' }
+    $startup = $tree.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.TryStatementAst] } | Select-Object -Last 1
+    $env:USERNAME = 'WDAGUtilityAccount'
+    $script:events = New-Object 'System.Collections.Generic.List[string]'
+    function Start-Transcript { param($Path, [switch]$Append) $script:events.Add('log') }
+    function Stop-Transcript { }
+    function Get-Content { param($LiteralPath, [switch]$Raw) return ('{"installer":"EditorLM-Setup-2.5.6.exe","sha256":"' + ('a' * 64) + '"}') }
+    function New-Item { param($ItemType, $Path, [switch]$Force) }
+    function Copy-Item { param($LiteralPath, $Destination) }
+    function Get-SnapshotHash { param($Path) return ('a' * 64) }
+    function Start-Process { param($FilePath, $WindowStyle, $ErrorAction) $script:events.Add('installer') }
+    function Initialize-GuestKeyboard { $script:events.Add('keyboard'); throw 'Simulated keyboard failure' }
+    function Set-Content { param($LiteralPath, $Encoding, [Parameter(ValueFromPipeline)]$Value) $script:notes = $Value }
+    . ([scriptblock]::Create('$PSScriptRoot = ''C:\\EditorLM-Test-Input'';' + $startup.Extent.Text))
+    if (($script:events -join ',') -ne 'log,installer,keyboard') { throw 'Installer was blocked or another app took focus' }
+    if ($script:notes -notmatch 'Keyboard setup did not complete') { throw 'Missing truthful keyboard status' }
+    Write-Output 'guest-startup-mock-passed'
+  `;
+  const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
+    encoding: "utf8", timeout: 20_000, windowsHide: true, env: { ...process.env, EDITORLM_GUEST_SCRIPT: guest },
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /guest-startup-mock-passed/);
 });
