@@ -92,6 +92,11 @@ test("OCR publisher verifies inputs, retains license and emits a language-only p
     assert.equal(result.category, "ocr-language");
     assert.equal(result.components[0].config?.locale, "fr");
     assert.deepEqual(await fs.readFile(join(output, "tessdata-LICENSE")), license);
+    const current = buildOcrLanguagePackage(root, join(root, "new-core"), "fra", "test-key", "2.3.1", sources, "2.5.4") as CapabilityRelease;
+    assert.equal(current.minimumClientVersion, "2.5.4");
+    assert.deepEqual(current.dependencies, [{ id: "editorlm.core", version: "2.3.1" }]);
+    assert.deepEqual(current.targets, [{ os: "win32", arch: "x64" }]);
+    assert.throws(() => buildOcrLanguagePackage(root, join(root, "bad-floor"), "fra", "test-key", "2.3.1", sources, "invalid"));
     assert.throws(() => buildOcrLanguagePackage(root, output, "fra", "test-key", "1.0.0", sources), /new directory/);
     await fs.writeFile(join(root, "fra.traineddata"), "tampered");
     assert.throws(() => buildOcrLanguagePackage(root, join(root, "bad"), "fra", "test-key", "1.0.0", sources), /integrity mismatch/);

@@ -57,7 +57,10 @@ export class CapabilityGatewayClient {
     requireContract(Array.isArray(payload.entries) && payload.entries.length <= 1000);
     const releases = payload.entries.map(entry => this.release(entry));
     requireContract(new Set(releases.map(item => `${item.id}@${item.version}`)).size === releases.length);
-    return releases;
+    // Verify every envelope first, including entries for other platforms.
+    // Setup must not offer packages that this computer cannot install.
+    return releases.filter(release => release.targets.some(target =>
+      target.os === this.options.target.os && target.arch === this.options.target.arch));
   }
 
   async resolve(requested: readonly { id: string; version?: string }[]): Promise<ResolvedCapabilities> {

@@ -192,7 +192,7 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
   assert.match(JSON.stringify(searchTool), /partialSources/);
   // Follow-up 05a: single-tool contracts restored from the trimmed tool guide live in the descriptions.
   const toolJson = (name: string) => JSON.stringify(listed.result?.tools?.find(tool => tool.name === name));
-  assert.match(toolJson("editorlm_read_source_text"), /Check the returned text provenance and any superseded correction before reuse/);
+  assert.match(toolJson("editorlm_read_source_text"), /Check text provenance and any superseded correction before reuse/);
   assert.match(toolJson("editorlm_manage_capabilities"), /While a selected agent installation is pending, other package changes \(including OCR languages\) are refused until it is retried or explicitly deselected/);
   assert.match(toolJson("editorlm_add_ocr_language"), /Refused while a selected agent installation is pending until it is retried or explicitly deselected/);
   assert.match(toolJson("editorlm_submit_source_coverage"), /Reuse the same submission_id only for an identical retry while the published revision is still current/);

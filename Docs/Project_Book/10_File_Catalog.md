@@ -474,6 +474,7 @@ All 172 files under `test/` (164 tracked and the eight untracked automatic-parsi
 | --- | --- |
 | `capabilities.test.ts` | Package build/staging/publication/signature separation and OCR license. |
 | `capabilityDownloads.test.ts` | Resolution signature, byte verification, no overwrite/traversal. |
+| `macosCapabilities.test.ts` | Mac package targets, old-Windows/new-Mac server resolution, signed setup simulations and the real Bash consent writer; no native Mac acceptance claim. |
 | `capabilityManager.test.ts` | Journals, locks, resume, partial commits, idempotency, error preservation. |
 | `capabilityRepair.test.ts` | Owned-asset rollback/repair/backups and redirected-path refusal. |
 | `capabilityService.test.ts` | Full chronological setup, host failure/retry/deselection, independent packages. |

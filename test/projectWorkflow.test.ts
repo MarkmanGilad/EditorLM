@@ -2277,9 +2277,10 @@ test("the macOS beta installer uses the verified single-window flow and preserve
   assert.ok(execution.indexOf("install_python_runtime") < execution.indexOf('install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-office-0.86.5.vsix"'));
   assert.ok(execution.indexOf("initialize_editorlm_activation_request") < execution.indexOf('install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-$EDITORLM_VERSION.vsix"'));
   assert.ok(execution.indexOf('install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-$EDITORLM_VERSION.vsix"') < execution.indexOf("wait_for_editorlm_activation"));
-  assert.ok(installer.indexOf('"chatGptAccountAccepted": true') < installer.indexOf('VSCODE_APP="$(install_vscode_if_needed)"'));
+  assert.ok(installer.indexOf('"localToolsAccepted": true') >= 0);
+  assert.ok(installer.indexOf('"localToolsAccepted": true') < installer.indexOf('VSCODE_APP="$(install_vscode_if_needed)"'));
   assert.match(consent, /NSSwitchButton/g);
-  assert.match(consent, /chatGpt\.state/);
+  assert.match(consent, /localTools\.state/);
   assert.match(consent, /tokens\.state/);
   assert.match(readme, /not yet signed or notarized/);
   assert.match(readme, /one EditorLM VS Code window/);

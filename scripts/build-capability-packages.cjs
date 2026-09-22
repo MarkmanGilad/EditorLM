@@ -4,7 +4,8 @@ const path = require("node:path");
 const { createHash } = require("node:crypto");
 const { validateRelease, versionParts, compareVersions } = require("../out/src/capabilities/contracts.js");
 
-function buildPackages(repository, output, keyId, version) {
+function buildPackages(repository, output, keyId, version, { includeMacos = false } = {}) {
+  if (typeof includeMacos !== "boolean") throw Error("includeMacos must be a boolean");
   versionParts(version);
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(keyId)) throw Error("Invalid signing key identifier");
   const target = path.resolve(output);
@@ -47,6 +48,22 @@ function buildPackages(repository, output, keyId, version) {
       ...Object.values(service.skills ?? {}).filter(skill => skill.capability === release.id).map(skill => skill.minimumClientVersion ?? common.minimumClientVersion)];
     for (const minimum of requirements) if (compareVersions(minimum, release.minimumClientVersion) > 0) release.minimumClientVersion = minimum;
   }
+  // Opt-in candidates only: native acceptance and publication are separate.
+  // Keep Windows in the same release so exact core dependencies stay usable.
+  // Medical/OCR packages retain their existing platform boundary.
+  if (includeMacos) for (const release of releases) {
+    if (release.category !== "core" && release.category !== "provider") continue;
+    release.targets = [...release.targets, { os: "darwin", arch: "arm64" }, { os: "darwin", arch: "x64" }];
+    if (compareVersions(release.minimumClientVersion, "2.5.4") < 0) release.minimumClientVersion = "2.5.4";
+  }
+  if (includeMacos) for (const release of releases) {
+    // Otherwise an older Windows client could select the new medical release
+    // even though its exact core dependency requires the newer client.
+    if (release.dependencies.some(dependency => dependency.id === "editorlm.core")
+        && compareVersions(release.minimumClientVersion, releases[0].minimumClientVersion) < 0) {
+      release.minimumClientVersion = releases[0].minimumClientVersion;
+    }
+  }
   const files = new Map([
     ["DisabilityStatue.html", path.join(repository, "resources/Law/DisabilityStatue.html")],
     ["SOURCE_VERSION", path.join(repository, "resources/Law/SOURCE_VERSION")],
@@ -69,8 +86,8 @@ function buildPackages(repository, output, keyId, version) {
 }
 module.exports = { buildPackages };
 if (require.main === module) {
-  const [output, keyId, version] = process.argv.slice(2);
-  if (!output || !keyId || !version || process.argv.length !== 5) throw Error("Usage: node scripts/build-capability-packages.cjs NEW_OUTPUT KEY_ID VERSION");
-  buildPackages(path.resolve(__dirname, ".."), output, keyId, version);
+  const [output, keyId, version, flag] = process.argv.slice(2);
+  if (!output || !keyId || !version || process.argv.length > 6 || (flag !== undefined && flag !== "--include-macos")) throw Error("Usage: node scripts/build-capability-packages.cjs NEW_OUTPUT KEY_ID VERSION [--include-macos]");
+  buildPackages(path.resolve(__dirname, ".."), output, keyId, version, { includeMacos: flag === "--include-macos" });
   process.stdout.write("Unsigned core, provider and medical packages prepared; nothing published.\n");
 }
