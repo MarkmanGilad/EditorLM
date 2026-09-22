@@ -6,6 +6,8 @@ EditorLM beta installer for macOS
 4. If Python 3.12 is not already installed, macOS will request an administrator password for the signed Python Software Foundation package.
 5. Keep the one EditorLM VS Code window open while its checklist updates.
 6. If VS Code shows Restricted Mode, click Restricted Mode in the status bar, choose Trust for the window/workspace, and confirm. Setup pauses until this approval is given.
-7. Setup finishes when the EditorLM account screen and Codex panel open.
+7. When the EditorLM account screen opens, sign in, choose a project folder, then select Codex, Claude Code, or both in EditorLM Setup. Confirm the selected agent's account and tool conditions there.
 
-This beta package is not yet signed or notarized by EditorLM. It downloads only the official universal VS Code build, the official Python 3.12.10 universal installer when needed, and the pinned Python libraries required for local document extraction. Installation logs are stored under ~/Library/Logs/EditorLM.
+This beta package is not yet signed or notarized by EditorLM and has not passed native Mac installation acceptance. Project setup requires published, signed core and agent packages for your Mac architecture; packaging this ZIP does not publish them. macOS OCR and native Word automation are not included.
+
+The installer downloads the official universal VS Code build, the official Python 3.12.10 universal installer when needed, pinned Python libraries, a private Node runtime, Pandoc, LibreOffice when absent, and the Print extension. Agent extensions are installed only after selection and approval in EditorLM Setup. Installation logs are stored under ~/Library/Logs/EditorLM.

@@ -86,10 +86,10 @@ fi
 mkdir -p "$(dirname "$CONSENT_PATH")"
 /usr/bin/printf '%s\n' \
   '{' \
-  '  "schemaVersion": 2,' \
-  '  "chatGptAccountAccepted": true,' \
+  '  "schemaVersion": 3,' \
+  '  "localToolsAccepted": true,' \
   '  "editorLmTokenCostsAccepted": true,' \
-  '  "codexToolsAccepted": true' \
+  '  "hosts": {}' \
   '}' > "$CONSENT_PATH"
 
 TEMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/editorlm-XXXXXX")"

@@ -2,7 +2,7 @@
 
 ## Status
 
-**Deferred.** EditorLM is distributed for Windows x64 only. No Mac test machine is available, so macOS work is postponed; the existing macOS bundle and platform code are retained but are not advertised as verified support. The requirements below are the future Mac work scope. The historical identifier "Stage 23" is kept only in the file name; the work is sequenced independently of everything else and resumes when Mac implementation and native evaluation are possible.
+**Remaining work after local preparation.** The owner requested macOS implementation on 22 September 2026. Core/provider package candidates, current installer consent and platform-filtered setup are described in [Chapter 8](../Project_Book/08_Testing_Build_Installation_and_Operations.md#macos-bundle). Distribution remains Windows x64 only until signed capability publication and native Mac acceptance. No Mac test machine has yet been confirmed. The requirements below are the remaining parity and release gates; the historical identifier "Stage 23" is retained only in the file name.
 
 The Windows implementations this scope extends are described in the Project Book: OCR runtime isolation and per-page routing in [Chapter 6](../Project_Book/06_MCP_and_Local_Tools.md#ocr-and-visual-review-details), the Word finalization route in [Chapter 6](../Project_Book/06_MCP_and_Local_Tools.md#evidence-packets-and-finalization), the Windows installer in [Chapter 8](../Project_Book/08_Testing_Build_Installation_and_Operations.md#windows-installation) and the macOS package build in [Chapter 8](../Project_Book/08_Testing_Build_Installation_and_Operations.md#macos-bundle). The original stage documents are archived ([OCR](../Archive/Implementation/10_OCR_and_Agent_Reviewed_Text.md), [Word HTML finalization](../Archive/Implementation/18_Word_HTML_Finalization.md), [macOS installer](../Archive/Operations/macOS_Installer.md)).
 
@@ -33,7 +33,7 @@ The Word automation path is delivered on Windows. On macOS the same behaviour is
 
 ### 3. Capability-package setup and private runtimes
 
-The macOS bundle predates capability packages. It must adopt the same model as Windows: host selection (Codex, Claude Code or both) with per-host acknowledgements, the private Node runtime for the MCP server, signed capability releases (`editorlm.core`, `provider.codex`, `provider.claude-code`, `medical.il-disability`, `ocr.*`) installed transactionally, and the automatic local MCP check during setup. The current bundle installs Codex unconditionally and provisions neither the OCR runtime nor the private Node runtime.
+The prepared installer uses shared host selection (Codex, Claude Code or both), per-host acknowledgements, private Node provisioning and the existing automatic local MCP check. The opt-in builder prepares core/provider candidates for Apple silicon and Intel while retaining Windows support. Before release, sign and publish a coherent new capability set without overwriting existing releases, then verify native host installation, registration and the MCP check. Medical and OCR packages still declare Windows only and require their own Mac validation before expanding their targets.
 
 ### 4. Signing and notarization
 
@@ -51,25 +51,10 @@ The bundle is unsigned and not notarized. Both are required before any distribut
 | Installer matrix | Fresh install with and without VS Code/Python, existing-profile update, controlled activation failure, checklist refresh, exactly one intended window, consent persistence, EditorLM registration, folder selection, both language selectors, project creation, log/alert behaviour and ZIP permissions, with macOS version, architecture, hashes, timings and deviations recorded. |
 | Parity claim | No document, installer, or UI text claims macOS OCR or macOS Word support until the gates above pass. |
 
-## Bundle as built
+## Implemented preparation
 
-`npm run package:macos` (`scripts/build-macos-installer.py --version <package version>`) builds `EditorLM-Setup-<version>-macOS.zip` from `installer/macos/` (`Install-EditorLM.command`, `EditorLM-Consent.js`, `README.txt`). It consumes the existing main, RTF and Office VSIX files in `release/`; it does not rebuild them. Build the extension set first (`npm run package:release`), then assemble macOS from that same set so both installers carry identical extension bytes. The bundle follows the single-window design of the Windows installer but has never been executed on a Mac.
-
-Design as built:
-
-1. The native consent dialog requires both usage acknowledgements, and the installer saves them before VS Code starts.
-2. The installer resolves or downloads the signed universal VS Code application.
-3. On a clean install it opens the one visible `EditorLM` profile window needed to create the profile; on an update it installs first and opens one window afterward.
-4. It provisions the isolated Python runtime (official Python 3.12 universal installer when needed; an administrator password may be requested for the signed package) and pinned extraction libraries, then force-installs the Office Open XML viewer, Print and the matching EditorLM VSIX — and, in the current bundle, Codex unconditionally, to be replaced by host selection.
-5. It writes a fresh UUID-bearing activation-request file under the macOS temporary directory without dispatching a URL or launching a second window.
-6. If VS Code presents Restricted Mode, the English checklist inside VS Code explains that setup cannot continue until the user approves Trust for the window; the installer waits up to ten minutes.
-7. EditorLM reads the request in the intended profile window, opens its account UI, and writes the exclusive nonce-bound receipt; the installer validates and removes the exact JSON receipt.
-8. Onboarding then follows the same e-mail registration, language and folder steps as Windows.
-
-Safety properties: Microsoft and Python downloads keep their signature checks; the installer never sends project files, sources or credentials; Workspace Trust is not disabled; consent exists before the extension can activate; the receipt is validated with the isolated Python runtime and removed on success, failure or cleanup; temporary directories are removed only when both their resolved parent and `editorlm-*` basename match the current user's temporary directory; a failure updates the progress document, retains `~/Library/Logs/EditorLM/install-<version>.log`, shows the native failure alert and returns a non-zero status.
-
-Windows-host verification of the bundle: Bash syntax is checked with Git Bash; automated tests assert progress-window creation, consent ordering, runtime-before-extension ordering, absence of activation URL dispatch, UUID generation, exact receipt validation, timeout behaviour and executable permissions (`0755`) in the ZIP; the ZIP is inspected for the version-substituted command file, matching VSIX, consent script, README and pinned runtime requirements. None of this shows that the bundle works on a Mac.
+The current bundle, build commands and exact Windows-host test boundary are maintained in [Chapter 8](../Project_Book/08_Testing_Build_Installation_and_Operations.md#macos-bundle). Packaging alone does not enable Mac projects against the production Windows-only capability catalog.
 
 ## Work required before a macOS release
 
-Update the bundle to the capability-package setup (host selection, private Node runtime, OCR runtime provisioning with a redistributable Tesseract 5 build and manifest entry), add the Word automation route with its permission prompt and Pandoc fallback, sign and notarize, and run the clean-Mac matrix on Apple silicon and, before broader distribution, Intel.
+Complete native acceptance and publication of the prepared core/provider packages. For feature parity, provision a redistributable Tesseract 5 runtime and its language data, validate optional medical/OCR capabilities, and add the Word automation route with its permission prompt and Pandoc fallback. Sign/notarize the installer and run the clean-Mac matrix on Apple silicon and, before broader distribution, Intel.

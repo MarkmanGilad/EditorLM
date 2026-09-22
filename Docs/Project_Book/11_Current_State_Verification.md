@@ -349,3 +349,24 @@ Local tests, native short-document acceptance, complete response budgets and pub
 
 - `editorlm-2.5.3.vsix`: 19,895,852 bytes; SHA-256 `2cfb5252bfe8e007ef6a761b65377439590aa71d85965646d2a6ccdf87e79a02`.
 - `EditorLM-Setup-2.5.3.exe`: 31,604,751 bytes; SHA-256 `f1ee78759c7a221bb686142822db6a4f776788f156a0e48e0499a5bbbcd495ea`.
+
+
+## 2.5.4 macOS preparation — 22 September 2026
+
+At the owner's request, local macOS base-package work resumed. This is a tested candidate, not a production macOS release.
+
+- Opt-in `build-capability-packages.cjs --include-macos` adds Apple silicon and Intel to core/Codex/Claude Code declarations, retaining Windows x64. Medical and OCR stay Windows-only. Default package builds remain Windows-only. The complete candidate set is 2.3.1 with minimum client 2.5.4, including the Windows medical/OCR siblings whose exact core dependency must have the same client floor.
+- Installer consent now matches schema 3: local tools and EditorLM token costs only, with empty host approvals. Host selection and host-specific consent use the existing shared Setup UI. The gateway verifies all catalog signatures before filtering by OS/architecture; incompatible optional packages are not offered on Mac. Private Node provisioning already existed and was retained.
+- TypeScript compilation passed. Full Node gate: 875 tests, initially 864 passed / 7 failed / 4 skipped. Three DPAPI failures passed outside the sandbox (11-test suite). The other four passed in a 33-test rerun with existing Python service dependencies and tokenizer cache available outside the sandbox. One outdated MCP wording assertion was aligned with the already-delivered description; product MCP behavior was unchanged. Combined result: 871 passed, no unresolved failures, four optional installed-renderer/live-accounting skips. The service's 122 Python tests passed in the rerun.
+- After the client-floor correction, 53 focused capability/setup/consent tests passed. The final three Mac tests also passed with the real Python server resolver: old Windows clients keep the previous compatible core/dependent set, current Windows clients select the new coherent set, and both Mac targets can resolve core plus either or both providers. Six isolated setup transactions completed with test-key-signed envelopes; host installers and native MCP checks were mocked. The actual Bash consent writer produced consent accepted by the client without approving a host.
+- Five 2.3.1 envelopes were signed locally with the existing protected production key and verified against embedded trust; all declared asset bytes passed verification. The real service resolver also accepted the actual new signed set for Windows and the three base packages for both Mac architectures while preserving 2.5.3-client selection of the old 2.2.0 Windows set. The preliminary local 2.3.0 candidate was rejected for insufficient dependent-package client floors and archived under `output/macos-rejected-capabilities-2.3.0`; it was never published.
+- Signed candidates and an unexecuted immutable publication SQL handoff are in `release/candidates/capabilities-2.3.1-macos/`. Nothing was copied to the production service, pushed, deployed or written to the production database. Existing immutable service releases and the promoted Windows installer pair were preserved. No Windows EXE was built for this Mac candidate.
+- VSIX isolated module loading and tokenizer/WASM execution passed. The ZIP's integrity, unique members, normalized command text, version, executable permission, three VSIX byte identities and private runtime inputs passed; packaged gateway code matches the compiled source. Git Bash syntax passed. No dependency installation or external download was needed.
+- Native Mac installation, host registration/MCP behavior, download/runtime compatibility, Apple signing/notarization, OCR and native Word remain unverified or unimplemented. Production publication needs separate approval; these files must not be described as a supported Mac release.
+
+| Candidate | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `release/candidates/editorlm-2.5.4.vsix` | 19895964 | `d616df725c8b576a17e9b90abb5b29ab3380e30a43ca5c09af75ca3f88489de7` |
+| `release/candidates/EditorLM-Setup-2.5.4-macOS.zip` | 31722417 | `89bfad92a92d3586cf1aeee6eb2e746e5c59c0cf6d8549453eb4b6e03adae40b` |
+
+Local evidence: `output/macos-2.5.4-tests.log`, `output/macos-2.5.4-dpapi.log`, `output/macos-2.5.4-rerun-unrestricted.log`, `output/macos-2.5.4-focused.log`, `output/macos-2.5.4-package-verification.json`, and `output/macos-capabilities-2.3.1-verification.json`.
