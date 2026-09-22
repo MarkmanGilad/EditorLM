@@ -52,3 +52,29 @@ for (const hasHost of [false, true]) test(`installer activation gates Trust and 
   await activation;
   assert.equal(receipts, 1);
 });
+
+
+test("delayed registration startup cannot cover a pending installer Trust instruction", async () => {
+  const source = await readFile("out/src/extension.js", "utf8");
+  const start = source.indexOf("const welcomeTimer = setTimeout(");
+  const end = source.indexOf("context.subscriptions.push", start);
+  assert.ok(start >= 0 && end > start);
+  let approve = () => {}, opened = 0;
+  const pending = new Promise<void>(resolve => { approve = resolve; });
+  runInNewContext(source.slice(start, end), {
+    installerActivationPromise: pending,
+    setTimeout: (fn: () => void) => { fn(); return 0; },
+    welcome_js_1: { welcomeStartupDelayMs: 0 },
+    getWorkspaceRoot: () => undefined,
+    accountService: {}, provider: {},
+    openWelcomeIfNeeded: async () => { opened++; },
+    vscode: { window: { showErrorMessage: (error: string) => assert.fail(error) } },
+    capabilityMessages_js_1: { capabilityMessage: (error: unknown) => String(error) },
+    interfaceLocale_js_1: { getInterfaceLocale: () => "en" },
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(opened, 0);
+  approve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(opened, 1);
+});

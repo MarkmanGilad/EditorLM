@@ -137,8 +137,7 @@ function Install-EditorLmPythonRuntime {
 
   if (-not (Test-Path -LiteralPath $runtimePython -PathType Leaf) -and -not $bootstrapPython) {
     $pythonSetupPath = Join-Path $env:TEMP "EditorLM-Python-$pythonVersion-amd64.exe"
-    Publish-InstallerStatus -Message "Downloading Python $pythonVersion" -DownloadPath $pythonSetupPath
-    Invoke-WebRequest -UseBasicParsing -Uri $pythonInstallerUrl -OutFile $pythonSetupPath
+    Invoke-InstallerDownload -Uri $pythonInstallerUrl -OutFile $pythonSetupPath -Message "Downloading Python $pythonVersion"
 
     $signature = Get-AuthenticodeSignature -FilePath $pythonSetupPath
     if ($signature.Status -ne "Valid") {
@@ -162,7 +161,7 @@ function Install-EditorLmPythonRuntime {
       "Include_pip=1"
     ) -Wait -PassThru
     if ($pythonSetup.ExitCode -ne 0) {
-      throw "EditorLM's private Python setup ended with exit code $($pythonSetup.ExitCode)."
+      throw "EditorLM's private Python setup ended with exit code $($pythonSetup.ExitCode). See $pythonLog."
     }
     $bootstrapPython = Find-BootstrapPython
   }
@@ -231,7 +230,7 @@ function Install-EditorLmOcrLanguageData {
 
     $downloadPath = Join-Path $env:TEMP "EditorLM-tessdata-$language-$tesseractLanguageDataCommit.traineddata"
     try {
-      Invoke-WebRequest -UseBasicParsing -Uri "$tesseractLanguageDataUrl/$language.traineddata" -OutFile $downloadPath
+      Invoke-InstallerDownload -Uri "$tesseractLanguageDataUrl/$language.traineddata" -OutFile $downloadPath -Message "Downloading OCR language data: $language"
       if (-not (Test-EditorLmFileHash $downloadPath $tesseractLanguageHashes[$language])) {
         throw "The downloaded OCR language data for $language failed its integrity check."
       }
@@ -251,9 +250,8 @@ function Install-EditorLmOcrRuntime {
   }
 
   $ocrInstallerPath = Join-Path $env:TEMP "EditorLM-Tesseract-$tesseractVersion.exe"
-  Publish-InstallerStatus -Message "Downloading OCR runtime (Tesseract $tesseractVersion)" -DownloadPath $ocrInstallerPath
   try {
-    Invoke-WebRequest -UseBasicParsing -Uri $tesseractInstallerUrl -OutFile $ocrInstallerPath
+    Invoke-InstallerDownload -Uri $tesseractInstallerUrl -OutFile $ocrInstallerPath -Message "Downloading OCR runtime (Tesseract $tesseractVersion)"
     if (-not (Test-EditorLmFileHash $ocrInstallerPath $tesseractInstallerSha256)) {
       throw "The downloaded OCR runtime failed its integrity check."
     }
@@ -317,8 +315,7 @@ function Install-EditorLmPdfRenderer {
   # Windows account/Sandbox need not have App Installer or winget registered.
   $msiPath = Join-Path $env:TEMP "EditorLM-LibreOffice-$libreOfficeVersion.msi"
   if (-not (Test-EditorLmFileHash $msiPath $libreOfficeSha256)) {
-    Publish-InstallerStatus -Message "Downloading LibreOffice $libreOfficeVersion for PDF export" -DownloadPath $msiPath
-    Invoke-WebRequest -UseBasicParsing -Uri $libreOfficeUrl -OutFile $msiPath
+    Invoke-InstallerDownload -Uri $libreOfficeUrl -OutFile $msiPath -Message "Downloading LibreOffice $libreOfficeVersion for PDF export"
   }
   if (-not (Test-EditorLmFileHash $msiPath $libreOfficeSha256)) {
     throw "The downloaded LibreOffice installer failed its integrity check."
@@ -361,8 +358,7 @@ function Install-EditorLmPandocRuntime {
   $archivePath = Join-Path $env:TEMP "EditorLM-Pandoc-$pandocVersion.zip"
   $extractRoot = Join-Path $env:TEMP "EditorLM-Pandoc-$pandocVersion"
   try {
-    Publish-InstallerStatus -Message "Downloading Pandoc $pandocVersion" -DownloadPath $archivePath
-    Invoke-WebRequest -UseBasicParsing -Uri $pandocUrl -OutFile $archivePath
+    Invoke-InstallerDownload -Uri $pandocUrl -OutFile $archivePath -Message "Downloading Pandoc $pandocVersion"
     if (-not (Test-EditorLmFileHash $archivePath $pandocSha256)) {
       throw "The downloaded Pandoc runtime failed its integrity check."
     }
@@ -724,9 +720,8 @@ try {
   $codeCommand = Find-CodeCommand
   if (-not $codeCommand) {
     $setupPath = Join-Path $env:TEMP "EditorLM-VSCodeUserSetup.exe"
-    Publish-InstallerStatus -Message 'VS Code was not found. Downloading the official Windows installer' -DownloadPath $setupPath
 
-    Invoke-WebRequest -UseBasicParsing -Uri $vsCodeUserInstallerUrl -OutFile $setupPath
+    Invoke-InstallerDownload -Uri $vsCodeUserInstallerUrl -OutFile $setupPath -Message 'Downloading VS Code'
     $signature = Get-AuthenticodeSignature -FilePath $setupPath
     if ($signature.Status -ne "Valid") {
       throw "The downloaded VS Code installer does not have a valid Windows signature."

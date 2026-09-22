@@ -22,7 +22,7 @@ Client 2.5.3/catalog 162 implement lean source summaries and shared link lookup.
 
 | Fact | Current evidence |
 | --- | --- |
-| Extension version | `package.json` = 2.5.8; matching Windows/macOS installation-diagnostics test candidates; clean-machine acceptance pending, replacement installation not claimed |
+| Extension version | `package.json` = 2.5.10; matching Windows/macOS installation-diagnostics test candidates; clean-machine acceptance pending, replacement installation not claimed |
 | Managed skill catalog | `gateway/skill-service/manifest.json`: catalog 162, workflow 1.0.26, fourteen cores and seven explicit references; catalog, workflow and cores require client 2.4.5; Tool Guide retired |
 | Managed skills | `gateway/skill-service/skills/`: corpus, document-review, draft, embedding, evidence-assessment, evidence-packet, finalize, medical-committee-argument, medical-evidence-classification, plan, project-subject, source-acquisition, source-processing, source-summary |
 | MCP surface | `src/mcp/server.ts`: 25 `editorlm_*` tools plus `get_skill`, `get_skill_reference`, `get_project_workflow`, `semantic_search_sources`, and optional `search_impairment_schedule` — 30 with medical, 29 without |
@@ -463,3 +463,18 @@ TypeScript compilation, 13 targeted installer/Trust/profile tests and seven inst
 | editorlm-2.5.8.vsix | 19900992 | 8c9d86bddce4c217a822ebc8604f3a53d81d66b428445c1a9bb955017289fe08 |
 | EditorLM-Setup-2.5.8.exe | 31620281 | 783333cb38e6d893e7d44696b8c756debf13a784d33f1028341495477ad22cc7 |
 | EditorLM-Setup-2.5.8-macOS.zip | 31727127 | ea4392f80f3428fd4be0ffe0127f8cb10619ac8615a540d8e07e3a94be281f2c |
+
+
+## 2.5.10 truthful progress and Trust-before-registration — 23 September 2026
+
+The Windows monitor tracks unique Python bundle/MSI logs and LibreOffice's activity log, including same-size timestamp changes. Known Python component names are displayed. Downloads stream the same response that supplies Content-Length, show bytes/total and a real percentage only when known, and reject incomplete known-length responses. Quiet installation no longer produces the alarming inactivity message. Delayed registration/capability startup awaits installer activation, preventing its timer from covering pending native Trust guidance. The browser-association failure in Sandbox was explicitly deferred by the user.
+
+Compilation, 13 focused progress/profile/Trust tests and seven installer contract checks passed. Tests cover response-sized streaming and stale-target truncation with a local fixture, unknown totals, unrelated-log exclusion, sibling MSI activity, and delayed registration before/after approval. VSIX isolation/tokenizer checks, native Inno compilation, ZIP integrity, shared VSIX/compiled extension identity, Bash syntax and executable/LF checks passed. No real external download or full native installation was rerun for this version. macOS embeds the same Trust-order fix; the new detailed progress UI is Windows-specific. Native clean-machine acceptance remains pending. The user's separate 2.5.8 Sandbox terminated with 0x80370106; no cause was established. Matched 2.5.9 intermediate candidates were superseded before delivery when the Trust race was added. Published installers and independent capability assets are preserved. No publication performed.
+
+Evidence: `output/windows-2.5.10-tests.log`, `output/windows-2.5.10-workflow-tests.log`, `output/windows-2.5.10-vsix.log`, `output/windows-2.5.10-installer.log`.
+
+| Candidate | Bytes | SHA-256 |
+| --- | ---: | --- |
+| editorlm-2.5.10.vsix | 19901051 | 2719218d2eedcf70d902d4d76d716e586bef1e8b76d4858bb25a0898c569cce5 |
+| EditorLM-Setup-2.5.10.exe | 31613338 | 57873c173b0c686db8d2ef82e0d489ca8f183f37b60eec2893f03f629b04e02d |
+| EditorLM-Setup-2.5.10-macOS.zip | 31727138 | 7495c56fb3e806b6c1ca0bc9692d749dba3a5eff5c1d9d0953dc11ed163e39c9 |

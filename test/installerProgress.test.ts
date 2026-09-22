@@ -22,8 +22,13 @@ test("installer progress distinguishes elapsed time, observed bytes, quiet perio
     if ($active[0] -ne 'EDITORLM_STATUS:Downloading VS Code' -or $active[1] -notmatch 'Elapsed: 1m 31s.*10') { throw 'Wrong live progress' }
     if ($active[2] -match 'No new') { throw 'False stall warning' }
     if ($active[3] -ne 'EDITORLM_WAITING:0') { throw 'Wrong automatic-install focus signal' }
+    $known = Get-InstallerProgressText -Message 'Downloading' -ElapsedSeconds 2 -QuietSeconds 0 -DownloadBytes 1048576 -DownloadTotalBytes 4194304
+    if ($known[1] -notmatch '1[.,]0 MB / 4[.,]0 MB' -or -not $known[1].Contains('(25%)')) { throw 'Incorrect download fraction' }
+    if ($active[1] -match '%') { throw 'Invented total for unknown size' }
     $quiet = Get-InstallerProgressText -Message 'Installing Python' -ElapsedSeconds 360 -QuietSeconds 121
-    if ($quiet[2] -notmatch 'No new log output or download growth for 2m 1s' -or $quiet[2] -notmatch 'may be slow or waiting') { throw 'Missing qualified warning' }
+    if ($quiet[2] -notmatch 'Installation is running' -or $quiet[2] -match 'No new|investigate|slow or waiting') { throw 'Silent component installation misreported as stalled' }
+    $downloadQuiet = Get-InstallerProgressText -Message 'Downloading' -ElapsedSeconds 360 -QuietSeconds 121 -DownloadBytes 1024
+    if ($downloadQuiet[2] -notmatch 'Waiting for more download data') { throw 'Missing download status' }
     $waiting = Get-InstallerProgressText -Message 'VS Code approval' -ElapsedSeconds 360 -QuietSeconds 300 -Waiting $true
     if ($waiting[2] -notmatch 'ACTION REQUIRED IN VS CODE' -or $waiting[2] -match 'No new') { throw 'Approval treated as a stall' }
     if ($waiting[3] -ne 'EDITORLM_WAITING:1') { throw 'Missing user-action focus signal' }
@@ -74,10 +79,10 @@ test("native wizard subscribes to live output and packages the supervisor withou
   const definition = await fs.readFile("installer/EditorLM.iss", "utf8");
   assert.match(main, /\$ProgressPreference = 'SilentlyContinue'/);
   assert.match(main, /Publish-InstallerStatus -Message 'Installing VS Code'/);
-  assert.match(main, /-DownloadPath \$setupPath/);
-  assert.match(main, /-DownloadPath \$pythonSetupPath/);
-  assert.match(main, /-DownloadPath \$ocrInstallerPath/);
-  assert.match(main, /-DownloadPath \$archivePath/);
+  assert.match(main, /-OutFile \$setupPath/);
+  assert.match(main, /-OutFile \$pythonSetupPath/);
+  assert.match(main, /-OutFile \$ocrInstallerPath/);
+  assert.match(main, /-OutFile \$archivePath/);
   assert.match(main, /Publish-InstallerStatus -Message \$activationMessage -Waiting -WindowHandle/);
   assert.match(definition, /Install-Progress\.ps1.*DestDir: "\{tmp\}"/);
   assert.match(definition, /ExecAndLogOutput/);
@@ -119,4 +124,57 @@ exit 1
     assert.match(fallback, /fixture extraction failure/);
     assert.match(fallback, /Worker exit code: 1/);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+
+test("component activity includes MSI sibling logs and same-size updates, excludes unrelated installs", windows, () => {
+  const result = powershell(`
+    $ErrorActionPreference='Stop'
+    . $env:EDITORLM_PROGRESS_HELPER
+    $root = Join-Path $env:TEMP ('editorlm-activity-' + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $root | Out-Null
+    try {
+      $main = Join-Path $root 'python-run.log'
+      $child = Join-Path $root 'python-run_003_lib_JustForMe.log'
+      if (Get-InstallerActivitySignature $main) { throw 'Missing file reported active' }
+      [IO.File]::WriteAllText($main, 'main')
+      $first = Get-InstallerActivitySignature $main
+      [IO.File]::WriteAllText((Join-Path $root 'other-run.log'), 'unrelated')
+      if ((Get-InstallerActivitySignature $main) -ne $first) { throw 'Unrelated log counted' }
+      [IO.File]::WriteAllText($child, 'component')
+      if ((Get-InstallerComponent $main) -ne 'Python standard library') { throw 'Component label missing' }
+      $second = Get-InstallerActivitySignature $main
+      if ($second -eq $first) { throw 'Child MSI log ignored' }
+      [IO.File]::SetLastWriteTimeUtc($child, [DateTime]::UtcNow.AddSeconds(5))
+      if ((Get-InstallerActivitySignature $main) -eq $second) { throw 'Same-size update ignored' }
+      Write-Output 'component-log-tracking-passed'
+    } finally { Remove-Item -LiteralPath $root -Recurse -Force }
+  `);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /component-log-tracking-passed/);
+});
+
+
+test("download streaming reports the response total and replaces old bytes without changing content", windows, () => {
+  const result = powershell(`
+    $ErrorActionPreference='Stop'
+    . $env:EDITORLM_PROGRESS_HELPER
+    $root = Join-Path $env:TEMP ('editorlm-download-' + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $root | Out-Null
+    try {
+      $source = Join-Path $root 'source.bin'; $dest = Join-Path $root 'target.bin'
+      $ProgressPath = Join-Path $root 'progress.json'
+      $bytes = New-Object byte[] 150001
+      (New-Object Random).NextBytes($bytes)
+      [IO.File]::WriteAllBytes($source, $bytes)
+      [IO.File]::WriteAllBytes($dest, (New-Object byte[] 200000))
+      Invoke-InstallerDownload -Uri ([Uri]$source).AbsoluteUri -OutFile $dest -Message 'Downloading fixture'
+      if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($source)) -ne [Convert]::ToBase64String([IO.File]::ReadAllBytes($dest))) { throw 'Corrupt transfer or stale trailing bytes' }
+      $status = Get-Content -LiteralPath $ProgressPath -Raw | ConvertFrom-Json
+      if ($status.downloadTotalBytes -ne 150001 -or $status.downloadPath -ne $dest) { throw 'Incorrect response total' }
+      Write-Output 'download-stream-passed'
+    } finally { Remove-Item -LiteralPath $root -Recurse -Force }
+  `);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /download-stream-passed/);
 });

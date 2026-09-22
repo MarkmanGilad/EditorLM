@@ -143,7 +143,7 @@ export function activate(context: vscode.ExtensionContext): void {
     provider.refresh();
   }));
   context.subscriptions.push(accountService, accountService.onDidChangeAccount(() => provider.refresh()));
-  void handlePendingInstallerActivation(accountService, provider, mcpRegistrationPromise);
+  const installerActivationPromise = handlePendingInstallerActivation(accountService, provider, mcpRegistrationPromise);
   context.subscriptions.push(vscode.commands.registerCommand("editorlm.myAccount", async () => {
     const locale = getInterfaceLocale();
     try {
@@ -411,6 +411,8 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const welcomeTimer = setTimeout(() => {
     void (async () => {
+      // Installer Trust owns the foreground until native approval; startup setup must wait.
+      await installerActivationPromise;
       if (getWorkspaceRoot() && (await hasPendingCapabilitySetup(context, accountService)
         || await hasIncompleteCapabilitySetup(context, accountService, (await bridgePromise).registryPath))) {
         await openCapabilitySetup(context, accountService, (await bridgePromise).registryPath, openEditorLmProjectFolder);
