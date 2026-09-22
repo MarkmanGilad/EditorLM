@@ -71,7 +71,21 @@ export function getSignInFormHtml(command: "editorlm-sign-in" | "start-sign-in",
   </form>`;
 }
 
+/** Static provider links: VS Code opens HTTPS links in this machine's browser. */
+export function getWebmailLinksHtml(locale = "en"): string {
+  const he = locale === "he";
+  return `<div class="webmail-links" aria-label="${he ? "פתח את הדואר בדפדפן" : "Open email in your browser"}">
+    <a href="https://mail.google.com/">${he ? "פתח Gmail" : "Open Gmail"}</a>
+    <a href="https://outlook.office.com/mail/">${he ? "פתח Microsoft 365 Mail" : "Open Microsoft 365 Mail"}</a>
+  </div><p class="status">${he
+    ? "התחבר לתיבת הדואר באתר שלה. פתח את קישור האימות בדפדפן של אותו מחשב שבו מתקינים את EditorLM."
+    : "Sign in on your email provider’s website. Open the verification link in the browser on the same computer where you are installing EditorLM."}</p>`;
+}
+
 export const signInFormStyles = `
+  .webmail-links { display:flex; flex-wrap:wrap; gap:10px; margin:16px 0 8px; }
+  .webmail-links a { display:inline-flex; align-items:center; box-sizing:border-box; min-height:40px; padding:9px 14px; border:1px solid var(--vscode-button-border,var(--vscode-widget-border,#777)); border-radius:4px; color:var(--vscode-textLink-foreground,#70baff); text-decoration:underline; }
+  .webmail-links a:hover { color:var(--vscode-textLink-activeForeground,#9acbff); }
   .sign-in-form { width:100%; max-width:420px; margin:18px 0; }
   .sign-in-form label { display:block; font-size:14px; font-weight:600; margin-bottom:8px; }
   .sign-in-form input { box-sizing:border-box; width:100%; min-width:0; padding:11px 12px; font:inherit; color:var(--vscode-input-foreground,#eee); background:var(--vscode-input-background,#292929); border:1px solid var(--vscode-input-border,#777); border-radius:4px; }

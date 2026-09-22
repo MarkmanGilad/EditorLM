@@ -27,7 +27,9 @@ function Get-InstallerProgressText {
   # Only trusted status text is sent to the UI, never arbitrary child log lines.
   $safeMessage = ($Message -replace '[\r\n\x00-\x1f]', ' ')
   if ($safeMessage.Length -gt 240) { $safeMessage = $safeMessage.Substring(0, 240) }
-  return @('EDITORLM_STATUS:' + $safeMessage; 'EDITORLM_DETAIL:' + $detail; 'EDITORLM_WARNING:' + $warning)
+  # A separate machine-readable signal lets the wizard yield to Trust prompts.
+  # Do not infer focus policy from translated/user-visible status text.
+  return @('EDITORLM_STATUS:' + $safeMessage; 'EDITORLM_DETAIL:' + $detail; 'EDITORLM_WARNING:' + $warning; 'EDITORLM_WAITING:' + [int]$Waiting)
 }
 
 function Invoke-InstallerMonitor {

@@ -111,6 +111,20 @@ test("both sign-in surfaces reserve a feedback line before any message appears",
   }
 });
 
+test("sent-email screens offer static webmail links without forwarding the registration email", () => {
+  for (const interfaceLocale of ["en", "he"]) {
+    for (const signInEmail of [undefined, "writer@example.com"]) {
+      const state = { initialized: false, accountState: "signed-out" as const, interfaceLocale, signInEmail };
+      for (const html of [getWelcomeHtml({ ...state, workspaceOpen: false }), getEditorLmPanelHtml(state)]) {
+        const links = [...html.matchAll(/<a href="([^"]+)"/g)].map(match => match[1]);
+        assert.deepEqual(links, signInEmail ? ["https://mail.google.com/", "https://outlook.office.com/mail/"] : []);
+        assert.doesNotMatch(html, /type="password"/);
+        if (signInEmail) assert.match(html, interfaceLocale === "he" ? /אותו מחשב/ : /same computer/);
+      }
+    }
+  }
+});
+
 test("form submission handles Enter, validation and immediate duplicate prevention without navigation", () => {
   let submit!: (event: {preventDefault(): void}) => void, focused = false, prevented = 0;
   let input!: () => void;

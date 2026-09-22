@@ -7,8 +7,8 @@
 
 #define InstallerScript "Install-EditorLM.ps1"
 #define SetupOutputName "EditorLM-Setup-" + Version
-#define SetupInstruction "VS Code will open one EditorLM window and show live setup progress. If that window shows Restricted Mode, click Restricted Mode, choose Trust for the window/workspace, and confirm. Setup waits for this approval."
-#define SetupProgressCaption "Installing EditorLM. If VS Code shows Restricted Mode, click it and approve Trust..."
+#define SetupInstruction "Follow progress in this installer. VS Code opens in the background while setup prepares EditorLM. When setup asks you to continue in VS Code, review any Restricted Mode / Trust prompt there."
+#define SetupProgressCaption "Installing EditorLM. Follow progress here; setup will tell you when to continue in VS Code."
 
 [Setup]
 AppId=EditorLM
@@ -48,10 +48,13 @@ var
   ProgressWarning: TNewStaticText;
   OpenLogButton: TNewButton;
   ActiveInstallLog: String;
+  WaitingForVsCode: Boolean;
 
 procedure OpenInstallLog(Sender: TObject);
 var Code: Integer;
 begin
+  { Let the explicitly opened log remain readable above the installer. }
+  WizardForm.FormStyle := fsNormal;
   if FileExists(ActiveInstallLog) then
     ShellExec('', 'notepad.exe', '"' + ActiveInstallLog + '"', '', SW_SHOWNORMAL, ewNoWait, Code)
   else
@@ -71,6 +74,17 @@ begin
     ProgressDetail.Caption := Copy(S, 17, MaxInt)
   else if Pos('EDITORLM_WARNING:', S) = 1 then
     ProgressWarning.Caption := Copy(S, 18, MaxInt);
+  { Yield when user action is needed; never repeatedly steal keyboard focus. }
+  if S = 'EDITORLM_WAITING:1' then
+  begin
+    WaitingForVsCode := True;
+    WizardForm.FormStyle := fsNormal;
+  end
+  else if (S = 'EDITORLM_WAITING:0') and WaitingForVsCode then
+  begin
+    WaitingForVsCode := False;
+    WizardForm.FormStyle := fsStayOnTop;
+  end;
   WizardForm.Refresh;
 end;
 
@@ -159,6 +173,7 @@ var
   LogPath: String;
   LogContents: AnsiString;
   Parameters: String;
+  WorkerSucceeded: Boolean;
 begin
   if CurStep <> ssPostInstall then
     exit;
@@ -173,9 +188,17 @@ begin
   Parameters := '-NoProfile -ExecutionPolicy Bypass -File "' +
     ExpandConstant('{tmp}\{#InstallerScript}') + '" -Monitor -LogPath "' + LogPath + '"';
 
-  if (not ExecAndLogOutput(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-      Parameters, ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ResultCode, @InstallerOutput)) or
-      (ResultCode <> 0) then
+  { VS Code must create its profile early. Keep progress above that window
+    until the worker needs user action, the user opens the log, or we finish. }
+  WizardForm.FormStyle := fsStayOnTop;
+  WaitingForVsCode := False;
+  try
+    WorkerSucceeded := ExecAndLogOutput(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      Parameters, ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ResultCode, @InstallerOutput);
+  finally
+    WizardForm.FormStyle := fsNormal;
+  end;
+  if (not WorkerSucceeded) or (ResultCode <> 0) then
   begin
     if LoadStringFromFile(LogPath, LogContents) and (Length(LogContents) > 0) then
     begin

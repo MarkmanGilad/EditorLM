@@ -2126,8 +2126,8 @@ test("the canonical Windows installer opens one setup window and installs the ad
   assert.match(installerDefinition, /editorLmTokenCostsAccepted/);
   assert.match(installerDefinition, /"hosts": \{\}/);
   assert.match(installerDefinition, /Allow EditorLM local tools/);
-  assert.match(installerDefinition, /VS Code will open one EditorLM window and show live setup progress/);
-  assert.match(installerDefinition, /If that window shows Restricted Mode, click Restricted Mode, choose Trust/);
+  assert.match(installerDefinition, /Follow progress in this installer\. VS Code opens in the background/);
+  assert.match(installerDefinition, /When setup asks you to continue in VS Code, review any Restricted Mode \/ Trust prompt/);
   assert.match(installer, /If VS Code asks for permission/);
   assert.match(installer, /Approve only if you trust this EditorLM setup folder/);
   assert.doesNotMatch(installer, /[^\x00-\x7F]/);

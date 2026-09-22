@@ -21,10 +21,12 @@ test("installer progress distinguishes elapsed time, observed bytes, quiet perio
     $active = Get-InstallerProgressText -Message 'Downloading VS Code' -ElapsedSeconds 91 -QuietSeconds 3 -DownloadBytes 10485760
     if ($active[0] -ne 'EDITORLM_STATUS:Downloading VS Code' -or $active[1] -notmatch 'Elapsed: 1m 31s.*10') { throw 'Wrong live progress' }
     if ($active[2] -match 'No new') { throw 'False stall warning' }
+    if ($active[3] -ne 'EDITORLM_WAITING:0') { throw 'Wrong automatic-install focus signal' }
     $quiet = Get-InstallerProgressText -Message 'Installing Python' -ElapsedSeconds 360 -QuietSeconds 121
     if ($quiet[2] -notmatch 'No new log output or download growth for 2m 1s' -or $quiet[2] -notmatch 'may be slow or waiting') { throw 'Missing qualified warning' }
     $waiting = Get-InstallerProgressText -Message 'VS Code approval' -ElapsedSeconds 360 -QuietSeconds 300 -Waiting $true
     if ($waiting[2] -notmatch 'Waiting for your action in VS Code' -or $waiting[2] -match 'No new') { throw 'Approval treated as a stall' }
+    if ($waiting[3] -ne 'EDITORLM_WAITING:1') { throw 'Missing user-action focus signal' }
     $unsafe = Get-InstallerProgressText -Message "line1\r\nline2" -ElapsedSeconds 0 -QuietSeconds 0
     if ($unsafe[0] -match '[\r\n]') { throw 'Multiline injection' }
     Write-Output 'progress-format-passed'
@@ -60,6 +62,8 @@ exit 23
     assert.match(result.stdout, /EDITORLM_STATUS:Downloading fixture/);
     assert.match(result.stdout, /Downloaded: 1[.,]0 MB/);
     assert.match(result.stdout, /Waiting for your action in VS Code/);
+    assert.match(result.stdout, /EDITORLM_WAITING:0/);
+    assert.match(result.stdout, /EDITORLM_WAITING:1/);
     assert.match(result.stdout, /worker-exit-preserved/);
     assert.doesNotMatch(result.stdout, /synthetic log only/);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
@@ -81,4 +85,13 @@ test("native wizard subscribes to live output and packages the supervisor withou
   assert.match(definition, /Open installation log/);
   assert.match(definition, /-Monitor -LogPath/);
   assert.match(definition, /npbstMarquee/);
+  assert.match(definition, /WizardForm\.FormStyle := fsStayOnTop;\s*WaitingForVsCode := False;\s*try\s*WorkerSucceeded := ExecAndLogOutput/);
+  assert.match(definition, /finally\s*WizardForm\.FormStyle := fsNormal;/);
+  assert.match(definition, /if S = 'EDITORLM_WAITING:1' then\s*begin\s*WaitingForVsCode := True;\s*WizardForm\.FormStyle := fsNormal;/);
+  assert.match(definition, /else if \(S = 'EDITORLM_WAITING:0'\) and WaitingForVsCode then\s*begin\s*WaitingForVsCode := False;\s*WizardForm\.FormStyle := fsStayOnTop;/);
+  assert.match(main, /if \(\$activationReceipt\.nonce -eq \$activationNonce -and \$activationReceipt\.activated -eq \$true\) \{\s*Publish-InstallerStatus -Message 'Finishing EditorLM installation'/);
+  const logAction = definition.slice(definition.indexOf("procedure OpenInstallLog"), definition.indexOf("procedure InstallerOutput"));
+  assert.ok(logAction.indexOf("fsNormal") < logAction.indexOf("ShellExec"), "Opening the log must release the installer's topmost state first");
+  const progressAction = definition.slice(definition.indexOf("procedure InstallerOutput"), definition.indexOf("function InitializeSetup"));
+  assert.doesNotMatch(progressAction, /SetForegroundWindow|BringToFront/, "Progress updates must not repeatedly steal keyboard focus");
 });

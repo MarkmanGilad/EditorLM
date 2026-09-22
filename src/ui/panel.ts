@@ -4,7 +4,7 @@ import type { SourceInventory } from "../sources/sourceDiscovery.js";
 import type { BasicProcessingSummary } from "../sources/basicProcessing.js";
 import type { EditorLmAccountState } from "../gateway/accountService.js";
 import type { EditorLmAccountDisplay } from "../gateway/accountSnapshot.js";
-import { getSignInFormHtml, getSignInFormScript, signInFormStyles, type SignInFormState } from "./signInForm.js";
+import { getSignInFormHtml, getSignInFormScript, getWebmailLinksHtml, signInFormStyles, type SignInFormState } from "./signInForm.js";
 import { missingAccountMessage } from "./signOut.js";
 export type PanelAction = "open-setup" | "open-welcome" | "start-sign-in" | "sign-in-email-changed" | "sign-out" | "my-account" | "refresh-account" | "account-menu" | "help";
 
@@ -110,6 +110,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
     <p class="status">${t("Project", "פרויקט")}: ${state.initialized ? t("initialized", "מוגדר") : t("not initialized", "טרם הוגדר")}</p>
     ${getAccountStatusHtml(accountState, state.accountStatusError, he)}
     ${state.signInEmail ? `<div class="notice"><p><strong>${t("Check your email to finish registration.", "בדוק את הדואר להשלמת ההרשמה.")}</strong></p><p>${t("EditorLM sent a confirmation link to", "EditorLM שלח קישור אישור לכתובת")} <code dir="ltr">${escapeHtml(state.signInEmail)}</code>.</p><p>${t("Open the email, click the link, and allow the browser to return to VS Code. Keep VS Code open. If it does not arrive, check Spam or Junk.", "פתח את ההודעה, לחץ על הקישור ואפשר לדפדפן לחזור ל־VS Code. השאר את VS Code פתוח. אם ההודעה לא הגיעה, בדוק בדואר הזבל.")}</p></div>` : ""}
+    ${state.signInEmail ? getWebmailLinksHtml(state.interfaceLocale) : ""}
     ${action}
     ${state.initialized && usageConsentAccepted ? `<div class="agent-direction">${t("Ask the agent how to continue", "שאל את הסוכן כיצד להמשיך")}</div>` : ""}
     ${getAccountBalanceHtml(state.accountDisplay, he)}

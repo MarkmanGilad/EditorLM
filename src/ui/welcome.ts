@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 
 import type { EditorLmAccountState } from "../gateway/accountService.js";
-import { getSignInFormHtml, getSignInFormScript, signInFormStyles, type SignInFormState } from "./signInForm.js";
+import { getSignInFormHtml, getSignInFormScript, getWebmailLinksHtml, signInFormStyles, type SignInFormState } from "./signInForm.js";
 import { missingAccountMessage } from "./signOut.js";
 
 export interface WelcomeState {
@@ -52,6 +52,7 @@ export function getWelcomeHtml(state: WelcomeState): string {
           ? `<h2>${t("Check your email", "בדוק את הדואר שלך")}</h2>
             <div class="notice"><p>${t("We sent a sign-in link to", "שלחנו קישור התחברות לכתובת")} <strong dir="ltr">${escapeHtml(state.signInEmail)}</strong>.</p>
             <p>${t("Open the email and click its confirmation link. Allow the browser to return you to VS Code.", "פתח את ההודעה ולחץ על קישור האישור. אפשר לדפדפן להחזיר אותך ל־VS Code.")}</p></div>
+            ${getWebmailLinksHtml(state.interfaceLocale)}
             <p class="status">${t("Keep this window open.", "השאר את החלון הזה פתוח.")}</p><details${state.signInForm?.busy || state.signInForm?.error ? " open" : ""}><summary>${t("Email hasn’t arrived?", "ההודעה לא הגיעה?")}</summary><p>${t("Check Spam or Junk and make sure the address is correct.", "בדוק בדואר הזבל וודא שהכתובת נכונה.")}</p>${accountAction}</details>`
           : `<h2>${t("Sign in to get started", "התחבר כדי להתחיל")}</h2><p>${t("Enter your email and we’ll send you a sign-in link. No password to remember.", "הזן כתובת מייל ונשלח לך קישור התחברות. אין צורך לזכור סיסמה.")}</p>${accountAction}`
     : !state.workspaceOpen

@@ -22,7 +22,7 @@ Client 2.5.3/catalog 162 implement lean source summaries and shared link lookup.
 
 | Fact | Current evidence |
 | --- | --- |
-| Extension version | `package.json` = 2.5.3; verified Windows installer candidates; publication pending, replacement installation not claimed |
+| Extension version | `package.json` = 2.5.5; local Windows installation-UX test candidate; clean-machine acceptance pending, replacement installation not claimed |
 | Managed skill catalog | `gateway/skill-service/manifest.json`: catalog 162, workflow 1.0.26, fourteen cores and seven explicit references; catalog, workflow and cores require client 2.4.5; Tool Guide retired |
 | Managed skills | `gateway/skill-service/skills/`: corpus, document-review, draft, embedding, evidence-assessment, evidence-packet, finalize, medical-committee-argument, medical-evidence-classification, plan, project-subject, source-acquisition, source-processing, source-summary |
 | MCP surface | `src/mcp/server.ts`: 25 `editorlm_*` tools plus `get_skill`, `get_skill_reference`, `get_project_workflow`, `semantic_search_sources`, and optional `search_impairment_schedule` — 30 with medical, 29 without |
@@ -370,3 +370,20 @@ At the owner's request, local macOS base-package work resumed. This is a tested 
 | `release/candidates/EditorLM-Setup-2.5.4-macOS.zip` | 31722417 | `89bfad92a92d3586cf1aeee6eb2e746e5c59c0cf6d8549453eb4b6e03adae40b` |
 
 Local evidence: `output/macos-2.5.4-tests.log`, `output/macos-2.5.4-dpapi.log`, `output/macos-2.5.4-rerun-unrestricted.log`, `output/macos-2.5.4-focused.log`, `output/macos-2.5.4-package-verification.json`, and `output/macos-capabilities-2.3.1-verification.json`.
+
+
+## 2.5.5 Windows installation usability candidate — 22 September 2026
+
+The Windows wizard stays above the early VS Code profile window during automatic installation. The supervisor publishes a typed waiting flag: the wizard yields for VS Code/Trust interaction and returns above VS Code if automatic work resumes. Opening the log releases the topmost state, and completion/failure/exception cleanup always restores normal ordering. No repeated foreground activation is used. Gmail and Microsoft 365 Mail links are available on both sent-email surfaces in English and Hebrew; they open fixed HTTPS provider URLs with no account data or token in the URL.
+
+- Full Node gate: 876 tests; initial sandbox run 835 passed, 37 failed and four skipped. Access restrictions on existing Python dependencies and Windows DPAPI caused most failures. The unrestricted rerun of affected files passed 235 of 238 tests with one optional skip; its two failures were an obsolete installer-copy assertion and a missing service module path. The assertion was updated to the approved copy, the process-local Python path was corrected, and all three final selected tests passed. Combined coverage: 872 passed, four optional skipped, no unresolved failures. No packages were installed.
+- VSIX isolated extension/module and tokenizer/WASM validation passed. Packaged welcome, sidebar and shared sign-in JavaScript are byte-identical to the compiled sources. Windows PowerShell parsing/ASCII validation and native Inno Setup compilation passed. EXE product version is 2.5.5.
+- A fresh read-only Sandbox snapshot was prepared from the exact candidate EXE. Native window ordering, Trust handoff and return, webmail navigation, account sign-in and selected-agent installation still require the user's clean-machine test. This change does not establish or fix the cause of the earlier Codex Marketplace installation failure.
+- These are local test candidates in `release/candidates/`, not promoted production installers. No production publication, server changes, host installation or Sandbox launch was performed for this packaging request. The previously promoted installer pair and the independently tested Mac candidate are retained.
+
+| Candidate | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `release/candidates/editorlm-2.5.5.vsix` | 19896510 | `e9a48b8a1b27054f05cba2752eabcca2dd1cb682f4b3b1a327a3bb0dd5c746d3` |
+| `release/candidates/EditorLM-Setup-2.5.5.exe` | 31605477 | `a4cd79f21197a7cc2d88b261d3200047169190b9780300ec9deaf86f4c01842a` |
+
+Local evidence: `output/windows-2.5.5-tests.log`, `output/windows-2.5.5-rerun.log`, `output/windows-2.5.5-final-checks.log`, `output/windows-2.5.5-vsix.log`, `output/windows-2.5.5-installer.log`, and `output/windows-2.5.5-package-verification.json`.

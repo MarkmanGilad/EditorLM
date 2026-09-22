@@ -644,6 +644,7 @@ function Wait-EditorLmActivation {
         try {
           $activationReceipt = Get-Content -Raw -LiteralPath $activationReceiptPath | ConvertFrom-Json
           if ($activationReceipt.nonce -eq $activationNonce -and $activationReceipt.activated -eq $true) {
+            Publish-InstallerStatus -Message 'Finishing EditorLM installation'
             return
           }
         } catch {
