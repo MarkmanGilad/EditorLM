@@ -435,6 +435,11 @@ async function handlePendingInstallerActivation(
   try {
     const installerActivation = await readPendingInstallerActivationRequest();
     if (!installerActivation) return;
+    // A fresh installation has no selected host yet. Close its initial Chat surface
+    // without disabling AI or blocking later Codex/Claude open commands.
+    if (!vscode.extensions.getExtension(codexExtensionId) && !vscode.extensions.getExtension("anthropic.claude-code")) {
+      await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
+    }
     await waitForInstallerTrust();
     await vscode.commands.executeCommand("workbench.view.extension.editorlm-activitybar");
     await vscode.commands.executeCommand("editorlm.home.focus");

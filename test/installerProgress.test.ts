@@ -94,7 +94,7 @@ test("native wizard subscribes to live output and packages the supervisor withou
   assert.ok(logAction.indexOf("fsNormal") < logAction.indexOf("ShellExec"), "Opening the log must release the installer's topmost state first");
   const progressAction = definition.slice(definition.indexOf("procedure InstallerOutput"), definition.indexOf("function InitializeSetup"));
   assert.match(progressAction, /WaitingForVsCode and \(not FocusedCodeWindow\)/);
-  assert.match(progressAction, /FocusedCodeWindow := True/);
+  assert.match(progressAction, /FocusedCodeWindow := SetForegroundWindow\(FocusHandle\)/);
   assert.match(progressAction, /ProgressWarning.Font.Color := \$00CC7A00/);
 });
 

@@ -22,7 +22,7 @@ Client 2.5.3/catalog 162 implement lean source summaries and shared link lookup.
 
 | Fact | Current evidence |
 | --- | --- |
-| Extension version | `package.json` = 2.5.7; matching Windows/macOS installation-diagnostics test candidates; clean-machine acceptance pending, replacement installation not claimed |
+| Extension version | `package.json` = 2.5.8; matching Windows/macOS installation-diagnostics test candidates; clean-machine acceptance pending, replacement installation not claimed |
 | Managed skill catalog | `gateway/skill-service/manifest.json`: catalog 162, workflow 1.0.26, fourteen cores and seven explicit references; catalog, workflow and cores require client 2.4.5; Tool Guide retired |
 | Managed skills | `gateway/skill-service/skills/`: corpus, document-review, draft, embedding, evidence-assessment, evidence-packet, finalize, medical-committee-argument, medical-evidence-classification, plan, project-subject, source-acquisition, source-processing, source-summary |
 | MCP surface | `src/mcp/server.ts`: 25 `editorlm_*` tools plus `get_skill`, `get_skill_reference`, `get_project_workflow`, `semantic_search_sources`, and optional `search_impairment_schedule` — 30 with medical, 29 without |
@@ -450,3 +450,16 @@ Verification: TypeScript compilation, 34 focused installer/setup tests, seven in
 | EditorLM-Setup-2.5.7-macOS.zip | 31726674 | 7972cb0a6b43b120cde2a7e35ff225582cb026879199c9918c58e77360006747 |
 
 Candidates are under `release/candidates/`. Build evidence is under ignored `output/windows-2.5.7-*.log` and `output/macos-2.5.7-package.log`.
+
+
+## 2.5.8 first-install startup and prominent Trust guidance — 23 September 2026
+
+Windows/Mac test candidates delay profile creation until after runtime installation and skip Microsoft onboarding. Windows bootstraps minimized, new profile defaults hide the secondary sidebar without disabling AI, and first-install activation closes Chat only before a supported host is installed. Light-blue Trust notices use large type. Window discovery retries during activation; foreground requests stop on reported success. No Trust bypass is added.
+
+TypeScript compilation, 13 targeted installer/Trust/profile tests and seven installer workflow checks passed. Native Inno build, isolated VSIX/tokenizer verification, archive integrity, shared VSIX/compiled code identity, LF/executable permissions and Bash syntax passed. A separate Windows UI trial with a fresh data directory and installed host extensions verified that the hidden-default sidebar allows Codex to open; an empty-extension profile trial showed that skip-welcome alone still exposes Chat. These are bounded UI checks, not full clean-machine installation acceptance. Minimized bootstrap, wizard foreground handoff and the new notices still require end-to-end Sandbox acceptance. Python's reported silent-install delay has not been diagnosed. Mac native execution remains untested. No publication or actual host installation was performed. Logs: `output/windows-2.5.8-*.log`.
+
+| Candidate | Bytes | SHA-256 |
+| --- | ---: | --- |
+| editorlm-2.5.8.vsix | 19900992 | 8c9d86bddce4c217a822ebc8604f3a53d81d66b428445c1a9bb955017289fe08 |
+| EditorLM-Setup-2.5.8.exe | 31620281 | 783333cb38e6d893e7d44696b8c756debf13a784d33f1028341495477ad22cc7 |
+| EditorLM-Setup-2.5.8-macOS.zip | 31727127 | ea4392f80f3428fd4be0ffe0127f8cb10619ac8615a540d8e07e3a94be281f2c |

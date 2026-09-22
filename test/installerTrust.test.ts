@@ -16,7 +16,8 @@ test("blue installer guidance waits for native Trust, not its button or panel cl
   runInNewContext(await readFile("out/src/ui/installerTrust.js", "utf8"), { module, exports: module.exports, require: () => vscode });
   const waiting = module.exports.waitForInstallerTrust().then(() => { finished = true; });
   assert.match(html, /Restricted Mode/);
-  assert.match(html, /--vscode-button-background,#007acc/);
+  assert.match(html, /background:#78d4ff/);
+  assert.match(html, /font-size:32px/);
   await receive({ action: "trust" });
   assert.deepEqual(commands, ["workbench.trust.manage"]);
   assert.equal(finished, false);
@@ -29,21 +30,24 @@ test("blue installer guidance waits for native Trust, not its button or panel cl
   assert.equal(commands.length, 1);
 });
 
-test("installer activation does not issue its receipt before Trust completes", async () => {
+for (const hasHost of [false, true]) test(`installer activation gates Trust and preserves selected host (${hasHost})`, async () => {
   const source = await readFile("out/src/extension.js", "utf8");
   const start = source.indexOf("async function handlePendingInstallerActivation(");
   const end = source.indexOf("async function reloadCodexForChangedMcpRegistration(", start);
   let approve = () => {}, receipts = 0;
+  const commands: string[] = [];
   const approval = new Promise<void>(resolve => { approve = resolve; });
   const handle = runInNewContext(source.slice(start, end) + ";handlePendingInstallerActivation", {
     installerActivation_js_1: { readPendingInstallerActivationRequest: async () => ({}), writeInstallerActivationReceipt: async () => { receipts++; }, removePendingInstallerActivationRequest: async () => {} },
     installerTrust_js_1: { waitForInstallerTrust: () => approval },
-    vscode: { commands: { executeCommand: async () => {} }, window: { showErrorMessage: (error: string) => assert.fail(error) } },
+    codexSidebar_js_1: { codexExtensionId: "openai.chatgpt" },
+    vscode: { extensions: { getExtension: () => hasHost ? {} : undefined }, commands: { executeCommand: async (command: string) => { commands.push(command); } }, window: { showErrorMessage: (error: string) => assert.fail(error) } },
     openWelcome: async () => {}, closeInstallerTabs: async () => {}, setTimeout: (fn: () => void) => { fn(); },
   });
   const activation = handle({ state: async () => "inactive" }, {}, Promise.resolve());
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(receipts, 0);
+  assert.deepEqual(commands, hasHost ? [] : ["workbench.action.closeAuxiliaryBar"]);
   approve();
   await activation;
   assert.equal(receipts, 1);

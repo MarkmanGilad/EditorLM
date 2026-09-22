@@ -53,7 +53,7 @@ finish() {
   if [[ $status -ne 0 ]] && declare -F set_welcome_failure >/dev/null; then
     set_welcome_failure "$CURRENT_STEP" "See the installation log for technical details: $LOG_PATH"
     if [[ $WINDOW_OPENED -eq 0 && -n "$VSCODE_APP" && -d "$VSCODE_APP" ]]; then
-      /usr/bin/open -na "$VSCODE_APP" --args --profile "$EDITORLM_PROFILE" --new-window "$WELCOME_PATH" >/dev/null 2>&1 || true
+      /usr/bin/open -na "$VSCODE_APP" --args --profile "$EDITORLM_PROFILE" --skip-welcome --skip-release-notes --new-window "$WELCOME_PATH" >/dev/null 2>&1 || true
     fi
   fi
   cleanup
@@ -320,7 +320,7 @@ ensure_profile() {
   fi
 
   echo "Opening the '$EDITORLM_PROFILE' VS Code profile..."
-  /usr/bin/open -na "$vscode_app" --args --profile "$EDITORLM_PROFILE" --new-window "$WELCOME_PATH"
+  /usr/bin/open -na "$vscode_app" --args --profile "$EDITORLM_PROFILE" --skip-welcome --skip-release-notes --new-window "$WELCOME_PATH"
   WINDOW_OPENED=1
   if [[ $profile_exists -eq 1 ]]; then
     return 0
@@ -402,19 +402,19 @@ remove_legacy_profile_extension() {
 VSCODE_APP="$(install_vscode_if_needed)"
 CODE_COMMAND="$VSCODE_APP/Contents/Resources/app/bin/code"
 set_welcome_content 0
-PROFILE_EXISTED=0
-if "$CODE_COMMAND" --profile "$EDITORLM_PROFILE" --list-extensions >/dev/null 2>&1; then
-  PROFILE_EXISTED=1
-else
-  ensure_profile "$VSCODE_APP" "$CODE_COMMAND"
-fi
-
 CURRENT_STEP="Preparing local processing tools"
 set_welcome_content 1
 install_python_runtime
 "$RUNTIME_PYTHON" "$SCRIPT_DIR/install-node-runtime.py" --manifest "$SCRIPT_DIR/node-runtime-manifest.json" --runtime-root "$APP_SUPPORT_ROOT/runtime/node"
 install_pandoc_runtime
 install_libreoffice_renderer
+
+PROFILE_EXISTED=0
+if "$CODE_COMMAND" --profile "$EDITORLM_PROFILE" --list-extensions >/dev/null 2>&1; then
+  PROFILE_EXISTED=1
+else
+  ensure_profile "$VSCODE_APP" "$CODE_COMMAND"
+fi
 
 CURRENT_STEP="Installing supporting extensions"
 set_welcome_content 2
@@ -442,7 +442,7 @@ CURRENT_STEP="Opening EditorLM"
 set_welcome_content 4
 if [[ $PROFILE_EXISTED -eq 1 ]]; then
   echo "Opening the '$EDITORLM_PROFILE' VS Code profile..."
-  /usr/bin/open -na "$VSCODE_APP" --args --profile "$EDITORLM_PROFILE" --new-window "$WELCOME_PATH"
+  /usr/bin/open -na "$VSCODE_APP" --args --profile "$EDITORLM_PROFILE" --skip-welcome --skip-release-notes --new-window "$WELCOME_PATH"
   WINDOW_OPENED=1
 fi
 wait_for_editorlm_activation

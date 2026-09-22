@@ -2273,7 +2273,7 @@ test("the macOS beta installer uses the verified single-window flow and preserve
   assert.doesNotMatch(installer, /[^\x00-\x7F]/);
   assert.match(installer, /"schemaVersion": 1, "nonce": sys\.argv\[2\], "activated": True/);
   const execution = installer.slice(installer.lastIndexOf('VSCODE_APP="$(install_vscode_if_needed)"'));
-  assert.ok(execution.indexOf('ensure_profile "$VSCODE_APP" "$CODE_COMMAND"') < execution.indexOf("install_python_runtime"));
+  assert.ok(execution.indexOf('ensure_profile "$VSCODE_APP" "$CODE_COMMAND"') > execution.indexOf("install_libreoffice_renderer"));
   assert.ok(execution.indexOf("install_python_runtime") < execution.indexOf('install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-office-0.86.5.vsix"'));
   assert.ok(execution.indexOf("initialize_editorlm_activation_request") < execution.indexOf('install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-$EDITORLM_VERSION.vsix"'));
   assert.ok(execution.indexOf('install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-$EDITORLM_VERSION.vsix"') < execution.indexOf("wait_for_editorlm_activation"));

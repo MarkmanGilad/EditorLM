@@ -7,11 +7,11 @@ export async function waitForInstallerTrust(): Promise<void> {
   panel.webview.html = `<!DOCTYPE html><html><head><meta charset="UTF-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-editorlm-trust'">
     <style>body{font-family:var(--vscode-font-family);padding:32px;line-height:1.6;color:var(--vscode-foreground)}
-    .notice{background:var(--vscode-button-background,#007acc);color:var(--vscode-button-foreground,#fff);padding:24px;border-radius:8px;font-size:20px}
+    .notice{background:#78d4ff;color:#082b40;padding:32px;border-radius:12px;font-size:32px;font-weight:700;border:3px solid #29b6f6}
     button{margin-top:20px;padding:12px 20px;background:var(--vscode-button-background,#007acc);color:var(--vscode-button-foreground,#fff);border:0;cursor:pointer;font-size:16px}</style></head>
-    <body><div class="notice"><strong>Action required: click Restricted Mode</strong><br>
+    <body><div class="notice"><strong>Click Restricted Mode</strong><br>
     In VS Code, click <strong>Restricted Mode</strong>, then choose <strong>Trust</strong> and confirm that you trust this setup window.</div>
-    <p>Installation will continue automatically after your approval. This window stays in front until you approve.</p>
+    <p>Installation will continue automatically after your approval. Approve only if you trust this EditorLM setup window.</p>
     <button id="trust">Open Trust settings</button>
     <script nonce="editorlm-trust">const api=acquireVsCodeApi();document.getElementById('trust').onclick=()=>api.postMessage({action:'trust'});</script></body></html>`;
   const message = panel.webview.onDidReceiveMessage(async data => {

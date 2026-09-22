@@ -448,9 +448,10 @@ function Resolve-VsCodeInstallation([string]$CodeCommand) {
   }
 }
 
-function Start-EditorLmWindow([string]$CodeCommand) {
+function Start-EditorLmWindow([string]$CodeCommand, [switch]$Background) {
   $installation = Resolve-VsCodeInstallation $CodeCommand
-  Start-Process -FilePath $installation.Executable -ArgumentList "--profile", $editorLmProfile, "--new-window", "`"$welcomeFilePath`""
+  $windowStyle = if ($Background) { "Minimized" } else { "Normal" }
+  Start-Process -FilePath $installation.Executable -WindowStyle $windowStyle -ArgumentList "--profile", $editorLmProfile, "--skip-welcome", "--skip-release-notes", "--new-window", "`"$welcomeFilePath`""
 }
 
 function Test-EditorLmProfile([string]$CodeCommand) {
@@ -464,7 +465,7 @@ function Ensure-EditorLmProfile([string]$CodeCommand) {
   }
 
   Write-Host "Opening the EditorLM window..."
-  Start-EditorLmWindow $CodeCommand
+  Start-EditorLmWindow $CodeCommand -Background
   $script:editorLmWindowOpenedThisRun = $true
 
   $profileDeadline = [DateTime]::UtcNow.AddSeconds(15)
@@ -495,7 +496,7 @@ function Set-NewEditorLmProfileDefaults([string]$CodeCommand) {
     if ($profile.PSObject.Properties['useDefaultFlags'] -and $profile.useDefaultFlags -and
         $profile.useDefaultFlags.PSObject.Properties['settings'] -and $profile.useDefaultFlags.settings) { return }
     $settingsPath = Join-Path (Join-Path (Join-Path $userRoot 'profiles') $profile.location) 'settings.json'
-    $content = [System.Text.Encoding]::UTF8.GetBytes("{`n  `"chat.disableAIFeatures`": false`n}`n")
+    $content = [System.Text.Encoding]::UTF8.GetBytes("{`n  `"chat.disableAIFeatures`": false,`n  `"workbench.secondarySideBar.defaultVisibility`": `"hidden`",`n  `"workbench.startupEditor`": `"none`"`n}`n")
     # CreateNew is atomic: an existing or concurrently created file is preserved.
     $stream = [System.IO.File]::Open($settingsPath, [System.IO.FileMode]::CreateNew,
       [System.IO.FileAccess]::Write, [System.IO.FileShare]::Read)
@@ -641,12 +642,7 @@ function Wait-EditorLmActivation {
   try {
     $activationMessage = 'ACTION REQUIRED: In VS Code, click Restricted Mode, choose Trust, and confirm.'
     $codeExecutable = (Resolve-VsCodeInstallation $codeCommand).Executable
-    $approvalWindow = Get-Process -Name Code -ErrorAction SilentlyContinue | Where-Object {
-      $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -match 'WELCOME\.md|EditorLM' -and $_.Path -eq $codeExecutable
-    } | Select-Object -First 1
-    $approvalHandle = 0L
-    if ($approvalWindow) { $approvalHandle = $approvalWindow.MainWindowHandle.ToInt64() }
-    Publish-InstallerStatus -Message $activationMessage -Waiting -WindowHandle $approvalHandle
+    Publish-InstallerStatus -Message $activationMessage -Waiting
     $activationDeadline = [DateTime]::UtcNow.AddMinutes(10)
     while ([DateTime]::UtcNow -lt $activationDeadline) {
       if (Test-Path -LiteralPath $activationReceiptPath -PathType Leaf) {
@@ -659,6 +655,12 @@ function Wait-EditorLmActivation {
         } catch {
           # The extension may still be completing the small receipt write.
         }
+      }
+      $approvalWindow = Get-Process -Name Code -ErrorAction SilentlyContinue | Where-Object {
+        $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -match 'WELCOME\.md|EditorLM' -and $_.Path -eq $codeExecutable
+      } | Select-Object -First 1
+      if ($approvalWindow) {
+        Publish-InstallerStatus -Message $activationMessage -Waiting -WindowHandle $approvalWindow.MainWindowHandle.ToInt64()
       }
       Start-Sleep -Milliseconds 200
     }
@@ -742,14 +744,6 @@ try {
     }
   }
 
-  $profileExistedBeforeInstall = Test-EditorLmProfile $codeCommand
-  if (-not $profileExistedBeforeInstall) {
-    # A missing named profile can only be created by opening VS Code. This is
-    # the one visible window used for the rest of a clean installation.
-    Ensure-EditorLmProfile $codeCommand
-    Set-NewEditorLmProfileDefaults $codeCommand
-  }
-
   $currentStepName = "Preparing local processing tools (Python, OCR)"
   Set-WelcomeContent -CompletedSteps @("Preparing your EditorLM workspace") -CurrentStep $currentStepName -PendingSteps @(
     "Installing supporting extensions",
@@ -762,6 +756,13 @@ try {
   Install-EditorLmNodeRuntime
   Install-EditorLmPandocRuntime
   Install-EditorLmPdfRenderer
+
+  $profileExistedBeforeInstall = Test-EditorLmProfile $codeCommand
+  if (-not $profileExistedBeforeInstall) {
+    # Create the named profile only after runtime preparation has completed.
+    Ensure-EditorLmProfile $codeCommand
+    Set-NewEditorLmProfileDefaults $codeCommand
+  }
 
   # Apply to an existing named profile too, after Python is available.
   $profileCodeLayout = Resolve-VsCodeInstallation $codeCommand

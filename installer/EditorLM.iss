@@ -52,6 +52,8 @@ var
   ActiveInstallLog: String;
   WaitingForVsCode: Boolean;
   FocusedCodeWindow: Boolean;
+  TrustNotice: TPanel;
+  TrustInstruction: TNewStaticText;
 
 function SetForegroundWindow(hWnd: HWND): Boolean;
   external 'SetForegroundWindow@user32.dll stdcall';
@@ -106,6 +108,7 @@ begin
     FocusedCodeWindow := False;
     ProgressWarning.Font.Color := $00CC7A00;
     ProgressWarning.Font.Style := [fsBold];
+    TrustNotice.Visible := True;
   end
   else if (S = 'EDITORLM_WAITING:0') and WaitingForVsCode then
   begin
@@ -113,6 +116,7 @@ begin
     WizardForm.FormStyle := fsStayOnTop;
     ProgressWarning.Font.Color := clWindowText;
     ProgressWarning.Font.Style := [];
+    TrustNotice.Visible := False;
     SetForegroundWindow(WizardForm.Handle);
   end;
   if (Pos('EDITORLM_FOCUS:', S) = 1) and WaitingForVsCode and (not FocusedCodeWindow) then
@@ -121,8 +125,7 @@ begin
     if FocusHandle <> 0 then
     begin
       ShowWindow(FocusHandle, SW_RESTORE);
-      SetForegroundWindow(FocusHandle);
-      FocusedCodeWindow := True;
+      FocusedCodeWindow := SetForegroundWindow(FocusHandle);
     end;
   end;
   WizardForm.Refresh;
@@ -167,6 +170,27 @@ begin
   ProgressWarning.Height := ScaleY(65);
   ProgressWarning.AutoSize := False;
   ProgressWarning.WordWrap := True;
+  TrustNotice := TPanel.Create(WizardForm);
+  TrustNotice.Parent := WizardForm.InstallingPage;
+  TrustNotice.Left := ProgressWarning.Left;
+  TrustNotice.Top := ProgressWarning.Top;
+  TrustNotice.Width := ProgressWarning.Width;
+  TrustNotice.Height := ProgressWarning.Height;
+  TrustNotice.Color := $00FFD478;
+  TrustNotice.BevelOuter := bvNone;
+  TrustNotice.Visible := False;
+  TrustInstruction := TNewStaticText.Create(WizardForm);
+  TrustInstruction.Parent := TrustNotice;
+  TrustInstruction.Left := ScaleX(12);
+  TrustInstruction.Top := ScaleY(6);
+  TrustInstruction.Width := TrustNotice.Width - ScaleX(24);
+  TrustInstruction.Height := TrustNotice.Height - ScaleY(12);
+  TrustInstruction.AutoSize := False;
+  TrustInstruction.WordWrap := True;
+  TrustInstruction.Font.Size := 16;
+  TrustInstruction.Font.Style := [fsBold];
+  TrustInstruction.Font.Color := $00402B08;
+  TrustInstruction.Caption := 'Click Restricted Mode in VS Code' + #13#10 + 'Then choose Trust and confirm';
   OpenLogButton := TNewButton.Create(WizardForm);
   OpenLogButton.Parent := WizardForm.InstallingPage;
   OpenLogButton.Left := ProgressDetail.Left;

@@ -31,7 +31,7 @@ test("installer adds only assistant-enabled settings to a new independent Editor
       [IO.File]::WriteAllText($registry, $valid)
       Set-NewEditorLmProfileDefaults 'fixture'
       $result = Get-Content -Raw -LiteralPath $settings | ConvertFrom-Json
-      if ($result.'chat.disableAIFeatures' -ne $false -or @($result.PSObject.Properties).Count -ne 1) { throw 'Unexpected settings' }
+      if ($result.'chat.disableAIFeatures' -ne $false -or @($result.PSObject.Properties).Count -ne 3 -or $result.'workbench.secondarySideBar.defaultVisibility' -ne 'hidden' -or $result.'workbench.startupEditor' -ne 'none') { throw 'Unexpected settings' }
       $existing = '// User-owned JSONC' + [Environment]::NewLine + '{"chat.disableAIFeatures":false,"editor.fontSize":20}'
       [IO.File]::WriteAllText($settings, $existing)
       Set-NewEditorLmProfileDefaults 'fixture'
@@ -72,4 +72,14 @@ test("installer applies the default only immediately after creating a missing pr
   const block = source.slice(source.indexOf("function Set-NewEditorLmProfileDefaults"), source.indexOf("function ConvertTo-ProcessQuotedArgument"));
   assert.doesNotMatch(block, /uninstall-extension|disable-extension|openai\.chatgpt|anthropic\.claude-code|closeSidebar/);
   assert.match(block, /FileMode\]::CreateNew/);
+});
+
+
+test("installer prepares runtimes before opening the profile and skips Microsoft onboarding", async () => {
+  const source = await readFile("installer/Install-EditorLM.ps1", "utf8");
+  const startup = source.slice(source.indexOf('$codeCommand = $null'));
+  assert.ok(startup.indexOf('Install-EditorLmPdfRenderer') < startup.indexOf('Ensure-EditorLmProfile $codeCommand'));
+  assert.match(source, /"--skip-welcome", "--skip-release-notes"/);
+  const waiting = source.slice(source.indexOf('function Wait-EditorLmActivation'), source.indexOf('function Remove-LegacyProfileExtension'));
+  assert.ok(waiting.indexOf('Get-Process -Name Code') > waiting.indexOf('while ([DateTime]::UtcNow'));
 });
