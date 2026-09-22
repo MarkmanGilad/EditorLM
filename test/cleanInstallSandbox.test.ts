@@ -55,7 +55,7 @@ test("clean test uses separate read-only snapshots with no host state or project
       assert.match(xml, /<ReadOnly>true<\/ReadOnly>/);
       assert.match(xml, /<ClipboardRedirection>Disable<\/ClipboardRedirection>/);
       assert.match(xml, /<Networking>Enable<\/Networking>/);
-      assert.match(xml, /<VGpu>Enable<\/VGpu>/);
+      assert.match(xml, /<VGpu>Disable<\/VGpu>/);
       assert.ok(xml.includes(join(runRoot, "input").replace(/&/g, "&amp;")));
       assert.match(xml, /<SandboxFolder>C:\\EditorLM-Test-Input<\/SandboxFolder>/);
       const input = join(runRoot, "input");

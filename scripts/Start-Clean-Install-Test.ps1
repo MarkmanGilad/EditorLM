@@ -2,7 +2,9 @@
 param(
   [string]$InstallerPath,
   [string]$OutputRoot,
-  [switch]$PrepareOnly
+  [switch]$PrepareOnly,
+  [ValidateSet("Disable", "Enable")]
+  [string]$VGpu = "Disable"
 )
 
 Set-StrictMode -Version Latest
@@ -81,7 +83,7 @@ try {
   $escapedInput = [Security.SecurityElement]::Escape($inputRoot)
   $configuration = @"
 <Configuration>
-  <VGpu>Enable</VGpu>
+  <VGpu>$VGpu</VGpu>
   <Networking>Enable</Networking>
   <AudioInput>Disable</AudioInput>
   <VideoInput>Disable</VideoInput>
@@ -103,6 +105,7 @@ try {
   $configurationPath = Join-Path $runRoot 'EditorLM-Clean-Test.wsb'
   $configuration | Set-Content -LiteralPath $configurationPath -Encoding UTF8
   Write-Host "Installer: $installerName"
+  Write-Host "Virtual GPU: $VGpu (software rendering when disabled)"
   Write-Host "SHA256: $sourceHash"
   Write-Host "Configuration: $configurationPath"
   Write-Host 'Only the input snapshot is shared (read-only). Networking is enabled; clipboard sharing is disabled.'

@@ -489,3 +489,8 @@ Restored missing Python `/log` and activity-path wiring; the existing compact di
 
 Sandbox 2.5.10 showed the installer covering the Trust instructions despite releasing topmost state. The Windows wizard now minimizes when the explicit waiting signal begins, continues restoring/focusing the identified VS Code window, and restores itself after the matching approval receipt ends the wait (or worker termination for error reporting). Ten progress/Trust tests passed. Native Sandbox acceptance of foreground behavior remains pending.
 Paired 2.5.12 EXE/macOS ZIP built successfully with the same verified VSIX; macOS archive verification passed, native Mac execution not tested.
+
+
+### 2026-09-23: Sandbox crash isolation trial
+
+Repeated guest termination remained unexplained by the recent System/Application/Hyper-V events inspected on the host. The clean-test launcher now defaults to VGpu Disable, with an explicit Enable override retained, to isolate graphics acceleration as a possible cause. A fresh 2.5.12 snapshot configuration was validated and launched; WindowsSandboxServer/RemoteSession and vmmemWindowsSandbox were observed running. Full installation stability is not yet verified. Host accounts and server records were not changed.
