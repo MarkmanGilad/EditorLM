@@ -65,15 +65,15 @@ Practical conclusions recorded: the right next experiment is one clean single-ag
 
 ### macOS parity
 
-Verified distribution still targets Windows x64 only. Local preparation of macOS core/provider packages and schema-3 installer consent resumed at the owner's request on 22 September 2026; native acceptance and publication remain pending. Scope ([`23_macOS_Feature_Parity.md`](../Future_Plans/23_macOS_Feature_Parity.md)):
+Verified distribution still targets Windows x64 only. Local preparation of macOS core/provider packages and schema-3 installer consent resumed at the owner's request on 22 September 2026; the signed 2.3.1 capability set is now published, while native acceptance remains pending. Scope ([`23_macOS_Feature_Parity.md`](../Future_Plans/23_macOS_Feature_Parity.md)):
 
 - a redistributable, pinned Tesseract 5 build with `heb` and `eng` data for Apple silicon and Intel (or an explicit Apple-silicon-only decision), recorded in `installer/ocr-runtime-manifest.json` and provisioned under `~/Library/Application Support/EditorLM/runtime/ocr/`, never on the system `PATH`; optional OCR language packages for that layout; pinned Pillow and pypdfium2 resolved on both architectures;
 - the Word AppleScript route in `finalize-word.py` with the automation-permission prompt explained beforehand and a truthful Pandoc fallback; `--open-in` semantics preserved;
-- production signing/publication and native acceptance of the prepared core/provider packages, shared host selection, private Node runtime and automatic MCP check;
+- native acceptance of the published core/provider packages, shared host selection, private Node runtime and automatic MCP check;
 - signing and notarization;
 - the clean-Mac acceptance matrix; no document, installer or UI text claims macOS OCR or Word support until it passes.
 
-Bundle as built: the local ZIP is assembled under `release/candidates/` from the existing extension set. The installer provisions private Python and Node, writes current base consent and leaves agent selection/approval to shared Setup. Opt-in core/provider package candidates cover both Mac architectures; medical/OCR packages remain Windows-only. No Mac execution, Apple signing/notarization or production publication is claimed. The current mechanism and local verification boundary are described in [Chapter 8](08_Testing_Build_Installation_and_Operations.md#macos-bundle).
+Bundle as built: the local ZIP is assembled under `release/candidates/` from the existing extension set. The installer provisions private Python and Node, writes current base consent and leaves agent selection/approval to shared Setup. Opt-in core/provider package candidates cover both Mac architectures; medical/OCR packages remain Windows-only. Capability publication is verified in Chapter 11; no Mac execution or Apple signing/notarization is claimed. The current mechanism and local verification boundary are described in [Chapter 8](08_Testing_Build_Installation_and_Operations.md#macos-bundle).
 
 ### Windows distribution
 
@@ -153,7 +153,7 @@ These remain out of scope unless product direction changes explicitly:
 | --- | --- | --- |
 | [`../Future_Plans/README.md`](../Future_Plans/README.md) | Index | One row per document with purpose and status; the rule that nothing there is committed work. |
 | [`../Future_Plans/Open_Technical_Decisions.md`](../Future_Plans/Open_Technical_Decisions.md) | Open decisions | Retrieval defaults and evaluation corpus, in-app update management, user-level skill library, viewer upstream-return checklists, OCR path length. |
-| [`../Future_Plans/23_macOS_Feature_Parity.md`](../Future_Plans/23_macOS_Feature_Parity.md) | Remaining work | macOS OCR runtime, Word route, capability publication, signing and native acceptance. |
+| [`../Future_Plans/23_macOS_Feature_Parity.md`](../Future_Plans/23_macOS_Feature_Parity.md) | Remaining work | macOS OCR runtime, Word route, signing and native acceptance. |
 | [`../Future_Plans/Accounts_and_Billing_Future_Plans.md`](../Future_Plans/Accounts_and_Billing_Future_Plans.md) | Deferred / open decisions | Hosted evaluation checklist, unsettled operational items, Track B payments, company accounts. |
 | [`../Future_Plans/Accounts_Operations_At_Scale.md`](../Future_Plans/Accounts_Operations_At_Scale.md) | Deferred | Monitoring, administration and retention machinery with implementation triggers. |
 | [`../Future_Plans/Single_Active_Computer_Per_Account.md`](../Future_Plans/Single_Active_Computer_Per_Account.md) | Unimplemented plan (approved) | Work-lease rule, parameters, enforced routes, handover and acceptance tests. |

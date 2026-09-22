@@ -59,7 +59,7 @@ Implementation evidence for the approved skill delivery/content replacement is t
 | Document | Status |
 | --- | --- |
 | [Open Technical Decisions](Future_Plans/Open_Technical_Decisions.md) | Open decisions: retrieval defaults and evaluation corpus, update management, user-level skill library, viewer upstream returns, OCR path length. |
-| [macOS Feature Parity](Future_Plans/23_macOS_Feature_Parity.md) | Remaining macOS publication, OCR/Word parity, signing and native acceptance; implemented core/provider preparation is recorded in Project Book chapter 8. |
+| [macOS Feature Parity](Future_Plans/23_macOS_Feature_Parity.md) | Remaining macOS OCR/Word parity, signing and native acceptance; implemented core/provider preparation and publication is recorded in Project Book chapter 8. |
 | [Accounts and Billing — Future Plans](Future_Plans/Accounts_and_Billing_Future_Plans.md) | Hosted evaluation checklist, operational items, Track B payments, company accounts. |
 | [Single Active Computer per Account](Future_Plans/Single_Active_Computer_Per_Account.md) | Approved plan, not implemented. |
 | [Accounts — Operations at Scale](Future_Plans/Accounts_Operations_At_Scale.md) | Deferred operational machinery and its triggers. |
