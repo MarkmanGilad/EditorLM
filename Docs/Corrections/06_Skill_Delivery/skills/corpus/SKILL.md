@@ -25,7 +25,7 @@ The map contains one entry per registered source, including incomplete and faile
 
 ## Tools for reading and updating
 
-1. **Read the corpus and its artifacts:** use the map to select a source or listed artifact, then use the appropriate MCP read tool.
+1. **Read the corpus and its artifacts:** read the map and selected summary sections with normal file tools. Read canonical source text and original locations through EditorLM MCP tools.
 2. **Inspect the selected source:** the active Source Processing, Review, or Office skill selects the MCP visual route and its required mode.
 3. **Read operation-specific state:** use `editorlm_get_source_processing_status` only when the active skill requires a current response or version. Source Processing uses its review-queue tools to identify visual items that require action.
 4. **Update source state:** use the EditorLM tool owned by the active action. Processing, OCR, review, coverage, correction, and embedding tools update their own registry state. For an agent-owned record value such as a description, summary, approval, identity decision, or context summary, use `editorlm_update_source_record` according to its MCP schema. Every successful registry save refreshes the map automatically.

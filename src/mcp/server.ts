@@ -362,7 +362,7 @@ const tools = [
   tool("editorlm_open_project_file", "Open an existing workspace-relative project file. Markdown opens in the VS Code Markdown preview.", {
     path: { type: "string", minLength: 1, description: "Existing workspace-relative path, for example work/PROJECT_BRIEF.md or .editorlm/knowledge/documents/source/GENERAL_SUMMARY.md." },
   }, ["path"]),
-  tool("editorlm_read_source_text", "Read or search a bounded range of one registered canonical source. The compact numbered text has no per-line locations; use editorlm_get_source_line_metadata with the returned version before citing. Search is literal and case-sensitive. Check the returned text provenance and any superseded correction before reuse.", {
+  tool("editorlm_read_source_text", "Read or search a bounded range of one registered canonical source when a current summary lacks needed detail or source verification is needed. Numbered text has no per-line locations; resolve missing original links separately with editorlm_get_source_line_metadata. Summary line references need no metadata lookup. Search is literal and case-sensitive. Check text provenance and any superseded correction before reuse.", {
     source: { type: "string" }, line_start: { type: "integer", minimum: 1 }, line_end: { type: "integer", minimum: 1, description: "Clipped to the available range; rangeClipped reports clipping." },
     location: { type: "string", description: "Exact sourceLocation, such as page[2], slide[1], or Sheet1!A1." }, location_end: { type: "string" },
     query: { type: "string", minLength: 1, maxLength: 500 }, context_lines: { type: "integer", minimum: 0, maximum: 10 },
@@ -372,8 +372,8 @@ const tools = [
   }, ["source"]),
   tool("editorlm_get_source_line_metadata", "Return exact source locations and identity-bound links for 1–20 canonical line numbers or ranges. detail: links returns only location and link fields; full is the default. version is required. With an older version of the same source, returns current metadata and current line text so it can be compared before citation.", {
     source: { type: "string" },
-    version: { type: "object", description: "Copy the version returned by the source read unchanged. If older metadata reports changed text, compare its current lines before citing.", additionalProperties: false, properties: { ...sourceVersionBindingProperties, sourceSha256: { type: "string" }, canonicalTextSha256: { type: ["string", "null"] } }, required: ["sourceSha256", "canonicalTextSha256", "sourceId", "versionId", "canonicalRevision"] },
-    line_ranges: { type: "array", minItems: 1, maxItems: 20, items: { oneOf: [
+    version: { type: "object", description: "Copy the saved full version from the summary header or source read unchanged; no new text read is needed for link lookup. A changed version requires refreshing the relied-on summary or source reading before deriving the citation again.", additionalProperties: false, properties: { ...sourceVersionBindingProperties, sourceSha256: { type: "string" }, canonicalTextSha256: { type: ["string", "null"] } }, required: ["sourceSha256", "canonicalTextSha256", "sourceId", "versionId", "canonicalRevision"] },
+    line_ranges: { type: "array", description: "For a link to a passage such as [L123-L145], prefer separate endpoints [123,145] (or one endpoint), rather than {start:123,end:145}. Add interior lines or a full range only when needed for the chosen citation.", minItems: 1, maxItems: 20, items: { oneOf: [
       { type: "integer", minimum: 1 },
       { type: "object", additionalProperties: false, properties: { start: { type: "integer", minimum: 1 }, end: { type: "integer", minimum: 1 } }, required: ["start", "end"] },
     ] } },

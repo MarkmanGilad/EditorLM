@@ -32,7 +32,7 @@ A document plan is required before writing; its review by the user may be waived
 
 ## Clickable citations
 
-Every material claim based on a source gets an adjacent clickable reference to the original. Load `shared.source-references` before creating or changing citations.
+Place a clickable original-source reference beside each source-based passage; one passage citation may cover its supported claims. Load `shared.source-references` before creating or changing citations.
 
 ## Language and format
 
