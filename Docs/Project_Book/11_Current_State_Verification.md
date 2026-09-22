@@ -370,3 +370,12 @@ At the owner's request, local macOS base-package work resumed. This is a tested 
 | `release/candidates/EditorLM-Setup-2.5.4-macOS.zip` | 31722417 | `89bfad92a92d3586cf1aeee6eb2e746e5c59c0cf6d8549453eb4b6e03adae40b` |
 
 Local evidence: `output/macos-2.5.4-tests.log`, `output/macos-2.5.4-dpapi.log`, `output/macos-2.5.4-rerun-unrestricted.log`, `output/macos-2.5.4-focused.log`, `output/macos-2.5.4-package-verification.json`, and `output/macos-capabilities-2.3.1-verification.json`.
+
+
+### 2.5.4 capability publication — 22 September 2026
+
+The owner separately approved publication after local preparation. This entry supersedes the earlier unpublished status, without claiming native Mac acceptance. [PR #8](https://github.com/MarkmanGilad/EditorLM/pull/8) merged as `4d84fcb4d38807271829054765768594c311d5e8`. Both PR workflows and both main workflows passed ([service](https://github.com/MarkmanGilad/EditorLM/actions/runs/35736602217), [accounts](https://github.com/MarkmanGilad/EditorLM/actions/runs/35736602399)). CI required adding the retained 2.3.1 assets to the offline inventory and refreshing its reviewed fingerprint; no baseline, activation or reset SQL was run against production.
+
+Render's existing after-CI auto-deploy made that exact commit Live as `dep-dap8j03rjlhs73fdkeq0`. Only then was the verified immutable publication SQL applied. All five 2.3.1 rows are published, and the old 2.2.0 hashes remain unchanged. At `2026-09-22T13:59:38.253Z`, the installed test client's authenticated catalog returned all 20 retained releases; every declaration matched its locally verified signature, including the five new releases. The real server resolver, run locally on those authenticated declarations, selected 2.2.0 for Windows client 2.5.3, 2.3.1 for Windows client 2.5.4, and core plus both providers 2.3.1 for both Mac architectures. Medical/OCR remained unavailable on Mac. This is catalog/resolver verification, not native Mac execution. `/healthz` returned `ok`, catalog 162, dataset 1.0.1. Evidence: `output/macos-publication-live-verification.json`.
+
+The installer remains `release/candidates/EditorLM-Setup-2.5.4-macOS.zip` with the hash above; the promoted Windows pair remains 2.5.3. The version difference reflects successive builds in one product sequence, not separate platform version schemes. Next: native Mac installation and host/MCP acceptance.

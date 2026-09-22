@@ -2,7 +2,7 @@
 
 ## Status
 
-**Remaining work after local preparation.** The owner requested macOS implementation on 22 September 2026. Core/provider package candidates, current installer consent and platform-filtered setup are described in [Chapter 8](../Project_Book/08_Testing_Build_Installation_and_Operations.md#macos-bundle). Distribution remains Windows x64 only until signed capability publication and native Mac acceptance. No Mac test machine has yet been confirmed. The requirements below are the remaining parity and release gates; the historical identifier "Stage 23" is retained only in the file name.
+**Remaining work after local preparation.** The owner requested macOS implementation on 22 September 2026. Core/provider package candidates, current installer consent and platform-filtered setup are described in [Chapter 8](../Project_Book/08_Testing_Build_Installation_and_Operations.md#macos-bundle). The signed 2.3.1 capability set is published; verified installer distribution remains Windows x64 only until native Mac acceptance. No Mac test machine has yet been confirmed. The requirements below are the remaining parity and release gates; the historical identifier "Stage 23" is retained only in the file name.
 
 The Windows implementations this scope extends are described in the Project Book: OCR runtime isolation and per-page routing in [Chapter 6](../Project_Book/06_MCP_and_Local_Tools.md#ocr-and-visual-review-details), the Word finalization route in [Chapter 6](../Project_Book/06_MCP_and_Local_Tools.md#evidence-packets-and-finalization), the Windows installer in [Chapter 8](../Project_Book/08_Testing_Build_Installation_and_Operations.md#windows-installation) and the macOS package build in [Chapter 8](../Project_Book/08_Testing_Build_Installation_and_Operations.md#macos-bundle). The original stage documents are archived ([OCR](../Archive/Implementation/10_OCR_and_Agent_Reviewed_Text.md), [Word HTML finalization](../Archive/Implementation/18_Word_HTML_Finalization.md), [macOS installer](../Archive/Operations/macOS_Installer.md)).
 
@@ -33,7 +33,7 @@ The Word automation path is delivered on Windows. On macOS the same behaviour is
 
 ### 3. Capability-package setup and private runtimes
 
-The prepared installer uses shared host selection (Codex, Claude Code or both), per-host acknowledgements, private Node provisioning and the existing automatic local MCP check. The opt-in builder prepares core/provider candidates for Apple silicon and Intel while retaining Windows support. Before release, sign and publish a coherent new capability set without overwriting existing releases, then verify native host installation, registration and the MCP check. Medical and OCR packages still declare Windows only and require their own Mac validation before expanding their targets.
+The prepared installer uses shared host selection (Codex, Claude Code or both), per-host acknowledgements, private Node provisioning and the existing automatic local MCP check. The opt-in builder prepares core/provider candidates for Apple silicon and Intel while retaining Windows support. The coherent signed 2.3.1 set was published without overwriting existing releases. Before a Mac release, verify native host installation, registration and the MCP check. Medical and OCR packages still declare Windows only and require their own Mac validation before expanding their targets.
 
 ### 4. Signing and notarization
 
@@ -53,8 +53,8 @@ The bundle is unsigned and not notarized. Both are required before any distribut
 
 ## Implemented preparation
 
-The current bundle, build commands and exact Windows-host test boundary are maintained in [Chapter 8](../Project_Book/08_Testing_Build_Installation_and_Operations.md#macos-bundle). Packaging alone does not enable Mac projects against the production Windows-only capability catalog.
+The current bundle, build commands and exact Windows-host test boundary are maintained in [Chapter 8](../Project_Book/08_Testing_Build_Installation_and_Operations.md#macos-bundle). Production now offers signed core/provider packages for both Mac architectures. Native execution is still unverified.
 
 ## Work required before a macOS release
 
-Complete native acceptance and publication of the prepared core/provider packages. For feature parity, provision a redistributable Tesseract 5 runtime and its language data, validate optional medical/OCR capabilities, and add the Word automation route with its permission prompt and Pandoc fallback. Sign/notarize the installer and run the clean-Mac matrix on Apple silicon and, before broader distribution, Intel.
+Complete native acceptance of the published core/provider packages. For feature parity, provision a redistributable Tesseract 5 runtime and its language data, validate optional medical/OCR capabilities, and add the Word automation route with its permission prompt and Pandoc fallback. Sign/notarize the installer and run the clean-Mac matrix on Apple silicon and, before broader distribution, Intel.
