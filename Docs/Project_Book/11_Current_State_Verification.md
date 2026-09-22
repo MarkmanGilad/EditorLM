@@ -478,3 +478,8 @@ Evidence: `output/windows-2.5.10-tests.log`, `output/windows-2.5.10-workflow-tes
 | editorlm-2.5.10.vsix | 19901051 | 2719218d2eedcf70d902d4d76d716e586bef1e8b76d4858bb25a0898c569cce5 |
 | EditorLM-Setup-2.5.10.exe | 31613338 | 57873c173b0c686db8d2ef82e0d489ca8f183f37b60eec2893f03f629b04e02d |
 | EditorLM-Setup-2.5.10-macOS.zip | 31727138 | 7495c56fb3e806b6c1ca0bc9692d749dba3a5eff5c1d9d0953dc11ed163e39c9 |
+
+
+### 2026-09-23: 2.5.11 installer progress candidate
+
+Restored missing Python `/log` and activity-path wiring; the existing compact display reports the observed component and successful component count during installation, without estimated installation percentages. Eight progress/renderer checks passed, along with TypeScript compilation, isolated VSIX verification and Windows compilation. Paired Windows/macOS candidates share the verified VSIX; clean Windows and native Mac acceptance remain pending.
