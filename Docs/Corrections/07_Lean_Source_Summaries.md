@@ -2,7 +2,7 @@
 
 [Hebrew version](07_Lean_Source_Summaries_HE.md)
 
-Status: implemented locally on 2026-09-22 for client 2.5.3/catalog 162. Production matches the approved proposal. Following the requested behavior tests, MCP descriptions and the summary-reading route were aligned with this policy; tool behavior, validation, checker and registry are unchanged. Acceptance and publication evidence: [implementation verification](07_Implementation_Verification.md).
+Status: implemented and published for Windows on 2026-09-22 for client 2.5.3/catalog 162. Production matches the approved proposal. Following the requested behavior tests, MCP descriptions and the summary-reading route were aligned with this policy; tool behavior, validation, checker and registry are unchanged. Acceptance and publication evidence: [implementation verification](07_Implementation_Verification.md).
 
 ## Why this change: measured link overhead
 

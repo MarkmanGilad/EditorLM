@@ -18,11 +18,11 @@ This chapter records why the book can be used as the current-state entry point: 
 
 ## Verified snapshot
 
-Client 2.5.3/catalog 162 implement lean source summaries and shared link lookup. Local checks and packaging are recorded in [07 verification](../Corrections/07_Implementation_Verification.md); publication is pending. The previously installed client remains 2.5.1 until the user installs the replacement. Historical release evidence remains below.
+Client 2.5.3/catalog 162 implement lean source summaries and shared link lookup. Local checks, authenticated production acceptance and Windows publication are recorded in [07 verification](../Corrections/07_Implementation_Verification.md). The previously installed client remains 2.5.1 until the user installs the replacement. Historical release evidence remains below.
 
 | Fact | Current evidence |
 | --- | --- |
-| Extension version | `package.json` = 2.5.3; verified Windows installer candidates; publication pending, replacement installation not claimed |
+| Extension version | `package.json` = 2.5.3; verified published Windows installer pair; replacement installation not claimed |
 | Managed skill catalog | `gateway/skill-service/manifest.json`: catalog 162, workflow 1.0.26, fourteen cores and seven explicit references; catalog, workflow and cores require client 2.4.5; Tool Guide retired |
 | Managed skills | `gateway/skill-service/skills/`: corpus, document-review, draft, embedding, evidence-assessment, evidence-packet, finalize, medical-committee-argument, medical-evidence-classification, plan, project-subject, source-acquisition, source-processing, source-summary |
 | MCP surface | `src/mcp/server.ts`: 25 `editorlm_*` tools plus `get_skill`, `get_skill_reference`, `get_project_workflow`, `semantic_search_sources`, and optional `search_impairment_schedule` — 30 with medical, 29 without |
@@ -345,7 +345,7 @@ Catalog 160 publication verified at 2026-09-21T23:34:29.723191+00:00: commit `68
 
 Catalog 162 / Workflow 1.0.26 implement approved plan 07. Summary creation no longer resolves original links; current summaries are reused, and the shared source-reference guidance resolves missing user-facing links in compact mode. Passage-start/end discretion remains. Source-summary refresh does not update existing work documents. MCP descriptions align summary reading and endpoint selection; tool behavior and validation remain unchanged. No migration change or Osmo evaluation is included.
 
-Local tests, native short-document acceptance, complete response budgets and publication status: [07 verification](../Corrections/07_Implementation_Verification.md). The verified Windows candidates reuse the existing signed capabilities and viewers.
+Local tests, native short-document acceptance, complete response budgets and publication status: [07 verification](../Corrections/07_Implementation_Verification.md). The published Windows pair reuses the existing signed capabilities and viewers. Catalog 162 and Workflow 1.0.26 passed authenticated exact-content checks; service/accounts CI passed. The final two native writing trials used endpoints only, with zero canonical rereads and preserved findings.
 
 - `editorlm-2.5.3.vsix`: 19,895,852 bytes; SHA-256 `2cfb5252bfe8e007ef6a761b65377439590aa71d85965646d2a6ccdf87e79a02`.
 - `EditorLM-Setup-2.5.3.exe`: 31,604,751 bytes; SHA-256 `f1ee78759c7a221bb686142822db6a4f776788f156a0e48e0499a5bbbcd495ea`.
