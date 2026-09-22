@@ -63,7 +63,8 @@ try {
   if (-not $PrepareOnly -and -not (Test-Path -LiteralPath $sandboxExecutable -PathType Leaf)) {
     throw 'Windows Sandbox is not enabled. Enable Windows Sandbox in Windows Features as administrator, restart if requested, then run this launcher again. No host installation was changed.'
   }
-  if (-not $OutputRoot) { $OutputRoot = Join-Path $repositoryRoot '.test-runtime\sandbox-runs' }
+  # Keep VM configuration and mapped inputs off cloud-backed repository paths.
+  if (-not $OutputRoot) { $OutputRoot = Join-Path $env:LOCALAPPDATA 'EditorLM\SandboxRuns' }
   $OutputRoot = [IO.Path]::GetFullPath($OutputRoot)
   Assert-NoReparsePath $OutputRoot
   $runRoot = Join-Path $OutputRoot ([Guid]::NewGuid().ToString('N'))
