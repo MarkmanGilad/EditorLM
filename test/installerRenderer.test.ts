@@ -24,7 +24,7 @@ test("renderer handles reuse, download verification, administrator cancellation,
     function Find-EditorLmPdfRenderer { if($scenario -eq 'existing' -or ($script:started -and $scenario -ne 'missing')) {return 'verified-soffice.exe'} }
     function Publish-InstallerStatus { param($Message,$DownloadPath,$ActivityPath) $script:statuses += $Message; if($ActivityPath){$script:activity=$true} }
     function Test-EditorLmFileHash { param($Path,$Hash) $script:checks++; return $scenario -eq 'cached' -or ($script:checks -gt 1 -and $scenario -ne 'hash') }
-    function Invoke-WebRequest { param([switch]$UseBasicParsing,$Uri,$OutFile) $script:downloaded=$true; if($scenario -eq 'network'){throw 'fixture network failure'} }
+    function Invoke-InstallerDownload { param($Uri,$OutFile,$Message) $script:downloaded=$true; if($scenario -eq 'network'){throw 'fixture network failure'} }
     function Get-AuthenticodeSignature { param($FilePath) return @{Status=$(if($scenario -eq 'signature'){'NotSigned'}else{'Valid'})} }
     function New-Item { param($ItemType,$Path,[switch]$Force) }
     function Start-Process {

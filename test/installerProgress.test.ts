@@ -81,6 +81,8 @@ test("native wizard subscribes to live output and packages the supervisor withou
   assert.match(main, /Publish-InstallerStatus -Message 'Installing VS Code'/);
   assert.match(main, /-OutFile \$setupPath/);
   assert.match(main, /-OutFile \$pythonSetupPath/);
+  assert.match(main, /Installing Python.*-ActivityPath \$pythonLog/);
+  assert.match(main, /"\/log",/);
   assert.match(main, /-OutFile \$ocrInstallerPath/);
   assert.match(main, /-OutFile \$archivePath/);
   assert.match(main, /Publish-InstallerStatus -Message \$activationMessage -Waiting -WindowHandle/);
@@ -142,7 +144,9 @@ test("component activity includes MSI sibling logs and same-size updates, exclud
       [IO.File]::WriteAllText((Join-Path $root 'other-run.log'), 'unrelated')
       if ((Get-InstallerActivitySignature $main) -ne $first) { throw 'Unrelated log counted' }
       [IO.File]::WriteAllText($child, 'component')
-      if ((Get-InstallerComponent $main) -ne 'Python standard library') { throw 'Component label missing' }
+      if ((Get-InstallerComponent $main) -ne 'Python standard library - 0 components completed') { throw 'Component label missing' }
+      [IO.File]::WriteAllText($child, 'Installation success or error status: 0.')
+      if ((Get-InstallerComponent $main) -notmatch '1 components completed') { throw 'Completed component not counted' }
       $second = Get-InstallerActivitySignature $main
       if ($second -eq $first) { throw 'Child MSI log ignored' }
       [IO.File]::SetLastWriteTimeUtc($child, [DateTime]::UtcNow.AddSeconds(5))

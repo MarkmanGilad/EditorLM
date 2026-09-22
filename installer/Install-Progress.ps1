@@ -73,12 +73,19 @@ function Get-InstallerComponent {
   if (-not $ActivityPath) { return '' }
   $prefix = [IO.Path]::GetFileNameWithoutExtension($ActivityPath) + '_'
   try {
-    $latest = Get-ChildItem -LiteralPath ([IO.Path]::GetDirectoryName($ActivityPath)) -File -ErrorAction Stop |
+    $files = @(Get-ChildItem -LiteralPath ([IO.Path]::GetDirectoryName($ActivityPath)) -File -ErrorAction Stop |
       Where-Object { $_.Name.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -and $_.Name -match '_[0-9]+_(core|exe|dev|lib|pip)_JustForMe\.log$' } |
-      Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
-    if ($latest -and $latest.Name -match '_[0-9]+_(core|exe|dev|lib|pip)_JustForMe\.log$') {
-      return @{ core='Python core'; exe='Python interpreter'; dev='Python development files'; lib='Python standard library'; pip='Python package manager' }[$Matches[1]]
+      Sort-Object LastWriteTimeUtc -Descending)
+    $completed = 0
+    foreach ($file in $files) {
+      $tail = Get-Content -LiteralPath $file.FullName -Tail 80 -ErrorAction SilentlyContinue
+      if ($tail -match 'Installation success or error status: 0\.|Installation completed successfully') { $completed++ }
     }
+    if ($files.Count -gt 0 -and $files[0].Name -match '_[0-9]+_(core|exe|dev|lib|pip)_JustForMe\.log$') {
+      $label = @{ core='Python core'; exe='Python interpreter'; dev='Python development files'; lib='Python standard library'; pip='Python package manager' }[$Matches[1]]
+      return "$label - $completed components completed"
+    }
+
   } catch { }
   return ''
 }

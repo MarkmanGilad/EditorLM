@@ -145,9 +145,14 @@ function Install-EditorLmPythonRuntime {
     }
 
     New-Item -ItemType Directory -Path (Split-Path -Parent $runtimeRoot) -Force | Out-Null
-    Publish-InstallerStatus -Message "Installing Python $pythonVersion"
+    $pythonLogDirectory = Join-Path $env:LOCALAPPDATA "EditorLM\logs"
+    New-Item -ItemType Directory -Path $pythonLogDirectory -Force | Out-Null
+    $pythonLog = Join-Path $pythonLogDirectory ("python-$pythonVersion-" + [Guid]::NewGuid().ToString("N") + ".log")
+    Publish-InstallerStatus -Message "Installing Python $pythonVersion" -ActivityPath $pythonLog
     $pythonSetup = Start-Process -FilePath $pythonSetupPath -ArgumentList @(
       "/quiet",
+      "/log",
+      ('"' + $pythonLog + '"'),
       "InstallAllUsers=0",
       "Include_launcher=0",
       "InstallLauncherAllUsers=0",
