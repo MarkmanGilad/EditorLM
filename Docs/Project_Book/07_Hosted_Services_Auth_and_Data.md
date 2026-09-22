@@ -370,8 +370,8 @@ The bundles are machine- and user-bound, not portable backups. Do not rotate key
 
 ```text
 node scripts/reset-owner-test-account.cjs                       # preview (default; read-only)
-node scripts/reset-owner-test-account.cjs --rehearse --account <uuid> --confirm-email gilad@markman.co.il   # rollback-only rehearsal
-node scripts/reset-owner-test-account.cjs --apply    --account <uuid> --confirm-email gilad@markman.co.il
+node scripts/reset-owner-test-account.cjs --rehearse --account <uuid> --confirm-email markman.gilad@gmail.com   # rollback-only rehearsal
+node scripts/reset-owner-test-account.cjs --apply    --account <uuid> --confirm-email markman.gilad@gmail.com
 ```
 
 It runs the Supabase CLI under `.test-runtime/supabase-cli-2.116.0/` with `db query --linked --project-ref kggaqypblwbpttlovtns --workdir gateway`. Apply cancels exactly one unused signup grant through the ledger, closes the account, deletes only that Auth identity through the Auth Admin API (`/auth/v1/admin/users/<uuid>`) and verifies cleanup in SQL. It refuses administrators, paid, used or held accounts and any other e-mail; closure and audit history are retained; an uncertain outcome stops without retry. It is not a customer deletion tool.
@@ -573,3 +573,5 @@ Uncertain embedding settlement is never described with a no-charge promise; its 
 - Coordinate server wire changes with the minimum distributed client version and ship the server first.
 - Keep `render.yaml` and the live managed-service plan reconciled before any Blueprint sync; keep the GitHub deployment controller disabled while native auto-deploy is the deployment writer.
 - Treat deployments, activation flags, grants, credential rotation, capability publication and production database actions as separately approved operations recorded with a reason and a stable action ID.
+
+Owner test reset update, 22 September 2026: the user designated `markman.gilad@gmail.com` as the dedicated test identity. The operator script now permits only that address and rejects the former administrator address. Read-only inspection confirmed an unused, unpaid, non-admin account; the rollback-only rehearsal passed, then the requested reset completed. Independent cleanup checks confirmed no Auth identity, no account-web records, zero net credits and no pending Auth cleanup; accounting history remains. Future resets require the newly registered UUID and fresh eligibility checks. The Sandbox launcher never resets server accounts.

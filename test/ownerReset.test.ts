@@ -7,11 +7,12 @@ const target = "77000000-0000-4000-8000-000000000001";
 
 test("owner reset defaults to preview and requires a pinned reviewed UUID and exact email", () => {
   assert.deepEqual(reset.options([]), { mode: "preview" });
-  for (const args of [["--apply"], ["--apply", "--account", "bad", "--confirm-email", "gilad@markman.co.il"],
+  for (const args of [["--apply"], ["--apply", "--account", "bad", "--confirm-email", "markman.gilad@gmail.com"],
+    ["--apply", "--account", target, "--confirm-email", "gilad@markman.co.il"],
     ["--apply", "--account", target, "--confirm-email", "other@example.invalid"], ["--preview", "--all"]]) {
     assert.throws(() => reset.options(args), /arguments_invalid/);
   }
-  assert.deepEqual(reset.options(["--apply", "--account", target, "--confirm-email", "gilad@markman.co.il"]), { mode: "apply", target });
+  assert.deepEqual(reset.options(["--apply", "--account", target, "--confirm-email", "markman.gilad@gmail.com"]), { mode: "apply", target });
   assert.throws(() => reset.closureSql("';delete from auth.users;--"), /identity_invalid/);
   assert.match(reset.previewSql, /begin read only/);
 });

@@ -6,7 +6,7 @@ const { randomUUID, createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const PROJECT = 'kggaqypblwbpttlovtns';
-const EMAIL = 'gilad@markman.co.il';
+const EMAIL = 'markman.gilad@gmail.com';
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 
 function options(args) {
