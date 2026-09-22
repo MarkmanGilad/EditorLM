@@ -13,6 +13,28 @@ function prepare(installer: string, output: string) {
     "-InstallerPath", installer, "-OutputRoot", output, "-PrepareOnly"], { encoding: "utf8", timeout: 30_000, windowsHide: true });
 }
 
+test("desktop launcher selects the newest numeric version at each run, including candidates", windows, async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), "editorlm-sandbox-latest-"));
+  try {
+    await fs.mkdir(join(root, "scripts/sandbox"), { recursive: true });
+    await fs.copyFile(launcher, join(root, "scripts/Start-Clean-Install-Test.ps1"));
+    await fs.copyFile(guest, join(root, "scripts/sandbox/Start-Guest-Test.ps1"));
+    await fs.mkdir(join(root, "release/candidates"), { recursive: true });
+    await fs.writeFile(join(root, "release/EditorLM-Setup-2.9.0.exe"), "older published");
+    await fs.writeFile(join(root, "release/candidates/EditorLM-Setup-2.10.0.exe"), "newer candidate");
+    await fs.writeFile(join(root, "release/Other-99.0.0.exe"), "ignore");
+    const run = () => spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+      join(root, "scripts/Start-Clean-Install-Test.ps1"), "-PrepareOnly"], { encoding: "utf8", timeout: 30_000, windowsHide: true });
+    const first = run();
+    assert.equal(first.status, 0, first.stdout + first.stderr);
+    assert.match(first.stdout, /Installer: EditorLM-Setup-2\.10\.0\.exe/);
+    await fs.writeFile(join(root, "release/EditorLM-Setup-3.0.0.exe"), "newest published");
+    const second = run();
+    assert.equal(second.status, 0, second.stdout + second.stderr);
+    assert.match(second.stdout, /Installer: EditorLM-Setup-3\.0\.0\.exe/);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
 test("clean test uses separate read-only snapshots with no host state or project mounts", windows, async () => {
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm-sandbox-test-"));
   try {

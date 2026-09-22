@@ -37,8 +37,21 @@ function Assert-NoReparsePath([string]$Path) {
 try {
   $repositoryRoot = Split-Path -Parent $PSScriptRoot
   if (-not $InstallerPath) {
-    $manifest = Get-Content -LiteralPath (Join-Path $repositoryRoot 'package.json') -Raw | ConvertFrom-Json
-    $InstallerPath = Join-Path $repositoryRoot "release\EditorLM-Setup-$($manifest.version).exe"
+    # Select at launch time, by numeric version (not file date or package.json).
+    # Include local test candidates; prefer the published copy on an equal version.
+    $installers = @(foreach ($folder in @('release', 'release\candidates')) {
+      $directory = Join-Path $repositoryRoot $folder
+      if (Test-Path -LiteralPath $directory -PathType Container) {
+        Get-ChildItem -LiteralPath $directory -File | ForEach-Object {
+          if ($_.Name -match '^EditorLM-Setup-(\d+\.\d+\.\d+)\.exe$') {
+            [pscustomobject]@{ Path = $_.FullName; Version = [version]$Matches[1]; Published = ($folder -eq 'release') }
+          }
+        }
+      }
+    })
+    $latest = $installers | Sort-Object -Property Version, Published -Descending | Select-Object -First 1
+    if (-not $latest) { throw 'No versioned Windows installer was found in release or release\candidates.' }
+    $InstallerPath = $latest.Path
   }
   $InstallerPath = [IO.Path]::GetFullPath($InstallerPath)
   Assert-NoReparsePath $InstallerPath
