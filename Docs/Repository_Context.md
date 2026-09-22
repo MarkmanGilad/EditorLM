@@ -72,7 +72,7 @@ Current size measurements: [Skills and references — word and character invento
 
 The [06 release-candidate inventory](Corrections/Skills_Size_Inventory_06_Release.md) measures client 2.5.1/catalog 160 production inputs, confirms exact equality with all 38 approved units, and records complete MCP response measurements for both hosts. Its conservative maxima are 2,408 and 4,614 tokens against the 9,500-token limit. It is separate from native-agent quality and deployment acceptance.
 
-The [06 token-efficiency comparison](Corrections/06_Token_Efficiency_Comparison.md) separates directly measured guidance-size savings from audited Osmo run usage, cache effects, correction costs and the limits of comparing non-equivalent runs.
+The [06 token-efficiency comparison](Corrections/06_Token_Efficiency_Comparison.md) separates measured guidance-size savings from audited Osmo usage, cache effects and correction costs. It also records the fresh Sol quality gaps, three separately costed Terra follow-ups and the pending six-model comparison; incomplete work is not counted as successful savings.
 
 The [non-medical summary structure experiment](Corrections/06_Summary_Navigation_Experiment.md) tests use of the contents, general map and context sections inside one summary file. Four initial observations bypassed the summary; the report records reading volume and answer quality without claiming savings. The user cancelled file-splitting comparisons and retained the one-file policy.
 
