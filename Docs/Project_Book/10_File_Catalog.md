@@ -749,3 +749,9 @@ Read-only history: all former Product, Architecture, Implementation, Operations,
 The 14 approved skill corrections were implemented and checked for 2.4.1; see the [archived approval and execution record](../Archive/Future_Plans/Skills_Corrections_For_Approval.md). Other skill improvements remain unimplemented.
 
 Current manual acceptance additions: `test/prepare06BehaviorAcceptance.cjs`, `test/verify06PacketAcceptance.cjs`, `test/prepare06PrivateMedicalAcceptance.cjs`, `test/run06CodexAcceptance.cjs`; automated contract additions: `test/skillReferenceGatewayClient.test.ts`, `test/regulationRetrieval.test.ts`, `test/sourceStatusActions.test.ts`, `test/capabilityReleaseFixture.ts`. Private input and native-agent transcripts remain ignored local data. Historical file counts above are snapshots, not release totals.
+
+### Installer download publication
+
+- `scripts/promote-installers.cjs`: live authenticated release gate and paired Windows/Mac promotion, followed by automatic installer upload.
+- `scripts/upload-installers.cjs`: receipt-bound, installer-only GitHub draft upload, hash verification, publication and safe retry to the downloads repository.
+- `scripts/verify-macos-installer.py`: archive integrity, executable mode and exact shared VSIX validation, without a native-platform claim.

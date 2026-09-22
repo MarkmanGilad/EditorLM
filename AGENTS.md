@@ -75,6 +75,7 @@ At the end of every Codex response in an initialized project, provide one clear 
 
 - Run relevant tests and build checks before reporting an implementation complete.
 - Always package Windows and macOS together at the same version, using the same verified VSIX (including shared installation diagnostics). `npm run package:release` builds both platforms. Report native-platform checks separately from archive/build verification.
+- After live verification, use `npm run publish:installers -- --project <open-EditorLM-project>` to promote and automatically upload only the matched EXE/macOS ZIP/VSIX set to `MarkmanGilad/EditorLM-Downloads`. Keep the downloads repository private unless the owner explicitly requests a visibility change. `npm run upload:installers` resumes an already verified upload.
 - Keep evaluation coverage for ingestion, source locations, retrieval, and unsupported claims.
 - Increment `package.json` for every local VSIX update. Keep only the latest `editorlm-*.vsix` in `release/`.
 - After verifying a new release, delete superseded EXE, macOS ZIP and VSIX installers from `release/`; keep the newest verified Windows/macOS installer set. Retain the currently published set until a candidate is promoted. Independently versioned capability packages still in use are not obsolete installers and must be preserved.

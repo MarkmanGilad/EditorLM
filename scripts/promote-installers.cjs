@@ -69,6 +69,13 @@ async function main() {
     expected.push(verifyCapabilityRelease(await readJson(`gateway/skill-service/capability-releases/${entry.name}/${latest}/envelope.json`), keys));
   }
   resolveCapabilityReleases(expected.map(({ id, version }) => ({ id, version })), expected, { clientVersion: version, os: 'win32', arch: 'x64' });
+  for (const arch of ['arm64', 'x64']) {
+    resolveCapabilityReleases(['editorlm.core', 'provider.codex', 'provider.claude-code'].map(id => {
+      const release = expected.find(item => item.id === id);
+      assert.ok(release, `Missing Mac setup package: ${id}`);
+      return { id, version: release.version };
+    }), expected, { clientVersion: version, os: 'darwin', arch });
+  }
   const core = expected.find(release => release.id === 'editorlm.core');
   assert.ok(core, 'Missing core release.');
   await validateCoreSkillDeclaration(core.components.filter(item => item.type === 'managed-skills').flatMap(item => item.config.skills.map(skill => skill.name)));

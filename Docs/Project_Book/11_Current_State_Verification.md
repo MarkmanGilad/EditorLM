@@ -424,3 +424,12 @@ The macOS archive, shell LF normalization/executable permissions, substituted ve
 | `release/candidates/EditorLM-Setup-2.5.6-macOS.zip` | 31725196 | `485e47512a119b5de05a2d3b82e5c3d54b21c4d2caeb4690d4828df3d2e7137b` |
 
 Evidence: `output/macos-2.5.6-package.log`, `output/macos-2.5.6-tests.log`, and `output/macos-2.5.6-verification.json`. Superseded Mac candidate ZIPs and the no-longer-needed 2.5.4 VSIX were removed after verification; published installers and independently versioned capability packages were preserved.
+
+
+## 2.5.6 private installer downloads — 22 September 2026
+
+The owner requested automatic installer-only uploads to `MarkmanGilad/EditorLM-Downloads` and clarified that only the owner currently downloads. Repository visibility was verified as PRIVATE and was not changed. The existing 2.5.6 EXE, macOS ZIP and VSIX were reused byte-for-byte (hashes above); no new installer was built. The authenticated catalog and deployed catalog 162/dataset 1.0.1 passed the publication gate, including Mac-compatible signed capabilities 2.3.1. Their earlier publication is already recorded above; Mac capability publication is no longer an open gap.
+
+[Private 2.5.6 beta release](https://github.com/MarkmanGilad/EditorLM-Downloads/releases/tag/v2.5.6) contains exactly the three installers. GitHub reports each as uploaded with its expected size and SHA-256. A repeated upload returned unchanged and replaced nothing. An initial upload left all assets safely in a draft because GitHub's tag endpoint cannot locate an unpublished draft tag; the client now falls back to authenticated release enumeration, and the retry verified the existing assets before publication.
+
+TypeScript compilation and five publisher tests passed: live/catalog failures, paired-platform requirement, altered/injected input, interrupted-upload recovery, remote hash mismatch, draft discovery, API errors and idempotent retry. Actual VSIX isolation/tokenizer checks, EXE version and Mac archive/shared-VSIX checks passed. No project content or credentials were exported. Native Mac and clean Windows first-run acceptance remain open; the release is explicitly a beta test build. The source changes connect `publish:installers` to automatic upload and add `upload:installers` for receipt-bound recovery.

@@ -7,9 +7,20 @@ import { createRequire } from "node:module";
 
 const requireScript = createRequire(resolve("package.json"));
 const { verifyLiveRelease, promote } = requireScript("./scripts/promote-installers.cjs");
-const { installerNames, uploadInstallers } = requireScript("./scripts/upload-installers.cjs");
+const { installerNames, uploadInstallers, githubClient } = requireScript("./scripts/upload-installers.cjs");
 const expected = [{ id: "editorlm.core", version: "2.2.0", components: [{ skills: ["new-core"] }] }];
 const healthy = { status: "ok", skillCatalogRevision: "156", datasetVersion: "1.0.1" };
+
+test("GitHub draft lookup finds the release before its tag exists and preserves real API errors", () => {
+  const draft = { id: 10, tag_name: "v2.5.0", draft: true, assets: [] };
+  const client = githubClient((_command: string, args: string[]) => args[1].includes('/tags/')
+    ? { status: 1, stderr: "gh: Not Found (HTTP 404)", stdout: "" }
+    : { status: 0, stdout: JSON.stringify([[draft]]) });
+  assert.deepEqual(client.get("v2.5.0"), draft);
+  assert.equal(client.get("v2.5.1"), null);
+  const forbidden = githubClient(() => ({ status: 1, stderr: "HTTP 403", stdout: "" }));
+  assert.throws(() => forbidden.get("v2.5.0"), /HTTP 403/);
+});
 
 test("installer publication refuses old services, missing releases, altered declarations and failed authenticated access", async () => {
   for (const failure of ["old-service", "old-dataset", "old-catalog", "altered", "unauthorized"] as const) {

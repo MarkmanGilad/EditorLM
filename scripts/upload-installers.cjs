@@ -11,15 +11,18 @@ function installerNames(version) {
   assert.match(version, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
   return [`editorlm-${version}.vsix`, `EditorLM-Setup-${version}.exe`, `EditorLM-Setup-${version}-macOS.zip`];
 }
-function githubClient() {
+function githubClient(run = spawnSync) {
   function gh(args, allowMissing = false) {
-    const result = spawnSync('gh', args, { encoding: 'utf8', windowsHide: true, timeout: 180000 });
+    const result = run('gh', args, { encoding: 'utf8', windowsHide: true, timeout: 180000 });
     if (allowMissing && result.status !== 0 && /HTTP 404/.test(result.stderr ?? '')) return null;
     assert.equal(result.status, 0, `GitHub installer upload failed: ${result.error?.message ?? result.stderr}`);
     return result.stdout.trim() ? JSON.parse(result.stdout) : null;
   }
   return {
-    get: tag => gh(['api', `repos/${REPOSITORY}/releases/tags/${tag}`], true),
+    // Draft tags do not exist yet: GitHub's tag endpoint returns 404 until publication.
+    get: tag => gh(['api', `repos/${REPOSITORY}/releases/tags/${tag}`], true)
+      ?? gh(['api', `repos/${REPOSITORY}/releases?per_page=100`, '--paginate', '--slurp']).flat().find(release => release.tag_name === tag)
+      ?? null,
     create: (tag, notes) => gh(['api', `repos/${REPOSITORY}/releases`, '-f', `tag_name=${tag}`, '-f', `name=EditorLM ${tag} Beta`, '-f', `body=${notes}`, '-F', 'draft=true', '-F', 'prerelease=true']),
     upload: (tag, file) => gh(['release', 'upload', tag, file, '--repo', REPOSITORY]),
     publish: id => gh(['api', '--method', 'PATCH', `repos/${REPOSITORY}/releases/${id}`, '-F', 'draft=false', '-F', 'prerelease=true', '-f', 'make_latest=false']),
@@ -76,10 +79,12 @@ async function uploadInstallers({ root, version, client = githubClient() }) {
     return { url: release.html_url, version, unchanged: false };
   } finally {
     // Only this freshly created staging directory is ever removed.
+    assert.equal(path.dirname(path.resolve(staging)), path.resolve(os.tmpdir()));
+    assert.ok(path.basename(staging).startsWith('editorlm-upload-'));
     await fs.rm(staging, { recursive: true, force: true });
   }
 }
-module.exports = { installerNames, uploadInstallers };
+module.exports = { installerNames, uploadInstallers, githubClient };
 if (require.main === module) {
   const root = path.resolve(__dirname, '..');
   fs.readFile(path.join(root, 'package.json'), 'utf8').then(JSON.parse)
