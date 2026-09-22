@@ -210,7 +210,7 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None) -> FastAPI:
                         "המשך בהתקנה בתוך VS Code. אפשר לסגור את הלשונית הזו." if hebrew else "Continue setup in VS Code. You can close this tab.", locale=current["locale"])
         title = "המשך ב־EditorLM" if hebrew else "Continue in EditorLM"
         message = "לחץ להשלמת ההתחברות בחלון EditorLM שכבר פתוח. לאחר השלמת ההתחברות אפשר לסגור לשונית זו." if hebrew else "Click to complete sign-in in your already-open EditorLM window. After sign-in is complete, you can close this tab."
-        button = "השלמת ההתחברות ב־EditorLM" if hebrew else "Complete sign-in in EditorLM"
+        button = "השלמת ההתחברות ב־EditorLM" if hebrew else "Click to complete sign-in"
         next_title = "המשך בהתקנה בתוך VS Code" if hebrew else "Continue setup in VS Code"
         next_message = ("אם הדפדפן מבקש אישור לפתיחת VS Code, אשר אותו. השלם את ההתחברות בחלון EditorLM שממנו ביקשת את המייל. לאחר מכן אפשר לסגור את הלשונית הזו. אם לא חזרת לחלון EditorLM, נסה שוב בכפתור למטה."
                         if hebrew else "If your browser asks to open VS Code, allow it. Finish signing in in the EditorLM window where you requested this email. You can close this tab afterward. If you did not return to EditorLM, try the button below again.")
