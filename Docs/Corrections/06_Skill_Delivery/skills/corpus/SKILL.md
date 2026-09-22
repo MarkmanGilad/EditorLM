@@ -7,7 +7,7 @@ description: Use the authoritative, generated Corpus Map to navigate registered 
 
 ## Related guidance
 
-`shared.source-references` is declared for cited findings. Load it before producing them; ordinary corpus navigation or state inspection does not require it. The shared Workflow owns the question-answering procedure.
+Load the declared `shared.source-references` before original-link lookup or cited findings; ordinary corpus navigation or state inspection does not require it. Workflow owns the question-answering procedure.
 
 ## Purpose and required rules
 
@@ -21,6 +21,7 @@ If a map refresh fails, the registry save remains valid and the last valid map r
 ## Reading the map
 
 The map contains one entry per registered source, including incomplete and failed sources. Its generated **Legend** defines status, stale, duplicate, waiver, and page-scan meanings; read the legend with the entries. Use the map to choose a source, understand its recorded corpus state, or navigate to a listed artifact.
+
 
 ## Tools for reading and updating
 

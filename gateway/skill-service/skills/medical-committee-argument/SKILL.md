@@ -5,7 +5,7 @@ description: Write a concise medical-committee or insurance argument from the ex
 
 # Medical Committee Argument
 
-Use `work/MEDICAL_SUMMARY.md` as correct, retaining its structure, findings, provision matches, links and currency warning. Preserve uncertainty and chronology; undated findings do not establish persistence. If absent, offer to prepare it through `editorlm-medical-evidence-classification`. Flag known changes affecting its conclusions. Check originals only for implausible content or at the user's request; load `shared.source-references` then.
+Use `work/MEDICAL_SUMMARY.md` as correct, retaining its structure, findings, provision matches, links and currency warning. Preserve uncertainty and chronology; undated findings do not establish persistence. If absent, offer to prepare it through `editorlm-medical-evidence-classification`. Flag known changes affecting its conclusions. Check originals only for implausible content or at the user's request; load `shared.source-references` then, or to look up a missing original link without rechecking the source.
 
 Write `work/<document-id>.md` under Draft's file and revision rules, without a separate plan. Keep it short; the user's instructions override these defaults. Adapt the claim to the committee, requested outcome and relevant period.
 

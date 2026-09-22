@@ -18,12 +18,12 @@ This chapter records why the book can be used as the current-state entry point: 
 
 ## Verified snapshot
 
-The table describes the published and user-installed 2.5.1 client and deployed managed service. Authenticated installed-client guidance and regulatory navigation passed; native setup still reports a pending host reload. Exact scope and quality limitations are tracked in [06 verification](../Corrections/06_Implementation_Verification.md); historical published-release evidence remains below.
+Client 2.5.2/catalog 161 implement lean source summaries and shared link lookup. Local checks and packaging are recorded in [07 verification](../Corrections/07_Implementation_Verification.md); publication is pending. The previously installed client remains 2.5.1 until the user installs the replacement. Historical release evidence remains below.
 
 | Fact | Current evidence |
 | --- | --- |
-| Extension version | `package.json` = 2.5.1; published Windows installer with setup preflight, authenticated installer promotion and Windows OCR cleanup correction; user installation confirmed and authenticated guidance/navigation smoke passed; setup UI completion still pending |
-| Managed skill catalog | `gateway/skill-service/manifest.json`: catalog 160, workflow 1.0.24, fourteen cores and seven explicit references; catalog, workflow and cores require client 2.4.5; Tool Guide retired |
+| Extension version | `package.json` = 2.5.2; verified Windows installer candidates; publication pending, replacement installation not claimed |
+| Managed skill catalog | `gateway/skill-service/manifest.json`: catalog 161, workflow 1.0.25, fourteen cores and seven explicit references; catalog, workflow and cores require client 2.4.5; Tool Guide retired |
 | Managed skills | `gateway/skill-service/skills/`: corpus, document-review, draft, embedding, evidence-assessment, evidence-packet, finalize, medical-committee-argument, medical-evidence-classification, plan, project-subject, source-acquisition, source-processing, source-summary |
 | MCP surface | `src/mcp/server.ts`: 25 `editorlm_*` tools plus `get_skill`, `get_skill_reference`, `get_project_workflow`, `semantic_search_sources`, and optional `search_impairment_schedule` — 30 with medical, 29 without |
 | Managed Python tools | 25 files under `resources/project-shell/tools/` |
@@ -32,7 +32,7 @@ The table describes the published and user-installed 2.5.1 client and deployed m
 | Bundled viewers | `editorlm-rtf-3.3.5.vsix` and `editorlm-office-0.86.5.vsix` required by `scripts/build-installer.ps1` and `installer/EditorLM.iss` |
 | Supported platform | Windows x64 installer; macOS bundle built but unsupported (Chapter 8, Chapter 9) |
 | Extension source | Current TypeScript sources under `src/`, compiled by `tsconfig.json`; Chapter 10 records file purposes and its original inventory snapshot |
-| Test inventory | 191 current nonignored files under `test/`, plus Python service, Deno and SQL suites; private native-host artifacts remain ignored |
+| Test inventory | 193 current nonignored files under `test/`, plus Python service, Deno and SQL suites; private native-host artifacts remain ignored |
 | Hosted service source | 29 account-service, 93 managed-service and 32 Supabase files in the current nonignored working tree, including the staged capability assets |
 | Project shell | 41 files: `AGENTS.md`, `PROJECT_MAP.md`, fourteen native skill stubs and twenty-five managed tools |
 | Documentation | Twelve book chapters plus `00_README.md` in English and Hebrew; `Docs/Future_Plans/`; the two temporary plans; `Docs/Archive/`; `Docs/Repository_Context.md` |
@@ -340,3 +340,12 @@ Local tests, packaged-host acceptance, native behavior checks and exact scope li
 Catalog 160 follow-up: approved passage-anchor guidance and selected citation metadata ranges are implemented and locally verified (14 focused Node tests, including Python service and publisher suites). This server-only update leaves the published 2.5.1 installer pair unchanged. Deployment verification is pending; see the 06 verification record.
 
 Catalog 160 publication verified at 2026-09-21T23:34:29.723191+00:00: commit `68e8a9103aeb510a55e36427c7602e395ae6af47` is on main and the release branch; [service CI](https://github.com/MarkmanGilad/EditorLM/actions/runs/35667944157) passed. The documented production `/healthz` endpoint returns `status: ok`, catalog 160 and dataset 1.0.1. An earlier probe incorrectly used `/health` and received 404; it was not an outage. Both published 2.5.1 installer hashes were rechecked and remain unchanged. This confirms public health/deployment, not the still-open authenticated installed-client guidance/navigation smoke or native behavior under the new citation wording.
+
+## 2.5.2 lean source summaries — 22 September 2026
+
+Catalog 161 / Workflow 1.0.25 implement approved plan 07. Summary creation no longer resolves original links; current summaries are reused, and the shared source-reference guidance resolves missing user-facing links in compact mode. Passage-start/end discretion remains. Source-summary refresh does not update existing work documents. No tool/schema/migration change or Osmo evaluation is included.
+
+Local tests, native short-document acceptance, complete response budgets and publication status: [07 verification](../Corrections/07_Implementation_Verification.md). The verified Windows candidates reuse the existing signed capabilities and viewers.
+
+- `editorlm-2.5.2.vsix`: 19,895,676 bytes; SHA-256 `e92fec1a281debf9a90a0102159a2fb555adb94f255000fe287c54179b02c0cf`.
+- `EditorLM-Setup-2.5.2.exe`: 31,613,908 bytes; SHA-256 `e79a1db4e76dac53ffb1e3497a3de9428b5bc84f7516c9c6efc8577e7aa60269`.

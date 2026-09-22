@@ -1,0 +1,40 @@
+# Lean source summaries — implementation and verification
+
+Status: local implementation, packaging and bounded native-agent evaluation complete; publication in progress. Client 2.5.2, managed catalog 161, Workflow 1.0.25. Approved scope: [plan 07](07_Lean_Source_Summaries.md).
+
+## Delivered contract
+
+Source Summary creates paragraph-level canonical line references and one full source-version header, without original-page links or metadata lookups. Contents and medical-index navigation links remain. The existing shared source-reference guidance owns link lookup: reuse a current link, otherwise request selected citation lines/ranges with the saved version and `detail: "links"`. Following the user's final clarification, it explicitly recommends separate start/end numbers (`line_ranges: [123, 134]`) over the full passage range, while preserving judgment for additional citation locations.
+
+Workflow owns summary reuse. A changed source requires a complete summary refresh through Source Summary, retaining accurate existing content, references and structure where possible. Register the current version before checking references. Existing work documents are not updated automatically. No tool, registry, checker, schema or migration change is included. The original-line metadata response remains unchanged, including current line text on a changed-version response.
+
+Nine production Markdown files match their approved proposal copies. The shared-reference loading conditions are synchronized across the proposal catalog and every declaring core in the service manifest. Reference consumers and the workflow have new versions; client and dependency-lock versions are 2.5.2. Signed capabilities and bundled viewers are unchanged.
+
+## Automated and technical checks
+
+- TypeScript compilation passed.
+- Full Node run: 872 tests, 866 passed, four skipped, two failures. The failures were the three-second cross-process lock deadline under concurrent load and a missing service directory in the test process's Python import path. A sequential rerun with the corrected path passed all 15 tests across OCR review, regulation retrieval and MCP guidance. No product change was needed for these environmental failures.
+- The broad run includes 122 passing managed-service Python tests and 15 isolated Windows publisher checks. Source-text and reference-checker tests passed, including compact links, changed-version text, version identity and implicit summary references.
+- A focused real-registry probe passed: a canonical correction marks both combined and context summaries stale; refreshed headers are rejected before their registry versions are updated; registration followed by checking accepts both summaries; current `links` lookup omits text; a previously written document remains byte-identical and its old reference is reported stale.
+- All 38 delivered guidance units match the approved set byte-for-byte. Total file-body inventory: 16,584 `o200k_base` tokens. Complete MCP response maxima are 2,071 actual / 2,529 conservative tokens for Codex and 3,939 / 4,855 for Claude Code, below 9,500. These are guidance measurements, not total-run cost savings.
+- VSIX packaging, isolated extension-module loading, tokenizer/WASM execution, installer PowerShell validation and Inno compilation passed. Existing independently versioned viewer packages were reused. After the final recommendation changed, all 14 focused guidance/service tests passed again, including the service and publisher sub-suites.
+
+Evidence: `.test-runtime/07-compile.log`, `07-node-tests.log`, `07-focused-recheck.log`, `07-refresh-probe.json`, `07-release-measurement.json`, `07-final-guidance-tests.log`, `07-package.log`, `07-installer.log`. These local files are excluded from Git.
+
+## Native-agent acceptance
+
+The manually invoked `test/run07LeanSummaryAcceptance.cjs` uses two synthetic three-page PDFs (service terms and a calibration report) in an isolated test project. It loads exact production bodies through SkillStore and uses the product MCP server and ManagedToolService via the existing controlled acceptance bridge. It does not use Osmo, external research or embedding calls. The native host selected `gpt-5.6-sol` without a model override. Four fresh native turns cover summary creation, writing with original links, copying existing current links, and an explicit focused verification.
+
+Summary creation passed: two canonical reads, zero metadata calls, complete current summaries with one full version header and valid line/navigation references. Manual content inspection confirmed the numerical conditions and limitations. Four initially rejected record calls were corrected by the agent (approval/result separation and nonexistent context IDs). The native task exited successfully; the wrapper separately detected a concurrent global configuration change, so task behavior and that environment warning are recorded separately. The transcript shows no agent command modifying global configuration. Draft creation also passed: zero canonical reads, one `links` request per source, saved full versions, no returned line text and valid user-facing references. In this run the agent chose the full relevant five-line range per source and cited all three pages, each containing a different part of the requested findings. This baseline motivated the user's request for the explicit recommendation and numeric example, with judgment retained. Reuse passed with zero source reads and zero metadata calls. Focused verification read the relevant source once, checked one line in `full` metadata mode for verification, returned the correct fee/exception and left documents unchanged. The initial harness incorrectly applied the link-only `links` assertion to this explicit verification; the corrected audit distinguishes evidence verification from link lookup.
+
+The matched fresh writing trial with the explicit recommendation selected individual lines `[1, 3, 5]` instead of full ranges for both sources, but still read both canonical texts and linked all three pages. It therefore failed the stricter efficiency expectations (zero rereads and endpoints only). This is retained as a behavioral limitation, not hidden as a passing result. The instruction is a recommendation with judgment, as requested; it cannot guarantee minimal retrieval on every run. Tool requests, outputs and final artifacts are retained in `.test-runtime/07-native-acceptance.json` and the referenced project's `.editorlm/tmp/` directory. The test evaluates observed behavior on this small fixture; it is not a broad medical or model-comparison evaluation.
+
+### Controlled notation comparison
+
+At the user's request, `test/run07SummaryNotationTrial.cjs` compared `[L123-L145]` with `[123,145]` in two fresh native writing tasks. Sources, summary prose, version headers, instructions and writing request were identical; normalized summary hashes matched. Both tasks read the selected summary copies. The experiment retained the same original soft start/end guidance in both arms to isolate notation. Copies were used because the current completion checker does not accept comma notation; registered production summaries stayed unchanged.
+
+Both arms made zero canonical reads and two `detail: "links"` requests, each selecting the full range `[{"start":1,"end":5}]`. Both produced valid linked drafts. No endpoint preference from comma notation was observed in this single pair; this small fixture does not establish that notation has no effect. Both native tasks exited successfully, while both wrappers reported a global-configuration-change warning. Headless preview unavailability is also recorded. The production notation remains unchanged. Evidence: `.test-runtime/07-notation-trial.json` and each test project's native transcript and tool audit.
+
+## Publication
+
+The verified VSIX and EXE are candidates under `release/candidates/`. Production deployment, authenticated live-content checks, installer promotion, final hashes and the GitHub prerelease will be recorded after completion. User installation and a fresh-machine UI test are not claimed by this release.

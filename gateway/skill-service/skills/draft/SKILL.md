@@ -20,14 +20,14 @@ A document plan is required before writing; its review by the user may be waived
 
 ## Find supporting material
 
-- At each new writing or revision request, check `editorlm_project_status` or `editorlm_get_source_processing_status` for every source the request relies on, including the plan's per-section sources. Give one notice of pending mandatory reviews or missing canonical text, then continue from valid canonical text, including unreviewed OCR, and qualify conclusions affected by uncertainty.
+- At each new writing or revision request, check `editorlm_project_status` or `editorlm_get_source_processing_status` for every source the request relies on, including the plan's per-section sources. Give one notice of pending mandatory reviews or missing canonical text, then continue from current summaries or valid canonical text, including unreviewed OCR where usable, and qualify conclusions affected by uncertainty.
 - Read a starter or example from `sources/` only when the user chose it; preserve the requested structure and style, and never copy its content or cite it as evidence.
-- Load `editorlm-corpus`. Usual route: source descriptions in `.editorlm/knowledge/corpus/CORPUS_MAP.md` → the relevant sources → the headings of each source's `GENERAL_SUMMARY.md` → the relevant general or context-summary sections → the passages they point to, read with `editorlm_read_source_text` with enough context to interpret them. The returned text is numbered lines only; original locations and page links come from `editorlm_get_source_line_metadata` for those line numbers.
+- Load `editorlm-corpus`. Use source descriptions in `.editorlm/knowledge/corpus/CORPUS_MAP.md`, then the relevant headings and general or context-summary sections of `GENERAL_SUMMARY.md`. Follow Workflow's summary-reuse rule; read the relevant canonical passage only when it requires that.
 - Read what the requested part needs, not every source or summary.
 - Existing `work/` documents (project subject, plan, `EVIDENCE_GAPS.md`, medical documents such as `MEDICAL_EVIDENCE.md` and `MEDICAL_SUMMARY.md`, research answers, any other) organize evidence already found and point to its sources; cite the original passage, not the work document.
 - A source without a summary (missing or waived): search its canonical text directly within a bounded range.
 - `semantic_search_sources` may be used on the indexed scope; finding nothing does not prove that evidence is absent.
-- Facts, figures and quotations come only from passages actually read; summaries and search results only lead to them.
+- Facts and figures may come from current summaries. Exact quotations require checked wording and source locations; search results alone do not support claims.
 - Distinguish interpretation from fact. Qualify claims affected by a gap or uncertainty; a gap unrelated to the requested part needs no warning.
 
 ## Clickable citations

@@ -21,7 +21,7 @@ description: Embed selected current canonical text, check index readiness, and u
 ## 3. Retrieve
 
 1. Use `semantic_search_sources` with the smallest useful scope.
-2. Treat results as navigation only; verify against originals and retain every returned coverage limitation.
+2. Treat results as navigation only, never as evidence; support a claim from a current summary or the passage itself under Workflow's summary-reuse rule, and retain every returned coverage limitation.
 
 ## 4. Hand off
 

@@ -1,6 +1,8 @@
 # Chapter 06 — proposed skill-delivery replacement set
 
-This directory is an isolated, reviewable replacement set for Chapter 06. It is **not** served by the skill service, packaged into a project shell, or used by tests or runtime code.
+**Implemented plan 07, 2026-09-22:** Source Summary, Corpus, Draft, `shared.source-references` and Workflow contain the simplified [plan 07](../07_Lean_Source_Summaries.md) changes. Source Summary defines creation with short line references and one source version. The existing shared source-reference guidance owns link lookup once for all consumers: `detail: "links"`, no source text when unchanged, full summary refresh before citing through a changed version. Corpus loads that reference for lookup; Workflow only extends its routing line alongside the reuse policy. Paragraph version numbering and interrupted-update mechanisms are removed; existing tools suffice. Production now matches the approved wording; current acceptance is recorded in [plan 07 verification](../07_Implementation_Verification.md). No legacy-project migration is included.
+
+This directory is an isolated, reviewable replacement set for Chapter 06. It is **not** served by the skill service, packaged into a project shell, or used by runtime code. Plan 07's isolated evaluations explicitly read proposal copies; the plan distinguishes the initial experiment from later wording changes.
 
 ## Contents
 
