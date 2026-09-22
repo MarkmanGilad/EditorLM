@@ -15,7 +15,7 @@ const RELEASES = Object.freeze([
   'editorlm.core', 'medical.il-disability', 'ocr.fra', 'provider.claude-code', 'provider.codex',
 ]);
 const VERSION = '1.4.0'; // Preserve the historical baseline and one-time reset contract.
-const REVIEWED_VERSIONS = Object.freeze(['1.4.0', '2.1.0', '2.2.0']);
+const REVIEWED_VERSIONS = Object.freeze(['1.4.0', '2.1.0', '2.2.0', '2.3.1']);
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const json = value => `${JSON.stringify(value, null, 2)}\n`;
 const same = (left, right) => JSON.stringify([...left].sort()) === JSON.stringify([...right].sort());
