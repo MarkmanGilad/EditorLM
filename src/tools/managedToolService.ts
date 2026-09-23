@@ -475,6 +475,7 @@ export class ManagedToolService {
         for (const [itemId, correction] of corrections as Map<string, any>) {
           if (correction.status === "unresolved") items.push({ id: itemId, itemId, page: pages.get(itemId).page,
             mode: pages.get(itemId).mode, status: "unresolved", note: correction.note,
+            ...(correction.agentInitiated ? { agentInitiated: true, decisionHash: correction.decisionHash } : {}),
             hasReviewedText: Boolean(correction.reviewedText?.trim()) });
         }
       }
@@ -483,6 +484,7 @@ export class ManagedToolService {
           const page = pages.get(itemId);
           if (correction.status === "corrected" || correction.status === "confirmed" && page.mode === "ocr")
             items.push({ id: itemId, itemId, page: page.page, mode: page.mode, status: correction.status, note: correction.note,
+              ...(correction.agentInitiated ? { agentInitiated: true, decisionHash: correction.decisionHash } : {}),
               hasReviewedText: Boolean(correction.reviewedText?.trim()) });
         }
       }

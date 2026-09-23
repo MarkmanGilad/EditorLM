@@ -22,7 +22,7 @@ Client 2.5.3/catalog 162 implement lean source summaries and shared link lookup.
 
 | Fact | Current evidence |
 | --- | --- |
-| Extension version | `package.json` = 2.5.14; matching Windows/macOS tool-contract correction candidates packaged and archive-verified; live-host/compaction and native installation acceptance pending |
+| Extension version | `package.json` = 2.5.15; matching Windows/macOS tool-contract correction candidates packaged and archive-verified; live-host/compaction and native installation acceptance pending |
 | Managed skill catalog | `gateway/skill-service/manifest.json`: catalog 163, workflow 1.0.26, fourteen cores and seven explicit references; catalog, workflow and cores require client 2.4.5; Tool Guide retired |
 | Managed skills | `gateway/skill-service/skills/`: corpus, document-review, draft, embedding, evidence-assessment, evidence-packet, finalize, medical-committee-argument, medical-evidence-classification, plan, project-subject, source-acquisition, source-processing, source-summary |
 | MCP surface | `src/mcp/server.ts`: 25 `editorlm_*` tools plus `get_skill`, `get_skill_reference`, `get_project_workflow`, `semantic_search_sources`, and optional `search_impairment_schedule` — 30 with medical, 29 without |
@@ -514,3 +514,7 @@ Implemented corrections 08/08A: MCP schema validation, capped read budgets, prec
 ### 2026-09-23: production deployment of the 2.5.14 source revision
 
 Render deployment `dep-dapprpo473hc73brl59g` is live at commit `95c615fbf7a9eeb266c7cbf5c55b7da88435de0a`. Both GitHub CI workflows passed, but no automatic Render deployment had occurred; manual deployment completed the missing publication step. Live health reports catalog 163/dataset 1.0.1. The authenticated installed-app bridge returned all five signed 2.3.1 capability declarations exactly matching repository assets; anonymous skill access returned 401. Evidence: `.test-runtime/08-deployment-check.cjs` and `.test-runtime/08-deployment-check.json` (ignored). This verifies health and authenticated capability delivery, not a complete core/reference content smoke run. Windows extension 2.5.14 is installed and Codex registration now targets its 2.5.14 MCP runtime. Fresh-session tool visibility, exact-router behaviour, compaction recovery and native Mac acceptance remain pending; installers have not been promoted.
+
+### 2026-09-23: 2.5.15 review follow-up and evaluation build
+
+The follow-up labels agent-initiated unresolved/history rows with their current decision hash, lists allowed fields on unknown-field errors, and explains identifier constraints in plain language. The reported off-queue dead end did not reproduce against 2.5.14: the new real-MCP/Python regression confirms unresolved visibility, count increments and resolution after correction. Matching Windows/macOS candidates were built with one VSIX; 868 Node tests passed, zero failed and four conditional tests were skipped under the existing no-migrations filter. The focused suite passed 49 tests. Isolated VSIX loading passed; native Mac acceptance remains separate. Build evidence: `.test-runtime/08-2515-package.log`; hashes: `.test-runtime/08-2515-artifacts.json`. Installer promotion/deployment and a fresh comparable Osmo run are the next release checks; no evaluation result is claimed here.

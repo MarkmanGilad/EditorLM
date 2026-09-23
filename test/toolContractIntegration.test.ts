@@ -62,6 +62,16 @@ test("real MCP validation, page forwarding and Python republication preserve the
     const queue = await call("editorlm_get_source_review_queue", { source, limit: 100 });
     assert.deepEqual(queue.appliedLimits, { limit: 50 });
     const base = { source, version: queue.version, item_id: "page-0001", status: "corrected", reviewed_text: "First full transcription", note: "OCR omitted words" };
+    const beforeInvalid = observed.length;
+    const typo = await call("editorlm_get_source_review_queue", { source, limitt: 20 });
+    assert.equal(typo.error, "invalid_tool_arguments");
+    assert.match(typo.message, /allowed properties:.*limit/);
+    const invalidApproval = await call("editorlm_update_source_record", { source,
+      fields: { approval: { id: "private.pdf", domains: ["extraction"], scope: { kind: "whole_source" }, maintainOnUpdate: false, contexts: [], requestQuote: "Approved" } } });
+    assert.equal(invalidApproval.error, "invalid_tool_arguments");
+    assert.match(invalidApproval.message, /dots are not allowed/);
+    assert.doesNotMatch(invalidApproval.message, /private.pdf/);
+    assert.equal(observed.length, beforeInvalid);
     for (const reviewRevision of [null, "bad", 4]) {
       const before = observed.length;
       const response = await call("editorlm_submit_source_page_review", { ...base, version: { ...queue.version, reviewRevision } });
@@ -69,6 +79,18 @@ test("real MCP validation, page forwarding and Python republication preserve the
     }
     const { reviewRevision, ...missing } = queue.version;
     assert.equal((await call("editorlm_submit_source_page_review", { ...base, version: missing })).error, "review_revision_missing");
+    const unresolved = await call("editorlm_submit_source_page_review", { ...base, status: "unresolved", reviewed_text: undefined });
+    assert.match(unresolved.decisionHash, /^[a-f0-9]{64}$/);
+    assert.equal((await call("editorlm_complete_source_review", { source })).error, undefined);
+    assert.equal((await readSourceRegistry(root)).sources[source]!.lastProcessed.ocrUnresolvedCount, 1);
+    for (const item_type of ["page", "all"]) {
+      const visible = await call("editorlm_get_source_review_queue", { source, status: "unresolved", item_type });
+      assert.equal(visible.items.length, 1);
+      assert.equal(visible.items[0].itemId, base.item_id);
+      assert.equal(visible.items[0].agentInitiated, true);
+      assert.equal(visible.items[0].decisionHash, unresolved.decisionHash);
+      base.version = visible.version;
+    }
     const first = await call("editorlm_submit_source_page_review", base); assert.match(first.decisionHash, /^[a-f0-9]{64}$/);
     assert.equal((await call("editorlm_complete_source_review", { source })).error, undefined);
     const fresh = await call("editorlm_get_source_review_queue", { source });
@@ -78,5 +100,12 @@ test("real MCP validation, page forwarding and Python republication preserve the
     const record = (await readSourceRegistry(root)).sources[source]!;
     assert.match(await readFile(join(root, record.lastProcessed.parsedTextPath), "utf8"), /Latest full transcription/);
     assert.equal(record.lastProcessed.ocrRequiredReviewCount, 0);
+    assert.equal(record.lastProcessed.ocrUnresolvedCount, 0);
+    assert.equal((await call("editorlm_get_source_review_queue", { source, status: "unresolved" })).items.length, 0);
+    const history = await call("editorlm_get_source_review_queue", { source, view: "history" });
+    assert.equal(history.items.length, 1);
+    assert.equal(history.items[0].itemId, base.item_id);
+    assert.equal(history.items[0].agentInitiated, true);
+    assert.equal(history.items[0].decisionHash, second.decisionHash);
   } finally { child.kill(); await closed; lines.close(); await new Promise<void>(done => server.close(() => done())); }
 });

@@ -155,6 +155,7 @@ export function projectPdfReview(inventory: any, canonicalPages: ReadonlySet<num
       : statuses.includes("unresolved") ? "unresolved" : visual === "deferred" ? "deferred" : suggested ? "suggested" : "resolved";
     return { itemId, page: page.pageNumber, sourceLocation: page.sourceLocation, elementId: page.elementId,
       sourceSha256: inventory.sourceSha256, ...(mode ? { mode } : {}), status,
+      ...(correction?.agentInitiated ? { agentInitiated: true, decisionHash: correction.decisionHash } : {}),
       ...((transcription === "unresolved" || visual === "unresolved") ? {
         note: [transcription === "unresolved" ? correction?.note : undefined, visual === "unresolved" ? decision?.note : undefined].filter(Boolean).join("; "),
         hasReviewedText: Boolean(correction?.reviewedText?.trim() || decision?.text?.trim()),

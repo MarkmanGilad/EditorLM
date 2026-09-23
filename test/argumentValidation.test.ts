@@ -47,3 +47,24 @@ test("bridge fallback diagnostics keep only class, code and phase", () => {
   assert.doesNotMatch(JSON.stringify(publicError(error, "bridge_error")), /PRIVATE_SENTINEL|secret|ENOENT/);
   assert.equal(fallbackErrorDiagnostic(Object.assign(new Error("authored"), { code: "source_registry_rejected", publicMessage: true }), "bridge_error", "update"), undefined);
 });
+
+test("unknown fields list permitted names without reflecting caller keys or values", () => {
+  const schema = { properties: { limit: { type: "integer" }, status: { type: "string" } }, additionalProperties: false };
+  for (const key of ["limitt", "PRIVATE_SENTINEL", "private text\n".repeat(100)]) {
+    assert.throws(() => validateToolArguments(schema, { [key]: "SECRET_VALUE" }), (e: any) => {
+      assert.match(e.message, /allowed properties: limit, status/);
+      assert.ok(!e.message.includes(key)); assert.doesNotMatch(e.message, /SECRET_VALUE/); return true;
+    });
+  }
+});
+
+test("approval identifier pattern errors explain the rule without echoing the identifier", () => {
+  const schema = { properties: { fields: { properties: { approval: { properties: { id: { type: "string", pattern: "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$" } } } } } } };
+  for (const id of ["private.pdf", "", "-start", "a".repeat(129), "אישור"]) {
+    assert.throws(() => validateToolArguments(schema, { fields: { approval: { id } } }), (e: any) => {
+      assert.match(e.message, /fields.approval.id: use 1-128 ASCII/);
+      assert.match(e.message, /dots are not allowed/); assert.doesNotMatch(e.message, /private.pdf/); return true;
+    });
+  }
+  validateToolArguments(schema, { fields: { approval: { id: "a_1-Approved" } } });
+});

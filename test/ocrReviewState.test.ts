@@ -30,6 +30,26 @@ async function fixture(action: (f: { root: string; ocr: string; corrections: str
 }
 const source = "sources/test.pdf";
 
+test("page queue labels agent-initiated unresolved decisions and corrected history", async () => fixture(async f => {
+  const manifestPath = join(f.ocr, "manifest.json"), manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+  manifest.pages.push({ page: 3, mode: "ocr" });
+  await writeFile(manifestPath, JSON.stringify(manifest));
+  let version = (await f.service.getSourceReviewQueue(source)).version;
+  const first = await f.service.submitSourcePageReview(source, "page-0003", "unresolved", undefined, "Unreadable amount", undefined, version);
+  const unresolved = await f.service.getSourceReviewQueue(source, "unresolved");
+  assert.equal(unresolved.items.length, 1);
+  assert.equal(unresolved.items[0].agentInitiated, true);
+  assert.equal(unresolved.items[0].decisionHash, first.decisionHash);
+  version = unresolved.version;
+  const next = await f.service.submitSourcePageReview(source, "page-0003", "corrected", "Complete verified text", "Amount verified visually", undefined, version);
+  assert.equal((await f.service.getSourceReviewQueue(source, "unresolved")).items.length, 0);
+  const history = await f.service.getSourceReviewQueue(source, "all", { view: "history" });
+  assert.equal(history.items.length, 1);
+  assert.equal(history.items[0].agentInitiated, true);
+  assert.equal(history.items[0].decisionHash, next.decisionHash);
+  assert.equal((await f.service.getSourceReviewQueue(source)).items.length, 2);
+}));
+
 test("off-queue corrections and superseding chains preserve exact evidence across both readers", async () => fixture(async f => {
   const manifestPath = join(f.ocr, "manifest.json"), manifest = JSON.parse(await readFile(manifestPath, "utf8"));
   manifest.pages.push({ page: 3, mode: "ocr" }, { page: 4, mode: "selectable" });

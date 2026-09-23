@@ -46,7 +46,9 @@ function failure(schema: ArgumentSchema, value: unknown, field: string): string 
     const length = Array.from(value).length;
     if (schema.minLength !== undefined && length < schema.minLength) return fail(`minimum length is ${schema.minLength}`);
     if (schema.maxLength !== undefined && length > schema.maxLength) return fail(`maximum length is ${schema.maxLength}`);
-    if (schema.pattern && !new RegExp(schema.pattern, "u").test(value)) return fail(`must match ${schema.pattern}`);
+    if (schema.pattern && !new RegExp(schema.pattern, "u").test(value)) return fail(schema.pattern === "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$"
+      ? "use 1-128 ASCII letters, digits, underscores or hyphens, starting with a letter or digit; dots are not allowed"
+      : `must match ${schema.pattern}`);
     if (schema.format === "uuid" && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) return fail("must be a UUID");
   }
   if (Array.isArray(value)) {
@@ -62,7 +64,7 @@ function failure(schema: ArgumentSchema, value: unknown, field: string): string 
     for (const key of keys) {
       const child = Object.hasOwn(schema.properties ?? {}, key) ? schema.properties[key] : undefined;
       // Unknown property names are supplied by the caller and can themselves contain private text.
-      if (!child && schema.additionalProperties === false) return fail("contains an unsupported property");
+      if (!child && schema.additionalProperties === false) return fail(`contains an unsupported property; allowed properties: ${Object.keys(schema.properties ?? {}).join(", ") || "none"}`);
       const childSchema = child ?? (typeof schema.additionalProperties === "object" ? schema.additionalProperties : undefined);
       if (childSchema) { const error = failure(childSchema, object[key], child ? `${field ? `${field}.` : ""}${key}` : `${field}[*]`); if (error) return error; }
     }
