@@ -223,6 +223,7 @@ async function relocateSourceArtifacts(root: string, previous: string, source: s
   const pointer = record.ocrPending?.reviewQueuePath ?? processed.ocrManifestPath ?? map?.ocrManifestPath;
   if (pointer) {
     const oldRoot = path.posix.dirname(pointer);
+    const correctionBytes = new Map<string, string>();
     const ocr = await inspect("ocr_review", async () => {
       const output = new Map<string, any>();
       for (const name of ["manifest.json", "review-queue.json", "corrections.jsonl"]) {
@@ -231,6 +232,7 @@ async function relocateSourceArtifacts(root: string, previous: string, source: s
         try { text = await fs.readFile(await safeProjectFile(root, oldPath), "utf8"); }
         catch (error) { if (name !== "corrections.jsonl" || (error as NodeJS.ErrnoException).code !== "ENOENT") throw error; text = ""; }
         const document = name.endsWith(".jsonl") ? text.split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line)) : JSON.parse(text);
+        if (name === "corrections.jsonl") correctionBytes.set(oldPath, text);
         const binding = { sourceId: record.sourceId, versionId: record.currentVersion, sourceSha256: record.sourceSha256 };
         const rows = Array.isArray(document) ? document : [document];
         for (const row of rows) if (!row.sourceBinding || Object.keys(row.sourceBinding).length !== 3 || Object.keys(binding).some(key => row.sourceBinding[key] !== (binding as any)[key])) throw new ArtifactBindingError();
@@ -241,7 +243,7 @@ async function relocateSourceArtifacts(root: string, previous: string, source: s
       return output;
     });
     if (ocr && renamed) for (const [oldPath, document] of ocr) {
-      documents.set(oldPath, document);
+      documents.set(oldPath, correctionBytes.has(oldPath) ? correctionBytes.get(oldPath) : document);
       paths.set(oldPath, `${directory}/ocr/${path.posix.basename(oldPath)}`);
     }
   }
@@ -259,7 +261,7 @@ async function relocateSourceArtifacts(root: string, previous: string, source: s
   if (physicalDirectory) await fs.mkdir(physicalDirectory);
   for (const [oldPath, document] of documents) {
     const updated = rewrite(document);
-    const content = oldPath.endsWith(".jsonl") ? updated.map((row: any) => JSON.stringify(row)).join("\n") + (updated.length ? "\n" : "") : JSON.stringify(updated, null, 2) + "\n";
+    const content = oldPath.endsWith("/corrections.jsonl") && typeof document === "string" ? document : oldPath.endsWith(".jsonl") ? updated.map((row: any) => JSON.stringify(row)).join("\n") + (updated.length ? "\n" : "") : JSON.stringify(updated, null, 2) + "\n";
     const target = path.join(physicalDirectory!, path.posix.relative(directory, paths.get(oldPath)!));
     await fs.mkdir(path.dirname(target), { recursive: true });
     await fs.writeFile(target, content, { flag: "wx" });

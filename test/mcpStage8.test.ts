@@ -180,6 +180,7 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
   });
   const statusTool = listed.result?.tools?.find(tool => tool.name === "editorlm_get_source_processing_status");
   assert.deepEqual(statusTool?.inputSchema?.properties?.detail, {
+    description: "summary (default) or record; record requires one source and returns the full record, version and summaryPaths.",
     type: "string", enum: ["summary", "record"], default: "summary",
   });
   assert.deepEqual(statusTool?.inputSchema?.properties?.refresh, { type: "boolean", default: false });
@@ -192,11 +193,11 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
   assert.match(JSON.stringify(searchTool), /partialSources/);
   // Follow-up 05a: single-tool contracts restored from the trimmed tool guide live in the descriptions.
   const toolJson = (name: string) => JSON.stringify(listed.result?.tools?.find(tool => tool.name === name));
-  assert.match(toolJson("editorlm_read_source_text"), /Check text provenance and any superseded correction before reuse/);
+  assert.match(toolJson("editorlm_read_source_text"), /Larger budgets are capped at 40000 characters and 1000 lines/);
   assert.match(toolJson("editorlm_manage_capabilities"), /While a selected agent installation is pending, other package changes \(including OCR languages\) are refused until it is retried or explicitly deselected/);
   assert.match(toolJson("editorlm_add_ocr_language"), /Refused while a selected agent installation is pending until it is retried or explicitly deselected/);
   assert.match(toolJson("editorlm_submit_source_coverage"), /Reuse the same submission_id only for an identical retry while the published revision is still current/);
-  assert.match(toolJson("editorlm_submit_source_page_review"), /Copy the current queue version unchanged, including reviewRevision, which changes after renames or republication/);
+  assert.match(toolJson("editorlm_submit_source_page_review"), /Copy the complete queue version.*requires reviewRevision/);
   assert.match(toolJson("editorlm_get_source_review_queue"), /Follow nextCursor until null, including proposal-only pages in all/);
   assert.match(toolJson("editorlm_get_source_review_queue"), /optionalSuggestions\.offeredPageCount for one combined proposal per source/);
   assert.doesNotMatch(JSON.stringify(searchTool), /may refresh source records/);
@@ -213,12 +214,12 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
   });
   const listedTool = (name: string): any => listed.result?.tools?.find(tool => tool.name === name);
   const review = listedTool("editorlm_submit_source_page_review");
-  assert.match(review.description, /PDF appearance uses item_type visual with element_id and original_pdf mapping/);
-  assert.match(review.description, /complete_source_review publishes the reviewed corrections/);
-  assert.match(review.description, /Current OCR text may already be available while review remains pending/);
+  assert.match(review.description, /PDF uses original_pdf/);
+  assert.match(review.description, /editorlm_complete_source_review to publish/);
+  assert.match(review.description, /No duty to inspect unflagged pages/);
   const reviewProperties = review.inputSchema.properties;
   assert.equal(reviewProperties.items.maxItems, 50);
-  assert.match(reviewProperties.version.description, /Refresh the affected queue item after stale rejection/);
+  assert.match(reviewProperties.version.description, /must include reviewRevision/);
   const mappings = reviewProperties.mapping.oneOf;
   const pdfMapping = mappings.find((entry: any) => entry.properties.kind?.const === "original_pdf");
   assert.equal(pdfMapping.properties.review_scope.const, "whole_physical_page");
@@ -268,7 +269,7 @@ test("MCP fails closed on missing or damaged capability state and bounds semanti
     await writeFile(join(root, ".editorlm", "state", "capabilities.json"), JSON.stringify({ schemaVersion: 1, hosts: ["codex"], enabled: {}, pendingReload: false }), "utf8");
     const bounded = await callMcpTool(root, { name: "semantic_search_sources", arguments: { query: "evidence", limit: 21 } }) as any;
     const payload = JSON.parse(bounded.result.content[0].text);
-    assert.deepEqual(payload, { error: "invalid_tool_request", message: "The EditorLM tool arguments are invalid." });
+    assert.deepEqual(payload, { error: "invalid_tool_arguments", message: "limit: maximum is 20 (received 21)." });
   } finally {
     await rm(root, { recursive: true, force: true });
   }

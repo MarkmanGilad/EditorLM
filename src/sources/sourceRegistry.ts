@@ -525,7 +525,10 @@ function validateSummaryCompletion(text: string, totalLines: number): void {
 async function summaryArtifact(root: string, source: string, relative: string, id?: string, registry?: SourceRegistry, record?: RegistryRecord): Promise<{ text: string; sha256: string }> {
   const expected = `${sourceSummaryDirectory(source, record ?? registry?.sources[source])}/${id === undefined ? "GENERAL_SUMMARY.md" : `contexts/${id}.md`}`;
   if (relative !== expected) throw new RegistryError(`Summary must use its source-specific path: ${expected}`);
-  const target = await safeProjectFile(root, relative);
+  const target = await safeProjectFile(root, relative).catch(error => {
+    if (error.code === "ENOENT") throw new RegistryError(`Summary file not found at ${expected}. Write the summary before registering its path.`);
+    throw error;
+  });
   if (path.relative(path.join(await fs.realpath(root), expected), target).normalize("NFC") !== "") throw new RegistryError("Summary cannot alias another path.");
   // Cross-source identity checks run only when reporting; readiness stays linear in the selected artifacts.
   if (registry) {
@@ -567,21 +570,34 @@ export async function updateSourceNavigation(root: string, source: string, versi
       const refreshError = await saveSourceRegistry(root, registry);
       throw new RegistryError("Source version changed; recheck the relevant source before updating." + (refreshError ? ` ${refreshError}` : ""));
     }
-    if (!samePublicationVersion(version, actual)) throw new RegistryError("Source version changed; recheck the relevant source before updating.");
+    if (!samePublicationVersion(version, actual)) {
+      if (Object.keys(fields).length === 1 && fields.approval !== undefined && version.sourceId === actual.sourceId && version.versionId === actual.versionId && version.sourceSha256 === actual.sourceSha256) {
+        throw new RegistryError("Canonical text was republished after this version was read. An approval report does not depend on text content: copy the current version from editorlm_get_source_processing_status and resend.");
+      }
+      throw new RegistryError("Source version changed; recheck the relevant source before updating.");
+    }
     if (fields.approval !== undefined) {
       if (Object.keys(fields).length !== 1) throw new RegistryError("Report an explicit scope approval separately from processing results.");
       const input = fields.approval as Record<string, unknown>;
-      if (!input || typeof input !== "object" || Array.isArray(input)
-        || Object.keys(input).some(key => !["id", "domains", "scope", "contexts", "maintainOnUpdate", "requestQuote", "replacesApprovalIds"].includes(key))
-        || typeof input.id !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(input.id)) throw new RegistryError("Invalid approval report; include an immutable request ID and the exact user request quote.");
+      if (!input || typeof input !== "object" || Array.isArray(input)) throw new RegistryError("approval must be an object.");
+      if (Object.keys(input).some(key => !["id", "domains", "scope", "contexts", "maintainOnUpdate", "requestQuote", "replacesApprovalIds"].includes(key))) throw new RegistryError("approval contains an unsupported key.");
+      if (typeof input.id !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(input.id)) throw new RegistryError("approval.id must contain 1-128 letters, digits, _ or -, starting with a letter or digit; dots are not allowed.");
       const { id, ...body } = input;
       const existing = registry.approvals[id];
       const approval = { ...body, sourceId: record.sourceId, approvedAt: existing?.approvedAt ?? new Date().toISOString() };
-      if (!validSourceApproval(approval)) throw new RegistryError("Invalid approval domains, scope or request quote.");
+      if (!validSourceApproval(approval)) {
+        const baseline = { sourceId: record.sourceId, approvedAt: new Date().toISOString(), domains: ["extraction"], scope: { kind: "whole_source" }, contexts: [], maintainOnUpdate: false, requestQuote: "approved" };
+        for (const field of ["domains", "scope", "contexts", "maintainOnUpdate", "requestQuote", "replacesApprovalIds"]) {
+          if (!validSourceApproval({ ...baseline, [field]: input[field] })) throw new RegistryError(`approval.${field} is invalid; use the published approval schema${field === "contexts" ? " and registered context-summary IDs, or [] for the combined summary" : ""}.`);
+        }
+        throw new RegistryError("approval source identity or approval timestamp is invalid.");
+      }
       if (approval.scope.kind === "source_locations" && approval.scope.versionId !== record.currentVersion) {
         throw new RegistryError("A bounded approval must name the current content version; do not reuse old locations without explicit scope mapping approval.");
       }
-      if (approval.contexts.some(id => !Object.hasOwn(record.navigation?.contextSummaries ?? {}, id))) throw new RegistryError("Approval contexts must name existing registered context summaries.");
+      const contextIds = Object.keys(record.navigation?.contextSummaries ?? {});
+      const unknownContext = approval.contexts.find(id => !contextIds.includes(id));
+      if (unknownContext !== undefined) throw new RegistryError(`approval.contexts contains an unknown context ID ${JSON.stringify(unknownContext.slice(0, 80))}. ${contextIds.length ? `Registered context-summary IDs: ${contextIds.join(", ")}.` : "This source has no separate context summaries; use [] for the combined summary."}`);
       if (existing) {
         const equal = JSON.stringify(existing.replacesApprovalIds ?? []) === JSON.stringify(approval.replacesApprovalIds ?? [])
           && existing.sourceId === approval.sourceId && existing.requestQuote === approval.requestQuote
@@ -591,7 +607,10 @@ export async function updateSourceNavigation(root: string, source: string, versi
           && existing.scope.kind === approval.scope.kind
           && (existing.scope.kind === "whole_source" || approval.scope.kind === "source_locations"
             && existing.scope.versionId === approval.scope.versionId && JSON.stringify(existing.scope.locations) === JSON.stringify(approval.scope.locations));
-        if (!equal) throw new RegistryError("Approval ID already belongs to a different request; preserve it and report a new ID.");
+        if (!equal) {
+          const stem = path.posix.parse(source).name.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 40) || "source";
+          throw new RegistryError(`Approval ID "${id}" is already recorded for another source or with different content. Approval IDs are unique per project: report this source with its own ID (for example "${id.slice(0, 86)}-${stem}"), letters, digits, "_" and "-" only. This does not create or widen user approval.`);
+        }
         return { source, version, approvalId: id, approval: existing, alreadyRecorded: true };
       }
       for (const replacedId of approval.replacesApprovalIds ?? []) {

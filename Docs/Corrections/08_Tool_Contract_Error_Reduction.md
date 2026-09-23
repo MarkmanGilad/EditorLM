@@ -1,10 +1,25 @@
 # 08 — Implementation plan: tool-contract error reduction
 
-Status: **plan for approval; W6 approved by the user on 23.09.2026; revised after the implementation review of 23.09.2026 (validator keywords, lock release, superseding decisions, changed test expectations); no code change yet.** It supersedes the proposal in [Tool_Contract_Error_Reduction_Proposal_HE.md](Tool_Contract_Error_Reduction_Proposal_HE.md), which remains as the evidence record. Every cause below was re-checked against the audit logs and the code on 23.09.2026, on top of client 2.5.13.
+Status: **implementation approved and implemented in client 2.5.14 on 23.09.2026; repository verification recorded below; final live-host acceptance and release remain pending.** It supersedes the proposal in [Tool_Contract_Error_Reduction_Proposal_HE.md](Tool_Contract_Error_Reduction_Proposal_HE.md), which remains as the evidence record. Every cause below was re-checked against the audit logs and the code on 23.09.2026, on top of client 2.5.13.
 
 Precondition removed: the user cancelled the Astra Low/High comparison on 23.09.2026. No new tool, agent-management mechanism, migration, or limit increase.
 
-## Evidence (verified)
+## Implementation verification — 23.09.2026
+
+W1–W9 and companion 08A are implemented on `main`. Client version is 2.5.14; cloud catalog and skill bodies are unchanged. At the user's request, the matching VSIX, Windows EXE and macOS ZIP were packaged under `release/candidates/`; isolated VSIX loading and Mac archive/shared-VSIX verification passed. Native installation and final host acceptance remain pending; installers have not been promoted or uploaded.
+
+- The validator checks raw MCP arguments before routing and checks the entire published schema at startup. It omits supplied string values from errors, including arbitrary unknown field names; constraints and known schema paths remain visible.
+- Read budgets clamp with `appliedLimits`; metadata errors count unique covered lines. Approval-only canonical republication gets specific retry guidance without relaxing identity/version validation.
+- Page submissions retain append-only decision hashes; TS and Python agree on exact UTF-8 line hashing without LF/CRLF. Both preparation and ordinary source renaming preserve retained chain bytes. Existing unresolved-to-corrected and invalid-vision-confirmation repair paths remain compatible. User-supplied text cannot be replaced.
+- Completion prechecks release the lock before Python; the authoritative Python precondition does not write a failure record. Tests exercise the real MCP router, service forwarding and Python CLI publication, including republication after completion.
+- W8 reproduction is recorded above and in `.test-runtime/08-replay-result.json`. Fallback bridge diagnostics retain only error class, code and phase locally; no raw exception is exposed to the agent.
+- Verification evidence: `.test-runtime/08-broad-tests.log`, `08-recheck.log`, `08-integration.log`, `08-python-final.log`, and `08-description-measurements.json`. Migration-containing test files are excluded under the repository's no-migrations instruction. The broad run initially found two obsolete expectations/mirrors and an unrelated local Python import-path defect in `regulationRetrieval.test.ts`; the explicit local test import path and affected assertions/mirror were corrected and rechecked.
+- The subsequent packaging gate ran the full Node test command with a migration/legacy/upgrade name filter: **865 passed, 0 failed, 4 conditional skips** (869 selected tests), plus the service's 122 Python tests. The three new Python publication/retention/CLI tests passed separately. A transient Windows `EBUSY` in Mac-consent test cleanup was fixed with bounded removal retries; no product behaviour or assertion was bypassed. Final packaging log: `.test-runtime/08-package-release-final.log`.
+- Generated Codex and Claude routers are tested for discovery before workflow loading. Final-description delivery and exact-router behaviour in freshly loaded model sessions, including compaction recovery, are still unverified; the existing Codex session exposes the old installed descriptions (`08-existing-host-observation.json`). Programmatic MCP transport checks are not a substitute for those observations. See 08A for measured overhead.
+
+The implementation is ready for final host acceptance; do not mark the release or the original complete acceptance checklist verified until those checks run.
+
+## Original diagnostic evidence
 
 Sources: `.test-runtime/plan14-host-codex-06-osmo-astra-mud8tyf3` (run A: 13 sources, four persistent workers, 66 failed calls counted from the successful start) and `…-mudawszx` (run B: one fresh agent per source, 90 failed calls so far), plus `host-tool-audit.jsonl` and `.editorlm/state/processing-log.jsonl` in each.
 
@@ -45,6 +60,10 @@ The schema states most of these limits, but the observed Codex declarations omit
 - Existing tests: tests of valid behaviour pass unchanged; a failure there means the schema is wrong. Tests that expect an error whose contract changes on purpose are updated, and only those listed here:
   - `test/mcpStage8.test.ts` line 269: `semantic_search_sources` with `limit: 21` now expects `invalid_tool_arguments` with a `limit` message instead of `invalid_tool_request`. This tool is not clamped (W2 covers only three fields).
   - Any further expectation change found during implementation is added to this list, with its reason, before the test is edited.
+  - Implementation audit: `mcpGuidance.test.ts` transport fixtures sent `fields` to read/status tools; those are invalid against their existing schemas. Remove that irrelevant fixture field for those tools, preserving all transport assertions. The update-record fixture retains fields.
+  - `mcpStage8.test.ts` pins the complete `detail` schema; include its new 08A description. `sourceText.test.ts` changes comparison wording to refresh-before-citation and coverage errors to the named count/maximum contract (W3). `ocrReviewState.test.ts` separates missing reviewRevision from genuinely stale versions (W5).
+  - `mcpStage8.test.ts` also pins the removed provenance sentence and superseded review wording; replace those assertions with 08A's approved prose checks. Transport fixtures remain otherwise unchanged.
+  - `sourceRegistryState.test.ts` approval rejection assertions change from the old combined messages to project-unique IDs, `approval.requestQuote`, and unsupported-key errors (W4). The approved bootstrap mirror under `06_Skill_Delivery/bootstrap/AGENTS.md` follows the new router; cloud skill bodies and catalog versions do not change.
 
 ### W2 — Read budgets are ceilings, not errors
 
@@ -135,6 +154,7 @@ The need is real, and it is the rule of 19.09.2026: a whole-page visual check wh
 
 1. **First, reproduce:** copy run B's project and replay one failing request from the audit (for example `sources/medical-076-100.pdf` at 23:43:07) against `updateSourceNavigation` with the summary file absent. Proceed with step 2 only if this reproduces the failure. Otherwise, record the actual cause here before changing code.
 2. **In `summaryArtifact`:** convert a missing file into `RegistryError`: `Summary file not found at <expected path>. Write the summary before registering its path.`
+   - Reproduced during implementation in an isolated run-B copy (`.test-runtime/08-replay-result.json`): the historical version first rejects as stale because the saved project advanced; replaying the same fields at its current version with the summary absent reaches unclassified `ENOENT` in `safeProjectFile`/`realpath`. Original evidence is unchanged.
 3. **Generally:** in the product bridge (`editorLmBridge.ts`) and the test bridge (`test/plan14_host_bridge.cjs`), when `publicError` falls back, record the error class, `code`, and the operation phase in the local diagnostic log, and in the test audit. Never include the message text, paths or stack in the tool response.
 
 ### W9 — Queue read before OCR is ready (T08)

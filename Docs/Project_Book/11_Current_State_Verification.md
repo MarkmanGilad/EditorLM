@@ -22,7 +22,7 @@ Client 2.5.3/catalog 162 implement lean source summaries and shared link lookup.
 
 | Fact | Current evidence |
 | --- | --- |
-| Extension version | `package.json` = 2.5.10; matching Windows/macOS installation-diagnostics test candidates; clean-machine acceptance pending, replacement installation not claimed |
+| Extension version | `package.json` = 2.5.14; matching Windows/macOS tool-contract correction candidates packaged and archive-verified; live-host/compaction and native installation acceptance pending |
 | Managed skill catalog | `gateway/skill-service/manifest.json`: catalog 162, workflow 1.0.26, fourteen cores and seven explicit references; catalog, workflow and cores require client 2.4.5; Tool Guide retired |
 | Managed skills | `gateway/skill-service/skills/`: corpus, document-review, draft, embedding, evidence-assessment, evidence-packet, finalize, medical-committee-argument, medical-evidence-classification, plan, project-subject, source-acquisition, source-processing, source-summary |
 | MCP surface | `src/mcp/server.ts`: 25 `editorlm_*` tools plus `get_skill`, `get_skill_reference`, `get_project_workflow`, `semantic_search_sources`, and optional `search_impairment_schedule` — 30 with medical, 29 without |
@@ -499,3 +499,14 @@ Repeated guest termination remained unexplained by the recent System/Application
 ### 2026-09-23: 2.5.13 installation progress candidate
 
 Windows now numbers all 13 installation/verification phases (runtime repair has five); macOS labels its 12 phases. Windows samples files and bytes currently present in the configured destination every five seconds for VS Code, Python bootstrap/venv/packages, OCR, Node, Pandoc extraction, LibreOffice and extension installation. Counts include pre-existing files and are labeled Files present, never installation percent or newly installed files. Download totals retain response-byte measurements. Reparse points are skipped. Fifteen progress/Trust/profile/renderer checks and compilation passed; paired EXE/macOS ZIP and shared VSIX checks passed. Actual fresh-install counter behavior and native Mac acceptance remain pending.
+
+
+### 2026-09-23: 2.5.14 tool-contract correction candidate
+
+Implemented corrections 08/08A: MCP schema validation, capped read budgets, precise approval/version errors, agent-initiated OCR corrections and byte-preserved superseding history, completion preconditions, and concise purpose-first tool discovery. Cloud catalog unchanged. `npm run package:release` built the matched VSIX/EXE/macOS ZIP. The Node gate passed 865 tests with zero failures and four conditional skips; migration/legacy/upgrade tests were filtered per repository instructions. The service suite passed 122 Python tests; three new OCR publication/retention tests also passed. A transient Windows cleanup lock required bounded retries in one test. Isolated VSIX loading/tokenizer execution and Mac archive integrity/shared-VSIX identity passed. Windows EXE compilation passed; native installation, final Codex/Claude delivery and compaction recovery are not yet verified. Candidates remain under `release/candidates/`; the published installer set is retained pending live acceptance.
+
+| Candidate | Bytes | SHA-256 |
+| --- | ---: | --- |
+| editorlm-2.5.14.vsix | 19907859 | f23c62b7229c3f393a0de912a1bc5418a8913f5d46aabd5ba5fbfec91ae0678f |
+| EditorLM-Setup-2.5.14-macOS.zip | 31734279 | 00e4b2e210452ae037cb9447db1feb05cd9a976c0bc672dcd9fc732eb8c5261e |
+| EditorLM-Setup-2.5.14.exe | 31677662 | 3b7c5d7dcae17179935f8393c7eee8da09b3cfa7b9250521530785dc863d59d6 |

@@ -4,7 +4,7 @@ export function reviewSubmissionArguments(args: Record<string, unknown>): Record
   const fail = (): never => { throw Object.assign(new Error("Invalid review submission: use one page or a visual submission, without mixed fields."), { code: "invalid_review_request", publicMessage: true }); };
   const type = request.item_type === undefined ? "page" : request.item_type;
   if (type !== "page" && type !== "visual" && type !== "proposal") fail();
-  const fields = type === "proposal" ? ["version", "status", "item_id", "request_quote", "context_id", "location", "finding"] : type === "page" ? ["version", "item_id", "status", "reviewed_text", "note", "text_origin"]
+  const fields = type === "proposal" ? ["version", "status", "item_id", "request_quote", "context_id", "location", "finding"] : type === "page" ? ["version", "item_id", "status", "reviewed_text", "note", "text_origin", "supersedes"]
     : ["version", "location_map_sha256", "element_id", "status", "reviewed_text", "note", "text_origin", "items", "mapping"];
   if (Object.keys(request).some(key => !["source", "item_type", ...fields].includes(key))
     || typeof request.source !== "string" || !request.source.trim()) fail();

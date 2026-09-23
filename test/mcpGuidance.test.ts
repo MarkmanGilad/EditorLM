@@ -155,7 +155,7 @@ for (const host of ['codex', 'claude-code'] as const) {
         else assert.equal(reply.result.structuredContent.references[0].body, undefined);
       }
       for (const name of ['editorlm_read_source_text', 'editorlm_get_source_processing_status', 'editorlm_update_source_record']) {
-        const response = await call('tools/call', { name, arguments: { source: 'sources/fixture.txt', fields: { description: 'fixture' } } });
+        const response = await call('tools/call', { name, arguments: { source: 'sources/fixture.txt', ...(name === 'editorlm_update_source_record' ? { fields: { description: 'fixture' } } : {}) } });
         assert.equal(response.error, undefined, stderr);
         const result = response.result;
         assert.notEqual(result.isError, true, JSON.stringify(result));
@@ -183,6 +183,20 @@ for (const host of ['codex', 'claude-code'] as const) {
       try {
         const listed = await call('tools/list', {});
         assert.equal(listed.result.tools.length, 30);
+        const plan = await readFile(join(process.cwd(), 'Docs/Corrections/08A_Tool_Description_Revision.md'), 'utf8');
+        const openings = new Map([...plan.matchAll(/^\| `([^`]+)` \| ([^|]+) \|$/gm)].map(match => [match[1], match[2]]));
+        for (const tool of listed.result.tools) {
+          assert.equal(tool.description.match(/^.*?[.!?](?:\s|$)/s)?.[0].trim(), openings.get(tool.name), tool.name);
+          assert.ok(tool.description.length <= 1900, `${tool.name}: ${tool.description.length}`);
+          assert.ok(openings.get(tool.name)!.length <= 120);
+          assert.doesNotMatch(JSON.stringify(tool), /â€|Ã|Â|\uFFFD/);
+        }
+        const description = (name: string) => listed.result.tools.find((tool: any) => tool.name === name).description;
+        assert.match(description('editorlm_update_source_record'), /contexts contains registered context-summary IDs, \[\] for combined, never a label/);
+        assert.match(description('editorlm_update_source_record'), /acquisition may stand alone/);
+        assert.match(description('editorlm_submit_source_page_review'), /every decision needs note/);
+        assert.match(description('editorlm_submit_source_page_review'), /max 16000/);
+        assert.match(description('editorlm_get_source_line_metadata'), /at most 500, or 100/);
         assert.ok(listed.result.tools.some((tool: any) => tool.name === 'search_impairment_schedule'));
         t.diagnostic(JSON.stringify({ host, measurement: 'all 30 MCP definitions including medical', encoding: 'o200k_base',
           tokens: encoder.encode_ordinary(JSON.stringify(listed.result.tools)).length, baseline: 10159 }));

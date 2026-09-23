@@ -45,3 +45,12 @@ export function publicError(error: unknown, fallbackCode: string, locale = "en")
     message: publicMessages[code] ?? (authored ? error.message : `EditorLM request failed (${code}).`),
   };
 }
+
+/** Local diagnostics only; never retain exception messages, paths or stacks. */
+export function fallbackErrorDiagnostic(error: unknown, fallbackCode: string, phase: unknown): { errorClass: string; code: string; phase: string } | undefined {
+  const failure = publicError(error, fallbackCode);
+  if (failure.code !== fallbackCode && failure.message !== `EditorLM request failed (${failure.code}).`) return undefined;
+  const value = error as { name?: unknown; code?: unknown } | null;
+  const identifier = (input: unknown, fallback: string) => typeof input === "string" && /^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$/.test(input) ? input : fallback;
+  return { errorClass: identifier(value?.name, "UnknownError"), code: identifier(value?.code, "unclassified"), phase: identifier(phase, "bridge_dispatch") };
+}

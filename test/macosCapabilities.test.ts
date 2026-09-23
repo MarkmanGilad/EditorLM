@@ -151,5 +151,5 @@ test("Mac installer writes current base consent without approving either host", 
     assert.equal(result.status, 0, `${result.error ?? ""}\n${result.stderr}`);
     assert.equal(await hasUsageConsent(consent), true);
     assert.deepEqual(await missingHostConsent(["codex", "claude-code"], consent), ["codex", "claude-code"]);
-  } finally { await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
 });

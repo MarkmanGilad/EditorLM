@@ -19,6 +19,12 @@ test("each host selection generates independent core stubs without medical asset
       for (const host of hosts) {
         assert.equal((await fs.readdir(join(root, host === "codex" ? ".agents" : ".claude", "skills"))).length, 11);
         await fs.access(join(root, host === "codex" ? "AGENTS.md" : "CLAUDE.md"));
+        const router = await fs.readFile(join(root, host === "codex" ? "AGENTS.md" : "CLAUDE.md"), "utf8");
+        const discovery = router.indexOf("Before the first EditorLM call, discover its available tools");
+        assert.ok(discovery >= 0 && discovery < router.indexOf("Call the MCP tool `get_project_workflow`"));
+        assert.match(router, /rediscover if no longer in context/);
+        assert.match(router, /in Claude Code, use the available names and tool search when definitions are deferred/);
+        assert.doesNotMatch(router, /catalog already provides|TOOL_GUIDE/);
       }
       if (!hosts.includes("codex")) await assert.rejects(fs.access(join(root, "AGENTS.md")));
       const config = join(root, ".codex", "config.toml");

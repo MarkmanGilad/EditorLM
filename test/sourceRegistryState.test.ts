@@ -269,10 +269,10 @@ test("explicit approvals retain exact scopes, immutable retries and mapping requ
   const beforeRetry = await fs.readFile(registryPath);
   await updateSourceNavigation(root, source, version, { approval: { ...approval, scope: { locations: ["L1"], versionId: "v1", kind: "source_locations" } } });
   assert.deepEqual(await fs.readFile(registryPath), beforeRetry);
-  await assert.rejects(updateSourceNavigation(root, source, version, { approval: { ...approval, scope: { kind: "whole_source" } } }), /different request/);
-  await assert.rejects(updateSourceNavigation(root, source, version, { approval: { ...approval, id: "review-2", requestQuote: "" } }), /Invalid approval/);
+  await assert.rejects(updateSourceNavigation(root, source, version, { approval: { ...approval, scope: { kind: "whole_source" } } }), /unique per project/);
+  await assert.rejects(updateSourceNavigation(root, source, version, { approval: { ...approval, id: "review-2", requestQuote: "" } }), /approval.requestQuote/);
   await assert.rejects(updateSourceNavigation(root, source, version, { approval, complete: true }), /separately/);
-  await assert.rejects(updateSourceNavigation(root, source, version, { approval: { ...approval, id: "review-2", approvedAt: "2000-01-01" } }), /Invalid approval/);
+  await assert.rejects(updateSourceNavigation(root, source, version, { approval: { ...approval, id: "review-2", approvedAt: "2000-01-01" } }), /approval contains an unsupported key/);
   assert.deepEqual(await fs.readFile(registryPath), beforeRetry);
   await updateSourceNavigation(root, source, version, { approval: { ...approval, id: "summary-1", domains: ["summary"], scope: { kind: "whole_source" }, requestQuote: "Summarize this source and maintain it." } });
   await updateSourceNavigation(root, source, version, { approval: { ...approval, id: "once-1", maintainOnUpdate: false } });

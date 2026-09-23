@@ -18,6 +18,29 @@ import { readSourceText, correctDirectSourceText } from "../src/sources/sourceTe
 
 const source = "sources/a.md";
 
+test("approval field errors, per-source IDs and canonical-only republication are actionable", async t => {
+  const root = await fixture(); t.after(() => rm(root, { recursive: true, force: true }));
+  const record = (await readSourceRegistry(root)).sources[source]!;
+  const version = await currentSourceVersion(root, source, record);
+  const approval = { id: "request-a", domains: ["summary"], scope: { kind: "whole_source" }, contexts: [], maintainOnUpdate: true, requestQuote: "Summarize both sources." };
+  for (const [field, value] of Object.entries({ id: "request.pdf", domains: [], scope: {}, requestQuote: "", contexts: "label", maintainOnUpdate: "yes", replacesApprovalIds: [] })) {
+    await assert.rejects(updateSourceNavigation(root, source, version, { approval: { ...approval, [field]: value } }), new RegExp(`approval\\.${field}`));
+  }
+  await assert.rejects(updateSourceNavigation(root, source, version, { approval: { ...approval, contexts: ["Medical evidence classification"] } }), /no separate context summaries; use \[\]/);
+  await updateSourceNavigation(root, source, version, { approval });
+  assert.equal((await updateSourceNavigation(root, source, version, { approval }) as any).alreadyRecorded, true);
+  const second = "sources/b.md"; await writeFile(path.join(root, second), "Another source\n"); await processBasicTextSource(root, second);
+  const secondVersion = await currentSourceVersion(root, second, (await readSourceRegistry(root)).sources[second]!);
+  await assert.rejects(updateSourceNavigation(root, second, secondVersion, { approval }), /unique per project.*own ID/);
+  await Promise.all([updateSourceNavigation(root, source, version, { approval: { ...approval, id: "distinct-a" } }), updateSourceNavigation(root, second, secondVersion, { approval: { ...approval, id: "distinct-b" } })]);
+  await correctDirectSourceText(root, source, version, "New canonical transcription\n", "original_verified");
+  await assert.rejects(updateSourceNavigation(root, source, version, { approval: { ...approval, id: "later" } }), /Canonical text was republished.*copy the current version/);
+  const fresh = await currentSourceVersion(root, source, (await readSourceRegistry(root)).sources[source]!);
+  await updateSourceNavigation(root, source, fresh, { approval: { ...approval, id: "later" } });
+  const missing = `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`;
+  await assert.rejects(updateSourceNavigation(root, source, fresh, { generalSummaryPath: missing, context: "general", complete: false }), { code: "source_registry_rejected", message: /Summary file not found.*Write the summary before registering/ });
+});
+
 test("registration publication errors retry outside the lock without marking valid source content failed", async t => {
   for (const permanent of [false, true]) {
     const root = await fixture();

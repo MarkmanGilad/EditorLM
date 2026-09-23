@@ -11,7 +11,7 @@ const { createHash, randomBytes, randomUUID, timingSafeEqual } = require('node:c
 const { ManagedToolService, disposeSourceProcessingQueues } = require('../out/src/tools/managedToolService.js');
 const { dispatchRenderedRequest } = require('../out/src/tools/renderedSourcePage.js');
 const { readProjectCapabilities } = require('../out/src/capabilities/projectState.js');
-const { publicError } = require('../out/src/shared/publicError.js');
+const { publicError, fallbackErrorDiagnostic } = require('../out/src/shared/publicError.js');
 
 function argument(name) { const i = process.argv.indexOf(name); return i < 0 ? undefined : process.argv[i + 1]; }
 function fault(code, message) { return Object.assign(new Error(message), { code, publicMessage: true }); }
@@ -179,7 +179,8 @@ async function main() {
           socket.end(JSON.stringify({ ok: true, result }) + '\n');
         } catch (error) {
           const failure = publicError(error, 'acceptance_bridge_error');
-          await audit({ event: 'error', requestId, method: request?.method, durationMs: Date.now() - started, error: failure });
+          await audit({ event: 'error', requestId, method: request?.method, durationMs: Date.now() - started, error: failure,
+            diagnostic: fallbackErrorDiagnostic(error, 'acceptance_bridge_error', request?.params?.operation ?? request?.method) });
           socket.end(JSON.stringify({ ok: false, error: failure }) + '\n');
         }
       })().catch(error => { process.stderr.write(`Acceptance bridge: ${error.message}\n`); socket.destroy(); });

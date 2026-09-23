@@ -1,6 +1,21 @@
 # 08A — Tool description revision
 
-Status: **proposal for approval; revised after direct code/host review on 23.09.2026; no code change yet.** Section 5 revised 23.09.2026: no separate index; discovery instruction in AGENTS.md and a 1,900-character description ceiling (Claude Code truncates at 2,048). Companion to [08](08_Tool_Contract_Error_Reduction.md): 08 changes tool behaviour; this document plans description changes and a managed AGENTS.md discovery instruction. It replaces the "Tool description edits" section of 08. The agent comparison was cancelled, so this is not blocked.
+Status: **approved and implemented in client 2.5.14 on 23.09.2026; final live-host acceptance remains pending.** No separate index was added. The managed router discovers tools before loading workflow; descriptions have a 1,900-character ceiling based on the reported Claude configuration. Companion [08](08_Tool_Contract_Error_Reduction.md) records behaviour changes and verification. The agent comparison remains cancelled.
+
+## Implementation measurements and acceptance status
+
+All 30 source-catalog descriptions now start with the purpose sentences below. The real stdio server's `tools/list` response is tested under both host modes for purpose, encoding and length; generated AGENTS.md and CLAUDE.md are tested for discovery ordering. These are transport/template tests, not observed model behaviour.
+
+| Measure (all 30 tool descriptions only) | Before | After |
+| --- | ---: | ---: |
+| Characters | 14,704 | 18,535 |
+| Tokens (`tiktoken`, `o200k_base`) | 2,596 | 3,441 |
+
+The increase is **3,831 characters (26.1%) / 845 tokens (32.5%)**, not the early approximately 10% estimate. These totals exclude parameter schemas and do not mean every definition is loaded at once. On-demand loading limits actual context cost to the definitions requested; Codex metadata listing prints only purpose sentences. No separate guide or unconditional repeat listing was added.
+
+Longest descriptions: `update_source_record` 1,849; `check_references` 1,820; `submit_source_page_review` 1,594; `semantic_search_sources` 1,239; `get_rendered_source_page` 1,047 characters. Per-tool before/after counts: `.test-runtime/08-description-measurements.json`.
+
+**Remaining acceptance:** the current live Codex `ALL_TOOLS` was inspected again and still contains the previous installed definitions (29 exposed tools); `.test-runtime/08-existing-host-observation.json` records this explicitly. No claim is made that the final descriptions have reached that session. Fresh Codex/Claude model sessions must still verify final visibility, the exact router instruction, and recovery after compaction. The earlier Claude evidence remains in `.test-runtime/08-claude-probe/`; no new live Claude run or installer release is claimed.
 
 ## 1. What each host actually shows the agent (verified 23.09.2026)
 

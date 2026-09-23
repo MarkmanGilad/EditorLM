@@ -75,7 +75,7 @@ test("registered full regulations support scoped retrieval, identity comparison 
       line_ranges: [{ start: candidate.lineStart, end: Math.min(candidate.lineEnd, candidate.lineStart + 20) }] });
     assert.ok(metadata.locations.length);
     const provisionId = "פרק ראשון-4";
-    const { stdout } = await exec("python", ["-c", "import json,sys; from pathlib import Path; from schedule_store import ScheduleStore; print(json.dumps(ScheduleStore(Path('gateway/skill-service/law')).lookup(provision_id=sys.argv[1],view='both'),ensure_ascii=True))", provisionId]);
+    const { stdout } = await exec("python", ["-c", "import json,sys; from pathlib import Path; sys.path.insert(0,str(Path('gateway/skill-service').resolve())); from schedule_store import ScheduleStore; print(json.dumps(ScheduleStore(Path('gateway/skill-service/law')).lookup(provision_id=sys.argv[1],view='both'),ensure_ascii=True))", provisionId]);
     const full = JSON.parse(stdout);
     assert.equal(full.sourceSha256, passage.version.sourceSha256);
     const locators = JSON.parse(await readFile("gateway/skill-service/law/source_locators.json", "utf8"));

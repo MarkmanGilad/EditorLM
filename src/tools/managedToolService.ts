@@ -340,6 +340,14 @@ export class ManagedToolService {
   }
 
   async getSourceReviewQueue(source: string, status: unknown = "pending", options: { item_type?: unknown; view?: unknown; cursor?: unknown; limit?: unknown; context_id?: unknown } = {}): Promise<any> {
+    const requested = options.limit ?? 20;
+    if (!Number.isSafeInteger(requested) || Number(requested) < 1) throw new ManagedToolError("invalid_review_filter", "limit must be an integer of at least 1.");
+    const limit = Math.min(Number(requested), 50);
+    const result = await this.getSourceReviewQueueWithinBudget(source, status, { ...options, limit });
+    return { ...result, ...(Number(requested) > limit ? { appliedLimits: { limit } } : {}) };
+  }
+
+  private async getSourceReviewQueueWithinBudget(source: string, status: unknown, options: { item_type?: unknown; view?: unknown; cursor?: unknown; limit?: unknown; context_id?: unknown }): Promise<any> {
     if (options.item_type !== "all") return this.getSourceReviewItems(source, status, options);
     const sourcePath = this.evidenceSource(source), registry = await readSourceRegistry(this.projectRoot), record = registry.sources[sourcePath];
     if (!record || record.format === "pdf" || record.optionalReviewItems === undefined) return this.getSourceReviewItems(source, status, options);
@@ -509,25 +517,35 @@ export class ManagedToolService {
     return { source: canonicalSource, items };
   }
 
-  async submitSourcePageReview(source: string, itemId: string, status: "confirmed" | "corrected" | "unresolved", reviewedText?: string, note?: string, textOrigin = "original_verified", version?: SourceVersion & { reviewRevision?: string }): Promise<{ itemId: string; status: string }> {
+  async submitSourcePageReview(source: string, itemId: string, status: "confirmed" | "corrected" | "unresolved", reviewedText?: string, note?: string, textOrigin = "original_verified", version?: SourceVersion & { reviewRevision?: string }, supersedes?: string): Promise<{ itemId: string; status: string; decisionHash: string }> {
     if (!["original_verified", "user_supplied_unverified"].includes(textOrigin) || (textOrigin === "user_supplied_unverified" && status !== "corrected")) throw new ManagedToolError("invalid_review", "User-supplied text requires a complete corrected transcription.");
     return this.withOcrReview(source, async (root, { queue, pages, corrections, version: actual, binding }) => withRegistryLock(this.projectRoot, async () => {
+      if (typeof version?.reviewRevision !== "string") throw new ManagedToolError("review_revision_missing", "Page review requires version.reviewRevision. Copy the complete version object returned by editorlm_get_source_review_queue for this source; no queue refresh is needed if you already have it.");
+      if (!/^[a-f0-9]{64}$/.test(version.reviewRevision)) throw new ManagedToolError("invalid_review_version", "version.reviewRevision must be 64 lowercase hexadecimal characters.");
       const record = (await readSourceRegistry(this.projectRoot)).sources[source];
       if (!record || !samePublicationVersion(version, await currentSourceVersion(this.projectRoot, source, record))
         || !samePublicationVersion(version, actual) || version?.reviewRevision !== actual.reviewRevision) {
         throw new ManagedToolError("stale_ocr_state", "OCR review version changed; refresh the queue before submitting.");
       }
       assertCanonicalWriterAvailable(record);
-      if (!queue.items.some((item: any) => item.id === itemId)) throw new ManagedToolError("review_item_not_found", "The review item is not currently queued.");
+      const queued = queue.items.some((item: any) => item.id === itemId);
+      if (!pages.has(itemId) || pages.get(itemId).mode === "selectable") throw new ManagedToolError("review_item_not_found", "Use an OCR or agent-vision physical page ID from the current manifest; selectable pages cannot be corrected here.");
+      if (!queued && (status === "confirmed" || !note?.trim())) throw new ManagedToolError("invalid_review", "A non-queued page requires corrected or unresolved status and an error note.");
       const mode = pages.get(itemId).mode;
       if (!["confirmed", "corrected", "unresolved"].includes(status) || status === "confirmed" && mode !== "ocr") throw new ManagedToolError("invalid_review", "Agent-vision requires complete corrected text or an unresolved note.");
       if (status === "corrected" && !reviewedText?.trim()) throw new ManagedToolError("invalid_review", "A corrected review requires complete reviewed text.");
       if (status === "unresolved" && !note?.trim()) throw new ManagedToolError("invalid_review", "An unresolved review requires a note.");
       const previous = corrections.get(itemId);
       const repair = previous?.status === "confirmed" && mode === "agent-vision";
-      if (previous && !(previous.status === "unresolved" && status === "corrected") && !repair) throw new ManagedToolError("review_already_submitted", "A review for this page was already submitted.");
-      await fs.appendFile(path.join(root, "corrections.jsonl"), `${JSON.stringify({ sourceBinding: binding, itemId, status, textOrigin, ...(repair ? { replacesInvalidConfirmed: true } : {}), ...(reviewedText ? { reviewedText } : {}), ...(note ? { note } : {}) })}\n`, "utf8");
-      return { itemId, status };
+      if (previous?.textOrigin === "user_supplied_unverified") throw new ManagedToolError("review_decision_user_supplied", "A user-supplied transcription cannot be replaced by the agent.");
+      if (supersedes !== undefined && (typeof supersedes !== "string" || !/^[a-f0-9]{64}$/.test(supersedes) || supersedes !== previous?.decisionHash)) throw new ManagedToolError("review_decision_stale", "supersedes must match the latest decision hash; inspect the current review decision before replacing it.");
+      if (supersedes !== undefined && (!note?.trim() || status === "confirmed")) throw new ManagedToolError("invalid_review", "Replacing a decision requires corrected or unresolved status and an error note.");
+      if (previous && supersedes === undefined && !(previous.status === "unresolved" && status === "corrected") && !repair) throw new ManagedToolError("review_already_submitted", `A review for this page was already submitted. Latest decision hash: ${previous.decisionHash}. To correct an error, send this hash as supersedes with an error note.`);
+      const line = JSON.stringify({ sourceBinding: binding, itemId, status, textOrigin, ...(!queued || previous?.agentInitiated ? { agentInitiated: true } : {}), ...(supersedes ? { supersedes } : {}), ...(repair ? { replacesInvalidConfirmed: true } : {}), ...(reviewedText ? { reviewedText } : {}), ...(note ? { note } : {}) });
+      const logPath = path.join(root, "corrections.jsonl");
+      const existingLog = await fs.readFile(logPath, "utf8").catch(error => { if (error.code === "ENOENT") return ""; throw error; });
+      await fs.appendFile(logPath, `${existingLog && !existingLog.endsWith("\n") ? "\n" : ""}${line}\n`, "utf8");
+      return { itemId, status, decisionHash: createHash("sha256").update(line, "utf8").digest("hex") };
     }));
   }
 
@@ -564,10 +582,15 @@ export class ManagedToolService {
     }
     return this.submitSourcePageReview(selected as string, fields.item_id as string,
       fields.status as "confirmed" | "corrected" | "unresolved", fields.reviewed_text as string | undefined,
-      fields.note as string | undefined, fields.text_origin as string | undefined, fields.version as SourceVersion & { reviewRevision?: string });
+      fields.note as string | undefined, fields.text_origin as string | undefined, fields.version as SourceVersion & { reviewRevision?: string }, fields.supersedes as string | undefined);
   }
 
   async completeSourceReview(source: string): Promise<unknown> {
+    // Release the review lock before starting Python, which acquires the same lock.
+    await this.withOcrReview(source, async (_root, { queue, corrections }) => {
+      const missing = queue.items.filter((item: any) => !corrections.has(item.id)).map((item: any) => item.id);
+      if (missing.length) throw new ManagedToolError("ocr_review_incomplete", `OCR review is incomplete; ${missing.length} decisions missing: ${missing.slice(0, 20).join(", ")}. Submit these decisions before completion.`);
+    });
     const result = await this.run("ocr-source.py", ["--source", this.evidenceSource(source), "--complete-review"]);
     return { result, ...await this.getSourceRecord(source) as object };
   }
@@ -847,7 +870,12 @@ export class ManagedToolService {
         if (manifest.sourcePath !== source) throw new ManagedToolError("invalid_ocr_state", "OCR manifest does not match this source.");
       }
     }
-    if (!statePath) throw new ManagedToolError("ocr_not_started", "OCR review has not been prepared for this source.");
+    if (!statePath) {
+      const job = await this.ocrJob(source);
+      if (record?.activeOperations?.completion || job?.status === "running" || job?.status === "queued") throw new ManagedToolError("ocr_in_progress", "Source processing is in progress; wait and check editorlm_get_source_processing_status before reading the review queue.");
+      if (job?.status === "failed" || record?.lastAttempt?.outcome === "failed") throw new ManagedToolError("ocr_failed", "Source processing failed; inspect editorlm_get_source_processing_status before retrying OCR preparation.");
+      throw new ManagedToolError("ocr_not_started", "OCR review has not been prepared for this source.");
+    }
     const absolute = this.projectManagedPath(statePath);
     return path.dirname(absolute);
   }
@@ -862,12 +890,12 @@ export class ManagedToolService {
     return target;
   }
 
-  private async readCorrections(root: string, pages: Map<string, { page: number; mode: string }>, binding: ReturnType<typeof sourceContentBinding>): Promise<Map<string, { status?: string; note?: string; reviewedText?: string }>> {
+  private async readCorrections(root: string, pages: Map<string, { page: number; mode: string }>, binding: ReturnType<typeof sourceContentBinding>): Promise<Map<string, any>> {
     const content = await fs.readFile(path.join(root, "corrections.jsonl"), "utf8").catch(error => { if (error.code === "ENOENT") return ""; throw error; });
-    const corrections = new Map<string, { status?: string; note?: string; reviewedText?: string }>();
+    const corrections = new Map<string, any>();
     for (const line of content.split(/\r?\n/)) {
       if (!line.trim()) continue;
-      let value: { sourceBinding?: unknown; itemId?: unknown; status?: unknown; note?: unknown; reviewedText?: unknown; replacesInvalidConfirmed?: unknown; textOrigin?: unknown };
+      let value: { sourceBinding?: unknown; itemId?: unknown; status?: unknown; note?: unknown; reviewedText?: unknown; replacesInvalidConfirmed?: unknown; textOrigin?: unknown; supersedes?: unknown; agentInitiated?: unknown };
       try { value = JSON.parse(line) as typeof value; } catch { throw new ManagedToolError("invalid_ocr_state", "OCR review state is invalid."); }
       const origin = value?.textOrigin === undefined ? "original_verified" : value.textOrigin;
       if (!["original_verified", "user_supplied_unverified"].includes(origin as string)
@@ -882,9 +910,14 @@ export class ManagedToolService {
       const previous = corrections.get(value.itemId);
       const repair = previous?.status === "confirmed" && pages.get(value.itemId)?.mode === "agent-vision"
         && value.replacesInvalidConfirmed === true && ["corrected", "unresolved"].includes(value.status as string);
-      if (previous && !(previous.status === "unresolved" && value.status === "corrected") && !repair)
+      const replacement = value.supersedes !== undefined;
+      if (value.agentInitiated !== undefined && (value.agentInitiated !== true || value.status === "confirmed" || typeof value.note !== "string" || !value.note.trim())) throw new ManagedToolError("invalid_ocr_state", "Invalid agent-initiated OCR correction.");
+      if (replacement && (typeof value.supersedes !== "string" || !/^[a-f0-9]{64}$/.test(value.supersedes) || value.supersedes !== previous?.decisionHash || typeof value.note !== "string" || !value.note.trim() || value.status === "confirmed")) throw new ManagedToolError("invalid_ocr_state", "Invalid OCR correction replacement chain.");
+      if (previous?.textOrigin === "user_supplied_unverified" || previous && !replacement && !(previous.status === "unresolved" && value.status === "corrected") && !repair)
         throw new ManagedToolError("invalid_ocr_state", "Invalid or duplicate OCR correction.");
       corrections.set(value.itemId, {
+        decisionHash: createHash("sha256").update(line, "utf8").digest("hex"), textOrigin: origin,
+        ...(value.agentInitiated ? { agentInitiated: true } : {}), ...(replacement ? { supersedes: value.supersedes } : {}),
         ...(typeof value.status === "string" ? { status: value.status } : {}),
         ...(typeof value.note === "string" ? { note: value.note } : {}),
         ...(typeof value.reviewedText === "string" ? { reviewedText: value.reviewedText } : {}),
@@ -895,8 +928,9 @@ export class ManagedToolService {
 }
 
 export function sourceProcessingDiagnostic(stderr: string): { code: string; message: string } | undefined {
+  if (/^EDITORLM_DIAGNOSTIC ocr_review_incomplete$/m.test(stderr)) return { code: "ocr_review_incomplete", message: "OCR review is incomplete. Read the pending page queue and submit the missing decisions before completion." };
   if (/^EDITORLM_DIAGNOSTIC source_review_route_conflict$/m.test(stderr)) {
-    return { code: "source_review_route_conflict", message: "The requested review route would replace protected text or decisions. Existing results are preserved. Check processing status and the existing review queue; do not repeat the preparation request." };
+    return { code: "source_review_route_conflict", message: "The requested review route would replace protected text or decisions. Existing results are preserved. Check processing status and the existing review queue; do not repeat the preparation request. To correct OCR text on a page, submit it with editorlm_submit_source_page_review; do not change its route." };
   }
   if (/^EDITORLM_DIAGNOSTIC source_registration_pending$/m.test(stderr) || /Source is not registered at this content version;/.test(stderr)) {
     return { code: "source_registration_pending", message: "Wait for local registration of the current source, then process that registered version. Existing processing results are preserved." };

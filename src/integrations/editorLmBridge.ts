@@ -18,7 +18,7 @@ import { dispatchRenderedRequest } from "../tools/renderedSourcePage.js";
 import { sameWorkspace } from "../shared/workspaceIdentity.js";
 import { readProjectCapabilities, requireProjectCapability, medicalCapabilityId } from "../capabilities/projectState.js";
 import { capabilityService } from "./capabilityIntegration.js";
-import { publicError } from "../shared/publicError.js";
+import { publicError, fallbackErrorDiagnostic } from "../shared/publicError.js";
 import { managedReadOperation, managedReadSignal, withManagedReadDeadline } from "../gateway/managedReadDeadline.js";
 
 interface BridgeRequest {
@@ -63,7 +63,15 @@ export async function startEditorLmBridge(
       buffer = "";
       void handleBridgeLine(line, secret, accountService, context, openSourcePage).then(
         (result) => socket.end(`${JSON.stringify({ ok: true, result })}\n`),
-        (error) => socket.end(`${JSON.stringify({ ok: false, error: bridgeError(error, context.globalState.get<string>("editorlm.interfaceLocale", "en")) })}\n`),
+        async (error) => {
+          let phase: unknown;
+          try { const request = JSON.parse(line); phase = request.params?.operation ?? request.method; } catch { /* malformed request */ }
+          const diagnostic = fallbackErrorDiagnostic(error, "bridge_error", phase);
+          if (diagnostic) {
+            await fs.mkdir(context.logUri.fsPath, { recursive: true }).then(() => fs.appendFile(path.join(context.logUri.fsPath, "bridge-errors.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), ...diagnostic })}\n`)).catch(() => {});
+          }
+          socket.end(`${JSON.stringify({ ok: false, error: bridgeError(error, context.globalState.get<string>("editorlm.interfaceLocale", "en")) })}\n`);
+        },
       );
     });
   });

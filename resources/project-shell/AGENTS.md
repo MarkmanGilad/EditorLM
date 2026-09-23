@@ -8,8 +8,8 @@ EditorLM helps users write documents grounded in their sources.
 
 **First actions in every new EditorLM project session:**
 
-1. Call the MCP tool `get_project_workflow` to load the complete cloud-managed project workflow.
-2. The MCP tool catalog already provides tool descriptions and schemas.
+1. Before the first EditorLM call, discover its available tools: in Codex, print mcp__editorlm__ names and first description sentences from ALL_TOOLS; in Claude Code, use the available names and tool search when definitions are deferred. Read each tool's full available definition before first use; rediscover if no longer in context.
+2. Call the MCP tool `get_project_workflow` to load the complete cloud-managed project workflow.
 
 Attempt to load the workflow before project work and follow it when available.
 

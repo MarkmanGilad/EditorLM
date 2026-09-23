@@ -30,6 +30,78 @@ async function fixture(action: (f: { root: string; ocr: string; corrections: str
 }
 const source = "sources/test.pdf";
 
+test("off-queue corrections and superseding chains preserve exact evidence across both readers", async () => fixture(async f => {
+  const manifestPath = join(f.ocr, "manifest.json"), manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+  manifest.pages.push({ page: 3, mode: "ocr" }, { page: 4, mode: "selectable" });
+  await writeFile(manifestPath, JSON.stringify(manifest));
+  const version = (await f.service.getSourceReviewQueue(source)).version;
+  const request = { version, item_id: "page-0003", status: "corrected", reviewed_text: "תיקון מלא", note: "OCR omitted a word" };
+  for (const item_id of ["page-3", "page-9999", "page-0004"]) await assert.rejects(f.service.submitSourceReview(source, { ...request, item_id }), { code: "review_item_not_found" });
+  await assert.rejects(f.service.submitSourceReview(source, { ...request, status: "confirmed" }), { code: "invalid_review" });
+  await assert.rejects(f.service.submitSourceReview(source, { ...request, note: undefined }), { code: "invalid_review" });
+  const first = await f.service.submitSourceReview(source, request) as any;
+  const firstBytes = await readFile(f.corrections, "utf8");
+  assert.equal(first.decisionHash, createHash("sha256").update(firstBytes.trimEnd()).digest("hex"));
+  assert.equal(JSON.parse(firstBytes).agentInitiated, true);
+  const next = await f.service.submitSourceReview(source, { ...request, reviewed_text: "תיקון שני מלא", supersedes: first.decisionHash }) as any;
+  await assert.rejects(f.service.submitSourceReview(source, { ...request, supersedes: first.decisionHash }), { code: "review_decision_stale" });
+  await assert.rejects(f.service.submitSourceReview(source, request), (e: any) => e.code === "review_already_submitted" && e.message.includes(next.decisionHash));
+  assert.ok((await readFile(f.corrections, "utf8")).startsWith(firstBytes));
+  // CRLF terminators are not part of a decision hash.
+  await writeFile(f.corrections, (await readFile(f.corrections, "utf8")).replace(/\n/g, "\r\n"));
+  assert.equal((await f.service.getSourceReviewQueue(source)).items.length, 2);
+  const script = "import sys,runpy,json; from pathlib import Path; sys.path.insert(0,sys.argv[1]); m=runpy.run_path(str(Path(sys.argv[1])/'ocr-source.py')); print(json.dumps(m['read_corrections'](Path(sys.argv[2]))))";
+  const python = JSON.parse((await promisify(execFile)("python", ["-B", "-c", script, resolve("resources/project-shell/tools"), f.corrections])).stdout);
+  assert.equal(python["page-0003"].decisionHash, next.decisionHash);
+  assert.equal(python["page-0003"]._rawLines.length, 2);
+  const before = await readFile(f.corrections);
+  await assert.rejects(f.service.submitSourceReview(source, { ...request, item_type: "visual", supersedes: next.decisionHash }), /Invalid review submission/);
+  await assert.rejects(f.service.submitSourceReview(source, { ...request, item_type: "proposal", supersedes: next.decisionHash }), /Invalid review submission/);
+  assert.deepEqual(await readFile(f.corrections), before);
+  await rename(join(f.root, source), join(f.root, "sources/renamed.pdf"));
+  await reconcileSourceIdentities(f.root, ["sources/renamed.pdf"]);
+  const movedQueue = await f.service.getSourceReviewQueue("sources/renamed.pdf");
+  assert.equal(movedQueue.items.length, 2);
+  await f.service.submitSourceReview("sources/renamed.pdf", { ...request, version: movedQueue.version, supersedes: next.decisionHash });
+  // Restore only the current source path for the independent user-origin assertion below.
+  await rename(join(f.root, "sources/renamed.pdf"), join(f.root, source));
+  await reconcileSourceIdentities(f.root, [source]);
+  request.version = (await f.service.getSourceReviewQueue(source)).version;
+  await f.service.submitSourceReview(source, { ...request, item_id: "page-0001", text_origin: "user_supplied_unverified" });
+  await assert.rejects(f.service.submitSourceReview(source, { ...request, item_id: "page-0001" }), { code: "review_decision_user_supplied" });
+}));
+
+test("review budgets clamp, incomplete completion is read-only, and invalid revisions are distinct", async () => fixture(async f => {
+  for (const limit of [50, 51, 100]) {
+    const page = await f.service.getSourceReviewQueue(source, "all", { limit });
+    assert.deepEqual(page.appliedLimits, limit === 50 ? undefined : { limit: 50 });
+  }
+  for (const limit of [0, 1.5]) await assert.rejects(f.service.getSourceReviewQueue(source, "all", { limit }), /limit/);
+  const version = (await f.service.getSourceReviewQueue(source)).version;
+  for (const [reviewRevision, code] of [[undefined, "review_revision_missing"], [4, "review_revision_missing"], ["bad", "invalid_review_version"], ["0".repeat(64), "stale_ocr_state"]]) {
+    await assert.rejects(f.service.submitSourcePageReview(source, "page-0001", "confirmed", undefined, undefined, undefined, { ...version, reviewRevision }), { code });
+  }
+  const registryPath = join(f.root, ".editorlm/state/source-registry.json"), before = await readFile(registryPath);
+  await assert.rejects(f.service.completeSourceReview(source), (e: any) => e.code === "ocr_review_incomplete" && /page-0001, page-0002/.test(e.message));
+  assert.deepEqual(await readFile(registryPath), before);
+  await assert.rejects(readFile(f.corrections), { code: "ENOENT" });
+}));
+
+test("unprepared OCR distinguishes active extraction or completion, failure, and no start", async () => fixture(async f => {
+  const registryPath = join(f.root, ".editorlm/state/source-registry.json"), registry = JSON.parse(await readFile(registryPath, "utf8"));
+  const record = registry.sources[source]; delete record.ocrPending;
+  const save = () => writeFile(registryPath, JSON.stringify(registry));
+  await save(); await assert.rejects(f.service.getSourceReviewQueue(source), { code: "ocr_not_started" });
+  record.lastAttempt = { at: new Date().toISOString(), outcome: "failed", error: "fixture" };
+  await save(); await assert.rejects(f.service.getSourceReviewQueue(source), { code: "ocr_failed" });
+  for (const domain of ["extraction", "completion"]) {
+    const now = new Date().toISOString();
+    record.activeOperations = { [domain]: { sourceId: record.sourceId, versionId: record.currentVersion, sourceSha256: record.sourceSha256,
+      canonicalRevision: 0, operationId: "fixture", ownerId: "fixture", ownerPid: process.pid, startedAt: now, heartbeatAt: now } };
+    await save(); await assert.rejects(f.service.getSourceReviewQueue(source), { code: "ocr_in_progress" });
+  }
+}));
+
 test("both correction readers reject invalid text origins without hiding review work", async () => fixture(async f => {
   const script = "import sys,runpy,json; from pathlib import Path; sys.path.insert(0,sys.argv[1]); m=runpy.run_path(str(Path(sys.argv[1])/'ocr-source.py')); print(json.dumps(m['read_corrections'](Path(sys.argv[2]))))";
   const readPython = () => promisify(execFile)("python", ["-c", script, resolve("resources/project-shell/tools"), f.corrections]);
@@ -205,7 +277,7 @@ test("page submission requires the exact current queue generation and preserves 
   manifest.createdAt = "2026-09-19T13:00:00Z";
   await writeFile(target, JSON.stringify(manifest));
   await assert.rejects(f.service.submitSourcePageReview(source, "page-0001", "confirmed", undefined, undefined, undefined, original), /review version changed/);
-  await assert.rejects(f.service.submitSourcePageReview(source, "page-0001", "confirmed"), /review version changed/);
+  await assert.rejects(f.service.submitSourcePageReview(source, "page-0001", "confirmed"), { code: "review_revision_missing" });
   await assert.rejects(readFile(f.corrections), { code: "ENOENT" });
   const current = (await f.service.getSourceReviewQueue(source)).version;
   await f.service.submitSourcePageReview(source, "page-0001", "confirmed", undefined, undefined, undefined, current);

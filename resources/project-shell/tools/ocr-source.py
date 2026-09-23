@@ -439,7 +439,19 @@ def build_review_queue(project_root, manifest, corrections):
     return queue
 
 
-def review_markdown(source, queue, complete=False, unresolved=0):
+def review_markdown(source, queue, complete=False, unresolved=0, corrections=None):
+    body = review_markdown_queue(source, queue, complete, unresolved)
+    corrections = corrections or {}
+    initiated = [(item_id, item) for item_id, item in corrections.items() if item.get('agentInitiated')]
+    replaced = [(item_id, item) for item_id, item in corrections.items() if item.get('supersedes')]
+    if initiated:
+        body += '\n## Agent-initiated page reviews\n\n' + ''.join(f"- {item_id}: {item['status']}\n" for item_id, item in initiated)
+    if replaced:
+        body += '\n## Replaced decisions\n\n' + ''.join(f"- {item_id}: {item['supersedes']} -> {item['decisionHash']}\n" for item_id, item in replaced)
+    return body
+
+
+def review_markdown_queue(source, queue, complete=False, unresolved=0):
     if not queue and not complete:
         return f"# Readable Text Review\n\nSource: {source}\n\nNo required OCR review items. This is not visual verification; independent appearance obligations remain in source coverage.\n"
     if complete:
@@ -825,7 +837,10 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
     corrections_path = ocr_root / "corrections.jsonl"
     corrections = retained_decisions
     corrections_path.parent.mkdir(parents=True, exist_ok=True)
-    corrections_path.write_text(''.join(json.dumps(decision, ensure_ascii=False) + '\n' for decision in corrections.values()), encoding='utf-8')
+    # Keep every ancestor's exact bytes: supersedes binds the JSON line, not a
+    # reserialized object. Earlier generations remain untouched.
+    retained_lines = [line for decision in corrections.values() for line in decision['_rawLines']]
+    corrections_path.write_bytes(''.join(line if line.endswith('\n') else line + '\n' for line in retained_lines).encode('utf-8'))
     queue = build_review_queue(project_root, manifest, corrections)
     queue_path = ocr_root / "review-queue.json"
     write_json(queue_path, {"schemaVersion": 3, "sourcePath": relative_path, "sourceBinding": binding, "items": queue})
@@ -901,7 +916,11 @@ def read_corrections(path):
     corrections = {}
     if not path.is_file():
         return corrections
-    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+    raw_lines = path.read_bytes().split(b'\n')
+    for line_number, raw_line in enumerate(raw_lines, start=1):
+        if line_number < len(raw_lines):
+            raw_line += b'\n'
+        line = raw_line.removesuffix(b'\n').removesuffix(b'\r').decode('utf-8')
         if not line.strip():
             continue
         try:
@@ -923,8 +942,15 @@ def read_corrections(path):
             raise ValueError(f"Invalid correction content on line {line_number}.")
         previous = corrections.get(item_id)
         repair = previous and previous.get("status") == "confirmed" and modes[item_id] == "agent-vision" and item.get("replacesInvalidConfirmed") is True and status in {"corrected", "unresolved"}
-        if previous and not (previous.get("status") == "unresolved" and status == "corrected") and not repair:
+        replacement = 'supersedes' in item
+        if 'agentInitiated' in item and (item['agentInitiated'] is not True or status == 'confirmed' or not isinstance(item.get('note'), str) or not item['note'].strip()):
+            raise ValueError('Invalid agent-initiated OCR correction.')
+        if replacement and (not isinstance(item['supersedes'], str) or not re.fullmatch(r'[a-f0-9]{64}', item['supersedes']) or not previous or item['supersedes'] != previous['decisionHash'] or not isinstance(item.get('note'), str) or not item['note'].strip() or status == 'confirmed'):
+            raise ValueError('Invalid OCR correction replacement chain.')
+        if previous and (previous.get('textOrigin', 'original_verified') == 'user_supplied_unverified' or (not replacement and not (previous.get("status") == "unresolved" and status == "corrected") and not repair)):
             raise ValueError(f"Invalid or duplicate correction item on line {line_number}.")
+        item['decisionHash'] = hashlib.sha256(line.encode('utf-8')).hexdigest()
+        item['_rawLines'] = (previous['_rawLines'] if previous else []) + [raw_line.decode('utf-8')]
         corrections[item_id] = item
     return corrections
 
@@ -943,6 +969,10 @@ def append_page(lines, entries, source_path, page, text, kind, metadata=None):
     if metadata:
         entry.update(metadata)
     entries.append(entry)
+
+
+class OcrReviewIncomplete(ValueError):
+    code = 'ocr_review_incomplete'
 
 
 def complete_review(project_root, relative_path, original, registry, publish_pending=False):
@@ -968,7 +998,7 @@ def complete_review(project_root, relative_path, original, registry, publish_pen
     required = {item["id"] for item in queue}
     missing = sorted(required - corrections.keys())
     if missing and not publish_pending:
-        raise ValueError(f"OCR review is incomplete; missing: {', '.join(missing)}")
+        raise OcrReviewIncomplete(f"OCR review is incomplete; {len(missing)} decisions missing: {', '.join(missing[:20])}")
 
     page_modes = {f"page-{page['page']:04d}": page["mode"] for page in manifest["pages"]}
     unknown = sorted(corrections.keys() - page_modes.keys())
@@ -1035,6 +1065,9 @@ def complete_review(project_root, relative_path, original, registry, publish_pen
             metadata["ocrReviewItem"] = item_id
             metadata["visualReviewStatus"] = status
             metadata["textOrigin"] = correction.get("textOrigin", "original_verified")
+            if correction.get('agentInitiated'):
+                metadata['agentInitiated'] = True
+            metadata['reviewDecisionHash'] = correction['decisionHash']
             if metadata["textOrigin"] == "user_supplied_unverified":
                 kind = "user-supplied-transcription"
                 metadata["visualReviewStatus"] = "user-supplied-unverified"
@@ -1168,7 +1201,7 @@ def complete_review(project_root, relative_path, original, registry, publish_pen
     # Do not announce completed review in the manifest before the registry
     # commit succeeds. A rejected publication retains the previous committed text.
     write_json(ocr_root / "manifest.json", manifest)
-    (artifact_root / "OCR_REVIEW.md").write_text(review_markdown(relative_path, queue, not publish_pending, unresolved), encoding="utf-8")
+    (artifact_root / "OCR_REVIEW.md").write_text(review_markdown(relative_path, queue, not publish_pending, unresolved, corrections), encoding="utf-8")
     print(f"{'Published unreviewed OCR text' if publish_pending else 'Completed OCR review'} for {console_safe(relative_path)}.")
 
 
@@ -1203,7 +1236,7 @@ def main():
                 if args.agent_vision and args.agent_vision_pages:
                     raise ValueError("Use either --agent-vision or --agent-vision-pages, not both.")
                 process_ocr(project_root, relative_path, original, registry, args.agent_vision, parse_page_selection(args.agent_vision_pages), "+".join(sorted(codes)))
-        except SourceRegistrationPending as error:
+        except (SourceRegistrationPending, OcrReviewIncomplete) as error:
             # No operation started: preserve the registered version and prior
             # attempts. In particular, do not create an identity-less record.
             raise SystemExit(f"EDITORLM_DIAGNOSTIC {error.code}\n{error}") from None

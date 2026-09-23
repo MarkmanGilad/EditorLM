@@ -53,6 +53,20 @@ test("exact locations map both ways, including empty lines and cross-page ranges
   await assert.rejects(readSourceText(root, source, { line_start: 9 }), /outside/);
 });
 
+test("read ceilings report applied limits and metadata coverage counts overlaps once", async t => {
+  const { root, source } = await fixture(t, false);
+  for (const [max_chars, max_lines] of [[40000, 1000], [90000, 2000]]) {
+    const result = await readSourceText(root, source, { max_chars, max_lines });
+    assert.deepEqual(result.appliedLimits, max_chars === 40000 ? undefined : { max_chars: 40000, max_lines: 1000 });
+  }
+  await assert.rejects(readSourceText(root, source, { max_chars: 500 }), /max_chars: minimum is 1000/);
+  await assert.rejects(readSourceText(root, source, { max_lines: 1.5 }), /max_lines must be an integer/);
+  await assert.rejects(readSourceText(root, source, { line_start: 3, line_end: 2 }), /line_end must be at least line_start/);
+  const { version } = await readSourceText(root, source);
+  await getSourceLineMetadata(root, source, { version, line_ranges: [{ start: 1, end: 500 }, { start: 10, end: 20 }] });
+  await assert.rejects(getSourceLineMetadata(root, source, { version, line_ranges: [{ start: 1, end: 250 }, { start: 251, end: 501 }] }), /501 lines; the maximum is 500/);
+});
+
 test("MCP source reads serialize one compact numbered text body and move locations to metadata", async t => {
   const { root, source } = await fixture(t);
   const read = await readSourceText(root, source, { line_start: 1, line_end: 3, query: "beta" });
@@ -81,11 +95,11 @@ test("line metadata retains the current link and comparison text for an old vers
   assert.equal(metadata.versionStatus, "changed");
   assert.equal(metadata.locations[0]!.link, source);
   assert.deepEqual(metadata.currentLineTexts, [{ line: 1, text: "replacement" }, { line: 2, text: "second" }]);
-  assert.match(metadata.limitation!, /compare/i);
+  assert.match(metadata.limitation!, /Do not cite through them: refresh/);
   const links = await getSourceLineMetadata(root, source, { version: old.version, line_ranges: [1], detail: "links" });
   assert.equal(links.versionStatus, "changed");
   assert.deepEqual(links.currentLineTexts, [{ line: 1, text: "replacement" }]);
-  await assert.rejects(getSourceLineMetadata(root, source, { version: old.version, line_ranges: [{ start: 1, end: 101 }] }), /100 lines/);
+  await assert.rejects(getSourceLineMetadata(root, source, { version: old.version, line_ranges: [{ start: 1, end: 101 }] }), /maximum is 100 because versionStatus is "changed"/);
   await assert.rejects(getSourceLineMetadata(root, source, { version: { ...old.version, sourceId: "other" }, line_ranges: [1] }), /different source/);
   await assert.rejects(getSourceLineMetadata(root, source, { version: old.version, line_ranges: [1], detail: "other" as any }), /full or links/);
 });

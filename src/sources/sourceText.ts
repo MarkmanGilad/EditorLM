@@ -24,9 +24,10 @@ class SourceTextError extends Error {
   readonly code = "source_text_rejected";
   readonly publicMessage = true;
 }
-function integer(value: number | undefined, fallback: number, max = Number.MAX_SAFE_INTEGER): number {
+function integer(value: number | undefined, fallback: number, field: string, min = 1): number {
   const result = value ?? fallback;
-  if (!Number.isSafeInteger(result) || result < 1 || result > max) throw new SourceTextError("Invalid source text range or limit.");
+  if (!Number.isSafeInteger(result)) throw new SourceTextError(`${field} must be an integer.`);
+  if (result < min) throw new SourceTextError(`${field}: minimum is ${min}.`);
   return result;
 }
 
@@ -112,7 +113,7 @@ function normaliseLineRanges(value: unknown, maxCoverage: number): Array<{ start
     else normalized.push({ ...range });
   }
   const coverage = normalized.reduce((sum, range) => sum + range.end - range.start + 1, 0);
-  if (coverage > maxCoverage) throw new SourceTextError(`Requested coverage exceeds ${maxCoverage} lines. Request fewer line ranges.`);
+  if (coverage > maxCoverage) throw new SourceTextError(`Requested coverage is ${coverage.toLocaleString("en-US")} lines; the maximum is ${maxCoverage}${maxCoverage === 100 ? ' because versionStatus is "changed"; refresh the relied-on summary or reading instead of retrieving more lines.' : ' per request. Split the ranges into several requests, or request passage endpoints only.'}`);
   return normalized;
 }
 
@@ -125,8 +126,9 @@ export async function readSourceText(root: string, source: string, request: Sour
   source = source.normalize("NFC");
   const { record, version, lines, entries, reviewState } = await inspectCanonicalTextReadiness(root, source);
   if (request.version && !samePublicationVersion(request.version, version)) throw new SourceTextError("Source text version changed; restart the reading against the current version.");
-  let start = integer(request.line_start, 1);
-  const requestedEnd = integer(request.line_end, Math.max(1, lines.length));
+  let start = integer(request.line_start, 1, "line_start");
+  const requestedEnd = integer(request.line_end, Math.max(1, lines.length), "line_end");
+  if (request.line_end !== undefined && requestedEnd < start) throw new SourceTextError("line_end must be at least line_start.");
   let end = Math.min(requestedEnd, lines.length);
   if (request.location_end && !request.location) throw new SourceTextError("location_end requires location.");
   if (request.location) {
@@ -138,9 +140,10 @@ export async function readSourceText(root: string, source: string, request: Sour
     end = Math.min(end, Math.max(...last.map(e => e.parsedTextLineEnd)));
   }
   if (start > end && !(lines.length === 0 && start === 1)) throw new SourceTextError("Source text range is outside the selected source or location.");
-  const maxChars = integer(request.max_chars, 20000, 40000), maxLines = integer(request.max_lines, 300, 1000);
-  const column = integer(request.start_column, 1);
-  const cursor = integer(request.cursor_line, start);
+  const maxChars = Math.min(integer(request.max_chars, 20000, "max_chars", 1000), 40000), maxLines = Math.min(integer(request.max_lines, 300, "max_lines"), 1000);
+  const appliedLimits = { ...(request.max_chars !== undefined && request.max_chars > maxChars ? { max_chars: maxChars } : {}), ...(request.max_lines !== undefined && request.max_lines > maxLines ? { max_lines: maxLines } : {}) };
+  const column = integer(request.start_column, 1, "start_column");
+  const cursor = integer(request.cursor_line, start, "cursor_line");
   const context = request.context_lines ?? 2;
   if (!Number.isInteger(context) || context < 0 || context > 10) throw new SourceTextError("context_lines must be between 0 and 10.");
   if (request.query !== undefined && (typeof request.query !== "string" || !request.query.length || request.query.length > 500)) throw new SourceTextError("Search requires a literal query of 1–500 characters.");
@@ -161,6 +164,7 @@ export async function readSourceText(root: string, source: string, request: Sour
   const qualification = sourceWideQualification(record);
   const resultFor = (text: string, truncated: boolean, continuation: unknown) => ({
     source, version, totalLines: lines.length, range: { start, end }, rangeClipped: request.line_end !== undefined && requestedEnd > end,
+    ...(Object.keys(appliedLimits).length ? { appliedLimits } : {}),
     returned: returned.length ? { line_start: returned[0], line_end: returned.at(-1), lineCount: returned.length } : { line_start: null, line_end: null, lineCount: 0 },
     ...(request.query === undefined ? {} : { matches }), text, reviewState: compactReviewState(reviewState),
     textOrigin: record.lastProcessed?.textOrigin ?? (entries.length ? "mapped_per_location" : "original"),
@@ -240,7 +244,7 @@ export async function getSourceLineMetadata(root: string, source: string, reques
     ...(unavailable.size ? { unavailableRanges: rangesFromLines(unavailable) } : {}), locations,
     ...(versionStatus === "changed" ? {
       currentLineTexts: [...wanted].sort((a, b) => a - b).map(line => ({ line, text: lines[line - 1] })),
-      limitation: "The requested line belongs to a different canonical version. The returned metadata and current line text describe the current line with the same number; compare them before relying on or citing this passage.",
+      limitation: "The requested version is no longer current. The returned locations and currentLineTexts describe the current lines with the same numbers and may not match the passage relied on. Do not cite through them: refresh the relied-on summary or reading, then look up again.",
     } : {}),
   };
   if (!responseFitsBudget(result)) throw new SourceTextError("Metadata exceeds the response budget. Request fewer line ranges.");
