@@ -152,7 +152,7 @@ The 14 approved skill corrections were implemented and checked for 2.4.1; see th
 
 [10A — Exact managed-guidance changes](Corrections/10A_Exact_Managed_Skill_Changes.md) gives the exact proposed English before/after text for Workflow, affected skills/references, the new shared medical regulation reference and manifest declarations. It records baseline hashes and explicit unchanged entries. Its 36 replacements, shared reference and manifest declarations were applied locally and checked against the approved before/after text; output aggregation remains separate in 11.
 
-[10B — Implementation verification](Corrections/10B_Implementation_Verification.md) records local implementation scope, automated-test evidence, the Osmo comparison and the requested four-case small-file matrix. All experiments are complete, including route acceptance, time/token/historical-cost comparisons and explicit quality/harness limitations; no deployment is claimed.
+[10B — Implementation verification](Corrections/10B_Implementation_Verification.md) records local implementation scope, automated-test evidence, the Osmo comparison and the requested four-case small-file matrix. All experiments are complete. It also records the verified catalog 164/client 2.5.17 release, private paired-installer publication, compatibility floor, live content checks and platform/quality limitations.
 
 The shared [medical regulation matching reference](../gateway/skill-service/shared-references/medical-regulation-matching.md) is loaded by both medical classification and committee writing; Correction 10 replaces their duplicated procedure with this single source.
 

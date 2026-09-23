@@ -1,7 +1,7 @@
 # Correction 10 — Optional summaries and a source-based workflow
 
 Date: 23 September 2026.
-Status: implementation explicitly approved and applied locally; automated checks passed, with one Windows cleanup retry. Osmo and all four requested small-file route experiments are complete; results and coverage limits are recorded in [10B](10B_Implementation_Verification.md). Number 10 is intentional; do not create Correction 09.
+Status: implementation explicitly approved and released as client 2.5.17 / catalog 164; automated checks passed, with one Windows cleanup retry. Osmo and all four requested small-file route experiments are complete; results and coverage limits are recorded in [10B](10B_Implementation_Verification.md). Number 10 is intentional; do not create Correction 09.
 
 **Authority:** this English document is the source of truth. The [Hebrew copy](10_Optional_Summaries_Workflow_Plan_HE.md) mirrors it. [Correction 10A](10A_Exact_Managed_Skill_Changes.md) specifies the exact proposed English edits to managed guidance. These documents record the approved implementation scope; local implementation is not a deployed release.
 

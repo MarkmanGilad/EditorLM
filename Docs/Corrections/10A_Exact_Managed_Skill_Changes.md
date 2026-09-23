@@ -1,7 +1,7 @@
 # Correction 10A — Exact managed-guidance changes
 
 Date: 23 September 2026.
-Status: explicitly approved and applied locally. Exact-body checks passed; experiment and deployment status are recorded in [10B](10B_Implementation_Verification.md).
+Status: explicitly approved and released in catalog 164 with client 2.5.17. Exact-body checks passed; experiment and deployment status are recorded in [10B](10B_Implementation_Verification.md).
 
 The [English Correction 10 master](10_Optional_Summaries_Workflow_Plan.md) defines scope. Its [Hebrew copy](10_Optional_Summaries_Workflow_Plan_HE.md) is a translation. This English specification gives exact replacements against the active files inspected for this task. Number 09 is intentionally skipped.
 

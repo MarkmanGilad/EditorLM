@@ -1,7 +1,7 @@
 # Correction 10 — Implementation verification
 
 Date: 23 September 2026.
-Status: local implementation, automated checks, Osmo and all four requested small-file experiments are complete. Route acceptance passed; the Osmo coverage limitation below remains. No client package, hosted-service deployment or installer publication is claimed.
+Status: local implementation, automated checks, Osmo and all four requested small-file experiments are complete. Route acceptance passed; the Osmo coverage limitation below remains. Client 2.5.17 and hosted catalog 164 are now published and verified; release evidence is recorded below.
 
 ## Approved scope
 
@@ -100,6 +100,12 @@ The complete measured experiment series—Osmo including its failed continuation
 
 Local implementation, automated verification, Osmo, all four small-file route trials and the focused change-scope audit are complete. The audit confirms unchanged Project Subject, Plan, Document Review, Finalize, Evidence Packet and Source Acquisition bodies, no OCR/extraction/embedding-engine changes, and no implementation of Correction 11. Original evidence and agreed subjects were preserved. The known Osmo omission and host/harness observations above remain explicit limitations. Packaging and production deployment are separate from this local implementation/test task.
 
-## Release preparation — 2.5.17
+## Verified release — 2.5.17
 
-The user explicitly approved hosted deployment and the matching client distribution. The release is built from an isolated checkout that excludes concurrent installer changes. Catalog 164, Workflow 1.0.27 and the served cores require client 2.5.17 so the selected-summary instructions cannot be applied against older completion semantics. The release retains the existing signed capability packages. Production deployment and installer publication are pending their live checks.
+The user explicitly approved hosted deployment and the matching client distribution. The release is built from an isolated checkout that excludes concurrent installer changes. Catalog 164, Workflow 1.0.27 and the served cores require client 2.5.17 so the selected-summary instructions cannot be applied against older completion semantics. The release retains the existing signed capability packages. Production deployment and installer publication passed their live checks.
+
+Release source: `f65aa0dd559b961c6b77fab90092faedcbd5ab97`; Render deployment `dep-daq353ff3r2c73d77mf0`, GitHub deployment 6623413849. Both source-release GitHub workflows passed; the final service-root documentation commit also passed service CI. The final isolated client build passed 912 tests with zero failures and four environment skips (916 total); the 122-test service suite and 18 focused compatibility checks passed. The isolated tree excludes concurrent installer work, explaining its difference from the earlier whole-worktree test count. Initial clean-checkout failures were missing test mirror data, Windows newline conversion of the signed law source and old-version test expectations; all were resolved before the successful full build.
+
+Authenticated production acceptance compared the complete Workflow, all 14 cores and their reference deliveries with committed expected bodies; old-client rejection and anonymous-skill denial also passed. The release gate verified all five signed 2.3.1 declarations, client/platform resolution and the matched EXE/macOS ZIP/VSIX hashes. The exact packaged VSIX activated successfully in isolated Windows VS Code. VSIX isolated module/tokenizer execution and macOS archive/executable/shared-VSIX checks passed; no clean-machine installation or native Mac acceptance is claimed. The verified VSIX was also installed in the existing EditorLM profile, and live guidance acceptance used a fresh dedicated test workspace. Existing user-project sources were not changed.
+
+The matched set is published at [2.5.17](https://github.com/MarkmanGilad/EditorLM-Downloads/releases/tag/v2.5.17) in the private downloads repository. Evidence: `.test-runtime/correction10-release/package.log`, `service-tests.log`, `live-guidance-receipt.json`, `native-smoke/receipt.json`, `publish.log`, and `release/verified-2.5.17.json`. Correction 11 remains unimplemented.
