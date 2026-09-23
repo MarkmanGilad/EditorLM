@@ -23,7 +23,7 @@ Client 2.5.3/catalog 162 implement lean source summaries and shared link lookup.
 | Fact | Current evidence |
 | --- | --- |
 | Extension version | `package.json` = 2.5.14; matching Windows/macOS tool-contract correction candidates packaged and archive-verified; live-host/compaction and native installation acceptance pending |
-| Managed skill catalog | `gateway/skill-service/manifest.json`: catalog 162, workflow 1.0.26, fourteen cores and seven explicit references; catalog, workflow and cores require client 2.4.5; Tool Guide retired |
+| Managed skill catalog | `gateway/skill-service/manifest.json`: catalog 163, workflow 1.0.26, fourteen cores and seven explicit references; catalog, workflow and cores require client 2.4.5; Tool Guide retired |
 | Managed skills | `gateway/skill-service/skills/`: corpus, document-review, draft, embedding, evidence-assessment, evidence-packet, finalize, medical-committee-argument, medical-evidence-classification, plan, project-subject, source-acquisition, source-processing, source-summary |
 | MCP surface | `src/mcp/server.ts`: 25 `editorlm_*` tools plus `get_skill`, `get_skill_reference`, `get_project_workflow`, `semantic_search_sources`, and optional `search_impairment_schedule` — 30 with medical, 29 without |
 | Managed Python tools | 25 files under `resources/project-shell/tools/` |
@@ -510,3 +510,7 @@ Implemented corrections 08/08A: MCP schema validation, capped read budgets, prec
 | editorlm-2.5.14.vsix | 19907859 | f23c62b7229c3f393a0de912a1bc5418a8913f5d46aabd5ba5fbfec91ae0678f |
 | EditorLM-Setup-2.5.14-macOS.zip | 31734279 | 00e4b2e210452ae037cb9447db1feb05cd9a976c0bc672dcd9fc732eb8c5261e |
 | EditorLM-Setup-2.5.14.exe | 31677662 | 3b7c5d7dcae17179935f8393c7eee8da09b3cfa7b9250521530785dc863d59d6 |
+
+### 2026-09-23: production deployment of the 2.5.14 source revision
+
+Render deployment `dep-dapprpo473hc73brl59g` is live at commit `95c615fbf7a9eeb266c7cbf5c55b7da88435de0a`. Both GitHub CI workflows passed, but no automatic Render deployment had occurred; manual deployment completed the missing publication step. Live health reports catalog 163/dataset 1.0.1. The authenticated installed-app bridge returned all five signed 2.3.1 capability declarations exactly matching repository assets; anonymous skill access returned 401. Evidence: `.test-runtime/08-deployment-check.cjs` and `.test-runtime/08-deployment-check.json` (ignored). This verifies health and authenticated capability delivery, not a complete core/reference content smoke run. Windows extension 2.5.14 is installed and Codex registration now targets its 2.5.14 MCP runtime. Fresh-session tool visibility, exact-router behaviour, compaction recovery and native Mac acceptance remain pending; installers have not been promoted.

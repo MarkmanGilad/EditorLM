@@ -6,6 +6,9 @@ Precondition removed: the user cancelled the Astra Low/High comparison on 23.09.
 
 ## Implementation verification — 23.09.2026
 
+Deployment follow-up: production now runs commit `95c615fb` with catalog 163; live health, authenticated signed capability catalog and anonymous-access rejection passed. Windows 2.5.14 installation and its Codex MCP registration are confirmed. Fresh-session and compaction acceptance remain open. See the 23.09.2026 deployment entry in Project Book chapter 11 and `.test-runtime/08-deployment-check.json`.
+
+
 W1–W9 and companion 08A are implemented on `main`. Client version is 2.5.14; cloud catalog and skill bodies are unchanged. At the user's request, the matching VSIX, Windows EXE and macOS ZIP were packaged under `release/candidates/`; isolated VSIX loading and Mac archive/shared-VSIX verification passed. Native installation and final host acceptance remain pending; installers have not been promoted or uploaded.
 
 - The validator checks raw MCP arguments before routing and checks the entire published schema at startup. It omits supplied string values from errors, including arbitrary unknown field names; constraints and known schema paths remain visible.
