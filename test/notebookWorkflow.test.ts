@@ -1,3 +1,4 @@
+import { selectFixtureSummary } from "./summaryFixture.js";
 import { processBasicTextSource } from "../src/sources/basicProcessing.js";
 import { waitForSourceProcessing } from "./sourceProcessingFixtures.js";
 import assert from "node:assert/strict";
@@ -46,6 +47,7 @@ test("notebook extraction, asset viewing, publication, readiness and embedding u
       element_id: queue.items[0].elementId, status: "reviewed", note: "Synthetic image inspected", reviewed_text: "A red rectangle", text_origin: "visual_description" });
     const read = await readSourceText(root, source, { max_lines: 300, max_chars: 40000 });
     assert.ok(read.lines.some(line => line.text.includes("A red rectangle") && (line.locations[0] as any).unitIndex === 1));
+    await selectFixtureSummary(root, source);
     const summary = `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`;
     await fs.mkdir(path.dirname(path.join(root, summary)), { recursive: true });
     await fs.writeFile(path.join(root, summary), `Stored code and red rectangle; output 1 truncated in cell 1. [L1-L${read.totalLines}]`);

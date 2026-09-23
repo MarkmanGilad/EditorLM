@@ -1,6 +1,6 @@
 ---
 name: editorlm-source-processing
-description: Complete only approved items left by EditorLM's automatic source conversion, then hand each ready source to Source Summary. Automatic conversion is not approval for agent completion work.
+description: Complete approved items left by EditorLM's automatic source conversion, record a concise source description, and continue the selected work. Automatic conversion is not approval for agent completion work.
 ---
 
 # EditorLM managed skill

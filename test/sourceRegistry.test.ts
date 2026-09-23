@@ -1,3 +1,4 @@
+import { selectFixtureSummary } from "./summaryFixture.js";
 import { publishFixtureCoverage } from "./coverageFixture.js";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, writeFile, rm, stat, utimes, rename, link, unlink } from "node:fs/promises";
@@ -141,6 +142,7 @@ test("status record validates optional and primary summaries without writes and 
     await mkdir(path.dirname(path.join(root, contextPath)), { recursive: true });
     await writeFile(path.join(root, contextPath), "Later context [L1]");
     const version = await currentSourceVersion(root, source, (await readSourceRegistry(root)).sources[source]!);
+    await selectFixtureSummary(root, source, ["later"]);
     await updateSourceNavigation(root, source, version, { contextSummary: { id: "later", path: contextPath, context: "Later", complete: true } });
     await writeFile(path.join(root, contextPath), "changed optional summary");
     const service = new ManagedToolService(root, async () => {});
@@ -178,6 +180,7 @@ test("readiness stats stay linear and scoped embedding never inspects unrelated 
       await mkdir(path.dirname(path.join(root, summary)), {recursive: true});
       await writeFile(path.join(root, summary), "Summary [L1-L2]");
       const version = await currentSourceVersion(root, item, (await readSourceRegistry(root)).sources[item]!);
+      await selectFixtureSummary(root, item);
       await updateSourceNavigation(root, item, version, {description: "Item", context: "general", generalSummaryPath: summary, complete: true});
     }
     const nodeFs = require("node:fs/promises");
@@ -206,6 +209,7 @@ test("correction, Python publication and readiness persist stale context records
         const target = `${sourceSummaryDirectory(source)}/contexts/${id}.md`;
         await mkdir(path.dirname(path.join(root, target)), {recursive: true});
         await writeFile(path.join(root, target), "[L1-L2]");
+        await selectFixtureSummary(root, source, [id]);
         await updateSourceNavigation(root, source, version, {contextSummary: {id, path: target, context: id, complete: completed}});
       }
       if (route === "correction") {
@@ -290,6 +294,7 @@ test("summary paths reject work, other sources and hard-link aliases across prim
     await writeFile(path.join(root, other), "one\ntwo\n");
     await processBasicTextSource(root, other);
     const version = await currentSourceVersion(root, other, (await readSourceRegistry(root)).sources[other]!);
+    await selectFixtureSummary(root, other);
     const report = (summary: string) => updateSourceNavigation(root, other, version, {description: "Other", context: "general", generalSummaryPath: summary, complete: true});
     for (const bad of ["work/summary.md", primary, ".editorlm/knowledge/summary.md"]) await assert.rejects(report(bad), /source-specific path/);
     const target = `${sourceSummaryDirectory(other)}/GENERAL_SUMMARY.md`;
@@ -302,6 +307,7 @@ test("summary paths reject work, other sources and hard-link aliases across prim
     const context = `${sourceSummaryDirectory(other)}/contexts/medical.md`;
     await mkdir(path.dirname(path.join(root, context)), {recursive: true});
     await link(path.join(root, primary), path.join(root, context));
+    await selectFixtureSummary(root, other, ["medical"]);
     await assert.rejects(updateSourceNavigation(root, other, version, {contextSummary: {id: "medical", path: context, context: "Medical", complete: true}}), /shared across sources/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -315,6 +321,7 @@ test("a corrected canonical version can revalidate the same files independently 
     const old = (await readSourceRegistry(root)).sources[source]!.navigation!.version;
     await mkdir(path.dirname(path.join(root, context)), {recursive: true});
     await writeFile(path.join(root, context), "# Later topic\n[L2]");
+    await selectFixtureSummary(root, source, ["later"]);
     const report = (version: typeof old, completed: boolean) => updateSourceNavigation(root, source, version, {contextSummary: {id: "later", path: context, context: "Later topic", complete: completed}});
     await report(old, true);
     const before = await readFile(path.join(root, primary));
@@ -324,6 +331,7 @@ test("a corrected canonical version can revalidate the same files independently 
     assert.equal(stale.contextSummaries!.later!.stale, true);
     await report(corrected.version, true);
     assert.equal((await readSourceRegistry(root)).sources[source]!.navigation!.stale, true, "Refreshing a context does not complete the primary summary.");
+    await selectFixtureSummary(root, source, ["new-topic"]);
     await assert.rejects(updateSourceNavigation(root, source, corrected.version, { contextSummary: { id: "new-topic", path: `${sourceSummaryDirectory(source)}/contexts/new-topic.md`, context: "New topic", complete: true } }), /Finish initial processing/);
     await updateSourceNavigation(root, source, corrected.version, {complete: true});
     assert.deepEqual(await readFile(path.join(root, primary)), before);
@@ -352,6 +360,7 @@ test("a combined summary resumes across witness ranges and requires an explicit 
     await mkdir(path.dirname(path.join(root, summary)), {recursive: true});
     await writeFile(path.join(root, summary), "# Source summary\n\n## Witness background\n[L1-L99].\n\n## Disputed chronology\n[L100-L110]; continues.\n\n<!-- editorlm-summary-progress: L110 -->\n");
     await updateSourceNavigation(root, source, first.version, {description: "Witness chronology", generalSummaryPath: summary, context: "Chronology", complete: false});
+    await selectFixtureSummary(root, source, ["second"]);
     await assert.rejects(updateSourceNavigation(root, source, first.version, {contextSummary: {id: "second", path: `${sourceSummaryDirectory(source)}/contexts/second.md`, context: "Another initial context", complete: false}}), /all initially known contexts together/);
     assert.equal((await readCorpusProcessingStatus(root)).processedSources, 0);
     assert.equal((await readCorpusProcessingStatus(root)).embeddableSources, 1);
@@ -378,6 +387,7 @@ test("additional contexts preserve primary readiness, prior topics and files, an
       const target = `${sourceSummaryDirectory(source)}/contexts/${id}.md`;
       await mkdir(path.dirname(path.join(root, target)), {recursive: true});
       await writeFile(path.join(root, target), `# ${context}\n\n## Dates\n[L1-L2].\n`);
+      await selectFixtureSummary(root, source, [id]);
       await updateSourceNavigation(root, source, version, {contextSummary: {id, path: target, context, complete: completed}});
       return target;
     };
@@ -388,7 +398,9 @@ test("additional contexts preserve primary readiness, prior topics and files, an
     assert.deepEqual(await readFile(path.join(root, `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`)), primary);
     assert.equal((await readCorpusProcessingStatus(root)).embeddableSources, 1);
     assert.equal((await loadEmbeddableSources(root, [source]))[0]!.sourceFingerprint, initialFingerprint);
+    await selectFixtureSummary(root, source, ["appeal"]);
     await assert.rejects(updateSourceNavigation(root, source, version, {contextSummary: {id: "appeal", path: one, context: "Different topic", complete: true}}), /new ID/);
+    await selectFixtureSummary(root, source, ["overwrite"]);
     await assert.rejects(updateSourceNavigation(root, source, version, {contextSummary: {id: "overwrite", path: `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`, context: "Other", complete: true}}), /separate/);
     await assert.rejects(updateSourceNavigation(root, source, version, {contextSummaryPath: one}), /Unsupported/);
     const current = await readSourceRegistry(root);
@@ -398,6 +410,7 @@ test("additional contexts preserve primary readiness, prior topics and files, an
     assert.match(result.stdout, /Additional context comparison \(incomplete\)/);
     const comparison = `${sourceSummaryDirectory(source)}/contexts/comparison.md`;
     await writeFile(path.join(root, comparison), "# Comparison\n\n## Dates\n[L1-L2]; completed comparison.\n");
+    await selectFixtureSummary(root, source, ["comparison"]);
     await updateSourceNavigation(root, source, version, {contextSummary: {id: "comparison", path: comparison, context: "Approved comparison topic", complete: true}});
     assert.equal((await readSourceRegistry(root)).sources[source]!.navigation!.contextSummaries!.comparison!.complete, true);
     await writeFile(path.join(root, one), "# Edited context\n");
@@ -420,6 +433,7 @@ test("changed primary and additional summaries both lose completion in one readi
     const target = `${sourceSummaryDirectory(source)}/contexts/later.md`;
     await mkdir(path.dirname(path.join(root, target)), {recursive: true});
     await writeFile(path.join(root, target), "# Later context\n\n## Findings\n[L1-L2].\n");
+    await selectFixtureSummary(root, source, ["later"]);
     await updateSourceNavigation(root, source, version, {contextSummary: {id: "later", path: target, context: "Later topic", complete: true}});
     await writeFile(path.join(root, target), "# Changed additional summary\n");
     await writeFile(path.join(root, `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`), "# Changed combined summary\n");
@@ -548,7 +562,7 @@ test("OCR status distinguishes unresolved published text and points to the resol
         const item = (await service.sourceProcessingStatus(scope)).sources[0]!;
         assert.equal(item.state, "canonically_complete");
         assert.equal(item.unresolvedPages, count ?? null);
-        assert.equal(item.nextAction, count === 0 ? "Read the canonical text and finish or recheck the combined summary and description; report with editorlm_update_source_record." : "editorlm_get_source_review_queue");
+        assert.equal(item.nextAction, count === 0 ? "Read the canonical text and complete the selected summary scope and source description; report with editorlm_update_source_record." : "editorlm_get_source_review_queue");
       }
     }
   } finally { await rm(root, { recursive: true, force: true }); }
@@ -919,6 +933,7 @@ async function fixture(): Promise<string> {
   await writeProjectSettings(root, { conversation: "English", artifact: "English", layoutVersion: 2 });
   await writeFile(path.join(root, source), "first\nsecond\n");
   await processBasicTextSource(root, source);
+  await selectFixtureSummary(root, source);
   return root;
 }
 async function complete(root: string): Promise<void> {
@@ -1171,8 +1186,8 @@ test("current combined summary does not hide approved stale context maintenance"
     await mkdir(path.dirname(path.join(root, target)), { recursive: true });
     await writeFile(path.join(root, target), "# Appeal\n[L1-L2]\n");
     const contextSummary = { id: "appeal", path: target, context: "Appeal context", complete: true };
-    await updateSourceNavigation(root, source, version, { contextSummary });
     await updateSourceNavigation(root, source, version, { approval: { id: "maintain-context", domains: ["summary"], scope: { kind: "whole_source" }, contexts: ["appeal"], maintainOnUpdate: true, requestQuote: "Keep the appeal source summary current." } });
+    await updateSourceNavigation(root, source, version, { contextSummary });
     await writeFile(path.join(root, source), "Changed first line.\nChanged second line.\n");
     await processBasicTextSource(root, source);
     record = (await readSourceRegistry(root)).sources[source]!;

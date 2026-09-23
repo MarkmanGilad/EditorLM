@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 import test from "node:test";
 import { initializeTestProject as initializeProject } from "./projectFixture.js";
 import { processBasicTextSource } from "../src/sources/basicProcessing.js";
-import { applyManagedSummaryRequirement } from "../src/sources/summaryPolicy.js";
+import { applyManagedSourceDescription } from "../src/sources/summaryPolicy.js";
 import { currentSourceVersion, readSourceRegistry, saveSourceRegistry } from "../src/sources/sourceRegistry.js";
 import { loadEmbeddableSources } from "../src/embedding/projectCorpus.js";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
@@ -23,7 +23,7 @@ test("managed regulations reconcile Python conversion lazily, without skipping l
     await processBasicTextSource(root, source);
     const registry = await readSourceRegistry(root);
     const record = registry.sources[source]!;
-    applyManagedSummaryRequirement(record, { packageId: "medical.il-disability", packageVersion: "1.0.0", sourceVersion: "1.0.0", sha256: record.sourceSha256! });
+    applyManagedSourceDescription(record, { packageId: "medical.il-disability", packageVersion: "1.0.0", sourceVersion: "1.0.0", sha256: record.sourceSha256! });
     await saveSourceRegistry(root, registry);
     await assert.rejects(loadEmbeddableSources(root, [source]), /Canonical text is unavailable/);
     await processBasicTextSource(root, source);

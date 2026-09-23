@@ -56,7 +56,7 @@ The native envelope calls `get_skill` with the exact managed name. The result is
 
 ## Managed delivery and protection model
 
-The authenticated service retains complete bodies. Projects contain discovery envelopes only. The manifest has 14 cores, seven explicitly identified references and the workflow. Each core declares `references` as an ID-to-condition mapping, or `[]`. The top-level reference catalog specifies each ID's file and required capability. Every reference must be declared by a consumer, every declared file must exist, and unlisted reference files fail release/startup validation. There are no renamed-skill compatibility aliases or project migrations.
+The authenticated service retains complete bodies. Projects contain discovery envelopes only. The manifest has 14 cores, eight explicitly identified references and the workflow. Each core declares `references` as an ID-to-condition mapping, or `[]`. The top-level reference catalog specifies each ID's file and required capability. Every reference must be declared by a consumer, every declared file must exist, and unlisted reference files fail release/startup validation. There are no renamed-skill compatibility aliases or project migrations.
 
 `POST /v1/skills/get` serves one core. `POST /v1/skills/references/get` serves explicitly requested complete references. Public MCP arguments for references are the core `name` and ordered `reference_ids` (plus the normal optional workspace selector); agents supply no version or opaque binding token. The MCP process privately retains a successful core's version by workspace and core. Loading another core leaves existing bindings intact. A fresh process requires loading the core again. Missing or stale binding returns a recovery instruction to reload it, then retry the reference request.
 
@@ -81,19 +81,19 @@ There are 12 core capability skills and two medical capability skills. Reference
 | `editorlm-evidence-assessment` | `editorlm.core` | `evidence.medical-gaps`, `shared.source-references` | Finds material open gaps; creates EVIDENCE_GAPS.md only when needed, updates the existing file and removes verified resolved gaps. |
 | `editorlm-evidence-packet` | `editorlm.core` | `shared.source-references` | Creates an approved original-page packet with document-aware main and local contents; the complete technical input belongs to the MCP schema. |
 | `editorlm-finalize` | `editorlm.core` | `finalize.docx-templates`, `shared.hebrew`, `shared.source-references` | Produces or verifies the requested document format with structural validation and truthful visual-QA status. |
-| `editorlm-medical-committee-argument` | `medical.il-disability` | `shared.source-references` | On request, prepares a plan and waits for explicit user approval before building the argument from the medical summary, preserving its topics/order and reusing established findings; checks originals only for implausibility or on request. |
-| `editorlm-medical-evidence-classification` | `medical.il-disability` | `medical.topic-summary`, `shared.source-references` | Creates MEDICAL_EVIDENCE.md in the user-selected grouping, then MEDICAL_SUMMARY.md unless declined. Topic summary adds verified regulation analysis and dependencies without inferring diagnoses, percentages or entitlement. |
+| `editorlm-medical-committee-argument` | `medical.il-disability` | `medical.regulation-matching`, `shared.source-references` | On request, prepares a plan and waits for explicit user approval before building the argument from source evidence and relevant current summaries/classification when available; follows the selected organization and evidence-use rules. |
+| `editorlm-medical-evidence-classification` | `medical.il-disability` | `medical.topic-summary`, `medical.regulation-matching`, `shared.source-references` | Creates MEDICAL_EVIDENCE.md in the user-selected grouping, and MEDICAL_SUMMARY.md when selected. Topic summary adds verified regulation analysis and dependencies without inferring diagnoses, percentages or entitlement. |
 | `editorlm-plan` | `editorlm.core` | `shared.source-references` | Creates the requested or pre-draft document plan, with source scope and evidence needs. |
 | `editorlm-project-subject` | `editorlm.core` | — | Defines the compact agreed Project Subject; writes it as soon as direction is sufficient. |
 | `editorlm-source-acquisition` | `editorlm.core` | — | Acquires approved documents from HTTP(S) sites, including GitHub and Colab, preserving originals and immutable provenance. |
 | `editorlm-source-processing` | `editorlm.core` | `source.resolve-unclear`, `handwriting.transcription` | Completes missing text, mandatory reviews and coverage left after automatic local conversion, within the approved scope. |
-| `editorlm-source-summary` | `editorlm.core` | `source.resolve-unclear` | Creates the corpus description and one navigable combined summary, then records current summary status. |
+| `editorlm-source-summary` | `editorlm.core` | `source.resolve-unclear` | Creates or refreshes selected internal summaries and the corpus description, then records current summary status. |
 
 Research is retired: the workflow handles source questions in chat, Corpus declares their citation reference, and Source Acquisition handles approved internet documents. Handwriting Transcription and Resolve Unclear Sources are references, not independently loadable cores. The old Evidence Review, Review and GitHub Projects names are replaced without aliases.
 
 ## Explicit references
 
-Paths below are relative to `gateway/skill-service/`. Four shared files and three single-owner files are the entire reference set; every consumer is recorded in the core catalog above.
+Paths below are relative to `gateway/skill-service/`. Five shared files and three single-owner files are the entire reference set; every consumer is recorded in the core catalog above.
 
 | Reference ID | File | Required capability |
 | --- | --- | --- |
@@ -101,11 +101,12 @@ Paths below are relative to `gateway/skill-service/`. Four shared files and thre
 | `handwriting.transcription` | `shared-references/handwriting-transcription.md` | `editorlm.core` |
 | `evidence.medical-gaps` | `skills/evidence-assessment/references/medical-evidence-gaps.md` | `medical.il-disability` |
 | `medical.topic-summary` | `skills/medical-evidence-classification/references/topic-summary.md` | `medical.il-disability` |
+| `medical.regulation-matching` | `shared-references/medical-regulation-matching.md` | `medical.il-disability` |
 | `finalize.docx-templates` | `skills/finalize/references/docx-templates.md` | `editorlm.core` |
 | `shared.hebrew` | `shared-references/hebrew-html.md` | `editorlm.core` |
 | `shared.source-references` | `shared-references/source-references.md` | `editorlm.core` |
 
-The six retired format references, standalone selection-schema reference and separate impairment-schedule reference are not delivered. DOCX rules are consolidated in `finalize.docx-templates`; regulation analysis belongs to `medical.topic-summary`; tool input details belong to MCP contracts. Missing guidance never authorizes inventing findings or claiming unavailable verification.
+The six retired format references, standalone selection-schema reference and separate impairment-schedule reference are not delivered. DOCX rules are consolidated in `finalize.docx-templates`; regulation matching belongs to shared `medical.regulation-matching`; tool input details belong to MCP contracts. Missing guidance never authorizes inventing findings or claiming unavailable verification.
 
 `shared.source-references` owns original-link lookup for all consumers. Reuse a current link or request only the needed lines/ranges with the saved full version and `detail: "links"` (up to 20 ranges). Prefer separate start/end line numbers, e.g. `line_ranges: [123, 145]`, over a full passage range; additional lines or ranges remain available when needed for the chosen citations. Current-version lookup returns no line text; never reread text solely to obtain a link. A changed version requires refreshing the source summary, or rereading current text when the reference came from a direct read, before deriving the citation again. Declaring skills load the reference directly; Corpus provides the route when no declaring consumer is active. Medical Committee Argument may load it for a missing link without rechecking summary findings. Source Summary owns creation of the compact summary format.
 

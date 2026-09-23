@@ -29,6 +29,6 @@ test("unregistered, unsupported and misplaced sources return a bounded next acti
     await processBasicTextSource(root, "sources/pending.txt");
     const registered = (await service.sourceProcessingStatus("sources/pending.txt")).sources[0]!;
     assert.ok(registered.nextAction);
-    assert.match(registered.nextAction, /summary.*description|description.*summary/);
+    assert.match(registered.nextAction, /record a source description/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

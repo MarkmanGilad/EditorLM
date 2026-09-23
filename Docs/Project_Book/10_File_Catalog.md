@@ -281,7 +281,7 @@ The eight files marked † are the untracked automatic-parsing modules present i
 | `release_skill.py`, `smoke_service.py`, `deployment_guard.py`, `deployment_snapshot.py`, `deployment_render.py`, `deployment_smoke.py`, `deployment_main.py` | Wording-release helper, authenticated smoke client, and the tested-but-disabled deployment controller. |
 | `Dockerfile`, `requirements.txt`, `PROTECTION.md`, `README.md` | Container build, dependencies, threat model, service contract. |
 | `manifest.json`, `workflow/WORKFLOW.md`, `shared-references/` | Closed catalog, workflow and shared reference bodies. Release versions come from the manifest; see chapter 4. |
-| `skills/<skill>/SKILL.md` (14), shared and skill-local references (7) | Whole cores; `source.resolve-unclear`, `handwriting.transcription`, `shared.source-references`, `shared.hebrew`, `evidence.medical-gaps`, `medical.topic-summary`, `finalize.docx-templates`. Exact paths and consumer declarations are in the manifest. |
+| `skills/<skill>/SKILL.md` (14), shared and skill-local references (8) | Whole cores; `source.resolve-unclear`, `handwriting.transcription`, `shared.source-references`, `shared.hebrew`, `evidence.medical-gaps`, `medical.topic-summary`, `medical.regulation-matching`, `finalize.docx-templates`. Exact paths and consumer declarations are in the manifest. |
 | `law/*.json` (6) | Server-only structured schedule dataset (ledger below). |
 | `capability-releases/**` (20) | Immutable signed release envelopes and assets (ledger below). |
 | `test_*.py` (14) | Service tests (ledger below). |
@@ -510,7 +510,7 @@ All 172 files under `test/` (164 tracked and the eight untracked automatic-parsi
 | `sourceProcessingFixtures.ts` † | Shared fixtures for the automatic-processing suites; no production code. |
 | `registryLock.test.ts` | Node/Python shared lock, owner recovery, contention, error truthfulness. |
 | `sourceText.test.ts` | Line/location mapping, bounded search/continuation, stale/correction/long lines, `textOrigin` validation. |
-| `summaryWaiver.test.ts` | Required/waived policy, managed/law/user decisions following identity, retired summaries, parity. |
+| `summaryWaiver.test.ts` | Explicit summary selection, managed identity, retained unselected summary versions, bounded scope mapping and Python parity. |
 | `regulationsProcessing.test.ts` | Managed regulation registration/conversion without retained-source mutation. |
 | `medicalSource.test.ts` | Safe retained regulation publication/registration and capability trust. |
 | `medicalEvidence.test.ts` | Project map names but does not create/edit the visible medical index. |
@@ -650,6 +650,7 @@ These run on demand against a real VS Code host, the installed managed Python or
 | --- | --- |
 | `projectFixture.ts` | Test-only initialized project builder. |
 | `renderFixtures.ts` | Renderer availability and fixture helpers. |
+| `summaryFixture.ts` | Explicit summary selection for summary-publication fixtures. |
 | `coverageFixture.ts` | Coverage receipt fixtures for extraction and review tests. |
 | `sourceProcessingFixtures.ts` † | Fixtures for the automatic-processing suites. |
 | `evidenceSelectionCases.json`, `fixtures/source-paths.json`, `fixtures/*.gz` | Non-code fixtures (ledger above). |

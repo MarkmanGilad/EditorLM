@@ -249,7 +249,7 @@ image.save(root/'printed.png');image.save(root/'scanned.pdf',resolution=150)`;
       assert.equal(domains.completion.status, "not_required", source + JSON.stringify(record));
       assert.equal(record.lastProcessed.ocrRecordedDecisionCount, 0);
       assert.ok(record.lastProcessed.kind.endsWith("-unreviewed"));
-      assert.equal(domains.summary.status, "pending");
+      assert.equal(domains.summary.status, "not_required");
       assert.equal(domains.embedding.status, "pending");
       assert.ok(record.lastProcessed.ocrPageCount > 0);
       assert.ok(path.join(root, record.lastProcessed.ocrManifestPath).length > 260);
@@ -432,7 +432,7 @@ test("direct extraction decides completion from literal text and Markdown invent
       const domains = record.versions[record.currentVersion].domains;
       assert.equal(domains.extraction.status, "finished");
       assert.equal(domains.completion.status, "not_required", JSON.stringify(record));
-      assert.equal(domains.summary.status, "pending");
+      assert.equal(domains.summary.status, "not_required");
       assert.equal(domains.embedding.status, "pending");
       assert.equal(record.navigation, undefined);
       assert.match(record.lastProcessed.coverage.domains[0].note, /no agent verification/);

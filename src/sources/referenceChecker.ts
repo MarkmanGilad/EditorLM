@@ -57,7 +57,7 @@ export async function checkReferences(root: string, documents: string[]) {
     const implied: Array<{source: string; version: SourceVersion}> = [];
     for (const [source, record] of Object.entries(registry.sources)) {
       const nav = record.navigation;
-      if (document === nav?.generalSummaryPath && document === `${sourceSummaryDirectory(source, record)}/GENERAL_SUMMARY.md`) implied.push({source, version: nav.version});
+      if (document === nav?.generalSummaryPath && document === `${sourceSummaryDirectory(source, record)}/GENERAL_SUMMARY.md`) implied.push({source, version: nav.summaryVersion ?? nav.summaryPublication?.version ?? nav.version});
       for (const entry of Object.values(nav?.contextSummaries ?? {})) if (document === entry.path && document === `${sourceSummaryDirectory(source, record)}/contexts/${entry.id}.md`) implied.push({source, version: entry.version});
     }
     const versions = new Map<string, SourceVersion>();

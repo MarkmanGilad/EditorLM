@@ -20,7 +20,7 @@ If a map refresh fails, the registry save remains valid and the last valid map r
 
 ## Reading the map
 
-The map contains one entry per registered source, including incomplete and failed sources. Its generated **Legend** defines status, stale, duplicate, waiver, and page-scan meanings; read the legend with the entries. Use the map to choose a source, understand its recorded corpus state, or navigate to a listed artifact.
+The map contains one entry per registered source, including incomplete and failed sources. Its generated **Legend** defines source and selected-output states, stale artifacts, duplicates, waivers and page-scan meanings; read it with the entries. Use the map to select sources and navigate available canonical text, locations and current summaries. Choose continuation from the user's selected action and its current obligations.
 
 
 ## Tools for reading and updating

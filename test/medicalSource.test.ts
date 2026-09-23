@@ -41,7 +41,7 @@ test("new and upgraded projects publish and register the schedule once without p
     const record = (await readSourceRegistry(root)).sources[paths[0]!]!;
     assert.equal(record.lastProcessed.kind, "metadata-recorded");
     assert.equal(record.lastProcessed.parsedTextPath, undefined);
-    assert.equal(record.navigation?.summaryRequirement?.status, "waived");
+    assert.equal(record.navigation?.summaryRequirement, undefined);
     assert.equal(record.navigation?.complete, false);
     assert.match(await fs.readFile(join(root, ".editorlm/knowledge/corpus/CORPUS_MAP.md"), "utf8"), /DisabilityStatue/);
     await assert.rejects(fs.access(join(root, ".editorlm/index.sqlite")), { code: "ENOENT" });

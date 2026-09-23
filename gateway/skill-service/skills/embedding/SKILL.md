@@ -12,7 +12,7 @@ description: Embed selected current canonical text, check index readiness, and u
 
 ## 2. Embed
 
-1. Before `editorlm_quote_embedding` with `mode: "quote"`, call `editorlm_project_status` to refresh the account snapshot and choose selected source paths. If no scope is selected, offer one specific scope. The quote checks each selected source's current usable canonical text.
+1. Before `editorlm_quote_embedding` with `mode: "quote"`, call `editorlm_project_status` to refresh the account snapshot and choose selected source paths. If no scope is selected, offer one specific scope. The quote checks each selected source's current usable canonical text. That publication includes text corrections and visual transcriptions or descriptions published through the source tools; use its current revision.
 2. Before first execution, record an embedding approval for each selected source through `editorlm_update_source_record`: continuing unless the user explicitly limits it to one execution. Reuse an existing matching approval; do not ask again merely to record it or infer one from completed artifacts.
 3. For a recorded continuing approval, local maintenance owns execution and refresh; do not create a competing request. For an explicitly one-time source scope outside maintenance, call `editorlm_quote_embedding` with `mode: "quote"`, then `editorlm_embed_sources`.
 4. Refresh a stale quote internally for that one-time execution; never expose IDs or expiry details.
@@ -21,12 +21,12 @@ description: Embed selected current canonical text, check index readiness, and u
 ## 3. Retrieve
 
 1. Use `semantic_search_sources` with the smallest useful scope.
-2. Treat results as navigation only, never as evidence; support a claim from a current summary or the passage itself under Workflow's summary-reuse rule, and retain every returned coverage limitation.
+2. Treat results as navigation only, never as evidence. Support claims from current source passages; if a current, relevant summary exists, use it under Workflow's evidence-use rule. Retain every returned coverage limitation.
 
 ## 4. Hand off
 
 - If called by another skill, return to it before replying. Do not stop at an internal substep.
-- For direct embedding requests, report readiness. Recommend Evidence Assessment when the relevant scope is ready.
+- For direct embedding requests, report readiness and continue already selected work. Otherwise use Workflow's ordered choices for the next output.
 - If useful sources remain unprocessed, ask approval to process one exact source path.
 - If blocked, leave embedding pending. For insufficient allowance follow the waiting rule above; for other failures give only the recovery action supported by the result.
 - Never imply that a purchase is approved.

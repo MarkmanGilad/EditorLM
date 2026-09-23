@@ -1,3 +1,4 @@
+import { selectFixtureSummary } from "./summaryFixture.js";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import * as fs from "node:fs/promises";
@@ -11,7 +12,7 @@ import { inspectCanonicalTextReadiness } from "../src/sources/canonicalTextReadi
 import { currentSourceVersion, updateSourceNavigation, readSourceRegistry, saveSourceRegistry, withRegistryLock, sourceSummaryDirectory } from "../src/sources/sourceRegistry.js";
 import { sourceRevision, createSourceLifecycle, validSourceLifecycle } from "../src/shared/sourceState.js";
 import { correctDirectSourceText } from "../src/sources/sourceText.js";
-import { currentSummaryRequirement } from "../src/sources/summaryPolicy.js";
+
 import { ManagedToolService } from "../src/tools/managedToolService.js";
 
 async function fixture(t: any, source = "sources/test.txt", text = "First canonical line.\n") {
@@ -83,7 +84,7 @@ test("Python extraction publishes canonical revision and domains into the same r
   assert.equal(after.versions.v1.canonicalTextSha256, after.lastProcessed.canonicalTextSha256);
   assert.equal(after.versions.v1.locationMapSha256, after.lastProcessed.locationMapSha256);
   assert.equal(after.versions.v1.domains.extraction.status, "finished");
-  assert.equal(after.versions.v1.domains.summary.status, "pending");
+  assert.equal(after.versions.v1.domains.summary.status, "not_required");
   assert.equal(after.versions.v1.domains.embedding.status, "pending");
 });
 
@@ -116,30 +117,28 @@ else: raise AssertionError('stale publication accepted')`;
   assert.deepEqual(await fs.readFile(registryPath), before);
 });
 
-test("source-wide user summary waivers survive content changes but version-bound decisions do not", async t => {
+test("summary selections distinguish one-time work from continuing maintenance", async t => {
   const { root, source } = await fixture(t);
-  const installPolicy = async (scope: "source" | "version") => withRegistryLock(root, async () => {
-    const registry = await readSourceRegistry(root), record = registry.sources[source]!;
-    record.navigation = { version: await currentSourceVersion(root, source, record), summaryRequirement: {
-      status: "waived", decidedBy: "user", reason: "user_decision", sourceSha256: record.sourceSha256!,
-      decidedAt: "2026-09-19T12:00:00.000Z", explanation: "Explicit fixture decision", userRequestQuote: "No summary for this source.", scope,
-    } };
-    await saveSourceRegistry(root, registry);
-    return record.sourceSha256;
-  });
-  const decidedHash = await installPolicy("source");
-  await fs.writeFile(path.join(root, source), "New source content subject to the same user waiver.\n");
+  const approve = async (id: string, maintainOnUpdate: boolean) => {
+    const record = (await readSourceRegistry(root)).sources[source]!;
+    return updateSourceNavigation(root, source, await currentSourceVersion(root, source, record), { approval: {
+      id, domains: ["summary"], scope: { kind: "whole_source" }, contexts: [], maintainOnUpdate, requestQuote: "Summarize this source."
+    } });
+  };
+  await approve("once", false);
+  let registry = await readSourceRegistry(root);
+  assert.equal(registry.approvals.once!.approvedVersionId, "v1");
+  assert.equal(registry.sources[source]!.versions.v1.domains.summary.status, "pending");
+  await fs.writeFile(path.join(root, source), "Changed original.\n");
   await processBasicTextSource(root, source);
-  let record = (await readSourceRegistry(root)).sources[source]!;
-  assert.equal(currentSummaryRequirement(record)!.sourceSha256, decidedHash, "decision provenance is preserved");
-  assert.equal(record.versions.v2.domains.summary.status, "not_required");
-  await installPolicy("version");
-  await fs.writeFile(path.join(root, source), "Another replacement no longer covered by a version-only waiver.\n");
+  registry = await readSourceRegistry(root);
+  assert.equal(registry.sources[source]!.versions.v2.domains.summary.status, "not_required");
+  assert.equal(registry.approvals.once!.approvedVersionId, "v1");
+  await approve("maintained", true);
+  await fs.writeFile(path.join(root, source), "Another changed original.\n");
   await processBasicTextSource(root, source);
-  record = (await readSourceRegistry(root)).sources[source]!;
-  assert.equal(currentSummaryRequirement(record), undefined);
-  assert.equal(record.versions.v3.domains.summary.status, "pending");
-  assert.equal(sourceRevision(record as any).canonicalRevision, 1);
+  registry = await readSourceRegistry(root);
+  assert.equal(registry.sources[source]!.versions.v3.domains.summary.status, "pending");
 });
 
 
@@ -209,6 +208,7 @@ save_registry_state(root,registry,dict(at='2026-09-19T12:00:00Z',relativePath=so
 
 test("a checked combined summary finishes independently of mandatory visual completion and survives Python publication", async t => {
   const { root, source, registryPath } = await fixture(t, "sources/test.md", "Report text.\n![Chart](chart.png)\n");
+  await selectFixtureSummary(root, source);
   const version = await currentSourceVersion(root, source, (await readSourceRegistry(root)).sources[source]!);
   const summaryPath = `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`;
   await fs.mkdir(path.dirname(path.join(root, summaryPath)), { recursive: true });
@@ -220,7 +220,7 @@ test("a checked combined summary finishes independently of mandatory visual comp
   assert.equal(registered.versions.v1.domains.summary.status, "finished");
   assert.equal(registered.versions.v1.domains.completion.status, "pending");
   assert.notEqual(registered.navigation?.complete, true);
-  assert.deepEqual(registered.maintenance.approvalRefs, {});
+  assert.equal(registered.maintenance.approvalRefs.summary.length, 1);
   const script = `import sys
 from pathlib import Path
 sys.path.insert(0,'resources/project-shell/tools')
@@ -244,6 +244,7 @@ save_registry_state(root,registry,dict(at='2026-09-19T12:00:00Z',relativePath=so
 
 test("summary-only publication validates references and supports an explicit retraction", async t => {
   const { root, source, registryPath } = await fixture(t);
+  await selectFixtureSummary(root, source);
   const version = await currentSourceVersion(root, source, (await readSourceRegistry(root)).sources[source]!);
   const summaryPath = `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`;
   await fs.mkdir(path.dirname(path.join(root, summaryPath)), { recursive: true });
@@ -296,11 +297,12 @@ test("rename and later restore preserve identity, content revision, approvals an
   const { root, source } = await fixture(t);
   const before = (await readSourceRegistry(root)).sources[source]!;
   const version = await currentSourceVersion(root, source, before);
+  await updateSourceNavigation(root, source, version, { approval: { id: "maintain", domains: ["summary"], scope: { kind: "whole_source" }, contexts: [], maintainOnUpdate: true, requestQuote: "Summarize and maintain this source." } });
   const summaryPath = `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`;
   await fs.mkdir(path.dirname(path.join(root, summaryPath)), { recursive: true });
   await fs.writeFile(path.join(root, summaryPath), "Original report [L1].\n");
   await updateSourceNavigation(root, source, version, { generalSummaryPath: summaryPath, description: "Report", context: "General", complete: true });
-  await updateSourceNavigation(root, source, version, { approval: { id: "maintain", domains: ["summary"], scope: { kind: "whole_source" }, contexts: [], maintainOnUpdate: true, requestQuote: "Summarize and maintain this source." } });
+
   const moved = "sources/renamed.txt";
   await fs.rename(path.join(root, source), path.join(root, moved));
   await processExistingBasicTextSources(root);

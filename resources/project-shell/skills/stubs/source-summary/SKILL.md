@@ -1,6 +1,6 @@
 ---
 name: editorlm-source-summary
-description: Create one navigable, context-aware source summary and a concise corpus description from current canonical text.
+description: Create or refresh selected internal source summaries from current canonical text, with navigable structure, context and a concise corpus description.
 ---
 
 # EditorLM managed skill

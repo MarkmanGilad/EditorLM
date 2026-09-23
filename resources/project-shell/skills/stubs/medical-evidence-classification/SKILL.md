@@ -1,6 +1,6 @@
 ---
 name: editorlm-medical-evidence-classification
-description: Organize medical evidence by user-chosen topics into a linked classification document, then summarize each topic in a separate summary document. Use under an approved medical task or when asked to organize or summarize medical evidence.
+description: Organize a selected medical source scope by user-chosen topics into a linked classification document. Use when the user chooses medical-file organization; create an integrated topic summary when the user selects that output.
 ---
 
 # EditorLM managed skill

@@ -1,3 +1,4 @@
+import { selectFixtureSummary } from "./summaryFixture.js";
 import assert from "node:assert/strict";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
@@ -12,7 +13,7 @@ import { coverageDomainComplete, coverageDomains, sourceCoverageComplete, validC
 import { submitSourceCoverage } from "../src/sources/sourceCoverage.js";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
 import { loadEmbeddableSources, readCorpusProcessingStatus } from "../src/embedding/projectCorpus.js";
-import { applyManagedSummaryRequirement } from "../src/sources/summaryPolicy.js";
+import { applyManagedSourceDescription } from "../src/sources/summaryPolicy.js";
 import { readSourceText } from "../src/sources/sourceText.js";
 import { submitVisualReview } from "../src/sources/visualReview.js";
 const exec = promisify(execFile);
@@ -187,6 +188,7 @@ for (const [format, content, currentVersion] of [["csv", "name,value\na,1", 2], 
   });
 }
 async function summarize(root: string, source: string) {
+  await selectFixtureSummary(root, source);
   const record = (await readSourceRegistry(root)).sources[source]!;
   const folder = sourceSummaryDirectory(source), summary = `${folder}/GENERAL_SUMMARY.md`;
   await fs.mkdir(path.join(root, folder), { recursive: true });
@@ -312,7 +314,7 @@ test("status, estimate and repeated managed-source reads cannot create or renew 
   try {
     const registry = await readSourceRegistry(root), record = registry.sources[source]!;
     delete record.lastProcessed.coverage; // Missing evidence must not be recreated by a read.
-    applyManagedSummaryRequirement(record, { packageId: "medical.il-disability", packageVersion: "1.0.0", sourceVersion: "1", sha256: record.sourceSha256! });
+    applyManagedSourceDescription(record, { packageId: "medical.il-disability", packageVersion: "1.0.0", sourceVersion: "1", sha256: record.sourceSha256! });
     await saveSourceRegistry(root, registry);
     const service = new ManagedToolService(root, async () => {});
     for (let i = 0; i < 2; i++) {

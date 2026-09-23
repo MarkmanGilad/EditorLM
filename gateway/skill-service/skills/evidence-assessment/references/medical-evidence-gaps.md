@@ -4,7 +4,7 @@ Apply the core's materiality rules and gap-document format.
 
 ## Navigation and output
 
-- Use existing `work/MEDICAL_EVIDENCE.md` and `work/MEDICAL_SUMMARY.md` for navigation, including the summary's topic-level gaps and proposed examinations.
+- If `work/MEDICAL_EVIDENCE.md` or `work/MEDICAL_SUMMARY.md` exists and is relevant, use its findings, topic-level gaps and proposed examinations for navigation.
 - Check material conclusions against the original sources.
 - Group gaps by impairment, reusing its stable index ID when available.
 
@@ -37,5 +37,5 @@ Apply the core's materiality rules and gap-document format.
 
 ## Related guidance
 
-- Provision lookup: `search_impairment_schedule`; reuse the medical summary's verified matches and give any new match its own candidate verified against the full section and original wording.
+- Provision lookup: `search_impairment_schedule`; if a current medical summary contains verified matches, reuse them. Verify each new candidate against the full section and original wording.
 - Required documents by impairment — future reference (to be added).

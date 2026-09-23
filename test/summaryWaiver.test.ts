@@ -12,7 +12,7 @@ import { readManagedSourceIdentities } from "../src/capabilities/managedSourceId
 import { writeProjectCapabilities } from "../src/capabilities/projectState.js";
 import { writeProjectSettings } from "../src/core/projectSettings.js";
 import { readSourceRegistry, currentSourceVersion, updateSourceNavigation, saveSourceRegistry, sourceComplete, sourceSummaryDirectory, renderCorpus, registryRelative, fileSha256, type SourceVersion } from "../src/sources/sourceRegistry.js";
-import { currentSummaryRequirement, applyManagedSummaryRequirement, type SummaryRequirement } from "../src/sources/summaryPolicy.js";
+import { applyManagedSourceDescription } from "../src/sources/summaryPolicy.js";
 import { loadEmbeddableSources, readCorpusProcessingStatus } from "../src/embedding/projectCorpus.js";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
 import { checkReferences } from "../src/sources/referenceChecker.js";
@@ -29,135 +29,6 @@ async function fixture() {
   const version = await currentSourceVersion(root, source, (await readSourceRegistry(root)).sources[source]!);
   return { root, version };
 }
-function policy(version: SourceVersion, user = false, status: "required" | "waived" = "waived"): Omit<SummaryRequirement, "sourceSha256" | "decidedAt"> {
-  return { status, decidedBy: user ? "user" : "agent", reason: user ? "user_decision" : "law_default",
-    explanation: "Text of a law",
-    ...(user ? { userRequestQuote: status === "required" ? "Please summarize this law." : "Waive the summary for this law." }
-      : { classification: { version, lineRanges: ["[L1-L2]"] } }) };
-}
-async function waive(root: string, version: SourceVersion, user = false) {
-  return updateSourceNavigation(root, source, version, { description: "Test law", summaryRequirement: policy(version, user), complete: true });
-}
-
-test("waiver reports policy and completion atomically; original gates and canonical-only vectors survive", async () => {
-  const { root, version } = await fixture();
-  try {
-    await assert.rejects(updateSourceNavigation(root, source, version, { description: "Law", complete: true }), /combined summary/);
-    assert.equal((await waive(root, version) as any).complete, true);
-    const stamped = (await readSourceRegistry(root)).sources[source]!.navigation!.summaryRequirement!;
-    assert.equal(stamped.sourceSha256, version.sourceSha256);
-    assert.equal(new Date(stamped.decidedAt).toISOString(), stamped.decidedAt);
-    assert.ok(Math.abs(Date.now() - Date.parse(stamped.decidedAt)) < 10_000);
-    for (const protectedField of [{ decidedAt: "2026-09-10T10:00:00Z" }, { sourceSha256: "0".repeat(64) }]) {
-      await assert.rejects(updateSourceNavigation(root, source, version, { summaryRequirement: { ...policy(version), ...protectedField } }), /Omit.*stamps/);
-    }
-    const embedded = await loadEmbeddableSources(root);
-    assert.equal(embedded[0]!.text, "Test law\nSection 1\n");
-    assert.equal((await readCorpusProcessingStatus(root)).processedSources, 1);
-    const service = new ManagedToolService(root, async () => {});
-    assert.deepEqual((await service.getSourceRecord(source) as any).summaryPaths, {});
-    await waive(root, version, true);
-    assert.equal((await loadEmbeddableSources(root))[0]!.sourceFingerprint, embedded[0]!.sourceFingerprint);
-    for (const fields of [{ generalSummaryPath: "GENERAL_SUMMARY.md" }, { contextSummary: {} }, { context: "new" }]) {
-      await assert.rejects(updateSourceNavigation(root, source, version, fields), /Revoke the waiver/);
-    }
-    const registry = await readSourceRegistry(root);
-    registry.sources[source]!.lastProcessed.ocrUnresolvedCount = 1;
-    await saveSourceRegistry(root, registry);
-    assert.equal((await loadEmbeddableSources(root, [source]))[0]!.reviewState?.unresolvedOcrPages, 1);
-    await assert.rejects(waive(root, version), /precedence/);
-  } finally { await rm(root, { recursive: true, force: true }); }
-});
-
-test("policy validation, precedence, revocation and source-bound user decisions", async () => {
-  const { root, version } = await fixture();
-  try {
-    for (const invalid of [{ ...policy(version, true), userRequestQuote: "" }, { ...policy(version), decidedBy: "editorlm" },
-      { ...policy(version), classification: { version, lineRanges: ["[L1-L999]"] } }]) {
-      await assert.rejects(updateSourceNavigation(root, source, version, { summaryRequirement: invalid }));
-    }
-    await waive(root, version, true);
-    await updateSourceNavigation(root, source, version, { summaryRequirement: policy(version, true, "required") });
-    assert.equal((await readCorpusProcessingStatus(root)).processedSources, 0);
-    await assert.rejects(waive(root, version), /precedence/);
-    await writeFile(join(root, source), "A different judgment\n");
-    await processBasicTextSource(root, source);
-    assert.equal(currentSummaryRequirement((await readSourceRegistry(root)).sources[source]!)?.status, "required");
-    const next = await currentSourceVersion(root, source, (await readSourceRegistry(root)).sources[source]!);
-    await waive(root, next, true);
-    await rm(join(root, source));
-    await removeBasicSourcePath(root, source);
-    assert.equal((await readSourceRegistry(root)).sources[source], undefined);
-    await writeFile(join(root, source), "A different judgment\n");
-    await processBasicTextSource(root, source);
-    assert.equal(currentSummaryRequirement((await readSourceRegistry(root)).sources[source]!)?.status, "waived");
-  } finally { await rm(root, { recursive: true, force: true }); }
-});
-
-test("retired summaries keep original versions and bytes, without implicit reference attribution", async () => {
-  const { root, version } = await fixture();
-  try {
-    const summary = `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`;
-    await mkdir(join(root, sourceSummaryDirectory(source)), { recursive: true });
-    await writeFile(join(root, summary), "Law [L1-L2]");
-    await updateSourceNavigation(root, source, version, { description: "Law", generalSummaryPath: summary, context: "general", complete: true });
-    await waive(root, version);
-    const record = (await readSourceRegistry(root)).sources[source]!;
-    assert.equal(record.navigation!.generalSummaryPath, undefined);
-    assert.deepEqual(record.navigation!.retiredSummaries![0]!.version, version);
-    assert.equal(await readFile(join(root, summary), "utf8"), "Law [L1-L2]");
-    assert.ok(!renderCorpus(await readSourceRegistry(root)).includes("GENERAL_SUMMARY.md"));
-    const checked = await checkReferences(root, [summary]);
-    assert.ok(checked.findings.some(f => f.status === "unverifiable" && /No unambiguous registered source/.test(f.reason)));
-  } finally { await rm(root, { recursive: true, force: true }); }
-});
-
-test("Python snapshots preserve current decisions and reject unregistered changed bytes", async () => {
-  const { root, version } = await fixture();
-  try {
-    await waive(root, version, true);
-    const script = `import sys,json\nfrom pathlib import Path\nsys.path.insert(0,sys.argv[2])\nfrom registry_state import save_registry_state,render_corpus\nr=Path(sys.argv[1])\nd=json.loads((r/'${registryRelative}').read_text())\ns='${source}'\nd['sources'][s]['navigation']={'description':'old'}\nsave_registry_state(r,d,{'relativePath':s,'at':'test','outcome':'failed'})\n`;
-    await promisify(execFile)("python", ["-c", script, root, resolve("resources/project-shell/tools")]);
-    let registry = await readSourceRegistry(root);
-    assert.equal(currentSummaryRequirement(registry.sources[source]!)!.decidedBy, "user");
-    assert.equal(await readFile(join(root, ".editorlm/knowledge/corpus/CORPUS_MAP.md"), "utf8"), renderCorpus(registry));
-    await writeFile(join(root, source), "replacement bytes");
-    const before = await readFile(join(root, registryRelative), "utf8");
-    await assert.rejects(promisify(execFile)("python", ["-c", script, root, resolve("resources/project-shell/tools")]), /Source changed during processing/);
-    assert.equal(await readFile(join(root, registryRelative), "utf8"), before);
-    await processBasicTextSource(root, source);
-    registry = await readSourceRegistry(root);
-    assert.equal(currentSummaryRequirement(registry.sources[source]!)?.status, "waived");
-    assert.equal(registry.sources[source]!.navigation!.complete, false);
-  } finally { await rm(root, { recursive: true, force: true }); }
-});
-
-test("managed lazy readiness and unscoped status avoid summaries and preserve user overrides", async () => {
-  const { root, version } = await fixture();
-  try {
-    const registry = await readSourceRegistry(root);
-    applyManagedSummaryRequirement(registry.sources[source]!, { packageId: "medical.il-disability", packageVersion: "1.0.0", sourceVersion: "1.0.0", sha256: version.sourceSha256 });
-    registry.sources[source]!.lastProcessed.parsedTextPath = source;
-    registry.sources[source]!.navigation!.version.canonicalTextSha256 = null;
-    publishFixtureCoverage(registry.sources[source]!);
-    await saveSourceRegistry(root, registry);
-    assert.ok((await new ManagedToolService(root, async () => {}).estimateEmbeddingTokens([source])).inputTokens > 0);
-    const status = await new ManagedToolService(root, async () => {}).sourceProcessingStatus();
-    assert.equal(status.sources[0]!.state, "complete");
-    assert.equal(status.sources[0]!.nextAction, "editorlm_embed_sources");
-    assert.equal((await loadEmbeddableSources(root))[0]!.text, "Test law\nSection 1\n");
-    const before = await readFile(join(root, registryRelative), "utf8");
-    assert.equal(await readFile(join(root, registryRelative), "utf8"), before, "embedding reads preserve the saved navigation");
-    assert.equal(await sourceComplete(root, source, (await readSourceRegistry(root)).sources[source]!), true);
-    const refreshed = await readFile(join(root, registryRelative), "utf8");
-    assert.equal(await sourceComplete(root, source, (await readSourceRegistry(root)).sources[source]!), true);
-    assert.equal(await readFile(join(root, registryRelative), "utf8"), refreshed);
-    await updateSourceNavigation(root, source, version, { summaryRequirement: policy(version, true, "required") });
-    assert.equal(await sourceComplete(root, source, registry.sources[source]!), false, "a stale managed snapshot must not overwrite a newer user decision");
-    assert.equal(await sourceComplete(root, source, (await readSourceRegistry(root)).sources[source]!), false);
-  } finally { await rm(root, { recursive: true, force: true }); }
-});
-
 test("signed identity is read without service, installed asset or writes and is injected through both registration routes", async t => {
   const { root } = await fixture();
   try {
@@ -178,7 +49,7 @@ test("signed identity is read without service, installed asset or writes and is 
     await writeFile(envelopePath, JSON.stringify(envelope));
     assert.deepEqual(await readManagedSourceIdentities(root, options), []);
     await processBasicSourcePath(root, html, options);
-    assert.equal(currentSummaryRequirement((await readSourceRegistry(root)).sources[html]!), undefined);
+    assert.equal((await readSourceRegistry(root)).sources[html]!.managedSourceIdentity, undefined);
     await writeProjectCapabilities(root, { schemaVersion: 1, hosts: ["codex"], enabled: { "medical.il-disability": { version: "1.0.0", enabledAt: new Date().toISOString() } }, pendingReload: false });
     assert.equal((await readManagedSourceIdentities(root, options)).length, 1);
     const signatures = require("../src/capabilities/signatures.js");
@@ -199,16 +70,16 @@ test("signed identity is read without service, installed asset or writes and is 
     assert.equal(identityReads, 6);
     await processBasicSourcePath(root, "sources", options);
     assert.equal(signatureChecks.mock.callCount(), 3);
-    assert.equal(currentSummaryRequirement((await readSourceRegistry(root)).sources[html]!)!.reason, "managed_source");
+    assert.equal((await readSourceRegistry(root)).sources[html]!.managedSourceIdentity!.packageId, "medical.il-disability");
     await removeBasicSourcePath(root, html);
     await processBasicSourcePath(root, html, options);
-    assert.equal(currentSummaryRequirement((await readSourceRegistry(root)).sources[html]!)!.reason, "managed_source");
+    assert.equal((await readSourceRegistry(root)).sources[html]!.managedSourceIdentity!.packageId, "medical.il-disability");
     assert.equal(await readFile(envelopePath, "utf8"), JSON.stringify(envelope));
     await writeFile(envelopePath, JSON.stringify({ ...envelope, signatureBase64: Buffer.alloc(64).toString("base64") }));
     assert.deepEqual(await readManagedSourceIdentities(root, options), []);
     await writeProjectCapabilities(root, { schemaVersion: 1, hosts: ["codex"], enabled: {}, pendingReload: false });
     await processBasicSourcePath(root, html, options);
-    assert.equal(currentSummaryRequirement((await readSourceRegistry(root)).sources[html]!)!.reason, "managed_source");
+    assert.equal((await readSourceRegistry(root)).sources[html]!.managedSourceIdentity!.packageId, "medical.il-disability");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -216,7 +87,7 @@ test("managed status checks automatically extracted bytes without mutating regis
   const { root, version } = await fixture();
   try {
     const registry = await readSourceRegistry(root);
-    applyManagedSummaryRequirement(registry.sources[source]!, { packageId: "medical.il-disability", packageVersion: "1.0.0", sourceVersion: "1.0.0", sha256: version.sourceSha256 });
+    applyManagedSourceDescription(registry.sources[source]!, { packageId: "medical.il-disability", packageVersion: "1.0.0", sourceVersion: "1.0.0", sha256: version.sourceSha256 });
     await saveSourceRegistry(root, registry);
     const before = await readFile(join(root, registryRelative), "utf8");
     const nodeFs = require("node:fs/promises");
@@ -238,14 +109,113 @@ test("managed status checks automatically extracted bytes without mutating regis
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("managed default retains an agent description while upgrading law_default identity", async () => {
+
+test("managed identity preserves an existing description without selecting a summary", async () => {
   const { root, version } = await fixture();
   try {
-    await waive(root, version);
+    await updateSourceNavigation(root, source, version, { description: "Agent description", complete: true });
     const record = (await readSourceRegistry(root)).sources[source]!;
-    const description = record.navigation!.description;
-    assert.equal(applyManagedSummaryRequirement(record, { packageId: "medical.il-disability", packageVersion: "1.0.0", sourceVersion: "1.0.0", sha256: version.sourceSha256 }), true);
-    assert.equal(record.navigation!.description, description);
-    assert.equal(record.navigation!.summaryRequirement!.reason, "managed_source");
+    assert.equal(applyManagedSourceDescription(record, { packageId: "medical.il-disability", packageVersion: "1.0.0", sourceVersion: "1.0.0", sha256: version.sourceSha256 }), true);
+    assert.equal(record.navigation!.description, "Agent description");
+    assert.equal(record.navigation!.summaryRequirement, undefined);
+    assert.equal(record.versions.v1.domains.summary.status, "not_required");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("unselected summaries do not block completion; retired waiver reports are rejected", async () => {
+  const { root, version } = await fixture();
+  try {
+    await assert.rejects(updateSourceNavigation(root, source, version, { complete: true }), /description/);
+    await assert.rejects(updateSourceNavigation(root, source, version, { summaryRequirement: { status: "waived" } }), /Unsupported/);
+    await assert.rejects(updateSourceNavigation(root, source, version, { context: "Law" }), /summary-domain approval/);
+    assert.equal((await updateSourceNavigation(root, source, version, { description: "Test law", complete: true }) as any).complete, true);
+    const status = await new ManagedToolService(root, async () => {}).sourceProcessingStatus(source);
+    assert.equal(status.sources[0]!.summarySelection!.selected, false);
+    assert.equal(status.sources[0]!.sourceState!.domains.summary.status, "not_required");
+    assert.equal((await loadEmbeddableSources(root))[0]!.text, "Test law\nSection 1\n");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("selected summary publication is approval-bound and cannot satisfy a newly widened scope", async () => {
+  const { root, version } = await fixture();
+  try {
+    const select = (id: string, scope: object) => updateSourceNavigation(root, source, version, { approval: {
+      id, domains: ["summary"], scope, contexts: [], maintainOnUpdate: false, requestQuote: "Summarize the selected source scope."
+    } });
+    await select("part", { kind: "source_locations", versionId: "v1", locations: ["[L1]"] });
+    let registry = await readSourceRegistry(root), record = registry.sources[source]!;
+    assert.equal(record.versions.v1.domains.summary.status, "pending");
+    const summaryPath = sourceSummaryDirectory(source, record) + "/GENERAL_SUMMARY.md";
+    await mkdir(join(root, summaryPath, ".."), { recursive: true });
+    await writeFile(join(root, summaryPath), "Test law [L1]\n");
+    await updateSourceNavigation(root, source, version, { description: "Law", generalSummaryPath: summaryPath, context: "Selected law", summaryComplete: true, complete: true });
+    registry = await readSourceRegistry(root);
+    assert.equal(registry.sources[source]!.versions.v1.domains.summary.status, "finished");
+    await saveSourceRegistry(root, registry);
+    assert.equal(await sourceComplete(root, source, (await readSourceRegistry(root)).sources[source]!), true);
+    await select("whole", { kind: "whole_source" });
+    record = (await readSourceRegistry(root)).sources[source]!;
+    assert.equal(record.versions.v1.domains.summary.status, "pending");
+    assert.equal(await sourceComplete(root, source, record), false);
+    assert.equal(await readFile(join(root, summaryPath), "utf8"), "Test law [L1]\n");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("unselected prior summaries are retained and cannot block a newly described source version", async () => {
+  const { root, version } = await fixture();
+  try {
+    await updateSourceNavigation(root, source, version, { approval: { id: "once", domains: ["summary"],
+      scope: { kind: "whole_source" }, contexts: [], maintainOnUpdate: false, requestQuote: "Summarize this version." } });
+    const record = (await readSourceRegistry(root)).sources[source]!;
+    const summaryPath = sourceSummaryDirectory(source, record) + "/GENERAL_SUMMARY.md";
+    await mkdir(join(root, summaryPath, ".."), { recursive: true });
+    await writeFile(join(root, summaryPath), "Original evidence [L1].\n");
+    await updateSourceNavigation(root, source, version, { description: "Original source", generalSummaryPath: summaryPath, context: "General", complete: true });
+    const before = await readFile(join(root, summaryPath));
+    await writeFile(join(root, source), "Updated original evidence.\n");
+    await processBasicTextSource(root, source);
+    const next = (await readSourceRegistry(root)).sources[source]!;
+    const current = await currentSourceVersion(root, source, next);
+    assert.equal(next.versions[next.currentVersion].domains.summary.status, "not_required");
+    assert.equal((await updateSourceNavigation(root, source, current, { description: "Updated source", complete: true }) as any).complete, true);
+    assert.deepEqual(await readFile(join(root, summaryPath)), before);
+    const retained = (await readSourceRegistry(root)).sources[source]!.navigation!;
+    assert.equal(retained.generalSummaryPath, summaryPath);
+    assert.equal(retained.summaryPublication!.version.versionId, "v1");
+    assert.equal(retained.summaryVersion!.versionId, "v1");
+    assert.equal((await checkReferences(root, [summaryPath])).findings[0]!.status, "stale");
+    assert.equal((await readCorpusProcessingStatus(root)).processedSources, 1);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("maintained bounded summary awaits explicit mapping and Python derives the same selection", async () => {
+  const { root, version } = await fixture();
+  try {
+    await updateSourceNavigation(root, source, version, { approval: { id: "bounded", domains: ["summary"],
+      scope: { kind: "source_locations", versionId: "v1", locations: ["[L1]"] }, contexts: [], maintainOnUpdate: true, requestQuote: "Maintain a summary of this selected passage." } });
+    await writeFile(join(root, source), "A new first line.\nPrior passage moved.\n");
+    await processBasicTextSource(root, source);
+    let status = (await new ManagedToolService(root, async () => {}).sourceProcessingStatus(source)).sources[0]!;
+    assert.equal(status.summarySelection!.selected, false);
+    assert.equal(status.summarySelection!.requiresScopeMapping, true);
+    assert.deepEqual(status.agentMaintenance!.tasks, [{ domain: "summary", approvalId: "bounded", nextAction: "propose_scope_mapping" }]);
+    const registry = await readSourceRegistry(root), record = registry.sources[source]!;
+    const script = `import sys,json
+sys.path.insert(0,sys.argv[1])
+from source_state import selected_summary_approvals,summary_approvals,valid_source_approval
+r=json.loads(sys.argv[2]);source=sys.argv[3]
+assert valid_source_approval(r['approvals']['bounded'])
+assert not valid_source_approval(dict(r['approvals']['bounded'],approvedVersionId='invalid'))
+print(json.dumps(dict(selected=selected_summary_approvals(r['sources'][source],r['approvals']),mapped=summary_approvals(r['sources'][source],r['approvals'])[0]['requiresScopeMapping'])))`;
+    const result = await promisify(execFile)("python", ["-B", "-c", script, resolve("resources/project-shell/tools"), JSON.stringify(registry), source]);
+    assert.deepEqual(JSON.parse(result.stdout), { selected: [], mapped: true });
+    await updateSourceNavigation(root, source, await currentSourceVersion(root, source, record), { approval: { id: "mapped", domains: ["summary"],
+      scope: { kind: "source_locations", versionId: "v2", locations: ["[L2]"] }, contexts: [], maintainOnUpdate: true,
+      replacesApprovalIds: ["bounded"], requestQuote: "Maintain the corresponding passage now on line 2." } });
+    status = (await new ManagedToolService(root, async () => {}).sourceProcessingStatus(source)).sources[0]!;
+    assert.equal(status.summarySelection!.selected, true);
+    assert.equal(status.summarySelection!.requiresScopeMapping, false);
+    assert.equal(status.sourceState!.domains.summary.status, "pending");
+    assert.deepEqual(status.summarySelection!.approvalIds, ["mapped"]);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

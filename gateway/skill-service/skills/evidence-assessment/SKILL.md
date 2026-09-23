@@ -12,7 +12,7 @@ Identify material evidence gaps relevant to the Project Subject and current task
 1. Source content left unresolved during processing.
 2. Referenced originals missing from the corpus.
 
-Medical summaries record gaps and proposed examinations under their topics. This skill provides a separate detailed assessment when requested; use those entries for navigation and verify them against the sources.
+If relevant gap findings or proposed examinations are recorded in an existing document, use them for navigation and verify them against the sources. This skill provides a separate detailed assessment when requested.
 
 ## Expected document
 

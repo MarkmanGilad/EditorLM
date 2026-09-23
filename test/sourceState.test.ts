@@ -98,7 +98,7 @@ print(json.dumps(r))`;
 });
 
 
-test("conversation handoff derives pending maintenance without broadening scopes or reviving waived work", async () => {
+test("conversation handoff derives pending maintenance without broadening scopes or reviving completed work", async () => {
   const { agentMaintenanceTasks } = await import("../src/shared/sourceState.js");
   const record = createSourceLifecycle(a);
   const whole: SourceApproval = { sourceId: record.sourceId, domains: ["summary"], scope: { kind: "whole_source" },
@@ -106,18 +106,20 @@ test("conversation handoff derives pending maintenance without broadening scopes
   const bounded: SourceApproval = { ...whole, domains: ["completion"], scope: { kind: "source_locations", versionId: "v1", locations: ["page[3]"] } };
   record.maintenance.approvalRefs = { summary: ["whole", "missing"], completion: ["bounded", "once"] };
   const approvals = { whole, bounded, once: { ...bounded, maintainOnUpdate: false } };
+  publishDomainState(record, sourceRevision(record), "summary", { status: "pending", note: "Selected summary is pending." });
   assert.deepEqual(agentMaintenanceTasks(record, approvals), [
     { domain: "completion", approvalId: "bounded", nextAction: "read_approved_scope" },
     { domain: "summary", approvalId: "whole", nextAction: "read_approved_scope" },
   ]);
   advanceSourceVersion(record, b);
+  publishDomainState(record, sourceRevision(record), "summary", { status: "pending", note: "Selected summary is pending." });
   const before = JSON.stringify(record);
   assert.deepEqual(agentMaintenanceTasks(record, approvals), [
     { domain: "completion", approvalId: "bounded", nextAction: "propose_scope_mapping" },
     { domain: "summary", approvalId: "whole", nextAction: "read_approved_scope" },
   ]);
   assert.equal(JSON.stringify(record), before);
-  publishDomainState(record, sourceRevision(record), "summary", { status: "not_required", note: "User waiver" });
+  publishDomainState(record, sourceRevision(record), "summary", { status: "finished", note: "Selected summary is current" });
   publishDomainState(record, sourceRevision(record), "completion", { status: "finished", note: "Reviewed" });
   assert.deepEqual(agentMaintenanceTasks(record, approvals), []);
 });

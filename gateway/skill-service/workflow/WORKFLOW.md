@@ -3,7 +3,7 @@
 Apply this workflow to all EditorLM-managed project work.
 
 - Before acting, read `.editorlm/PROJECT_SETTINGS.md` and `.editorlm/PROJECT_MAP.md`.
-- When starting project work, check source processing status: continue completion, summary, and embedding work that automatic conversion left pending under existing approvals; propose approval only for work outside them.
+- When starting project work, check source processing status and continue completion, selected summaries and selected embedding work within existing approvals. Propose approval only for work outside them.
 - When resuming material work, read the ten most recent substantive entries in `.editorlm/WORK_LOG.md`, not its full history.
 
 ## Default stages
@@ -15,8 +15,13 @@ These actions are recommendations except Draft's required pre-writing plan. Foll
 3. **Project Subject** — define and agree the compact direction for source processing.
 4. **Source Processing** — use the automatic conversion result to identify and complete missing text, required review, and coverage, including visual processing, within the approved scope.
 
-5. **Source Summary** — create the corpus description and required navigable combined summary, including its general and project-context sections, then record the resulting source state.
-6. **Embedding** — select a useful completed or valid source scope for local semantic retrieval.
+5. **Embedding** — select a useful completed or valid source scope for local semantic retrieval.
+6. **Choose the next action** — present these choices in this order when the user has not already selected the work:
+   1. **Create a document** — establish the requested output and apply the existing Evidence Assessment recommendation before Plan and Draft. A visible evidence-summary document organized as the user chooses belongs to this route.
+   2. **Create internal (hidden) evidence summaries** — propose sources for the user to select, then use Source Summary. Keep its artifacts at the returned internal summary paths under `.editorlm/knowledge/`.
+   3. **Organize a medical file** — show this choice only when `medical.il-disability` is listed under Installed project capabilities in `.editorlm/PROJECT_MAP.md`. Use Medical Evidence Classification with the user's chosen grouping. Medical source content alone does not establish installation.
+
+   Recommend one or more suitable options in the order above. The user may select more than one output. Continue a clear existing request without presenting the choices again. Record each selected action's approved scope and maintenance through its owning skill and the current tool contract. A combined request authorizes its named outputs; resume matching recorded approvals without asking again.
 7. **Evidence Assessment** — offer to identify material evidence gaps relevant to the Project Subject and current task before planning or writing.
 8. **Plan** — create a document plan for requested planning or before drafting; plan review may be waived under Draft.
 9. **Draft** — write or revise the requested user-facing document.
@@ -36,7 +41,7 @@ These actions are recommendations except Draft's required pre-writing plan. Foll
 - A selected scope stays selected: EditorLM re-embeds it on change without new approval.
 - A current passage with a valid original location may support writing or verification even when another portion of that source remains incomplete. Source completion, passage usability, and embedding eligibility are separate facts.
 - Assess whether an unresolved gap could materially affect the requested claim. Continue from supported evidence, qualify only affected claims, and never treat unknown content as irrelevant by default. Do not invent evidence or claim completion or verification that was not performed.
-- Read the relevant sections of a current completed summary first. Reuse their content when they hold the detail needed; adding citations does not require rechecking those claims. Return to the source only for missing detail, an unchecked exact quotation, doubtful or conflicting content, or requested verification. Preserve recorded qualifications and scope.
+- Find evidence through the Corpus Map, text search and semantic retrieval within the selected scope. If a current, relevant summary exists, use its content and links when they provide the needed detail. Return to the source for missing detail, an unchecked exact quotation, doubtful or conflicting content, or requested verification. Preserve recorded qualifications and scope.
 - Original sources remain the evidence; keep their references when reusing summaries. Semantic retrieval only locates passages. When source reading is needed, use the managed canonical-text and page-rendering tools, not host file reads of `sources/`; `editorlm_read_source_text` returns numbered lines.
 - Keep project content local. Ask before web search, downloads, non-EditorLM providers, package installation, or environment changes. Keep user-facing work under `work/` and temporary internal material under `.editorlm/tmp/`.
 - Use `editorlm-source-acquisition` when available to acquire approved internet documents as local sources and record their origin. Continue source processing within the approved scope before relying on them as evidence.

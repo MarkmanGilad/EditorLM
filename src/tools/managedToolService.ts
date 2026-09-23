@@ -33,7 +33,7 @@ import { readProjectSettings } from "../core/projectSettings.js";
 import { validateOcrLanguages } from "../core/languages.js";
 import { readSourceText, getSourceLineMetadata, correctDirectSourceText, type SourceLineMetadataRequest, type SourceTextRequest } from "../sources/sourceText.js";
 import { sourceSummaryDirectory, inspectSourceReadiness, refreshSourceReadiness } from "../sources/sourceRegistry.js";
-import { currentSummaryRequirement, summaryWaived, type SummaryRequirement } from "../sources/summaryPolicy.js";
+import { selectedSummaryApprovals, summaryApprovals } from "../shared/sourceState.js";
 import { checkReferences } from "../sources/referenceChecker.js";
 import { assertDeliveryMarkdown } from "../shared/markdownReferences.js";
 import { safeProjectFile } from "../sources/sourceRegistry.js";
@@ -67,7 +67,7 @@ export interface SourceStatusItem {
   canonicalText?: { usable: boolean; version?: SourceVersion; verification: "not_assessed"; reviewState?: Awaited<ReturnType<typeof inspectCanonicalTextReadiness>>["reviewState"] };
   path: string; physicalPaths?: string[]; format?: string; state: string;
   unresolvedPages?: number | null; supersededCorrection?: unknown; coverage?: unknown;
-  locationMapSha256?: string | null; version?: SourceVersion; summaryRequirement?: SummaryRequirement;
+  locationMapSha256?: string | null; version?: SourceVersion; summarySelection?: { selected: boolean; approvalIds: string[]; wholeSource: boolean; requiresScopeMapping: boolean };
   refreshError?: string; errorCode?: string; error?: string; nextAction?: string;
   nextActionArgs?: Record<string, unknown>; record?: RegistryRecord;
   summaryPaths?: { combined?: string; contexts?: string }; refreshChanges?: string[];
@@ -153,11 +153,11 @@ export class ManagedToolService {
             if (result.refreshError) item.refreshError = result.refreshError;
             item.refreshChanges = result.changed ? Object.keys(result.record).filter(key => JSON.stringify(before[key]) !== JSON.stringify(result.record[key])) : [];
           } catch {
-            evaluated = await inspectSourceReadiness(this.projectRoot, item.path, record, Boolean(selected));
+            evaluated = await inspectSourceReadiness(this.projectRoot, item.path, record, Boolean(selected), false, registry.approvals);
             item.refreshError = "Source readiness refresh failed; the returned readiness is a read-only calculation.";
             item.refreshChanges = [];
           }
-        } else evaluated = await inspectSourceReadiness(this.projectRoot, item.path, record, Boolean(selected));
+        } else evaluated = await inspectSourceReadiness(this.projectRoot, item.path, record, Boolean(selected), false, registry.approvals);
         record = evaluated.record;
         item.sourceState = sourceStateSnapshot(record as RegistryRecord & SourceLifecycle);
         const textReadiness = await inspectCanonicalTextReadiness(this.projectRoot, item.path, record).catch(() => undefined);
@@ -169,7 +169,7 @@ export class ManagedToolService {
           item.record = record;
           item.approvals = Object.fromEntries(Object.entries(registry.approvals).filter(([, approval]) => approval.sourceId === record!.sourceId));
           item.maintenanceScopes = Object.fromEntries(sourceDomains.map(domain => [domain, maintenanceApprovals(record as RegistryRecord & SourceLifecycle, registry.approvals, domain)]));
-          item.summaryPaths = summaryWaived(record) ? {} : { combined: `${sourceSummaryDirectory(item.path, record)}/GENERAL_SUMMARY.md`, contexts: `${sourceSummaryDirectory(item.path, record)}/contexts/<id>.md` };
+          item.summaryPaths = { combined: `${sourceSummaryDirectory(item.path, record)}/GENERAL_SUMMARY.md`, contexts: `${sourceSummaryDirectory(item.path, record)}/contexts/<id>.md` };
         }
         item.format = record.format;
         const outdatedHtml = record.format === "html" && record.lastProcessed?.coverage
@@ -182,10 +182,10 @@ export class ManagedToolService {
         if (expected && (!item.version || sourceVersionMismatch(record, item.version)) && item.state !== "processing") {
           item.state = "stale";
           item.nextAction = isDirectTextSourcePath(item.path)
-            ? "Re-register the changed source, then check its current summary policy and report with editorlm_update_source_record."
+            ? "Re-register the changed source, then check its current selected work and report with editorlm_update_source_record."
             : getSourceFormat(item.path) === "image"
-              ? "Reprocess the changed image with editorlm_start_source_ocr, then check its current summary policy."
-              : "Reprocess the changed source with editorlm_extract_source or editorlm_start_source_ocr, then check its current summary policy.";
+              ? "Reprocess the changed image with editorlm_start_source_ocr, then check its current selected work."
+              : "Reprocess the changed source with editorlm_extract_source or editorlm_start_source_ocr, then check its current selected work.";
         } else if (!currentXlsxInventoryBinding(record, item.path) && item.state !== "processing") {
           item.state = "partial";
           item.nextAction = "Re-extract this XLSX source with editorlm_extract_source to rebuild its current visual inventory before reporting completion or submitting coverage.";
@@ -214,14 +214,16 @@ export class ManagedToolService {
           && !item.nextAction && item.state !== "processing") {
           const complete = evaluated.complete;
           item.state = complete ? "complete" : "canonically_complete";
+          const summaryScopes = selectedSummaryApprovals(record as any, registry.approvals);
           item.nextAction = complete ? "editorlm_embed_sources"
-            : summaryWaived(record)
-              ? currentSummaryRequirement(record)?.reason === "managed_source"
-                ? "Check this source with editorlm_get_source_processing_status using source to reconcile managed readiness; no summary is required."
-                : "Check canonical readiness and report a current description, version and complete with editorlm_update_source_record; no summary is required."
-              : "Read the canonical text and finish or recheck the combined summary and description; report with editorlm_update_source_record.";
+            : summaryScopes.some(item => !item.approval.contexts.length)
+              ? "Read the canonical text and complete the selected summary scope and source description; report with editorlm_update_source_record."
+              : "Read enough current canonical text to record a source description, then report completion with editorlm_update_source_record.";
         }
-        item.summaryRequirement = currentSummaryRequirement(record);
+        const selectedSummaries = selectedSummaryApprovals(record as any, registry.approvals);
+        item.summarySelection = { selected: selectedSummaries.length > 0, approvalIds: selectedSummaries.map(item => item.id),
+          wholeSource: selectedSummaries.some(item => item.approval.scope.kind === "whole_source" && !item.approval.contexts.length),
+          requiresScopeMapping: summaryApprovals(record as any, registry.approvals).some(item => item.requiresScopeMapping) };
         if (record.relocationRecovery) {
           item.state = "processing_recovery_needed";
           item.errorCode = "source_artifacts_need_recovery";

@@ -192,7 +192,7 @@ for (const host of ['codex', 'claude-code'] as const) {
           assert.doesNotMatch(JSON.stringify(tool), /â€|Ã|Â|\uFFFD/);
         }
         const description = (name: string) => listed.result.tools.find((tool: any) => tool.name === name).description;
-        assert.match(description('editorlm_update_source_record'), /contexts contains registered context-summary IDs, \[\] for combined, never a label/);
+        assert.match(description('editorlm_update_source_record'), /contexts contains context-summary IDs, \[\] for combined, never a label/);
         assert.match(description('editorlm_update_source_record'), /acquisition may stand alone/);
         assert.match(description('editorlm_submit_source_page_review'), /every decision needs note/);
         assert.match(description('editorlm_submit_source_page_review'), /max 16000/);
@@ -228,7 +228,7 @@ for (const host of ['codex', 'claude-code'] as const) {
           measure('references', refs);
         }
         assert.equal(cores.size, 14);
-        assert.equal(referenceBodies.size, 7);
+        assert.equal(referenceBodies.size, 8);
         t.diagnostic(JSON.stringify({ host, measurement: 'complete JSON-RPC response including native host representation', measurements }));
       } finally { encoder.free(); }
     } finally {

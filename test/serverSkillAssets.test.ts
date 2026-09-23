@@ -11,16 +11,31 @@ import { initializeTestProject as initializeProject } from "./projectFixture.js"
 test("approved production cores and references have one canonical file and no automatic append catalog", async () => {
   const manifest = JSON.parse(await readFile("gateway/skill-service/manifest.json", "utf8"));
   assert.equal(Object.keys(manifest.skills).length, 14);
-  assert.equal(Object.keys(manifest.references).length, 7);
+  assert.equal(Object.keys(manifest.references).length, 8);
   assert.equal(manifest.projectToolGuide, undefined);
+  const specification = (await readFile("Docs/Corrections/10A_Exact_Managed_Skill_Changes.md", "utf8")).replace(/\r\n/g, "\n");
+  const edits = [...specification.matchAll(/### 2\.\d+ [^\n]+\n\nTarget: `([^`]+)`\n\nBefore:\n```markdown\n([\s\S]*?)\n```\n\nAfter:\n```markdown\n([\s\S]*?)\n```/g)];
+  assert.equal(edits.length, 36);
+  const expectedBody = async (relative: string) => {
+    if (relative === "shared-references/medical-regulation-matching.md") {
+      return /## 3\. New shared regulation reference[\s\S]*?```markdown\n([\s\S]*?)\n```/.exec(specification)![1] + "\n";
+    }
+    let body = (await readFile(join("Docs/Corrections/06_Skill_Delivery", relative), "utf8")).replace(/\r\n/g, "\n");
+    for (const [, target, before, after] of edits) if (target === `gateway/skill-service/${relative}`) {
+      assert.equal(body.split(before!).length, 2, target);
+      body = body.replace(before!, after!);
+    }
+    return body;
+  };
+  assert.equal(await readFile("gateway/skill-service/workflow/WORKFLOW.md", "utf8"), await expectedBody("workflow/WORKFLOW.md"));
   for (const entry of Object.values(manifest.skills) as any[]) {
     const relative = `skills/${entry.directory}/SKILL.md`;
-    assert.deepEqual(await readFile(join("gateway/skill-service", relative)), await readFile(join("Docs/Corrections/06_Skill_Delivery", relative)));
+    assert.equal((await readFile(join("gateway/skill-service", relative), "utf8")).replace(/\r\n/g, "\n"), await expectedBody(relative));
     assert.ok(entry.references);
     assert.equal(entry.includedReferences, undefined);
   }
   for (const entry of Object.values(manifest.references) as any[]) {
-    assert.deepEqual(await readFile(join("gateway/skill-service", entry.file)), await readFile(join("Docs/Corrections/06_Skill_Delivery", entry.file)));
+    assert.equal((await readFile(join("gateway/skill-service", entry.file), "utf8")).replace(/\r\n/g, "\n"), await expectedBody(entry.file));
   }
 });
 

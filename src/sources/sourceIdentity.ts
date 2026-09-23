@@ -7,7 +7,6 @@ import { existingProjectPath } from "../shared/projectPaths.js";
 import { fileSha256, readSourceRegistry, safeProjectFile, saveSourceRegistry, sourceSummaryDirectory, withRegistryLock, RegistryError, type RegistryRecord, type SourceRegistry } from "./sourceRegistry.js";
 import { relocateRegisteredIndexSources } from "../embedding/indexIdentity.js";
 import { advanceSourceVersion, createSourceLifecycle, sourceRevision } from "../shared/sourceState.js";
-import { summaryWaived } from "./summaryPolicy.js";
 
 /** Reconcile a complete, settled inventory of evidence paths, not watcher event
  * order. Call before registering new paths. Does not process source contents. */
@@ -165,7 +164,7 @@ export async function resolveSourceIdentity(root: string, source: string, input:
         record.summaryDirectory ??= sourceSummaryDirectory(selected.lastPath, record);
         record.sourceSha256 = hash;
         record.format = getSourceFormat(source);
-        advanceSourceVersion(record as any, hash, summaryWaived(record));
+        advanceSourceVersion(record as any, hash);
       }
       delete registry.deletedSources[decision.selectedSourceId];
       if (registry.sources[selected.lastPath]?.sourceId === decision.selectedSourceId) delete registry.sources[selected.lastPath];

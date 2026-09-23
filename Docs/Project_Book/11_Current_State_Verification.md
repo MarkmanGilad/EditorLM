@@ -18,12 +18,14 @@ This chapter records why the book can be used as the current-state entry point: 
 
 ## Verified snapshot
 
+Correction 10 is applied locally (catalog 164, workflow 1.0.27): summaries follow explicit selection. Automated checks, completed Osmo/four-case small-file acceptance and the retained Osmo coverage limitation are recorded in [10B](../Corrections/10B_Implementation_Verification.md). This is not a deployed client/service release.
+
 Client 2.5.3/catalog 162 implement lean source summaries and shared link lookup. Local checks, authenticated production acceptance and Windows publication are recorded in [07 verification](../Corrections/07_Implementation_Verification.md). The previously installed client remains 2.5.1 until the user installs the replacement. Historical release evidence remains below.
 
 | Fact | Current evidence |
 | --- | --- |
 | Extension version | `package.json` = 2.5.15; matching Windows/macOS tool-contract correction candidates packaged and archive-verified; live-host/compaction and native installation acceptance pending |
-| Managed skill catalog | `gateway/skill-service/manifest.json`: catalog 163, workflow 1.0.26, fourteen cores and seven explicit references; catalog, workflow and cores require client 2.4.5; Tool Guide retired |
+| Managed skill catalog | `gateway/skill-service/manifest.json`: local catalog 164, workflow 1.0.27, fourteen cores and eight explicit references; catalog, workflow and cores require client 2.5.17; Tool Guide retired |
 | Managed skills | `gateway/skill-service/skills/`: corpus, document-review, draft, embedding, evidence-assessment, evidence-packet, finalize, medical-committee-argument, medical-evidence-classification, plan, project-subject, source-acquisition, source-processing, source-summary |
 | MCP surface | `src/mcp/server.ts`: 25 `editorlm_*` tools plus `get_skill`, `get_skill_reference`, `get_project_workflow`, `semantic_search_sources`, and optional `search_impairment_schedule` — 30 with medical, 29 without |
 | Managed Python tools | 25 files under `resources/project-shell/tools/` |

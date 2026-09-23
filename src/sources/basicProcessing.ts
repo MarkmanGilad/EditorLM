@@ -11,7 +11,7 @@ import * as path from "node:path";
 import type { Dirent } from "node:fs";
 import { textLines } from "../shared/textLines.js";
 import { readManagedSourceIdentities, type SourceRegistrationOptions } from "../capabilities/managedSourceIdentities.js";
-import { applyManagedSummaryRequirement, summaryWaived, type ManagedSourceIdentity } from "./summaryPolicy.js";
+import { applyManagedSourceDescription, type ManagedSourceIdentity } from "./summaryPolicy.js";
 
 import { getSourceFormat, isDirectTextSourcePath, isRegisterableSourcePath, type SourceFormat } from "../shared/sourceFormats.js";
 import { canonicalEvidenceSourcePath, isEvidenceSourcePath, readProjectLayoutVersion, type ProjectLayoutVersion } from "../core/projectLayout.js";
@@ -165,7 +165,7 @@ async function processBasicTextSourceAttempt(
       && existingProcessed.sourceSha256 === existing.sourceSha256
       && existingProcessed.sourceSizeBytes === sourceStats.size
       && Math.abs(existingProcessed.sourceModifiedAtMs - sourceStats.mtimeMs) < 1) {
-      if (identities.some(identity => applyManagedSummaryRequirement(existing, identity))) await persistRegistration(() => saveSourceRegistry(projectRoot, registry));
+      if (identities.some(identity => applyManagedSourceDescription(existing, identity))) await persistRegistration(() => saveSourceRegistry(projectRoot, registry));
       return { outcome: "processed", relativePath };
     }
     if (stabilityError) throw stabilityError;
@@ -179,7 +179,7 @@ async function processBasicTextSourceAttempt(
     if (existing && existingProcessed
       && existing.sourceSha256 === sourceSha256
       && existingProcessed.sourceSha256 === sourceSha256) {
-      const policyChanged = identities.some(identity => applyManagedSummaryRequirement(existing, identity));
+      const policyChanged = identities.some(identity => applyManagedSourceDescription(existing, identity));
       const recovering = existing.lastAttempt.outcome === "failed";
       if (policyChanged || recovering || existingProcessed.sourceModifiedAtMs !== sourceStats.mtimeMs || existingProcessed.sourceSizeBytes !== sourceStats.size) {
         existingProcessed.sourceModifiedAtMs = sourceStats.mtimeMs;
@@ -243,12 +243,12 @@ async function processBasicTextSourceAttempt(
       lastAttempt: { at: now, outcome: "processed" },
       ...(supersededCorrection ? { supersededCorrection } : {}),
     };
-    advanceSourceVersion(registry.sources[relativePath] as any, sourceSha256, summaryWaived(registry.sources[relativePath]!));
+    advanceSourceVersion(registry.sources[relativePath] as any, sourceSha256);
     if (supersededCorrection && registry.sources[relativePath].navigation) {
       registry.sources[relativePath].navigation.complete = false;
       registry.sources[relativePath].navigation.stale = true;
     }
-    for (const identity of identities) applyManagedSummaryRequirement(registry.sources[relativePath]!, identity);
+    for (const identity of identities) applyManagedSourceDescription(registry.sources[relativePath]!, identity);
     const refreshError = await writeProcessingState(registryPath, logPath, registry, {
       at: now,
       relativePath,
@@ -284,7 +284,7 @@ async function processBasicTextSourceAttempt(
       },
     };
     const failed = registry.sources[relativePath]!;
-    advanceSourceVersion(failed as any, failed.sourceSha256, summaryWaived(failed));
+    advanceSourceVersion(failed as any, failed.sourceSha256);
     publishDomainState(failed as any, sourceRevision(failed as any), "extraction", { status: "failed", note: String(failed.lastAttempt.error).slice(0, 4000) });
     const refreshError = await writeProcessingState(registryPath, logPath, registry, {
       at: now,

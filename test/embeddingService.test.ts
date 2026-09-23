@@ -1,3 +1,4 @@
+import { selectFixtureSummary } from "./summaryFixture.js";
 import { publishFixtureCoverage } from "./coverageFixture.js";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
 import { processBasicTextSource, processExistingBasicTextSources } from "../src/sources/basicProcessing.js";
@@ -55,6 +56,7 @@ test("PDF vector proposals travel with eligible search results and deferred prop
       const folder = sourceSummaryDirectory(source), summary = folder + '/GENERAL_SUMMARY.md';
       await mkdir(path.join(root, folder), { recursive: true });
       await writeFile(path.join(root, summary), `# Fixture\n\nAlpha evidence text. Vector drawing not reviewed. [L1-L${record.lastProcessed.lineCount}]\n`);
+      await selectFixtureSummary(root, source);
       await updateSourceNavigation(root, source, await currentSourceVersion(root, source, record), {
         description: 'Alpha evidence with optional vector drawing', context: 'general', generalSummaryPath: summary, complete: true });
     };
@@ -1196,6 +1198,7 @@ async function reportFixtureSource(root: string, relative: string): Promise<void
   const generalSummaryPath = `${sourceSummaryDirectory(relative)}/GENERAL_SUMMARY.md`;
   await mkdir(path.dirname(path.join(root, generalSummaryPath)), { recursive: true });
   await writeFile(path.join(root, generalSummaryPath), "General fixture summary. [L1]");
+  await selectFixtureSummary(root, relative);
   await updateSourceNavigation(root, relative, version, { description: "Fixture source", generalSummaryPath, context: "fixture context", complete: true });
 }
 

@@ -233,7 +233,8 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
   assert.match(render.description, /up to ten current-source pages/);
   assert.match(render.inputSchema.properties.review_element_id.description, /retained evidence without Office/);
   assert.match(listedTool("editorlm_get_source_review_queue").inputSchema.properties.view.description, /work excludes resolved decisions.*history returns resolved decisions/);
-  assert.match(toolJson("editorlm_update_source_record"), /summaryRequirement/);
+  assert.doesNotMatch(toolJson("editorlm_update_source_record"), /summaryRequirement/);
+  assert.match(toolJson("editorlm_update_source_record"), /Summary selection is an applicable approval with domains including summary/);
   assert.match(toolJson("editorlm_embed_sources"), /Reuses vectors for identical text and model.*recomputes changed chunks/);
   for (const field of ["reviewState", "reviewSuggestions", "sourceRevision", "sourcePath", "approved_locations_only", "missing_current_chunks", "no_eligible_candidates", "searchedSourcePaths", "excludedSources"]) {
     assert.ok(toolJson("semantic_search_sources").includes(field), `Missing search contract: ${field}`);
@@ -442,9 +443,9 @@ test("managed skills preserve the OCR recovery, later visual-review, and finaliz
   const finalize = await readFile("gateway/skill-service/skills/finalize/SKILL.md", "utf8");
   assert.match(sourceProcessing, /Do not resubmit a source that is queued or processing/);
   assert.match(sourceProcessing, /before proposing it, check whether a decision already exists/);
-  assert.match(sourceProcessing, /For each ready source, continue to Source Summary/);
-  assert.match(sourceSummary, /Check `navigation.summaryRequirement` first/);
-  assert.match(sourceSummary, /valid waiver requires only the corpus description/);
+  assert.match(sourceProcessing, /Use Source Summary for an approved summary scope/);
+  assert.match(sourceSummary, /Use this skill for the internal evidence summaries the user selected/);
+  assert.match(sourceSummary, /domains` including `summary`/);
   assert.match(sourceSummary, /Embedding selection belongs to Embedding/);
   assert.match(sourceSummary, /descriptive Markdown heading in source order/);
   assert.match(sourceSummary, /Include all initially known contexts without repeating the source map or the same content/);

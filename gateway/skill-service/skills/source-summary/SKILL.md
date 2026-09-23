@@ -1,13 +1,18 @@
 ---
 name: source-summary
-description: Create one navigable, context-aware source summary and a concise corpus description from current canonical text.
+description: Create or refresh selected internal source summaries from current canonical text, with navigable structure, context and a concise corpus description.
 ---
 
 # Source Summary
 
+## Selected scope
+
+- Use this skill for the internal evidence summaries the user selected. If the sources are not specified, propose a useful scope and obtain the user's choice.
+- Record the selected source scope and contexts through `editorlm_update_source_record.fields.approval` with `domains` including `summary`, the user's maintenance choice and request quote. Reuse a matching recorded approval. Keep the artifacts at the returned internal summary paths under `.editorlm/knowledge/`.
+
 ## Expected outputs
 
-- **Corpus description:** Write two or three sentences explaining what the source is about. This is the short summary shown in the corpus for meaningful source selection and search.
+- **Corpus description:** Reuse the current accurate two- or three-sentence description or update it from the canonical text read for the selected summary. It supports meaningful source selection and search.
 - **`GENERAL_SUMMARY.md`:** Create the initial combined source-summary document with three parts:
   1. **Document structure:** Put a compact, linked table of contents first. Give each meaningful chapter, witness, or equivalent division a descriptive Markdown heading in source order.
   2. **General summary:** Map the source's structure and locations, with a brief description of each division. Leave detailed content to the context summary.
@@ -28,13 +33,9 @@ description: Create one navigable, context-aware source summary and a concise co
 - If the item remains unclear, load `source.resolve-unclear`. Keep the gap visible; do not guess, conceal it, or wait for a later writing task.
 - **Stale summary:** when the source or its canonical text changes, the registry marks the combined summary and every context summary `stale`. Start from the existing summary and keep content and structure that remain accurate; refresh the rest against the current canonical text, including every `[L…]` reference and the version header, then register, check and record it as under `Record the result`. A summary refresh alone does not authorize updating an existing work document, including `MEDICAL_EVIDENCE.md`. Never repair only a summary when the canonical text itself needs correction.
 
-## Exceptions
+## Selected medical outputs
 
-- **Law or regulation:** A valid waiver requires only the corpus description. It does not waive other source obligations.
-  - Check `navigation.summaryRequirement` first and respect current user decisions. Classify only actual law or regulation text from canonical passages, not filenames; uncertainty leaves the summary required.
-  - Record an agent waiver through `editorlm_update_source_record` as `summaryRequirement` with `status: "waived"`, `decidedBy: "agent"`, `reason: "law_default"`, an explanation, and `classification: {version, lineRanges}`. Reassess this content-based waiver when the source changes.
-  - An explicit summary request revokes the waiver: record `status: "required"`, `decidedBy: "user"`, `reason: "user_decision"`, an explanation and the exact `userRequestQuote`, then summarize.
-- **Approved medical task:** Load `medical-evidence-classification` and update `work/MEDICAL_EVIDENCE.md` alongside the source summary, using the user's chosen grouping. If not yet specified, ask for the grouping before organizing evidence; source summarization can continue. Keep `GENERAL_SUMMARY.md` as a source map; detailed medical content belongs in `MEDICAL_EVIDENCE.md`. This document is the medical-context output: in `GENERAL_SUMMARY.md`, add a `## Medical evidence index` link with the target `../../../../work/MEDICAL_EVIDENCE.md`; the classification skill records the reciprocal path in a hidden comment. Do not create an additional medical context section or `contexts/<id>.md`; preserve any existing one and add the evidence document alongside it. The record's `context: "Medical evidence classification"` label does not prescribe grouping by impairment. A genuinely non-medical later context still uses `contexts/<id>.md`. Medical sources alone do not activate this task. The summary document `work/MEDICAL_SUMMARY.md` follows classification under the classification skill's rules.
+- **Source summaries and medical classification selected together:** Use `editorlm-medical-evidence-classification` for `work/MEDICAL_EVIDENCE.md` with the user's chosen grouping. Ask for grouping if needed; source summarization can continue. Keep `GENERAL_SUMMARY.md` as a source map and the detailed medical context in `MEDICAL_EVIDENCE.md`. Link the source summary's `## Medical evidence index` to `../../../../work/MEDICAL_EVIDENCE.md`; classification records the reciprocal hidden link. Preserve any existing medical-context summary. The record's `context: "Medical evidence classification"` label does not prescribe grouping by impairment. A genuinely non-medical later context still uses `contexts/<id>.md`. Create an integrated medical summary when that output is selected, under the classification skill's summary route.
 
 ## Record the result
 

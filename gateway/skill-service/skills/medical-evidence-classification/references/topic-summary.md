@@ -2,7 +2,7 @@
 
 ## 1. Purpose and output
 
-- Create `work/MEDICAL_SUMMARY.md`: an integrated medical summary of each topic in the parent document, `work/MEDICAL_EVIDENCE.md`.
+- When the user selects this output, create or update `work/MEDICAL_SUMMARY.md`: an integrated medical summary of each topic in the parent document, `work/MEDICAL_EVIDENCE.md`.
 - Keep the parent's topic division and order. Summarize the evidence, missing evidence and proposed examinations under each topic. Add relevant regulations only when the Project Subject or request includes statutory assessment.
 
 ## 2. Document structure
@@ -26,13 +26,7 @@ Omit inapplicable fields. Attribute documented diagnoses and previously determin
 
 ## 4. Regulation lookup
 
-When the Project Subject or request includes statutory assessment, match provisions with `search_impairment_schedule`; keep the parent's grouping and reuse its current verified matches. Give each documented impairment its own candidate provision, never merge separate impairments, and mark an impairment without a candidate **to complete**. Verify a candidate against its full section and original wording, quote legal wording only from the returned source text, and link the provision only with the link the lookup returns. When structured lookup is empty or ambiguous, use `semantic_search_sources` scoped to the registered regulations copy as navigation and verify the candidate the same way. The schedule of the National Insurance work-injury regulations also applies in income-tax and general-disability medical committees; for Ministry of Defense work, label it an analogy unless a dedicated schedule exists. Keep the exact `provision_id` in a hidden Markdown comment beside the provision link so the match can be refreshed; the visible label is the readable provision path only.
-
-### Dependencies and alternatives
-
-- Check the full provisions and their cross-references for dependencies and alternatives. For each relationship, state its condition, the related impairment and any required percentage or threshold, and what is established or still missing. Do not treat alternative provisions as automatically cumulative.
-- Relationship rules may come from the regulations or the user. Cite the original regulation when checked; attribute a user-supplied rule to the user and mark it unverified until checked against the original. Preserve unresolved discrepancies.
-- In each affected topic, link to the related topic or subsection using its actual anchor in this summary. If the related discussion is missing, record the gap instead of inventing a link.
+When the Project Subject or request includes statutory assessment, load `medical.regulation-matching` through the declaring Medical Evidence Classification core and follow it. Keep the parent's topic grouping and order; use this summary's actual topic anchors for related-topic links.
 
 ## 5. Writing and updates
 

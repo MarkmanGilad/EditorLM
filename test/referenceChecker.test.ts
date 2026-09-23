@@ -1,3 +1,4 @@
+import { selectFixtureSummary } from "./summaryFixture.js";
 import { createSourceLifecycle } from "../src/shared/sourceState.js";
 import { buildPdfPageLink } from "../src/integrations/pdfPageNavigation.js";
 import { collectSourceInventory } from "../src/sources/sourceDiscovery.js";
@@ -67,10 +68,12 @@ test("registered primary and contextual summaries supply their own source and ve
     const summary = `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`;
     await fs.mkdir(path.dirname(path.join(root, summary)), {recursive: true});
     await fs.writeFile(path.join(root, summary), "# Findings\n[L1-L3]\n`[L999]`");
+    await selectFixtureSummary(root, source);
     await updateSourceNavigation(root, source, version, {description: "Report", context: "general", generalSummaryPath: summary, complete: true});
     const context = `${sourceSummaryDirectory(source)}/contexts/later.md`;
     await fs.mkdir(path.dirname(path.join(root, context)), {recursive: true});
     await fs.writeFile(path.join(root, context), "[L2]");
+    await selectFixtureSummary(root, source, ["later"]);
     await updateSourceNavigation(root, source, version, {contextSummary: {id: "later", path: context, context: "Later", complete: true}});
     assert.deepEqual((await checkReferences(root, [summary, context])).findings.map(f => f.status), ["valid", "valid"]);
     const unregistered = `${sourceSummaryDirectory(source)}/other.md`;

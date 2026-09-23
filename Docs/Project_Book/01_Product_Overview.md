@@ -142,7 +142,7 @@ The user is responsible for the Codex and/or Claude account and its model usage.
 
 EditorLM operates the embedding path with the model `text-embedding-3-large` behind its gateway. Each eligible verified EditorLM account receives 2,000,000 embedding tokens; unused tokens carry forward without expiry and there is no daily or weekly cap. Exact embedding input is counted locally with `cl100k_base`, reserved and settled through the hosted ledger, and the returned vectors are stored locally. Additional tokens are requested through **My Account** and granted manually by the administrator. There is no checkout, subscription, card collection or priced credit unit.
 
-Embedding is cheap relative to agent work. On a measured baseline project—two scanned files of 111 and 185 pages plus the full impairment regulations—embedding everything cost 598,572 tokens, about $0.08, while local Tesseract OCR ran at roughly two seconds per page and consumed no tokens at all. The agent's own processing of the same material dominated the cost at tens of dollars under the provider's list prices, paid by the user to the provider. The regulations alone are about 230,000 tokens of canonical text, which is why laws and regulations receive a summary waiver by default: they are navigated by structured lookup, text search and embeddings rather than paraphrased.
+Embedding is cheap relative to agent work. On a measured baseline project—two scanned files of 111 and 185 pages plus the full impairment regulations—embedding everything cost 598,572 tokens, about $0.08, while local Tesseract OCR ran at roughly two seconds per page and consumed no tokens at all. The agent's own processing of the same material dominated the cost at tens of dollars under the provider's list prices, paid by the user to the provider. The regulations alone are about 230,000 tokens of canonical text, structured lookup, text search and embeddings provide navigation, and a summary is produced when selected.
 
 In AI-provider terms, embeddings are the only model calls paid for by EditorLM. EditorLM also bears its service-hosting and account-infrastructure costs, but it neither funds nor proxies the user's Codex/ChatGPT or Claude reasoning and writing calls.
 
@@ -176,7 +176,7 @@ Every artifact a project can hold, and when it appears:
 | Corpus map | `.editorlm/knowledge/corpus/CORPUS_MAP.md` | Generated from the registry after every saved change |
 | Project Subject | `work/PROJECT_SUBJECT.md` | When the user defines the direction with the agent |
 | Canonical text and location map | `.editorlm/processed/<slug>--<12hex>/parsed-text.txt`, `location-map.json` | Automatically, for every source that needs conversion or OCR |
-| Combined summary | `.editorlm/knowledge/documents/<slug>--<12hex>/GENERAL_SUMMARY.md` | For each source whose summary policy requires one, within an approved scope |
+| Combined summary | `.editorlm/knowledge/documents/<slug>--<12hex>/GENERAL_SUMMARY.md` | For the source scope explicitly selected for summarization |
 | Later-context summary | `.editorlm/knowledge/documents/<slug>--<12hex>/contexts/<context-id>.md` | Only for a context introduced after initial processing, with approval |
 | Semantic index | `.editorlm/index.sqlite` | For the user-selected embedding scope |
 | Evidence assessment | `work/EVIDENCE_GAPS.md` | When assessment finds material open gaps; remove resolved entries |
@@ -188,7 +188,7 @@ Every artifact a project can hold, and when it appears:
 | Research findings | `work/<name>.md` or a chat answer | On request |
 | Evidence packet | `work/<name>.CONTENTS.md`, `.pdf`, and a manifest under `.editorlm/knowledge/evidence/` | Approve linked Markdown contents before generation; retain it |
 | Medical classification | `work/MEDICAL_EVIDENCE.md` | Approved medical task, grouped as the user chooses |
-| Medical summary | `work/MEDICAL_SUMMARY.md` (+ `.delivery.md` for export) | After classification unless declined; earlier on explicit request |
+| Medical summary | `work/MEDICAL_SUMMARY.md` (+ `.delivery.md` for export) | When selected; may use checked evidence before classification is complete |
 | Work log | `.editorlm/WORK_LOG.md` | Concise handoff record; never authoritative for status |
 
 Source descriptions are registry fields shown in the corpus map, not files. The semantic index is state, not a document.

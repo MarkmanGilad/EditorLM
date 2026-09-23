@@ -1,6 +1,6 @@
 ---
 name: source-processing
-description: Complete only approved items left by EditorLM's automatic source conversion, then hand each ready source to Source Summary. Automatic conversion is not approval for agent completion work.
+description: Complete approved items left by EditorLM's automatic source conversion, record a concise source description, and continue the selected work. Automatic conversion is not approval for agent completion work.
 ---
 
 # Source Processing
@@ -11,7 +11,7 @@ EditorLM automatically converts every supported registered source. This skill co
 
 - Automatic conversion does not give the agent permission to review a source, use agent vision, install an OCR language, or acquire external material. Those actions require the user's approval of the processing scope.
 - A Project Subject says what the project is about. Before Source Processing, the user approves the specific source files to process.
-- Before starting work, record the user's approval and scope through `editorlm_update_source_record`. Reuse an existing matching approval; do not ask again for approval already given.
+- Before starting work, record the user's approved domains and source scope through `editorlm_update_source_record`. A source-completion request selects completion; record summary or classification work when the request also selects those outputs. Reuse an existing matching approval; do not ask again for approval already given.
 - User approval to process a source covers every missing item and required review. Do not sample pages, ask again for each item, or add other source files.
 
 ## Actions
@@ -34,5 +34,6 @@ EditorLM automatically converts every supported registered source. This skill co
 
 ## Continue
 
-- For each ready source, continue to Source Summary.
 - Continue Source Processing until no approved source needs completion.
+- For each source in the approved completion scope, read enough current canonical text to create or validate a two- or three-sentence corpus description, including a source with no visual-review items. Reuse a current accurate description or publish it through `editorlm_update_source_record` before reporting aggregate source completion. Preserve material limits and outstanding obligations.
+- Continue the selected action. Use Source Summary for an approved summary scope and Embedding for its selected scope; otherwise propose one useful embedding scope under Embedding's rules. When embedding is ready and no output has been selected, use Workflow's ordered choices.

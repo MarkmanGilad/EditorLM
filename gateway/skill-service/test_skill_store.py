@@ -15,19 +15,31 @@ class SkillStoreTests(unittest.TestCase):
         cls.proposal = ROOT.parents[1] / "Docs/Corrections/06_Skill_Delivery"
 
     def test_every_production_body_matches_the_approved_replacement_file(self):
+        specification = (ROOT.parents[1] / "Docs/Corrections/10A_Exact_Managed_Skill_Changes.md").read_text(encoding="utf-8")
+        edits = re.findall(r"### 2\.\d+ [^\n]+\n\nTarget: `([^`]+)`\n\nBefore:\n```markdown\n(.*?)\n```\n\nAfter:\n```markdown\n(.*?)\n```", specification, re.S)
+        self.assertEqual(len(edits), 36)
+        def expected(relative):
+            if relative == "shared-references/medical-regulation-matching.md":
+                return re.search(r"## 3\. New shared regulation reference.*?```markdown\n(.*?)\n```", specification, re.S)[1] + "\n"
+            body = (self.proposal / relative).read_text(encoding="utf-8")
+            for target, before, after in edits:
+                if target == "gateway/skill-service/" + relative:
+                    self.assertEqual(body.count(before), 1, target)
+                    body = body.replace(before, after)
+            return body
         for name, record in self.store.manifest["skills"].items():
             relative = f"skills/{record['directory']}/SKILL.md"
-            self.assertEqual((ROOT / relative).read_bytes(), (self.proposal / relative).read_bytes(), name)
-            self.assertEqual(self.store.load(name).body.encode(), (self.proposal / relative).read_bytes())
+            self.assertEqual((ROOT / relative).read_text(encoding="utf-8"), expected(relative), name)
+            self.assertEqual(self.store.load(name).body.replace("\r\n", "\n"), expected(relative))
         for reference in self.store.manifest["references"].values():
-            self.assertEqual((ROOT / reference["file"]).read_bytes(), (self.proposal / reference["file"]).read_bytes())
-        self.assertEqual((ROOT / "workflow/WORKFLOW.md").read_bytes(), (self.proposal / "workflow/WORKFLOW.md").read_bytes())
+            self.assertEqual((ROOT / reference["file"]).read_text(encoding="utf-8"), expected(reference["file"]))
+        self.assertEqual((ROOT / "workflow/WORKFLOW.md").read_text(encoding="utf-8"), expected("workflow/WORKFLOW.md"))
 
     def test_catalog_exactly_covers_production_cores_and_references(self):
         cores = {path.parent.name for path in (ROOT / "skills").glob("*/SKILL.md")}
         self.assertEqual(cores, {record["directory"] for record in self.store.manifest["skills"].values()})
         self.assertEqual(len(cores), 14)
-        self.assertEqual(len(self.store.manifest["references"]), 7)
+        self.assertEqual(len(self.store.manifest["references"]), 8)
         self.store.validate_catalog()
         self.assertNotIn("projectToolGuide", self.store.manifest)
         self.assertFalse((ROOT / "tool-guide").exists())
@@ -83,7 +95,11 @@ class SkillStoreTests(unittest.TestCase):
         self.assertEqual((shell / "AGENTS.md").read_bytes(), (self.proposal / "bootstrap/AGENTS.md").read_bytes())
         for name, record in self.store.manifest["skills"].items():
             relative = f"{record['directory']}/SKILL.md"
-            self.assertEqual((shell / "skills/stubs" / relative).read_bytes(), (self.proposal / "bootstrap/skills" / relative).read_bytes())
+            expected = (self.proposal / "bootstrap/skills" / relative).read_text(encoding="utf-8")
+            if record['directory'] in ('source-processing', 'source-summary', 'medical-evidence-classification', 'medical-committee-argument'):
+                description = re.search(r'^description: .+$', self.store.load(name).body, re.M)[0]
+                expected = re.sub(r'^description: .+$', lambda match: description, expected, flags=re.M)
+            self.assertEqual((shell / "skills/stubs" / relative).read_text(encoding="utf-8"), expected)
             self.assertIn(name, (shell / "skills/stubs" / relative).read_text(encoding="utf-8"))
 
 

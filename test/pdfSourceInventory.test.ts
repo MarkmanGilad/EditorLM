@@ -1,3 +1,4 @@
+import { selectFixtureSummary } from "./summaryFixture.js";
 import { processBasicTextSource } from "../src/sources/basicProcessing.js";
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -190,6 +191,7 @@ test('installed PDF extractor preserves physical inventory and leaves missing te
         status: 'reviewed', scanned: true, presence: 'present', basis: 'Deliberate generic claim in a gate regression fixture',
         canonicalRanges: [[1, p.lineCount]] })) });
     assert.equal((reported as any).coverageComplete, true);
+    await selectFixtureSummary(root, source);
     const folder = sourceSummaryDirectory(source), summary = folder + '/GENERAL_SUMMARY.md';
     await fs.mkdir(path.join(root, folder), { recursive: true });
     await fs.writeFile(path.join(root, summary), `# Gate fixture\n\nSelectable text is known; visual review remains pending. [L1-L${p.lineCount}]\n`);
