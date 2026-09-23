@@ -1,6 +1,6 @@
 # 08A — Tool description revision
 
-Status: **approved and implemented in client 2.5.14 on 23.09.2026; final live-host acceptance remains pending.** No separate index was added. The managed router discovers tools before loading workflow; descriptions have a 1,900-character ceiling based on the reported Claude configuration. Companion [08](08_Tool_Contract_Error_Reduction.md) records behaviour changes and verification. The agent comparison remains cancelled.
+Status: **approved and implemented in client 2.5.14 on 23.09.2026; final live-host acceptance remains pending.** No separate index was added. The managed router discovers tools before loading workflow; descriptions have a 1,900-character ceiling based on the reported Claude configuration. Companion [08](08_Tool_Contract_Error_Reduction.md) records behaviour changes and verification. The earlier Low/High comparison remains cancelled; a new current-versus-baseline Osmo comparison was requested after release, as recorded in 08.
 
 ## Implementation measurements and acceptance status
 
