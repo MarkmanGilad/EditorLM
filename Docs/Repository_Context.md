@@ -159,3 +159,5 @@ The shared [medical regulation matching reference](../gateway/skill-service/shar
 
 
 [11 — Output aggregation plan](Corrections/11_Tool_Result_Aggregation_Plan.md), with its [Hebrew copy](Corrections/11_Tool_Result_Aggregation_Plan_HE.md), remains separate and unimplemented in this release.
+
+The [managed-service README](../gateway/skill-service/README.md) records the catalog 164/client 2.5.17 compatibility floor and current-body delivery policy.

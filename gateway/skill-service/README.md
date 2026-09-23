@@ -16,6 +16,10 @@ These routes depend on the capability contracts now included in the verified fre
 
 `POST /v1/capabilities/resolve` accepts `{releases: [{id, version?}], os, arch}` and returns exact dependency-ordered envelopes and declared asset URLs. `GET /v1/capabilities/assets/{id}/{version}/{path}` rechecks eligibility and reads only declared, size/hash-verified files beneath `EDITORLM_CAPABILITY_ASSET_ROOT/<id>/<version>/`. The Dockerfile provisions verified `capability-releases/` as root-owned read-only image storage at `/app/capability-releases`; no paid persistent disk is required. Stage releases with `scripts/stage-capability-assets.cjs` before building. The prepared 1.4.0 image has passed local offline checks, but is not yet deployed. Paths and URLs cannot be supplied as installation commands. Run HTTP tests with the existing service requirements and pgTAP tests against a disposable migrated database before deployment. For Node test integration, set `EDITORLM_TEST_SERVICE_PYTHON` to the isolated interpreter's absolute path.
 
+## Current client compatibility
+
+Catalog 164 (Workflow 1.0.27) requires EditorLM client 2.5.17 for the coordinated optional-summary contract. The service publishes the current guidance bodies; it does not select historical skill bodies for older clients. Older clients must update before loading this catalog. Existing signed capability packages remain immutable and are not re-signed for this guidance/client release.
+
 ## Existing service
 
 This Python service exposes authenticated, protected EditorLM guidance and schedule data:
