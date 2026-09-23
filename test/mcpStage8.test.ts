@@ -268,9 +268,9 @@ test("MCP fails closed on missing or damaged capability state and bounds semanti
     assert.equal(damaged.error?.data?.editorlmCode, "capability_state_repair_required");
 
     await writeFile(join(root, ".editorlm", "state", "capabilities.json"), JSON.stringify({ schemaVersion: 1, hosts: ["codex"], enabled: {}, pendingReload: false }), "utf8");
-    const bounded = await callMcpTool(root, { name: "semantic_search_sources", arguments: { query: "evidence", limit: 21 } }) as any;
+    const bounded = await callMcpTool(root, { name: "semantic_search_sources", arguments: { query: "evidence", limit: 51 } }) as any;
     const payload = JSON.parse(bounded.result.content[0].text);
-    assert.deepEqual(payload, { error: "invalid_tool_arguments", message: "limit: maximum is 20 (received 21)." });
+    assert.deepEqual(payload, { error: "invalid_tool_arguments", message: "limit: maximum is 50 (received 51)." });
   } finally {
     await rm(root, { recursive: true, force: true });
   }

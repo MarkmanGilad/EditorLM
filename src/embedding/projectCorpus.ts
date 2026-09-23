@@ -133,7 +133,7 @@ async function loadEmbeddableSourceRecord(root: string, relativePath: string, re
 
 export interface SearchSourceExclusion {
   sourcePath: string;
-  reason: "unregistered" | "missing_file" | "not_ready" | "changed_during_search" | "stale_index" | "not_indexed";
+  reason: "unregistered" | "missing_file" | "not_ready" | "not_indexed";
 }
 
 /** Search isolates ordinary readiness gaps; storage and decoding failures still throw. */
@@ -149,18 +149,7 @@ export async function loadSearchSources(projectRoot: string, requestedPaths: rea
     const record = registry.sources[sourcePath];
     if (!record) { excluded.push({ sourcePath, reason: "unregistered" }); continue; }
     try {
-      // Do not let readiness's conservative boolean guards disguise an I/O or
-      // malformed-map error as an ordinary incomplete source.
-      const before = await currentSourceVersion(root, sourcePath, record);
-      const currentRecord = (await readSourceRegistry(root)).sources[sourcePath];
-      if (!currentRecord || !sameVersion(before, await currentSourceVersion(root, sourcePath, currentRecord))) {
-        excluded.push({ sourcePath, reason: "changed_during_search" }); continue;
-      }
-      const source = await loadEmbeddableSourceRecord(root, sourcePath, currentRecord);
-      const after = await currentSourceVersion(root, sourcePath, currentRecord);
-      if (!sameVersion(before, after)) {
-        excluded.push({ sourcePath, reason: "changed_during_search" }); continue;
-      }
+      const source = await loadEmbeddableSourceRecord(root, sourcePath, record);
       sources.push(source);
     } catch (error) {
       if (error instanceof SourceReadinessError) { excluded.push({ sourcePath, reason: "not_ready" }); continue; }

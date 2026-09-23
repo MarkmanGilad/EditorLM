@@ -31,7 +31,7 @@ test("Stage 8 chunking is deterministic, multilingual, and location preserving",
   assert.ok((first[0]?.inputTokens ?? 0) > first[0]!.text.length / 4);
 });
 
-test("Stage 8 preserves coherent cross-page chunks with exact ordered page spans", () => {
+test("Stage 8 keeps each page separate with exact absolute page spans", () => {
   const paginated: EmbeddableSource = {
     ...source,
     relativePath: "sources/report.pdf",
@@ -45,15 +45,15 @@ test("Stage 8 preserves coherent cross-page chunks with exact ordered page spans
   };
 
   const chunks = chunkSource(paginated, { targetCharacters: 256, maximumCharacters: 300, overlapCharacters: 40 });
-  assert.equal(chunks.length, 1);
+  assert.equal(chunks.length, 2);
   assert.equal(chunks[0]?.pageStart, 1);
-  assert.equal(chunks[0]?.pageEnd, 2);
-  assert.deepEqual(chunks[0]?.pages, [1, 2]);
-  assert.deepEqual(chunks[0]?.pageSpans, [
+  assert.equal(chunks[0]?.pageEnd, 1);
+  assert.deepEqual(chunks.map(c => c.pages), [[1], [2]]);
+  assert.deepEqual(chunks.flatMap(c => c.pageSpans ?? []), [
     { pageNumber: 1, lineStart: 1, lineEnd: 1 },
     { pageNumber: 2, lineStart: 3, lineEnd: 3 },
   ]);
-  assert.deepEqual(chunks[0]?.sourceLocations, ["page[1]", "page[2]"]);
+  assert.deepEqual(chunks.flatMap(c => c.sourceLocations), ["page[1]", "page[2]"]);
 });
 
 test("Stage 8 splits a long source into bounded deterministic chunks without creating a trailing overlap-only chunk", () => {
@@ -170,9 +170,9 @@ test("Stage 8 SQLite round-trips typed page provenance for quotes and indexed ve
     };
 
     store.saveQuote(quote, chunks, snapshot);
-    assert.deepEqual(store.loadQuote(quote.quoteId)?.chunks[0]?.pages, [3, 4]);
-    store.replaceSourceVectors(paginated.relativePath, paginated.sourceFingerprint, chunks, [[1, 0]], paginated.sourceRevision!);
-    assert.deepEqual(store.allVectors()[0]?.pageSpans, [
+    assert.deepEqual(store.loadQuote(quote.quoteId)?.chunks.map(c => c.pages), [[3], [4]]);
+    store.replaceSourceVectors(paginated.relativePath, paginated.sourceFingerprint, chunks, chunks.map(() => [1, 0]), paginated.sourceRevision!);
+    assert.deepEqual(store.allVectors().sort((a,b) => a.ordinal-b.ordinal).flatMap(c => c.pageSpans ?? []), [
       { pageNumber: 3, lineStart: 1, lineEnd: 1 },
       { pageNumber: 4, lineStart: 3, lineEnd: 3 },
     ]);

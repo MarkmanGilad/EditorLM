@@ -161,3 +161,5 @@ The shared [medical regulation matching reference](../gateway/skill-service/shar
 [11 — Output aggregation plan](Corrections/11_Tool_Result_Aggregation_Plan.md), with its [Hebrew copy](Corrections/11_Tool_Result_Aggregation_Plan_HE.md), remains separate and unimplemented in this release.
 
 The [managed-service README](../gateway/skill-service/README.md) records the catalog 164/client 2.5.17 compatibility floor and current-body delivery policy.
+
+[12 — Retrieval precision](Corrections/12_Retrieval_Precision_Plan.md), with a [Hebrew plan](Corrections/12_Retrieval_Precision_Plan_HE.md), implements the approved 1,500-character target, 12-result default and agent-controlled paging under a per-response 9,500-token cap. [Experiment report](Corrections/Retrieval_Preflight_Experiment.md) records the frozen corpus and size/budget comparisons; [implementation verification](Corrections/12_Implementation_Verification.md) tracks tests, compiled-product evaluation and the 2.5.19 release. No FTS or dual-size index is included.

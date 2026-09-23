@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { EmbeddingUsage } from "../gateway/embeddingInput.js";
 
-import { embeddingIndexSchemaVersion, embeddingModel, type AccountAllowanceSnapshot, type EmbeddingChunk, type EmbeddingQuote } from "./models.js";
+import { embeddingChunkerVersion, embeddingIndexSchemaVersion, embeddingModel, type AccountAllowanceSnapshot, type EmbeddingChunk, type EmbeddingQuote } from "./models.js";
 import { deserializeVector, serializeVector } from "./semanticRanker.js";
 import { sha256 } from "./fingerprints.js";
 import type { SourceRevision } from "../shared/sourceState.js";
@@ -177,6 +177,10 @@ export class EmbeddingIndexStore {
           JSON.stringify(chunk.pages ?? []), JSON.stringify(chunk.pageSpans ?? []), chunk.inputTokens);
         vectorInsert.run(chunk.id, embeddingModel, vectors[index]!.length, serializeVector(vectors[index]!), new Date().toISOString());
       });
+      this.setMetadata(`chunker_version:${revision.sourceId}`, embeddingChunkerVersion);
+      this.setMetadata(`chunk_count:${revision.sourceId}`, String(chunks.length));
+      this.setMetadata("chunker_version", embeddingChunkerVersion);
+      this.bumpGeneration();
       this.database.exec("COMMIT");
     } catch (error) {
       this.database.exec("ROLLBACK");
@@ -209,6 +213,7 @@ export class EmbeddingIndexStore {
       this.database.prepare("UPDATE sources SET source_path=? WHERE source_id=?").run(sourcePath, revision.sourceId);
       this.database.prepare("UPDATE chunks SET source_path=? WHERE source_id=?").run(sourcePath, revision.sourceId);
       this.database.prepare("DELETE FROM readiness_cache WHERE source_path IN (?, ?)").run(String(row.source_path), sourcePath);
+      this.bumpGeneration();
       this.database.exec("COMMIT"); return true;
     } catch (error) { this.database.exec("ROLLBACK"); throw error; }
   }
@@ -342,6 +347,30 @@ export class EmbeddingIndexStore {
       VALUES(?,?,?,?) ON CONFLICT(source_path) DO UPDATE SET input_signature=excluded.input_signature,
       ready=excluded.ready, checked_at=excluded.checked_at`)
       .run(entry.sourcePath, entry.inputSignature, entry.ready ? 1 : 0, new Date().toISOString());
+  }
+
+  indexGeneration(): number { return Number(this.getMetadata("index_generation") ?? "0"); }
+
+  private bumpGeneration(): void { this.setMetadata("index_generation", String(this.indexGeneration() + 1)); }
+
+  sourceChunkerCurrent(sourceId: string): boolean {
+    return this.getMetadata(`chunker_version:${sourceId}`) === embeddingChunkerVersion;
+  }
+
+  incompleteSourceIds(): Set<string> {
+    const rows = this.database.prepare(`SELECT s.source_id, COUNT(v.chunk_id) count FROM sources s
+      LEFT JOIN chunks c ON c.source_id=s.source_id LEFT JOIN vectors v ON v.chunk_id=c.chunk_id GROUP BY s.source_id`).all() as Array<{ source_id: string; count: number }>;
+    return new Set(rows.filter(row => Number(this.getMetadata(`chunk_count:${row.source_id}`) ?? row.count) > row.count).map(row => row.source_id));
+  }
+
+  removeSource(sourceId: string): void {
+    this.database.exec("BEGIN IMMEDIATE");
+    try {
+      const removed = this.database.prepare("DELETE FROM sources WHERE source_id=?").run(sourceId);
+      if (removed.changes) this.bumpGeneration();
+      this.database.prepare("DELETE FROM metadata WHERE key IN (?, ?)").run(`chunker_version:${sourceId}`, `chunk_count:${sourceId}`);
+      this.database.exec("COMMIT");
+    } catch (error) { this.database.exec("ROLLBACK"); throw error; }
   }
 
   private getMetadata(key: string): string | undefined {

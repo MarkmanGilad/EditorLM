@@ -2,6 +2,7 @@ import { countEmbeddingInputTokens, maximumEmbeddingInputTokens } from "../gatew
 import { maximumEmbeddingChunkCharacters } from "../gateway/embeddingInput.js";
 import { sha256 } from "./fingerprints.js";
 import { textLines } from "../shared/textLines.js";
+import { embeddingChunkerVersion } from "./models.js";
 import type { EmbeddableSource, EmbeddingChunk, PageSpan } from "./models.js";
 
 export interface ChunkingOptions {
@@ -16,9 +17,9 @@ interface TextUnit {
   lineEnd: number;
 }
 
-const defaultTargetCharacters = 6_000;
-const defaultMaximumCharacters = 8_000;
-const defaultOverlapCharacters = 500;
+const defaultTargetCharacters = 1_500;
+const defaultMaximumCharacters = 1_800;
+const defaultOverlapCharacters = 200;
 
 export function chunkSource(source: EmbeddableSource, options: ChunkingOptions = {}): EmbeddingChunk[] {
   const target = options.targetCharacters ?? defaultTargetCharacters;
@@ -29,7 +30,21 @@ export function chunkSource(source: EmbeddableSource, options: ChunkingOptions =
     throw new Error("Invalid EditorLM chunking options.");
   }
 
-  const units = splitIntoUnits(source.text, maximum);
+  // Split at page boundaries before paragraph grouping; unlocated text remains
+  // covered, and no overlap can cross a page boundary.
+  const lines = textLines(source.text.replace(/\r\n?/g, "\n"));
+  const boundaries = new Set<number>([1, lines.length + 1]);
+  for (const location of source.locations) {
+    if (!Number.isInteger(location.pageNumber) || location.pageNumber! < 1) continue;
+    boundaries.add(Math.max(1, location.parsedTextLineStart));
+    boundaries.add(Math.min(lines.length + 1, location.parsedTextLineEnd + 1));
+  }
+  const cuts = [...boundaries].filter(n => n >= 1 && n <= lines.length + 1).sort((a, b) => a - b);
+  const allGroups: TextUnit[][] = [];
+  for (let section = 0; section < cuts.length - 1; section++) {
+  const start = cuts[section]!, end = cuts[section + 1]!;
+  const units = splitIntoUnits(lines.slice(start - 1, end - 1).join("\n"), maximum)
+    .map(unit => ({ ...unit, lineStart: unit.lineStart + start - 1, lineEnd: unit.lineEnd + start - 1 }));
   const groups: TextUnit[][] = [];
   let current: TextUnit[] = [];
   let length = 0;
@@ -56,7 +71,10 @@ export function chunkSource(source: EmbeddableSource, options: ChunkingOptions =
     groups.push(current);
   }
 
-  return groups.map((group, ordinal) => {
+  allGroups.push(...groups);
+  }
+
+  return allGroups.map((group, ordinal) => {
     const text = group.map((unit) => unit.text).join("\n\n").trim();
     const lineStart = group[0]!.lineStart;
     const lineEnd = group.at(-1)!.lineEnd;
@@ -67,7 +85,7 @@ export function chunkSource(source: EmbeddableSource, options: ChunkingOptions =
     const pages = pageSpans.map((span) => span.pageNumber);
     const pageIdentity = pageSpans.length > 0 ? `\0${JSON.stringify(pageSpans)}` : "";
     return {
-      id: sha256(`${source.sourceRevision ? JSON.stringify(source.sourceRevision) : source.relativePath}\0${ordinal}\0${textFingerprint}${pageIdentity}`),
+      id: sha256(`${embeddingChunkerVersion}\0${source.sourceRevision ? JSON.stringify(source.sourceRevision) : source.relativePath}\0${ordinal}\0${textFingerprint}${pageIdentity}`),
       sourcePath: source.relativePath,
       sourceFingerprint: source.sourceFingerprint,
       ordinal,

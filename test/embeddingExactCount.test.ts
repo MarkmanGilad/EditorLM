@@ -23,7 +23,8 @@ test("input and aggregate limits are token based, not character estimates", () =
   assert.equal(parseEmbeddingRequest({ ...input, chunks: ["😀".repeat(4000)] }).inputTokens, 8000);
   assert.throws(() => parseEmbeddingRequest({ ...input, chunks: ["\u0800".repeat(4100)] }), /chunk exceeds the token limit/);
   assert.throws(() => parseEmbeddingRequest({ ...input, chunks: new Array(4).fill("😀".repeat(4000)) }), /request is too large/);
-  assert.throws(() => parseEmbeddingRequest({ ...input, chunks: new Array(9).fill("a") }), /chunk count/);
+  assert.equal(parseEmbeddingRequest({ ...input, chunks: new Array(16).fill("a") }).chunks.length, 16);
+  assert.throws(() => parseEmbeddingRequest({ ...input, chunks: new Array(17).fill("a") }), /chunk count/);
   assert.throws(() => parseEmbeddingRequest({ ...input, recoveryOfRequestId: input.requestId.toUpperCase() }), /different UUID/);
   assert.throws(() => parseEmbeddingRequest({ ...input, chunks: ["\udc00"] }), /invalid Unicode/);
 });

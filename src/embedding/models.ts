@@ -1,5 +1,6 @@
 export const embeddingModel = "text-embedding-3-large";
 export const embeddingIndexSchemaVersion = 8;
+export const embeddingChunkerVersion = "page-1500-v1";
 
 export interface PageSpan {
   pageNumber: number;
@@ -108,5 +109,5 @@ export interface SemanticSearchResult {
   pageSpans?: PageSpan[];
   excerpt: string;
   score: number;
-  stale: boolean;
+  stale?: true;
 }

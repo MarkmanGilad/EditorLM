@@ -1,7 +1,7 @@
 {
   "tokenizer": "@dqbd/tiktoken@1.0.22",
   "encoding": "cl100k_base",
-  "contractSha256": "34f17ed9882247d596f386daf8729228e85910677f161846089b26a4525e8622",
+  "contractSha256": "7656aeb04d8b6bdfad24b0b5baeef198b78665e83023e22905c624fa8182a077",
   "wasmSha256": "870fa4e0d8fe30a02b4703b2c4e24e7a8d99dcf6a1e8416c14b239f52a2eed55",
   "ranksSha256": "49a4e05dea02c8fafbd50cc4725c4aab8f39386c0afedef118e0dfebc2fe523a"
 }

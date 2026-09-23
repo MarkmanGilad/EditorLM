@@ -1,3 +1,4 @@
+import { responseFitsBudget } from "../shared/responseBudget.js";
 import { EmbeddingScopeMappingError, chunkApprovedScope, checkedEmbeddingScope } from "./scopedChunks.js";
 import type { EmbeddableSource, EmbeddingScope } from "./models.js";
 import type { StoredJobBatch, StoredVectorChunk } from "./indexStore.js";
@@ -412,8 +413,10 @@ export class EditorLmEmbeddingService {
     }
   }
 
-  async semanticSearch(query: string, scope?: readonly string[], limit = 8): Promise<{ status: "ok" | "no_eligible_candidates"; results: SemanticSearchResult[]; excludedSources: SearchSourceExclusion[]; searchedSourcePaths: string[]; partialSources?: Array<{ sourcePath: string; reasons: string[] }> }> {
-    if (!Number.isInteger(limit) || limit < 1 || limit > 20) throw new Error("Semantic result limit must be between 1 and 20.");
+  async semanticSearch(query: string, scope?: readonly string[], limit = 12, offset = 0, expectedGeneration?: number): Promise<{ indexGeneration: number; indexChanged?: true; hasMore: boolean; nextOffset: number | null; truncatedByBudget?: true; status: "ok" | "no_eligible_candidates"; results: SemanticSearchResult[]; excludedSources: SearchSourceExclusion[]; searchedSourcePaths: string[]; partialSources?: Array<{ sourcePath: string; reasons: string[] }> }> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new Error("Semantic result limit must be between 1 and 50.");
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset > 50) throw new Error("Semantic offset must be between 0 and 50.");
+    if (expectedGeneration !== undefined && (!Number.isSafeInteger(expectedGeneration) || expectedGeneration < 0)) throw new Error("Invalid indexGeneration.");
     const normalizedQuery = normalizeText(query);
     if (!normalizedQuery || normalizedQuery.length > 4_000) throw new Error("Semantic query must contain between 1 and 4,000 characters.");
     const store = new EmbeddingIndexStore(this.projectRoot);
@@ -423,17 +426,19 @@ export class EditorLmEmbeddingService {
       const currentScope = scope ?? [...new Set(candidates.map(item => item.sourcePath))];
       const initial = await loadSearchSources(this.projectRoot, currentScope);
       const current = new Map(initial.sources.map(source => [source.relativePath, source.sourceFingerprint]));
-      const initialChunks = new Map(searchableScopeChunks(initial.sources, candidates).map(chunk => [chunk.id, chunk]));
+      const identities = new Map(initial.sources.map(source => [source.relativePath, source.sourceRevision?.sourceId]));
+      const indexGeneration = store.indexGeneration();
+      const continuation = { indexGeneration, ...(expectedGeneration !== undefined && expectedGeneration !== indexGeneration ? { indexChanged: true as const } : {}) };
       const excluded = new Map(initial.excluded.map(item => [item.sourcePath, item]));
       const eligible = candidates.filter(item => item.model === embeddingModel
-        && current.get(item.sourcePath) === item.sourceFingerprint && sameSearchChunk(item, initialChunks.get(item.id)));
+        && current.has(item.sourcePath) && identities.get(item.sourcePath) === item.sourceRevision.sourceId);
       for (const source of initial.sources) {
         if (!eligible.some(item => item.sourcePath === source.relativePath)) {
           excluded.set(source.relativePath, { sourcePath: source.relativePath,
-            reason: candidates.some(item => item.sourcePath === source.relativePath) ? "stale_index" : "not_indexed" });
+            reason: "not_indexed" });
         }
       }
-      const empty = () => ({ status: "no_eligible_candidates" as const, results: [],
+      const empty = () => ({ ...continuation, hasMore: false, nextOffset: null, status: "no_eligible_candidates" as const, results: [],
         excludedSources: [...excluded.values()].sort((a, b) => a.sourcePath.localeCompare(b.sourcePath)), searchedSourcePaths: [] });
       if (!eligible.length) return empty();
       const queryFingerprint = sha256(`${embeddingModel}\0${normalizedQuery}`);
@@ -456,21 +461,10 @@ export class EditorLmEmbeddingService {
         await recordQueryUsage(this.projectRoot, requestId, result.usage);
         store.cacheQueryVector(queryFingerprint, queryVector);
       }
-      // Recheck after the potentially remote query; rank only survivors so a
-      // newly stale top candidate cannot consume the caller's result limit.
-      const final = await loadSearchSources(this.projectRoot, [...new Set(eligible.map(item => item.sourcePath))]);
-      for (const item of final.excluded) excluded.set(item.sourcePath, item);
-      const finalFingerprints = new Map(final.sources.map(source => [source.relativePath, source.sourceFingerprint]));
-      const finalChunks = new Map(searchableScopeChunks(final.sources, eligible).map(chunk => [chunk.id, chunk]));
-      const survivors = eligible.filter(item => {
-        if (finalFingerprints.get(item.sourcePath) === item.sourceFingerprint && sameSearchChunk(item, finalChunks.get(item.id))) return true;
-        if (!excluded.has(item.sourcePath)) excluded.set(item.sourcePath, { sourcePath: item.sourcePath, reason: "changed_during_search" });
-        return false;
-      });
-      if (!survivors.length) return empty();
-      const ranked = rankByCosine(queryVector, survivors.map((item) => ({ item, vector: item.vector })), limit);
-      const suggestions = new Map(final.sources.map(source => [source.relativePath, source.reviewSuggestions ?? []]));
-      const reviewStates = new Map(final.sources.map(source => [source.relativePath, source.reviewState]));
+      const survivors = eligible;
+      const ranked = rankByCosine(queryVector, survivors.map((item) => ({ item, vector: item.vector })), 50);
+      const suggestions = new Map(initial.sources.map(source => [source.relativePath, source.reviewSuggestions ?? []]));
+      const reviewStates = new Map(initial.sources.map(source => [source.relativePath, source.reviewState]));
       const results = ranked.map(({ item, score }) => ({
         sourceRevision: item.sourceRevision,
         sourcePath: item.sourcePath,
@@ -482,18 +476,18 @@ export class EditorLmEmbeddingService {
         pageEnd: item.pageEnd,
         pages: item.pages,
         pageSpans: item.pageSpans,
-        excerpt: item.text.length > 600 ? `${item.text.slice(0, 597)}...` : item.text,
+        excerpt: item.text,
         score,
-        stale: false,
+        ...(current.get(item.sourcePath) !== item.sourceFingerprint ? { stale: true as const } : {}),
         reviewState: reviewStates.get(item.sourcePath),
         ...(suggestions.get(item.sourcePath)?.length ? { reviewSuggestions: suggestions.get(item.sourcePath)!
           .filter(proposal => item.pages?.includes(proposal.pageNumber)
             || item.sourceLocations.includes(proposal.sourceLocation)) } : {}),
       }));
       const survivingPaths = [...new Set(survivors.map(item => item.sourcePath))].sort();
-      const survivingIds = new Set(survivors.map(item => item.id));
+      const incompleteIds = store.incompleteSourceIds();
       const limitedPaths = new Set(survivors.filter(item => item.embeddingScope?.kind === "source_locations").map(item => item.sourcePath));
-      const incompletePaths = new Set([...finalChunks.values()].filter(chunk => !survivingIds.has(chunk.id)).map(chunk => chunk.sourcePath));
+      const incompletePaths = new Set(survivors.filter(item => incompleteIds.has(item.sourceRevision.sourceId)).map(item => item.sourcePath));
       const partialSources = survivingPaths.flatMap(sourcePath => {
         // An excluded occurrence is not an excluded source when current passages survive.
         excluded.delete(sourcePath);
@@ -502,9 +496,25 @@ export class EditorLmEmbeddingService {
         if (incompletePaths.has(sourcePath)) reasons.push("missing_current_chunks");
         return reasons.length ? [{ sourcePath, reasons }] : [];
       });
-      return { status: "ok", results, ...(partialSources.length ? { partialSources } : {}),
-        excludedSources: [...excluded.values()].sort((a, b) => a.sourcePath.localeCompare(b.sourcePath)),
-        searchedSourcePaths: [...new Set(survivors.map(item => item.sourcePath))].sort() };
+      const base = { ...continuation, status: "ok" as const, ...(partialSources.length ? { partialSources } : {}),
+        excludedSources: [...excluded.values()].sort((a, b) => a.sourcePath.localeCompare(b.sourcePath)), searchedSourcePaths: survivingPaths };
+      const end = Math.min(offset + limit, results.length);
+      const page: SemanticSearchResult[] = [];
+      const response = (next: number, truncated = false) => ({ ...base, results: page,
+        hasMore: next < results.length, nextOffset: next < results.length ? next : null,
+        ...(truncated ? { truncatedByBudget: true as const } : {}) });
+      for (let next = offset; next < end; next++) {
+        page.push(results[next]!);
+        // Reserve the budget-stop field even on a tentative result.
+        if (!responseFitsBudget(response(next + 1, true))) {
+          page.pop();
+          if (!page.length) throw new Error("Search result metadata exceeds the response budget. Narrow the source scope.");
+          return response(next, true);
+        }
+      }
+      const completed = response(Math.min(end, results.length));
+      if (!responseFitsBudget(completed)) throw new Error("Search coverage metadata exceeds the response budget. Narrow the source scope.");
+      return completed;
     } finally {
       store.close();
     }
@@ -547,14 +557,5 @@ function scopedSourceChunks(sources: readonly EmbeddableSource[], scopes?: Recor
     const chunks = scope ? chunkApprovedScope(source, scope) : chunkSource(source);
     if (scope?.kind === "source_locations" && !chunks.length) throw new EmbeddingScopeMappingError("The approved locations have no usable text; inspect the current scope.");
     return chunks;
-  });
-}
-
-function searchableScopeChunks(sources: readonly EmbeddableSource[], indexed: readonly StoredVectorChunk[]): EmbeddingChunk[] {
-  return sources.flatMap(source => {
-    const stored = indexed.find(item => item.sourcePath === source.relativePath && item.sourceFingerprint === source.sourceFingerprint);
-    if (!stored?.embeddingScope) return chunkSource(source);
-    if (stored.embeddingScope.kind === "source_locations" && stored.embeddingScope.versionId !== source.sourceRevision?.versionId) return [];
-    return chunkApprovedScope(source, stored.embeddingScope);
   });
 }

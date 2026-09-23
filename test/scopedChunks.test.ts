@@ -70,5 +70,5 @@ test("long approved ranges retain chunk overlap only within the approved range",
   assert.ok(chunks.length > 2);
   assert.ok(chunks.every(chunk => chunk.lineStart >= 2 && chunk.lineEnd <= 161 && !chunk.text.includes("SECRET")));
   assert.ok(chunks.every(chunk => chunk.pages?.length === 1 && chunk.pages[0] === 2));
-  for (let i = 0; i < approved.length; i++) assert.ok(chunks.some(chunk => chunk.text.includes(`Approved paragraph ${i}:`)));
+  for (let i = 0; i < approved.length; i++) assert.ok(chunks.map(chunk => chunk.text).join("").replace(/\s/g, "").includes(`Approvedparagraph${i}:`));
 });

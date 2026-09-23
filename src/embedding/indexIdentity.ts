@@ -15,6 +15,9 @@ export async function relocateRegisteredIndexSources(root: string, registry: Sou
   const store = openStore ?? new EmbeddingIndexStore(root);
   try {
     const indexed = new Map(store.indexedSources().map(item => [item.sourceRevision.sourceId, item]));
+    const registered = new Set(Object.values(registry.sources).map(record => record.sourceId));
+    const unresolved = new Set(Object.values(registry.unresolvedIdentities).flatMap(inquiry => inquiry.candidateSourceIds ?? []));
+    for (const id of indexed.keys()) if (!registered.has(id) && !unresolved.has(id)) store.removeSource(id);
     for (const [source, record] of Object.entries(registry.sources)) {
       const saved = indexed.get(record.sourceId);
       if (!saved || saved.sourcePath === source || Object.hasOwn(registry.unresolvedIdentities, source)) continue;

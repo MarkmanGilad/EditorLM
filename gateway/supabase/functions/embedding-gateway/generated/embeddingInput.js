@@ -4,7 +4,7 @@
 export const editorLmEmbeddingModel = "text-embedding-3-large";
 // Keep exact WASM counting within the hosted Edge CPU budget. The client sends
 // the entire approved scope as more, smaller requests; no text is discarded.
-export const maximumEmbeddingChunks = 8;
+export const maximumEmbeddingChunks = 16;
 export const maximumEmbeddingInputTokens = 8_192;
 export const maximumEmbeddingRequestTokens = 300_000;
 export const maximumEmbeddingChunkCharacters = 8_000;

@@ -1,4 +1,5 @@
 import { chunkSource } from "./chunker.js";
+import { embeddingChunkerVersion } from "./models.js";
 import { sha256 } from "./fingerprints.js";
 import { textLines } from "../shared/textLines.js";
 import type { SourceApproval } from "../shared/sourceState.js";
@@ -44,7 +45,7 @@ export function chunkApprovedScope(source: EmbeddableSource, scope: SourceApprov
       const ordinal = result.length, lineStart = chunk.lineStart + offset, lineEnd = chunk.lineEnd + offset;
       const pageSpans = chunk.pageSpans?.map(span => ({ ...span, lineStart: span.lineStart + offset, lineEnd: span.lineEnd + offset }));
       result.push({ ...chunk, ordinal, lineStart, lineEnd, pageSpans,
-        id: sha256(JSON.stringify(["bounded", source.sourceRevision, ordinal, lineStart, lineEnd, chunk.textFingerprint, pageSpans ?? []])) });
+        id: sha256(JSON.stringify(["bounded", embeddingChunkerVersion, source.sourceRevision, ordinal, lineStart, lineEnd, chunk.textFingerprint, pageSpans ?? []])) });
     }
   }
   return result;
