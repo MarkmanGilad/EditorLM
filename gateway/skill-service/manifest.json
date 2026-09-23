@@ -1,8 +1,8 @@
 {
-  "skillCatalogRevision": "164",
+  "skillCatalogRevision": "165",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
-    "version": "1.0.27",
+    "version": "1.0.28",
     "minimumClientVersion": "2.5.17"
   },
   "minimumClientVersion": "2.5.17",
@@ -120,7 +120,7 @@
     "editorlm-source-processing": {
       "capability": "editorlm.core",
       "directory": "source-processing",
-      "version": "1.0.113",
+      "version": "1.0.114",
       "minimumClientVersion": "2.5.17",
       "references": {
         "source.resolve-unclear": "Required only when a current item cannot be completed from original evidence and needs a focused user completion or clearer original.",

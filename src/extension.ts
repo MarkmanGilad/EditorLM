@@ -218,10 +218,10 @@ export function activate(context: vscode.ExtensionContext): void {
     }
     void coordinator.wake(accountChanged).catch(() => console.warn("EditorLM embedding maintenance could not reconcile this project."));
   };
-  const wakePublishedEmbedding = (uri: vscode.Uri) => {
+  const wakePublishedSourceWork = (uri: vscode.Uri) => {
     const root = getWorkspaceRoot();
     if (root && uri.scheme === "file" && path.relative(root.fsPath, uri.fsPath).split(path.sep).join("/") === ".editorlm/state/source-registry.json") {
-      wakeEmbeddingMaintenance(root.fsPath);
+      void sourceReconciliation.onReconciled?.(root.fsPath).catch(reportSourceReconciliationError);
     }
   };
   context.subscriptions.push(accountService.onDidChangeAccount(() => {
@@ -300,8 +300,8 @@ export function activate(context: vscode.ExtensionContext): void {
         await upgradeProjectSubjectStartGuidance(existingRoot.fsPath);
         await upgradeProjectEditorAssociations(existingRoot.fsPath);
         await ensureCleanProjectFileVisibility(existingRoot);
-        await registerMedicalSource(existingRoot.fsPath, sourceReconciliation.registrationOptions!);
         await processExistingBasicTextSources(existingRoot.fsPath, sourceReconciliation.registrationOptions);
+        await registerMedicalSource(existingRoot.fsPath, sourceReconciliation.registrationOptions!);
         if (!sourceReconciliation.disposed) await sourceReconciliation.onReconciled?.(existingRoot.fsPath);
       })
       .then(() => provider.refresh())
@@ -314,21 +314,21 @@ export function activate(context: vscode.ExtensionContext): void {
       if (isUsageStoragePath(vscode.workspace.asRelativePath(uri, false))) return;
       provider.refresh();
       scheduleUserSkillSynchronization(uri);
-      wakePublishedEmbedding(uri);
+      wakePublishedSourceWork(uri);
       scheduleSourceReconciliation(uri, "upsert", provider, sourceReconciliation);
     }),
     sourceWatcher.onDidChange((uri) => {
       if (isUsageStoragePath(vscode.workspace.asRelativePath(uri, false))) return;
       provider.refresh();
       scheduleUserSkillSynchronization(uri);
-      wakePublishedEmbedding(uri);
+      wakePublishedSourceWork(uri);
       scheduleSourceReconciliation(uri, "upsert", provider, sourceReconciliation);
     }),
     sourceWatcher.onDidDelete((uri) => {
       if (isUsageStoragePath(vscode.workspace.asRelativePath(uri, false))) return;
       provider.refresh();
       scheduleUserSkillSynchronization(uri);
-      wakePublishedEmbedding(uri);
+      wakePublishedSourceWork(uri);
       scheduleSourceReconciliation(uri, "remove", provider, sourceReconciliation);
     }),
   );

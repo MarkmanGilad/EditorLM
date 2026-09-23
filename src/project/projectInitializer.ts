@@ -1,6 +1,7 @@
 import { access, copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+import { processExistingBasicTextSources } from "../sources/basicProcessing.js";
 import { defaultProjectFolders } from "../core/projectWorkflow.js";
 import { readProjectLayoutVersion, type ProjectLayoutVersion } from "../core/projectLayout.js";
 import { readProjectSettings, writeProjectSettings } from "../core/projectSettings.js";
@@ -64,6 +65,7 @@ export async function initializeProject(
     mkdir(join(rootPath, "user Skills"), { recursive: true }),
     writeWorkspaceSettings(rootPath, projectAlreadyInitialized ? "preserve" : "clean"),
   ]);
+  await processExistingBasicTextSources(rootPath);
 }
 
 // A project default, not a managed asset: never rewrite user choices on refresh/reset.

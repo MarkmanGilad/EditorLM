@@ -1,6 +1,9 @@
 import { ManagedServiceUnavailableError, managedServiceOutageMessage } from "../gateway/managedServiceTransport.js";
 
 const publicMessages: Record<string, string> = {
+  source_registration_failed: "EditorLM could not register this source. Check that the local file is available and retry.",
+  source_not_registered: "The source is not registered yet. Retry extraction to register the local file first.",
+  source_identity_unresolved: "Resolve the source identity before extraction; existing records and approvals have been preserved.",
   skill_not_loaded: "Call get_skill(name) to load this core before requesting its references.",
   navigation_cursor_stale: "Restart the requested schedule list without cursor, then follow its new nextCursor values unchanged.",
   skill_binding_stale: "Call get_skill(name) again to reload this core, then retry its reference request.",
