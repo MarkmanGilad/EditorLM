@@ -21,6 +21,10 @@ test("each host selection generates independent core stubs without medical asset
         await fs.access(join(root, host === "codex" ? "AGENTS.md" : "CLAUDE.md"));
       }
       if (!hosts.includes("codex")) await assert.rejects(fs.access(join(root, "AGENTS.md")));
+      const config = join(root, ".codex", "config.toml");
+      if (hosts.includes("codex")) {
+        assert.equal(await fs.readFile(config, "utf8"), 'model = "gpt-6-astra"\nmodel_reasoning_effort = "low"\n');
+      } else await assert.rejects(fs.access(config));
       await assert.rejects(fs.access(join(root, ".editorlm", "law")));
       const manifest = JSON.parse(await fs.readFile(join(root, ".editorlm/state/managed-skill-stubs.json"), "utf8"));
       assert.equal(manifest.schemaVersion, 2);
@@ -84,4 +88,25 @@ test("fresh setup distinguishes bundled OCR and hides maintenance actions", () =
   assert.ok(html.includes("action:'locale'"));
   assert.ok(html.includes("action:'confirmSetup'"));
   assert.ok(capabilitySetupHtml([], "", "en", { maintenance: true }).includes('data-action="repair"'));
+});
+
+
+test("Codex project defaults preserve existing config and later user choices", async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), "editorlm-codex-defaults-"));
+  try {
+    await writeProjectCapabilities(root, { schemaVersion: 1, hosts: ["codex"], enabled: {}, pendingReload: false });
+    const config = join(root, ".codex", "config.toml");
+    await fs.mkdir(join(root, ".codex"));
+    const original = '# User settings\nmodel = "user-model"\nmodel_reasoning_effort = "high"\n';
+    await fs.writeFile(config, original);
+    await initializeProject(root, { conversation: "English", artifact: "English" });
+    assert.equal(await fs.readFile(config, "utf8"), original);
+    await restoreEditorLmWorkflowDefaults(root);
+    assert.equal(await fs.readFile(config, "utf8"), original);
+    await fs.unlink(config);
+    await initializeProject(root, { conversation: "English", artifact: "English" });
+    await assert.rejects(fs.access(config));
+    await restoreEditorLmWorkflowDefaults(root);
+    await assert.rejects(fs.access(config));
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
 });

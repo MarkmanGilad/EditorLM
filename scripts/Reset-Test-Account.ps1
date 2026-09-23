@@ -7,7 +7,8 @@ try {
     $raw = & node $tool --preview
     if ($LASTEXITCODE -ne 0) { throw 'Account lookup failed.' }
     $result = $raw | ConvertFrom-Json
-    $rows = @($result.rows)
+    if ($null -eq $result -or $null -eq $result.PSObject.Properties['rows']) { throw 'Unexpected account lookup response. No changes made.' }
+    $rows = @($result.rows | Where-Object { $null -ne $_ })
     if ($rows.Count -eq 0) { Write-Host 'No initialized test account found. No changes made.'; return }
     if ($rows.Count -ne 1) { throw 'Unexpected account count. No changes made.' }
     $id = [string]$rows[0].account_id

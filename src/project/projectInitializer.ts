@@ -7,6 +7,7 @@ import { readProjectSettings, writeProjectSettings } from "../core/projectSettin
 import { projectLanguage, type ProjectLanguage } from "../core/languages.js";
 import { refreshManagedProjectAssets, refreshManagedProjectMap, refreshManagedTools } from "./projectAssets.js";
 import { applyEditorLmReadOnlyProtection, applyProjectFileVisibility } from "./projectFileVisibility.js";
+import { readProjectCapabilitiesOptional } from "../capabilities/projectState.js";
 import { ensureProjectIdentity } from "../usage/projectIdentity.js";
 
 export interface ProjectLanguages {
@@ -53,6 +54,7 @@ export async function initializeProject(
     layoutVersion,
   });
   await removeLegacyProjectSettings(rootPath);
+  if (!projectAlreadyInitialized) await initializeCodexDefaults(rootPath);
 
   await Promise.all([
     refreshManagedProjectAssets(rootPath, layoutVersion, { archiveLegacyRouter: projectAlreadyInitialized }),
@@ -62,6 +64,20 @@ export async function initializeProject(
     mkdir(join(rootPath, "user Skills"), { recursive: true }),
     writeWorkspaceSettings(rootPath, projectAlreadyInitialized ? "preserve" : "clean"),
   ]);
+}
+
+// A project default, not a managed asset: never rewrite user choices on refresh/reset.
+async function initializeCodexDefaults(rootPath: string): Promise<void> {
+  const capabilities = await readProjectCapabilitiesOptional(rootPath);
+  if (!capabilities?.hosts.includes("codex")) return;
+  const directory = join(rootPath, ".codex");
+  await mkdir(directory, { recursive: true });
+  try {
+    await writeFile(join(directory, "config.toml"),
+      'model = "gpt-6-astra"\nmodel_reasoning_effort = "low"\n', { encoding: "utf8", flag: "wx" });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+  }
 }
 
 export async function restoreEditorLmWorkflowDefaults(rootPath: string): Promise<void> {

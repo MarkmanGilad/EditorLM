@@ -1,5 +1,5 @@
 {
-  "skillCatalogRevision": "162",
+  "skillCatalogRevision": "163",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
     "version": "1.0.26",
@@ -76,7 +76,7 @@
     "editorlm-medical-committee-argument": {
       "capability": "medical.il-disability",
       "directory": "medical-committee-argument",
-      "version": "1.1.29",
+      "version": "1.1.30",
       "minimumClientVersion": "2.4.5",
       "references": {
         "shared.source-references": "Required before the consumer creates, revises, reviews, reports, or delivers cited material; for Corpus, before original-link lookup or cited findings, not ordinary navigation or state inspection; for Medical Committee Argument, only when checking originals because content is implausible or the user requests it, or to look up a missing original link, not when reusing summary findings and links; for Draft, when creating or changing citations; for Evidence Packet, before creating or revising linked contents; for Plan, only when it records citations, versions, or user-facing source links."
