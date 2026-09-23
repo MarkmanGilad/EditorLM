@@ -19,6 +19,18 @@ The current index schema is unchanged. Chunker identity is versioned in occurren
 
 ## Release status
 
-Matched Windows EXE, macOS ZIP and VSIX 2.5.19 were built by `npm run package:release`; its repeated full suite also passed 917/921 with four existing conditional skips. The VSIX is installed locally and passed native isolated Windows activation, command registration and packaged chunker checks. The authenticated 16-input batch acceptance is still pending: already-running test hosts returned `invalid_request`; a test-window reload was requested. Private installer promotion/upload and final release-record commit remain pending. Native macOS execution is not claimed by a Windows archive/build check. Historical corpus quality limitations remain; this is not a proof that 12 results always suffice or that an agent always chooses to continue.
+Matched Windows EXE, macOS ZIP and VSIX 2.5.19 were built by `npm run package:release`; its repeated full suite also passed 917/921 with four existing conditional skips. The installed VSIX passed native isolated Windows activation, command registration and packaged chunker checks. The actual packaged MCP stdio server passed discovery/schema checks and returned 50 unique results across pages of 12, 12, 12, 12 and 2, each within the serialized-response budget, using a synthetic local fixture and cached vectors.
 
-Private receipts and logs: `.test-runtime/retrieval-2000/product-eval.json`, `paging-results.json`, and isolated worktree `.test-runtime/retrieval-release`. Generated installers and private corpus files are not committed.
+Authenticated live acceptance passed on 24 September (local time): 16 inputs / 24,000 characters returned 16 finite 3,072-dimensional vectors; measured and charged usage was 3,826 tokens. The initial `invalid_request` came from the test window still loading 2.5.17 in its active VS Code profile. Installing the verified VSIX into that exact profile and executing Developer: Reload Window resolved it. No product change or rebuild was needed.
+
+`npm run publish:installers -- --project <live-test-project>` verified VSIX loading/tokenizer execution, EXE version, macOS archive integrity and shared VSIX identity, live catalog 165/dataset 1.0.1 and authenticated signed capability declarations. It promoted and uploaded the receipt-bound set to the private [2.5.19 release](https://github.com/MarkmanGilad/EditorLM-Downloads/releases/tag/v2.5.19). Source implementation commit `0dd96667bb99c52e7272b30c45e7764a3e1f7332` is on origin/main.
+
+Native macOS execution and a fresh Windows installer run were not performed. Historical corpus quality limitations remain; this is not proof that 12 results always suffice or that an agent always chooses to continue.
+
+| Artifact | Bytes | SHA-256 |
+| --- | ---: | --- |
+| editorlm-2.5.19.vsix | 19914797 | ea85c6a907df9155841653c444032b68f73dc888da50c86c732522a8ede8ab1d |
+| EditorLM-Setup-2.5.19.exe | 31545827 | 82b5abcd51af99f94ca7025652de179d68c0a8b705ff14580444c5b283dddcb7 |
+| EditorLM-Setup-2.5.19-macOS.zip | 31745158 | ae14da3bb92baac2a7803759f06dd7b30a427c0f386514648ca54b9f6b889647 |
+
+Private receipts and logs: `.test-runtime/retrieval-2000/product-eval.json`, `paging-results.json`, `live-batch-receipt.json`, `packaged-mcp-receipt.json`, `native-smoke/receipt.json`, `release/verified-2.5.19.json`, and isolated worktree `.test-runtime/retrieval-release`. Generated installers and private corpus files are not committed.
