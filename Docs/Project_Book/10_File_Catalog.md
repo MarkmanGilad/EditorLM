@@ -316,7 +316,7 @@ The eight files marked † are the untracked automatic-parsing modules present i
 | Files | Role |
 | --- | --- |
 | `EditorLM.iss`, `Install-EditorLM.ps1`, `Install-Progress.ps1` | Inno wizard (`Uninstallable=no`), Windows provisioning worker, progress monitor. |
-| `configure-editorlm-profile.py`, `install-node-runtime.py`, `test_node_runtime.py` | Profile configuration with JSONC preservation, atomic private Node install, its tests. |
+| `install-node-runtime.py`, `test_node_runtime.py` | Atomic private Node install and its tests. |
 | `node-runtime-manifest.json`, `ocr-runtime-manifest.json`, `python-requirements-runtime.txt` | Pinned Node, Tesseract and Python runtime inventories. |
 | `macos/EditorLM-Consent.js`, `macos/Install-EditorLM.command`, `macos/README.txt` | macOS bundle (built, unsupported). |
 

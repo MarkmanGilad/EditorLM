@@ -717,8 +717,8 @@ test("every project-initialization entry point enforces the active account gate"
   const extension = await readFile("src/extension.ts", "utf8");
   const initializer = await readFile("src/integrations/capabilityIntegration.ts", "utf8");
   assert.match(initializer, /await account\.state\(\) !== "active"/);
-  assert.match(extension, /registerCommand\("editorlm.initializeProject", async \(\) => \{\s*await openCapabilitySetup/);
-  assert.match(extension, /registerCommand\("editorlm.manageCapabilities", async \(reusePanel\?: vscode.WebviewPanel\) => openCapabilitySetup/);
+  assert.match(extension, /registerCommand\("editorlm.initializeProject", async \(\) => \{\s*try \{ await openCapabilitySetup/);
+  assert.match(extension, /registerCommand\("editorlm.manageCapabilities", async \(reusePanel\?: vscode.WebviewPanel\) => \{\s*try \{ await openCapabilitySetup/);
   assert.doesNotMatch(extension, /await initializeProject\(/);
 });
 
@@ -2515,7 +2515,7 @@ test("registration does not inherit a saved setup language", async () => {
 
 test("no-folder startup opens EditorLM immediately and logout returns to registration without removing projects", async () => {
   const source = await readFile("src/extension.ts", "utf8");
-  const registration = source.slice(source.indexOf('registerWebviewViewProvider("editorlm.home"'), source.indexOf("vscode.workspace.onDidChangeConfiguration"));
+  const registration = source.slice(source.indexOf('registerWebviewViewProvider("editorlm.home"'), source.indexOf("vscode.workspace.onDidChangeConfiguration", source.indexOf('registerWebviewViewProvider("editorlm.home"')));
   assert.match(registration, /if \(!getWorkspaceRoot\(\)\) void vscode.commands.executeCommand\("workbench.view.extension.editorlm-activitybar"\)/);
   assert.doesNotMatch(registration, /await accountService|await .*catalog/);
   const logout = source.slice(source.indexOf('registerCommand("editorlm.signOut"'), source.indexOf('registerCommand("editorlm.testEmbeddingGateway"'));
@@ -2563,7 +2563,8 @@ test("folder opening explicitly pins the selected folder to the EditorLM profile
   });
 
   const extensionSource = await readFile("src/extension.ts", "utf8");
-  assert.equal(extensionSource.match(/registryPath, openEditorLmProjectFolder/g)?.length, 4);
+  assert.equal(extensionSource.match(/registryPath, openEditorLmProjectFolder/g)?.length, 3);
+  assert.match(extensionSource, /executeCommand\("editorlm.manageCapabilities", panel\)/);
   const openFolderHelper = extensionSource.slice(
     extensionSource.indexOf("async function openEditorLmProjectFolder"),
     extensionSource.indexOf("async function", extensionSource.indexOf("async function openEditorLmProjectFolder") + 1),

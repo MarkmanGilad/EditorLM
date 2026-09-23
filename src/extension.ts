@@ -53,7 +53,7 @@ import { accountPageHtml } from "./ui/accountPage.js";
 import { attachAccountUsage, isUsageStoragePath, startUsageBackground } from "./usage/usageService.js";
 import { SignInFormController } from "./ui/signInForm.js";
 import { closeMicrosoftWelcomeTabs, isMicrosoftWelcomeTab, suppressMicrosoftWelcome } from "./ui/microsoftWelcome.js";
-import { configureEditorLmCopilotDefault } from "./ui/copilotDefault.js";
+import { chatSettingOwnerKey, initializeEditorLmChatSetting, reconcileChatSettingOwner, type ChatSettingOwner } from "./ui/copilotDefault.js";
 import { EditorLmAccountService, type EditorLmAccountState } from "./gateway/accountService.js";
 import { EditorLmEmbeddingGatewayClient } from "./gateway/embeddingGatewayClient.js";
 import { localEmbeddingBridge, startEditorLmBridge } from "./integrations/editorLmBridge.js";
@@ -68,6 +68,7 @@ import { EditorLmPdfViewerProvider, editorLmPdfViewType } from "./integrations/p
 import { executeProjectStructureMigration, planProjectStructureMigration } from "./project/projectStructureMigration.js";
 import { isUserSkillPath, syncUserSkillEnvelopes } from "./project/userSkills.js";
 import { createSignOutAction } from "./ui/signOut.js";
+import { createSetupResume, type SetupResumeResult } from "./integrations/setupResume.js";
 
 let activeWelcomePanel: vscode.WebviewPanel | undefined;
 let activeGettingStartedPanel: vscode.WebviewPanel | undefined;
@@ -87,14 +88,21 @@ export function activate(context: vscode.ExtensionContext): void {
   void suppressMicrosoftWelcome();
   if (context.globalStorageUri.scheme === "file") {
     const chat = vscode.workspace.getConfiguration("chat");
-    void configureEditorLmCopilotDefault(context.globalStorageUri.fsPath, {
+    void initializeEditorLmChatSetting(context.globalStorageUri.fsPath, {
       globalValue: chat.inspect<boolean>("disableAIFeatures")?.globalValue,
       migrateExisting: !context.globalState.get<boolean>("editorlm.assistantPanelRestore.v2"),
-      onConfigured: () => context.globalState.update("editorlm.assistantPanelRestore.v2", true),
+      markMigrated: () => context.globalState.update("editorlm.assistantPanelRestore.v2", true),
       applyToAllProfiles: vscode.workspace.getConfiguration("workbench.settings").get("applyToAllProfiles", []),
       update: () => chat.update("disableAIFeatures", false, vscode.ConfigurationTarget.Global),
-    });
+      recordOwner: owner => context.globalState.update(chatSettingOwnerKey, owner),
+    }).catch(() => { /* Settings defaults must not block activation. */ });
   }
+  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event => {
+    if (!event.affectsConfiguration("chat.disableAIFeatures")) return;
+    const owner = context.globalState.get<ChatSettingOwner>(chatSettingOwnerKey);
+    const next = reconcileChatSettingOwner(owner, vscode.workspace.getConfiguration("chat").inspect<boolean>("disableAIFeatures")?.globalValue);
+    if (next !== owner) void context.globalState.update(chatSettingOwnerKey, next);
+  }));
   const closeWelcomeTimer = setTimeout(() => void closeMicrosoftWelcomeTabs(), 250);
   context.subscriptions.push(
     vscode.window.tabGroups.onDidChangeTabs(() => void closeMicrosoftWelcomeTabs()),
@@ -327,9 +335,17 @@ export function activate(context: vscode.ExtensionContext): void {
 
   context.subscriptions.push(
     vscode.commands.registerCommand("editorlm.initializeProject", async () => {
-      await openCapabilitySetup(context, accountService, (await bridgePromise).registryPath, openEditorLmProjectFolder);
+      try { await openCapabilitySetup(context, accountService, (await bridgePromise).registryPath, openEditorLmProjectFolder); }
+      catch (error) { void vscode.window.showErrorMessage(capabilityMessage(error, getInterfaceLocale())); }
     }),
-    vscode.commands.registerCommand("editorlm.manageCapabilities", async (reusePanel?: vscode.WebviewPanel) => openCapabilitySetup(context, accountService, (await bridgePromise).registryPath, openEditorLmProjectFolder, reusePanel)),
+    vscode.commands.registerCommand("editorlm.manageCapabilities", async (reusePanel?: vscode.WebviewPanel) => {
+      try { await openCapabilitySetup(context, accountService, (await bridgePromise).registryPath, openEditorLmProjectFolder, reusePanel); }
+      catch (error) {
+        // The welcome surface passes its panel and restores itself on failure.
+        if (reusePanel) throw error;
+        void vscode.window.showErrorMessage(capabilityMessage(error, getInterfaceLocale()));
+      }
+    }),
     vscode.commands.registerCommand("editorlm.openWelcome", () => openWelcome(accountService, provider)),
     vscode.commands.registerCommand("editorlm.gettingStarted", () => {
       if (activeGettingStartedPanel) { activeGettingStartedPanel.reveal(); return; }
@@ -374,7 +390,7 @@ export function activate(context: vscode.ExtensionContext): void {
           const operation = await service.dispatch({ action, ids: [`provider.${host}`], idempotency_key: randomUUID() }) as { operationId: string };
           await context.workspaceState.update("editorlm.capabilityOperation", operation.operationId);
           await openCapabilitySetup(context, accountService, (await bridgePromise).registryPath, openEditorLmProjectFolder);
-        } catch (error) { void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
+        } catch (error) { void vscode.window.showErrorMessage(capabilityMessage(error, getInterfaceLocale())); }
       }),
     )),
     vscode.commands.registerCommand("editorlm.openPdfAtPage", async (relativePath: string, page: number) => {
@@ -409,15 +425,28 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
 
+  // A saved setup (chosen before the project folder opened) resumes only when
+  // its preconditions hold. A new folder's Trust prompt or a pending account
+  // refresh must not strand it: retry when those change, never install silently.
+  const resumePendingSetup = async (): Promise<SetupResumeResult> => {
+    if (!getWorkspaceRoot()) return "none";
+    if (!vscode.workspace.isTrusted || await accountService.state() !== "active" || !await hasUsageConsent()) return "blocked";
+    const registry = (await bridgePromise).registryPath;
+    if (!await hasPendingCapabilitySetup(context, accountService) && !await hasIncompleteCapabilitySetup(context, accountService, registry)) return "none";
+    await openCapabilitySetup(context, accountService, registry, openEditorLmProjectFolder);
+    return "opened";
+  };
+  const setupResume = createSetupResume({
+    attempt: resumePendingSetup,
+    subscribe: signal => [vscode.workspace.onDidGrantWorkspaceTrust(signal), accountService.onDidChangeAccount(signal)],
+    onError: error => void vscode.window.showErrorMessage(capabilityMessage(error, getInterfaceLocale())),
+  });
+  context.subscriptions.push(new vscode.Disposable(() => setupResume.dispose()));
   const welcomeTimer = setTimeout(() => {
     void (async () => {
       // Installer Trust owns the foreground until native approval; startup setup must wait.
       await installerActivationPromise;
-      if (getWorkspaceRoot() && (await hasPendingCapabilitySetup(context, accountService)
-        || await hasIncompleteCapabilitySetup(context, accountService, (await bridgePromise).registryPath))) {
-        await openCapabilitySetup(context, accountService, (await bridgePromise).registryPath, openEditorLmProjectFolder);
-        return;
-      }
+      if (await setupResume.start() === "opened") return;
       await openWelcomeIfNeeded(accountService, provider);
     })().catch(error => void vscode.window.showErrorMessage(capabilityMessage(error, getInterfaceLocale())));
   }, welcomeStartupDelayMs);
@@ -729,7 +758,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     catch (error) {
       activeWelcomePanel = panel;
       await refreshWelcomePanel(this.accountService, this);
-      throw error;
+      void vscode.window.showErrorMessage(capabilityMessage(error, getInterfaceLocale()));
     }
   }
 

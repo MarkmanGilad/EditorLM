@@ -28,7 +28,7 @@ function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unk
   elements.set("close-page", new Element("close-page"));
   for (const id of ["project-folder-step", "project-folder-title", "folder-error", "open-project", "folder-back"]) elements.set(id, new Element(id));
   elements.get("project-folder-step")!.hidden = true;
-  for (const id of ["interface", "conversation", "artifact", "install", "confirm", "cancel", "retry", "verify", "resume", "choices", "confirmation", "summary", "status", "host-status", "done", "selection-hint", "setup-note", "progress", "connection-help", "technical-details", "technical-section", "diagnostics", "diagnostic-section"]) elements.set(id, new Element(id));
+  for (const id of ["interface", "conversation", "artifact", "install", "confirm", "cancel", "retry", "verify", "resume", "choices", "confirmation", "summary", "status", "host-status", "done", "selection-hint", "setup-note", "progress", "connection-help", "technical-details", "technical-section", "diagnostics", "diagnostic-section", "background-note"]) elements.set(id, new Element(id));
   const inputs = ["provider.codex", "provider.claude-code"].map(value => { const el = new Element(); el.value = value; el.type = "checkbox"; return el; });
   const repair = Object.assign(new Element(), { dataset: { action: "repair" } });
   const listeners: Record<string, (event: any) => void> = {};

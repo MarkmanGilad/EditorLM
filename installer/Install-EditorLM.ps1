@@ -497,16 +497,18 @@ function Set-NewEditorLmProfileDefaults([string]$CodeCommand) {
     if ($profile.PSObject.Properties['useDefaultFlags'] -and $profile.useDefaultFlags -and
         $profile.useDefaultFlags.PSObject.Properties['settings'] -and $profile.useDefaultFlags.settings) { return }
     $settingsPath = Join-Path (Join-Path (Join-Path $userRoot 'profiles') $profile.location) 'settings.json'
-    $content = [System.Text.Encoding]::UTF8.GetBytes("{`n  `"chat.disableAIFeatures`": false,`n  `"workbench.secondarySideBar.defaultVisibility`": `"hidden`",`n  `"workbench.startupEditor`": `"none`"`n}`n")
+    # chat.disableAIFeatures is deliberately absent: EditorLM writes it at first
+    # activation, so it can tell its own value from a later user choice.
+    $content = [System.Text.Encoding]::UTF8.GetBytes("{`n  `"workbench.secondarySideBar.defaultVisibility`": `"hidden`",`n  `"workbench.startupEditor`": `"none`"`n}`n")
     # CreateNew is atomic: an existing or concurrently created file is preserved.
     $stream = [System.IO.File]::Open($settingsPath, [System.IO.FileMode]::CreateNew,
       [System.IO.FileAccess]::Write, [System.IO.FileShare]::Read)
     try { $stream.Write($content, 0, $content.Length) } finally { $stream.Dispose() }
-    Write-Host 'The shared Chat, Claude and Codex sidebar is enabled in the new EditorLM profile.'
+    Write-Host 'New EditorLM profile defaults were written.'
   } catch {
     # Unknown/locked settings do not justify overwriting user data or failing
     # the rest of the installation.
-    Write-Host 'Existing or unavailable profile settings were preserved; the Copilot default was not changed.'
+    Write-Host 'Existing or unavailable profile settings were preserved.'
   }
 }
 
@@ -776,12 +778,6 @@ try {
     Set-NewEditorLmProfileDefaults $codeCommand
   }
 
-  # Apply to an existing named profile too, after Python is available.
-  $profileCodeLayout = Resolve-VsCodeInstallation $codeCommand
-  if (-not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $profileCodeLayout.Executable) "data") -PathType Container)) {
-    & $runtimePython (Join-Path $PSScriptRoot "configure-editorlm-profile.py") --user-root (Join-Path $env:APPDATA "Code\User")
-    if ($LASTEXITCODE -ne 0) { throw "Could not configure the EditorLM Copilot setting. Existing settings backup was retained if a change was attempted." }
-  }
 
   $currentStepName = "Installing supporting extensions"
   Set-WelcomeContent -CompletedSteps @(

@@ -16,6 +16,10 @@ import { persistClaudeMcpRegistration } from "./claudeMcpRegistration.js";
 import { enableEditorLmMcp, disableEditorLmMcp, applyInstallationMcpRegistration } from "./codexMcpRegistration.js";
 import { capabilitySetupHtml } from "../ui/capabilitySetup.js";
 import { openProjectAgentExtension } from "./projectAgentExtension.js";
+import { waitForExtensionRegistration, type ExtensionRegistryView } from "./extensionRegistration.js";
+import { openAgentPanels } from "./agentPanels.js";
+import { activeSetupStates, createOncePerOperation, followSetupInBackground } from "./setupFollower.js";
+import { chatSettingOwnerKey, hideChatForInstalledAgents, type ChatSettingOwner } from "../ui/copilotDefault.js";
 import { projectLanguage, setupOcrLanguages, validateOcrLanguages } from "../core/languages.js";
 import { readProjectSettings } from "../core/projectSettings.js";
 import { readProjectCapabilities, writeProjectCapabilities, type AgentHost } from "../capabilities/projectState.js";
@@ -33,6 +37,12 @@ import { installationStep, installationFailureMessage } from "../shared/installa
 
 const services = new Map<string, CapabilityService>();
 const pendingSetupKey = "editorlm.pendingCapabilitySetup";
+const agentChatHiddenKey = "editorlm.agentChatHidden.v1";
+const automaticSetupCheck = createOncePerOperation();
+const vscodeExtensionRegistry: ExtensionRegistryView = {
+  present: extensionId => Boolean(vscode.extensions.getExtension(extensionId)),
+  onDidChange: listener => vscode.extensions.onDidChange(listener),
+};
 let activeCapabilityPanel: vscode.WebviewPanel | undefined;
 export function closeCapabilitySetup(): void { activeCapabilityPanel?.dispose(); }
 async function revealEditorLmSidebar(): Promise<void> {
@@ -40,6 +50,26 @@ async function revealEditorLmSidebar(): Promise<void> {
     await vscode.commands.executeCommand("workbench.view.extension.editorlm-activitybar");
     await vscode.commands.executeCommand("editorlm.home.focus");
   } catch { /* A visibility failure must not change the completed installation result. */ }
+}
+/** Hide only the built-in Chat tab once an assistant exists, then open the ready assistants' panels. */
+async function showInstalledAgents(context: vscode.ExtensionContext, hosts: AgentHost[]): Promise<void> {
+  if (!hosts.length) return;
+  try {
+    if (context.globalStorageUri.scheme === "file") {
+      const chat = vscode.workspace.getConfiguration("chat");
+      await hideChatForInstalledAgents(context.globalStorageUri.fsPath, {
+        agentInstalled: true,
+        globalValue: chat.inspect<boolean>("disableAIFeatures")?.globalValue,
+        owner: context.globalState.get<ChatSettingOwner>(chatSettingOwnerKey),
+        recordOwner: owner => context.globalState.update(chatSettingOwnerKey, owner),
+        applyToAllProfiles: vscode.workspace.getConfiguration("workbench.settings").get("applyToAllProfiles", []),
+        alreadyApplied: context.globalState.get<boolean>(agentChatHiddenKey) === true,
+        update: () => chat.update("disableAIFeatures", true, vscode.ConfigurationTarget.Global),
+        onApplied: () => context.globalState.update(agentChatHiddenKey, true),
+      });
+    }
+  } catch { /* Tab visibility must not change the completed installation result. */ }
+  await openAgentPanels(hosts, command => vscode.commands.executeCommand(command));
 }
 export function revealCapabilitySetup(): boolean {
   if (!activeCapabilityPanel) return false;
@@ -125,7 +155,7 @@ export async function capabilityService(context: vscode.ExtensionContext, accoun
       return choice === label && current === subject;
     },
     isHostConfigured: async host => {
-      if (!vscode.extensions.getExtension(host === "codex" ? "openai.chatgpt" : "anthropic.claude-code")) throw Error(`setup_check:${host}:extension`);
+      if (!await waitForExtensionRegistration(host === "codex" ? "openai.chatgpt" : "anthropic.claude-code", vscodeExtensionRegistry, 10_000)) throw Error(`setup_check:${host}:extension`);
       const command = await findSqliteCapableNodeRuntime({ includeCodexRuntime: host === "codex" }).catch(() => { throw Error(`setup_check:${host}:runtime`); });
       const server = join(context.globalStorageUri.fsPath, "mcp-runtimes", String(context.extension.packageJSON.version), "mcp", "server.js");
       const state = await readProjectCapabilities(project);
@@ -149,7 +179,8 @@ export async function capabilityService(context: vscode.ExtensionContext, accoun
           try { await vscode.commands.executeCommand("workbench.extensions.installExtension", extensionId); }
           catch (error) { throw new CapabilityContractError("provider_installation_pending", { cause: error }); }
         }
-        if (!vscode.extensions.getExtension(extensionId)) throw new CapabilityContractError("provider_installation_pending");
+        // Registration in this extension host follows the install command asynchronously.
+        if (!await waitForExtensionRegistration(extensionId, vscodeExtensionRegistry)) throw new CapabilityContractError("provider_installation_pending");
       });
       if (host === "codex") { await enableEditorLmMcp(context, registry); return; }
       await installationStep("claude-code.registration", () => applyClaudeMcpRegistration(context, registry, project, true));
@@ -177,10 +208,10 @@ async function fsReadOptional(target: string): Promise<string | undefined> {
 }
 
 export async function openCapabilitySetup(context: vscode.ExtensionContext, account: EditorLmAccountService, registry: string, chooseProject?: (beforeOpen: (project: string) => Promise<void>) => Promise<boolean>, reusePanel?: vscode.WebviewPanel): Promise<void> {
-  if (await account.state() !== "active") throw new Error(capabilityMessage("capability_account_unavailable", getInterfaceLocale()));
-  if (!vscode.workspace.isTrusted || !await hasUsageConsent()) throw new Error(capabilityMessage("capability_consent_required", getInterfaceLocale()));
+  if (await account.state() !== "active") throw new Error("capability_account_unavailable");
+  if (!vscode.workspace.isTrusted || !await hasUsageConsent()) throw new Error("capability_consent_required");
   const roots = vscode.workspace.workspaceFolders;
-  if ((roots?.length ?? 0) > 1 || roots?.length === 1 && roots[0].uri.scheme !== "file") throw new Error(capabilityMessage("capability_local_folder_required", getInterfaceLocale()));
+  if ((roots?.length ?? 0) > 1 || roots?.length === 1 && roots[0].uri.scheme !== "file") throw new Error("capability_local_folder_required");
   const project = roots?.[0]?.uri.fsPath;
   if (revealCapabilitySetup()) { reusePanel?.dispose(); return; }
   const panel = reusePanel ?? vscode.window.createWebviewPanel("editorlm.capabilities", "EditorLM · Setup", vscode.ViewColumn.Active, { enableScripts: true });
@@ -198,6 +229,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
   let setupService: CapabilityService | undefined;
   let disposed = false;
   let verificationError: string | undefined;
+  let lastObservedState: string | undefined;
   let checkingConnection = false;
   let verificationAttempted: string | undefined;
   let completionRevealedFor: string | undefined;
@@ -219,12 +251,13 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
           verificationAttempted = id;
           checkingConnection = true;
           void panel.webview.postMessage({ state: "checking_setup", hosts: [] });
-          try { await service.completeSetup(id); verificationError = undefined; }
+          try { await automaticSetupCheck(id, () => service.completeSetup(id)); verificationError = undefined; }
           catch (error) { verificationError = capabilityMessage(error, locale); }
           finally { checkingConnection = false; }
           current = await readSetupProgress(service, id);
         }
         if (checkingConnection || disposed || generation !== observation) return;
+        lastObservedState = current.state;
         const hosts = current.hosts;
         if (current.state !== "awaiting_host_reload") verificationError = undefined;
         const effects = [...new Set(current.externalEffects ?? [])].map(effect => capabilityEffectMessage(effect, locale));
@@ -236,6 +269,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         if (current.state === "completed" && completionRevealedFor !== id) {
           completionRevealedFor = id;
           await revealEditorLmSidebar();
+          await showInstalledAgents(context, hosts.filter(host => host.ready).map(host => host.host));
         }
         // Local verification is automatic once per operation; errors require an explicit retry.
         if ((["completed", "cancelled"].includes(current.state) || current.state === "failed" && !hosts.some(host => host.pending)) && timer) { clearInterval(timer); timer = undefined; }
@@ -292,7 +326,32 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
       panel.webview.html = capabilitySetupHtml(catalog, capabilityMessage(error, locale), locale, defaults);
     }
   }
-  panel.onDidDispose(() => { disposed = true; if (activeCapabilityPanel === panel) activeCapabilityPanel = undefined; if (timer) clearInterval(timer); confirmation?.resolve(false); setupService?.setSetupConfirmation(undefined); });
+  panel.onDidDispose(() => {
+    disposed = true; if (activeCapabilityPanel === panel) activeCapabilityPanel = undefined; if (timer) clearInterval(timer); confirmation?.resolve(false); setupService?.setSetupConfirmation(undefined);
+    // Closing the page ("Continue in background") must not strand a running setup.
+    if (project && operationId && lastObservedState && activeSetupStates.includes(lastObservedState)) {
+      const id = operationId, he = locale === "he";
+      void (async () => {
+        const service = await capabilityService(context, account, project, registry);
+        await followSetupInBackground({
+          read: () => readSetupProgress(service, id),
+          verify: () => automaticSetupCheck(id, () => service.completeSetup(id)),
+          panelOpen: () => Boolean(activeCapabilityPanel),
+          onCompleted: async hosts => {
+            await revealEditorLmSidebar();
+            await showInstalledAgents(context, hosts);
+            void vscode.window.showInformationMessage(he ? "ההגדרה של EditorLM הושלמה." : "EditorLM setup is complete.");
+          },
+          onAttention: () => {
+            const open = he ? "פתח הגדרות" : "Open Settings";
+            void vscode.window.showWarningMessage(he ? "ההגדרה של EditorLM דורשת את תשומת לבך." : "EditorLM setup needs your attention.", open)
+              .then(choice => { if (choice === open) void vscode.commands.executeCommand("editorlm.manageCapabilities"); });
+          },
+          wait: ms => new Promise(resolve => setTimeout(resolve, ms)),
+        });
+      })().catch(() => { /* A reopened Settings page shows the transaction state. */ });
+    }
+  });
   panel.webview.onDidReceiveMessage(async message => {
     try {
       if (message.action === "dismiss") {

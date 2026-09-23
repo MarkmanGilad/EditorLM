@@ -53,7 +53,7 @@ test("Copilot startup changes only its setting, not external agents or the sideb
   assert.doesNotMatch(block, /executeCommand|uninstall|disableExtension|close.*[Ss]idebar|openai\.chatgpt|anthropic\.claude-code/);
 });
 
-test("existing named profiles receive the migration once and later user choices remain", async () => {
+test("explicit profile settings remain unchanged even without the startup marker", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-copilot-migration-"));
   try {
     await mkdir(join(root, "User/globalStorage"), { recursive: true });
@@ -62,14 +62,10 @@ test("existing named profiles receive the migration once and later user choices 
     let writes = 0, migrated = false;
     const settings = { globalValue: true, applyToAllProfiles: [], migrateExisting: true,
       update: async () => { writes++; }, onConfigured: async () => { migrated = true; } };
-    assert.equal(await configureEditorLmCopilotDefault(storage, settings), true);
-    assert.equal(migrated, true);
-    assert.equal(writes, 1);
-    assert.equal(await configureEditorLmCopilotDefault(storage, { ...settings, migrateExisting: !migrated }), false);
-    assert.equal(writes, 1);
-    migrated = false;
-    assert.equal(await configureEditorLmCopilotDefault(storage, { ...settings, globalValue: false }), false);
-    assert.equal(migrated, true);
-    assert.equal(writes, 1);
+    for (const globalValue of [true, false]) {
+      assert.equal(await configureEditorLmCopilotDefault(storage, { ...settings, globalValue }), false);
+      assert.equal(migrated, false);
+      assert.equal(writes, 0);
+    }
   } finally { await rm(root, { recursive: true, force: true }); }
 });

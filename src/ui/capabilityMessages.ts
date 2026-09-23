@@ -60,7 +60,7 @@ const messages: Record<string, [string, string]> = {
   editorlm_account_refresh_busy: ["Another VS Code window is refreshing the EditorLM account. Wait briefly and retry.", "חלון אחר של VS Code מרענן את חשבון EditorLM. יש להמתין מעט ולנסות שוב."],
   editorlm_account_refresh_timeout: ["EditorLM account refresh timed out. Check the connection and retry.", "תם הזמן שהוקצב לרענון חשבון EditorLM. יש לבדוק את החיבור ולנסות שוב."],
   registration_inventory_invalid: ["EditorLM registration ownership data is invalid. Preserve it and contact support before resetting registrations.", "נתוני הבעלות על רישומי EditorLM אינם תקינים. יש לשמור אותם ולפנות לתמיכה לפני איפוס הרישומים."],
-  capability_done: ["Local tools and MCP settings verified. Open your assistant panel and sign in there if prompted.", "הכלים המקומיים והגדרות ה־MCP נבדקו. פתח את פאנל הסוכן והתחבר שם אם תתבקש."],
+  capability_done: ["Local tools and MCP settings verified. Your assistant panel is open on the right; sign in there if prompted.", "הכלים המקומיים והגדרות ה־MCP נבדקו. פאנל הסוכן פתוח בצד; התחבר שם אם תתבקש."],
 };
 
 /** Never display arbitrary exception text in the setup surface. */

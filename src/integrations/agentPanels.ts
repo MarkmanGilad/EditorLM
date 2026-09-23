@@ -1,0 +1,21 @@
+import type { AgentHost } from "../capabilities/projectState.js";
+
+/** Commands verified in the installed extensions (Codex 26.917, Claude Code) on 23 Sep 2026. */
+export const agentPanelCommands: Record<AgentHost, string> = {
+  codex: "chatgpt.openSidebar",
+  "claude-code": "claude-vscode.sidebar.open",
+};
+
+/**
+ * Open each ready assistant's panel. The last one opened stays in front; the
+ * others remain as tabs in the same side bar. A panel that cannot open is
+ * skipped: it never changes the completed installation result.
+ */
+export async function openAgentPanels(hosts: readonly AgentHost[], execute: (command: string) => PromiseLike<unknown>): Promise<AgentHost[]> {
+  const opened: AgentHost[] = [];
+  for (const host of [...new Set(hosts)]) {
+    try { await execute(agentPanelCommands[host]); opened.push(host); }
+    catch { /* The user can still open the panel from its icon. */ }
+  }
+  return opened;
+}

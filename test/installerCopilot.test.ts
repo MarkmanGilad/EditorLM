@@ -31,7 +31,7 @@ test("installer adds only assistant-enabled settings to a new independent Editor
       [IO.File]::WriteAllText($registry, $valid)
       Set-NewEditorLmProfileDefaults 'fixture'
       $result = Get-Content -Raw -LiteralPath $settings | ConvertFrom-Json
-      if ($result.'chat.disableAIFeatures' -ne $false -or @($result.PSObject.Properties).Count -ne 3 -or $result.'workbench.secondarySideBar.defaultVisibility' -ne 'hidden' -or $result.'workbench.startupEditor' -ne 'none') { throw 'Unexpected settings' }
+      if ($result.PSObject.Properties['chat.disableAIFeatures'] -or @($result.PSObject.Properties).Count -ne 2 -or $result.'workbench.secondarySideBar.defaultVisibility' -ne 'hidden' -or $result.'workbench.startupEditor' -ne 'none') { throw 'Unexpected settings' }
       $existing = '// User-owned JSONC' + [Environment]::NewLine + '{"chat.disableAIFeatures":false,"editor.fontSize":20}'
       [IO.File]::WriteAllText($settings, $existing)
       Set-NewEditorLmProfileDefaults 'fixture'
