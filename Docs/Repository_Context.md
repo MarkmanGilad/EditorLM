@@ -143,3 +143,5 @@ Read-only history, grouped by the folder the documents came from. Every file car
 - A document that no longer describes something true belongs in `Docs/Archive/` under its origin folder, with the archive banner, not in place with a stale status line.
 
 The 14 approved skill corrections were implemented and checked for 2.4.1; see the [archived approval and execution record](Archive/Future_Plans/Skills_Corrections_For_Approval.md). Other skill improvements remain unimplemented.
+
+[08B — Osmo tool-contract comparison](Corrections/08B_Osmo_Comparison.md) records the verified 2.5.15 release, matched 13-source parallel evaluation setup, final historical baseline token/error accounting, and separate skill/tool/source-output clipping checks. The run completed: failures 13.25% to 0.76%, total tokens +4.39%; all checked guidance bodies intact but 13 data/catalog outputs clipped. Missing verification artifacts and a failed config-invariance postcheck limit acceptance. Private source material and transcripts remain outside Git.
