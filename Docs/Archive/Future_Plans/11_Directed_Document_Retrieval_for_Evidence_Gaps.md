@@ -3,7 +3,7 @@
 
 # Directed Document Retrieval for Evidence Gaps
 
-**Status:** unimplemented plan, not scheduled. The specification is retained for possible later work; nothing in the product depends on it. The historical identifier "Stage 11" is kept only in the file name. The stage numbers cited in the text below (Stage 1, 4, 5/6, 8, 9) refer to delivered work now described in the Project Book: the evidence-review skill and workflow ([Chapter 2](../Project_Book/02_User_Workflow.md)), automatic source registration and Source Processing ([Chapter 2](../Project_Book/02_User_Workflow.md#3-add-sources-what-happens-automatically)), and the MCP consent and registration model ([Chapter 6](../Project_Book/06_MCP_and_Local_Tools.md#connection-flow)).
+**Status:** unimplemented plan, not scheduled. The specification is retained for possible later work; nothing in the product depends on it. The historical identifier "Stage 11" is kept only in the file name. The stage numbers cited in the text below (Stage 1, 4, 5/6, 8, 9) refer to delivered work now described in the Project Book: the evidence-review skill and workflow ([Chapter 2](../Project_Book/02_User_Workflow.md)), automatic source registration and Source Processing ([Chapter 2](../Project_Book/02_User_Workflow.md#5-add-sources-what-happens-automatically)), and the MCP consent and registration model ([Chapter 6](../Project_Book/06_MCP_and_Local_Tools.md#connection-flow)).
 
 ## Goal
 
