@@ -20,6 +20,44 @@ sys.path.insert(0, str(TOOLS))
 
 
 class WordCreationValidationTests(unittest.TestCase):
+    def test_prepare_untagged_docx_and_dotx_preserves_every_document_part(self):
+        main = runpy.run_path(str(TOOLS / "finalize-word.py"))["main"]
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder); (root / "sources/templates").mkdir(parents=True)
+            original = root / "sources/templates/pleading.docx"
+            doc = Document(); doc.add_paragraph("Claimants", style="Title")
+            doc.add_table(rows=2, cols=2).cell(0, 0).text = "Representatives"
+            doc.sections[0].header.paragraphs[0].text = "Header"
+            doc.add_paragraph("Defendants"); doc.add_paragraph("Claim body")
+            doc.save(original)
+            for suffix in ("docx", "dotx"):
+                template = root / ("sources/templates/chosen." + suffix)
+                with zipfile.ZipFile(original) as package, zipfile.ZipFile(template, "w") as target:
+                    for entry in package.infolist():
+                        data = package.read(entry)
+                        if suffix == "dotx" and entry.filename == "[Content_Types].xml":
+                            data = data.replace(b"wordprocessingml.document.main+xml", b"wordprocessingml.template.main+xml")
+                        target.writestr(entry, data)
+                before = template.read_bytes()
+                args = ["finalize-word.py", "--project-root", str(root), "--prepare-template", "--source", template.relative_to(root).as_posix(), "--output", "work/" + suffix + ".docx", "--open-in", "none"]
+                stream = io.StringIO()
+                with patch.object(sys, "argv", args), contextlib.redirect_stdout(stream): main()
+                result = json.loads(stream.getvalue())
+                self.assertEqual(result["status"], "prepared_for_editing")
+                self.assertFalse(result["visualVerified"])
+                output = root / result["outputPath"]
+                self.assertEqual(template.read_bytes(), before)
+                with zipfile.ZipFile(original) as expected, zipfile.ZipFile(output) as actual:
+                    self.assertEqual(expected.namelist(), actual.namelist())
+                    for entry in expected.namelist(): self.assertEqual(expected.read(entry), actual.read(entry), entry)
+                self.assertEqual(Document(output).tables[0].cell(0, 0).text, "Representatives")
+                saved = output.read_bytes()
+                with patch.object(sys, "argv", args), self.assertRaisesRegex(ValueError, "already exists"): main()
+                self.assertEqual(output.read_bytes(), saved)
+            prepare = main.__globals__["prepare_template"]
+            for target in ("sources/changed.docx", "work/../changed.docx", "/outside.docx"):
+                with self.assertRaises(ValueError): prepare(root, original, target)
+
     def test_dot_is_rejected_before_conversion_without_changing_original(self):
         main = runpy.run_path(str(TOOLS / "finalize-word.py"))["main"]
         def unexpected(*_):

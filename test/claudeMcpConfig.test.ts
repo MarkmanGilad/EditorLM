@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { spawn } from "node:child_process";
-import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, readFile, writeFile, stat } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -17,12 +17,21 @@ test("Claude persisted ownership preserves unrelated configuration and rejects u
     const registration = claudeMcpRegistration("/node", "/server", "/registry", root);
     assert.equal((await persistClaudeMcpRegistration(root, registration)).status, "awaiting-native-connection");
     const installed = await readFile(path, "utf8");
+    const receiptPath = join(root, ".editorlm", "state", "claude-mcp.json");
+    const receiptBefore = await stat(receiptPath);
+    const configBefore = await stat(path);
+    await new Promise(resolve => setTimeout(resolve, 25));
     await persistClaudeMcpRegistration(root, registration);
+    assert.equal((await stat(receiptPath)).mtimeMs, receiptBefore.mtimeMs);
+    assert.equal((await stat(path)).mtimeMs, configBefore.mtimeMs);
     assert.equal(await readFile(path, "utf8"), installed);
     const edited = JSON.parse(installed);
     edited.mcpServers.editorlm.command = "/user-node";
     await writeFile(path, JSON.stringify(edited));
-    await assert.rejects(persistClaudeMcpRegistration(root, registration), /collision/);
+    await assert.rejects(persistClaudeMcpRegistration(root, registration), /collision.*Local diagnostic:/);
+    const diagnostic = JSON.parse((await readFile(join(root, ".editorlm", ".logs", "errors.log"), "utf8")).trim().split("\n").at(-1)!);
+    assert.equal(diagnostic.operation, "claude_mcp_registration");
+    assert.match(diagnostic.error.message, /collision/);
     await assert.rejects(persistClaudeMcpRegistration(root), /collision/);
     assert.deepEqual(JSON.parse(await readFile(path, "utf8")), edited);
     await writeFile(path, installed);
@@ -106,4 +115,34 @@ test("project-bound MCP starts independently of cwd and rejects cross-project ca
     await new Promise<void>(resolveExit => { if (child.exitCode !== null || child.signalCode !== null) resolveExit(); else child.once("exit", () => resolveExit()); });
     await rm(root, { recursive: true, force: true });
   }
+});
+
+
+test("Claude receipt replacement retries transient Windows denial and preserves live state on persistent denial", async t => {
+  if (process.platform !== "win32") return t.skip("Windows replacement behavior");
+  const root = await mkdtemp(join(tmpdir(), "editorlm-claude-retry-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const registration = claudeMcpRegistration("/node", "/server", "/registry", root);
+  await persistClaudeMcpRegistration(root, registration);
+  const receiptPath = join(root, ".editorlm", "state", "claude-mcp.json");
+  const nativeFs = require("node:fs/promises") as typeof import("node:fs/promises");
+  const rename = nativeFs.rename;
+  let attempts = 0, persistent = false;
+  t.mock.method(nativeFs, "rename", async (source: string, target: string) => {
+    if (target === receiptPath && (persistent || attempts++ < 2)) throw Object.assign(new Error("simulated Windows sharing denial"), { code: "EPERM" });
+    return rename(source, target);
+  });
+  const updated = { ...registration, command: "/updated-node" };
+  await persistClaudeMcpRegistration(root, updated);
+  assert.ok(attempts >= 3);
+  assert.equal(JSON.parse(await readFile(join(root, ".mcp.json"), "utf8")).mcpServers.editorlm.command, "/updated-node");
+  const receipt = await readFile(receiptPath, "utf8"), config = await readFile(join(root, ".mcp.json"), "utf8");
+  persistent = true;
+  await assert.rejects(persistClaudeMcpRegistration(root, registration), error => {
+    assert.equal((error as NodeJS.ErrnoException).code, "EPERM");
+    assert.match((error as Error).message, /Local diagnostic:/);
+    return true;
+  });
+  assert.equal(await readFile(receiptPath, "utf8"), receipt);
+  assert.equal(await readFile(join(root, ".mcp.json"), "utf8"), config);
 });

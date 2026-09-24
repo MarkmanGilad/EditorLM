@@ -14,7 +14,7 @@ dependency('esbuild').buildSync({ absWorkingDir: root, tsconfigRaw: {}, entryPoi
   const vscode = { window: {showErrorMessage: async () => {}}, commands: {executeCommand: async () => {}}, Disposable: class {}, EventEmitter: class { event = () => {}; fire() { dirty = true; } },
     workspace: { save: async uri => { assert.equal(uri, document.uri); saves++; saving = true; try { await provider.saveCustomDocument(document, {}); dirty = false; return uri; } finally { saving = false; } } } };
   const module = { exports: {} };
-  vm.runInNewContext(fs.readFileSync(output, 'utf8'), { module, exports: module.exports, require: name => name === 'vscode' ? vscode : require(name), console, Buffer, process, __dirname: path.dirname(output), setTimeout, clearTimeout });
+  vm.runInNewContext(fs.readFileSync(output, 'utf8'), { module, exports: module.exports, require: name => name === 'vscode' ? vscode : require(name), console, Buffer, process, __dirname: path.dirname(output), setTimeout, clearTimeout, setInterval, clearInterval });
   const provider = new module.exports.MarkdownWordEditorProvider({});
   await provider.handleWebviewMessage({ type: 'contentEdited', html: '<p>edited</p>' }, document, {});
   assert.equal(dirty, true); assert.equal(writes, 0);
@@ -53,6 +53,35 @@ dependency('esbuild').buildSync({ absWorkingDir: root, tsconfigRaw: {}, entryPoi
   fs.writeFileSync(file, '# Immediate external change\n');
   changed();
   assert.ok(actual.getContent().includes('Immediate external change'), 'no timed watcher suppression');
+  // Exercise ordered, unordered, nested and indented lists through real disk saves.
+  const parser = dependency('markdown-it')({html:true});
+  const structure = source => parser.parse(source, {}).map(token => ({
+    type: token.type, level: token.level, content: token.content,
+    start: token.attrGet('start')
+  }));
+  const fixtures = [
+    '1. ראשון\n2. שני\n3. שלישי\n',
+    '7. Seven\n8. Eight\n\nParagraph\n\n- Bullet\n- Second\n',
+    '1. Parent\n   - Child\n     1. Nested first\n     2. Nested second\n   - Another child\n2. Next parent\n',
+    '- Parent\n  1. Child\n  2. Second child\n- Next\n',
+    '1. First paragraph\n\n   Second paragraph\n\n2. Next item\n',
+    '> 4. Quoted\n> 5. Next\n',
+    '1. **Bold** and [link](https://example.com) with `code`\n2. Plain\n',
+    '1. Code block\n\n   ```js\n   const value = 1;\n   ```\n\n2. After code\n'
+  ];
+  for (const fixture of fixtures) {
+    fs.writeFileSync(file, fixture);
+    actual.reload();
+    const expected = structure(fixture);
+    for (let cycle = 0; cycle < 3; cycle++) {
+      actual.updateContent(parser.render(actual.getContent()), {});
+      actual.save();
+      const saved = fs.readFileSync(file, 'utf8');
+      assert.deepEqual(structure(saved), expected, `list disk roundtrip ${cycle}: ${fixture}`);
+      actual.reload();
+    }
+  }
+  console.log('RTF lists: eight fixtures preserve structure through three disk save/reload cycles.');
   // New panels wait for contentReady; existing panels navigate immediately.
   const sent = [];
   const uri = {fragment:'editorlm-a', with:()=>({toString:()=> 'file:///anchor.md'})};

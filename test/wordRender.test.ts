@@ -11,7 +11,7 @@ import { writeProjectCapabilities } from "../src/capabilities/projectState.js";
 
 test("DOCX creation validates before publishing or rendering", async () => {
   const result = await promisify(execFile)("python", ["-B", "test/word_creation_validation_test.py"]);
-  assert.match(result.stderr, /Ran 4 tests/);
+  assert.match(result.stderr, /Ran 5 tests/);
   assert.match(result.stderr, /OK/);
 });
 

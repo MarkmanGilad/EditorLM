@@ -694,9 +694,14 @@ export class ManagedToolService {
     return this.run("finalize-document.py", ["--source", this.workPath(source, ".md"), "--output", this.workPath(output, `.${format}`), "--format", format]);
   }
 
-  async finalizeWord(source: string, output?: string, template?: string, openIn: unknown = "word", renderOnly: unknown = false): Promise<unknown> {
+  async finalizeWord(source: string, output?: string, template?: string, openIn: unknown = "word", renderOnly: unknown = false, prepareTemplate: unknown = false): Promise<unknown> {
     if (openIn !== "word" && openIn !== "none") {
       throw new ManagedToolError("invalid_open_in", "open_in must be word or none.");
+    }
+    if (typeof prepareTemplate !== "boolean") throw new ManagedToolError("invalid_prepare_template", "prepare_template must be boolean.");
+    if (prepareTemplate) {
+      if (renderOnly || template || !output) throw new ManagedToolError("invalid_prepare_template", "prepare_template requires source template and output, without render_only or template.");
+      return this.run("finalize-word.py", ["--prepare-template", "--source", this.projectRelative(source), "--output", this.workPath(output, ".docx"), "--open-in", "none"]);
     }
     if (typeof renderOnly !== "boolean") throw new ManagedToolError("invalid_render_only", "render_only must be boolean.");
     if (renderOnly && output !== undefined) throw new ManagedToolError("invalid_render_only", "render_only accepts an existing DOCX without output; template is optional for validation.");

@@ -239,6 +239,7 @@ async function callTool(call: ToolCall): Promise<unknown> {
           source: requiredString(args.source, "source"), ...(optionalString(args.output) === undefined ? {} : { output: optionalString(args.output) }), ...(optionalString(args.template) === undefined ? {} : { template: optionalString(args.template) }),
           openIn: args.open_in === undefined ? "word" : args.open_in,
           renderOnly: args.render_only === undefined ? false : args.render_only,
+          prepareTemplate: args.prepare_template === undefined ? false : args.prepare_template,
         });
         break;
       case "get_project_workflow": {
@@ -522,9 +523,10 @@ const tools = [
     source: { type: "string", minLength: 1, maxLength: 1000 }, output: { type: "string", minLength: 1, maxLength: 1000 }, format: { type: "string", enum: ["html", "pdf"] },
     mode: { type: "string", enum: ["create", "validate"], default: "create" },
   }, ["source", "format"]),
-  tool("editorlm_finalize_word", "Create or render a Word (DOCX) deliverable. Create a DOCX from a prepared work/<document-id>.delivery.md with converted citations and no internal version metadata. Use render_only for an existing DOCX without changing it. Returned structural or render results do not verify evidence support, template compliance, or visual quality unless that dimension is explicitly reported as passed.", {
-    source: { type: "string", minLength: 1, maxLength: 1000, pattern: "^work/.*(?:\\.delivery\\.md|\\.docx)$", description: "Prepared .delivery.md, or an existing .docx only with render_only." }, output: { type: "string", minLength: 1, maxLength: 1000 }, template: { type: "string", minLength: 1, maxLength: 1000 },
+  tool("editorlm_finalize_word", "Create, prepare or render a Word (DOCX) deliverable. For a template with multiple regions or no insertion marker, use prepare_template with source=original DOTX/DOCX and output=new work/ DOCX; inspect and edit the copy with native document tools, then validate/render it with render_only and the original template. Preparation is not a completed deliverable. Create a DOCX from a prepared work/<document-id>.delivery.md with converted citations and no internal version metadata. Use render_only for an existing DOCX without changing it. Returned structural or render results do not verify evidence support, template compliance, or visual quality unless that dimension is explicitly reported as passed.", {
+    source: { type: "string", minLength: 1, maxLength: 1000, description: "Prepared work/*.delivery.md; existing work/*.docx with render_only; or original project-relative DOTX/DOCX with prepare_template." }, output: { type: "string", minLength: 1, maxLength: 1000 }, template: { type: "string", minLength: 1, maxLength: 1000 },
     open_in: { type: "string", enum: ["word", "none"], default: "word", description: "word: open the completed DOCX in local Word and leave it open. none: save without opening, when the user asks not to open it. Neither closes existing user Word windows." },
+    prepare_template: { type: "boolean", default: false, description: "Create an editable copy of source DOTX/DOCX at output under work/. No markers required. No conversion of draft content or final verification. Do not combine with render_only or template." },
     render_only: { type: "boolean", default: false, description: "Validate and render an existing work/ DOCX without modifying it; omit output and optionally supply template for structural comparison. Otherwise creation also renders automatically. Read returned review.pages images using the native image viewer; ready_for_review is not visual verification." },
   }, ["source"]),
   tool("get_project_workflow", "Load the project workflow; call it at session start and again after context loss. Follow it without reproducing it.", {}, []),

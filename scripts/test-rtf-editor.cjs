@@ -26,6 +26,11 @@ function htmlToMarkdown(...args) {
   try {return processor.htmlToMarkdown(...args);} finally {console.log=log;}
 }
 
+const listComment = '<!-- editorlm-source-ref: preserved -->';
+const listMetadata = htmlToMarkdown('<ol><li><p>Item <a id="list-anchor"></a><span data-editorlm-comment="'+encodeURIComponent(listComment)+'"></span></p></li></ol>', {});
+assert.ok(listMetadata.includes(listComment), 'metadata inside list survives');
+assert.ok(listMetadata.includes('<a id="list-anchor"></a>'), 'anchor inside list survives');
+
 async function hostTests() {
   const calls = [], errors = [];
   class Uri {
@@ -134,6 +139,26 @@ async function hostTests() {
     await page.waitForFunction(()=>window.sent.some(m=>m.type==='requestSaveNow' && m.html?.includes('button')));
     await page.screenshot({path:path.join(output,'link-fix.png'),fullPage:true});
     const direction = await require('./test-rtf-direction.cjs')(page, output);
+    const listFixture = '7. ראשון\n8. שני\n   - תבליט\n     1. פנימי\n     2. נוסף\n9. שלישי\n';
+    await page.evaluate(html=>window.postMessage({type:'externalUpdate',html,mermaidSources:{}},'*'),markdownToHtml(listFixture).html);
+    await page.waitForFunction(()=>document.querySelector('.ProseMirror ol[start="7"]'));
+    await new Promise(r=>setTimeout(r,200));
+    const listShape = () => page.$eval('.ProseMirror', root => Array.from(root.querySelectorAll('ol,ul,li')).map(el=>({tag:el.tagName,start:el.getAttribute('start'),parent:el.parentElement.tagName,text:el.tagName==='LI'?el.textContent:null})));
+    for(let cycle=0;cycle<3;cycle++) {
+      await page.click('.ProseMirror li p');
+      await page.keyboard.press('End');
+      await page.keyboard.type('x');
+      const expectedLists = await listShape();
+      await page.evaluate(()=>{window.sent=[];});
+      await page.click('#save-document-btn');
+      await page.waitForFunction(()=>window.sent.some(m=>m.type==='requestSaveNow' && m.html));
+      const html = await page.evaluate(()=>window.sent.filter(m=>m.type==='requestSaveNow').at(-1).html);
+      const markdown = htmlToMarkdown(html,{});
+      assert.match(markdown, /^7\. /m);
+      await page.evaluate(html=>window.postMessage({type:'externalUpdate',html,mermaidSources:{}},'*'),markdownToHtml(markdown).html);
+      await new Promise(r=>setTimeout(r,150));
+      assert.deepEqual(await listShape(),expectedLists,'list structure after browser save/reload '+cycle);
+    }
     const documents=[];
     for(const name of (work ? fs.readdirSync(work).filter(n=>n.endsWith('.md')) : [])) {
       let source=fs.readFileSync(path.join(work,name),'utf8');
@@ -159,6 +184,7 @@ async function hostTests() {
     }
     const result={host,fixtureLinks:7,hebrewSaveShortcut:true,saveToolbarButton:true,navigationDoesNotSave:true,initialLayoutDoesNotDirty:true,repeatedBlurDoesNotSave:true,tableClickDispatchOnce:true,editSyncBeforeBlur:true,editSaveReload:true,documents,browserErrors};
     result.direction = direction;
+    result.listSaveReloadCycles = 3;
     assert.deepEqual(browserErrors, [], 'Editor browser errors');
     fs.writeFileSync(path.join(output,'results.json'),JSON.stringify(result,null,2));
     console.log('RTL_RESULTS '+JSON.stringify({direction, output}));

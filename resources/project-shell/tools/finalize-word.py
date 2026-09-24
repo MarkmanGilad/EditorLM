@@ -105,11 +105,14 @@ try {{
   if ({template_value} -ne $null) {{
     $document = $word.Documents.Add({template_value})
     $control = @($document.ContentControls | Where-Object {{ $_.Tag -eq 'EditorLMContent' }}) | Select-Object -First 1
-    if ($control) {{ $range = $control.Range }} elseif ($document.Bookmarks.Exists('EDITORLM_CONTENT')) {{ $range = $document.Bookmarks.Item('EDITORLM_CONTENT').Range }} else {{ throw 'Template must contain EditorLMContent or EDITORLM_CONTENT.' }}
+    if ($control) {{ $range = $control.Range }} elseif ($document.Bookmarks.Exists('EDITORLM_CONTENT')) {{ $range = $document.Bookmarks.Item('EDITORLM_CONTENT').Range }} else {{ throw 'Template has no single insertion marker. Use prepare_template to create an editable copy, fill its regions with native document tools, then render_only to validate and review it.' }}
     $range.Text = ''
     $range.FormattedText = $import.Content.FormattedText
   }} else {{ $document = $import; $import = $null }}
-  $document.SaveAs2({quote(output)}, 16)
+  # Explicit primitive types prevent Windows PowerShell from passing a wrapped PSObject to COM.
+  [string]$savePath = {quote(output)}
+  [int]$saveFormat = 16
+  $document.SaveAs2([ref]$savePath, [ref]$saveFormat)
   if ($import) {{ $import.Close(0) }}
   $document.Close(0)
   $word.Quit()
@@ -232,6 +235,39 @@ def render_for_review(root, source):
     return result
 
 
+def prepare_template(root, source, output_relative):
+    """Create an editable copy, without guessing destinations or changing original parts."""
+    if source.suffix.lower() == ".dot":
+        raise ValueError("EDITORLM_WORD_DIAGNOSTIC word_template_dot_requires_conversion")
+    if source.suffix.lower() not in (".dotx", ".docx") or not is_valid_docx(source):
+        raise ValueError("Template preparation requires a valid DOTX or DOCX file.")
+    output = project_path(root, work_path(output_relative, {".docx"}))
+    if output.exists():
+        raise ValueError("Output already exists; choose a new DOCX filename.")
+    template_type = b"application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml"
+    document_type = b"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
+    original_hash = hashlib.sha256(source.read_bytes()).hexdigest()
+    with tempfile.TemporaryDirectory(prefix="editorlm-template-") as directory:
+        staged = Path(directory) / "working.docx"
+        with zipfile.ZipFile(source) as original, zipfile.ZipFile(staged, "w") as copy:
+            for entry in original.infolist():
+                data = original.read(entry)
+                if entry.filename == "[Content_Types].xml":
+                    data = data.replace(template_type, document_type)
+                copy.writestr(entry, data)
+        if not is_valid_docx(staged):
+            raise ValueError("Template preparation did not produce a valid DOCX.")
+        if hashlib.sha256(source.read_bytes()).hexdigest() != original_hash:
+            raise ValueError("Template changed during preparation; retry with the current template.")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        # Exclusive creation protects an existing working document, including concurrent saves.
+        with output.open("xb") as target, staged.open("rb") as prepared:
+            shutil.copyfileobj(prepared, target)
+    return {"status": "prepared_for_editing", "outputPath": output_relative,
+            "templateSha256": original_hash, "visualVerified": False,
+            "nextAction": "Inspect this working copy with native document tools and fill the appropriate paragraphs/tables using the approved content. No markers are required. Then call render_only with this DOCX and the original template; inspect every rendered page before delivery."}
+
+
 def main():
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -244,8 +280,15 @@ def main():
     parser.add_argument("--template")
     parser.add_argument("--open-in", choices=("none", "vscode", "word"), default="word")
     parser.add_argument("--force-fallback", action="store_true")
+    parser.add_argument("--prepare-template", action="store_true", help="Copy source DOTX/DOCX to an editable work DOCX without requiring markers.")
     parser.add_argument("--render-only", action="store_true", help="Render an existing work DOCX without modifying it.")
     args = parser.parse_args(); root = Path(args.project_root).resolve()
+    if args.prepare_template:
+        if args.render_only or args.force_fallback or args.template or not args.output:
+            raise ValueError("prepare-template requires source template and output only; it cannot be combined with render-only or fallback.")
+        template = existing_project_path(root, args.source)
+        print(json.dumps(prepare_template(root, template, args.output), ensure_ascii=False))
+        return
     source = existing_project_path(root, work_path(args.source, {".docx"} if args.render_only else {".md", ".html"}).as_posix())
     if not source.is_file(): raise ValueError("Source does not exist.")
     if args.render_only:
