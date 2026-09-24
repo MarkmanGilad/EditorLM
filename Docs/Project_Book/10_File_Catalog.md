@@ -657,6 +657,8 @@ These run on demand against a real VS Code host, the installed managed Python or
 
 ## Documentation catalog
 
+Completed correction plans, experiments and byte-preserved approved snapshots are catalogued in [Archive/Corrections](../Archive/Corrections/README.md). Only the open overview and bilingual Correction 11 remain in `Docs/Corrections/`. The installer baseline is under `Docs/Archive/Installation/`; partially implemented installer and Hyper-V plans remain active.
+
 ### Project Book (English)
 
 `Docs/Project_Book/00_README.md` plus twelve chapters: `01_Product_Overview.md`, `02_User_Workflow.md`, `03_Technical_Architecture_and_Repository.md`, `04_Managed_Skills_and_Agent_Hosts.md`, `05_VS_Code_Extension.md`, `06_MCP_and_Local_Tools.md`, `07_Hosted_Services_Auth_and_Data.md`, `08_Testing_Build_Installation_and_Operations.md`, `09_Future_Planning_and_Known_Gaps.md`, `10_File_Catalog.md`, `11_Current_State_Verification.md` (titled "Verification and History"), `12_Glossary.md`. The book is the only current-state description of the application. The former `00_README.html` edition is retired.

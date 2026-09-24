@@ -183,7 +183,7 @@ for (const host of ['codex', 'claude-code'] as const) {
       try {
         const listed = await call('tools/list', {});
         assert.equal(listed.result.tools.length, 30);
-        const plan = await readFile(join(process.cwd(), 'Docs/Corrections/08A_Tool_Description_Revision.md'), 'utf8');
+        const plan = await readFile(join(process.cwd(), 'Docs/Archive/Corrections/08A_Tool_Description_Revision.md'), 'utf8');
         const openings = new Map([...plan.matchAll(/^\| `([^`]+)` \| ([^|]+) \|$/gm)].map(match => [match[1], match[2]]));
         for (const tool of listed.result.tools) {
           assert.equal(tool.description.match(/^.*?[.!?](?:\s|$)/s)?.[0].trim(), openings.get(tool.name), tool.name);

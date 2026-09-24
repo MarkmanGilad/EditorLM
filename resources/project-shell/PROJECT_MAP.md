@@ -15,7 +15,7 @@
 
 ## Work
 
-- Plans: `work/<document-id>.PLAN.md` — for requested planning or before drafting (review may be waived under Draft); each names its target document.
+- Plans: `work/<document-id>.PLAN.md` — only for explicitly requested or approved planning; optional for drafting; each names its target document.
 - [Starter documents]({{STARTER_LINK}}) — protected starting documents; not evidence
 - [Examples]({{EXAMPLES_LINK}}) — result examples; not evidence
 - [User templates]({{USER_TEMPLATES_LINK}}) — user-owned formatting templates; not evidence

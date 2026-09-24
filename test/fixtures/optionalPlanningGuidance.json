@@ -1,0 +1,56 @@
+{
+  "workflow/WORKFLOW.md": [
+    {
+      "before": "These actions are recommendations except Draft's required pre-writing plan. Follow Draft's missing-plan decision and review-waiver rules. Create evidence assessments and verification reports only within their requested scope; state material evidence limitations accurately.\n",
+      "after": "These actions are recommendations. Always briefly offer planning before drafting unless already offered or decided for that document. Create or revise a plan only after an explicit planning request or approval; without it, continue requested writing directly under Draft, including medical arguments. Silence is not approval, and skipping planning creates no plan or substitute outline. Permission to create a plan and approval of its contents are separate. Create evidence assessments and verification reports only within their requested scope; state material evidence limitations accurately.\n"
+    },
+    {
+      "before": "8. **Plan** — create a document plan for requested planning or before drafting; plan review may be waived under Draft.\n",
+      "after": "8. **Plan** — create or revise a document plan only when planning is explicitly requested or approved; ask for review of the authorized plan.\n"
+    }
+  ],
+  "skills/draft/SKILL.md": [
+    {
+      "before": "Write the document as Markdown at `work/<document-id>.md` with a descriptive name; never `DRAFT.md`. When revising, keep the existing name. The plan (`work/<document-id>.PLAN.md`), any requested verification report and every export share the same `<document-id>`. Write what the user requested within the plan. The current request prevails over the plan; when they differ, update the plan to match the request, note the change in it, and continue. If a material writing decision is unclear, ask one focused question instead of deciding for the user.\n",
+      "after": "Write the document as Markdown at `work/<document-id>.md` with a descriptive name; never `DRAFT.md`. When revising, keep the existing name. An optional plan (`work/<document-id>.PLAN.md`), any requested verification report and every export share the same `<document-id>`. Write what the user requested. The current request prevails over any existing plan; do not create or update a plan merely to draft or revise the document. If a material writing decision is unclear, ask one focused question instead of deciding for the user.\n"
+    },
+    {
+      "before": "## Plan before writing\n",
+      "after": "## Offer planning before writing\n"
+    },
+    {
+      "before": "A document plan is required before writing; its review by the user may be waived.\n",
+      "after": "Always briefly recommend planning before drafting, unless it has already been offered or decided for this document. Create a plan only after an explicit planning request or acceptance of that offer. A writing request, silence or lack of approval never authorizes a plan.\n"
+    },
+    {
+      "before": "1. If `work/<document-id>.PLAN.md` exists, read it and follow its structure, requirements and evidence needs for the requested part. A plan whose review is neither recorded as done nor waived is pending: ask the user to review it or waive review, then continue as in the routes below.\n2. If not, tell the user and ask one question: plan and review first, or write now without plan review. Wait for the answer.\n   - Plan with review: load `editorlm-plan`, create the plan, ask the user to review it, and write only after the review.\n   - Write now, or the user already asked to write without a plan: say that you will create a working plan and continue immediately. Load `editorlm-plan`, create the plan, record in it that review was waived, and continue to writing without asking again. Never present that plan as user-approved.\n",
+      "after": "- If planning is requested or accepted, load `editorlm-plan`, create the plan, and ask for review. Permission to create a plan is separate from approval of its contents; do not call it approved until the user approves it. If the user explicitly waives review of an authorized plan, continue requested writing without claiming approval.\n- If planning is not approved, declined, or the user asks to write now or without a plan, continue the requested document directly. Do not load Plan or create a plan file, substitute outline, or hidden working plan. Do not ask again after a decision to skip planning.\n- If a relevant plan already exists, read it as context. Follow the current request; an unapproved plan does not block direct writing or authorize plan changes. Revise a plan only when requested or approved. Ask a focused question only for a material unresolved writing decision.\n"
+    }
+  ],
+  "skills/plan/SKILL.md": [
+    {
+      "before": "- Create or revise `work/<document-id>.PLAN.md` for requested planning or Draft's required pre-writing plan. Name its target document as `work/<document-id>.md`; do not overwrite another document's artifacts.\n",
+      "after": "- Create or revise `work/<document-id>.PLAN.md` only after an explicit planning request or acceptance of a planning offer. A request to draft, revise or write immediately does not authorize a plan; without planning approval, return to the requested writing without creating a plan or substitute outline. Name its target document as `work/<document-id>.md`; do not overwrite another document's artifacts.\n"
+    },
+    {
+      "before": "- Report the plan file and `work/` folder; ask for review unless waived under Draft. Record the review status in the plan file: user approval once given, or the waiver. Waived review: continue immediately to the requested writing. Plan approval alone does not authorize drafting; when writing was already requested, continue to Draft after the review.\n",
+      "after": "- Report the plan file and `work/` folder and ask for review. Authorization to create the plan is not approval of its contents. Record content approval only once given; an explicit waiver of review applies only to an authorized plan and is not content approval. If writing was already requested, continue to Draft after review or an explicit review waiver; if the user chooses to skip planning, continue writing without further plan work. Plan approval alone does not authorize drafting.\n"
+    }
+  ],
+  "skills/project-subject/SKILL.md": [
+    {
+      "before": "- Project definition alone creates no document plan; Draft owns the required pre-writing plan.\n",
+      "after": "- Project definition alone creates no document plan; Draft offers optional planning, which requires an explicit request or approval.\n"
+    }
+  ],
+  "skills/medical-committee-argument/SKILL.md": [
+    {
+      "before": "Before writing the argument, load `editorlm-plan` and create `work/<document-id>.PLAN.md` from the user's request and located evidence, using relevant current medical artifacts when available. Make the proposed structure, committee, requested outcome and relevant period clear. Present the plan and ask for explicit user approval; wait for that approval before drafting. Apply requested plan changes and present the updated plan for approval. Reuse an already approved plan if it still matches the request. Draft's option to waive plan review does not apply here.\n",
+      "after": "Apply Draft's optional-planning rule to the argument: briefly recommend planning, but create or revise a plan only when the user explicitly requests or approves planning. If planning is not approved, declined, or immediate writing is requested, write directly without a plan and without asking again. There is no mandatory medical-plan exception. For an authorized plan, use the request and located evidence, including relevant current medical artifacts when available; make the structure, committee, requested outcome and relevant period clear. Keep permission to create it separate from approval of its contents.\n"
+    },
+    {
+      "before": "After approval, write `work/<document-id>.md` under Draft's file and revision rules. Keep it short; the user's instructions override these writing defaults.\n",
+      "after": "Write `work/<document-id>.md` under Draft's file and revision rules. Keep it short; the user's instructions override these writing defaults.\n"
+    }
+  ]
+}

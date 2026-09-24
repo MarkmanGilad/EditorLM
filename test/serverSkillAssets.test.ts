@@ -13,14 +13,14 @@ test("approved production cores and references have one canonical file and no au
   assert.equal(Object.keys(manifest.skills).length, 14);
   assert.equal(Object.keys(manifest.references).length, 8);
   assert.equal(manifest.projectToolGuide, undefined);
-  const specification = (await readFile("Docs/Corrections/10A_Exact_Managed_Skill_Changes.md", "utf8")).replace(/\r\n/g, "\n");
+  const specification = (await readFile("Docs/Archive/Corrections/10A_Exact_Managed_Skill_Changes.md", "utf8")).replace(/\r\n/g, "\n");
   const edits = [...specification.matchAll(/### 2\.\d+ [^\n]+\n\nTarget: `([^`]+)`\n\nBefore:\n```markdown\n([\s\S]*?)\n```\n\nAfter:\n```markdown\n([\s\S]*?)\n```/g)];
   assert.equal(edits.length, 36);
   const expectedBody = async (relative: string) => {
     if (relative === "shared-references/medical-regulation-matching.md") {
       return /## 3\. New shared regulation reference[\s\S]*?```markdown\n([\s\S]*?)\n```/.exec(specification)![1] + "\n";
     }
-    let body = (await readFile(join("Docs/Corrections/06_Skill_Delivery", relative), "utf8")).replace(/\r\n/g, "\n");
+    let body = (await readFile(join("Docs/Archive/Corrections/06_Skill_Delivery", relative), "utf8")).replace(/\r\n/g, "\n");
     for (const [, target, before, after] of edits) if (target === `gateway/skill-service/${relative}`) {
       assert.equal(body.split(before!).length, 2, target);
       body = body.replace(before!, after!);
@@ -33,6 +33,13 @@ test("approved production cores and references have one canonical file and no au
     if (relative === "skills/source-processing/SKILL.md") body = body.replace(
       "Do not resubmit a source that is queued or processing.",
       "Do not resubmit a source that is queued or processing. " + waitingRule);
+    // Owner-approved optional planning: creation needs consent, including medical arguments.
+    const planningChanges = JSON.parse(await readFile("test/fixtures/optionalPlanningGuidance.json", "utf8"));
+    for (const change of planningChanges[relative] ?? []) {
+      assert.ok(change.before.length > 0, "Planning amendment must identify its original text");
+      assert.equal(body.split(change.before).length, 2, relative);
+      body = body.replace(change.before, change.after);
+    }
     return body;
   };
   assert.equal(await readFile("gateway/skill-service/workflow/WORKFLOW.md", "utf8"), await expectedBody("workflow/WORKFLOW.md"));

@@ -1,5 +1,6 @@
 from pathlib import Path
 import hashlib
+import json
 import re
 import unittest
 
@@ -12,10 +13,10 @@ class SkillStoreTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.store = SkillStore()
-        cls.proposal = ROOT.parents[1] / "Docs/Corrections/06_Skill_Delivery"
+        cls.proposal = ROOT.parents[1] / "Docs/Archive/Corrections/06_Skill_Delivery"
 
     def test_every_production_body_matches_the_approved_replacement_file(self):
-        specification = (ROOT.parents[1] / "Docs/Corrections/10A_Exact_Managed_Skill_Changes.md").read_text(encoding="utf-8")
+        specification = (ROOT.parents[1] / "Docs/Archive/Corrections/10A_Exact_Managed_Skill_Changes.md").read_text(encoding="utf-8")
         edits = re.findall(r"### 2\.\d+ [^\n]+\n\nTarget: `([^`]+)`\n\nBefore:\n```markdown\n(.*?)\n```\n\nAfter:\n```markdown\n(.*?)\n```", specification, re.S)
         self.assertEqual(len(edits), 36)
         def expected(relative):
@@ -34,6 +35,12 @@ class SkillStoreTests(unittest.TestCase):
             if relative == "skills/source-processing/SKILL.md":
                 anchor = "Do not resubmit a source that is queued or processing."
                 body = body.replace(anchor, anchor + " " + rule)
+            # Owner-approved optional planning amendment shared with the client asset test.
+            amendments = json.loads((ROOT.parents[1] / "test/fixtures/optionalPlanningGuidance.json").read_text(encoding="utf-8"))
+            for change in amendments.get(relative, []):
+                self.assertTrue(change["before"])
+                self.assertEqual(body.count(change["before"]), 1, relative)
+                body = body.replace(change["before"], change["after"])
             return body
         for name, record in self.store.manifest["skills"].items():
             relative = f"skills/{record['directory']}/SKILL.md"

@@ -6,8 +6,8 @@ Decisions that the delivered work did not settle, collected so that the Project 
 
 | Decision | Current position | What settles it |
 | --- | --- | --- |
-| Retrieval defaults: chunking (`src/embedding/chunker.ts`: 6,000-character target, 500-character overlap, 8,192-token cap, page/heading/paragraph/slide boundaries preserved), result count, and exact cosine ranking over Float32 BLOBs in `.editorlm/index.sqlite` without a vector extension | Kept as implemented. | Recall, usefulness and latency measurements on the representative evaluation corpus below; no chunking change and no native SQLite vector extension without that evidence. |
-| Representative evaluation corpus | None exists. The standing evaluation checklist in Chapter 9 names the corpus properties (labelled passages, multilingual/legal/academic sources, long documents, difficult formats, scanned pages). | Owner decision to assemble and label one; it must not contain client material that cannot be retained. |
+| Retrieval defaults: chunking (`src/embedding/chunker.ts`: 1,500-character target, maximum 1,800, 200-character overlap, 8,192-token cap, page/heading/paragraph/slide boundaries preserved), result count, and exact cosine ranking over Float32 BLOBs in `.editorlm/index.sqlite` without a vector extension | Implemented and published in 2.5.19: 12 results by default, full excerpts and budgeted continuation through 50 candidates. See Correction 12 verification. | Recall, usefulness and latency measurements on the representative evaluation corpus below; no chunking change and no native SQLite vector extension without that evidence. |
+| Representative evaluation corpus | Frozen Osmo/regulation and academic-paper evaluations exist and informed Correction 12. Broader independent labelling and corpus-scale performance remain open. The standing evaluation checklist in Chapter 9 names the corpus properties (labelled passages, multilingual/legal/academic sources, long documents, difficult formats, scanned pages). | Owner decision to assemble and label one; it must not contain client material that cannot be retained. |
 
 ## Provider and platform options
 

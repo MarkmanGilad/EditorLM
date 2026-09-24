@@ -18,7 +18,7 @@ These routes depend on the capability contracts now included in the verified fre
 
 ## Current client compatibility
 
-Catalog 164 (Workflow 1.0.27) requires EditorLM client 2.5.17 for the coordinated optional-summary contract. The service publishes the current guidance bodies; it does not select historical skill bodies for older clients. Older clients must update before loading this catalog. Existing signed capability packages remain immutable and are not re-signed for this guidance/client release.
+Catalog 167 (Workflow 1.0.29) makes document planning optional and requires explicit planning approval, including medical arguments. The catalog-wide client floor remains 2.5.17; Finalize retains its 2.5.21 floor for tag-free template preparation. The service publishes the current guidance bodies; it does not select historical skill bodies for older clients. Older clients must update before loading this catalog. Existing signed capability packages remain immutable and are not re-signed for this guidance/client release.
 
 ## Existing service
 
@@ -58,7 +58,7 @@ body contract. The retired Tool Guide has no active route, asset or fallback.
 This is copying resistance, not perfect secrecy: an authorized user who controls
 the client can inspect content delivered to the model. Implementation, native
 host acceptance and the pending coordinated release are tracked in
-[the verification register](../../Docs/Corrections/06_Implementation_Verification.md).
+[the verification register](../../Docs/Archive/Corrections/06_Implementation_Verification.md).
 
 ## Configuration
 
