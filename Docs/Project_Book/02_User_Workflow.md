@@ -5,9 +5,9 @@
 - [Workflow at a glance](#workflow-at-a-glance)
 - [1. Install and sign in](#1-install-and-sign-in)
 - [2. Create or open a project](#2-create-or-open-a-project)
-- [3. Add sources: what happens automatically](#3-add-sources-what-happens-automatically)
-- [4. The EditorLM panel](#4-the-editorlm-panel)
-- [5. Define the Project Subject](#5-define-the-project-subject)
+- [3. The EditorLM panel and working with the agent](#3-the-editorlm-panel-and-working-with-the-agent)
+- [4. Define the Project Subject](#4-define-the-project-subject)
+- [5. Add sources: what happens automatically](#5-add-sources-what-happens-automatically)
 - [6. Source Processing with the agent](#6-source-processing-with-the-agent)
 - [7. Review queue and user completion](#7-review-queue-and-user-completion)
 - [8. Summaries and the corpus map](#8-summaries-and-the-corpus-map)
@@ -25,11 +25,12 @@
 ```text
 Install and sign in
   -> initialize a local folder
+  -> get to know the panel and start working with the agent
+  -> define the Project Subject
   -> add sources under sources/
        -> automatic registration
        -> automatic local extraction / OCR
        -> canonical text published (usable at once; doubtful pages flagged)
-  -> define the Project Subject
   -> approve a completion scope (agent reviews flagged pages, corrects, describes)
   -> complete unreadable pages when asked
   -> approve an embedding scope (kept current automatically)
@@ -41,7 +42,7 @@ Install and sign in
   -> finalize and visually inspect
 ```
 
-The order is recommended. Always briefly offer planning before drafting unless already offered or decided for the document. Create or revise a plan only after an explicit request or approval of planning. Without approval, or when the user declines or requests immediate writing, continue the requested document without a plan or substitute outline. Permission to create a plan is separate from approval of its contents. This also applies to medical arguments. A direct request for a later action is treated as the user's choice to proceed. The agent notes a material omitted prerequisite or evidence limit once and continues without creating unrequested artifacts. Two things run without the agent at all: local registration and extraction of every supported source, and refresh of an embedding scope the user has already selected. Everything that needs judgement or agent tokens waits for a recorded user decision and happens in an agent conversation.
+The order is recommended. Defining the subject and adding sources are separate actions: when the direction is clear, define it first; when documents help establish the direction, add them first and then define the subject with the agent. Always briefly offer planning before drafting unless already offered or decided for the document. Create or revise a plan only after an explicit request or approval of planning. Without approval, or when the user declines or requests immediate writing, continue the requested document without a plan or substitute outline. Permission to create a plan is separate from approval of its contents. This also applies to medical arguments. A direct request for a later action is treated as the user's choice to proceed. The agent notes a material omitted prerequisite or evidence limit once and continues without creating unrequested artifacts. Two things run without the agent at all: local registration and extraction of every supported source, and refresh of an embedding scope the user has already selected. Everything that needs judgement or agent tokens waits for a recorded user decision and happens in an agent conversation.
 
 ## 1. Install and sign in
 
@@ -64,7 +65,28 @@ For an existing initialized project, opening it refreshes only managed assets an
 
 After setup a static **Getting Started** guide opens (also available from the panel's Help icon). It explains where each file goes—`sources/`, `sources/excluded/`, `sources/starter/`, `sources/examples/`, `sources/templates/`, `work/`, `user Skills/`—and the recommended six-step sequence. It never inspects project artifacts or decides the current stage; the agent does.
 
-## 3. Add sources: what happens automatically
+## 3. The EditorLM panel and working with the agent
+
+This introduction completes project setup; it is not a recurring stage of document work. Continue the substantive work in conversation with Codex or Claude Code.
+
+Before setup the EditorLM view handles the acknowledgements, sign-in, host and package selection, languages and folder choice. After initialization it deliberately becomes small:
+
+- account state with an expandable embedding-token balance and warnings at exhaustion;
+- a prominent **Ask the agent how to continue** direction;
+- a **File registration** block with counts: source files, registered, pending registration, registration failures, no built-in converter, conflicting source names, possible files outside `sources`, excluded files;
+- footer controls: Settings (components and languages), Account (My Account, Refresh balance, Sign out or change account, and the current project's local agent/embedding token usage), Help (Getting Started).
+
+The panel is not a process manager. It does not show domain states, review queues, approvals or queue positions, does not inspect `PROJECT_SUBJECT.md`, `CORPUS_MAP.md`, plans or drafts, does not choose a stage, list source paths or show named prompts. Those are visible only through the agent (`editorlm_project_status`, `editorlm_get_source_processing_status`) and the generated corpus map. Registration errors surface as a VS Code error message. The user's main working surface remains VS Code plus Codex or Claude Code. The panel's rendering, counters and actions are described in [Chapter 5](05_VS_Code_Extension.md#the-editorlm-panel).
+
+## 4. Define the Project Subject
+
+The recommended next step is a compact `work/PROJECT_SUBJECT.md`. It records the intended output, the main question or thesis, the audience or perspective, and how the sources should support the work. Its body is one paragraph, 3–5 sentences, no more than 120 words, without headings, lists, source summaries or detailed requirements; developed requirements belong in the original sources, the plan or another working artifact, and the subject is never expanded during later steps.
+
+The agent (`editorlm-project-subject`) drafts the file as soon as the direction is clear enough, opens it and asks the user to review it; it does not ask separately whether to create it. Approval defines direction only; it approves neither agent processing nor writing.
+
+A user may skip this step. Direct processing of a named source without a subject records `context: "general"`; the agent notes the omitted direction once and continues.
+
+## 5. Add sources: what happens automatically
 
 The user copies original files into `sources/` with Windows or VS Code, at any depth and in any subfolder structure. The direct reserved subtrees `sources/starter/`, `sources/examples/`, `sources/templates/` and `sources/excluded/` are not evidence and are not registered (a same-named folder deeper in another tree is ordinary evidence). `work/` is never scanned. From the moment a supported file is saved, the following runs locally without an agent, without agent tokens and without asking the user.
 
@@ -81,25 +103,6 @@ The user copies original files into `sources/` with Windows or VS Code, at any d
 **Four domains per source version.** Every version carries `extraction`, `completion`, `summary` and `embedding`, each `not_required`, `pending`, `processing`, `finished` or `failed` with a short note. After automatic intake a typical scanned PDF shows extraction `finished`, completion `pending` with the count of pages and images to review, summary `not_required` until selected, embedding `pending` awaiting a selected scope. The corpus map at `.editorlm/knowledge/corpus/CORPUS_MAP.md` is regenerated after every saved registry change.
 
 **Renames, moves, replacements and deletions.** A file moved or renamed anywhere under `sources/` keeps its identity, version, approvals, summaries and index rows when its bytes match uniquely. A file deleted and recreated within one minute is a content update. A source missing longer than that moves to the deleted list and becomes ineligible for search and opening from the moment it is missing; a later file with the same name but different content is a new identity. When several candidates match, or content changed after a committed deletion, the source is held as an unresolved identity—no inherited permissions, no extraction, no search—until the user decides through the agent. An extra copy of an existing source is a separate identity; the corpus map marks it `Duplicate of:`. Links in working documents identify document, version and location, so a deleted source reports itself as deleted and a superseded version offers the current document instead of silently opening the wrong page.
-
-## 4. The EditorLM panel
-
-Before setup the EditorLM view handles the acknowledgements, sign-in, host and package selection, languages and folder choice. After initialization it deliberately becomes small:
-
-- account state with an expandable embedding-token balance and warnings at exhaustion;
-- a prominent **Ask the agent how to continue** direction;
-- a **File registration** block with counts: source files, registered, pending registration, registration failures, no built-in converter, conflicting source names, possible files outside `sources`, excluded files;
-- footer controls: Settings (components and languages), Account (My Account, Refresh balance, Sign out or change account, and the current project's local agent/embedding token usage), Help (Getting Started).
-
-The panel is not a process manager. It does not show domain states, review queues, approvals or queue positions, does not inspect `PROJECT_SUBJECT.md`, `CORPUS_MAP.md`, plans or drafts, does not choose a stage, list source paths or show named prompts. Those are visible only through the agent (`editorlm_project_status`, `editorlm_get_source_processing_status`) and the generated corpus map. Registration errors surface as a VS Code error message. The user's main working surface remains VS Code plus Codex or Claude Code. The panel's rendering, counters and actions are described in [Chapter 5](05_VS_Code_Extension.md#the-editorlm-panel).
-
-## 5. Define the Project Subject
-
-The recommended next step is a compact `work/PROJECT_SUBJECT.md`. It records the intended output, the main question or thesis, the audience or perspective, and how the sources should support the work. Its body is one paragraph, 3–5 sentences, no more than 120 words, without headings, lists, source summaries or detailed requirements; developed requirements belong in the original sources, the plan or another working artifact, and the subject is never expanded during later steps.
-
-The agent (`editorlm-project-subject`) drafts the file as soon as the direction is clear enough, opens it and asks the user to review it; it does not ask separately whether to create it. Approval defines direction only; it approves neither agent processing nor writing.
-
-A user may skip this step. Direct processing of a named source without a subject records `context: "general"`; the agent notes the omitted direction once and continues.
 
 ## 6. Source Processing with the agent
 
