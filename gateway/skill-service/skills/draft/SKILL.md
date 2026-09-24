@@ -7,16 +7,15 @@ description: Write, revise, expand, or restructure a source-grounded document. U
 
 ## Working document
 
-Write the document as Markdown at `work/<document-id>.md` with a descriptive name; never `DRAFT.md`. When revising, keep the existing name. The plan (`work/<document-id>.PLAN.md`), any requested verification report and every export share the same `<document-id>`. Write what the user requested within the plan. The current request prevails over the plan; when they differ, update the plan to match the request, note the change in it, and continue. If a material writing decision is unclear, ask one focused question instead of deciding for the user.
+Write the document as Markdown at `work/<document-id>.md` with a descriptive name; never `DRAFT.md`. When revising, keep the existing name. An optional plan (`work/<document-id>.PLAN.md`), any requested verification report and every export share the same `<document-id>`. Write what the user requested. The current request prevails over any existing plan; do not create or update a plan merely to draft or revise the document. If a material writing decision is unclear, ask one focused question instead of deciding for the user.
 
-## Plan before writing
+## Offer planning before writing
 
-A document plan is required before writing; its review by the user may be waived.
+Always briefly recommend planning before drafting, unless it has already been offered or decided for this document. Create a plan only after an explicit planning request or acceptance of that offer. A writing request, silence or lack of approval never authorizes a plan.
 
-1. If `work/<document-id>.PLAN.md` exists, read it and follow its structure, requirements and evidence needs for the requested part. A plan whose review is neither recorded as done nor waived is pending: ask the user to review it or waive review, then continue as in the routes below.
-2. If not, tell the user and ask one question: plan and review first, or write now without plan review. Wait for the answer.
-   - Plan with review: load `editorlm-plan`, create the plan, ask the user to review it, and write only after the review.
-   - Write now, or the user already asked to write without a plan: say that you will create a working plan and continue immediately. Load `editorlm-plan`, create the plan, record in it that review was waived, and continue to writing without asking again. Never present that plan as user-approved.
+- If planning is requested or accepted, load `editorlm-plan`, create the plan, and ask for review. Permission to create a plan is separate from approval of its contents; do not call it approved until the user approves it. If the user explicitly waives review of an authorized plan, continue requested writing without claiming approval.
+- If planning is not approved, declined, or the user asks to write now or without a plan, continue the requested document directly. Do not load Plan or create a plan file, substitute outline, or hidden working plan. Do not ask again after a decision to skip planning.
+- If a relevant plan already exists, read it as context. Follow the current request; an unapproved plan does not block direct writing or authorize plan changes. Revise a plan only when requested or approved. Ask a focused question only for a material unresolved writing decision.
 
 ## Find supporting material
 

@@ -7,9 +7,9 @@ description: Write a concise medical-committee or insurance argument from the us
 
 Use the user's request and relevant current source evidence to develop the argument. Load `editorlm-corpus` to locate sources; use bounded canonical reads and semantic retrieval within the selected scope. If a current medical summary or classification exists, use its relevant structure, findings, provision matches and links under Workflow's evidence-use rule. Preserve uncertainty, chronology and any currency warning; undated findings do not establish persistence. Flag known changes affecting the conclusions. Load `shared.source-references` before creating or changing citations, checking original passages or looking up an original link.
 
-Before writing the argument, load `editorlm-plan` and create `work/<document-id>.PLAN.md` from the user's request and located evidence, using relevant current medical artifacts when available. Make the proposed structure, committee, requested outcome and relevant period clear. Present the plan and ask for explicit user approval; wait for that approval before drafting. Apply requested plan changes and present the updated plan for approval. Reuse an already approved plan if it still matches the request. Draft's option to waive plan review does not apply here.
+Apply Draft's optional-planning rule to the argument: briefly recommend planning, but create or revise a plan only when the user explicitly requests or approves planning. If planning is not approved, declined, or immediate writing is requested, write directly without a plan and without asking again. There is no mandatory medical-plan exception. For an authorized plan, use the request and located evidence, including relevant current medical artifacts when available; make the structure, committee, requested outcome and relevant period clear. Keep permission to create it separate from approval of its contents.
 
-After approval, write `work/<document-id>.md` under Draft's file and revision rules. Keep it short; the user's instructions override these writing defaults.
+Write `work/<document-id>.md` under Draft's file and revision rules. Keep it short; the user's instructions override these writing defaults.
 
 ## Regulation matching
 

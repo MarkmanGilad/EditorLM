@@ -8,7 +8,7 @@ Apply this workflow to all EditorLM-managed project work.
 
 ## Default stages
 
-These actions are recommendations except Draft's required pre-writing plan. Follow Draft's missing-plan decision and review-waiver rules. Create evidence assessments and verification reports only within their requested scope; state material evidence limitations accurately.
+These actions are recommendations. Always briefly offer planning before drafting unless already offered or decided for that document. Create or revise a plan only after an explicit planning request or approval; without it, continue requested writing directly under Draft, including medical arguments. Silence is not approval, and skipping planning creates no plan or substitute outline. Permission to create a plan and approval of its contents are separate. Create evidence assessments and verification reports only within their requested scope; state material evidence limitations accurately.
 
 1. **Add Sources** — EditorLM registers originals under `sources/`. Preserve originals; starters, examples, and templates are protected inputs, not evidence.
 2. **Convert (automatic)** — EditorLM automatically queues local extraction or OCR for every supported registered source that needs conversion; direct-text sources need none. The agent normally does not initiate conversion, but may start or recover it through EditorLM when a registered source has no current conversion result or reports a recoverable conversion failure. Conversion never approves agent review, summarization, or completion.
@@ -23,7 +23,7 @@ These actions are recommendations except Draft's required pre-writing plan. Foll
 
    Recommend one or more suitable options in the order above. The user may select more than one output. Continue a clear existing request without presenting the choices again. Record each selected action's approved scope and maintenance through its owning skill and the current tool contract. A combined request authorizes its named outputs; resume matching recorded approvals without asking again.
 7. **Evidence Assessment** — offer to identify material evidence gaps relevant to the Project Subject and current task before planning or writing.
-8. **Plan** — create a document plan for requested planning or before drafting; plan review may be waived under Draft.
+8. **Plan** — create or revise a document plan only when planning is explicitly requested or approved; ask for review of the authorized plan.
 9. **Draft** — write or revise the requested user-facing document.
 10. **Document Review and Verification** — review document quality and verify its claims against sources, within the requested scope.
 11. **Finalize** — produce and verify the requested delivery format.

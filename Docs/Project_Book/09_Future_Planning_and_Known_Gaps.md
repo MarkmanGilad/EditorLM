@@ -5,6 +5,7 @@
 - [How to read this chapter](#how-to-read-this-chapter)
 - [Standing evaluation checklist](#standing-evaluation-checklist)
 - [Source processing and retrieval](#source-processing-and-retrieval)
+- [Bounded tool outputs](#bounded-tool-outputs)
 - [Agents, delegation and model policy](#agents-delegation-and-model-policy)
 - [Platform and packaging](#platform-and-packaging)
 - [Accounts, payments and operations](#accounts-payments-and-operations)
@@ -18,7 +19,7 @@
 
 Everything in this chapter is unimplemented, deferred, or an open decision. Nothing here is current product behaviour, and nothing here is committed work: a plan exists because the owner approved or retained it, not because it is scheduled. The detailed documents live in `Docs/Future_Plans/` ([index](../Future_Plans/README.md)); this chapter summarizes them so that the rest of the book can describe the system as it is without qualifying every sentence.
 
-What is *not* in this chapter, because it is implemented and described elsewhere: identity-preserving rename, move and replace detection of sources (source identity, [Chapter 3](03_Technical_Architecture_and_Repository.md#source-lifecycle-and-local-data-contracts)); overlapping background OCR across separate approved sources ([Chapter 2](02_User_Workflow.md#3-add-sources-what-happens-automatically)); automatic local extraction and OCR after registration with mandatory-review thresholds ([Chapter 2](02_User_Workflow.md#3-add-sources-what-happens-automatically)) and user-selected embedding scopes ([Chapter 2](02_User_Workflow.md#9-embedding-approval-and-scope)); the draft-readiness check before writing ([Chapter 2](02_User_Workflow.md#11-plan-draft-review-and-verify-finalize)); PPTX, notebook, GitHub-project, DOCX visual-coverage and source-coverage processing ([Chapter 6](06_MCP_and_Local_Tools.md#source-conversion-details)); the reorganized tool groups ([Chapter 6](06_MCP_and_Local_Tools.md#mcp-tool-catalog)); the summary waiver ([Chapter 2](02_User_Workflow.md#8-summaries-and-the-corpus-map)); evidence packets and visual reading aids ([Chapter 6](06_MCP_and_Local_Tools.md#evidence-packets-and-finalization)).
+What is *not* in this chapter, because it is implemented and described elsewhere: identity-preserving rename, move and replace detection of sources (source identity, [Chapter 3](03_Technical_Architecture_and_Repository.md#source-lifecycle-and-local-data-contracts)); overlapping background OCR across separate approved sources ([Chapter 2](02_User_Workflow.md#3-add-sources-what-happens-automatically)); automatic local extraction and OCR after registration with mandatory-review thresholds ([Chapter 2](02_User_Workflow.md#3-add-sources-what-happens-automatically)) and user-selected embedding scopes ([Chapter 2](02_User_Workflow.md#9-embedding-approval-and-scope)); the draft-readiness check before writing ([Chapter 2](02_User_Workflow.md#11-plan-draft-review-and-verify-finalize)); PPTX, notebook, GitHub-project, DOCX visual-coverage and source-coverage processing ([Chapter 6](06_MCP_and_Local_Tools.md#source-conversion-details)); the reorganized tool groups ([Chapter 6](06_MCP_and_Local_Tools.md#mcp-tool-catalog)); explicit summary selection ([Chapter 2](02_User_Workflow.md#8-summaries-and-the-corpus-map)); evidence packets and visual reading aids ([Chapter 6](06_MCP_and_Local_Tools.md#evidence-packets-and-finalization)).
 
 When an item in this chapter is built, the owning chapter describes the result, the history appendix in [Chapter 11](11_Current_State_Verification.md) records it, and the item is removed here and from `Docs/Future_Plans/`. Historical stage and plan numbers survive only in file names and in that appendix.
 
@@ -27,18 +28,22 @@ When an item in this chapter is built, the owning chapter describes the result, 
 The automated suites verify the code; the human and native evaluations that remain meaningful after any material change are the **standing evaluations** owned by [Chapter 8](08_Testing_Build_Installation_and_Operations.md#standing-evaluations): project definition and real-session Source Processing, the OCR corpus, retrieval on a labelled corpus, writing and rendered deliverables, evidence packets, the installer matrix (in the Windows Sandbox harness), installed-host capability evaluation, hosted account acceptance and the privacy and packaging checks. They are a checklist the owner repeats, not a queue of unfinished work, and results belong in the history appendix of [Chapter 11](11_Current_State_Verification.md). Three of them connect directly to this chapter:
 
 - **Retrieval measurements** on a human-labelled multilingual legal/academic corpus (coherent cross-page chunks, candidate-page recall, latency at corpus scale) are also the evidence for the chunking and acceleration decisions below.
-- **Hosted account round trip** from an installed client — registration and grant, browser handoff, a small approved embedding with visible settlement, credit request and manual grant, administrator bootstrap and MFA, real alert delivery, provider `total_tokens` compared with the local exact count, Edge CPU behaviour under the 8-chunk / 24,000-code-unit bound, account-service cold start, closure — is detailed in [`../Future_Plans/Accounts_and_Billing_Future_Plans.md`](../Future_Plans/Accounts_and_Billing_Future_Plans.md#1-hosted-evaluation-checklist).
+- **Hosted account round trip** from an installed client — registration and grant, browser handoff, a small approved embedding with visible settlement, credit request and manual grant, administrator bootstrap and MFA, real alert delivery, provider `total_tokens` compared with the local exact count, Edge CPU behaviour under the 16-chunk / 24,000-code-unit bound, account-service cold start, closure — is detailed in [`../Future_Plans/Accounts_and_Billing_Future_Plans.md`](../Future_Plans/Accounts_and_Billing_Future_Plans.md#1-hosted-evaluation-checklist).
 - **macOS** (when a Mac exists): the clean-Mac matrix in the [macOS plan](../Future_Plans/23_macOS_Feature_Parity.md#acceptance).
 
 ## Source processing and retrieval
 
 Open decisions that only measurement can settle; detail in [`Open_Technical_Decisions.md`](../Future_Plans/Open_Technical_Decisions.md#evaluation-driven-decisions).
 
-- **Chunking baseline.** `src/embedding/chunker.ts` joins document-aware units to a 6,000-character target with 500 characters of overlap, never exceeding the 8,192-token provider limit, preserving page, heading, paragraph and slide boundaries. Change target, overlap or result count only after recall and usefulness measurements on a representative corpus.
+- **Chunking baseline.** `src/embedding/chunker.ts` joins document-aware units to a 1,500-character target (maximum 1,800) with 200 characters of overlap, never exceeding the 8,192-token provider limit, preserving page, heading, paragraph and slide boundaries. Change target, overlap or result count only after recall and usefulness measurements on a representative corpus.
 - **Retrieval performance target and acceleration.** Exact cosine ranking over Float32 vectors in `.editorlm/index.sqlite` (schema 8) through Node's built-in SQLite. A native vector extension is added only if corpus-scale latency or incremental-update measurements show exact ranking is too slow.
-- **Representative evaluation corpus.** None exists; it must be assembled and labelled before the two decisions above can be taken, and it must not contain client material that cannot be retained.
+- **Representative evaluation corpus.** Frozen Osmo/regulation and academic-paper evaluations informed the current defaults (Correction 12). Broader independently labelled multilingual coverage and corpus-scale latency remain evaluation work; retained fixtures must respect source privacy.
 - **Cancellation and resume.** Automatic extraction, OCR jobs and embedding batches checkpoint independently and resume from registered state; broader user-facing pause/cancel behaviour is undefined and the panel deliberately has no processing controls.
 - **Extraction fallbacks.** The coverage contract publishes alternative results and opaque registrations for content the converters cannot map; fallbacks for unusual PDF/DOCX/PPTX/HTML/CSV variants improve only from reproducible failures.
+
+## Bounded tool outputs
+
+[Correction 11](../Corrections/11_Tool_Result_Aggregation_Plan.md) remains unimplemented: separate tool outputs in startup/recovery guidance, bounded source-processing status and reference-check responses, and complete snapshot-bound continuation. The existing 9,500-token source-read/search budget is not a universal MCP limit. Corrections 08, 10 and 12 are delivered; remaining native/quality acceptance must not be confused with absent implementation.
 
 ## Agents, delegation and model policy
 
@@ -123,7 +128,7 @@ EditorLM ships maintained copies of three viewers because upstream behaviour did
 
 | Decision | Current position | Evidence needed |
 | --- | --- | --- |
-| Chunking and retrieval defaults | 6,000-character target, 500-character overlap, 8,192-token cap | Labelled representative corpus; recall, usefulness and latency results |
+| Chunking and retrieval defaults | 1,500-character target, maximum 1,800, 200-character overlap; 12 results by default, 8,192-token cap | Labelled representative corpus; recall, usefulness and latency results |
 | Native vector acceleration | Exact cosine over Float32 BLOBs, no extension | Corpus-scale query and incremental-update measurements |
 | Alternative or local embedding provider | `text-embedding-3-large` behind the embedding gateway | Cost, privacy, regional, quality and dimension/migration evidence |
 | In-app update management | Installer and `minimumClientVersion` only | A detailed plan after the current release cycle |

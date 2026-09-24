@@ -1,8 +1,8 @@
 # Hyper-V Clean-Install Test Environment Plan
 
-Status: **active — Phase 0/1 in progress (23 September 2026).** Gilad reactivated this plan after the Windows Sandbox crashed again during the baseline verification run, and asked for it to be carried out. Earlier deferral (same day, "too heavy for this computer") is superseded; host headroom is checked by `scripts/hyperv/Test-HyperV-Host.ps1` before anything is created.
+Status: **partially implemented — VM, checkpoint, delivery/reset helpers and installation/sign-in/first-project pilot completed; sustained browsing and remaining acceptance scenarios are open.** Gilad reactivated this plan after the Windows Sandbox crashed again during the baseline verification run, and asked for it to be carried out. Earlier deferral (same day, "too heavy for this computer") is superseded; host headroom is checked by `scripts/hyperv/Test-HyperV-Host.ps1` before anything is created.
 
-Implementation so far (Phase 0/1 tooling only; Phases 2–4 still wait for a recorded pilot pass):
+Implemented tooling and pilot evidence (do not rerun completed setup merely because historical phase labels remain below):
 
 | Script | Purpose | Rights |
 |---|---|---|
@@ -38,7 +38,7 @@ The original plan linked [microsoft/Windows-Sandbox #131](https://github.com/mic
 
 The recorded host build is `26200`; the current Sandbox harness offers no independent guest ISO. A full Hyper-V VM permits a separately selected Windows installation and a configuration without GPU-PV. Whether that avoids the crash is a hypothesis to test in the manual pilot, before writing harness code.
 
-**Follow-up, 23 September 2026:** the user reported another Sandbox crash in the [baseline verification run](02_Windows_Installer_Baseline_Verification.md) after a successful installer test and after Edge graphics acceleration, startup boost and background execution were disabled (Sandbox vGPU was already disabled). The current error code/root cause was not captured. The experiment did not establish a stable registration environment; Hyper-V remains a proposed pilot, not a tested remedy.
+**Follow-up, 23 September 2026:** the user reported another Sandbox crash in the [baseline verification run](../Archive/Installation/02_Windows_Installer_Baseline_Verification.md) after a successful installer test and after Edge graphics acceleration, startup boost and background execution were disabled (Sandbox vGPU was already disabled). The current error code/root cause was not captured. The experiment did not establish a stable registration environment; Hyper-V remains a proposed pilot, not a tested remedy.
 
 ## 2. Goals and boundaries
 

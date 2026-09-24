@@ -180,7 +180,7 @@ Every artifact a project can hold, and when it appears:
 | Later-context summary | `.editorlm/knowledge/documents/<slug>--<12hex>/contexts/<context-id>.md` | Only for a context introduced after initial processing, with approval |
 | Semantic index | `.editorlm/index.sqlite` | For the user-selected embedding scope |
 | Evidence assessment | `work/EVIDENCE_GAPS.md` | When assessment finds material open gaps; remove resolved entries |
-| Plan | `work/<document-id>.PLAN.md` | On requested planning or before Draft; review may be waived |
+| Plan | `work/<document-id>.PLAN.md` | only for explicitly requested or approved planning |
 | Working document | `work/<document-id>.md` | The draft itself |
 | Verification record | `work/<document-id>.VERIFICATION.md` | Only for a requested full review |
 | Delivery copy and deliverable | `work/<document-id>.delivery.md`, `.docx`, `.pdf`, `.html`, `.pptx` | On Finalize |
