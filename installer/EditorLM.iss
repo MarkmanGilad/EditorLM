@@ -31,7 +31,7 @@ WizardStyle=modern
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
-Source: "{#RepositoryRoot}\release\rtf-editor\editorlm-rtf-3.3.5.vsix"; DestDir: "{tmp}"; Flags: deleteafterinstall
+Source: "{#RepositoryRoot}\release\rtf-editor\editorlm-rtf-3.3.6.vsix"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "{#RepositoryRoot}\release\office-viewer\editorlm-office-0.86.5.vsix"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "{#RepositoryRoot}\installer\install-node-runtime.py"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "{#RepositoryRoot}\installer\node-runtime-manifest.json"; DestDir: "{tmp}"; Flags: deleteafterinstall
@@ -85,6 +85,7 @@ end;
 
 procedure InstallerOutput(const S: String; const Error, FirstLine: Boolean);
 var FocusHandle: HWND;
+    ProgressValue: Integer;
 begin
   { Waiting Exec disables the wizard; keep the log action usable without allowing cancellation mid-install. }
   EnableWindow(WizardForm.Handle, True);
@@ -99,7 +100,24 @@ begin
   else if Pos('EDITORLM_DETAIL:', S) = 1 then
     ProgressDetail.Caption := Copy(S, 17, MaxInt)
   else if Pos('EDITORLM_WARNING:', S) = 1 then
-    ProgressWarning.Caption := Copy(S, 18, MaxInt);
+    ProgressWarning.Caption := Copy(S, 18, MaxInt)
+  else if Pos('EDITORLM_PROGRESS:', S) = 1 then
+  begin
+    { Estimated overall progress in permille; the bar only moves forward. }
+    ProgressValue := StrToIntDef(Copy(S, 19, MaxInt), -1);
+    if (ProgressValue >= 0) and (ProgressValue <= 1000) then
+    begin
+      if WizardForm.ProgressGauge.Style <> npbstNormal then
+      begin
+        WizardForm.ProgressGauge.Style := npbstNormal;
+        WizardForm.ProgressGauge.Min := 0;
+        WizardForm.ProgressGauge.Max := 1000;
+        WizardForm.ProgressGauge.Position := 0;
+      end;
+      if ProgressValue > WizardForm.ProgressGauge.Position then
+        WizardForm.ProgressGauge.Position := ProgressValue;
+    end;
+  end;
   { Yield when user action is needed; never repeatedly steal keyboard focus. }
   if (S = 'EDITORLM_WAITING:1') and (not WaitingForVsCode) then
   begin
@@ -292,6 +310,7 @@ begin
   end;
 
   WizardForm.ProgressGauge.Style := npbstNormal;
+  WizardForm.ProgressGauge.Position := WizardForm.ProgressGauge.Max;
   WizardForm.StatusLabel.Caption := 'EditorLM installation completed.';
   ProgressWarning.Caption := 'Continue in the EditorLM window in VS Code.';
 end;

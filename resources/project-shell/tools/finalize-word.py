@@ -274,6 +274,8 @@ def main():
     if output.exists(): raise ValueError("Output already exists; choose a new DOCX filename.")
     text = source.read_text(encoding="utf-8")
     template = existing_project_path(root, args.template) if args.template else default_template(root, text)
+    if template is not None and template.suffix.lower() == ".dot":
+        raise ValueError("EDITORLM_WORD_DIAGNOSTIC word_template_dot_requires_conversion")
     if template is not None and (template.suffix.lower() != ".dotx" or not template.is_file()): raise ValueError("Word templates must be existing DOTX files.")
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="editorlm-word-") as directory:

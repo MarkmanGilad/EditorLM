@@ -22,7 +22,7 @@ const { spawn } = require('node:child_process');
   await fs.mkdir(path.join(userData, 'User'), { recursive: true });
   await fs.mkdir(extensions, { recursive: true });
   const installed = path.join(process.env.USERPROFILE, '.vscode/extensions');
-  const dependencies = ['editorlm.office-open-xml-viewer-0.86.5', 'editorlm.rtf-markdown-editor-3.3.5', 'pdconsec.vscode-print-1.6.0'];
+  const dependencies = ['editorlm.office-open-xml-viewer-0.86.5', 'editorlm.rtf-markdown-editor-3.3.6', 'pdconsec.vscode-print-1.6.0'];
   const assets = [
     [path.join(process.env.LOCALAPPDATA, 'EditorLM/runtime/python-3.12.10'), path.join(appData, 'EditorLM/runtime/python-3.12.10')],
     ...dependencies.map(name => [path.join(installed, name), path.join(extensions, name)]),

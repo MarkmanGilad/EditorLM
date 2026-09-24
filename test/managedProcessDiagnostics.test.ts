@@ -54,3 +54,25 @@ test("queued Python failure retains its cause when corpus refresh is unavailable
   assert.match(result.error!, /not found/);
   assert.doesNotMatch(result.error!, /private source path/);
 });
+
+
+test("Word failures report actionable causes without exposing document text", () => {
+  const cases = [
+    ["ValueError: EDITORLM_WORD_DIAGNOSTIC word_template_dot_requires_conversion", "word_template_dot_requires_conversion"],
+    ["ValueError: Word templates must be existing DOTX files.", "word_template_format_unsupported"],
+    ["RuntimeError: Microsoft Word could not import the HTML and create the DOCX: Template must contain EditorLMContent or EDITORLM_CONTENT.", "word_template_insertion_point_missing"],
+    ["ValueError: Template lacks existing numbering definitions", "word_template_numbering_incompatible"],
+    ["ValueError: Template lacks the generated content style: private style", "word_template_style_missing"],
+    ["RuntimeError: DOCX validation failed; no output was published: private findings", "word_validation_failed"],
+    ["RuntimeError: Pandoc could not create the intermediate HTML: private details", "word_html_conversion_failed"],
+    ["RuntimeError: Microsoft Word could not import the HTML and create the DOCX: private details", "word_import_failed"],
+    ["ValueError: Output already exists; choose a new DOCX filename.", "word_output_exists"],
+  ];
+  for (const [stderr, code] of cases) {
+    const diagnostic = managedProcessDiagnostic("finalize-word.py", { code: 1, stderr: stderr + "\nprivate source path and text" });
+    assert.equal(diagnostic.code, code);
+    assert.doesNotMatch(diagnostic.message, /private|Traceback/);
+    assert.deepEqual(publicError(new ManagedToolError(code!, diagnostic.message), "tool_error"), diagnostic);
+  }
+  assert.equal(managedProcessDiagnostic("extract-source.py", { code: 1, stderr: cases[0]![0] }).code, "managed_tool_failed");
+});

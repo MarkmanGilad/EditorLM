@@ -20,6 +20,24 @@ sys.path.insert(0, str(TOOLS))
 
 
 class WordCreationValidationTests(unittest.TestCase):
+    def test_dot_is_rejected_before_conversion_without_changing_original(self):
+        main = runpy.run_path(str(TOOLS / "finalize-word.py"))["main"]
+        def unexpected(*_):
+            self.fail("DOT input must fail before any conversion or publication")
+        for name in ("powershell_word", "html_from_source", "fallback", "render_for_review"):
+            main.__globals__[name] = unexpected
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder); (root / "work").mkdir(); (root / "sources").mkdir()
+            (root / "work/input.html").write_text("<p>Test</p>", encoding="utf-8")
+            for name in ("selected.dot", "uppercase.DOT"):
+                template = root / "sources" / name
+                template.write_bytes(b"protected original")
+                with patch.object(sys, "argv", ["finalize-word.py", "--project-root", str(root), "--source", "work/input.html", "--template", "sources/" + name, "--open-in", "none"]):
+                    with self.assertRaisesRegex(ValueError, "word_template_dot_requires_conversion"):
+                        main()
+                self.assertEqual(template.read_bytes(), b"protected original")
+                self.assertFalse((root / "work/input.docx").exists())
+
     def test_pandoc_version_accepts_whitespace_suffix_and_rejects_other_versions(self):
         module = runpy.run_path(str(TOOLS / "finalize-word.py"))
         version = module["PANDOC_VERSION"]

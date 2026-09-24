@@ -76,7 +76,7 @@ exit 23
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
-test("native wizard subscribes to live output and packages the supervisor without fake percentages", async () => {
+test("native wizard subscribes to live output and shows a forward-only estimated overall bar", async () => {
   const main = await fs.readFile("installer/Install-EditorLM.ps1", "utf8");
   const definition = await fs.readFile("installer/EditorLM.iss", "utf8");
   assert.match(main, /\$ProgressPreference = 'SilentlyContinue'/);
@@ -107,6 +107,47 @@ test("native wizard subscribes to live output and packages the supervisor withou
   assert.match(progressAction, /WaitingForVsCode and \(not FocusedCodeWindow\)/);
   assert.match(progressAction, /FocusedCodeWindow := SetForegroundWindow\(FocusHandle\)/);
   assert.match(progressAction, /ProgressWarning.Font.Color := \$00CC7A00/);
+  // D5: a determinate estimated bar replaces the marquee once the supervisor reports it.
+  assert.match(progressAction, /Pos\('EDITORLM_PROGRESS:', S\) = 1[\s\S]*?StrToIntDef\(Copy\(S, 19, MaxInt\), -1\)/);
+  assert.match(progressAction, /WizardForm\.ProgressGauge\.Style := npbstNormal;\s*WizardForm\.ProgressGauge\.Min := 0;\s*WizardForm\.ProgressGauge\.Max := 1000;/);
+  assert.match(progressAction, /if ProgressValue > WizardForm\.ProgressGauge\.Position then/);
+  assert.match(definition, /WizardForm\.ProgressGauge\.Position := WizardForm\.ProgressGauge\.Max;\s*WizardForm\.StatusLabel\.Caption := 'EditorLM installation completed\.';/);
+  const helperSource = await fs.readFile(helper, "utf8");
+  assert.match(helperSource, /-EstimatedPermille \$bestPermille/);
+  assert.match(helperSource, /elseif \(-not \$waiting\) \{ \$phaseSeconds \+=/);
+});
+
+test("estimated overall progress is labelled, forward-only across phases and never reaches 100% early", windows, () => {
+  const result = powershell(`
+    $ErrorActionPreference='Stop'
+    . $env:EDITORLM_PROGRESS_HELPER
+    if ((Get-InstallerEstimatedPermille -Step 1 -TotalSteps 13 -PhaseSeconds 0) -ne 0) { throw 'Start must be 0' }
+    if ((Get-InstallerEstimatedPermille -Step 1 -TotalSteps 7 -PhaseSeconds 10) -ne -1) { throw 'Unknown catalog must not invent progress' }
+    if ((Get-InstallerEstimatedPermille -Step 0 -TotalSteps 13 -PhaseSeconds 10) -ne -1) { throw 'No step must not invent progress' }
+    $previous = -1
+    for ($step = 1; $step -le 13; $step++) {
+      $start = Get-InstallerEstimatedPermille -Step $step -TotalSteps 13 -PhaseSeconds 0
+      $mid = Get-InstallerEstimatedPermille -Step $step -TotalSteps 13 -PhaseSeconds 60
+      $long = Get-InstallerEstimatedPermille -Step $step -TotalSteps 13 -PhaseSeconds 100000
+      if ($start -lt $previous -or $mid -lt $start -or $long -lt $mid) { throw "Not monotonic at step $step" }
+      if ($long -gt 990) { throw 'Estimate reached completion before success' }
+      $next = if ($step -lt 13) { Get-InstallerEstimatedPermille -Step ($step + 1) -TotalSteps 13 -PhaseSeconds 0 } else { 1000 }
+      if ($long -gt $next) { throw "Active phase passed the next phase boundary at step $step" }
+      $previous = $long
+    }
+    $halfDownload = Get-InstallerEstimatedPermille -Step 2 -TotalSteps 13 -PhaseSeconds 0 -DownloadBytes 50 -DownloadTotalBytes 100
+    $noDownload = Get-InstallerEstimatedPermille -Step 2 -TotalSteps 13 -PhaseSeconds 0
+    if ($halfDownload -le $noDownload) { throw 'Known download bytes must advance the phase' }
+    if ((Get-InstallerEstimatedPermille -Step 5 -TotalSteps 5 -PhaseSeconds 100000) -gt 990) { throw 'Runtime repair reached 100% early' }
+    $text = Get-InstallerProgressText -Message 'Installing Python' -ElapsedSeconds 30 -QuietSeconds 0 -EstimatedPermille 427
+    if (-not $text[1].StartsWith('EDITORLM_DETAIL:Estimated progress: 42% | Elapsed')) { throw 'Estimate is not labelled' }
+    if ($text[4] -ne 'EDITORLM_PROGRESS:427') { throw 'Missing wizard progress record' }
+    $plain = Get-InstallerProgressText -Message 'Installing Python' -ElapsedSeconds 30 -QuietSeconds 0
+    if ($plain.Count -ne 4 -or $plain[1] -match 'Estimated') { throw 'Estimate shown without a known phase' }
+    Write-Output 'estimate-passed'
+  `);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /estimate-passed/);
 });
 
 test("supervisor preserves the actual failure even when no transcript was created", windows, async () => {

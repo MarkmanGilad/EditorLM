@@ -3,9 +3,9 @@
   "commit": "5a7a5283aa6bcbc3b470614d67acf627dfdc6689",
   "version": "3.3.1",
   "patch": "rtf-3.3.1-editorlm.patch",
-  "status": "EditorLM 2.1.4 bundles RTF 3.3.5 with internal HTML and Markdown anchor navigation, metadata preservation and external-edit protection",
+  "status": "EditorLM 2.1.4 bundles RTF 3.3.6 with internal HTML and Markdown anchor navigation, metadata preservation and external-edit protection",
   "maintainedSource": "vendor/rtf-markdown-editor",
   "distribution": "editorlm.rtf-markdown-editor",
-  "distributionVersion": "3.3.5",
+  "distributionVersion": "3.3.6",
   "excluded": "Upstream AI PDF chat and restricted skill resources are not distributed"
 }

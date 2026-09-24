@@ -86,7 +86,7 @@ async function hostTests() {
     const browserErrors=[];page.on('pageerror',e=>browserErrors.push(e.message));
     await page.evaluateOnNewDocument(()=>{
       window.sent=[];
-      window.acquireVsCodeApi=()=>({getState:()=>({}),setState:()=>{},postMessage:msg=>{window.sent.push(msg);if(msg.type==='ready')fetch('/fixture').then(r=>r.json()).then(data=>window.postMessage({type:'setContent',html:data.html,mermaidSources:{},config:{rtl:true,autoDetectRtl:true}},'*'));}});
+      window.acquireVsCodeApi=()=>({getState:()=>({}),setState:()=>{},postMessage:msg=>{window.sent.push(msg);if(msg.type==='ready')fetch('/fixture').then(r=>r.json()).then(data=>window.postMessage({type:'setContent',html:data.html,mermaidSources:{},config:{rtl:new URLSearchParams(location.search).get('rtl') !== 'false',autoDetectRtl:true}},'*'));}});
     });
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     await page.waitForSelector('.ProseMirror a');
@@ -133,6 +133,7 @@ async function hostTests() {
     await page.click('#save-document-btn');
     await page.waitForFunction(()=>window.sent.some(m=>m.type==='requestSaveNow' && m.html?.includes('button')));
     await page.screenshot({path:path.join(output,'link-fix.png'),fullPage:true});
+    const direction = await require('./test-rtf-direction.cjs')(page, output);
     const documents=[];
     for(const name of (work ? fs.readdirSync(work).filter(n=>n.endsWith('.md')) : [])) {
       let source=fs.readFileSync(path.join(work,name),'utf8');
@@ -157,7 +158,10 @@ async function hostTests() {
       documents.push({name,links:before.length,tableLinks,pdfLinks:before.filter(h=>h.startsWith('vscode:')).length,cycles:3});
     }
     const result={host,fixtureLinks:7,hebrewSaveShortcut:true,saveToolbarButton:true,navigationDoesNotSave:true,initialLayoutDoesNotDirty:true,repeatedBlurDoesNotSave:true,tableClickDispatchOnce:true,editSyncBeforeBlur:true,editSaveReload:true,documents,browserErrors};
+    result.direction = direction;
+    assert.deepEqual(browserErrors, [], 'Editor browser errors');
     fs.writeFileSync(path.join(output,'results.json'),JSON.stringify(result,null,2));
+    console.log('RTL_RESULTS '+JSON.stringify({direction, output}));
     console.log('LINK_FIX_RESULTS '+JSON.stringify(result));
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve));}
 })().catch(e=>{console.error(e);process.exitCode=1;});
