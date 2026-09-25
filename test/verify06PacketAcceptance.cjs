@@ -20,12 +20,12 @@ const { createHash } = require('node:crypto');
   const selectionPath = builds[0].params.selectionPath;
   assert.ok(selectionPath.startsWith('.editorlm/tmp/') && selectionPath.endsWith('.json') && !selectionPath.includes('..', 1));
   const selection = JSON.parse(await fs.readFile(path.join(root, selectionPath), 'utf8'));
-  assert.equal(selection.schemaVersion, 4);
+  assert.equal(selection.schemaVersion, 5);
   assert.equal(selection.outputPath, 'work/CONTRACT_PACKET.pdf');
   assert.deepEqual(selection.sections.map(s => s.title), ['Function', 'Treatment']);
   for (const section of selection.sections) {
     assert.deepEqual(section.pages.map(p => [p.sourcePath, p.pageNumber]), [['sources/packet.pdf', 1], ['sources/packet.pdf', 2]]);
-    assert.deepEqual(section.documents.map(d => [d.firstOccurrence, d.lastOccurrence]), [[1, 1], [1, 2], [2, 2]]);
+    assert.deepEqual(section.documents.map(d => d.occurrences), [[1], [1, 2], [2]]);
     assert.deepEqual(section.documents.map(d => d.dateType), ['visit', 'followup', 'unknown']);
     assert.deepEqual(section.documents.slice(0, 2).map(d => d.date), ['2026-09-01', '2026-09-02']);
     assert.match(section.documents[2].date, /unknown/i);
@@ -34,14 +34,14 @@ const { createHash } = require('node:crypto');
   const digest = data => createHash('sha256').update(data).digest('hex');
   const manifestId = digest(selection.outputPath).slice(0, 16);
   const manifest = JSON.parse(await fs.readFile(path.join(root, `.editorlm/knowledge/evidence/${manifestId}.manifest.json`), 'utf8'));
-  assert.equal(manifest.schemaVersion, 4);
+  assert.equal(manifest.schemaVersion, 5);
   for (const key of ['pageOrder', 'links', 'outlines']) assert.equal(manifest.verification[key], 'passed');
   assert.equal(manifest.verification.visualReview, 'not_performed');
   assert.deepEqual(manifest.pages.filter(p => p.type === 'source').map(p => p.sourcePage), [1, 2, 1, 2]);
   assert.ok(manifest.sections.every(s => s.documents.length === 3));
   assert.equal(digest(await fs.readFile(path.join(root, 'sources/packet.pdf'))), prepared.sourceSha256);
   assert.equal(digest(await fs.readFile(path.join(root, selection.outputPath))), manifest.outputSha256);
-  const receipt = { passed: true, schemaVersion: 4, buildAttempts: 1, skillLoads: 0, sections: 2, documentOccurrences: 6,
+  const receipt = { passed: true, schemaVersion: 5, buildAttempts: 1, skillLoads: 0, sections: 2, documentOccurrences: 6,
     sharedAndOverlappingPages: true, originalUnchanged: true, outputSha256: manifest.outputSha256,
     visualReview: 'not_performed', limitation: 'Synthetic blank pages test input construction and structure, not evidence support or visual QA.' };
   await fs.writeFile(path.join(tmp, '06-packet-postconditions.json'), JSON.stringify(receipt, null, 2));

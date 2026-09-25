@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assemble an approved schema-3 or schema-4 selection; render only generated front matter."""
+"""Assemble an approved flat schema-3 or document schema-5 selection; render only generated front matter."""
 import argparse
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -17,7 +17,7 @@ from project_layout import existing_project_path
 from source_state import validate_source_registry
 from evidence_pdf import (EvidenceError, Deadline, Renderer, check, relative, validate_selection,
                           sha256, language, covers_html, target_map, index_html,
-                          replace_links, verify_links, page_signature)
+                          replace_links, verify_links, page_signature, document_pages, document_targets)
 
 
 def safe_path(root, relative_path):
@@ -221,7 +221,7 @@ def assemble(root, selection, groups, sources, directory, renderer, deadline):
     from pypdf import PdfReader, PdfWriter
     covers, cover_counts = {}, {}
     lang = language(root) if renderer else 'English'
-    modern = selection['schemaVersion'] == 4
+    modern = selection['schemaVersion'] == 5
     if modern:
         cover_counts = {g['id']: 1 for g in groups}
         count, index_reader, passes = 1, None, []
@@ -297,15 +297,14 @@ def assemble(root, selection, groups, sources, directory, renderer, deadline):
                              'sourcePageCount': len(group['pages'])})
             if modern:
                 sections[-1]['documents'] = [{**doc,
-                    'sourcePath': group['pages'][doc['firstOccurrence']-1]['sourcePath'],
-                    'sourcePages': [p['pageNumber'] for p in group['pages'][doc['firstOccurrence']-1:doc['lastOccurrence']]],
-                    'outputPageStart': targets[f'{sid}/{doc["firstOccurrence"]}'],
-                    'outputPageEnd': targets[f'{sid}/{doc["lastOccurrence"]}']}
+                    'sourcePath': document_pages(group, doc)[0]['sourcePath'],
+                    'sourcePages': [p['pageNumber'] for p in document_pages(group, doc)],
+                    'outputPages': [targets[f'{sid}/{n}'] for n in doc['occurrences']]}
                     for doc in group['documents']]
     navigation_pages = [p['outputPage'] for p in pages if p['type'] in ('index', 'cover')] if modern else None
     link_targets = targets
     if modern:
-        needed = {'toc'} | {f'{g["id"]}/0' for g in groups} | {f'{g["id"]}/{d["firstOccurrence"]}' for g in groups for d in g['documents']}
+        needed = {'toc'} | {f'{g["id"]}/0' for g in groups} | {f'{g["id"]}/{n}' for g in groups for n in document_targets(g)}
         link_targets = {key: targets[key] for key in needed}
     annotations = (replace_links(writer, count, link_targets, navigation_pages) if modern else replace_links(writer, count, targets)) if index_reader else {}
     pdf = directory / 'packet.pdf'
@@ -330,7 +329,7 @@ def assemble(root, selection, groups, sources, directory, renderer, deadline):
         entries = []
         for group in groups:
             sid = group['id']
-            for n in (dict.fromkeys([0] + [d['firstOccurrence'] for d in group['documents']]) if modern else ([0] if sid in covers else []) + list(range(1, len(group['pages']) + 1))):
+            for n in ([0] + document_targets(group) if modern else ([0] if sid in covers else []) + list(range(1, len(group['pages']) + 1))):
                 key = f'{sid}/{n}'
                 entry = {'targetId': key, 'sectionId': sid, 'occurrence': n, 'outputPage': targets[key],
                          'annotations': annotations[key]}

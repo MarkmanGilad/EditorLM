@@ -1,9 +1,9 @@
 [
   {
-    "name": "v4 separate documents on one page",
+    "name": "v5 separate documents on one page",
     "valid": true,
     "selection": {
-      "schemaVersion": 4,
+      "schemaVersion": 5,
       "outputPath": "work/packet.pdf",
       "index": {
         "title": "Contents"
@@ -28,9 +28,10 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 1,
-              "summaryBasis": "work/index.md#visit"
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                1
+              ]
             },
             {
               "id": "doc2",
@@ -39,9 +40,10 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 1,
-              "summaryBasis": "work/index.md#visit"
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                1
+              ]
             }
           ]
         }
@@ -49,64 +51,10 @@
     }
   },
   {
-    "name": "v4 shared start and continuation",
+    "name": "v5 shared start and continuation",
     "valid": true,
     "selection": {
-      "schemaVersion": 4,
-      "outputPath": "work/packet.pdf",
-      "index": {
-        "title": "Contents"
-      },
-      "sections": [
-        {
-          "id": "one",
-          "title": "Section",
-          "summary": "Findings",
-          "pages": [
-            {
-              "sourcePath": "sources/a.pdf",
-              "pageNumber": 1,
-              "reason": "Approved"
-            },
-            {
-              "sourcePath": "sources/a.pdf",
-              "pageNumber": 2,
-              "reason": "Approved"
-            }
-          ],
-          "documents": [
-            {
-              "id": "doc1",
-              "title": "Visit",
-              "date": "2019",
-              "dateType": "visit",
-              "summary": "Finding",
-              "sourceLabel": "Record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 1,
-              "summaryBasis": "work/index.md#visit"
-            },
-            {
-              "id": "doc2",
-              "title": "Visit",
-              "date": "2019",
-              "dateType": "visit",
-              "summary": "Finding",
-              "sourceLabel": "Record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 2,
-              "summaryBasis": "work/index.md#visit"
-            }
-          ]
-        }
-      ]
-    }
-  },
-  {
-    "name": "v4 shared boundary",
-    "valid": true,
-    "selection": {
-      "schemaVersion": 4,
+      "schemaVersion": 5,
       "outputPath": "work/packet.pdf",
       "index": {
         "title": "Contents"
@@ -126,11 +74,6 @@
               "sourcePath": "sources/a.pdf",
               "pageNumber": 2,
               "reason": "Approved"
-            },
-            {
-              "sourcePath": "sources/a.pdf",
-              "pageNumber": 3,
-              "reason": "Approved"
             }
           ],
           "documents": [
@@ -141,9 +84,10 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 2,
-              "summaryBasis": "work/index.md#visit"
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                1
+              ]
             },
             {
               "id": "doc2",
@@ -152,9 +96,11 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "firstOccurrence": 2,
-              "lastOccurrence": 3,
-              "summaryBasis": "work/index.md#visit"
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                1,
+                2
+              ]
             }
           ]
         }
@@ -162,10 +108,10 @@
     }
   },
   {
-    "name": "v4 nested range retains full coverage",
+    "name": "v5 shared boundary",
     "valid": true,
     "selection": {
-      "schemaVersion": 4,
+      "schemaVersion": 5,
       "outputPath": "work/packet.pdf",
       "index": {
         "title": "Contents"
@@ -200,9 +146,11 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 3,
-              "summaryBasis": "work/index.md#visit"
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                1,
+                2
+              ]
             },
             {
               "id": "doc2",
@@ -211,9 +159,11 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "firstOccurrence": 2,
-              "lastOccurrence": 2,
-              "summaryBasis": "work/index.md#visit"
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                2,
+                3
+              ]
             }
           ]
         }
@@ -221,10 +171,73 @@
     }
   },
   {
-    "name": "v4 shared page across approved sections",
+    "name": "v5 nested range retains full coverage",
     "valid": true,
     "selection": {
-      "schemaVersion": 4,
+      "schemaVersion": 5,
+      "outputPath": "work/packet.pdf",
+      "index": {
+        "title": "Contents"
+      },
+      "sections": [
+        {
+          "id": "one",
+          "title": "Section",
+          "summary": "Findings",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "Approved"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 2,
+              "reason": "Approved"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 3,
+              "reason": "Approved"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc1",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                1,
+                2,
+                3
+              ]
+            },
+            {
+              "id": "doc2",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                2
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "v5 shared page across approved sections",
+    "valid": true,
+    "selection": {
+      "schemaVersion": 5,
       "outputPath": "work/packet.pdf",
       "index": {
         "title": "Contents"
@@ -254,9 +267,10 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 1,
-              "summaryBasis": "work/index.md#visit"
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                1
+              ]
             },
             {
               "id": "doc2",
@@ -265,9 +279,11 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 2,
-              "summaryBasis": "work/index.md#visit"
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                1,
+                2
+              ]
             }
           ]
         },
@@ -295,9 +311,10 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 1,
-              "summaryBasis": "work/index.md#visit"
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                1
+              ]
             },
             {
               "id": "doc2",
@@ -306,9 +323,11 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 2,
-              "summaryBasis": "work/index.md#visit"
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                1,
+                2
+              ]
             }
           ]
         }
@@ -316,10 +335,10 @@
     }
   },
   {
-    "name": "v4 overlap does not cover gap",
+    "name": "v5 overlap does not cover gap",
     "valid": false,
     "selection": {
-      "schemaVersion": 4,
+      "schemaVersion": 5,
       "outputPath": "work/packet.pdf",
       "index": {
         "title": "Contents"
@@ -354,9 +373,10 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 1,
-              "summaryBasis": "work/index.md#visit"
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                1
+              ]
             },
             {
               "id": "doc2",
@@ -365,9 +385,10 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 1,
-              "summaryBasis": "work/index.md#visit"
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                1
+              ]
             },
             {
               "id": "doc3",
@@ -376,9 +397,10 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "firstOccurrence": 3,
-              "lastOccurrence": 3,
-              "summaryBasis": "work/index.md#visit"
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                3
+              ]
             }
           ]
         }
@@ -386,10 +408,10 @@
     }
   },
   {
-    "name": "v4 overlap leaves trailing gap",
+    "name": "v5 overlap leaves trailing gap",
     "valid": false,
     "selection": {
-      "schemaVersion": 4,
+      "schemaVersion": 5,
       "outputPath": "work/packet.pdf",
       "index": {
         "title": "Contents"
@@ -419,9 +441,10 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 1,
-              "summaryBasis": "work/index.md#visit"
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                1
+              ]
             },
             {
               "id": "doc2",
@@ -430,9 +453,10 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 1,
-              "summaryBasis": "work/index.md#visit"
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                1
+              ]
             }
           ]
         }
@@ -440,188 +464,140 @@
     }
   },
   {
-    "name": "v4 descending starts",
-    "valid": false,
-    "selection": {
-      "schemaVersion": 4,
-      "outputPath": "work/packet.pdf",
-      "index": {
-        "title": "Contents"
-      },
-      "sections": [
-        {
-          "id": "one",
-          "title": "Section",
-          "summary": "Findings",
-          "pages": [
-            {
-              "sourcePath": "sources/a.pdf",
-              "pageNumber": 1,
-              "reason": "Approved"
-            },
-            {
-              "sourcePath": "sources/a.pdf",
-              "pageNumber": 2,
-              "reason": "Approved"
-            },
-            {
-              "sourcePath": "sources/a.pdf",
-              "pageNumber": 3,
-              "reason": "Approved"
-            }
-          ],
-          "documents": [
-            {
-              "id": "doc1",
-              "title": "Visit",
-              "date": "2019",
-              "dateType": "visit",
-              "summary": "Finding",
-              "sourceLabel": "Record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 3,
-              "summaryBasis": "work/index.md#visit"
-            },
-            {
-              "id": "doc2",
-              "title": "Visit",
-              "date": "2019",
-              "dateType": "visit",
-              "summary": "Finding",
-              "sourceLabel": "Record",
-              "firstOccurrence": 3,
-              "lastOccurrence": 3,
-              "summaryBasis": "work/index.md#visit"
-            },
-            {
-              "id": "doc3",
-              "title": "Visit",
-              "date": "2019",
-              "dateType": "visit",
-              "summary": "Finding",
-              "sourceLabel": "Record",
-              "firstOccurrence": 2,
-              "lastOccurrence": 2,
-              "summaryBasis": "work/index.md#visit"
-            }
-          ]
-        }
-      ]
-    }
-  },
-  {
-    "name": "v4 reversed shared range",
-    "valid": false,
-    "selection": {
-      "schemaVersion": 4,
-      "outputPath": "work/packet.pdf",
-      "index": {
-        "title": "Contents"
-      },
-      "sections": [
-        {
-          "id": "one",
-          "title": "Section",
-          "summary": "Findings",
-          "pages": [
-            {
-              "sourcePath": "sources/a.pdf",
-              "pageNumber": 1,
-              "reason": "Approved"
-            },
-            {
-              "sourcePath": "sources/a.pdf",
-              "pageNumber": 2,
-              "reason": "Approved"
-            }
-          ],
-          "documents": [
-            {
-              "id": "doc1",
-              "title": "Visit",
-              "date": "2019",
-              "dateType": "visit",
-              "summary": "Finding",
-              "sourceLabel": "Record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 2,
-              "summaryBasis": "work/index.md#visit"
-            },
-            {
-              "id": "doc2",
-              "title": "Visit",
-              "date": "2019",
-              "dateType": "visit",
-              "summary": "Finding",
-              "sourceLabel": "Record",
-              "firstOccurrence": 2,
-              "lastOccurrence": 1,
-              "summaryBasis": "work/index.md#visit"
-            }
-          ]
-        }
-      ]
-    }
-  },
-  {
-    "name": "v4 shared range crosses sources",
-    "valid": false,
-    "selection": {
-      "schemaVersion": 4,
-      "outputPath": "work/packet.pdf",
-      "index": {
-        "title": "Contents"
-      },
-      "sections": [
-        {
-          "id": "one",
-          "title": "Section",
-          "summary": "Findings",
-          "pages": [
-            {
-              "sourcePath": "sources/a.pdf",
-              "pageNumber": 1,
-              "reason": "Approved"
-            },
-            {
-              "sourcePath": "sources/b.pdf",
-              "pageNumber": 2,
-              "reason": "Approved"
-            }
-          ],
-          "documents": [
-            {
-              "id": "doc1",
-              "title": "Visit",
-              "date": "2019",
-              "dateType": "visit",
-              "summary": "Finding",
-              "sourceLabel": "Record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 1,
-              "summaryBasis": "work/index.md#visit"
-            },
-            {
-              "id": "doc2",
-              "title": "Visit",
-              "date": "2019",
-              "dateType": "visit",
-              "summary": "Finding",
-              "sourceLabel": "Record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 2,
-              "summaryBasis": "work/index.md#visit"
-            }
-          ]
-        }
-      ]
-    }
-  },
-  {
-    "name": "v4 distinct sources after shared rows",
+    "name": "v5 descending starts",
     "valid": true,
     "selection": {
-      "schemaVersion": 4,
+      "schemaVersion": 5,
+      "outputPath": "work/packet.pdf",
+      "index": {
+        "title": "Contents"
+      },
+      "sections": [
+        {
+          "id": "one",
+          "title": "Section",
+          "summary": "Findings",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "Approved"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 2,
+              "reason": "Approved"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 3,
+              "reason": "Approved"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc1",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                1,
+                2,
+                3
+              ]
+            },
+            {
+              "id": "doc2",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                3
+              ]
+            },
+            {
+              "id": "doc3",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                2
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "v5 reversed shared range",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 5,
+      "outputPath": "work/packet.pdf",
+      "index": {
+        "title": "Contents"
+      },
+      "sections": [
+        {
+          "id": "one",
+          "title": "Section",
+          "summary": "Findings",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "Approved"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 2,
+              "reason": "Approved"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc1",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                1,
+                2
+              ]
+            },
+            {
+              "id": "doc2",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": []
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "v5 shared range crosses sources",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 5,
       "outputPath": "work/packet.pdf",
       "index": {
         "title": "Contents"
@@ -651,9 +627,10 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 1,
-              "summaryBasis": "work/index.md#visit"
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                1
+              ]
             },
             {
               "id": "doc2",
@@ -662,9 +639,67 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 1,
-              "summaryBasis": "work/index.md#visit"
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                1,
+                2
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "v5 distinct sources after shared rows",
+    "valid": true,
+    "selection": {
+      "schemaVersion": 5,
+      "outputPath": "work/packet.pdf",
+      "index": {
+        "title": "Contents"
+      },
+      "sections": [
+        {
+          "id": "one",
+          "title": "Section",
+          "summary": "Findings",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "Approved"
+            },
+            {
+              "sourcePath": "sources/b.pdf",
+              "pageNumber": 2,
+              "reason": "Approved"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc1",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                1
+              ]
+            },
+            {
+              "id": "doc2",
+              "title": "Visit",
+              "date": "2019",
+              "dateType": "visit",
+              "summary": "Finding",
+              "sourceLabel": "Record",
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                1
+              ]
             },
             {
               "id": "doc3",
@@ -673,9 +708,10 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "firstOccurrence": 2,
-              "lastOccurrence": 2,
-              "summaryBasis": "work/index.md#visit"
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                2
+              ]
             }
           ]
         }
@@ -683,10 +719,10 @@
     }
   },
   {
-    "name": "v4 sharing does not allow duplicate page copies",
+    "name": "v5 sharing does not allow duplicate page copies",
     "valid": false,
     "selection": {
-      "schemaVersion": 4,
+      "schemaVersion": 5,
       "outputPath": "work/packet.pdf",
       "index": {
         "title": "Contents"
@@ -716,9 +752,10 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 1,
-              "summaryBasis": "work/index.md#visit"
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                1
+              ]
             },
             {
               "id": "doc2",
@@ -727,9 +764,11 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 2,
-              "summaryBasis": "work/index.md#visit"
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                1,
+                2
+              ]
             }
           ]
         }
@@ -737,10 +776,10 @@
     }
   },
   {
-    "name": "v4 sharing does not allow duplicate document IDs",
+    "name": "v5 sharing does not allow duplicate document IDs",
     "valid": false,
     "selection": {
-      "schemaVersion": 4,
+      "schemaVersion": 5,
       "outputPath": "work/packet.pdf",
       "index": {
         "title": "Contents"
@@ -765,9 +804,10 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 1,
-              "summaryBasis": "work/index.md#visit"
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                1
+              ]
             },
             {
               "id": "doc1",
@@ -776,9 +816,10 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 1,
-              "summaryBasis": "work/index.md#visit"
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                1
+              ]
             }
           ]
         }
@@ -804,7 +845,7 @@
     "name": "sections",
     "valid": true,
     "selection": {
-      "schemaVersion": 3,
+      "schemaVersion": 5,
       "outputPath": "work/a.pdf",
       "sections": [
         {
@@ -817,9 +858,26 @@
               "pageNumber": 1,
               "reason": "A"
             }
+          ],
+          "documents": [
+            {
+              "id": "doc0",
+              "title": "Document",
+              "date": "Unknown",
+              "dateType": "unknown",
+              "summary": "Synthetic",
+              "sourceLabel": "Record",
+              "summaryBasis": "Synthetic test",
+              "occurrences": [
+                1
+              ]
+            }
           ]
         }
-      ]
+      ],
+      "index": {
+        "title": "Index"
+      }
     }
   },
   {
@@ -844,7 +902,7 @@
     "name": "sections index",
     "valid": true,
     "selection": {
-      "schemaVersion": 3,
+      "schemaVersion": 5,
       "outputPath": "work/a.pdf",
       "sections": [
         {
@@ -856,6 +914,20 @@
               "sourcePath": "sources/a.pdf",
               "pageNumber": 1,
               "reason": "A"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc0",
+              "title": "Document",
+              "date": "Unknown",
+              "dateType": "unknown",
+              "summary": "Synthetic",
+              "sourceLabel": "Record",
+              "summaryBasis": "Synthetic test",
+              "occurrences": [
+                1
+              ]
             }
           ]
         }
@@ -1269,7 +1341,7 @@
     "name": "id flat",
     "valid": false,
     "selection": {
-      "schemaVersion": 3,
+      "schemaVersion": 5,
       "outputPath": "work/a.pdf",
       "sections": [
         {
@@ -1282,16 +1354,33 @@
               "pageNumber": 1,
               "reason": "A"
             }
+          ],
+          "documents": [
+            {
+              "id": "doc0",
+              "title": "Document",
+              "date": "Unknown",
+              "dateType": "unknown",
+              "summary": "Synthetic",
+              "sourceLabel": "Record",
+              "summaryBasis": "Synthetic test",
+              "occurrences": [
+                1
+              ]
+            }
           ]
         }
-      ]
+      ],
+      "index": {
+        "title": "Index"
+      }
     }
   },
   {
     "name": "id s/1",
     "valid": false,
     "selection": {
-      "schemaVersion": 3,
+      "schemaVersion": 5,
       "outputPath": "work/a.pdf",
       "sections": [
         {
@@ -1304,16 +1393,33 @@
               "pageNumber": 1,
               "reason": "A"
             }
+          ],
+          "documents": [
+            {
+              "id": "doc0",
+              "title": "Document",
+              "date": "Unknown",
+              "dateType": "unknown",
+              "summary": "Synthetic",
+              "sourceLabel": "Record",
+              "summaryBasis": "Synthetic test",
+              "occurrences": [
+                1
+              ]
+            }
           ]
         }
-      ]
+      ],
+      "index": {
+        "title": "Index"
+      }
     }
   },
   {
     "name": "summary ",
     "valid": false,
     "selection": {
-      "schemaVersion": 3,
+      "schemaVersion": 5,
       "outputPath": "work/a.pdf",
       "sections": [
         {
@@ -1326,16 +1432,33 @@
               "pageNumber": 1,
               "reason": "A"
             }
+          ],
+          "documents": [
+            {
+              "id": "doc0",
+              "title": "Document",
+              "date": "Unknown",
+              "dateType": "unknown",
+              "summary": "Synthetic",
+              "sourceLabel": "Record",
+              "summaryBasis": "Synthetic test",
+              "occurrences": [
+                1
+              ]
+            }
           ]
         }
-      ]
+      ],
+      "index": {
+        "title": "Index"
+      }
     }
   },
   {
     "name": "coverPdfPath .editorlm/tmp/a.pdf",
     "valid": false,
     "selection": {
-      "schemaVersion": 3,
+      "schemaVersion": 5,
       "outputPath": "work/a.pdf",
       "sections": [
         {
@@ -1349,16 +1472,33 @@
               "reason": "A"
             }
           ],
-          "coverPdfPath": ".editorlm/tmp/a.pdf"
+          "coverPdfPath": ".editorlm/tmp/a.pdf",
+          "documents": [
+            {
+              "id": "doc0",
+              "title": "Document",
+              "date": "Unknown",
+              "dateType": "unknown",
+              "summary": "Synthetic",
+              "sourceLabel": "Record",
+              "summaryBasis": "Synthetic test",
+              "occurrences": [
+                1
+              ]
+            }
+          ]
         }
-      ]
+      ],
+      "index": {
+        "title": "Index"
+      }
     }
   },
   {
     "name": "cross-section repeat",
     "valid": true,
     "selection": {
-      "schemaVersion": 3,
+      "schemaVersion": 5,
       "outputPath": "work/a.pdf",
       "sections": [
         {
@@ -1370,6 +1510,20 @@
               "sourcePath": "sources/a.pdf",
               "pageNumber": 1,
               "reason": "A"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc0",
+              "title": "Document",
+              "date": "Unknown",
+              "dateType": "unknown",
+              "summary": "Synthetic",
+              "sourceLabel": "Record",
+              "summaryBasis": "Synthetic test",
+              "occurrences": [
+                1
+              ]
             }
           ]
         },
@@ -1383,16 +1537,33 @@
               "pageNumber": 1,
               "reason": "A"
             }
+          ],
+          "documents": [
+            {
+              "id": "doc0",
+              "title": "Document",
+              "date": "Unknown",
+              "dateType": "unknown",
+              "summary": "Synthetic",
+              "sourceLabel": "Record",
+              "summaryBasis": "Synthetic test",
+              "occurrences": [
+                1
+              ]
+            }
           ]
         }
-      ]
+      ],
+      "index": {
+        "title": "Index"
+      }
     }
   },
   {
     "name": "duplicate section",
     "valid": false,
     "selection": {
-      "schemaVersion": 3,
+      "schemaVersion": 5,
       "outputPath": "work/a.pdf",
       "sections": [
         {
@@ -1404,6 +1575,20 @@
               "sourcePath": "sources/a.pdf",
               "pageNumber": 1,
               "reason": "A"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc0",
+              "title": "Document",
+              "date": "Unknown",
+              "dateType": "unknown",
+              "summary": "Synthetic",
+              "sourceLabel": "Record",
+              "summaryBasis": "Synthetic test",
+              "occurrences": [
+                1
+              ]
             }
           ]
         },
@@ -1417,9 +1602,26 @@
               "pageNumber": 1,
               "reason": "A"
             }
+          ],
+          "documents": [
+            {
+              "id": "doc0",
+              "title": "Document",
+              "date": "Unknown",
+              "dateType": "unknown",
+              "summary": "Synthetic",
+              "sourceLabel": "Record",
+              "summaryBasis": "Synthetic test",
+              "occurrences": [
+                1
+              ]
+            }
           ]
         }
-      ]
+      ],
+      "index": {
+        "title": "Index"
+      }
     }
   },
   {
@@ -1443,10 +1645,10 @@
     }
   },
   {
-    "name": "document navigation v4",
+    "name": "document navigation v5",
     "valid": true,
     "selection": {
-      "schemaVersion": 4,
+      "schemaVersion": 5,
       "outputPath": "work/packet.pdf",
       "index": {
         "title": "Contents"
@@ -1476,9 +1678,11 @@
               "dateType": "test",
               "summary": "Possible root involvement.",
               "sourceLabel": "Medical record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 2,
-              "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001"
+              "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001",
+              "occurrences": [
+                1,
+                2
+              ]
             }
           ]
         }
@@ -1486,10 +1690,10 @@
     }
   },
   {
-    "name": "v4 invalid lastOccurrence",
+    "name": "v5 invalid lastOccurrence",
     "valid": false,
     "selection": {
-      "schemaVersion": 4,
+      "schemaVersion": 5,
       "outputPath": "work/packet.pdf",
       "index": {
         "title": "Contents"
@@ -1519,9 +1723,10 @@
               "dateType": "test",
               "summary": "Possible root involvement.",
               "sourceLabel": "Medical record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 1,
-              "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001"
+              "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001",
+              "occurrences": [
+                1
+              ]
             }
           ]
         }
@@ -1529,10 +1734,10 @@
     }
   },
   {
-    "name": "v4 invalid firstOccurrence",
+    "name": "v5 invalid firstOccurrence",
     "valid": false,
     "selection": {
-      "schemaVersion": 4,
+      "schemaVersion": 5,
       "outputPath": "work/packet.pdf",
       "index": {
         "title": "Contents"
@@ -1562,9 +1767,10 @@
               "dateType": "test",
               "summary": "Possible root involvement.",
               "sourceLabel": "Medical record",
-              "firstOccurrence": 2,
-              "lastOccurrence": 2,
-              "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001"
+              "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001",
+              "occurrences": [
+                2
+              ]
             }
           ]
         }
@@ -1572,10 +1778,10 @@
     }
   },
   {
-    "name": "v4 invalid sourceLabel",
+    "name": "v5 invalid sourceLabel",
     "valid": false,
     "selection": {
-      "schemaVersion": 4,
+      "schemaVersion": 5,
       "outputPath": "work/packet.pdf",
       "index": {
         "title": "Contents"
@@ -1605,9 +1811,11 @@
               "dateType": "test",
               "summary": "Possible root involvement.",
               "sourceLabel": "sources/a.pdf",
-              "firstOccurrence": 1,
-              "lastOccurrence": 2,
-              "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001"
+              "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001",
+              "occurrences": [
+                1,
+                2
+              ]
             }
           ]
         }
@@ -1615,10 +1823,10 @@
     }
   },
   {
-    "name": "v4 invalid dateType",
+    "name": "v5 invalid dateType",
     "valid": false,
     "selection": {
-      "schemaVersion": 4,
+      "schemaVersion": 5,
       "outputPath": "work/packet.pdf",
       "index": {
         "title": "Contents"
@@ -1648,9 +1856,11 @@
               "dateType": "printed",
               "summary": "Possible root involvement.",
               "sourceLabel": "Medical record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 2,
-              "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001"
+              "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001",
+              "occurrences": [
+                1,
+                2
+              ]
             }
           ]
         }
@@ -1658,10 +1868,10 @@
     }
   },
   {
-    "name": "v4 invalid summary",
+    "name": "v5 invalid summary",
     "valid": false,
     "selection": {
-      "schemaVersion": 4,
+      "schemaVersion": 5,
       "outputPath": "work/packet.pdf",
       "index": {
         "title": "Contents"
@@ -1691,9 +1901,11 @@
               "dateType": "test",
               "summary": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
               "sourceLabel": "Medical record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 2,
-              "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001"
+              "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001",
+              "occurrences": [
+                1,
+                2
+              ]
             }
           ]
         }
@@ -1701,10 +1913,10 @@
     }
   },
   {
-    "name": "v4 mixed sources",
+    "name": "v5 mixed sources",
     "valid": false,
     "selection": {
-      "schemaVersion": 4,
+      "schemaVersion": 5,
       "outputPath": "work/packet.pdf",
       "index": {
         "title": "Contents"
@@ -1734,137 +1946,11 @@
               "dateType": "test",
               "summary": "Possible root involvement.",
               "sourceLabel": "Medical record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 2,
-              "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001"
-            }
-          ]
-        }
-      ]
-    }
-  },
-  {
-    "name": "v4 missing documents",
-    "valid": false,
-    "selection": {
-      "schemaVersion": 4,
-      "outputPath": "work/packet.pdf",
-      "index": {
-        "title": "Contents"
-      },
-      "sections": [
-        {
-          "id": "back",
-          "title": "Back",
-          "summary": "Findings",
-          "pages": [
-            {
-              "sourcePath": "sources/a.pdf",
-              "pageNumber": 1,
-              "reason": "Approved evidence"
-            },
-            {
-              "sourcePath": "sources/a.pdf",
-              "pageNumber": 2,
-              "reason": "Approved evidence"
-            }
-          ]
-        }
-      ]
-    }
-  },
-  {
-    "name": "v4 duplicate document id",
-    "valid": false,
-    "selection": {
-      "schemaVersion": 4,
-      "outputPath": "work/packet.pdf",
-      "index": {
-        "title": "Contents"
-      },
-      "sections": [
-        {
-          "id": "back",
-          "title": "Back",
-          "summary": "Findings",
-          "pages": [
-            {
-              "sourcePath": "sources/a.pdf",
-              "pageNumber": 1,
-              "reason": "Approved evidence"
-            },
-            {
-              "sourcePath": "sources/a.pdf",
-              "pageNumber": 2,
-              "reason": "Approved evidence"
-            }
-          ],
-          "documents": [
-            {
-              "id": "visit1",
-              "title": "Imaging report",
-              "date": "2019",
-              "dateType": "test",
-              "summary": "Possible root involvement.",
-              "sourceLabel": "Medical record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 1,
-              "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001"
-            },
-            {
-              "id": "visit1",
-              "title": "Imaging report",
-              "date": "2019",
-              "dateType": "test",
-              "summary": "Possible root involvement.",
-              "sourceLabel": "Medical record",
-              "firstOccurrence": 2,
-              "lastOccurrence": 2,
-              "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001"
-            }
-          ]
-        }
-      ]
-    }
-  },
-  {
-    "name": "v4 unknown document field",
-    "valid": false,
-    "selection": {
-      "schemaVersion": 4,
-      "outputPath": "work/packet.pdf",
-      "index": {
-        "title": "Contents"
-      },
-      "sections": [
-        {
-          "id": "back",
-          "title": "Back",
-          "summary": "Findings",
-          "pages": [
-            {
-              "sourcePath": "sources/a.pdf",
-              "pageNumber": 1,
-              "reason": "Approved evidence"
-            },
-            {
-              "sourcePath": "sources/a.pdf",
-              "pageNumber": 2,
-              "reason": "Approved evidence"
-            }
-          ],
-          "documents": [
-            {
-              "id": "visit1",
-              "title": "Imaging report",
-              "date": "2019",
-              "dateType": "test",
-              "summary": "Possible root involvement.",
-              "sourceLabel": "Medical record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 2,
               "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001",
-              "unexpected": true
+              "occurrences": [
+                1,
+                2
+              ]
             }
           ]
         }
@@ -1872,10 +1958,142 @@
     }
   },
   {
-    "name": "v4 rejects removed kind",
+    "name": "v5 missing documents",
     "valid": false,
     "selection": {
-      "schemaVersion": 4,
+      "schemaVersion": 5,
+      "outputPath": "work/packet.pdf",
+      "index": {
+        "title": "Contents"
+      },
+      "sections": [
+        {
+          "id": "back",
+          "title": "Back",
+          "summary": "Findings",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "Approved evidence"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 2,
+              "reason": "Approved evidence"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "v5 duplicate document id",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 5,
+      "outputPath": "work/packet.pdf",
+      "index": {
+        "title": "Contents"
+      },
+      "sections": [
+        {
+          "id": "back",
+          "title": "Back",
+          "summary": "Findings",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "Approved evidence"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 2,
+              "reason": "Approved evidence"
+            }
+          ],
+          "documents": [
+            {
+              "id": "visit1",
+              "title": "Imaging report",
+              "date": "2019",
+              "dateType": "test",
+              "summary": "Possible root involvement.",
+              "sourceLabel": "Medical record",
+              "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001",
+              "occurrences": [
+                1
+              ]
+            },
+            {
+              "id": "visit1",
+              "title": "Imaging report",
+              "date": "2019",
+              "dateType": "test",
+              "summary": "Possible root involvement.",
+              "sourceLabel": "Medical record",
+              "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001",
+              "occurrences": [
+                2
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "v5 unknown document field",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 5,
+      "outputPath": "work/packet.pdf",
+      "index": {
+        "title": "Contents"
+      },
+      "sections": [
+        {
+          "id": "back",
+          "title": "Back",
+          "summary": "Findings",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "Approved evidence"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 2,
+              "reason": "Approved evidence"
+            }
+          ],
+          "documents": [
+            {
+              "id": "visit1",
+              "title": "Imaging report",
+              "date": "2019",
+              "dateType": "test",
+              "summary": "Possible root involvement.",
+              "sourceLabel": "Medical record",
+              "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001",
+              "unexpected": true,
+              "occurrences": [
+                1,
+                2
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "v5 rejects removed kind",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 5,
       "outputPath": "work/packet.pdf",
       "index": {
         "title": "Contents"
@@ -1900,10 +2118,11 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 1,
               "summaryBasis": "work/index.md#visit",
-              "kind": "document"
+              "kind": "document",
+              "occurrences": [
+                1
+              ]
             },
             {
               "id": "doc2",
@@ -1912,9 +2131,10 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 1,
-              "summaryBasis": "work/index.md#visit"
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                1
+              ]
             }
           ]
         }
@@ -1922,10 +2142,10 @@
     }
   },
   {
-    "name": "v4 followup dateType",
+    "name": "v5 followup dateType",
     "valid": true,
     "selection": {
-      "schemaVersion": 4,
+      "schemaVersion": 5,
       "outputPath": "work/packet.pdf",
       "index": {
         "title": "Contents"
@@ -1950,9 +2170,10 @@
               "dateType": "followup",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 1,
-              "summaryBasis": "work/index.md#visit"
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                1
+              ]
             },
             {
               "id": "doc2",
@@ -1961,9 +2182,433 @@
               "dateType": "visit",
               "summary": "Finding",
               "sourceLabel": "Record",
-              "firstOccurrence": 1,
-              "lastOccurrence": 1,
-              "summaryBasis": "work/index.md#visit"
+              "summaryBasis": "work/index.md#visit",
+              "occurrences": [
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "schema 4 explicitly rejected",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 4,
+      "outputPath": "work/packet.pdf",
+      "index": {
+        "title": "Contents"
+      },
+      "sections": [
+        {
+          "id": "back",
+          "title": "Back",
+          "summary": "Findings",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "Approved evidence"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 2,
+              "reason": "Approved evidence"
+            }
+          ],
+          "documents": [
+            {
+              "id": "visit1",
+              "title": "Imaging report",
+              "date": "2019",
+              "dateType": "test",
+              "summary": "Possible root involvement.",
+              "sourceLabel": "Medical record",
+              "summaryBasis": "work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md#editorlm-back-001",
+              "occurrences": [
+                1,
+                2
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "schema 3 sections rejected",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 3,
+      "outputPath": "work/a.pdf",
+      "sections": [
+        {
+          "id": "s",
+          "title": "T",
+          "summary": "S",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "R"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "explicit occurrences [2, 1]",
+    "valid": true,
+    "selection": {
+      "schemaVersion": 5,
+      "outputPath": "work/a.pdf",
+      "index": {
+        "title": "Index"
+      },
+      "sections": [
+        {
+          "id": "s",
+          "title": "T",
+          "summary": "S",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "R"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 2,
+              "reason": "R"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc1",
+              "title": "Document",
+              "date": "Unknown",
+              "dateType": "unknown",
+              "summary": "Synthetic",
+              "sourceLabel": "Record",
+              "summaryBasis": "Synthetic test",
+              "occurrences": [
+                2,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "explicit occurrences [1, 1]",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 5,
+      "outputPath": "work/a.pdf",
+      "index": {
+        "title": "Index"
+      },
+      "sections": [
+        {
+          "id": "s",
+          "title": "T",
+          "summary": "S",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "R"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 2,
+              "reason": "R"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc1",
+              "title": "Document",
+              "date": "Unknown",
+              "dateType": "unknown",
+              "summary": "Synthetic",
+              "sourceLabel": "Record",
+              "summaryBasis": "Synthetic test",
+              "occurrences": [
+                1,
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "explicit occurrences []",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 5,
+      "outputPath": "work/a.pdf",
+      "index": {
+        "title": "Index"
+      },
+      "sections": [
+        {
+          "id": "s",
+          "title": "T",
+          "summary": "S",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "R"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 2,
+              "reason": "R"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc1",
+              "title": "Document",
+              "date": "Unknown",
+              "dateType": "unknown",
+              "summary": "Synthetic",
+              "sourceLabel": "Record",
+              "summaryBasis": "Synthetic test",
+              "occurrences": []
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "explicit occurrences [True, 2]",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 5,
+      "outputPath": "work/a.pdf",
+      "index": {
+        "title": "Index"
+      },
+      "sections": [
+        {
+          "id": "s",
+          "title": "T",
+          "summary": "S",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "R"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 2,
+              "reason": "R"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc1",
+              "title": "Document",
+              "date": "Unknown",
+              "dateType": "unknown",
+              "summary": "Synthetic",
+              "sourceLabel": "Record",
+              "summaryBasis": "Synthetic test",
+              "occurrences": [
+                true,
+                2
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "explicit occurrences [0, 2]",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 5,
+      "outputPath": "work/a.pdf",
+      "index": {
+        "title": "Index"
+      },
+      "sections": [
+        {
+          "id": "s",
+          "title": "T",
+          "summary": "S",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "R"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 2,
+              "reason": "R"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc1",
+              "title": "Document",
+              "date": "Unknown",
+              "dateType": "unknown",
+              "summary": "Synthetic",
+              "sourceLabel": "Record",
+              "summaryBasis": "Synthetic test",
+              "occurrences": [
+                0,
+                2
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "explicit occurrences [1, 3]",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 5,
+      "outputPath": "work/a.pdf",
+      "index": {
+        "title": "Index"
+      },
+      "sections": [
+        {
+          "id": "s",
+          "title": "T",
+          "summary": "S",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "R"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 2,
+              "reason": "R"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc1",
+              "title": "Document",
+              "date": "Unknown",
+              "dateType": "unknown",
+              "summary": "Synthetic",
+              "sourceLabel": "Record",
+              "summaryBasis": "Synthetic test",
+              "occurrences": [
+                1,
+                3
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "explicit occurrences [1.5, 2]",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 5,
+      "outputPath": "work/a.pdf",
+      "index": {
+        "title": "Index"
+      },
+      "sections": [
+        {
+          "id": "s",
+          "title": "T",
+          "summary": "S",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "R"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 2,
+              "reason": "R"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc1",
+              "title": "Document",
+              "date": "Unknown",
+              "dateType": "unknown",
+              "summary": "Synthetic",
+              "sourceLabel": "Record",
+              "summaryBasis": "Synthetic test",
+              "occurrences": [
+                1.5,
+                2
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "explicit occurrences [9007199254740992]",
+    "valid": false,
+    "selection": {
+      "schemaVersion": 5,
+      "outputPath": "work/a.pdf",
+      "index": {
+        "title": "Index"
+      },
+      "sections": [
+        {
+          "id": "s",
+          "title": "T",
+          "summary": "S",
+          "pages": [
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 1,
+              "reason": "R"
+            },
+            {
+              "sourcePath": "sources/a.pdf",
+              "pageNumber": 2,
+              "reason": "R"
+            }
+          ],
+          "documents": [
+            {
+              "id": "doc1",
+              "title": "Document",
+              "date": "Unknown",
+              "dateType": "unknown",
+              "summary": "Synthetic",
+              "sourceLabel": "Record",
+              "summaryBasis": "Synthetic test",
+              "occurrences": [
+                9007199254740992
+              ]
             }
           ]
         }

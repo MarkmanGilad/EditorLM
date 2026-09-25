@@ -241,7 +241,7 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
   }
   assert.deepEqual(Object.keys(listedTool("get_skill_reference").inputSchema.properties), ["workspace_root", "name", "reference_ids"]);
   const packet = listedTool("editorlm_build_evidence_pdf");
-  for (const field of ["schemaVersion:4", "summaryBasis", "firstOccurrence", "lastOccurrence", "followup", "No kind", "One row per document", "without gaps"]) {
+  for (const field of ["schemaVersion:5", "summaryBasis", "occurrences", "[5,2]", "followup", "No kind", "One row per document", "union covers", "Schema 4 is unsupported", "flat pages only"]) {
     assert.ok(packet.inputSchema.properties.selection_path.description.includes(field), `Missing packet contract: ${field}`);
   }
   const checker = listedTool("editorlm_check_references");

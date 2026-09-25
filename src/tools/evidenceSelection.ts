@@ -1,4 +1,4 @@
-/** Current schema 4 and legacy schema 3 are checked here and independently by evidence_pdf.py. */
+/** Document schema 5 and flat schema 3 are checked here and independently by evidence_pdf.py. */
 export function evidenceSelectionError(value: unknown): string | undefined {
   const object = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
   const nonempty = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0 && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(v);
@@ -6,7 +6,7 @@ export function evidenceSelectionError(value: unknown): string | undefined {
   const file = (v: unknown, root: string): v is string => typeof v === "string" && v === v.trim() &&
     !/[\\:\x00-\x1f]/.test(v) && v.startsWith(`${root}/`) && /\.pdf$/i.test(v) &&
     v.split("/").every(p => p !== "" && p !== "." && p !== "..");
-  if (!object(value) || ![3, 4].includes(Number(value.schemaVersion)) || typeof value.schemaVersion !== "number") return "schemaVersion must be 3 or 4.";
+  if (!object(value) || ![3, 5].includes(Number(value.schemaVersion)) || typeof value.schemaVersion !== "number") return "schemaVersion must be 5 for document navigation or 3 for flat pages; schema 4 is unsupported. Create a schema 5 selection with occurrences.";
   if (!keys(value, ["schemaVersion", "outputPath", "pages", "sections", "index"])) return "Selection has an unknown field.";
   if (!file(value.outputPath, "work")) return "outputPath must be a project-relative PDF path under work/.";
   if (("pages" in value) === ("sections" in value)) return "Provide exactly one of pages or sections.";
@@ -25,26 +25,26 @@ export function evidenceSelectionError(value: unknown): string | undefined {
       seen.add(identity);
     }
   };
-  if (value.schemaVersion === 4 && (!("sections" in value) || !("index" in value))) return "Schema 4 requires sections and index.";
+  if (value.schemaVersion === 5 && (!("sections" in value) || !("index" in value))) return "Schema 5 requires sections and index.";
+  if (value.schemaVersion === 3 && "sections" in value) return "Schema 3 supports flat pages only; use schema 5 for sections.";
   if ("pages" in value) return pagesError(value.pages, "pages");
   if (!Array.isArray(value.sections) || !value.sections.length) return "sections must be a non-empty array.";
   const ids = new Set<string>();
   for (const [i, section] of value.sections.entries()) {
     const at = `sections[${i}]`;
-    if (!object(section) || !keys(section, ["id", "title", "summary", "pages", ...(value.schemaVersion === 4 ? ["documents"] : [])])) return `${at} has invalid or unknown fields (coverPdfPath is no longer supported).`;
+    if (!object(section) || !keys(section, ["id", "title", "summary", "pages", ...(value.schemaVersion === 5 ? ["documents"] : [])])) return `${at} has invalid or unknown fields (coverPdfPath is no longer supported).`;
     if (typeof section.id !== "string" || !/^[A-Za-z0-9_-]+$/.test(section.id) || section.id === "flat" || ids.has(section.id)) return `${at}.id must be unique, use letters, digits, underscores or hyphens, and not be flat.`;
     ids.add(section.id);
     for (const key of ["title", "summary"]) if (!nonempty(section[key])) return `${at}.${key} must be non-empty plain text.`;
     const error = pagesError(section.pages, `${at}.pages`);
     if (error) return error;
-    if (value.schemaVersion === 4) {
+    if (value.schemaVersion === 5) {
       if (!Array.isArray(section.documents) || !section.documents.length) return `${at}.documents is required.`;
-      let coveredThrough = 0;
-      let previousFirst = 1;
+      const covered = new Set<number>();
       const documentIds = new Set<string>();
       const pages = section.pages as Array<{sourcePath: string}>;
       for (const doc of section.documents) {
-        if (!object(doc) || !keys(doc, ["id", "title", "date", "dateType", "summary", "sourceLabel", "firstOccurrence", "lastOccurrence", "summaryBasis"])) return `${at}.documents contains invalid fields.`;
+        if (!object(doc) || !keys(doc, ["id", "title", "date", "dateType", "summary", "sourceLabel", "occurrences", "summaryBasis"])) return `${at}.documents contains invalid fields.`;
         for (const [key, limit] of Object.entries({id:80,title:140,date:80,summary:300,sourceLabel:100,summaryBasis:1000})) {
           if (!nonempty(doc[key]) || (doc[key] as string).length > limit) return `${at}.documents.${key} is missing or too long.`;
         }
@@ -53,14 +53,14 @@ export function evidenceSelectionError(value: unknown): string | undefined {
         documentIds.add(id);
         if (/[\\/]/.test(doc.sourceLabel as string)) return `${at}.documents.sourceLabel must be a readable name without a path.`;
         if (!["visit","test","interpretation","document","followup","updated","unknown"].includes(String(doc.dateType))) return `${at}.documents has an invalid dateType.`;
-        if (!Number.isSafeInteger(doc.firstOccurrence) || !Number.isSafeInteger(doc.lastOccurrence)) return `${at}.documents occurrence bounds must be integers.`;
-        const first = doc.firstOccurrence as number, last = doc.lastOccurrence as number;
-        if (first < previousFirst || first > coveredThrough + 1 || last < first || last > pages.length) return `${at}.documents must cover all approved occurrences in start order without gaps; shared pages are allowed.`;
-        if (new Set(pages.slice(first-1, last).map(p => p.sourcePath.normalize("NFC"))).size !== 1) return `${at}.documents cannot merge different sources.`;
-        coveredThrough = Math.max(coveredThrough, last);
-        previousFirst = first;
+        if (!Array.isArray(doc.occurrences) || !doc.occurrences.length) return `${at}.documents.occurrences must be a non-empty array.`;
+        const positions = doc.occurrences as unknown[];
+        if (positions.some(n => !Number.isSafeInteger(n) || Number(n) < 1 || Number(n) > pages.length) || new Set(positions).size !== positions.length)
+          return `${at}.documents.occurrences must be unique positive positions within the section pages.`;
+        if (new Set((positions as number[]).map(n => pages[n - 1].sourcePath.normalize("NFC"))).size !== 1) return `${at}.documents cannot merge different sources.`;
+        for (const n of positions as number[]) covered.add(n);
       }
-      if (coveredThrough !== pages.length) return `${at}.documents leaves approved occurrences unmapped.`;
+      if (covered.size !== pages.length) return `${at}.documents leaves approved occurrences unmapped.`;
     }
   }
 }
@@ -69,7 +69,7 @@ const diagnostics: Record<string, string> = {
   wrong_runtime: "EditorLM managed tools require the configured private EditorLM runtime and version.",
   project_settings_invalid: "Check artifact_language in .editorlm/PROJECT_SETTINGS.md; use English, Hebrew or French.",
   evidence_recovery_conflict: "Evidence publication recovery conflicts with existing files. Inspect the output and recovery marker before retrying.",
-  invalid_evidence_selection: "Use schemaVersion 4 for document navigation (3 remains supported) with outputPath and exactly one of pages or sections; check the editorlm_build_evidence_pdf tool contract.",
+  invalid_evidence_selection: "Use schemaVersion 5 with sections, index and document occurrences; schema 4 is unsupported. Schema 3 supports flat pages only. Check the editorlm_build_evidence_pdf contract.",
   invalid_evidence_path: "Use safe project-relative paths: originals under sources/, output under work/, selection under .editorlm/tmp/.",
   evidence_source_changed: "A selected original changed after registration or during assembly. Refresh registration and verify the approved pages.",
   evidence_source_unregistered: "A selected source lacks current registration metadata.",

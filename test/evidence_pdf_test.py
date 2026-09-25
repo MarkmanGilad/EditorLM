@@ -133,9 +133,12 @@ class EvidenceTest(unittest.TestCase):
             return builder.build(self.root, '.editorlm/tmp/selection.json')
 
     def sections(self, index=True):
-        selection = {'schemaVersion': 3, 'outputPath': 'work/packet.pdf', 'sections': [
+        selection = {'schemaVersion': 5, 'outputPath': 'work/packet.pdf', 'sections': [
             {'id': 'one', 'title': 'אחד', 'summary': 'Summary', 'pages': [self.page]},
             {'id': 'two', 'title': 'Two', 'summary': 'Summary', 'pages': [self.page]}]}
+        for group in selection['sections']:
+            group['documents'] = [{'id': 'doc', 'title': 'Report', 'date': 'Unknown', 'dateType': 'unknown',
+                'summary': 'Synthetic', 'sourceLabel': 'Record', 'summaryBasis': 'Fixture', 'occurrences': [1]}]
         if index:
             selection['index'] = {'title': 'מפתח'}
         return selection
@@ -149,8 +152,8 @@ class EvidenceTest(unittest.TestCase):
         manifest = json.loads((self.root / result['manifestPath']).read_text(encoding='utf-8'))
         self.assertEqual(result['pageCount'], 6)
         self.assertEqual([x['type'] for x in manifest['pages']], ['index', 'cover', 'source', 'cover', 'cover', 'source'])
-        self.assertEqual([x['outputPage'] for x in manifest['index']['entries']], [2, 3, 4, 6])
-        self.assertEqual([len(x['annotations']) for x in manifest['index']['entries']], [2] * 4)
+        self.assertEqual([x['outputPage'] for x in manifest['index']['entries']], [2, 3, 4, 6, 1])
+        self.assertEqual([len(x['annotations']) for x in manifest['index']['entries']], [2, 4, 2, 4, 4])
         self.assertEqual(manifest['renderer']['version'], '7.6.7.2')
         self.assertEqual(len(manifest['index']['passes']), 2)
         self.assertEqual(result['verification']['visualReview'], 'not_performed')
@@ -160,16 +163,16 @@ class EvidenceTest(unittest.TestCase):
 
     def test_document_navigation_partitions_approved_pages_and_recalculates_targets(self):
         selection = self.sections()
-        selection['schemaVersion'] = 4
+        selection['schemaVersion'] = 5
         for group in selection['sections']:
             group['pages'] = [self.page, {**self.page, 'pageNumber': 2}]
             group['documents'] = [{'id': 'doc1', 'title': 'Report', 'date': '2019', 'dateType': 'visit',
                 'summary': 'Possible finding.', 'sourceLabel': 'Medical record',
-                'firstOccurrence': 1, 'lastOccurrence': 2, 'summaryBasis': 'work/index.md#finding'}]
+                'occurrences': [1, 2], 'summaryBasis': 'work/index.md#finding'}]
         result = self.build(selection)
         manifest = json.loads((self.root / result['manifestPath']).read_text(encoding='utf-8'))
         self.assertEqual([p['sourcePage'] for p in manifest['pages'] if p['type'] == 'source'], [1,2,1,2])
-        self.assertEqual([s['documents'][0]['outputPageStart'] for s in manifest['sections']], [3,7])
+        self.assertEqual([s['documents'][0]['outputPages'][0] for s in manifest['sections']], [3,7])
         self.assertEqual(manifest['sections'][1]['documents'][0]['sourcePages'], [1,2])
         self.assertEqual(manifest['index']['entries'][-1]['targetId'], 'toc')
         self.assertEqual(len(manifest['index']['entries'][-1]['annotations']), 4)
@@ -182,11 +185,11 @@ class EvidenceTest(unittest.TestCase):
 
     def test_removed_kind_is_rejected_but_followup_date_type_is_supported(self):
         selection = self.sections()
-        selection['schemaVersion'] = 4
+        selection['schemaVersion'] = 5
         for group in selection['sections']:
             group['documents'] = [{'id': 'followup', 'title': 'Follow-up', 'date': '2026', 'dateType': 'followup',
                 'summary': 'Observed follow-up.', 'sourceLabel': 'Record',
-                'firstOccurrence': 1, 'lastOccurrence': len(group['pages']), 'summaryBasis': 'work/index.md#followup'}]
+                'occurrences': list(range(1, len(group['pages']) + 1)), 'summaryBasis': 'work/index.md#followup'}]
         pdf.validate_selection(selection)
         selection['sections'][0]['documents'][0]['kind'] = 'document'
         with self.assertRaises(pdf.EvidenceError):
@@ -194,13 +197,13 @@ class EvidenceTest(unittest.TestCase):
 
     def test_shared_document_rows_keep_unique_pages_and_all_link_rectangles(self):
         selection = self.sections()
-        selection['schemaVersion'] = 4
+        selection['schemaVersion'] = 5
         for group in selection['sections']:
             group['pages'] = [self.page, {**self.page, 'pageNumber': 2}]
             group['documents'] = [
                 {'id': f'doc{i}', 'title': f'Visit {i}', 'date': '2019', 'dateType': 'visit',
                  'summary': 'Finding', 'sourceLabel': 'Record',
-                 'firstOccurrence': first, 'lastOccurrence': last, 'summaryBasis': 'work/index.md#visit'}
+                 'occurrences': list(range(first, last + 1)), 'summaryBasis': 'work/index.md#visit'}
                 for i, (first, last) in enumerate([(1, 1), (1, 2), (2, 2)], 1)]
         result = self.build(selection)
         manifest = json.loads((self.root / result['manifestPath']).read_text(encoding='utf-8'))
@@ -210,13 +213,51 @@ class EvidenceTest(unittest.TestCase):
         by_id = {e['targetId']: e for e in entries}
         for section, start in zip(manifest['sections'], [3, 7]):
             docs = section['documents']
-            self.assertEqual([d['outputPageStart'] for d in docs], [start, start, start + 1])
-            self.assertEqual([d['outputPageEnd'] for d in docs], [start, start + 1, start + 1])
+            self.assertEqual([d['outputPages'][0] for d in docs], [start, start, start + 1])
+            self.assertEqual([d['outputPages'][-1] for d in docs], [start, start + 1, start + 1])
             self.assertEqual([d['sourcePages'] for d in docs], [[1], [1, 2], [2]])
             self.assertEqual(len(by_id[f'{section["id"]}/1']['annotations']), 8)
             self.assertEqual(len(by_id[f'{section["id"]}/2']['annotations']), 4)
         self.assertEqual(manifest['verification']['links'], 'passed')
         self.assertEqual(pdf.sha256(self.original), self.hash)
+
+    def test_interleaved_shared_pages_and_reverse_reading_order(self):
+        writer = PdfWriter()
+        for n in range(1, 7): writer.add_blank_page(width=200+n, height=300)
+        writer.write(self.original)
+        other = self.root / 'sources/b.pdf'
+        writer = PdfWriter()
+        for n in range(2): writer.add_blank_page(width=400+n, height=300)
+        writer.write(other)
+        from source_state import create_source_lifecycle, empty_source_registry
+        self.registry.write_text(json.dumps(dict(empty_source_registry(), sources={
+            'sources/a.pdf': dict(create_source_lifecycle(pdf.sha256(self.original)), sourceSha256=pdf.sha256(self.original)),
+            'sources/b.pdf': dict(create_source_lifecycle(pdf.sha256(other)), sourceSha256=pdf.sha256(other))})))
+        selection = self.sections()
+        group = selection['sections'][0]
+        selection['sections'] = [group]
+        group['pages'] = [{**self.page, 'pageNumber': n} for n in [1,2,3]] + [
+            {**self.page, 'sourcePath': 'sources/b.pdf', 'pageNumber': n} for n in [1,2]] + [
+            {**self.page, 'pageNumber': n} for n in [4,5,6]]
+        base = group['documents'][0]
+        group['documents'] = [{**base, 'id': f'doc{i}', 'occurrences': positions}
+            for i, positions in enumerate([[1,2,3], [4,5], [3,6,7,8], [8,2,3]])]
+        result = self.build(selection)
+        m = json.loads((self.root/result['manifestPath']).read_text(encoding='utf-8'))
+        docs = m['sections'][0]['documents']
+        self.assertEqual(docs[2]['sourcePages'], [3,4,5,6])
+        self.assertEqual(docs[3]['sourcePages'], [6,2,3])
+        self.assertEqual(docs[2]['outputPages'], [5,8,9,10])
+        self.assertEqual(docs[3]['outputPages'], [10,4,5])
+        self.assertNotIn('outputPageStart', docs[2])
+        self.assertEqual(len([p for p in m['pages'] if p['type']=='source']), 8)
+        targets = {f'one/{n}': n+2 for n in range(1,9)}
+        html = pdf.document_table(group, targets, 'English')
+        self.assertIn('target/one/3">5</a>, <a class="page-link" style="white-space:nowrap" href="https://editorlm.invalid/target/one/6">8-10</a>', html)
+        self.assertIn('target/one/8">10</a>, <a class="page-link" style="white-space:nowrap" href="https://editorlm.invalid/target/one/2">4-5</a>', html)
+        entries = {e['targetId']: e for e in m['index']['entries']}
+        self.assertTrue(all(entries[f'one/{n}']['annotations'] for n in [1,4,3,6,8,2]))
+        self.assertEqual(m['verification']['links'], 'passed')
 
     def test_flat_index_and_sections_without_index(self):
         self.selection['index'] = {'title': 'Index'}
@@ -224,12 +265,8 @@ class EvidenceTest(unittest.TestCase):
         manifest = json.loads((self.root / result['manifestPath']).read_text())
         self.assertEqual(manifest['index']['entries'][0]['targetId'], 'flat/1')
         self.assertEqual(manifest['outlines'], [])
-        sectioned = self.sections(False)
-        sectioned['outputPath'] = 'work/sections.pdf'
-        result = self.build(sectioned)
-        manifest = json.loads((self.root / result['manifestPath']).read_text(encoding='utf-8'))
-        self.assertNotIn('index', manifest)
-        self.assertEqual([x['outputPage'] for x in manifest['outlines']], [1, 3])
+        with self.assertRaises(pdf.EvidenceError):
+            self.build(self.sections(False))
 
     def test_hash_ignores_mtime_but_catches_same_size_change(self):
         info = self.original.stat()
@@ -280,8 +317,8 @@ class EvidenceTest(unittest.TestCase):
 
     def test_missing_link_and_corrupt_post_write_destination_fail_closed(self):
         replace = builder.replace_links
-        def wrong(writer, count, targets):
-            annotations = replace(writer, count, targets)
+        def wrong(writer, count, targets, navigation_pages=None):
+            annotations = replace(writer, count, targets, navigation_pages)
             ann = pdf.link_annotations(writer.pages[0])[0]
             ann['/A']['/D'][0] = writer.pages[0].indirect_reference
             return annotations
@@ -290,17 +327,17 @@ class EvidenceTest(unittest.TestCase):
         self.assertEqual(caught.exception.code, 'evidence_link_invalid')
         self.assertEqual(caught.exception.version, '7.6.7.2')
         self.assert_unpublished()
-        def missing(writer, count, targets):
+        def missing(writer, count, targets, navigation_pages=None):
             del writer.pages[0]['/Annots']
-            return replace(writer, count, targets)
+            return replace(writer, count, targets, navigation_pages)
         with patch.object(builder, 'replace_links', missing), self.assertRaisesRegex(pdf.EvidenceError, 'evidence_link_invalid'):
             self.build(self.sections())
         self.assert_unpublished()
 
     def test_extra_rectangle_fails(self):
         replace = builder.replace_links
-        def extra(writer, count, targets):
-            annotations = replace(writer, count, targets)
+        def extra(writer, count, targets, navigation_pages=None):
+            annotations = replace(writer, count, targets, navigation_pages)
             writer.pages[0]['/Annots'].append(writer.pages[0]['/Annots'][0])
             return annotations
         with patch.object(builder, 'replace_links', extra), self.assertRaisesRegex(pdf.EvidenceError, 'evidence_link_invalid'):

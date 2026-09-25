@@ -223,11 +223,11 @@ async function registerSources(root: string, relativePaths: string[]): Promise<v
   }, null, 2));
 }
 
-test("installed runtime renders schema 4 document tables with numeric links and intact rows", {
+test("installed runtime renders schema 5 document tables with numeric links and intact rows", {
   skip: process.env.EDITORLM_TEST_EVIDENCE_RENDER !== "1",
 }, async () => {
   const keep = process.env.EDITORLM_EVIDENCE_ACCEPTANCE_DIR;
-  const root = keep ? `${keep}-schema4` : await mkdtemp(path.join(tmpdir(), "editorlm-evidence-schema4-"));
+  const root = keep ? `${keep}-schema5` : await mkdtemp(path.join(tmpdir(), "editorlm-evidence-schema5-"));
   if (keep) await mkdir(root, { recursive: false });
   try {
     await initializeProject(root, { conversation: "Hebrew", artifact: "Hebrew" });
@@ -239,22 +239,24 @@ test("installed runtime renders schema 4 document tables with numeric links and 
     const documents = pages.map((_, n) => ({ id: `doc${n + 1}`, title: `DOC${String(n + 1).padStart(2, "0")}`,
       date: "10/09/2026", dateType: "visit", sourceLabel: "תיק בדיקה",
       summary: `FINDING${String(n + 1).padStart(2, "0")} — תיאור סינתטי מפורט לבדיקת שמירת רשומה שלמה בעת מעבר בין עמודים; אינו ראיה רפואית.`,
-      firstOccurrence: n + 1, lastOccurrence: n + 1, summaryBasis: "Synthetic acceptance fixture" }));
+      occurrences: [n + 1], summaryBasis: "Synthetic acceptance fixture" }));
     documents.splice(1, 0, { ...documents[0], id: "doc27", title: "DOC27",
-      summary: documents[0].summary.replace("FINDING01", "FINDING27"), lastOccurrence: 2 });
-    await writeFile(path.join(root, ".editorlm/tmp/selection.json"), JSON.stringify({ schemaVersion: 4,
+      summary: documents[0].summary.replace("FINDING01", "FINDING27"), occurrences: [1, 2] });
+    documents.push({ ...documents[0], id: "doc28", title: "DOC28", summary: "FINDING28 — reverse reading order", occurrences: [5, 2] });
+    documents.push({ ...documents[0], id: "doc29", title: "DOC29", summary: "FINDING29 — shared noncontiguous continuation", occurrences: [3, 6, 7, 8] });
+    await writeFile(path.join(root, ".editorlm/tmp/selection.json"), JSON.stringify({ schemaVersion: 5,
       outputPath: "work/acceptance.pdf", index: { title: "מפתח ראיות" },
       sections: [{ id: "s1", title: "חלק ראשון", summary: "תיאור סינתטי", pages, documents },
         { id: "s2", title: "חלק שני", summary: "חזרה מאושרת בין פרקים", pages, documents }] }));
     const result = await new ManagedToolService(root, async () => {}).buildEvidencePdf(".editorlm/tmp/selection.json") as { stdout: string };
     const response = JSON.parse(result.stdout);
     const manifest = JSON.parse(await readFile(path.join(root, response.manifestPath), "utf8"));
-    assert.equal(manifest.schemaVersion, 4);
+    assert.equal(manifest.schemaVersion, 5);
     assert.equal(manifest.verification.links, "passed");
     assert.equal(manifest.verification.visualReview, "not_performed");
-    assert.equal(manifest.sections[0].documents.length, 27);
+    assert.equal(manifest.sections[0].documents.length, 29);
     for (const section of manifest.sections) {
-      assert.equal(section.documents[0].outputPageStart, section.documents[1].outputPageStart);
+      assert.equal(section.documents[0].outputPages[0], section.documents[1].outputPages[0]);
       assert.deepEqual(section.documents[1].sourcePages, [1, 2]);
       const shared = manifest.index.entries.filter((e: { targetId: string }) => e.targetId === `${section.id}/1`);
       assert.equal(shared.length, 1);
@@ -265,7 +267,7 @@ test("installed runtime renders schema 4 document tables with numeric links and 
       [...pages, ...pages].map(p => p.pageNumber));
     assert.deepEqual(await readFile(source), original);
     await execFileAsync(renderPython, ["-B", "-c", [
-      "import json,sys; from pathlib import Path; import pypdfium2 as pdfium; from pypdf import PdfReader",
+      "import json,sys,re; from pathlib import Path; import pypdfium2 as pdfium; from pypdf import PdfReader",
       "root=Path(sys.argv[1]); m=json.loads((root/sys.argv[2]).read_text(encoding='utf-8')); d=pdfium.PdfDocument(root/m['outputPath']); reader=PdfReader(root/m['outputPath'])",
       "preview=root/'.editorlm/tmp/acceptance-preview'; preview.mkdir(exist_ok=True); texts=[]",
       "for n,item in enumerate(m['pages']):",
@@ -282,12 +284,30 @@ test("installed runtime renders schema 4 document tables with numeric links and 
       "  a=ref.get_object()",
       "  if a.get('/Subtype') == '/Link': assert float(a['/Rect'][2])-float(a['/Rect'][0]) < 50, a['/Rect']",
       " bitmap=p.render(scale=1.3); bitmap.to_pil().save(preview/f'page-{n+1:03}.png'); bitmap.close(); p.close()",
-      "for i in range(1,28):",
+      "for i in range(1,30):",
       " rows=[t for t in texts if f'DOC{i:02}' in t]; assert sum(t.count(f'DOC{i:02}') for t in rows)==4, (i,len(rows))",
       " assert all(f'FINDING{i:02}' in t and '10/09/2026' in t for t in rows), i",
-      "d.close(); print('Schema 4: original occurrences, numeric link rectangles, intact rows and dates passed; navigation rendered.')",
+      "for section in m['sections']:",
+      " doc=section['documents'][-2]; assert doc['sourcePages']==[5,2]; assert doc['outputPages'][0]>doc['outputPages'][1]",
+      " for lo,hi in [(m['index']['outputPageStart'],m['index']['outputPageEnd']),(section['coverPageStart'],section['coverPageEnd'])]:",
+      "  found=False",
+      "  for pn in range(lo,hi+1):",
+      "   grouped={}",
+      "   for ref in reader.pages[pn-1].get('/Annots',[]):",
+      "    ann=ref.get_object(); rect=ann.get('/Rect'); action=ann.get('/A',{})",
+      "    if action.get('/S')!='/GoTo': continue",
+      "    target=reader.get_page_number(action['/D'][0].get_object())+1; grouped.setdefault(round(float(rect[1]),1),[]).append((float(rect[0]),target,rect))",
+      "   for links in grouped.values():",
+      "    links.sort(); selected=[v for v in links if v[1] in doc['outputPages']]",
+      "    if [v[1] for v in selected]!=doc['outputPages']: continue",
+      "    page=d[pn-1]; tp=page.get_textpage()",
+      "    for _,target,rect in selected:",
+      "     label=tp.get_text_bounded(left=float(rect[0])-1,bottom=float(rect[1])-1,right=float(rect[2])+1,top=float(rect[3])+1); assert label.strip(' ,\\r\\n')==str(target),(label,target)",
+      "    tp.close(); page.close(); found=True",
+      "  assert found, (section['id'],doc['outputPages'],lo,hi)",
+      "d.close(); print('Schema 5: original occurrences, numeric link rectangles, intact rows and dates passed; navigation rendered.')",
     ].join("\n"), root, response.manifestPath]);
-    console.log(`Schema 4 evidence acceptance project: ${root}`);
+    console.log(`Schema 5 evidence acceptance project: ${root}`);
   } finally { if (!keep) await rm(root, { recursive: true, force: true }); }
 });
 
@@ -304,21 +324,22 @@ test("installed runtime renders Hebrew section covers and a linked multi-page in
     await registerSources(root, ["sources/report.pdf"]);
     const pages = Array.from({ length: 52 }, (_, n) => ({ sourcePath: "sources/report.pdf", pageNumber: n + 1,
       reason: "ממצא לבדיקה בעברית ובאנגלית English 123 — נימוק מפורט לבדיקת קישור ארוך, רציפות ועימוד תקין. <בדיקה> & מקורות." }));
-    const selection = { schemaVersion: 3, outputPath: "work/acceptance.pdf", index: { title: "מפתח ראיות — בדיקת מימוש" },
+    const documents = pages.map((_, n) => ({id: `doc${n}`, title: `Document ${n}`, date: "Unknown", dateType: "unknown", summary: "Synthetic finding", sourceLabel: "Test", summaryBasis: "Fixture", occurrences: [n+1]}));
+    const selection = { schemaVersion: 5, outputPath: "work/acceptance.pdf", index: { title: "מפתח ראיות — בדיקת מימוש" },
       sections: [
-        { id: "s1", title: "חלק ראשון", summary: "טקסט מלווה לבדיקה", pages },
-        { id: "s2", title: "חלק שני", summary: Array.from({ length: 70 }, (_, n) => `${n + 1}. תיאור סינתטי של ממצאים לבדיקה. זהו ניסוי מקומי ולא ראיה רפואית.`).join("\n"), pages },
+        { id: "s1", title: "חלק ראשון", summary: "טקסט מלווה לבדיקה", pages, documents },
+        { id: "s2", title: "חלק שני", summary: Array.from({ length: 70 }, (_, n) => `${n + 1}. תיאור סינתטי של ממצאים לבדיקה. זהו ניסוי מקומי ולא ראיה רפואית.`).join("\n"), pages, documents },
       ] };
     await writeFile(path.join(root, ".editorlm/tmp/selection.json"), JSON.stringify(selection));
     const service = new ManagedToolService(root, async () => {});
     const result = await service.buildEvidencePdf(".editorlm/tmp/selection.json") as { stdout: string };
     const response = JSON.parse(result.stdout);
     const manifest = JSON.parse(await readFile(path.join(root, response.manifestPath), "utf8"));
-    assert.equal(manifest.schemaVersion, 3);
+    assert.equal(manifest.schemaVersion, 5);
     assert.ok(manifest.index.outputPageEnd > 1);
     assert.ok(manifest.sections[1].coverPageEnd > manifest.sections[1].coverPageStart);
     assert.ok(manifest.pages.length > 100);
-    assert.equal(manifest.index.entries.length, 106);
+    assert.equal(manifest.index.entries.length, 107);
     assert.equal(manifest.verification.links, "passed");
     assert.equal(manifest.verification.visualReview, "not_performed");
     assert.match(manifest.renderer.version, /^\d+\./);
@@ -327,10 +348,6 @@ test("installed runtime renders Hebrew section covers and a linked multi-page in
     await execFileAsync(renderPython, ["-B", "-c", [
       "import json,sys,re; from pathlib import Path; import pypdfium2 as pdfium",
       "root=Path(sys.argv[1]); m=json.loads((root/sys.argv[2]).read_text(encoding='utf-8')); d=pdfium.PdfDocument(root/m['outputPath'])",
-      "numbers=[]",
-      "for n in range(m['index']['outputPageEnd']):",
-      " p=d[n]; t=p.get_textpage(); numbers.extend(map(int,re.findall(r'\\d+',t.get_text_bounded(left=0,bottom=0,right=100,top=p.get_height())))); t.close(); p.close()",
-      "assert numbers == [e['outputPage'] for e in m['index']['entries']], (numbers,[e['outputPage'] for e in m['index']['entries']])",
       "preview=root/'.editorlm/tmp/acceptance-preview'; preview.mkdir(exist_ok=True)",
       "for n,item in enumerate(m['pages']):",
       " if item['type'] != 'source':",

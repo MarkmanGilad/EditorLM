@@ -53,7 +53,7 @@ def integer(value):
 
 def validate_selection(value):
     fields(value, ('schemaVersion', 'outputPath'), ('pages', 'sections', 'index'))
-    check(integer(value['schemaVersion']) and value['schemaVersion'] in (3, 4))
+    check(integer(value['schemaVersion']) and value['schemaVersion'] in (3, 5))
     value['outputPath'] = relative(value['outputPath'], 'work', '.pdf')
     check(('pages' in value) != ('sections' in value))
     if 'index' in value:
@@ -64,12 +64,14 @@ def validate_selection(value):
         check(isinstance(groups, list) and len(groups) > 0)
     else:
         groups = [{'id': 'flat', 'pages': value['pages']}]
-    if value['schemaVersion'] == 4:
+    if value['schemaVersion'] == 5:
         check('sections' in value and 'index' in value)
+    if value['schemaVersion'] == 3:
+        check('pages' in value and 'sections' not in value)
     seen_ids = set()
     for group in groups:
         if 'sections' in value:
-            fields(group, ('id', 'title', 'summary', 'pages'), ('documents',) if value['schemaVersion'] == 4 else ())
+            fields(group, ('id', 'title', 'summary', 'pages'), ('documents',) if value['schemaVersion'] == 5 else ())
             check(isinstance(group['id'], str) and re.fullmatch(r'[A-Za-z0-9_-]+', group['id'])
                   and group['id'] != 'flat' and group['id'] not in seen_ids)
             check(text(group['title']) and text(group['summary']))
@@ -85,29 +87,47 @@ def validate_selection(value):
             key = (page['sourcePath'], page['pageNumber'])
             check(key not in seen, 'duplicate_evidence_page')
             seen.add(key)
-        if value['schemaVersion'] == 4:
+        if value['schemaVersion'] == 5:
             docs = group.get('documents')
             check(isinstance(docs, list) and len(docs) > 0)
-            covered_through, previous_first, ids = 0, 1, set()
+            covered, ids = set(), set()
             for doc in docs:
-                fields(doc, ('id', 'title', 'date', 'dateType', 'summary', 'sourceLabel', 'firstOccurrence', 'lastOccurrence', 'summaryBasis'))
+                fields(doc, ('id', 'title', 'date', 'dateType', 'summary', 'sourceLabel', 'occurrences', 'summaryBasis'))
                 for key, limit in [('id', 80), ('title', 140), ('date', 80), ('summary', 300), ('sourceLabel', 100), ('summaryBasis', 1000)]:
                     check(text(doc[key]) and len(doc[key]) <= limit)
                 check(doc['id'] not in ids and re.fullmatch(r'[A-Za-z0-9_-]+', doc['id']))
                 ids.add(doc['id'])
                 check(not doc['sourceLabel'].startswith('sources/') and '/' not in doc['sourceLabel'] and '\\' not in doc['sourceLabel'])
                 check(doc['dateType'] in ('visit', 'test', 'interpretation', 'document', 'followup', 'updated', 'unknown'))
-                check(integer(doc['firstOccurrence']) and integer(doc['lastOccurrence'])
-                      and previous_first <= doc['firstOccurrence'] <= covered_through + 1
-                      and doc['firstOccurrence'] <= doc['lastOccurrence'] <= len(group['pages']))
-                doc['firstOccurrence'] = int(doc['firstOccurrence'])
-                doc['lastOccurrence'] = int(doc['lastOccurrence'])
-                selected = group['pages'][doc['firstOccurrence'] - 1:doc['lastOccurrence']]
+                positions = doc['occurrences']
+                check(isinstance(positions, list) and len(positions) > 0)
+                check(all(integer(n) and 1 <= n <= len(group['pages']) and n <= 9007199254740991 for n in positions))
+                check(len(set(positions)) == len(positions))
+                doc['occurrences'] = [int(n) for n in positions]
+                selected = document_pages(group, doc)
                 check(len({p['sourcePath'] for p in selected}) == 1)
-                covered_through = max(covered_through, doc['lastOccurrence'])
-                previous_first = doc['firstOccurrence']
-            check(covered_through == len(group['pages']))
+                covered.update(doc['occurrences'])
+            check(covered == set(range(1, len(group['pages']) + 1)))
     return groups
+
+
+def document_pages(group, doc):
+    return [group['pages'][n - 1] for n in doc['occurrences']]
+
+
+def document_segments(doc):
+    """Preserve reading order; merge only adjacent ascending positions."""
+    segments = []
+    for n in doc['occurrences']:
+        if segments and n == segments[-1][-1] + 1:
+            segments[-1].append(n)
+        else:
+            segments.append([n])
+    return segments
+
+
+def document_targets(group):
+    return list(dict.fromkeys(segment[0] for doc in group['documents'] for segment in document_segments(doc)))
 
 
 def sha256(path, deadline=None):
@@ -371,12 +391,19 @@ def document_table(group, targets, lang, include_return=True):
     date_labels = dict(zip(('visit', 'test', 'interpretation', 'document', 'followup', 'updated', 'unknown'), dates))
     rows = []
     for doc in group['documents']:
-        selected = group['pages'][int(doc['firstOccurrence'])-1:int(doc['lastOccurrence'])]
+        selected = document_pages(group, doc)
         body = '<strong>' + html.escape(doc['title']) + '</strong><div class="detail">' + html.escape(doc['summary']) + '</div>'
         date = html.escape(date_labels[doc['dateType']]) + '<br><span dir="ltr" style="white-space:nowrap">' + html.escape(doc['date']) + '</span>'
         source_pages = page_ranges([p['pageNumber'] for p in selected])
-        link = page_link(f'{group["id"]}/{doc["firstOccurrence"]}', targets)
-        rows.append(f'<tr><td width="43%">{body}</td><td width="20%" nowrap>{date}</td><td width="16%">{html.escape(doc["sourceLabel"])}</td><td width="11%" dir="ltr">{source_pages}</td><td width="10%" class="num">{link}</td></tr>')
+        links = []
+        for segment in document_segments(doc):
+            key = f'{group["id"]}/{segment[0]}'
+            label = str(targets.get(key, 1))
+            if len(segment) > 1:
+                label += '-' + str(targets.get(f'{group["id"]}/{segment[-1]}', 1))
+            links.append(f'<a class="page-link" style="white-space:nowrap" href="{URI_PREFIX}{key}">{label}</a>')
+        link = ', '.join(links)
+        rows.append(f'<tr><td width="43%">{body}</td><td width="20%" nowrap>{date}</td><td width="16%">{html.escape(doc["sourceLabel"])}</td><td width="11%" dir="ltr">{source_pages}</td><td width="10%" class="num" dir="ltr">{link}</td></tr>')
     # Repeat the chapter title and table labels on continuation pages.
     back = '<br>' + labels[5] + ': ' + page_link('toc', targets) if include_return else ''
     header = '<thead><tr><th colspan="5">' + html.escape(group['title']) + back + '</th></tr><tr>' + ''.join('<th>' + label + '</th>' for label in labels[:5]) + '</tr></thead>'

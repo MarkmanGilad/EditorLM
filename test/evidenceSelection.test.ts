@@ -16,12 +16,12 @@ test("shared schema cases and Python assembly failure coverage", async () => {
   const result = await promisify(execFile)(renderPython, ["-B", "test/evidence_pdf_test.py"], { timeout: 120_000 });
   assert.match(result.stderr, /OK/);
 });
-test("evidence selection validates schema 3 and rejects ambiguous/legacy contracts", () => {
-  const section = { id: "s1", title: "Title", summary: "Summary", pages: [page] };
-  const selection = { schemaVersion: 3, outputPath: "work/b.pdf", sections: [section], index: { title: "Index" } };
+test("evidence selection validates schema 5 and flat schema 3 and rejects ambiguous/legacy contracts", () => {
+  const section = { id: "s1", title: "Title", summary: "Summary", pages: [page], documents: [{id: "doc", title: "Report", date: "Unknown", dateType: "unknown", summary: "Finding", sourceLabel: "Report", summaryBasis: "Fixture", occurrences: [1]}] };
+  const selection = { schemaVersion: 5, outputPath: "work/b.pdf", sections: [section], index: { title: "Index" } };
   assert.equal(evidenceSelectionError(selection), undefined);
   assert.equal(evidenceSelectionError({ schemaVersion: 3, outputPath: "work/a.pdf", pages: [page] }), undefined);
-  for (const version of [1, 2, true, "3"]) assert.match(evidenceSelectionError({ ...selection, schemaVersion: version })!, /schemaVersion/);
+  for (const version of [1, 2, 4, true, "3"]) assert.match(evidenceSelectionError({ ...selection, schemaVersion: version })!, /schemaVersion/);
   assert.match(evidenceSelectionError({ ...selection, pages: [page] })!, /exactly one/);
   assert.match(evidenceSelectionError({ ...selection, index: null })!, /index/);
   assert.match(evidenceSelectionError({ ...selection, sections: [{ ...section, coverPdfPath: "work/cover.pdf" }] })!, /coverPdfPath/);
