@@ -227,7 +227,11 @@ async function main() {
       process.stdout.write(`PASS ${assertions} real PostgreSQL deployment/inventory checks.\n`);
       return;
     }
-    const activateBeta = readFileSync(join(root, 'scripts/accounts-enable-beta-signup.sql'), 'utf8');
+    const historicalActivation = readFileSync(join(root, 'scripts/accounts-enable-beta-signup.sql'), 'utf8');
+    const historicalPin = '48433c141130e8111e867e19df95fb7f1601d78d582427098fd6db252c897e4e';
+    assert.equal(historicalActivation.split(historicalPin).length, 2, 'Historical activation pin must remain unchanged');
+    // Exercise its guards against this disposable baseline; never rewrite the production activation file.
+    const activateBeta = historicalActivation.replace(historicalPin, baseline.manifest.sourceSha256);
     const activationBody = activateBeta.slice(activateBeta.indexOf('do $first_beta_activation$'), activateBeta.indexOf('\ncommit;'));
     const activationKey = 'beta-first-signup:v1';
     await check('first beta activation is pinned, operator-only and refuses changed state without writes', async () => {
