@@ -226,7 +226,11 @@ async function main() {
     }
   });
   await check('reviewed first activation opens signup without an existing administrator', async () => {
-    await sql(readFileSync(join(root, 'scripts/accounts-enable-beta-signup.sql'), 'utf8'));
+    const historicalActivation = readFileSync(join(root, 'scripts/accounts-enable-beta-signup.sql'), 'utf8');
+    const historicalPin = '48433c141130e8111e867e19df95fb7f1601d78d582427098fd6db252c897e4e';
+    assert.equal(historicalActivation.split(historicalPin).length, 2, 'Historical activation pin must remain unchanged');
+    // Only the disposable test copy targets this run's generated baseline.
+    await sql(historicalActivation.replace(historicalPin, baseline.manifest.sourceSha256));
     assert.equal(await sql('select signup_enabled and grants_enabled and not checkout_enabled from public.embedding_service_config'), 't');
     assert.equal(await sql('select count(*) from public.editorlm_admins'), '0');
   });
