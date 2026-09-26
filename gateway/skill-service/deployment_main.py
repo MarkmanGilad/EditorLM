@@ -5,6 +5,8 @@ and credentials come only from the protected deployment environment, not args.
 """
 from __future__ import annotations
 
+from agent_hosts import AGENT_HOSTS
+
 import json
 import os
 import re
@@ -76,7 +78,7 @@ class ReleaseVerifier:
                 # Reject incomplete local expectations before any deployment.
                 for name in store.manifest["skills"]:
                     store.load(name)
-                for host in ("codex", "claude-code"):
+                for host in AGENT_HOSTS:
                     for capabilities in (set(), {"medical.il-disability"}):
                         store.load_project_workflow(capabilities, host)
                 ScheduleStore(service / "law").lookup(query="סוכרת", limit=1, view="structured")

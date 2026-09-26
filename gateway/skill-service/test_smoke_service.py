@@ -74,7 +74,7 @@ class SmokeServiceTests(unittest.TestCase):
             payload = options.get("json") or {}
             if "host" in payload:
                 contexts.add((payload["host"], bool(payload["capabilities"])))
-        self.assertEqual(contexts, {("codex", False), ("codex", True), ("claude-code", False), ("claude-code", True)})
+        self.assertEqual(contexts, {("codex", False), ("codex", True), ("claude-code", False), ("claude-code", True), ("github-copilot", False), ("github-copilot", True)})
         self.assertNotIn("synthetic-test-token", json.dumps(result))
         self.assertNotIn("body", result)
 

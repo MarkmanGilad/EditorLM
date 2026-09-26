@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from agent_hosts import AgentHost, DEFAULT_AGENT_HOST
+
 import os
 import re
 from datetime import datetime, timedelta, timezone
@@ -35,7 +37,7 @@ class SkillRequest(BaseModel):
 
 class ProjectContextRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    host: Literal["codex", "claude-code"] = "codex"
+    host: AgentHost = DEFAULT_AGENT_HOST
     capabilities: list[ReleaseReference] = Field(default_factory=list, max_length=100)
 
 

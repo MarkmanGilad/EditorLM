@@ -1,6 +1,8 @@
 """Operator smoke test against the local release: no migrations or provider calls."""
 from __future__ import annotations
 
+from agent_hosts import AGENT_HOSTS
+
 import argparse
 import getpass
 import hashlib
@@ -93,7 +95,7 @@ def run_smoke(client, access_token: str, client_version: str, medical_version: s
     headers = {"Authorization": "Bearer " + access_token, "X-EditorLM-Client-Version": client_version,
                "Cache-Control": "no-store"}
     checks = 1
-    for host in ("codex", "claude-code"):
+    for host in AGENT_HOSTS:
         for capabilities in ([], [{"id": "medical.il-disability", "version": medical_version}]):
             context = {"host": host, "capabilities": capabilities}
             ids = {item["id"] for item in capabilities}
