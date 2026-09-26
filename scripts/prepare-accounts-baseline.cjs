@@ -83,9 +83,12 @@ async function prepareBaseline(root = path.resolve(__dirname, '..')) {
   if (!same(await fs.readdir(path.join(releaseRoot, supplementalId)), ['2.3.2'])) throw Error('baseline_release_inventory_changed');
   const supplementalDirectory = path.join(releaseRoot, supplementalId, '2.3.2');
   const supplementalEnvelope = JSON.parse(await fs.readFile(path.join(supplementalDirectory, 'envelope.json'), 'utf8'));
-  const supplementalRelease = verifyCapabilityRelease(supplementalEnvelope, keys);
-  if (supplementalRelease.id !== supplementalId || supplementalRelease.version !== '2.3.2') throw Error('baseline_release_identity_mismatch');
-  reviewedInputs.push({ envelope: supplementalEnvelope, assetDirectory: supplementalDirectory });
+  // The historical client decoder intentionally knows only its original hosts.
+  // Pin the entire independently verified signed envelope, not just its self-reported payload hash.
+  // Any change requires review; never feed this provider into historical publication SQL.
+  if (sha256(JSON.stringify(supplementalEnvelope)) !== '57a24d1906f83761804c9f4f68156946550e40fd9ee5156e84d05a0d1f85e5ef') {
+    throw Error('baseline_supplemental_release_changed');
+  }
   for (const id of RELEASES) {
     if (!same(await fs.readdir(path.join(releaseRoot, id)), REVIEWED_VERSIONS)) throw Error('baseline_release_inventory_changed');
     for (const version of REVIEWED_VERSIONS.filter(item => item !== VERSION)) {
