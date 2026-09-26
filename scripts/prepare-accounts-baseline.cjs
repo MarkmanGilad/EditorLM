@@ -76,8 +76,16 @@ async function prepareBaseline(root = path.resolve(__dirname, '..')) {
     || new Set(trust.keys.map(key => key.id)).size !== trust.keys.length) throw Error('baseline_trust_invalid');
   const keys = new Map(trust.keys.map(key => [key.id, key.publicKey]));
   const releaseRoot = path.join(root, 'gateway/skill-service/capability-releases');
-  if (!same(await fs.readdir(releaseRoot), RELEASES)) throw Error('baseline_release_inventory_changed');
+  const supplementalId = 'provider.github-copilot';
+  if (!same(await fs.readdir(releaseRoot), [...RELEASES, supplementalId])) throw Error('baseline_release_inventory_changed');
   const inputs = [], reviewedInputs = [], releases = [];
+  // Verify the new provider as retained inventory only; never add it to the historical baseline/reset.
+  if (!same(await fs.readdir(path.join(releaseRoot, supplementalId)), ['2.3.2'])) throw Error('baseline_release_inventory_changed');
+  const supplementalDirectory = path.join(releaseRoot, supplementalId, '2.3.2');
+  const supplementalEnvelope = JSON.parse(await fs.readFile(path.join(supplementalDirectory, 'envelope.json'), 'utf8'));
+  const supplementalRelease = verifyCapabilityRelease(supplementalEnvelope, keys);
+  if (supplementalRelease.id !== supplementalId || supplementalRelease.version !== '2.3.2') throw Error('baseline_release_identity_mismatch');
+  reviewedInputs.push({ envelope: supplementalEnvelope, assetDirectory: supplementalDirectory });
   for (const id of RELEASES) {
     if (!same(await fs.readdir(path.join(releaseRoot, id)), REVIEWED_VERSIONS)) throw Error('baseline_release_inventory_changed');
     for (const version of REVIEWED_VERSIONS.filter(item => item !== VERSION)) {
