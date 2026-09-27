@@ -8,7 +8,7 @@ import test from "node:test";
 const installer = "installer/macos/Install-EditorLM.command";
 
 test("macOS Pandoc lookup handles architecture roots and rejects missing or ambiguous executables", async () => {
-  const source = await fs.readFile(installer, "utf8");
+  const source = (await fs.readFile(installer, "utf8")).replace(/\r\n/g, "\n");
   const program = source.match(/<<'PANDOC_LAYOUT'\n([\s\S]*?)\nPANDOC_LAYOUT/)?.[1];
   assert.ok(program);
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm pandoc "));
@@ -40,7 +40,7 @@ test("macOS Pandoc lookup handles architecture roots and rejects missing or ambi
 });
 
 test("macOS Python initializes a verified CA bundle before Node download without changing system trust", async () => {
-  const source = await fs.readFile(installer, "utf8");
+  const source = (await fs.readFile(installer, "utf8")).replace(/\r\n/g, "\n");
   const bundleProgram = source.match(/-c '(from pip\._vendor import certifi;[^']+)'/)?.[1];
   const checkProgram = source.match(/-c '(import os, ssl;[^']+)'/)?.[1];
   assert.ok(bundleProgram && checkProgram);

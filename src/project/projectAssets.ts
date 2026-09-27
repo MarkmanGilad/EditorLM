@@ -1,3 +1,5 @@
+import { readClaudeGuidanceConfig, nativeSkillCommand, type ClaudeGuidanceConfig } from "../integrations/claudeGuidanceRegistration.js";
+import { guidanceCodeModeHint } from "../shared/guidanceDelivery.js";
 import { connectionNoticeFromRouter } from "./agentConnectionNotice.js";
 import { agentHosts, agentHostIds, defaultAgentHost, distinctAssetHosts } from "../core/agentHosts.js";
 import * as fs from "node:fs/promises";
@@ -56,12 +58,16 @@ export async function refreshManagedProjectAssets(
   await fs.mkdir(path.join(projectRoot, ".editorlm"), { recursive: true });
   await replaceManagedSkillsWithEnvelopes(projectRoot, layoutVersion, options.rollbackUninstalledCore);
   await syncUserSkillEnvelopes(projectRoot, capabilities.hosts);
+  const claudeGuidance = await readClaudeGuidanceConfig(projectRoot);
   const baseRouter = renderManagedAsset(await fs.readFile(path.join(assetRoot, "AGENTS.md"), "utf8"), layoutVersion);
   for (const host of distinctAssetHosts(agentHostIds, "routerFile")) {
     const data = agentHosts[host];
     const selected = capabilities.hosts.some(candidate => agentHosts[candidate].routerFile === data.routerFile);
-    await syncRouter(projectRoot, host, (selected
-      ? baseRouter.replaceAll(agentHosts[defaultAgentHost].routerFile, data.routerFile).replaceAll(agentHosts[defaultAgentHost].skillsDir, data.skillsDir) : connectionNoticeFromRouter(baseRouter)), !selected);
+    let router = selected ? baseRouter.replaceAll(agentHosts[defaultAgentHost].routerFile, data.routerFile).replaceAll(agentHosts[defaultAgentHost].skillsDir, data.skillsDir) : connectionNoticeFromRouter(baseRouter);
+    if (selected && host === "claude-code" && claudeGuidance?.mode === "native") {
+      router = router.replace("2. Call the MCP tool `get_project_workflow` to load the complete cloud-managed project workflow.", "2. Use the complete EditorLM workflow delivered by the current SessionStart hook. Do not call get_project_workflow again when that body is present. If it is missing or the hook failed, explicitly call get_project_workflow before work; report access failures accurately.");
+    }
+    await syncRouter(projectRoot, host, router, !selected);
   }
   await copyRenderedAsset(path.join(assetRoot, "PROJECT_MAP.md"), path.join(projectRoot, ".editorlm", "PROJECT_MAP.md"), layoutVersion, projectRoot);
   await refreshManagedProjectMap(projectRoot, layoutVersion);
@@ -112,6 +118,7 @@ interface ManagedSkillEnvelopeManifest { schemaVersion: 1 | 2; envelopeFormatVer
 
 async function replaceManagedSkillsWithEnvelopes(projectRoot: string, layoutVersion: ProjectLayoutVersion, rollbackUninstalledCore = false): Promise<void> {
   const sourceRoot = path.join(assetRoot, "skills", "stubs");
+  const claudeGuidance = await readClaudeGuidanceConfig(projectRoot);
   const manifestPath = path.join(projectRoot, ".editorlm", "state", "managed-skill-stubs.json");
   const previous = await readManagedSkillManifest(manifestPath);
   const capabilities = await readProjectCapabilities(projectRoot);
@@ -128,8 +135,8 @@ async function replaceManagedSkillsWithEnvelopes(projectRoot: string, layoutVers
   const next: Array<ManagedSkillEnvelopeRecord & { content: string; absolutePath: string }> = [];
 
   for (const host of distinctAssetHosts(capabilities.hosts, "skillsDir")) for (const entry of sourceEntries) {
-    const content = renderManagedAsset(await fs.readFile(path.join(sourceRoot, entry.name, "SKILL.md"), "utf8"), layoutVersion);
     const name = `editorlm-${entry.name}`;
+    const content = skillEnvelope(renderManagedAsset(await fs.readFile(path.join(sourceRoot, entry.name, "SKILL.md"), "utf8"), layoutVersion), host, name, claudeGuidance);
     const relativePath = `${agentHosts[host].skillsDir}/${name}/SKILL.md`;
     const absolutePath = path.join(projectRoot, ...relativePath.split("/"));
     const packageId = entry.name.startsWith("medical-") ? medicalCapabilityId : "editorlm.core";
@@ -144,7 +151,7 @@ async function replaceManagedSkillsWithEnvelopes(projectRoot: string, layoutVers
       // activation body rather than registering the same skill a second time.
       if (bundled && packageId === "editorlm.core" && bundled.packageId === packageId) continue;
       if (bundled) throw new Error("capability_skill_collision");
-      const content = `---\nname: ${skill.name}\ndescription: ${JSON.stringify(skill.description)}\n---\n\n# EditorLM managed skill\n\nFirst call the EditorLM MCP tool \`get_skill\` with \`name: "${skill.name}"\` and load the complete authenticated instructions before working.\n`;
+      const content = skillEnvelope(`---\nname: ${skill.name}\ndescription: ${JSON.stringify(skill.description)}\n---\n\n# EditorLM managed skill\n\nFirst call the EditorLM MCP tool \`get_skill\` with \`name: "${skill.name}"\` and load the complete authenticated instructions before working.\n`, host, skill.name, claudeGuidance);
       next.push({ name: skill.name, host, packageId, releaseVersion: release.version, path: relativePath, sha256: sha256(content), content, absolutePath: path.join(projectRoot, ...relativePath.split("/")) });
     }
   }
@@ -185,7 +192,7 @@ async function replaceManagedSkillsWithEnvelopes(projectRoot: string, layoutVers
 
   const manifest: ManagedSkillEnvelopeManifest = {
     schemaVersion: 2,
-    envelopeFormatVersion: "3",
+    envelopeFormatVersion: "4",
     skills: next.map(({ name, path: relativePath, sha256: digest, host, packageId, releaseVersion }) => ({ name, path: relativePath, sha256: digest, host, packageId, releaseVersion })),
   };
   await fs.mkdir(path.dirname(manifestPath), { recursive: true });
@@ -329,4 +336,12 @@ function isNotFound(error: unknown): error is NodeJS.ErrnoException {
 
 function isAlreadyExists(error: unknown): error is NodeJS.ErrnoException {
   return typeof error === "object" && error !== null && (error as NodeJS.ErrnoException).code === "EEXIST";
+}
+
+function skillEnvelope(content: string, host: AgentHost, name: string, config?: ClaudeGuidanceConfig): string {
+  if (host !== "claude-code") return content + "\n" + guidanceCodeModeHint.trim() + "\n";
+  if (config?.mode !== "native") return content;
+  const header = content.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n/);
+  if (!header) throw Error("managed_skill_frontmatter_missing");
+  return header[0] + "\n!`" + nativeSkillCommand(config, name) + "`\n";
 }

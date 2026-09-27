@@ -1,3 +1,4 @@
+import { registerClaudeGuidance } from "./claudeGuidanceRegistration.js";
 import { removeOwnedCopilotImageTransport } from "./copilotImageCleanup.js";
 import { copilotAgentHost } from "../core/agentHosts.js";
 import { isAgentHost, unhandledAgentHost, type AgentHost } from "../core/agentHosts.js";

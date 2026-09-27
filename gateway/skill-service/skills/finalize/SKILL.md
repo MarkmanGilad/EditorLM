@@ -1,5 +1,5 @@
 ---
-name: finalize
+name: editorlm-finalize
 description: Produce or update a validated DOCX, PPTX, PDF, or HTML deliverable from project work. Use when the user asks to export, convert, finalize, deliver, or visually verify a document.
 ---
 

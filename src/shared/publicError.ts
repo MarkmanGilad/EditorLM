@@ -1,12 +1,14 @@
 import { ManagedServiceUnavailableError, managedServiceOutageMessage } from "../gateway/managedServiceTransport.js";
 
 const publicMessages: Record<string, string> = {
+  project_workflow_too_large: "The complete EditorLM workflow exceeds its delivery limit. Contact the operator; no instructions were truncated.",
+  guidance_line_too_long: "EditorLM guidance exceeds its line limit. Contact the operator; no partial guidance was delivered.",
+  guidance_digest_invalid: "EditorLM rejected guidance whose integrity check failed. Retry loading it.",
   source_registration_failed: "EditorLM could not register this source. Check that the local file is available and retry.",
   source_not_registered: "The source is not registered yet. Retry extraction to register the local file first.",
   source_identity_unresolved: "Resolve the source identity before extraction; existing records and approvals have been preserved.",
-  skill_not_loaded: "Call get_skill(name) to load this core before requesting its references.",
   navigation_cursor_stale: "Restart the requested schedule list without cursor, then follow its new nextCursor values unchanged.",
-  skill_binding_stale: "Call get_skill(name) again to reload this core, then retry its reference request.",
+  skill_binding_stale: "Call get_skill(name) again to reload this core, then retry its reference request with the returned version.",
   skill_reference_not_found: "Use only reference IDs declared by the loaded core.",
   skill_reference_not_declared: "This reference is not declared by the selected core. Use its declared IDs only.",
   invalid_reference_ids: "Request a nonempty ordered list of unique reference IDs declared by the loaded core.",

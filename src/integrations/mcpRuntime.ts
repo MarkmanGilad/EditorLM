@@ -35,7 +35,7 @@ export async function installMcpRuntime(context: RuntimeContext): Promise<{ serv
     }
     // Retain a standalone cleanup helper after VS Code removes the extension files.
     await fs.mkdir(path.join(staging, "integrations"));
-    for (const file of ["uninstall", "registrationInventory", "copilotImageCleanup", "copilotImageTransport", "codexMcpOwnership", "codexMcpConfig", "claudeMcpRegistration", "claudeMcpConfig"]) {
+    for (const file of ["uninstall", "registrationInventory", "copilotImageCleanup", "copilotImageTransport", "codexMcpOwnership", "codexMcpConfig", "claudeMcpRegistration", "claudeMcpConfig", "claudeGuidanceRegistration"]) {
       await fs.copyFile(path.join(context.extensionPath, "out", "src", "integrations", `${file}.js`), path.join(staging, "integrations", `${file}.js`));
     }
     await fs.mkdir(path.join(staging, "node_modules", "@dqbd"), { recursive: true });
@@ -65,6 +65,7 @@ export async function pruneUnreferencedMcpRuntimes(context: RuntimeContext, regi
       else return 0; // Without retention evidence, preserve all runtimes.
       continue;
     }
+    if (entry.host === "claude-code") configurations.push(await fs.readFile(path.join(entry.project, ".claude", "settings.json"), "utf8").catch(error => { if ((error as NodeJS.ErrnoException).code === "ENOENT") return ""; throw error; }));
     const configPath = hostMcpConfigPath(entry.host, entry.project, entry.configPath!);
     try { configurations.push(await fs.readFile(configPath, "utf8")); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }

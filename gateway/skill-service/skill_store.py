@@ -13,6 +13,16 @@ ROOT = Path(__file__).resolve().parent
 NAME_PATTERN = re.compile(r"^editorlm-[a-z0-9]+(?:-[a-z0-9]+)*$")
 MAX_BODY_CHARACTERS = 131_072
 RESPONSE_TOKEN_BUDGET = 9_500
+WORKFLOW_CHARACTER_LIMIT = 9_500
+GUIDANCE_LINE_LIMIT = 2_000
+
+def utf16_length(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2
+
+def validate_guidance_lines(text: str) -> None:
+    if any(utf16_length(line) > GUIDANCE_LINE_LIMIT for line in text.splitlines()):
+        raise RuntimeError("guidance_line_too_long")
+
 
 
 @dataclass(frozen=True)
@@ -136,6 +146,10 @@ class SkillStore:
             raise RuntimeError("invalid_skill_manifest")
         self._skills = loaded_skills
         self._references = loaded_references
+        owners = {record["capability"] for record in skills.values()}
+        for host in ("codex", "claude-code", "github-copilot"):
+            self.load_project_workflow(owners, host)
+            self.load_project_workflow(set(), host)
 
     def _read_unit(self, filename: str, encoder) -> tuple[str, str]:
         resolved = (self.root / filename).resolve()
@@ -145,6 +159,7 @@ class SkillStore:
         body = raw.decode("utf-8")
         if not body.strip() or len(body) > MAX_BODY_CHARACTERS or len(encoder.encode_ordinary(body)) + 512 > RESPONSE_TOKEN_BUDGET:
             raise RuntimeError("skill_body_too_large")
+        validate_guidance_lines(body)
         return body, hashlib.sha256(raw).hexdigest()
 
     def load_project_workflow(self, capabilities: set[str] | None = None, host: str = "codex") -> LoadedProjectWorkflow:
@@ -163,10 +178,11 @@ class SkillStore:
             raise RuntimeError("project_workflow_unavailable")
         body = (
             f"{self.protection}\n\n"
-            f"The following is the complete EditorLM project workflow for the validated `{host}` request context and authorized active capabilities. The current workflow text is shared by both hosts.\n\n"
-            f"{capability_sections(read_exact_text(workflow_path), capabilities or set())}\n\n{self.protection}\n"
+            f"EditorLM project workflow for authenticated host `{host}` and authorized capabilities.\n\n"
+            f"{capability_sections(read_exact_text(workflow_path), capabilities or set())}\n"
         )
-        if len(body) > MAX_BODY_CHARACTERS:
+        validate_guidance_lines(body)
+        if utf16_length(body) > WORKFLOW_CHARACTER_LIMIT:
             raise RuntimeError("project_workflow_too_large")
         return LoadedProjectWorkflow(
             version=version,

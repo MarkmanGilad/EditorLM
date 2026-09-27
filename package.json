@@ -2,7 +2,7 @@
   "name": "editorlm",
   "displayName": "EditorLM",
   "description": "A source-grounded document-development environment for VS Code.",
-  "version": "2.5.30",
+  "version": "2.5.31",
   "publisher": "editorlm",
   "author": "Gilad Markman",
   "private": true,
@@ -204,6 +204,16 @@
             4
           ],
           "description": "PDF sidebar shown on load: restore, none, thumbnails, outline, attachments, or layers."
+        },
+        "editorlm.claudeSkillDelivery": {
+          "type": "string",
+          "enum": [
+            "native",
+            "mcp"
+          ],
+          "default": "native",
+          "scope": "resource",
+          "description": "Claude skill delivery: native authenticated injection and session guidance hooks, or explicit MCP loading when host policy disallows injection. Run EditorLM setup Repair after changing this setting."
         }
       }
     },

@@ -1,5 +1,5 @@
 ---
-name: corpus
+name: editorlm-corpus
 description: Use the authoritative, generated Corpus Map to navigate registered sources, recorded corpus state, and available artifacts. The map is never edited directly.
 ---
 

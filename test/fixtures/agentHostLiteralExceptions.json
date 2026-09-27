@@ -123,5 +123,25 @@
     "file": "src/project/projectInitializer.ts",
     "line": "if (!capabilities?.hosts.includes(\"codex\")) return;",
     "reason": "Existing Codex-only legacy router handling; behavior preserved, no new migration."
+  },
+  {
+    "file": "src/mcp/claudeGuidance.ts",
+    "line": "const bridge = new LocalExtensionBridgeClient(registry, \"claude-code\");",
+    "reason": "Claude-only native guidance adapter and routing; all other hosts retain the shared MCP text path."
+  },
+  {
+    "file": "src/project/projectAssets.ts",
+    "line": "if (selected && host === \"claude-code\" && claudeGuidance?.mode === \"native\") {",
+    "reason": "Claude-only native guidance adapter and routing; all other hosts retain the shared MCP text path."
+  },
+  {
+    "file": "src/project/projectAssets.ts",
+    "line": "if (host !== \"claude-code\") return content + \"\\n\" + guidanceCodeModeHint.trim() + \"\\n\";",
+    "reason": "Claude-only native guidance adapter and routing; all other hosts retain the shared MCP text path."
+  },
+  {
+    "file": "src/integrations/mcpRuntime.ts",
+    "line": "if (entry.host === \"claude-code\") configurations.push(await fs.readFile(path.join(entry.project, \".claude\", \"settings.json\"), \"utf8\").catch(error => { if ((error as NodeJS.ErrnoException).code === \"ENOENT\") return \"\"; throw error; }));",
+    "reason": "Retain any runtime still referenced by a Claude native guidance hook, including user-preserved entries."
   }
 ]

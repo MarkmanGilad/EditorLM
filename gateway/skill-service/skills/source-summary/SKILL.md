@@ -1,5 +1,5 @@
 ---
-name: source-summary
+name: editorlm-source-summary
 description: Create or refresh selected internal source summaries from current canonical text, with navigable structure, context and a concise corpus description.
 ---
 

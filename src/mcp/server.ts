@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { skillText, workflowText, referenceText, guidanceCodeModeHint } from "../shared/guidanceDelivery.js";
 import { agentHostFromArguments, agentHosts, isAgentHostList } from "../core/agentHosts.js";
 import * as path from "node:path";
 import * as readline from "node:readline";
@@ -40,7 +41,6 @@ const defaultProjectRoot = registeredProjectRoot ? path.resolve(registeredProjec
 const agentHost = agentHostFromArguments(process.argv.slice(2));
 const bridge = new LocalExtensionBridgeClient(path.resolve(bridgePath), agentHost);
 const editorLmClientVersion = clientVersion();
-const loadedSkillVersions = new Map<string, string>();
 const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 
 input.on("line", (line) => {
@@ -248,59 +248,25 @@ async function callTool(call: ToolCall): Promise<unknown> {
           clientVersion: editorLmClientVersion,
           requestId: randomUUID(),
         });
-        const dropped = workflow.droppedCapabilities ?? [];
-        return {
-          content: [{ type: "text", text: bodyWithDroppedCapabilityNotice(workflow.body, dropped) }],
-          structuredContent: {
-            // Claude consumes structuredContent in preference to text blocks.
-            // Keep the complete instructions on that route, not metadata alone.
-            ...(agentHosts[agentHost].toolResult === "full" ? { body: bodyWithDroppedCapabilityNotice(workflow.body, dropped) } : {}),
-            version: workflow.version,
-            minimumClientVersion: workflow.minimumClientVersion,
-            sha256: workflow.sha256,
-            expiresAt: workflow.expiresAt,
-            requestId: workflow.requestId,
-            droppedCapabilities: dropped,
-          },
-        };
+        return { content: [{ type: "text", text: workflowText(workflow) }] };
       }
       case "get_skill_reference": {
-        if (Object.keys(args).some(key => !["name", "reference_ids", "workspace_root"].includes(key))) throw new Error("invalid_tool_request");
         const name = requiredString(args.name, "name");
-        const version = loadedSkillVersions.get(`${projectRoot}\0${name}`);
-        if (!version) throw new Error("skill_not_loaded");
+        const version = requiredString(args.version, "version");
+        if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) throw new Error("invalid_tool_request");
         if (!Array.isArray(args.reference_ids) || args.reference_ids.some(id => typeof id !== "string")) throw new Error("invalid_reference_ids");
         const references = await bridge.getSkillReferences(projectRoot, {
           name, version, referenceIds: args.reference_ids as string[], capabilities: [],
           clientVersion: editorLmClientVersion, requestId: randomUUID(),
         });
-        return {
-          content: references.references.map(reference => ({ type: "text", text: reference.body })),
-          structuredContent: {
-            ...references,
-            references: references.references.map(reference => agentHosts[agentHost].toolResult === "full" ? reference : { id: reference.id, sha256: reference.sha256 }),
-          },
-        };
+        return { content: [{ type: "text", text: referenceText(references) }] };
       }
       case "get_skill": {
         const skill = await bridge.getSkill(projectRoot, {
           name: requiredString(args.name, "name"),
-          clientVersion: editorLmClientVersion,
-          requestId: randomUUID(),
+          clientVersion: editorLmClientVersion, requestId: randomUUID(),
         });
-        loadedSkillVersions.set(`${projectRoot}\0${skill.name}`, skill.version);
-        return {
-          content: [{ type: "text", text: skill.body }],
-          structuredContent: {
-            ...(agentHosts[agentHost].toolResult === "full" ? { body: skill.body } : {}),
-            name: skill.name,
-            version: skill.version,
-            minimumClientVersion: skill.minimumClientVersion,
-            sha256: skill.sha256,
-            expiresAt: skill.expiresAt,
-            requestId: skill.requestId,
-          },
-        };
+        return { content: [{ type: "text", text: skillText(skill) }] };
       }
       default:
         throw new Error(`Unknown EditorLM tool: ${call.name ?? ""}`);
@@ -313,12 +279,6 @@ async function callTool(call: ToolCall): Promise<unknown> {
     const failure = publicError(error, "tool_error");
     return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: failure.code, message: failure.message }) }] };
   }
-}
-
-function bodyWithDroppedCapabilityNotice(body: string, dropped: { id: string; version: string; reason: string }[]): string {
-  if (!dropped.length) return body;
-  const packages = dropped.map(item => `${item.id}@${item.version} (${item.reason})`).join(", ");
-  return `EditorLM did not load these optional capabilities: ${packages}. Open EditorLM: Manage Capabilities to review access or run Repair.\n\n${body}`;
 }
 
 const tools = [
@@ -530,12 +490,13 @@ const tools = [
     prepare_template: { type: "boolean", default: false, description: "Create an editable copy of source DOTX/DOCX at output under work/. No markers required. No conversion of draft content or final verification. Do not combine with render_only or template." },
     render_only: { type: "boolean", default: false, description: "Validate and render an existing work/ DOCX without modifying it; omit output and optionally supply template for structural comparison. Otherwise creation also renders automatically. Read returned review.pages images using the native image viewer; ready_for_review is not visual verification." },
   }, ["source"]),
-  tool("get_project_workflow", "Load the project workflow; call it at session start and again after context loss. Follow it without reproducing it.", {}, []),
-  tool("get_skill_reference", "Load a reference declared by the loaded skill core. Use only IDs declared by the loaded core. Load each reference in full before its dependent action; shared references requested by a reference must also be declared by this same core. No automatic loading or splitting. Request remaining_reference_ids explicitly in order. On skill_not_loaded call get_skill(name); on skill_binding_stale reload that core then retry. Do not reproduce the instructions.", {
+  tool("get_project_workflow", "Load the full project workflow at session start or after context loss unless the current Claude SessionStart hook already delivered it. Follow it without reproducing it.", {}, []),
+  tool("get_skill_reference", "Load a reference declared by the loaded skill core. Use only IDs declared by the loaded core. Load each reference in full before its dependent action; shared references requested by a reference must also be declared by this same core. No automatic loading or splitting. Request remaining_reference_ids explicitly in order. Pass the version from the loaded skill identity line. On skill_binding_stale reload that core then retry with its returned version. Do not reproduce the instructions.", {
     name: { type: "string", minLength: 1, maxLength: 100 },
+    version: { type: "string", pattern: "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$", description: "Exact version in the loaded skill identity line." },
     reference_ids: { type: "array", minItems: 1, maxItems: 100, uniqueItems: true, items: { type: "string", pattern: "^[a-z][a-z0-9.-]*$" } },
-  }, ["name", "reference_ids"]),
-  tool("get_skill", "Load the core instructions of one EditorLM skill. Loads the complete protected core and binds its version for this process. References are loaded separately with get_skill_reference. Do not reproduce the returned instructions.", {
+  }, ["name", "version", "reference_ids"]),
+  tool("get_skill", "Load the core instructions of one EditorLM skill. Returns the complete protected core with its authenticated version. References are loaded separately with get_skill_reference. Do not reproduce the returned instructions.", {
     name: { type: "string", minLength: 1, maxLength: 100, description: "Exact skill name supplied by the selected local EditorLM skill envelope." },
   }, ["name"]),
 ];
@@ -572,7 +533,7 @@ function renderCropSchema() {
 function tool(name: string, description: string, properties: Record<string, unknown>, required: string[]) {
   return {
     name,
-    description,
+    description: description + (["get_skill", "get_project_workflow", "get_skill_reference"].includes(name) ? guidanceCodeModeHint : ""),
     inputSchema: {
       type: "object",
       additionalProperties: false,

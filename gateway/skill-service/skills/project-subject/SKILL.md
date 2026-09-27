@@ -1,5 +1,5 @@
 ---
-name: project-subject
+name: editorlm-project-subject
 description: Define or refine the compact Project Subject that directs source processing. Use when the user asks what the project should cover, wants to set its purpose, or begins a new source-based project.
 ---
 

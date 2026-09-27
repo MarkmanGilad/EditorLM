@@ -1,5 +1,5 @@
 ---
-name: evidence-packet
+name: editorlm-evidence-packet
 description: Create a PDF containing another document's appendices, grouped by topic, from a user-approved linked Markdown table of contents.
 ---
 

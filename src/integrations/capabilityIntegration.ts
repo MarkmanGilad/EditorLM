@@ -1,3 +1,6 @@
+import { registerClaudeGuidance } from "./claudeGuidanceRegistration.js";
+import { refreshManagedProjectAssets } from "../project/projectAssets.js";
+import { readProjectLayoutVersion } from "../core/projectLayout.js";
 import { copilotAgentHost, initialProviderIds } from "../core/agentHosts.js";
 import { applyCopilotMcpRegistration, disableCopilotMcp, verifyCopilotDefinition } from "./copilotMcpProvider.js";
 import { agentHosts, agentHostIds, hostFromProviderId, isAgentHost, unhandledAgentHost } from "../core/agentHosts.js";
@@ -230,7 +233,16 @@ export async function applyClaudeMcpRegistration(context: vscode.ExtensionContex
   const before = await fsReadOptional(join(project, ".mcp.json"));
   await trackRegistration({ host: "claude-code", owner: JSON.stringify([context.globalStorageUri.fsPath, project]), extensionPath: context.extensionPath, project },
     () => persistClaudeMcpRegistration(project, claudeMcpRegistration(node, runtime.serverPath, registry, project)));
-  return runtime.changed || before !== await fsReadOptional(join(project, ".mcp.json"));
+  const mode = vscode.workspace.getConfiguration("editorlm", vscode.Uri.file(project)).get<string>("claudeSkillDelivery", "native");
+  if (mode !== "native" && mode !== "mcp") throw new Error("claude_guidance_mode_invalid");
+  const guidanceChanged = await registerClaudeGuidance(project, { mode, node, loader: join(runtime.serverPath, "..", "claudeGuidance.js"), registry, project });
+  if (guidanceChanged) {
+    await refreshManagedProjectAssets(project, await readProjectLayoutVersion(project));
+    if (mode === "native") void vscode.window.showInformationMessage(getInterfaceLocale() === "he"
+      ? "הנחיות EditorLM נרשמו לקלוד. אשר את ההוק אם קלוד יבקש, והתחל שיחה חדשה להפעלתו."
+      : "EditorLM guidance registered for Claude. Approve the hook if Claude requests it, then start a new conversation to activate it.");
+  }
+  return runtime.changed || guidanceChanged || before !== await fsReadOptional(join(project, ".mcp.json"));
 }
 
 async function fsReadOptional(target: string): Promise<string | undefined> {

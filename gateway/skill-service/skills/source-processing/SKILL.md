@@ -1,5 +1,5 @@
 ---
-name: source-processing
+name: editorlm-source-processing
 description: Complete approved items left by EditorLM's automatic source conversion, record a concise source description, and continue the selected work. Automatic conversion is not approval for agent completion work.
 ---
 

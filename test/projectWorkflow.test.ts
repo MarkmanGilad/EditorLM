@@ -1,3 +1,4 @@
+import { guidanceCodeModeHint } from "../src/shared/guidanceDelivery.js";
 import { readSourceRegistry } from "../src/sources/sourceRegistry.js";
 import { submitFixturePageReview, fixtureSourceBinding } from "./projectFixture.js";
 import { capabilityMapSection, readProjectCapabilities, writeProjectCapabilities } from "../src/capabilities/projectState.js";
@@ -660,7 +661,7 @@ test("prebundled GitHub skill activates only with a core declaration in both hos
     await writeProjectCapabilities(root, state);
     await restoreEditorLmWorkflowDefaults(root);
     for (const target of paths) {
-      assert.equal(await readFile(target, "utf8"), await readFile(join("resources", "project-shell", "skills", "stubs", "source-acquisition", "SKILL.md"), "utf8"));
+      assert.equal(await readFile(target, "utf8"), (await readFile(join("resources", "project-shell", "skills", "stubs", "source-acquisition", "SKILL.md"), "utf8")) + (target.includes(".agents") ? "\n" + guidanceCodeModeHint.trim() + "\n" : ""));
     }
     state.enabled["editorlm.core"].skills!.pop();
     await writeProjectCapabilities(root, state);
@@ -2623,8 +2624,8 @@ test("initialization creates the approved local project shell from packaged Mark
     const workflowAsset = await readFile(join("gateway", "skill-service", "workflow", "WORKFLOW.md"), "utf8");
     assert.match(workflowAsset, /PROJECT_SETTINGS\.md/);
     assert.match(workflowAsset, /takes precedence/);
-    assert.match(workflowAsset, /Do not invent evidence/);
-    assert.match(workflowAsset, /temporary internal material under `\.editorlm\/tmp\//);
+    assert.match(workflowAsset, /Never invent evidence/);
+    assert.match(workflowAsset, /internal temporary material in `\.editorlm\/tmp\//);
 
     const settings = await readFile(join(root, ".editorlm", "PROJECT_SETTINGS.md"), "utf8");
     assert.match(settings, /^conversation_language: he\r?$/m);
@@ -2642,7 +2643,7 @@ test("initialization creates the approved local project shell from packaged Mark
     for (const skillName of managedSkillNames.filter(name => !name.startsWith("medical-"))) {
       const source = await readFile(join("resources", "project-shell", "skills", "stubs", skillName, "SKILL.md"), "utf8");
       const installed = await readFile(join(root, ".agents", "skills", `editorlm-${skillName}`, "SKILL.md"), "utf8");
-      assert.equal(installed, source);
+      assert.equal(installed, source + "\n" + guidanceCodeModeHint.trim() + "\n");
       assert.match(installed, new RegExp(`^name: editorlm-${skillName}$`, "m"));
       assert.match(installed, /Call the MCP tool `get_skill`/);
     }
@@ -2904,3 +2905,4 @@ test("HTML extractor retirement removes only the known managed copy and preserve
     await stat(join(root, ".editorlm", "tools", "html_source.py"));
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+

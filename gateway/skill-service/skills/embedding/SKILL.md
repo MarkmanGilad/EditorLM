@@ -1,5 +1,5 @@
 ---
-name: embedding
+name: editorlm-embedding
 description: Embed selected current canonical text, check index readiness, and use local semantic retrieval. Use when the user asks to embed sources, check retrieval readiness, or search processed sources.
 ---
 

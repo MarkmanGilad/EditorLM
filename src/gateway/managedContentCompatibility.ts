@@ -1,7 +1,7 @@
 /** Minimum managed bodies accepted by this client tool contract. These are
  * compatibility floors, not a cache or an exact deployment/catalog pin. */
 export const managedContentMinimumVersions: Readonly<Record<string, string>> = {
-  workflow: "1.0.24",
+  workflow: "1.0.32",
   "editorlm-corpus": "1.0.20",
   "editorlm-draft": "1.0.20",
   "editorlm-embedding": "1.0.17",

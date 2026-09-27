@@ -1,5 +1,5 @@
 ---
-name: document-review
+name: editorlm-document-review
 description: Review document quality and verify material claims against registered original evidence. Use when the user asks to review, fact-check, verify, or assess a document.
 ---
 

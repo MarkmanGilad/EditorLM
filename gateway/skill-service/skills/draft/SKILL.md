@@ -1,5 +1,5 @@
 ---
-name: draft
+name: editorlm-draft
 description: Write, revise, expand, or restructure a source-grounded document. Use when the user asks to draft, rewrite, improve, or organize project writing.
 ---
 

@@ -6,7 +6,7 @@ import unittest
 
 import tiktoken
 
-from skill_store import SkillStore, ROOT, capability_sections
+from skill_store import SkillStore, ROOT, capability_sections, utf16_length, validate_guidance_lines
 
 
 class SkillStoreTests(unittest.TestCase):
@@ -52,6 +52,15 @@ class SkillStoreTests(unittest.TestCase):
                 body = body.replace(change["before"], change["after"])
             if relative == "skills/embedding/SKILL.md":
                 body = body.replace("\n## 4. Hand off", "\n3. If the results are insufficient, you may also use your host's own workspace search. Treat anything found that way as navigation only: map it to its registered source and location, re-read it with `editorlm_read_source_text`, and cite the original. Do not use a passage you cannot map.\n\n## 4. Hand off")
+            if relative == "workflow/WORKFLOW.md":
+                changes = json.loads((ROOT.parents[1] / "test/fixtures/workflowShorteningGuidance.json").read_text(encoding="utf-8"))
+                for change in changes:
+                    self.assertEqual(body.count(change["before"]), 1)
+                    body = body.replace(change["before"], change["after"])
+            if re.fullmatch(r"skills/[^/]+/SKILL.md", relative):
+                directory = relative.split("/")[1]
+                public = next(name for name, record in self.store.manifest["skills"].items() if record["directory"] == directory)
+                body = re.sub(r"^name: .+$", "name: " + public, body, count=1, flags=re.M)
             return body
         for name, record in self.store.manifest["skills"].items():
             relative = f"skills/{record['directory']}/SKILL.md"
@@ -137,3 +146,24 @@ class SkillStoreTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GuidanceDeliveryLimitTests(unittest.TestCase):
+    def test_all_host_and_capability_combinations_keep_complete_workflow_under_budget(self):
+        import itertools
+        store = SkillStore()
+        owners = sorted({record["capability"] for record in store.manifest["skills"].values()})
+        for mask in itertools.product((False, True), repeat=len(owners)):
+            selected = {name for name, enabled in zip(owners, mask) if enabled}
+            for host in ("codex", "claude-code", "github-copilot"):
+                result = store.load_project_workflow(selected, host)
+                self.assertLessEqual(utf16_length(result.body), 8800)
+                self.assertEqual(result.body.count(store.protection), 1)
+                self.assertEqual(result.sha256, hashlib.sha256(result.body.encode()).hexdigest())
+                validate_guidance_lines(result.body)
+
+    def test_utf16_boundary_and_unicode_lines(self):
+        self.assertEqual(utf16_length("😀"), 2)
+        validate_guidance_lines("😀" * 1000)
+        with self.assertRaisesRegex(RuntimeError, "guidance_line_too_long"):
+            validate_guidance_lines("😀" * 1000 + "x")

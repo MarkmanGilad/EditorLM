@@ -52,9 +52,19 @@ test("approved production cores and references have one canonical file and no au
       assert.equal(body.split(change.before).length - 1, 1, relative);
       body = body.replace(change.before, change.after);
     }
+    if (relative === "workflow/WORKFLOW.md") {
+      for (const change of JSON.parse(await readFile("test/fixtures/workflowShorteningGuidance.json", "utf8"))) {
+        assert.equal(body.split(change.before).length - 1, 1);
+        body = body.replace(change.before, change.after);
+      }
+    }
+    if (/^skills\/[^/]+\/SKILL.md$/.test(relative)) {
+      const name = Object.keys(manifest.skills).find(name => manifest.skills[name].directory === relative.split("/")[1])!;
+      body = body.replace(/^name: .+$/m, `name: ${name}`);
+    }
     return body;
   };
-  assert.equal(await readFile("gateway/skill-service/workflow/WORKFLOW.md", "utf8"), await expectedBody("workflow/WORKFLOW.md"));
+  assert.equal((await readFile("gateway/skill-service/workflow/WORKFLOW.md", "utf8")).replace(/\r\n/g, "\n"), await expectedBody("workflow/WORKFLOW.md"));
   for (const entry of Object.values(manifest.skills) as any[]) {
     const relative = `skills/${entry.directory}/SKILL.md`;
     assert.equal((await readFile(join("gateway/skill-service", relative), "utf8")).replace(/\r\n/g, "\n"), await expectedBody(relative));

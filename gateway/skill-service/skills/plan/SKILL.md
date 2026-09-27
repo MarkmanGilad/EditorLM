@@ -1,5 +1,5 @@
 ---
-name: plan
+name: editorlm-plan
 description: Create or revise a source-grounded writing plan. Use when the user asks to plan, outline, structure, or define the work before drafting.
 ---
 
