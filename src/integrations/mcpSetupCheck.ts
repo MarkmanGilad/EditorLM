@@ -1,3 +1,5 @@
+import { localGuidanceDirectory, portableGuidanceInvocation } from "./claudePortableLauncher.js";
+import { readClaudeGuidanceConfig } from "./claudeGuidanceRegistration.js";
 import { copilotAgentHost } from "../core/agentHosts.js";
 import { unhandledAgentHost } from "../core/agentHosts.js";
 import { spawn } from "node:child_process";
@@ -34,7 +36,12 @@ export async function verifyInstalledHostSetup(host: AgentHost, options: McpSetu
       break;
     }
     case "claude-code": {
-      const expected = claudeMcpRegistration(options.command, options.server, options.registry, options.project);
+      const portable = await readClaudeGuidanceConfig(options.project);
+      const expected = portable ? { type: "stdio" as const, ...portableGuidanceInvocation("mcp") } : claudeMcpRegistration(options.command, options.server, options.registry, options.project);
+      if (portable) {
+        const binding = JSON.parse(await fs.readFile(join(localGuidanceDirectory(options.project), "binding.json"), "utf8"));
+        if (binding.node !== options.command || join(binding.loader, "..", "server.js") !== options.server || binding.registry !== options.registry || binding.project !== options.project) throw fail("configuration");
+      }
       if (!JSON.parse(content)?.mcpServers?.editorlm) throw fail("configuration");
       // Pure comparison through the ownership guard, without writing the returned content.
       updateClaudeMcpConfig(content, expected);

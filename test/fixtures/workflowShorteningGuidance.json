@@ -138,5 +138,17 @@
   {
     "before": "After document review, continue approved corrections or delivery; otherwise recommend the next needed action. Review of an already-final deliverable does not restart the writing workflow.",
     "after": "After review, continue approved corrections/delivery or recommend the next action. Reviewing a final deliverable does not restart writing."
+  },
+  {
+    "before": "Use EditorLM MCP for source-text and managed-state reads/writes; normal file tools for Corpus Map and summaries. Never directly run/edit managed scripts, call the gateway or access internal managed state.",
+    "after": "Read source text and read or write managed state only through EditorLM MCP tools. Use normal file tools for Corpus Map and summaries. Never run or edit managed scripts directly, call the gateway directly, or access internal managed state directly."
+  },
+  {
+    "before": "Approval is explicit, not inferred from artifacts, status, indexes or embedding. It covers only recorded domains/sources; changed scope needs a new approved mapping. Subject approval sets direction, not processing/writing permission.",
+    "after": "Approval must be explicit; never infer it from artifacts, status, indexes or embedding. It covers only the recorded domains and sources. A changed scope requires a new approved mapping. Approval of the Project Subject sets direction; it does not authorize processing or writing."
+  },
+  {
+    "before": "Review alone does not authorize rewriting. For many corrections to an existing user-facing document, start at the beginning: propose one correction, await approval, apply, then continue. An initial or later request to apply all corrections authorizes the remainder without more approvals. Do not reapprove a specific approved correction. Plans and internal records are exempt.",
+    "after": "A request to review alone does not authorize rewriting. For many corrections to an existing user-facing document, start at the beginning: propose one correction, wait for approval, apply it, then propose the next. An explicit initial or later request to apply all corrections authorizes the remaining changes without further approval. Do not ask again about a specific correction already approved. Plans and internal records are exempt."
   }
 ]

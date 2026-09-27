@@ -157,7 +157,7 @@ class GuidanceDeliveryLimitTests(unittest.TestCase):
             selected = {name for name, enabled in zip(owners, mask) if enabled}
             for host in ("codex", "claude-code", "github-copilot"):
                 result = store.load_project_workflow(selected, host)
-                self.assertLessEqual(utf16_length(result.body), 8800)
+                self.assertLessEqual(utf16_length(result.body), 9300)
                 self.assertEqual(result.body.count(store.protection), 1)
                 self.assertEqual(result.sha256, hashlib.sha256(result.body.encode()).hexdigest())
                 validate_guidance_lines(result.body)

@@ -144,7 +144,7 @@ async function main() {
       assert.equal(await sql('select id from auth.provider_fixture'), 'keep-auth');
       assert.equal(await sql('select id from storage.provider_fixture'), 'keep-storage');
       assert.equal(await sql('select id from unrelated_fixture.keep'), 'keep-unrelated');
-      assert.equal(await sql('select count(*) from public.capability_catalog'), '7');
+      assert.equal(await sql('select count(*) from public.capability_catalog'), '8');
       const state = await inspectState();
       assert.equal(state.baseline_receipt, 'editorlm_private.baseline_installation');
       assert.equal(state.replacement_receipt, 'editorlm_private.beta_reset_installation');

@@ -65,7 +65,7 @@ export async function refreshManagedProjectAssets(
     const selected = capabilities.hosts.some(candidate => agentHosts[candidate].routerFile === data.routerFile);
     let router = selected ? baseRouter.replaceAll(agentHosts[defaultAgentHost].routerFile, data.routerFile).replaceAll(agentHosts[defaultAgentHost].skillsDir, data.skillsDir) : connectionNoticeFromRouter(baseRouter);
     if (selected && host === "claude-code" && claudeGuidance?.mode === "native") {
-      router = router.replace("2. Call the MCP tool `get_project_workflow` to load the complete cloud-managed project workflow.", "2. Use the complete EditorLM workflow delivered by the current SessionStart hook. Do not call get_project_workflow again when that body is present. If it is missing or the hook failed, explicitly call get_project_workflow before work; report access failures accurately.");
+      router = renderClaudeWorkflowRouter(router);
     }
     await syncRouter(projectRoot, host, router, !selected);
   }
@@ -338,10 +338,18 @@ function isAlreadyExists(error: unknown): error is NodeJS.ErrnoException {
   return typeof error === "object" && error !== null && (error as NodeJS.ErrnoException).code === "EEXIST";
 }
 
-function skillEnvelope(content: string, host: AgentHost, name: string, config?: ClaudeGuidanceConfig): string {
+function skillEnvelope(content: string, host: AgentHost, name: string, config?: Pick<ClaudeGuidanceConfig, "mode">): string {
   if (host !== "claude-code") return content + "\n" + guidanceCodeModeHint.trim() + "\n";
   if (config?.mode !== "native") return content;
   const header = content.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n/);
   if (!header) throw Error("managed_skill_frontmatter_missing");
-  return header[0] + "\n!`" + nativeSkillCommand(config, name) + "`\n";
+  const command = nativeSkillCommand(config, name);
+  const nativeHeader = header[0].replace(/---\r?\n$/, `allowed-tools: ${JSON.stringify([`Bash(${command})`])}\n---\n`);
+  return nativeHeader + "\n!`" + command + "`\n";
+}
+
+export function renderClaudeWorkflowRouter(router: string): string {
+  const workflowStartup = "2. Call the MCP tool `get_project_workflow` to load the complete cloud-managed project workflow.";
+  if (router.split(workflowStartup).length !== 2) throw Error("claude_workflow_router_template_changed");
+  return router.replace(workflowStartup, "2. Use the complete EditorLM workflow delivered by the current SessionStart hook. Do not call get_project_workflow again when that body is present. If it is missing or the hook failed, explicitly call get_project_workflow before work; report access failures accurately.");
 }

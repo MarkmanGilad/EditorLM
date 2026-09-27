@@ -32,9 +32,9 @@ These stages are recommendations. Briefly offer planning before drafting unless 
 ## Shared rules
 
 - Use available skills/references. Missing guidance or unexpected tasks do not alone block approved work: use tools and judgment, state material limits, ask for concrete decisions/permissions only. Preserve sources, managed-tool boundaries and truthful verification; missing instructions do not imply missing capabilities.
-- Use EditorLM MCP for source-text and managed-state reads/writes; normal file tools for Corpus Map and summaries. Never directly run/edit managed scripts, call the gateway or access internal managed state.
+- Read source text and read or write managed state only through EditorLM MCP tools. Use normal file tools for Corpus Map and summaries. Never run or edit managed scripts directly, call the gateway directly, or access internal managed state directly.
 - If a read is truncated, retrieve the missing content needed for the task in bounded ranges before treating that scope as read.
-- Approval is explicit, not inferred from artifacts, status, indexes or embedding. It covers only recorded domains/sources; changed scope needs a new approved mapping. Subject approval sets direction, not processing/writing permission.
+- Approval must be explicit; never infer it from artifacts, status, indexes or embedding. It covers only the recorded domains and sources. A changed scope requires a new approved mapping. Approval of the Project Subject sets direction; it does not authorize processing or writing.
 - Load `editorlm-corpus` for navigation/state, or original links without an active skill declaring `shared.source-references`.
 - Answer source questions in chat. Before cited findings, load `editorlm-corpus` and its `shared.source-references` via `get_skill_reference`. Only on request, save question, findings, source links and open points in `work/<NAME>.md`.
 - Within approval, the agent chooses organization, parallel steps and sub-agents.
@@ -49,7 +49,7 @@ These stages are recommendations. Briefly offer planning before drafting unless 
 - Keep content local; user-facing work in `work/`, internal temporary material in `.editorlm/tmp/`. Ask before web search, downloads, non-EditorLM providers, installations or environment changes.
 - Use available `editorlm-source-acquisition` for approved internet documents; retain local sources and origins. Process within approved scope before using them as evidence.
 - Do not edit EditorLM-managed local envelopes or tools during project work.
-- Review alone does not authorize rewriting. For many corrections to an existing user-facing document, start at the beginning: propose one correction, await approval, apply, then continue. An initial or later request to apply all corrections authorizes the remainder without more approvals. Do not reapprove a specific approved correction. Plans and internal records are exempt.
+- A request to review alone does not authorize rewriting. For many corrections to an existing user-facing document, start at the beginning: propose one correction, wait for approval, apply it, then propose the next. An explicit initial or later request to apply all corrections authorizes the remaining changes without further approval. Do not ask again about a specific correction already approved. Plans and internal records are exempt.
 - Open created/updated `work/` user files with `editorlm_open_project_file` unless declined.
 
 ## Returning control

@@ -1,3 +1,4 @@
+import { portableGuidanceInvocation } from "./claudePortableLauncher.js";
 import { registerClaudeGuidance } from "./claudeGuidanceRegistration.js";
 import { refreshManagedProjectAssets } from "../project/projectAssets.js";
 import { readProjectLayoutVersion } from "../core/projectLayout.js";
@@ -17,7 +18,6 @@ import type { EditorLmAccountService } from "../gateway/accountService.js";
 import { editorLmApplicationDataRoot, hasUsageConsent, missingHostConsent, acceptHostConsent } from "../core/usageConsent.js";
 import { installMcpRuntime } from "./mcpRuntime.js";
 import { findSqliteCapableNodeRuntime } from "./nodeRuntime.js";
-import { claudeMcpRegistration } from "./claudeMcpConfig.js";
 import { persistClaudeMcpRegistration } from "./claudeMcpRegistration.js";
 import { enableEditorLmMcp, disableEditorLmMcp, applyInstallationMcpRegistration } from "./codexMcpRegistration.js";
 import { capabilitySetupHtml } from "../ui/capabilitySetup.js";
@@ -231,11 +231,13 @@ export async function applyClaudeMcpRegistration(context: vscode.ExtensionContex
   const node = await findSqliteCapableNodeRuntime({ includeCodexRuntime: false });
   const runtime = await installMcpRuntime(context);
   const before = await fsReadOptional(join(project, ".mcp.json"));
-  await trackRegistration({ host: "claude-code", owner: JSON.stringify([context.globalStorageUri.fsPath, project]), extensionPath: context.extensionPath, project },
-    () => persistClaudeMcpRegistration(project, claudeMcpRegistration(node, runtime.serverPath, registry, project)));
   const mode = vscode.workspace.getConfiguration("editorlm", vscode.Uri.file(project)).get<string>("claudeSkillDelivery", "native");
   if (mode !== "native" && mode !== "mcp") throw new Error("claude_guidance_mode_invalid");
-  const guidanceChanged = await registerClaudeGuidance(project, { mode, node, loader: join(runtime.serverPath, "..", "claudeGuidance.js"), registry, project });
+  let guidanceChanged = false;
+  await trackRegistration({ host: "claude-code", owner: JSON.stringify([context.globalStorageUri.fsPath, project]), extensionPath: context.extensionPath, project }, async () => {
+    guidanceChanged = await registerClaudeGuidance(project, { mode, node, loader: join(runtime.serverPath, "..", "claudeGuidance.js"), registry, project });
+    return persistClaudeMcpRegistration(project, { type: "stdio", ...portableGuidanceInvocation("mcp") });
+  });
   if (guidanceChanged) {
     await refreshManagedProjectAssets(project, await readProjectLayoutVersion(project));
     if (mode === "native") void vscode.window.showInformationMessage(getInterfaceLocale() === "he"

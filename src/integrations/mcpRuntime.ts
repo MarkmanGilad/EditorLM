@@ -1,3 +1,4 @@
+import { localGuidanceDirectory } from "./claudePortableLauncher.js";
 import { copilotAgentHost } from "../core/agentHosts.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
@@ -35,7 +36,7 @@ export async function installMcpRuntime(context: RuntimeContext): Promise<{ serv
     }
     // Retain a standalone cleanup helper after VS Code removes the extension files.
     await fs.mkdir(path.join(staging, "integrations"));
-    for (const file of ["uninstall", "registrationInventory", "copilotImageCleanup", "copilotImageTransport", "codexMcpOwnership", "codexMcpConfig", "claudeMcpRegistration", "claudeMcpConfig", "claudeGuidanceRegistration"]) {
+    for (const file of ["uninstall", "registrationInventory", "copilotImageCleanup", "copilotImageTransport", "codexMcpOwnership", "codexMcpConfig", "claudeMcpRegistration", "claudeMcpConfig", "claudeGuidanceRegistration", "claudePortableLauncher"]) {
       await fs.copyFile(path.join(context.extensionPath, "out", "src", "integrations", `${file}.js`), path.join(staging, "integrations", `${file}.js`));
     }
     await fs.mkdir(path.join(staging, "node_modules", "@dqbd"), { recursive: true });
@@ -65,6 +66,7 @@ export async function pruneUnreferencedMcpRuntimes(context: RuntimeContext, regi
       else return 0; // Without retention evidence, preserve all runtimes.
       continue;
     }
+    if (entry.host === "claude-code") configurations.push(await fs.readFile(path.join(localGuidanceDirectory(entry.project), "binding.json"), "utf8").catch(error => { if (error.code === "ENOENT") return ""; throw error; }));
     if (entry.host === "claude-code") configurations.push(await fs.readFile(path.join(entry.project, ".claude", "settings.json"), "utf8").catch(error => { if ((error as NodeJS.ErrnoException).code === "ENOENT") return ""; throw error; }));
     const configPath = hostMcpConfigPath(entry.host, entry.project, entry.configPath!);
     try { configurations.push(await fs.readFile(configPath, "utf8")); }

@@ -46,7 +46,7 @@
   },
   {
     "file": "src/integrations/capabilityIntegration.ts",
-    "line": "await trackRegistration({ host: \"claude-code\", owner: JSON.stringify([context.globalStorageUri.fsPath, project]), extensionPath: context.extensionPath, project },",
+    "line": "await trackRegistration({ host: \"claude-code\", owner: JSON.stringify([context.globalStorageUri.fsPath, project]), extensionPath: context.extensionPath, project }, async () => {",
     "reason": "Explicit native adapter selection, Codex runtime discovery, or Claude-only registration."
   },
   {
@@ -143,5 +143,15 @@
     "file": "src/integrations/mcpRuntime.ts",
     "line": "if (entry.host === \"claude-code\") configurations.push(await fs.readFile(path.join(entry.project, \".claude\", \"settings.json\"), \"utf8\").catch(error => { if ((error as NodeJS.ErrnoException).code === \"ENOENT\") return \"\"; throw error; }));",
     "reason": "Retain any runtime still referenced by a Claude native guidance hook, including user-preserved entries."
+  },
+  {
+    "file": "src/integrations/mcpRuntime.ts",
+    "line": "if (entry.host === \"claude-code\") configurations.push(await fs.readFile(path.join(localGuidanceDirectory(entry.project), \"binding.json\"), \"utf8\").catch(error => { if (error.code === \"ENOENT\") return \"\"; throw error; }));",
+    "reason": "Retain the runtime referenced by the machine-local Claude guidance binding."
+  },
+  {
+    "file": "src/integrations/claudePortableLauncher.ts",
+    "line": "const mcp = [config.node, join(dirname(config.loader), \"server.js\"), \"--bridge-registry\", config.registry, \"--agent-host\", \"claude-code\", \"--project-root\", config.project].map(quote).join(\" \");",
+    "reason": "Claude-only portable launcher fixes the host identity passed to its own MCP adapter."
   }
 ]

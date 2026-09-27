@@ -1,4 +1,4 @@
-import { registerClaudeGuidance } from "./claudeGuidanceRegistration.js";
+import { registerClaudeGuidance, removeOwnedClaudeEnvelopes } from "./claudeGuidanceRegistration.js";
 import { removeOwnedCopilotImageTransport } from "./copilotImageCleanup.js";
 import { copilotAgentHost } from "../core/agentHosts.js";
 import { isAgentHost, unhandledAgentHost, type AgentHost } from "../core/agentHosts.js";
@@ -82,6 +82,8 @@ async function removeEntry(state: Inventory, id: string, uninstall = false): Pro
     // A missing project needs no cleanup; never recreate it during uninstall.
     try { await fs.lstat(entry.project); }
     catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") { delete state.entries[id]; return; } throw error; }
+    await registerClaudeGuidance(entry.project);
+    await removeOwnedClaudeEnvelopes(entry.project);
     const result = await persistClaudeMcpRegistration(entry.project);
     if (result.status === "not-owned") throw Error("claude_mcp_not_owned");
   }
