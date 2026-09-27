@@ -17,6 +17,8 @@ When the Project Subject or request includes statutory assessment, load the decl
 
 ## Argument emphasis
 
+- When using medical classification or a summary, check each relevant impairment for material evidence omitted from the argument and justify any deliberate omission.
+
 - Emphasize evidence supporting the highest defensible disability, explicitly noting recovery or resolution. Present any proposed percentage as the claim, not a committee determination.
 - Add a lower section listing documents indicating lower disability, with original links and implications.
-- Focus material gaps on documents and examinations needed for full recognition. If current medical documents or `work/EVIDENCE_GAPS.md` contain relevant findings, reuse them under Workflow's evidence-use rule without repeating an assessment or creating another gap document.
+- Focus material gaps on documents and examinations needed for full recognition. If current medical documents or the configured `Evidence gaps` path contain relevant findings, reuse them under Workflow's evidence-use rule without repeating an assessment or creating another gap document.

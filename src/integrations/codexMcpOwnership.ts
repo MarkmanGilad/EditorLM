@@ -87,9 +87,12 @@ export async function updateOwnedCodexRegistration(configPath: string, owner: st
     else delete owners[key];
     // A disabling project cannot select another project's executable or rewrite
     // its live configuration. Retain the existing shared entry while leased.
-    const next = registration ? addEditorLmMcpSection(current, registration.command, registration.serverPath, registration.registryPath, Object.values(owners).some(lease => lease.medical))
+    const proposed = registration ? addEditorLmMcpSection(current, registration.command, registration.serverPath, registration.registryPath, Object.values(owners).some(lease => lease.medical))
       : Object.keys(owners).length ? Object.values(owners).some(lease => lease.medical) ? current : withoutMedicalPermission(current) : removeEditorLmMcpSection(current);
-    const nextSection = ownedCodexSection(next);
+    const nextSection = ownedCodexSection(proposed);
+    // Rebuilding the section can move it past unrelated Codex settings or normalize
+    // line endings. Neither changes the connection; preserve the original file.
+    const next = nextSection === existing ? current : proposed;
     const state: State = { schemaVersion: 1, owners, ...(nextSection ? { ownedHash: hash(nextSection) } : {}) };
     await atomicReplace(receiptPath, JSON.stringify({ ...receipt, pending: { before: hash(current), after: hash(next), next: state } }));
     if (await read(configPath) !== current) throw new Error("codex_mcp_concurrent_edit");

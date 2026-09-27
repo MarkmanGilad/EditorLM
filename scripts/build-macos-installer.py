@@ -44,6 +44,10 @@ def main() -> None:
         for name in ("install-node-runtime.py", "node-runtime-manifest.json"):
             add_file(archive, f"{prefix}/{name}", normalized_text(installer_root / name), 0o100644)
         add_file(archive, f"{prefix}/Install EditorLM.command", command, 0o100755)
+        add_file(archive, f"{prefix}/EditorLM-Admin.applescript", normalized_text(macos_root / "EditorLM-Admin.applescript"), 0o100644)
+        for native_name in ("EditorLMSetup.swift", "postinstall"):
+            add_file(archive, f"{prefix}/native/{native_name}", normalized_text(macos_root / native_name), 0o100644)
+        add_file(archive, f"{prefix}/native/build-native-macos-installer.py", normalized_text(root / "scripts/build-native-macos-installer.py"), 0o100644)
         add_file(archive, f"{prefix}/EditorLM-Consent.js", normalized_text(macos_root / "EditorLM-Consent.js"), 0o100644)
         add_file(archive, f"{prefix}/README.txt", normalized_text(macos_root / "README.txt"), 0o100644)
         add_file(archive, f"{prefix}/python-requirements-runtime.txt", normalized_text(installer_root / "python-requirements-runtime.txt"), 0o100644)

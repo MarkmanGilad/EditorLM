@@ -10,18 +10,18 @@ description: Define or refine the compact Project Subject that directs source pr
 - Ask what the user will write and how sources should support it.
 
 ## 2. Write
-- When clear, create `work/PROJECT_SUBJECT.md` immediately.
+- When clear, create the configured `Project Subject` path immediately.
 
 - Write one 3–5 sentence paragraph, maximum 120 words.
 
 - State output or thesis, audience or perspective, and source role.
 
-- Keep details in sources and, when a document plan exists, `work/<document-id>.PLAN.md`.
+- Keep details in sources and, when a document plan exists, the configured `Plan` path pattern.
 
 - Project definition alone creates no document plan; Draft offers optional planning, which requires an explicit request or approval.
 
 ## 3. Respond
-- Open `work/PROJECT_SUBJECT.md` for the user to review.
+- Open the configured `Project Subject` path for the user to review.
 
 - Ask for review; apply requested changes directly, then continue according to the workflow.
 

@@ -175,3 +175,31 @@ test("Codex registration refuses unowned and user-edited entries", async () => {
     assert.equal(await fs.readFile(config, "utf8"), edited);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
+
+
+test("unchanged Codex connection preserves later user settings and does not request reload", async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), "editorlm-codex-no-reload-"));
+  const config = join(root, "config.toml");
+  try {
+    assert.equal(await updateOwnedCodexRegistration(config, "profile/project", registration), true);
+    const registered = await fs.readFile(config, "utf8");
+    for (const newline of ["\n", "\r\n"]) {
+      const current = (registered + '\n[projects.fixture]\ntrust_level = "trusted"\n').replace(/\r?\n/g, newline);
+      await fs.writeFile(config, current);
+      assert.equal(await updateOwnedCodexRegistration(config, "profile/project", registration), false);
+      assert.equal(await fs.readFile(config, "utf8"), current, "Preserve unrelated settings and original bytes");
+      assert.equal(await updateOwnedCodexRegistration(config, "another/project", registration), false);
+      assert.equal(await fs.readFile(config, "utf8"), current);
+    }
+    for (const changed of [
+      { ...registration, command: "/new/node" },
+      { ...registration, serverPath: "/new/server.js" },
+      { ...registration, registryPath: "/new/bridges" },
+      { ...registration, medical: true },
+    ]) {
+      assert.equal(await updateOwnedCodexRegistration(config, "profile/project", changed), true);
+      assert.equal(await updateOwnedCodexRegistration(config, "profile/project", changed), false);
+      assert.match(await fs.readFile(config, "utf8"), /trust_level = "trusted"/);
+    }
+  } finally { await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
+});

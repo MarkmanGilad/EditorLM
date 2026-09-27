@@ -220,7 +220,7 @@ test("managed finalizer creates document-level RTL HTML for a Hebrew project", a
     await initializeProject(root, { conversation: "Hebrew", artifact: "Hebrew" });
     const fakePandoc = await createFakePandoc(root);
     await writeFile(
-      join(root, "work", "brief.md"),
+      join(root, "work", "טיעון לוועדה.להפקה.md"),
       `<!-- editorlm-hebrew-html-start -->
 <style>
 html, body { direction: rtl !important; text-align: right !important; }
@@ -240,11 +240,11 @@ html, body { direction: rtl !important; text-align: right !important; }
     await execFileAsync("python", [
       join(root, ".editorlm", "tools", "finalize-document.py"),
       "--project-root", root,
-      "--source", "work/brief.md",
-      "--output", "work/brief.html",
+      "--source", "work/טיעון לוועדה.להפקה.md",
+      "--output", "work/טיעון לוועדה.html",
       "--format", "html",
     ], { env: { ...process.env, EDITORLM_PANDOC: fakePandoc } });
-    const output = await readFile(join(root, "work", "brief.html"), "utf8");
+    const output = await readFile(join(root, "work", "טיעון לוועדה.html"), "utf8");
     assert.match(output, /<html lang="he" dir="rtl">/);
     assert.match(output, /<body dir="rtl">/);
     assert.match(output, /html,body\{direction:rtl!important;text-align:right!important\}/);
@@ -494,6 +494,7 @@ test("project setup opens Office formats with the local OOXML Viewer by default"
       "ooxmlViewer.mcpServer.enabled": string;
     };
     assert.deepEqual(settings["workbench.editorAssociations"], {
+      "*.msg": "emailReader.msg",
       "*.md": "editorlm-rtf-markdown-editor.editor",
       "*.markdown": "editorlm-rtf-markdown-editor.editor",
       "*.pdf": "editorlm.pdfView",
@@ -522,6 +523,7 @@ test("project setup preserves existing workspace settings while enabling clean v
         "*.markdown": "vscode.markdown.preview.editor",
         "*.docx": "office-viewer.docx",
         "*.pptx": "user.custom-pptx",
+        "*.msg": "user.custom-msg",
         "*.html": "default",
       },
       "editor.wordWrap": "on",
@@ -555,6 +557,7 @@ test("project setup preserves existing workspace settings while enabling clean v
     assert.equal(settings["workbench.editorAssociations"]["*.markdown"], "editorlm-rtf-markdown-editor.editor");
     assert.equal(settings["workbench.editorAssociations"]["*.docx"], "ooxmlViewer.docxEditor");
     assert.equal(settings["workbench.editorAssociations"]["*.pptx"], "user.custom-pptx");
+    assert.equal(settings["workbench.editorAssociations"]["*.msg"], "user.custom-msg");
     assert.equal(settings["editor.wordWrap"], "on");
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -1958,6 +1961,7 @@ test("EditorLM contributes its setup and registration-status view in its own Act
   assert.ok(!manifest.extensionDependencies.includes("pdconsec.vscode-print"));
   assert.ok(!manifest.extensionDependencies.includes("editorlm.rtf-markdown-editor"));
   assert.ok(manifest.extensionPack.includes("pdconsec.vscode-print"));
+  assert.ok(manifest.extensionPack.includes("VictorChen.email-reader"));
   assert.ok(manifest.extensionPack.includes("editorlm.rtf-markdown-editor"));
   assert.deepEqual(manifest.contributes.customEditors, [{
     viewType: "editorlm.pdfView",

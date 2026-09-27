@@ -2,7 +2,7 @@
 
 ## 1. Purpose and output
 
-- When the user selects this output, create or update `work/MEDICAL_SUMMARY.md`: an integrated medical summary of each topic in the parent document, `work/MEDICAL_EVIDENCE.md`.
+- When the user selects this output, create or update the configured `Medical summary` path: an integrated medical summary of each topic in the parent document, the configured `Medical evidence` path.
 - Keep the parent's topic division and order. Summarize the evidence, missing evidence and proposed examinations under each topic. Add relevant regulations only when the Project Subject or request includes statutory assessment.
 
 ## 2. Document structure
@@ -31,7 +31,7 @@ When the Project Subject or request includes statutory assessment, load `medical
 ## 5. Writing and updates
 
 - Normally write after classification; on an explicit request, use already checked evidence earlier. State material gaps, qualify affected conclusions and never present partial coverage as full.
-- This summary owns the gaps and proposed examinations for each topic. If `work/EVIDENCE_GAPS.md` exists, use its relevant findings and link to them; otherwise record the gaps directly under the topic. Writing the summary does not create or update a separate gap document. A detailed evidence assessment remains a separate requested action.
+- This summary owns the gaps and proposed examinations for each topic. If the configured `Evidence gaps` path exists, use its relevant findings and link to them; otherwise record the gaps directly under the topic. Writing the summary does not create or update a separate gap document. A detailed evidence assessment remains a separate requested action.
 - Load `shared.source-references` before writing. Check claims against originals where Workflow's summary-reuse rule requires it. Existing medical documents are not updated automatically.
 - Record only the cited source versions through `editorlm-source-versions`. Do not copy the parent's approved-source scope, source-summary comments or classification progress/completion markers.
 - A change in the parent does not update the summary by itself: refresh affected topics, including topics whose conclusions depend on them, or report that the summary may be out of date.

@@ -30,6 +30,7 @@ import { getSourceFormat, isDirectTextSourcePath } from "../shared/sourceFormats
 import { loadEmbeddableSources } from "../embedding/projectCorpus.js";
 import { chunkApprovedScope, checkedEmbeddingSourceScopes } from "../embedding/scopedChunks.js";
 import { evidenceSelectionError, evidencePdfDiagnostic } from "./evidenceSelection.js";
+import { workDocumentPaths } from "../core/workDocumentPaths.js";
 import { readProjectSettings } from "../core/projectSettings.js";
 import { validateOcrLanguages } from "../core/languages.js";
 import { readSourceText, getSourceLineMetadata, correctDirectSourceText, type SourceLineMetadataRequest, type SourceTextRequest } from "../sources/sourceText.js";
@@ -705,10 +706,10 @@ export class ManagedToolService {
     }
     if (typeof renderOnly !== "boolean") throw new ManagedToolError("invalid_render_only", "render_only must be boolean.");
     if (renderOnly && output !== undefined) throw new ManagedToolError("invalid_render_only", "render_only accepts an existing DOCX without output; template is optional for validation.");
-    if (!renderOnly) await this.checkDeliveryInput(source);
-    const args = ["--source", this.workPath(source, renderOnly ? ".docx" : ".delivery.md"), "--open-in", openIn];
+    const documentStem = renderOnly ? undefined : await this.checkDeliveryInput(source);
+    const args = ["--source", this.workPath(source, renderOnly ? ".docx" : ".md"), "--open-in", openIn];
     if (renderOnly) args.push("--render-only");
-    if (output) args.push("--output", this.workPath(output, ".docx"));
+    if (!renderOnly) args.push("--output", this.workPath(output ?? `${documentStem}.docx`, ".docx"));
     if (template) args.push("--template", this.projectRelative(template));
     return this.run("finalize-word.py", args);
   }
@@ -726,10 +727,13 @@ export class ManagedToolService {
     return checkReferences(this.projectRoot, documents);
   }
 
-  private async checkDeliveryInput(source: string): Promise<void> {
-    const relative = this.workPath(source, ".delivery.md");
+  private async checkDeliveryInput(source: string): Promise<string> {
+    const artifact = (await readProjectSettings(this.projectRoot))?.artifact;
+    const suffix = workDocumentPaths(artifact).delivery.slice("work/<document-id>".length);
+    const relative = this.workPath(source, suffix);
     try { assertDeliveryMarkdown(await fs.readFile(await safeProjectFile(this.projectRoot, relative), "utf8")); }
     catch (error) { throw new ManagedToolError("invalid_delivery_input", String(error)); }
+    return relative.slice(0, -suffix.length);
   }
 
   async getRenderedPage(source: string, page: number | undefined, options: Record<string, unknown> = {}): Promise<RenderedSourcePage> {

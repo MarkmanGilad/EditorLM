@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import test from "node:test";
 
 test("installer adds only assistant-enabled settings to a new independent EditorLM profile", { skip: process.platform !== "win32" }, () => {
@@ -31,7 +32,7 @@ test("installer adds only assistant-enabled settings to a new independent Editor
       [IO.File]::WriteAllText($registry, $valid)
       Set-NewEditorLmProfileDefaults 'fixture'
       $result = Get-Content -Raw -LiteralPath $settings | ConvertFrom-Json
-      if ($result.PSObject.Properties['chat.disableAIFeatures'] -or @($result.PSObject.Properties).Count -ne 2 -or $result.'workbench.secondarySideBar.defaultVisibility' -ne 'hidden' -or $result.'workbench.startupEditor' -ne 'none') { throw 'Unexpected settings' }
+      if ($result.PSObject.Properties['chat.disableAIFeatures'] -or @($result.PSObject.Properties).Count -ne 3 -or $result.'editorlm.installationProfileId' -ne 'fresh-id' -or $result.'workbench.secondarySideBar.defaultVisibility' -ne 'hidden' -or $result.'workbench.startupEditor' -ne 'none') { throw 'Unexpected settings' }
       $existing = '// User-owned JSONC' + [Environment]::NewLine + '{"chat.disableAIFeatures":false,"editor.fontSize":20}'
       [IO.File]::WriteAllText($settings, $existing)
       Set-NewEditorLmProfileDefaults 'fixture'
@@ -82,4 +83,49 @@ test("installer prepares runtimes before opening the profile and skips Microsoft
   assert.match(source, /"--skip-welcome", "--skip-release-notes"/);
   const waiting = source.slice(source.indexOf('function Wait-EditorLmActivation'), source.indexOf('function Remove-LegacyProfileExtension'));
   assert.ok(waiting.indexOf('Get-Process -Name Code') > waiting.indexOf('while ([DateTime]::UtcNow'));
+});
+
+
+test("macOS fresh-profile defaults identify only the independent EditorLM profile and preserve existing files", async () => {
+  const source = await readFile("installer/macos/Install-EditorLM.command", "utf8");
+  const body = source.replace(/\r\n/g, "\n").split("<<'PROFILE_DEFAULTS'\n")[1]?.split("\nPROFILE_DEFAULTS")[0];
+  assert.ok(body);
+  const root = await mkdtemp(join(tmpdir(), "editorlm-mac-profile-"));
+  try {
+    await mkdir(join(root, "globalStorage"), { recursive: true });
+    await mkdir(join(root, "profiles", "fresh-id"), { recursive: true });
+    const settings = join(root, "profiles", "fresh-id", "settings.json");
+    const registry = join(root, "globalStorage", "storage.json");
+    const defaultSettings = join(root, "settings.json");
+    await writeFile(defaultSettings, '{"editor.fontSize":18}');
+    const run = () => {
+      const result = spawnSync(process.env.EDITORLM_TEST_SERVICE_PYTHON ?? "python", ["-c", body, root, "EditorLM"],
+        { encoding: "utf8", windowsHide: true, timeout: 10_000 });
+      assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    };
+    await writeFile(registry, JSON.stringify({ userDataProfiles: [{ name: "EditorLM", location: "fresh-id" }] }));
+    run();
+    assert.deepEqual(JSON.parse(await readFile(settings, "utf8")), {
+      "workbench.secondarySideBar.defaultVisibility": "hidden", "workbench.startupEditor": "none",
+      "editorlm.installationProfileId": "fresh-id",
+    });
+    const userSettings = '// user settings\n{"chat.disableAIFeatures":false}';
+    await writeFile(settings, userSettings);
+    run();
+    assert.equal(await readFile(settings, "utf8"), userSettings);
+    await rm(settings);
+    for (const profiles of [[], [{ name: "Work", location: "fresh-id" }],
+      [{ name: "EditorLM", location: "../outside" }],
+      [{ name: "EditorLM", location: "fresh-id", useDefaultFlags: { settings: true } }],
+      [{ name: "EditorLM", location: "fresh-id" }, { name: "EditorLM", location: "other" }]]) {
+      await writeFile(registry, JSON.stringify({ userDataProfiles: profiles }));
+      run();
+      await assert.rejects(readFile(settings), { code: "ENOENT" });
+    }
+    await writeFile(registry, "invalid");
+    run();
+    await assert.rejects(readFile(settings), { code: "ENOENT" });
+    assert.equal(await readFile(defaultSettings, "utf8"), '{"editor.fontSize":18}');
+    assert.match(source, /else\s+ensure_profile "\$VSCODE_APP" "\$CODE_COMMAND"\s+set_new_profile_defaults\s+fi/);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });

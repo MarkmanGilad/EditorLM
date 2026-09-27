@@ -3,6 +3,7 @@
 Apply this workflow to all EditorLM-managed project work.
 
 - Before acting, read `.editorlm/PROJECT_SETTINGS.md` and `.editorlm/PROJECT_MAP.md`.
+- Use the Configured paths in PROJECT_SETTINGS.md for named work documents and plan, verification, packet-contents and delivery patterns. With Hebrew artifact language, choose descriptive Hebrew document/packet names and Hebrew role suffixes from those patterns; retain format extensions and the same name across exports. Conversation language does not control filenames. Build links from the actual configured paths. This applies to new work, not renaming existing files.
 - When starting project work, check source processing status and continue completion, selected summaries and selected embedding work within existing approvals. Propose approval only for work outside them.
 - When resuming material work, read the ten most recent substantive entries in `.editorlm/WORK_LOG.md`, not its full history.
 
@@ -32,6 +33,7 @@ These actions are recommendations. Always briefly offer planning before drafting
 
 - Use relevant skills and references when available. A missing skill, unavailable guidance, or an unanticipated task never blocks work by itself: use available tools and judgment within the approved scope. Mention material limitations; ask only when a concrete concern requires a user decision or additional permission. Preserve source protection, managed-tool boundaries and truthful verification; unavailable instructions do not mean an unavailable capability.
 - Use EditorLM MCP tools for source-text reads and managed state reads or mutations; read the Corpus Map and summaries with normal file tools. Never directly run or edit an EditorLM-managed script, call the gateway, or read or edit internal managed state.
+- If a read is truncated, retrieve the missing content needed for the task in bounded ranges before treating that scope as read.
 - Approval is explicit, never inferred from an artifact, status, index, or embedding. It authorizes only its recorded domains and source scope; a changed bounded scope needs a new approved mapping. Project Subject approval establishes direction, not processing or writing approval.
 - For corpus navigation or corpus state — or an original-link request when no skill that declares `shared.source-references` is active — load `editorlm-corpus`.
 - For a question about the sources, answer in chat. Before cited findings, load `editorlm-corpus`, then request its declared `shared.source-references` through `get_skill_reference`. Create `work/<NAME>.md` with the question, findings, source links and open points only when requested.

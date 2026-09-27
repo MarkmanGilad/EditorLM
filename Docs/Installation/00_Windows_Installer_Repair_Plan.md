@@ -213,3 +213,11 @@ After project initialization, scan and register supported files already present 
 
 
 Release follow-up (24 September 2026): the owner requested packaging all pending changes. The estimated-progress implementation and its tests are included in published 2.5.20. Windows PowerShell checks and the full 922-pass release suite succeeded; a fresh native installer/Hyper-V run and timing calibration remain unperformed.
+
+### Agent installation guidance (24 September 2026)
+
+The clean Hyper-V test exposed confusing timing: the getting-started guide and sidebar guidance can be visible while selected Codex/Claude extensions are still installing. The guide now puts a prominent English/Hebrew notice before assistant instructions: wait for setup to finish, allow several minutes, and use EditorLM Settings to inspect progress or resolve errors. Panel opening is described as an attempt after setup, not a guarantee of provider sign-in readiness. This change adds guidance only; installation scheduling and panel-opening behavior are unchanged. Native slow-install confirmation remains pending.
+
+### Automatic Chat visibility correction (24 September 2026)
+
+The user confirmed setup had completed without signing into either agent, and that `Chat: Disable AI Features` was unchecked. Checking it manually hid only Chat and retained both agent tabs. Local VS Code implementation inspection showed extension hosts receive the default profile's global storage directory, invalidating the profile-specific storage-path assumption in `copilotDefault.ts`. Fixed with a fresh-install, profile-local identity setting in both platform installers and explicit-global-value validation against the profile registry. Existing user settings are preserved; no migration or backfill is implemented. Regression fixtures now use the real shared storage shape and cover missing/wrong identities, shared settings, explicit choices, and successful setup completion. Source/build validation passed; automatic native clean-install verification and packaging remain pending.

@@ -1,3 +1,4 @@
+import { agentHosts, agentHostIds, isAgentHostList, isAgentHost } from "../core/agentHosts.js";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs/promises";
 import { join, dirname } from "node:path";
@@ -146,14 +147,14 @@ export class CapabilityService {
 
   /** Trusted onboarding entry point. Agent requests cannot supply setup or consent. */
   async installSetup(ids: string[], selection: CapabilitySetupSelection, key: string, replace = false): Promise<CapabilityOperation> {
-    requireContract(selection.hosts.length > 0 && selection.hosts.length <= 2 && selection.hosts.every(host => host === "codex" || host === "claude-code"), "capability_provider_required");
-    requireContract(selection.hosts.every(host => ids.includes(`provider.${host}`)), "capability_provider_required");
+    requireContract(isAgentHostList(selection.hosts, { allowEmpty: false, duplicates: "allow", maxLength: agentHostIds.length }), "capability_provider_required");
+    requireContract(selection.hosts.every(host => ids.includes(agentHosts[host].providerId)), "capability_provider_required");
     const setup: CapabilitySetupSelection = { hosts: [...new Set(selection.hosts)], settings: {
       conversation: projectLanguage(selection.settings.conversation), artifact: projectLanguage(selection.settings.artifact),
       ocrLanguages: validateOcrLanguages(selection.settings.ocrLanguages ?? ["eng", "heb"]),
     } };
     if (replace) {
-      requireContract(ids.filter(id => id.startsWith("provider.")).every(id => setup.hosts.some(host => id === `provider.${host}`)), "capability_provider_required");
+      requireContract(ids.filter(id => id.startsWith("provider.")).every(id => setup.hosts.some(host => id === agentHosts[host].providerId)), "capability_provider_required");
       const settings = await fs.readFile(join(this.options.project, ".editorlm", "PROJECT_SETTINGS.md"), "utf8");
       setup.replace = { project: await readProjectCapabilities(this.options.project), settingsSha256: createHash("sha256").update(settings).digest("hex") };
     }
@@ -169,7 +170,7 @@ export class CapabilityService {
 
   private validateSettingsPlan(plan: ResolvedCapabilities, setup: CapabilitySetupSelection): void {
     requireContract(!setup.replace?.project.enabled["editorlm.core"] || plan.releases.some(release => release.id === "editorlm.core"), "capability_core_required");
-    requireContract(plan.releases.filter(release => release.category === "provider").every(release => setup.hosts.some(host => release.id === `provider.${host}`)), "capability_provider_selection_conflict");
+    requireContract(plan.releases.filter(release => release.category === "provider").every(release => setup.hosts.some(host => release.id === agentHosts[host].providerId)), "capability_provider_selection_conflict");
   }
 
   private async reconcileProject(plan: ResolvedCapabilities, operation: CapabilityOperation): Promise<void> {
@@ -206,7 +207,7 @@ export class CapabilityService {
       requireContract(state.hosts.length > 0 && !operation.pendingProviders?.length, "capability_provider_required");
       const failures: string[] = [];
       for (const host of state.hosts) {
-        const providerOperation = state.enabled[`provider.${host}`]?.operationId;
+        const providerOperation = state.enabled[agentHosts[host].providerId]?.operationId;
         try {
           requireContract(providerOperation && await this.options.isHostConfigured?.(host), "capability_setup_check_failed");
           this.setupChecks.set(host, { operationId: providerOperation, ready: true });
@@ -230,25 +231,25 @@ export class CapabilityService {
     requireContract(Object.entries(state.enabled).every(([id, enabled]) =>
       profile?.releases.some(release => release.id === id && release.version === enabled.version)), "capability_state_repair_required");
     const hosts = [...new Set([...state.hosts, ...(profile?.pendingProviders ?? [])])];
-    return hosts.map(host => { const provider = state.enabled[`provider.${host}`], checked = this.setupChecks.get(host); return { host, ready: Boolean(checked?.ready && checked.operationId === provider?.operationId), pending: profile?.pendingProviders?.includes(host) ?? false }; });
+    return hosts.map(host => { const provider = state.enabled[agentHosts[host].providerId], checked = this.setupChecks.get(host); return { host, ready: Boolean(checked?.ready && checked.operationId === provider?.operationId), pending: profile?.pendingProviders?.includes(host) ?? false }; });
   }
 
   async deselectPendingHost(operationId: string, host: AgentHost): Promise<string> {
-    requireContract(host === "codex" || host === "claude-code", "capability_provider_invalid");
+    requireContract(isAgentHost(host), "capability_provider_invalid");
     await this.manager.status(operationId);
     const profile = (await readInstalledState(this.options.root)).profiles[createHash("sha256").update(this.options.scope).digest("hex")];
     requireContract(profile?.lastOperationId && profile.pendingProviders?.includes(host), "capability_project_changed");
-    if ((await readProjectCapabilities(this.options.project)).enabled[`provider.${host}`]) {
+    if ((await readProjectCapabilities(this.options.project)).enabled[agentHosts[host].providerId]) {
       // A repair/update can fail for a previously enabled host. Use the normal
       // transactional disable path with its dependency/ownership/readiness gates.
-      const operation = await this.manager.install([{ id: `provider.${host}` }], createHash("sha256").update(`${operationId}:deselect:${host}`).digest("hex"), undefined, "disable");
+      const operation = await this.manager.install([{ id: agentHosts[host].providerId }], createHash("sha256").update(`${operationId}:deselect:${host}`).digest("hex"), undefined, "disable");
       return operation.operationId;
     }
     const committedId = profile.lastOperationId;
     await this.manager.deselectPending(committedId, host, async () => {
       const state = await readProjectCapabilities(this.options.project);
       requireContract(state.lastOperationId === committedId, "capability_project_changed");
-      requireContract(!state.enabled[`provider.${host}`], "capability_project_changed");
+      requireContract(!state.enabled[agentHosts[host].providerId], "capability_project_changed");
       const remaining = state.hosts.filter(item => item !== host);
       requireContract((await Promise.all(remaining.map(item => this.options.isHostConfigured?.(item).catch(() => false) ?? false))).some(Boolean), "capability_ready_provider_required");
       // Remove any partially written owned registration; keep the extension itself.
@@ -259,7 +260,7 @@ export class CapabilityService {
 
   private async prepareProject(plan: ResolvedCapabilities, operation: CapabilityOperation): Promise<void> {
     if (!operation.setup) return;
-    requireContract(operation.setup.hosts.every(host => plan.releases.some(release => release.id === `provider.${host}`)), "capability_provider_required");
+    requireContract(operation.setup.hosts.every(host => plan.releases.some(release => release.id === agentHosts[host].providerId)), "capability_provider_required");
     const before = await readProjectCapabilitiesOptional(this.options.project) ?? { schemaVersion: 1 as const, hosts: operation.setup.hosts, enabled: {}, pendingReload: false };
     const existing = await readProjectSettings(this.options.project);
     const settingsPath = existing ? await safeAssetTarget(this.options.project, ".editorlm/PROJECT_SETTINGS.md") : undefined;
@@ -359,7 +360,7 @@ export class CapabilityService {
     const ids = operation.requested.map(item => item.id);
     requireContract(!ids.includes("editorlm.core"), "capability_provider_required");
     const before = await readProjectCapabilities(this.options.project);
-    const removedHosts = before.hosts.filter(host => ids.includes(`provider.${host}`));
+    const removedHosts = before.hosts.filter(host => ids.includes(agentHosts[host].providerId));
     const remaining = before.hosts.filter(host => !removedHosts.includes(host));
     requireContract(remaining.length > 0, "capability_provider_required");
     const installed = await this.installed();

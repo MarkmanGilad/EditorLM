@@ -1,3 +1,5 @@
+import { connectionNoticeFromRouter } from "./agentConnectionNotice.js";
+import { agentHosts, agentHostIds, defaultAgentHost, distinctAssetHosts } from "../core/agentHosts.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
@@ -8,7 +10,9 @@ import { readProjectCapabilities, writeProjectCapabilities, capabilityMapSection
 import { syncUserSkillEnvelopes } from "./userSkills.js";
 import { validateCoreSkillDeclaration } from "./coreSkillDeclaration.js";
 
-const MEDICAL_EVIDENCE_INDEX = "work/MEDICAL_EVIDENCE.md";
+import { readProjectSettings } from "../core/projectSettings.js";
+import { workDocumentPaths } from "../core/workDocumentPaths.js";
+import type { ProjectLanguage } from "../core/languages.js";
 
 const assetRoot = path.join(__dirname, "..", "..", "..", "resources", "project-shell");
 const managedToolAssets = [
@@ -53,9 +57,13 @@ export async function refreshManagedProjectAssets(
   await replaceManagedSkillsWithEnvelopes(projectRoot, layoutVersion, options.rollbackUninstalledCore);
   await syncUserSkillEnvelopes(projectRoot, capabilities.hosts);
   const baseRouter = renderManagedAsset(await fs.readFile(path.join(assetRoot, "AGENTS.md"), "utf8"), layoutVersion);
-  await syncRouter(projectRoot, "codex", capabilities.hosts.includes("codex") ? baseRouter : undefined);
-  await syncRouter(projectRoot, "claude", capabilities.hosts.includes("claude-code") ? baseRouter.replaceAll("AGENTS.md", "CLAUDE.md").replaceAll(".agents/skills", ".claude/skills") : undefined);
-  await copyRenderedAsset(path.join(assetRoot, "PROJECT_MAP.md"), path.join(projectRoot, ".editorlm", "PROJECT_MAP.md"), layoutVersion);
+  for (const host of distinctAssetHosts(agentHostIds, "routerFile")) {
+    const data = agentHosts[host];
+    const selected = capabilities.hosts.some(candidate => agentHosts[candidate].routerFile === data.routerFile);
+    await syncRouter(projectRoot, host, (selected
+      ? baseRouter.replaceAll(agentHosts[defaultAgentHost].routerFile, data.routerFile).replaceAll(agentHosts[defaultAgentHost].skillsDir, data.skillsDir) : connectionNoticeFromRouter(baseRouter)), !selected);
+  }
+  await copyRenderedAsset(path.join(assetRoot, "PROJECT_MAP.md"), path.join(projectRoot, ".editorlm", "PROJECT_MAP.md"), layoutVersion, projectRoot);
   await refreshManagedProjectMap(projectRoot, layoutVersion);
   await fs.rm(path.join(projectRoot, ".editorlm", "tools", "README.md"), { force: true });
 }
@@ -65,6 +73,7 @@ export async function refreshManagedProjectMap(projectRoot: string, layoutVersio
     path.join(assetRoot, "PROJECT_MAP.md"),
     path.join(projectRoot, ".editorlm", "PROJECT_MAP.md"),
     layoutVersion,
+    projectRoot,
   );
   const target = path.join(projectRoot, ".editorlm", "PROJECT_MAP.md");
   await fs.appendFile(target, capabilityMapSection(await readProjectCapabilities(projectRoot)), "utf8");
@@ -103,7 +112,6 @@ interface ManagedSkillEnvelopeManifest { schemaVersion: 1 | 2; envelopeFormatVer
 
 async function replaceManagedSkillsWithEnvelopes(projectRoot: string, layoutVersion: ProjectLayoutVersion, rollbackUninstalledCore = false): Promise<void> {
   const sourceRoot = path.join(assetRoot, "skills", "stubs");
-  const targetRoot = path.join(projectRoot, ".agents", "skills");
   const manifestPath = path.join(projectRoot, ".editorlm", "state", "managed-skill-stubs.json");
   const previous = await readManagedSkillManifest(manifestPath);
   const capabilities = await readProjectCapabilities(projectRoot);
@@ -119,18 +127,18 @@ async function replaceManagedSkillsWithEnvelopes(projectRoot: string, layoutVers
   const sourceEntries = allSourceEntries.filter(entry => declaredCore.has(`editorlm-${entry.name}`));
   const next: Array<ManagedSkillEnvelopeRecord & { content: string; absolutePath: string }> = [];
 
-  for (const host of capabilities.hosts) for (const entry of sourceEntries) {
+  for (const host of distinctAssetHosts(capabilities.hosts, "skillsDir")) for (const entry of sourceEntries) {
     const content = renderManagedAsset(await fs.readFile(path.join(sourceRoot, entry.name, "SKILL.md"), "utf8"), layoutVersion);
     const name = `editorlm-${entry.name}`;
-    const relativePath = `${host === "codex" ? ".agents" : ".claude"}/skills/${name}/SKILL.md`;
+    const relativePath = `${agentHosts[host].skillsDir}/${name}/SKILL.md`;
     const absolutePath = path.join(projectRoot, ...relativePath.split("/"));
     const packageId = entry.name.startsWith("medical-") ? medicalCapabilityId : "editorlm.core";
     next.push({ name, host, packageId, releaseVersion: capabilities.enabled[packageId]?.version ?? "1.0.0", path: relativePath, sha256: sha256(content), content, absolutePath });
   }
 
-  for (const host of capabilities.hosts) for (const [packageId, release] of Object.entries(capabilities.enabled)) {
+  for (const host of distinctAssetHosts(capabilities.hosts, "skillsDir")) for (const [packageId, release] of Object.entries(capabilities.enabled)) {
     for (const skill of release.skills ?? []) {
-      const relativePath = `${host === "codex" ? ".agents" : ".claude"}/skills/${skill.name}/SKILL.md`;
+      const relativePath = `${agentHosts[host].skillsDir}/${skill.name}/SKILL.md`;
       const bundled = next.find(item => item.path === relativePath);
       // Core metadata also lists the shipped native envelopes. Keep their full
       // activation body rather than registering the same skill a second time.
@@ -164,7 +172,7 @@ async function replaceManagedSkillsWithEnvelopes(projectRoot: string, layoutVers
     await fs.rm(absolutePath, { force: true }); // Never remove user additions beside a managed SKILL.md.
   }
 
-  for (const hostRoot of [targetRoot, path.join(projectRoot, ".claude", "skills")]) {
+  for (const hostRoot of agentHostIds.map(host => path.join(projectRoot, agentHosts[host].skillsDir))) {
     for (const entry of await fs.readdir(hostRoot, { withFileTypes: true }).catch(() => [])) {
       if (!entry.isDirectory() || !/^editorlm-[a-z0-9-]+$/.test(entry.name)) continue;
       const relativePath = path.relative(projectRoot, path.join(hostRoot, entry.name, "SKILL.md")).replaceAll("\\", "/");
@@ -185,12 +193,16 @@ async function replaceManagedSkillsWithEnvelopes(projectRoot: string, layoutVers
   await fs.rm(path.join(projectRoot, ".editorlm", "skills", "defaults"), { recursive: true, force: true });
 }
 
-async function syncRouter(projectRoot: string, kind: "codex" | "claude", content?: string): Promise<void> {
-  const target = path.join(projectRoot, kind === "codex" ? "AGENTS.md" : "CLAUDE.md");
+async function syncRouter(projectRoot: string, host: AgentHost, content?: string, noticeOnly = false): Promise<void> {
+  const { routerKind: kind, routerFile } = agentHosts[host];
+  const target = path.join(projectRoot, routerFile);
   const receipt = path.join(projectRoot, ".editorlm", "state", `${kind}-router.sha256`);
   const current = await readTextIfPresent(target), owned = await readTextIfPresent(receipt);
   if (content !== undefined) {
-    if (current !== undefined && sha256(current) !== owned && current !== content) throw new Error(`${kind}_router_collision`);
+    if (current !== undefined && sha256(current) !== owned && current !== content) {
+      if (noticeOnly) return; // Foreign/user-edited routers are preserved; the notice is best effort.
+      throw new Error(`${kind}_router_collision`);
+    }
     await atomicWrite(target, content);
     await atomicWrite(receipt, sha256(content));
     return;
@@ -222,31 +234,37 @@ async function readTextIfPresent(filePath: string): Promise<string | undefined> 
 }
 
 function isManagedEnvelopePath(relativePath: string): boolean {
-  return /^\.(agents|claude)\/skills\/editorlm-[a-z0-9-]+\/SKILL\.md$/.test(relativePath);
+  return agentHostIds.some(host => {
+    const prefix = `${agentHosts[host].skillsDir}/`;
+    return relativePath.startsWith(prefix) && /^editorlm-[a-z0-9-]+\/SKILL\.md$/.test(relativePath.slice(prefix.length));
+  });
 }
 
 function sha256(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
 }
 
-async function copyRenderedAsset(source: string, target: string, layoutVersion: ProjectLayoutVersion): Promise<void> {
-  const rendered = renderManagedAsset(await fs.readFile(source, "utf8"), layoutVersion);
+async function copyRenderedAsset(source: string, target: string, layoutVersion: ProjectLayoutVersion, projectRoot: string): Promise<void> {
+  const artifact = (await readProjectSettings(projectRoot))?.artifact ?? "English";
+  const rendered = renderManagedAsset(await fs.readFile(source, "utf8"), layoutVersion, artifact);
   await fs.mkdir(path.dirname(target), { recursive: true });
   await fs.writeFile(target, rendered, "utf8");
 }
 
-export function renderManagedAsset(content: string, layoutVersion: ProjectLayoutVersion): string {
-  content = content.replaceAll("{{MEDICAL_EVIDENCE_INDEX}}", MEDICAL_EVIDENCE_INDEX);
+export function renderManagedAsset(content: string, layoutVersion: ProjectLayoutVersion, artifact: ProjectLanguage = "English"): string {
+  const work = workDocumentPaths(artifact);
+  content = content.replaceAll("{{MEDICAL_EVIDENCE_INDEX}}", work.medicalEvidence)
+    .replaceAll("{{MEDICAL_SUMMARY_PATH}}", work.medicalSummary);
   const layout = layoutVersion === 2
     ? {
-        PROJECT_SUBJECT_PATH: "work/PROJECT_SUBJECT.md",
-        PROJECT_SUBJECT_LINK: "../work/PROJECT_SUBJECT.md",
-        PLAN_PATH: "work/<document-id>.PLAN.md",
-        PLAN_LINK: "../work/<document-id>.PLAN.md",
-        VERIFICATION_PATH: "work/<document-id>.VERIFICATION.md",
-        VERIFICATION_LINK: "../work/<document-id>.VERIFICATION.md",
-        EVIDENCE_GAPS_LINK: "../work/EVIDENCE_GAPS.md",
-        UNREADABLE_PAGES_LINK: "../work/UNREADABLE_PAGES.md",
+        PROJECT_SUBJECT_PATH: work.subject,
+        PROJECT_SUBJECT_LINK: encodeURI(`../${work.subject}`),
+        PLAN_PATH: work.plan,
+        PLAN_LINK: encodeURI(`../${work.plan}`),
+        VERIFICATION_PATH: work.verification,
+        VERIFICATION_LINK: encodeURI(`../${work.verification}`),
+        EVIDENCE_GAPS_LINK: encodeURI(`../${work.evidenceGaps}`),
+        UNREADABLE_PAGES_LINK: encodeURI(`../${work.unreadablePages}`),
         EDITABLE_OUTPUT_FOLDER: "work",
         FINAL_OUTPUT_FOLDER: "work",
         STARTER_LINK: "../sources/starter/",

@@ -1,3 +1,5 @@
+import { copilotAgentHost } from "../core/agentHosts.js";
+import { unhandledAgentHost } from "../core/agentHosts.js";
 import { spawn } from "node:child_process";
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
@@ -14,24 +16,34 @@ export interface McpSetupCheck {
   configPath: string;
   medical: boolean;
   timeoutMs?: number;
+  verifyNativeRegistration?: () => Promise<boolean>;
 }
 
 /** Read back registration, then probe only the trusted EditorLM runtime. Never run a command read from config. */
 export async function verifyInstalledHostSetup(host: AgentHost, options: McpSetupCheck): Promise<void> {
   const fail = (reason: string) => Error(`setup_check:${host}:${reason}`);
-  let content: string;
+  let content = "";
   try {
-    content = await fs.readFile(options.configPath, "utf8");
-    if (host === "codex") {
+    if (host !== copilotAgentHost) content = await fs.readFile(options.configPath, "utf8");
+    switch (host) {
+    case "codex": {
       // Shared Codex registration can include the medical permission for another project.
       const section = ownedCodexSection(content);
       const expected = (medical: boolean) => addEditorLmMcpSection("", options.command, options.server, options.registry, medical).trim();
       if (section !== expected(options.medical) && (options.medical || section !== expected(true))) throw fail("configuration");
-    } else {
+      break;
+    }
+    case "claude-code": {
       const expected = claudeMcpRegistration(options.command, options.server, options.registry, options.project);
       if (!JSON.parse(content)?.mcpServers?.editorlm) throw fail("configuration");
       // Pure comparison through the ownership guard, without writing the returned content.
       updateClaudeMcpConfig(content, expected);
+      break;
+    }
+    case copilotAgentHost:
+      if (!await options.verifyNativeRegistration?.()) throw fail("configuration");
+      break;
+    default: unhandledAgentHost(host);
     }
   } catch { throw fail("configuration"); }
   try { await fs.access(options.command); await fs.access(options.server); }
@@ -42,7 +54,9 @@ export async function verifyInstalledHostSetup(host: AgentHost, options: McpSetu
     throw fail(reason);
   }
   // Refuse success if another installation edited the registration during the probe.
-  if (await fs.readFile(options.configPath, "utf8") !== content) throw fail("configuration");
+  if (host === copilotAgentHost) {
+    if (!await options.verifyNativeRegistration?.()) throw fail("configuration");
+  } else if (await fs.readFile(options.configPath, "utf8") !== content) throw fail("configuration");
 }
 
 /** Local stdio only: no assistant login, provider request, tool execution, or readiness receipt. */

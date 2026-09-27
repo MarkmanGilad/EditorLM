@@ -1,3 +1,4 @@
+import { agentHosts } from "../core/agentHosts.js";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join, sep } from "node:path";
@@ -139,7 +140,14 @@ export class CapabilityManager {
   async resume(operationId: string): Promise<CapabilityOperation> {
     const operation = await this.status(operationId);
     if (operation.replacementOperationId) return this.resume(operation.replacementOperationId);
-    if (this.running.has(operationId) || ["completed", "cancelled", "awaiting_host_reload"].includes(operation.state)) return operation;
+    const active = this.running.get(operationId);
+    if (active && operation.state === "failed") {
+      // The failed journal can be visible while execute is still releasing its lock.
+      // Preserve the requested retry, then re-read state after cleanup completes.
+      await active;
+      return this.resume(operationId);
+    }
+    if (active || ["completed", "cancelled", "awaiting_host_reload"].includes(operation.state)) return operation;
     // A partial commit is durable. Retry in a NEW transaction so rollback can
     // never restore the pre-install baseline over the successful first host.
     const profile = (await readInstalledState(this.options.root)).profiles[digestString(this.options.scope)];
@@ -180,7 +188,7 @@ export class CapabilityManager {
     } finally { await recovery.release(); }
     if (pending?.length) {
       const retryKey = digest({ operationId, pending: [...pending].sort() });
-      const retry = await this.install(pending.map(host => ({ id: `provider.${host}` })), retryKey, undefined, undefined, operationId);
+      const retry = await this.install(pending.map(host => ({ id: agentHosts[host].providerId })), retryKey, undefined, undefined, operationId);
       operation.replacementOperationId = retry.operationId;
       await this.save(operation);
       return retry;
@@ -254,8 +262,8 @@ export class CapabilityManager {
         // Do not let an unrelated package change silently discard an unresolved
         // selected provider. Resolve it through retry or explicit deselection.
         requireContract(operation.mode === "disable"
-          ? operation.requested.every(item => committed.pendingProviders!.some(host => item.id === `provider.${host}`))
-          : operation.requested.length === committed.pendingProviders.length && committed.pendingProviders.every(host => operation.requested.some(item => item.id === `provider.${host}`)), "provider_installation_pending");
+          ? operation.requested.every(item => committed.pendingProviders!.some(host => item.id === agentHosts[host].providerId))
+          : operation.requested.length === committed.pendingProviders.length && committed.pendingProviders.every(host => operation.requested.some(item => item.id === agentHosts[host].providerId)), "provider_installation_pending");
       }
       // Recovery itself changes state, so it must hold the same installation lock.
       if (operation.state === "applying" || operation.externalEffects?.includes("managed-rollback-requires-repair")) {
@@ -282,7 +290,7 @@ export class CapabilityManager {
           await this.save(operation);
         });
         operation.externalEffects = result.externalEffects;
-        operation.pendingProviders = committed?.pendingProviders?.filter(host => !operation.requested.some(item => item.id === `provider.${host}`));
+        operation.pendingProviders = committed?.pendingProviders?.filter(host => !operation.requested.some(item => item.id === agentHosts[host].providerId));
         if (!result.cancelled) await commitInstalledState(this.options.root, this.options.scope, [], true, operation.operationId, operation.pendingProviders);
         operation.state = result.cancelled ? "cancelled" : operation.pendingProviders?.length ? "failed" : "awaiting_host_reload";
         if (!result.cancelled && operation.pendingProviders?.length) operation.error = "provider_installation_pending";

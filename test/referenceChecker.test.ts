@@ -356,3 +356,18 @@ test("medical progress validates citations without advancing or declaring covera
     assert.deepEqual((await check(root, original, document)).map(f => f.status), ["stale"]);
   } finally { await fs.rm(root, {recursive: true, force: true}); }
 });
+
+
+test("Hebrew medical evidence filename retains progress-version validation and supports local links", async () => {
+  const root = await fixture();
+  try {
+    await writeProjectSettings(root, { layoutVersion: 2, conversation: "English", artifact: "Hebrew" });
+    const { version } = await readSourceText(root, source);
+    const document = "work/ראיות רפואיות.md";
+    const progress = (value: unknown) => `## Approved scope\n\n- \`${source}\`\n\n<!-- editorlm-medical-progress: ${JSON.stringify({ source, version: value, throughLine: 1 })} -->\n[${source}#L2]`;
+    assert.deepEqual((await check(root, progress(version), document)).map(f => f.status), ["valid"]);
+    assert.ok((await check(root, progress({ ...version, versionId: "v999999" }), document)).some(f => f.status === "stale"));
+    const local = await check(root, `[medical](./${encodeURIComponent("ראיות רפואיות.md")})`, "work/סיכום רפואי.md");
+    assert.deepEqual(local.map(f => f.status), ["valid"]);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});

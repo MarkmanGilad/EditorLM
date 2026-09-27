@@ -1,3 +1,4 @@
+import { defaultAgentHost, type AgentHost } from "../core/agentHosts.js";
 import * as fs from "node:fs/promises";
 import * as net from "node:net";
 import * as path from "node:path";
@@ -29,7 +30,7 @@ interface BridgeResponse {
 class BridgeConnectionUnavailableError extends EmbeddingBridgeError {}
 
 export class LocalExtensionBridgeClient implements EmbeddingBridge {
-  constructor(private readonly registryPath: string, private readonly host: "codex" | "claude-code" = "codex") {}
+  constructor(private readonly registryPath: string, private readonly host: AgentHost = defaultAgentHost) {}
 
   async extractLawProvision(projectRoot: string, request: import("../impairmentSchedule/sourceExtractor.js").LawSourceRequest): Promise<import("../impairmentSchedule/sourceExtractor.js").ExtractedLawProvision> {
     return this.request(projectRoot, "extract_law_provision", request) as Promise<import("../impairmentSchedule/sourceExtractor.js").ExtractedLawProvision>;

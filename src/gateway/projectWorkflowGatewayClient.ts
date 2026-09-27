@@ -1,3 +1,4 @@
+import { defaultAgentHost } from "../core/agentHosts.js";
 import { trustedServiceUrl, transportOptions, requireFreshManagedBody, managedProjectContext, requireReturnedContextWithDrops, type ManagedProjectContext } from "./transportPolicy.js";
 import { managedContentFetch, managedContentJson } from "./managedServiceTransport.js";
 import { createHash } from "node:crypto";
@@ -61,7 +62,7 @@ export class ProjectWorkflowGatewayClient {
 function validateRequest(value: ProjectWorkflowGatewayRequest): ProjectWorkflowGatewayRequest {
   if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(value.clientVersion)) throw new Error("Invalid EditorLM client version.");
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value.requestId)) throw new Error("Invalid EditorLM project-workflow request ID.");
-  return { ...value, host: value.host ?? "codex", capabilities: value.capabilities ?? [] };
+  return { ...value, host: value.host ?? defaultAgentHost, capabilities: value.capabilities ?? [] };
 }
 
 function validateResponse(value: unknown, request: ProjectWorkflowGatewayRequest): ProjectWorkflowGatewayResult {

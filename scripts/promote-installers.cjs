@@ -69,6 +69,8 @@ async function main() {
     expected.push(verifyCapabilityRelease(await readJson(`gateway/skill-service/capability-releases/${entry.name}/${latest}/envelope.json`), keys));
   }
   resolveCapabilityReleases(expected.map(({ id, version }) => ({ id, version })), expected, { clientVersion: version, os: 'win32', arch: 'x64' });
+  const copilot = expected.find(release => release.id === 'provider.github-copilot');
+  assert.ok(copilot && copilot.targets.every(target => target.os === 'win32'), 'Copilot requires a signed Windows-only package.');
   for (const arch of ['arm64', 'x64']) {
     resolveCapabilityReleases(['editorlm.core', 'provider.codex', 'provider.claude-code'].map(id => {
       const release = expected.find(item => item.id === id);

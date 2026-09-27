@@ -575,3 +575,9 @@ Uncertain embedding settlement is never described with a no-charge promise; its 
 - Treat deployments, activation flags, grants, credential rotation, capability publication and production database actions as separately approved operations recorded with a reason and a stable action ID.
 
 Owner test reset update, 22 September 2026: the user designated `markman.gilad@gmail.com` as the dedicated test identity. The operator script now permits only that address and rejects the former administrator address. Read-only inspection confirmed an unused, unpaid, non-admin account; the rollback-only rehearsal passed, then the requested reset completed. Independent cleanup checks confirmed no Auth identity, no account-web records, zero net credits and no pending Auth cleanup; accounting history remains. Future resets require the newly registered UUID and fresh eligibility checks. The Sandbox launcher never resets server accounts.
+
+## Copilot candidate — not released
+
+The request host contract now includes github-copilot. A locally signed Windows-only provider candidate depends on the existing core; the targeted catalog SQL and normal package-publication SQL are review artifacts, not production changes. Historical migration/reset chains must not be applied. Separate owner approval remains required for production SQL.
+
+[Implementation status and evidence](../Copilot/04_Copilot_Implementation_Verification_HE.md).

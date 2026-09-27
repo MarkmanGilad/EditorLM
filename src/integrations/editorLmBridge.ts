@@ -1,3 +1,4 @@
+import { agentHosts, isAgentHost, parseAgentHost, type AgentHost } from "../core/agentHosts.js";
 import { EmbeddingBridgeError, type EmbeddingBridge } from "../embedding/embeddingService.js";
 import { randomBytes } from "node:crypto";
 import { recordAgentReadiness } from "../core/agentReadiness.js";
@@ -22,7 +23,7 @@ import { publicError, fallbackErrorDiagnostic } from "../shared/publicError.js";
 import { managedReadOperation, managedReadSignal, withManagedReadDeadline } from "../gateway/managedReadDeadline.js";
 
 interface BridgeRequest {
-  host?: "codex" | "claude-code";
+  host?: AgentHost;
   secret?: string;
   projectRoot?: string;
   method?: string;
@@ -131,7 +132,7 @@ async function handleBridgeLine(line: string, secret: string, accountService: Ed
     return readProjectCapabilities(workspace);
   }
   const selectedHosts = (await readProjectCapabilities(workspace)).hosts;
-  if ((request.host !== "codex" && request.host !== "claude-code") || !selectedHosts.includes(request.host)) {
+  if (!isAgentHost(request.host) || !selectedHosts.includes(request.host)) {
     throw codedError("capability_provider_not_enabled", "This agent is not enabled for this project. Use EditorLM: Manage Capabilities.");
   }
   const operation = managedReadOperation(request.method);
@@ -201,8 +202,8 @@ async function handleWorkspaceBridgeRequest(request: BridgeRequest, workspace: s
       });
     }
     const result = await client.getSkill(skillRequest);
-    if (request.host === "codex" || request.host === "claude-code") {
-      const operationId = (await readProjectCapabilities(workspace)).enabled[`provider.${request.host}`]?.operationId;
+    if (isAgentHost(request.host)) {
+      const operationId = (await readProjectCapabilities(workspace)).enabled[agentHosts[request.host].providerId]?.operationId;
       managedReadSignal()?.throwIfAborted();
       if (operationId) await recordAgentReadiness(path.join(editorLmApplicationDataRoot(), "EditorLM", "agent-readiness"), workspace, request.host, String(params.name), operationId);
     }
@@ -216,7 +217,7 @@ async function handleWorkspaceBridgeRequest(request: BridgeRequest, workspace: s
     const client = new ProjectWorkflowGatewayClient({ serviceUrl, sessionProvider: accountService });
     const params = request.params ?? {};
     return client.getProjectWorkflow({
-      host: request.host === "claude-code" ? "claude-code" : "codex",
+      host: parseAgentHost(request.host, "capability_provider_not_enabled"),
       capabilities: Object.entries((await readProjectCapabilities(workspace)).enabled).map(([id, entry]) => ({ id, version: entry.version })),
       clientVersion: requiredBridgeString(params.clientVersion, "clientVersion"),
       requestId: requiredBridgeString(params.requestId, "requestId"),

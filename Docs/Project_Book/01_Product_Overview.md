@@ -222,3 +222,9 @@ The product description above is reflected in these current files; later chapter
 | `gateway/supabase/functions/embedding-gateway/` | Implement the only provider-facing source-text boundary: authenticated, metered embedding calls with no project store. |
 
 See [Chapter 2](02_User_Workflow.md) for the end-to-end workflow, [Chapter 3](03_Technical_Architecture_and_Repository.md) for the architecture, and [Chapters 5–8](05_VS_Code_Extension.md) and the [Chapter 10](10_File_Catalog.md) catalog before modifying any of these implementation areas.
+
+## Copilot candidate — not released
+
+The local implementation adds optional GitHub Copilot as an experimental third host on Windows. EditorLM does not choose or recommend a model; production availability still depends on native acceptance and service publication.
+
+[Implementation status and evidence](../Copilot/04_Copilot_Implementation_Verification_HE.md).

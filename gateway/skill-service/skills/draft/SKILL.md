@@ -7,7 +7,7 @@ description: Write, revise, expand, or restructure a source-grounded document. U
 
 ## Working document
 
-Write the document as Markdown at `work/<document-id>.md` with a descriptive name; never `DRAFT.md`. When revising, keep the existing name. An optional plan (`work/<document-id>.PLAN.md`), any requested verification report and every export share the same `<document-id>`. Write what the user requested. The current request prevails over any existing plan; do not create or update a plan merely to draft or revise the document. If a material writing decision is unclear, ask one focused question instead of deciding for the user.
+Write the document as Markdown at `work/<document-id>.md` with a descriptive name; never `DRAFT.md`. When revising, keep the existing name. An optional plan (the configured `Plan` path pattern), any requested verification report and every export share the same `<document-id>`. Write what the user requested. The current request prevails over any existing plan; do not create or update a plan merely to draft or revise the document. If a material writing decision is unclear, ask one focused question instead of deciding for the user.
 
 ## Offer planning before writing
 
@@ -23,7 +23,7 @@ Always briefly recommend planning before drafting, unless it has already been of
 - Read a starter or example from `sources/` only when the user chose it; preserve the requested structure and style, and never copy its content or cite it as evidence.
 - Load `editorlm-corpus`. Use the registered sources and descriptions in `.editorlm/knowledge/corpus/CORPUS_MAP.md` to locate relevant canonical passages through the managed source tools. If a current, relevant summary exists, use its headings, content and links under Workflow's evidence-use rule.
 - Read what the requested part needs, not every source or summary.
-- Existing `work/` documents (project subject, plan, `EVIDENCE_GAPS.md`, medical documents such as `MEDICAL_EVIDENCE.md` and `MEDICAL_SUMMARY.md`, research answers, any other) organize evidence already found and point to its sources; cite the original passage, not the work document.
+- Existing `work/` documents (project subject, plan, the evidence-gap document, medical documents such as the medical classification document and the integrated medical summary, research answers, any other) organize evidence already found and point to its sources; cite the original passage, not the work document.
 - Read canonical text in bounded ranges suited to the evidence needed for the requested part.
 - `semantic_search_sources` may be used on the indexed scope; finding nothing does not prove that evidence is absent.
 - If a current, relevant summary exists, its supported facts and figures may be reused under Workflow's evidence-use rule. Exact quotations require checked wording and source locations; search results alone do not support claims.

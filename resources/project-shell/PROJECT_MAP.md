@@ -15,14 +15,14 @@
 
 ## Work
 
-- Plans: `work/<document-id>.PLAN.md` — only for explicitly requested or approved planning; optional for drafting; each names its target document.
+- Plans: `{{PLAN_PATH}}` — only for explicitly requested or approved planning; optional for drafting; each names its target document.
 - [Starter documents]({{STARTER_LINK}}) — protected starting documents; not evidence
 - [Examples]({{EXAMPLES_LINK}}) — result examples; not evidence
 - [User templates]({{USER_TEMPLATES_LINK}}) — user-owned formatting templates; not evidence
 - [Work]({{WORK_LINK}}) — user-facing editable and generated documents
-- Verification: `work/<document-id>.VERIFICATION.md` — only for a requested full review.
+- Verification: `{{VERIFICATION_PATH}}` — only for a requested full review.
 - `{{MEDICAL_EVIDENCE_INDEX}}` — visible medical evidence index, created on first approved medical use; classification owns scope and coverage.
-- `work/MEDICAL_SUMMARY.md` — combined medical summary by topic, created after approved classification unless the user requests otherwise. Use current supported passages, qualify material gaps, and preserve the approved scope and truthful coverage status.
+- `{{MEDICAL_SUMMARY_PATH}}` — combined medical summary by topic, created after approved classification unless the user requests otherwise. Use current supported passages, qualify material gaps, and preserve the approved scope and truthful coverage status.
 - [Evidence gaps]({{EVIDENCE_GAPS_LINK}}) — created when assessment identifies material gaps; contains open gaps only
 - [Unclear source pages]({{UNREADABLE_PAGES_LINK}}) — created for unresolved source material
 - [Built-in document templates](templates/defaults/) — EditorLM-managed formatting templates

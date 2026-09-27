@@ -320,6 +320,7 @@ async function writeWorkspaceSettings(rootPath: string, visibility: "clean" | "p
     return [pattern, typeof editor === "string" ? replacements[editor] ?? editor : editor];
   }));
   const editorAssociations = {
+    "*.msg": "emailReader.msg",
     "*.md": "editorlm-rtf-markdown-editor.editor",
     "*.markdown": "editorlm-rtf-markdown-editor.editor",
     "*.pdf": "editorlm.pdfView",

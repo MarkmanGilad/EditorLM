@@ -19,7 +19,7 @@ const publicMessages: Record<string, string> = {
   workspace_mismatch: "This EditorLM connection belongs to a different project.",
   multi_root_workspace_unsupported: "Open each EditorLM project in its own VS Code window.",
   workspace_trust_required: "Trust this project before using EditorLM tools.",
-  capability_provider_not_enabled: "This agent is not enabled for this project. Open EditorLM setup.",
+  capability_provider_not_enabled: "This agent is not connected to EditorLM in this project. You can work with it directly, but EditorLM tools and managed skills are unavailable. Open EditorLM settings and select this agent to connect it.",
   capability_project_not_configured: "This folder is not configured for EditorLM. Open setup.",
   capability_state_repair_required: "The project capability state is damaged or inconsistent. Open setup and run Repair.",
   usage_consent_required: "Complete the EditorLM installation acknowledgements before using this tool.",

@@ -21,6 +21,6 @@ for file in envelopes:
         with open_release_asset(root, release["id"], release["version"], asset):
             count += 1
     assert not os.access(file, os.W_OK), "Release storage must be read-only"
-assert {"editorlm.core", "provider.codex", "provider.claude-code", "medical.il-disability", "ocr.fra"} <= capability_ids
+assert {"editorlm.core", "provider.codex", "provider.claude-code", "provider.github-copilot", "medical.il-disability", "ocr.fra"} <= capability_ids
 assert TestClient(app).get("/healthz").json()["status"] == "ok"
 print(f"Non-root/read-only container health and {count} declared asset hashes passed")

@@ -1,3 +1,4 @@
+import { isAgentHost, type AgentHost } from "./agentHosts.js";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -7,7 +8,7 @@ export interface EditorLmUsageConsent {
   schemaVersion: 3;
   localToolsAccepted: true;
   editorLmTokenCostsAccepted: true;
-  hosts: Partial<Record<"codex" | "claude-code", { accountAndToolsAccepted: true }>>;
+  hosts: Partial<Record<AgentHost, { accountAndToolsAccepted: true }>>;
 }
 
 export function editorLmApplicationDataRoot(
@@ -52,15 +53,15 @@ export async function acceptUsageConsent(consentPath = defaultUsageConsentPath()
   await rename(temporaryPath, consentPath);
 }
 
-export async function missingHostConsent(hosts: ("codex" | "claude-code")[], consentPath = defaultUsageConsentPath()): Promise<("codex" | "claude-code")[]> {
+export async function missingHostConsent(hosts: (AgentHost)[], consentPath = defaultUsageConsentPath()): Promise<(AgentHost)[]> {
   if (!await hasUsageConsent(consentPath)) return hosts;
   const value = JSON.parse(await readFile(consentPath, "utf8")) as EditorLmUsageConsent;
   return hosts.filter(host => value.hosts[host]?.accountAndToolsAccepted !== true);
 }
 
 /** Only called after trusted UI confirmation of these specific hosts. */
-export async function acceptHostConsent(hosts: ("codex" | "claude-code")[], consentPath = defaultUsageConsentPath()): Promise<void> {
-  if (!await hasUsageConsent(consentPath) || hosts.some(host => host !== "codex" && host !== "claude-code")) throw Error("capability_consent_required");
+export async function acceptHostConsent(hosts: (AgentHost)[], consentPath = defaultUsageConsentPath()): Promise<void> {
+  if (!await hasUsageConsent(consentPath) || hosts.some(host => !isAgentHost(host))) throw Error("capability_consent_required");
   const value = JSON.parse(await readFile(consentPath, "utf8")) as EditorLmUsageConsent;
   for (const host of hosts) value.hosts[host] = { accountAndToolsAccepted: true };
   const temporaryPath = `${consentPath}.${randomUUID()}.tmp`;

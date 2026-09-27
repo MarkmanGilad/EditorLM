@@ -4,7 +4,7 @@ Apply the core's materiality rules and gap-document format.
 
 ## Navigation and output
 
-- If `work/MEDICAL_EVIDENCE.md` or `work/MEDICAL_SUMMARY.md` exists and is relevant, use its findings, topic-level gaps and proposed examinations for navigation.
+- If the configured `Medical evidence` path or the configured `Medical summary` path exists and is relevant, use its findings, topic-level gaps and proposed examinations for navigation.
 - Check material conclusions against the original sources.
 - Group gaps by impairment, reusing its stable index ID when available.
 

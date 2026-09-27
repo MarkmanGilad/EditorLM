@@ -1,3 +1,4 @@
+import { isAgentHost, type AgentHost } from "../core/agentHosts.js";
 import { managedReadSignal } from "./managedReadDeadline.js";
 
 /** Production credentials may only leave for these product-owned origins.
@@ -46,11 +47,11 @@ export function requireFreshManagedBody(expiresAt: string): void {
 }
 
 export interface ManagedProjectContext {
-  host?: "codex" | "claude-code";
+  host?: AgentHost;
   capabilities?: { id: string; version: string }[];
 }
 export function managedProjectContext(value: ManagedProjectContext): ManagedProjectContext {
-  if (value.host !== undefined && value.host !== "codex" && value.host !== "claude-code") throw Error("invalid_agent_host");
+  if (value.host !== undefined && !isAgentHost(value.host)) throw Error("invalid_agent_host");
   if (value.capabilities !== undefined && (!Array.isArray(value.capabilities) || value.capabilities.length > 100
     || value.capabilities.some(item => !/^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/.test(item.id) || !/^\d+\.\d+\.\d+$/.test(item.version)))) throw Error("invalid_capabilities");
   return { ...(value.host ? { host: value.host } : {}), ...(value.capabilities ? { capabilities: value.capabilities.map(({ id, version }) => ({ id, version })) } : {}) };

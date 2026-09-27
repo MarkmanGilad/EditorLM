@@ -1,7 +1,8 @@
+import { copilotAgentHost } from "../core/agentHosts.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
-import { listTrackedRegistrations } from "./registrationInventory.js";
+import { hostMcpConfigPath, listTrackedRegistrations } from "./registrationInventory.js";
 
 interface RuntimeContext {
   globalStorageUri: { fsPath: string };
@@ -34,7 +35,7 @@ export async function installMcpRuntime(context: RuntimeContext): Promise<{ serv
     }
     // Retain a standalone cleanup helper after VS Code removes the extension files.
     await fs.mkdir(path.join(staging, "integrations"));
-    for (const file of ["uninstall", "registrationInventory", "codexMcpOwnership", "codexMcpConfig", "claudeMcpRegistration", "claudeMcpConfig"]) {
+    for (const file of ["uninstall", "registrationInventory", "copilotImageCleanup", "copilotImageTransport", "codexMcpOwnership", "codexMcpConfig", "claudeMcpRegistration", "claudeMcpConfig"]) {
       await fs.copyFile(path.join(context.extensionPath, "out", "src", "integrations", `${file}.js`), path.join(staging, "integrations", `${file}.js`));
     }
     await fs.mkdir(path.join(staging, "node_modules", "@dqbd"), { recursive: true });
@@ -59,7 +60,12 @@ export async function pruneUnreferencedMcpRuntimes(context: RuntimeContext, regi
   const entries = await listTrackedRegistrations(registrationRoot);
   const configurations: string[] = [];
   for (const entry of entries) {
-    const configPath = entry.host === "codex" ? entry.configPath! : path.join(entry.project, ".mcp.json");
+    if (entry.host === copilotAgentHost) {
+      if (entry.configPath) configurations.push(entry.configPath);
+      else return 0; // Without retention evidence, preserve all runtimes.
+      continue;
+    }
+    const configPath = hostMcpConfigPath(entry.host, entry.project, entry.configPath!);
     try { configurations.push(await fs.readFile(configPath, "utf8")); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
   }

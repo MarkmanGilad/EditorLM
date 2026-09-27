@@ -1,3 +1,4 @@
+import { agentHosts, isAgentHost, distinctAssetHosts } from "../core/agentHosts.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
@@ -66,8 +67,8 @@ async function readManifest(target: string): Promise<UserSkillStubManifestRead> 
     const paths = new Set<string>();
     for (const record of value.stubs) {
       const expectedSource = `${userSkillRootRelative}/${record?.name}/SKILL.md`;
-      const expectedPath = `${record?.host === "codex" ? ".agents" : ".claude"}/skills/${record?.name}/SKILL.md`;
-      if (!record || !/^[a-z][a-z0-9-]{0,63}$/.test(record.name) || !["codex", "claude-code"].includes(record.host) ||
+      const expectedPath = isAgentHost(record?.host) ? `${agentHosts[record.host].skillsDir}/${record.name}/SKILL.md` : undefined;
+      if (!record || !/^[a-z][a-z0-9-]{0,63}$/.test(record.name) || !isAgentHost(record.host) ||
         record.source !== expectedSource || record.path !== expectedPath || paths.has(record.path) ||
         !/^[a-f0-9]{64}$/.test(record.sourceSha256) || !/^[a-f0-9]{64}$/.test(record.sha256)) throw Error("user_skill_manifest_invalid");
       paths.add(record.path);
@@ -131,8 +132,8 @@ async function syncUserSkillEnvelopesNow(projectRoot: string, hosts: readonly Ag
       ignored.push(`${entry.name}: SKILL.md needs matching name and description frontmatter`);
       continue;
     }
-    for (const host of [...new Set(hosts)]) {
-      const relativePath = `${host === "codex" ? ".agents" : ".claude"}/skills/${entry.name}/SKILL.md`;
+    for (const host of distinctAssetHosts(hosts, "skillsDir")) {
+      const relativePath = `${agentHosts[host].skillsDir}/${entry.name}/SKILL.md`;
       const content = stubContent(header, source);
       next.push({ name: entry.name, host, source, sourceSha256: sha256(body), path: relativePath, sha256: sha256(content), content,
         absolutePath: path.join(projectRoot, ...relativePath.split("/")) });

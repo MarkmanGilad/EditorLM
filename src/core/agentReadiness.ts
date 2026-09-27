@@ -1,12 +1,13 @@
+import { isAgentHost, type AgentHost } from "./agentHosts.js";
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { atomicReplace } from "../shared/atomicReplace.js";
 
-type Host = "codex" | "claude-code";
+type Host = AgentHost;
 interface Observation { skillLoadedAt: string; name: string; operationId: string }
 function filename(root: string, project: string, host: Host): string {
-  if (host !== "codex" && host !== "claude-code") throw Error("capability_host_invalid");
+  if (!isAgentHost(host)) throw Error("capability_host_invalid");
   return join(root, createHash("sha256").update(project).digest("hex"), `${host}.json`);
 }
 export async function readAgentReadiness(root: string, project: string, host: Host): Promise<Observation | undefined> {

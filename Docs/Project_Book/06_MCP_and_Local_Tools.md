@@ -413,3 +413,11 @@ Public managed-process failures retain their authored error guidance and add the
 
 
 Claude MCP registration also uses the shared local error log at its persistence boundary. Its receipt/config writes use the shared atomic-replace Windows retry policy, with no non-atomic copy fallback. Unchanged owned registrations skip both writes. Pending-transaction recovery and user-edit collision checks remain in force. This follow-up is included in published 2.5.21; compilation and 15 focused tests passed, including transient EPERM recovery and persistent-denial preservation. The triggering project's authenticated bridge responded for both approved hosts; this does not certify an agent's native MCP session.
+
+Medical progress/version checks apply to the configured Medical evidence path, resolved from artifact language (`ראיות רפואיות.md` in Hebrew). Managed skills use the role paths and filename patterns in PROJECT_SETTINGS.md, including plans, verification, packet contents and delivery intermediates. English technical headings and hidden provenance markers retain their existing contracts.
+
+## Copilot candidate — not released
+
+The Copilot server uses --agent-host github-copilot and a bound project root, retaining the complete tool-result format. Every tools/call from an unselected host is rejected before tool dispatch. The native provider path is implemented but must still pass discovery and invocation inside VS Code.
+
+[Implementation status and evidence](../Copilot/04_Copilot_Implementation_Verification_HE.md).

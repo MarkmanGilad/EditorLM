@@ -59,3 +59,14 @@ done
   const result = spawnSync(process.platform === "win32" ? "C:/Program Files/Git/bin/bash.exe" : "bash", ["--noprofile", "--norc"], { input: script, encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr || result.stdout);
 });
+
+test("installers request the latest MSG viewer and verify its presence", () => {
+  const windows = readFileSync("installer/Install-EditorLM.ps1", "utf8");
+  const mac = readFileSync("installer/macos/Install-EditorLM.command", "utf8");
+  assert.ok(windows.includes('Install-ProfileExtension $codeCommand "VictorChen.email-reader" "Email Reader" -Force'));
+  assert.ok(windows.includes('"victorchen.email-reader",'));
+  assert.ok(!windows.includes("email-reader@"));
+  assert.ok(mac.includes('install_profile_extension "$CODE_COMMAND" "VictorChen.email-reader" "Email Reader" force'));
+  assert.ok(mac.includes('"victorchen.email-reader" "editorlm.rtf-markdown-editor"'));
+  assert.ok(!mac.includes("email-reader@"));
+});

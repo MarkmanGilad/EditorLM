@@ -245,7 +245,7 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
     assert.ok(packet.inputSchema.properties.selection_path.description.includes(field), `Missing packet contract: ${field}`);
   }
   const checker = listedTool("editorlm_check_references");
-  for (const field of ["MEDICAL_EVIDENCE.md", "## Approved scope", "## Source summaries", "editorlm-medical-progress", "throughLine", "editorlm-source-versions", "editorlm-source-summary", "clinical coverage"]) {
+  for (const field of ["Medical evidence path configured in PROJECT_SETTINGS.md", "## Approved scope", "## Source summaries", "editorlm-medical-progress", "throughLine", "editorlm-source-versions", "editorlm-source-summary", "clinical coverage"]) {
     assert.ok(checker.description.includes(field), `Missing medical metadata contract: ${field}`);
   }
   assert.deepEqual(Object.keys(skillTool?.inputSchema?.properties ?? {}), ["workspace_root", "name"]);

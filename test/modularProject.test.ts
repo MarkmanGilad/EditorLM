@@ -23,10 +23,14 @@ test("each host selection generates independent core stubs without medical asset
         const discovery = router.indexOf("Before the first EditorLM call, discover its available tools");
         assert.ok(discovery >= 0 && discovery < router.indexOf("Call the MCP tool `get_project_workflow`"));
         assert.match(router, /rediscover if no longer in context/);
-        assert.match(router, /in Claude Code, use the available names and tool search when definitions are deferred/);
+        assert.match(router, /in Claude Code and other hosts, use the available names and native tool search when definitions are deferred/);
         assert.doesNotMatch(router, /catalog already provides|TOOL_GUIDE/);
       }
-      if (!hosts.includes("codex")) await assert.rejects(fs.access(join(root, "AGENTS.md")));
+      if (!hosts.includes("codex")) {
+        const notice = await fs.readFile(join(root, "AGENTS.md"), "utf8");
+        assert.match(notice, /editorlm-agent-connection/);
+        assert.doesNotMatch(notice, /get_project_workflow/);
+      }
       const config = join(root, ".codex", "config.toml");
       if (hosts.includes("codex")) {
         assert.equal(await fs.readFile(config, "utf8"), 'model = "gpt-6-astra"\nmodel_reasoning_effort = "low"\n');

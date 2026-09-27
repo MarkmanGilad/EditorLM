@@ -330,7 +330,7 @@ test("trusted setup has no project effects on cancellation and initializes only 
         assert.equal(status.storage.declaredAssetBytes, 0);
         assert.equal(status.storage.retainedDeclaredAssetBytes, 0);
         await fs.access(join(project, "CLAUDE.md"));
-        await assert.rejects(fs.access(join(project, "AGENTS.md")));
+        assert.match(await fs.readFile(join(project, "AGENTS.md"), "utf8"), /editorlm-agent-connection/);
       }
     } finally { await fs.rm(root, { recursive: true, force: true }); }
   }

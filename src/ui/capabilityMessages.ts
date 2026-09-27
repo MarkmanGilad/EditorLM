@@ -1,8 +1,11 @@
+import { agentHosts, agentHostIds, isAgentHost } from "../core/agentHosts.js";
 import type { AgentHost } from "../capabilities/projectState.js";
 import type { CapabilitySetupSelection } from "../capabilities/manager.js";
 import { capabilityLabel, type CapabilityRelease } from "../capabilities/contracts.js";
 
 const messages: Record<string, [string, string]> = {
+  copilot_mcp_provider_unavailable: ["This VS Code version cannot register the EditorLM Copilot server. Update VS Code or choose another assistant.", "גרסת VS Code הזו אינה יכולה לרשום את שרת EditorLM עבור Copilot. עדכן את VS Code או בחר סוכן אחר."],
+  copilot_unavailable: ["GitHub Copilot is unavailable or disabled in this window. Complete the built-in Chat setup and sign in to GitHub in VS Code if permitted, or deselect it and choose Codex or Claude Code in EditorLM settings. EditorLM will not override your settings or organizational policy.", "GitHub Copilot אינו זמין או כבוי בחלון הזה. השלם את הגדרת הצ׳אט המובנה וההתחברות ל־GitHub ב־VS Code אם הדבר מותר, או לבטל את בחירתו ולבחור Codex או Claude Code בהגדרות EditorLM."],
   codex_mcp_verification_failed: ["Codex is installed, but its saved EditorLM tool settings could not be verified. See Installation details and try again.", "Codex מותקן, אך הגדרות כלי EditorLM שנשמרו לא עברו בדיקה. פתח את פרטי ההתקנה ונסה שוב."],
   node_runtime_unavailable: ["EditorLM could not find a working local Node.js runtime with SQLite support. See Installation details.", "EditorLM לא מצא סביבת Node.js מקומית פעילה עם תמיכה ב־SQLite. פתח את פרטי ההתקנה."],
   project_folder_invalid: ["Choose a local project folder.", "יש לבחור תיקיית פרויקט מקומית."],
@@ -67,8 +70,8 @@ const messages: Record<string, [string, string]> = {
 export function capabilityMessage(code: unknown, locale: string): string {
   const key = typeof code === "string" ? code : code instanceof Error ? code.message : "";
   if (key.includes("\n")) return [...new Set(key.split("\n").map(item => capabilityMessage(item, locale)))].join("\n\n");
-  const check = /^setup_check:(codex|claude-code):(extension|configuration|runtime|timeout|initialize|tools|bridge)$/.exec(key);
-  if (check) {
+  const check = /^setup_check:([^:]+):(extension|configuration|runtime|timeout|initialize|tools|bridge)$/.exec(key);
+  if (check && isAgentHost(check[1])) {
     const reason: Record<string, string> = {
       extension: "The VS Code extension is not installed or is not available in this window.",
       configuration: "The saved EditorLM MCP configuration is missing, changed, or does not match this installation. Existing settings were preserved.",
@@ -78,7 +81,7 @@ export function capabilityMessage(code: unknown, locale: string): string {
       tools: "The local MCP server did not return all expected EditorLM tools.",
       bridge: "The local MCP server could not verify access to this project's EditorLM extension bridge.",
     };
-    return `${check[1] === "codex" ? "Codex" : "Claude Code"}: ${reason[check[2]]} This is a local setup check, not an assistant sign-in check. Choose Check setup again to repeat the check; signing out will not fix it.`;
+    return `${agentHosts[check[1]].label}: ${reason[check[2]]} This is a local setup check, not an assistant sign-in check. Choose Check setup again to repeat the check; signing out will not fix it.`;
   }
   if (key === "capability_setup_check_failed") return "EditorLM could not verify the local tools and MCP configuration. Check setup again. Assistant sign-in is not part of this check.";
   const alias = ({ entitlement_required: "skill_entitlement_required", rate_limited: "skill_rate_limited", unauthenticated: "capability_account_unavailable" } as Record<string, string>)[key] ?? key;
@@ -87,7 +90,8 @@ export function capabilityMessage(code: unknown, locale: string): string {
 }
 
 export function capabilityEffectMessage(effect: string, _locale: string): string {
-  const host = effect.startsWith("provider:codex:") ? "Codex" : effect.startsWith("provider:claude-code:") ? "Claude Code" : undefined;
+  const id = agentHostIds.find(host => effect.startsWith(`provider:${host}:`));
+  const host = id === undefined ? undefined : agentHosts[id].label;
   if (host && effect.includes(":configured-native-approval-pending")) return `${host}: EditorLM tool configuration was written during installation.`;
   if (host && effect.includes(":installation-or-configuration-started")) return `${host}: extension installation or tool configuration was started. This is a historical installation step, not the final check result.`;
   if (host && effect.endsWith(":disabled-in-project")) return `${host}: EditorLM tools were disabled for this project only; the extension was not uninstalled.`;
@@ -99,11 +103,15 @@ export function capabilityEffectMessage(effect: string, _locale: string): string
 }
 
 export function hostConsentText(hosts: AgentHost[], locale: string): string {
-  return hosts.map(host => host === "codex"
-    ? locale === "he" ? "אני מאשר לחבר את כלי EditorLM ל־Codex. הוא משתמש בחשבון ChatGPT שלי ובמגבלות התוכנית שלי, ויבקש גם אישור חיבור משלו."
-      : "I agree to connect EditorLM tools to Codex. It uses my ChatGPT account and plan limits, and will also ask for its own connection approval."
-    : locale === "he" ? "אני מאשר לחבר את כלי EditorLM ל־Claude Code ב־VS Code. הוא משתמש בחשבון Claude שלי ובמגבלות התוכנית שלי, ויבקש גם אישור חיבור משלו."
-      : "I agree to connect EditorLM tools to Claude Code in VS Code. It uses my Claude account and plan limits, and will also ask for its own connection approval.").join("\n\n");
+  const consent = {
+    GitHub: locale === "he" ? "אני מאשר לחבר את כלי EditorLM ל־GitHub Copilot. תוכן שהסוכן קורא נשלח למודל דרך GitHub Copilot, והחיוב והמגבלות הם לפי המנוי שלי."
+      : "I agree to connect EditorLM tools to GitHub Copilot. Content the agent reads is sent to the model through GitHub Copilot; charges and limits follow my subscription.",
+    ChatGPT: locale === "he" ? "אני מאשר לחבר את כלי EditorLM ל־Codex. הוא משתמש בחשבון ChatGPT שלי ובמגבלות התוכנית שלי, ויבקש גם אישור חיבור משלו."
+      : "I agree to connect EditorLM tools to Codex. It uses my ChatGPT account and plan limits, and will also ask for its own connection approval.",
+    Claude: locale === "he" ? "אני מאשר לחבר את כלי EditorLM ל־Claude Code ב־VS Code. הוא משתמש בחשבון Claude שלי ובמגבלות התוכנית שלי, ויבקש גם אישור חיבור משלו."
+      : "I agree to connect EditorLM tools to Claude Code in VS Code. It uses my Claude account and plan limits, and will also ask for its own connection approval.",
+  };
+  return hosts.map(host => consent[agentHosts[host].account]).join("\n\n");
 }
 
 /** Keep consent visible; exact versions and byte counts are optional detail. */
@@ -113,7 +121,7 @@ export function setupConfirmationText(plan: { releases: CapabilityRelease[]; tot
   const removed = setup?.replace ? Object.keys(setup.replace.project.enabled).filter(id => !plan.releases.some(release => release.id === id)) : [];
   const removedTitles = removed.map(id => {
     const release = catalog.find(item => item.id === id);
-    return release ? capabilityLabel(release, locale).title : id === "provider.codex" ? "Codex" : id === "provider.claude-code" ? "Claude Code" : id;
+    return release ? capabilityLabel(release, locale).title : agentHostIds.map(host => agentHosts[host]).find(host => host.providerId === id)?.label ?? id;
   });
   const settingsSummary = setup?.replace ? `${he ? "פעיל לאחר השינוי:" : "Active after changes:"}\n` : "";
   const languageName = (language: string) => he ? ({ English: "אנגלית", Hebrew: "עברית", French: "צרפתית" } as Record<string, string>)[language] ?? language : language;

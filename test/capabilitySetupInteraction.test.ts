@@ -24,12 +24,12 @@ function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unk
     append(...items: unknown[]) { this.children.push(...items); }
   }
   const elements = new Map<string, Element>();
-  for (const id of ["agent-visibility", "manage-codex", "manage-claude-code"]) elements.set(id, new Element(id));
+  for (const id of ["agent-visibility", "manage-codex", "manage-claude-code", "manage-github-copilot"]) elements.set(id, new Element(id));
   elements.set("close-page", new Element("close-page"));
   for (const id of ["project-folder-step", "project-folder-title", "folder-error", "open-project", "folder-back"]) elements.set(id, new Element(id));
   elements.get("project-folder-step")!.hidden = true;
   for (const id of ["interface", "conversation", "artifact", "install", "confirm", "cancel", "retry", "verify", "resume", "choices", "confirmation", "summary", "status", "host-status", "done", "selection-hint", "setup-note", "progress", "connection-help", "technical-details", "technical-section", "diagnostics", "diagnostic-section", "background-note"]) elements.set(id, new Element(id));
-  const inputs = ["provider.codex", "provider.claude-code"].map(value => { const el = new Element(); el.value = value; el.type = "checkbox"; return el; });
+  const inputs = ["provider.codex", "provider.claude-code", "provider.github-copilot"].map(value => { const el = new Element(); el.value = value; el.type = "checkbox"; return el; });
   const repair = Object.assign(new Element(), { dataset: { action: "repair" } });
   const listeners: Record<string, (event: any) => void> = {};
   const messages: any[] = [];
@@ -90,7 +90,7 @@ test("unselected-agent links open only native extension details and never submit
 });
 
 test("agent guidance follows choices but stays hidden before a folder and during setup", () => {
-  const page = render({ maintenance: true, revision: "r", ids: ["provider.codex", "provider.claude-code"] });
+  const page = render({ maintenance: true, revision: "r", ids: ["provider.codex", "provider.claude-code", "provider.github-copilot"] });
   assert.equal(page.elements.get("agent-visibility")!.hidden, true);
   page.inputs[1].checked = false;
   page.change("conversation");
@@ -361,7 +361,7 @@ test("English diagnostics identify each agent and never infer its account login 
   page.receive({ state: "completed", hosts: [{ host: "codex", ready: true, pending: false }] });
   assert.equal((page.elements.get("host-status")!.children[0] as any).textContent, "Codex — Local tools and MCP configuration verified");
   assert.equal(page.elements.get("connection-help")!.hidden, false);
-  assert.match(page.html, /פתח את הפאנל של Codex או Claude Code/);
+  assert.match(page.html, /פתח את הפאנל של הסוכן שבחרת/);
   assert.match(page.html, /EditorLM אינו בודק את חשבון הסוכן/);
   assert.match(page.html, /אין צורך להתחבר שוב/);
 });
@@ -377,7 +377,7 @@ test("fresh setup loads its catalog while missing initialized or malformed state
     });
     assert.equal(catalogLoads, 1);
     assert.deepEqual(first.catalog, [provider]);
-    assert.deepEqual(first.defaults.ids, []);
+    assert.deepEqual(first.defaults.ids, process.platform === "win32" ? ["provider.github-copilot"] : []);
     assert.equal(first.defaults.maintenance, false);
     assert.match(first.defaults.revision, /^[a-f0-9]{64}$/);
     await assert.rejects(loadCapabilitySetupModel(root, "account-1", async () => []),

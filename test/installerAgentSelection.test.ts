@@ -16,7 +16,7 @@ test("Windows installer verifies base extensions before agent selection, without
     }, $true))
     if ($loops.Count -ne 1) { throw 'Expected exactly one base-extension verification loop' }
     $verify = [scriptblock]::Create($loops[0].Extent.Text)
-    $base = @('editorlm.office-open-xml-viewer', 'pdconsec.vscode-print', 'editorlm.rtf-markdown-editor', 'editorlm.editorlm')
+    $base = @('editorlm.office-open-xml-viewer', 'pdconsec.vscode-print', 'victorchen.email-reader', 'editorlm.rtf-markdown-editor', 'editorlm.editorlm')
     foreach ($agent in @('', 'openai.chatgpt', 'anthropic.claude-code', 'both')) {
       $installedExtensions = $base + @($agent)
       if ($agent -eq 'both') { $installedExtensions = $base + @('openai.chatgpt', 'anthropic.claude-code') }

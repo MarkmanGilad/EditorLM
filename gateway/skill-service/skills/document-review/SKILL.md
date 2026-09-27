@@ -18,7 +18,7 @@ Load `shared.source-references` before checking or correcting cited material. Lo
 ## 2. Record
 
 1. Classify evidence findings as **verified**, **verified with qualification**, **unsupported**, or **not verifiable from available sources**. For a claim whose evidence is absent from the project, name the exact source or clarification needed.
-2. For a requested full review, create or update `work/<document-id>.VERIFICATION.md`, identifying the reviewed document, scope, quality findings, evidence findings with source locations, and remaining corrections or gaps. A focused check reports within its requested scope without creating a full-review record.
+2. For a requested full review, create or update the configured `Verification` path pattern, identifying the reviewed document, scope, quality findings, evidence findings with source locations, and remaining corrections or gaps. A focused check reports within its requested scope without creating a full-review record.
 
 ## 3. Correct the document
 

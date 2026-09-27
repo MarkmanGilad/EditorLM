@@ -1,3 +1,4 @@
+import * as agentHostRegistry from "../src/core/agentHosts.js";
 import assert from "node:assert/strict";
 import * as fs from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -35,6 +36,7 @@ test("real registration entry point passes old VS Code locations while selecting
       await fs.writeFile(join(root, "config.toml"), original);
       const module = { exports: {} as { enableEditorLmMcp(context: unknown, registry: string): Promise<{ applied: boolean; changed: boolean }> } };
       const dependencies: Record<string, unknown> = {
+        "../core/agentHosts.js": agentHostRegistry,
         "../shared/installationDiagnostics.js": diagnostics,
         vscode: { workspace: { workspaceFolders: [{ uri: { scheme: "file", fsPath: project } }] } },
         "../core/usageConsent.js": { hasUsageConsent: async () => true, missingHostConsent: async () => [] },

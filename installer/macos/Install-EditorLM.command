@@ -67,6 +67,11 @@ finish() {
 }
 trap finish EXIT
 
+if [[ "$EUID" -eq 0 ]]; then
+  echo "Run EditorLM Setup as your normal Mac user, not as root."
+  exit 1
+fi
+
 if [[ "$(uname -s)" != "Darwin" ]]; then
   echo "This installer runs only on macOS."
   exit 1
@@ -77,11 +82,14 @@ if [[ ! -f "$SCRIPT_DIR/editorlm-$EDITORLM_VERSION.vsix" || ! -f "$SCRIPT_DIR/py
   exit 1
 fi
 
+echo "EDITORLM_WAITING:Approve the usage conditions in the EditorLM dialog."
 consent_result="$(/usr/bin/osascript -l JavaScript "$SCRIPT_DIR/EditorLM-Consent.js" 2>/dev/null || true)"
 if [[ "$consent_result" != "accepted" ]]; then
   echo "Installation cancelled because both usage conditions were not accepted."
   exit 1
 fi
+
+echo "EDITORLM_WAITING:"
 
 mkdir -p "$(dirname "$CONSENT_PATH")"
 /usr/bin/printf '%s\n' \
@@ -93,6 +101,12 @@ mkdir -p "$(dirname "$CONSENT_PATH")"
   '}' > "$CONSENT_PATH"
 
 TEMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/editorlm-XXXXXX")"
+
+run_as_administrator() {
+  echo "EDITORLM_WAITING:Approve the macOS administrator request to continue."
+  /usr/bin/osascript "$SCRIPT_DIR/EditorLM-Admin.applescript" "$@"
+  echo "EDITORLM_WAITING:"
+}
 
 find_python_312() {
   local candidate version
@@ -172,7 +186,7 @@ install_python_runtime() {
       exit 1
     fi
     /usr/bin/osascript -e 'display dialog "EditorLM needs the official Python runtime. macOS will now request an administrator password to install it." buttons {"Continue"} default button "Continue" with title "EditorLM"' >/dev/null
-    /usr/bin/sudo /usr/sbin/installer -pkg "$python_package" -target /
+    run_as_administrator /usr/sbin/installer -pkg "$python_package" -target /
     bootstrap_python="$(find_python_312 || true)"
   fi
 
@@ -186,6 +200,15 @@ install_python_runtime() {
     mkdir -p "$(dirname "$RUNTIME_ROOT")"
     "$bootstrap_python" -m venv --copies "$RUNTIME_ROOT"
   fi
+
+  # python.org's macOS package does not initialize its OpenSSL CA store.
+  # Use pip's bundled CA certificates for this installer and its children only;
+  # keep HTTPS verification enabled and preserve an explicitly supplied CA file.
+  if [[ -z "${SSL_CERT_FILE:-}" ]]; then
+    SSL_CERT_FILE="$("$RUNTIME_PYTHON" -c 'from pip._vendor import certifi; print(certifi.where())')"
+    export SSL_CERT_FILE
+  fi
+  "$RUNTIME_PYTHON" -c 'import os, ssl; context = ssl.create_default_context(cafile=os.environ["SSL_CERT_FILE"]); assert context.get_ca_certs(), "No trusted CA certificates available"'
 
   echo "Installing EditorLM's pinned local extraction libraries..."
   "$RUNTIME_PYTHON" -m pip install --disable-pip-version-check --no-warn-script-location --requirement "$SCRIPT_DIR/python-requirements-runtime.txt"
@@ -224,7 +247,7 @@ install_libreoffice_renderer() {
   fi
   /usr/bin/codesign --verify --deep --strict "$source_app"
   /usr/bin/osascript -e 'display dialog "EditorLM needs LibreOffice to create PDF deliverables. macOS will now request an administrator password." buttons {"Continue"} default button "Continue" with title "EditorLM"' >/dev/null
-  /usr/bin/sudo /usr/bin/ditto "$source_app" "$LIBREOFFICE_APP"
+  run_as_administrator /usr/bin/ditto "$source_app" "$LIBREOFFICE_APP"
   /usr/bin/hdiutil detach "$mount_root"
   if [[ ! -x "$LIBREOFFICE_APP/Contents/MacOS/soffice" ]]; then
     echo "LibreOffice installation did not provide the required soffice PDF renderer."
@@ -258,7 +281,21 @@ install_pandoc_runtime() {
   fi
   mkdir -p "$extract_root"
   /usr/bin/ditto -x -k "$archive" "$extract_root"
-  extracted_runtime="$extract_root/pandoc-$PANDOC_VERSION"
+  # Official macOS archives may include an architecture suffix in the root.
+  # Resolve the unique bin/pandoc inside the hash-verified extracted archive.
+  extracted_runtime="$("$RUNTIME_PYTHON" - "$extract_root" <<'PANDOC_LAYOUT'
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1]).resolve()
+candidates = [p for p in root.rglob("pandoc")
+              if p.is_file() and p.parent.name == "bin"
+              and p.resolve().is_relative_to(root)]
+if len(candidates) != 1:
+    raise SystemExit(f"Expected one bin/pandoc in the verified archive; found {len(candidates)}.")
+print(candidates[0].parent.parent)
+PANDOC_LAYOUT
+)"
   if [[ ! -x "$extracted_runtime/bin/pandoc" ]]; then
     echo "The Pandoc archive did not contain the expected executable."
     exit 1
@@ -311,6 +348,34 @@ install_vscode_if_needed() {
   mkdir -p "$HOME/Applications"
   /bin/mv "$extracted_app" "$HOME/Applications/Visual Studio Code.app"
   printf '%s\n' "$HOME/Applications/Visual Studio Code.app"
+}
+
+set_new_profile_defaults() {
+  # Only called for a newly created profile; preserve existing settings verbatim.
+  "$RUNTIME_PYTHON" - "$HOME/Library/Application Support/Code/User" "$EDITORLM_PROFILE" <<'PROFILE_DEFAULTS'
+import json
+import re
+import sys
+from pathlib import Path
+
+try:
+    root = Path(sys.argv[1])
+    profiles = json.loads((root / "globalStorage/storage.json").read_text(encoding="utf-8")).get("userDataProfiles", [])
+    matches = [p for p in profiles if p.get("name") == sys.argv[2]]
+    if len(matches) != 1:
+        raise ValueError("Ambiguous profile")
+    profile = matches[0]
+    identity = profile.get("location", "")
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", identity) or (profile.get("useDefaultFlags") or {}).get("settings"):
+        raise ValueError("Profile is not independent")
+    settings = root / "profiles" / identity / "settings.json"
+    with settings.open("x", encoding="utf-8") as stream:
+        json.dump({"workbench.secondarySideBar.defaultVisibility": "hidden", "workbench.startupEditor": "none",
+                   "editorlm.installationProfileId": identity}, stream, indent=2)
+        stream.write("\n")
+except (OSError, ValueError, TypeError, AttributeError):
+    print("Existing or unavailable profile settings were preserved.")
+PROFILE_DEFAULTS
 }
 
 ensure_profile() {
@@ -420,17 +485,19 @@ if "$CODE_COMMAND" --profile "$EDITORLM_PROFILE" --list-extensions >/dev/null 2>
   PROFILE_EXISTED=1
 else
   ensure_profile "$VSCODE_APP" "$CODE_COMMAND"
+  set_new_profile_defaults
 fi
 
 CURRENT_STEP="Installing supporting extensions"
 set_welcome_content 2
 echo "Step 7 of 12: Document editor"
-install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-rtf-3.3.5.vsix" "EditorLM RTF Markdown Editor" force
+install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-rtf-3.3.7.vsix" "EditorLM RTF Markdown Editor" force
 echo "Step 8 of 12: Office viewer"
 install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-office-0.86.5.vsix" "EditorLM Office Viewer" force
 verify_profile_extension_version "$CODE_COMMAND" "editorlm.office-open-xml-viewer" "0.86.5"
-echo "Step 9 of 12: Print"
+echo "Step 9 of 12: Print and email viewer"
 install_profile_extension "$CODE_COMMAND" "pdconsec.vscode-print" "Print" force
+install_profile_extension "$CODE_COMMAND" "VictorChen.email-reader" "Email Reader" force
 remove_legacy_profile_extension "$CODE_COMMAND" "imfing.office-viewer-vscode"
 
 CURRENT_STEP="Installing EditorLM"
@@ -442,7 +509,7 @@ remove_legacy_profile_extension "$CODE_COMMAND" "silurus.office-open-xml-viewer"
 
 echo "Step 11 of 12: Verifying extensions"
 installed_extensions="$("$CODE_COMMAND" --profile "$EDITORLM_PROFILE" --list-extensions)"
-for required_extension in "editorlm.office-open-xml-viewer" "pdconsec.vscode-print" "editorlm.rtf-markdown-editor" "editorlm.editorlm"; do
+for required_extension in "editorlm.office-open-xml-viewer" "pdconsec.vscode-print" "victorchen.email-reader" "editorlm.rtf-markdown-editor" "editorlm.editorlm"; do
   if ! printf '%s\n' "$installed_extensions" | /usr/bin/grep -Fxq "$required_extension"; then
     echo "Required extension '$required_extension' was not verified."
     exit 1
@@ -450,6 +517,7 @@ for required_extension in "editorlm.office-open-xml-viewer" "pdconsec.vscode-pri
 done
 
 echo "Step 12 of 12: Opening EditorLM and waiting for approval"
+echo "EDITORLM_WAITING:Continue in VS Code and approve workspace Trust if requested."
 CURRENT_STEP="Opening EditorLM"
 set_welcome_content 4
 if [[ $PROFILE_EXISTED -eq 1 ]]; then
@@ -461,4 +529,5 @@ wait_for_editorlm_activation
 set_welcome_content 5
 
 echo "EditorLM is installed and active in the '$EDITORLM_PROFILE' VS Code profile."
+echo "EDITORLM_WAITING:"
 INSTALL_SUCCEEDED=1

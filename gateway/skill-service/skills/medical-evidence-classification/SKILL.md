@@ -9,8 +9,8 @@ description: Organize a selected medical source scope by user-chosen topics into
 
 Offer medical-file organization only when `medical.il-disability` is listed under Installed project capabilities in `.editorlm/PROJECT_MAP.md`, as the last option in Workflow's ordered choices.
 
-1. `work/MEDICAL_EVIDENCE.md` — the **classification document**: every document in the selected scope sorted under the user's chosen topics, with clickable contents and a separate chronological summary of each document.
-2. `work/MEDICAL_SUMMARY.md` — the **integrated summary document**, created when the user selects it through §7.
+1. the configured `Medical evidence` path — the **classification document**: every document in the selected scope sorted under the user's chosen topics, with clickable contents and a separate chronological summary of each document.
+2. the configured `Medical summary` path — the **integrated summary document**, created when the user selects it through §7.
 
 - Ask the user how to divide the material unless already specified: medical topics, impairments, a specified set of regulations or another grouping.
 - Build classification entries from the approved source scope. If current source summaries exist, use their relevant content and links under Workflow's evidence-use rule.
@@ -79,6 +79,6 @@ A document that belongs to several topics is listed under each of them, each ent
 
 ## 7. Summary document
 
-- When the user selects an integrated medical summary, create or update `work/MEDICAL_SUMMARY.md` within that scope. Reuse a matching existing approval. An explicit request may use evidence already checked while other classification work remains incomplete.
+- When the user selects an integrated medical summary, create or update the configured `Medical summary` path within that scope. Reuse a matching existing approval. An explicit request may use evidence already checked while other classification work remains incomplete.
 - Before creating or updating it, load `medical.topic-summary`; it holds the summary document's structure and rules. When the Project Subject or request includes statutory assessment, also load the declared `medical.regulation-matching` reference before provision matching or dependency checks.
 - After completing the selected output, continue already requested work or offer the next useful action through Workflow's ordered choices.

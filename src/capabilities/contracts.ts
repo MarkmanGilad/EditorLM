@@ -1,3 +1,4 @@
+import { isAgentHost, type AgentHost } from "../core/agentHosts.js";
 /** Versioned release contract. This module deliberately has no VS Code or network dependency. */
 export type CapabilityCategory = "core" | "provider" | "expertise" | "ocr-language";
 
@@ -13,7 +14,7 @@ export interface CapabilityRelease {
   targets: { os: "win32" | "darwin"; arch: "x64" | "arm64" }[];
   dependencies: { id: string; version: string }[];
   components: { type: "managed-skills" | "managed-data" | "project-assets" | "provider" | "node-handler" | "ocr-language"; handlerVersion: 1;
-    config?: { host?: "codex" | "claude-code"; locale?: string; language?: string; asset?: string; destination?: string;
+    config?: { host?: AgentHost; locale?: string; language?: string; asset?: string; destination?: string;
       skills?: { name: string; description: string }[]; handler?: string } }[];
   assets: { path: string; size: number; sha256: string }[];
 }
@@ -120,7 +121,7 @@ export function validateRelease(value: unknown): CapabilityRelease {
       record(component.config);
       const config = component.config;
       requireContract(Object.keys(config).every(key => ["host", "locale", "language", "asset", "destination", "skills", "handler"].includes(key)));
-      if (config.host !== undefined) requireContract(["codex", "claude-code"].includes(String(config.host)));
+      if (config.host !== undefined) requireContract(isAgentHost(String(config.host)));
       if (config.locale !== undefined) { text(config.locale, 32); requireContract(/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(config.locale)); }
       if (config.language !== undefined) requireContract(typeof config.language === "string" && /^[a-z]{3}(?:_[a-z]{3,8})?$/.test(config.language));
       if (config.asset !== undefined) validateAssetPath(config.asset);

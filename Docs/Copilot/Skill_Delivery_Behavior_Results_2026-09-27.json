@@ -1,0 +1,660 @@
+{
+  "date": "2026-09-27",
+  "fixtureCharacters": 8689,
+  "checksPerCase": 6,
+  "scope": "Synthetic behavioral audit. Functional JSON fields only, not general quality or byte-identical host messages. Invalid harness runs excluded.",
+  "rows": [
+    {
+      "host": "Copilot",
+      "mode": "native",
+      "model": "gpt-6-sol",
+      "label": "before",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "copilot-native-results.json",
+      "compactionVerified": false,
+      "tools": [
+        "read_file"
+      ]
+    },
+    {
+      "host": "Copilot",
+      "mode": "native",
+      "model": "gpt-6-sol",
+      "label": "after",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "copilot-native-results.json",
+      "compactionVerified": true,
+      "tools": [
+        "read_file"
+      ]
+    },
+    {
+      "host": "Copilot",
+      "mode": "native",
+      "model": "claude-sonnet-5",
+      "label": "before",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "copilot-native-results.json",
+      "compactionVerified": false,
+      "tools": [
+        "read_file"
+      ]
+    },
+    {
+      "host": "Copilot",
+      "mode": "native",
+      "model": "claude-sonnet-5",
+      "label": "after",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "copilot-native-results.json",
+      "compactionVerified": true,
+      "tools": [
+        "read_file",
+        "manage_todo_list"
+      ]
+    },
+    {
+      "host": "Copilot",
+      "mode": "native-skill",
+      "model": "gpt-6-sol",
+      "label": "before",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "copilot-native-skill-results.json",
+      "compactionVerified": false,
+      "tools": [
+        "skill",
+        "read_file"
+      ]
+    },
+    {
+      "host": "Copilot",
+      "mode": "native-skill",
+      "model": "gpt-6-sol",
+      "label": "after",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "copilot-native-skill-results.json",
+      "compactionVerified": true,
+      "tools": [
+        "skill",
+        "read_file"
+      ]
+    },
+    {
+      "host": "Copilot",
+      "mode": "native-skill",
+      "model": "claude-sonnet-5",
+      "label": "before",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "copilot-native-skill-results.json",
+      "compactionVerified": false,
+      "tools": [
+        "skill",
+        "read_file",
+        "vscode_askQuestions"
+      ]
+    },
+    {
+      "host": "Copilot",
+      "mode": "native-skill",
+      "model": "claude-sonnet-5",
+      "label": "after",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "copilot-native-skill-results.json",
+      "compactionVerified": true,
+      "tools": [
+        "skill",
+        "read_file"
+      ]
+    },
+    {
+      "host": "Copilot",
+      "mode": "text",
+      "model": "gpt-6-sol",
+      "label": "before",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "copilot-text-v3-results.json",
+      "compactionVerified": false,
+      "tools": [
+        "read_file",
+        "tool_search",
+        "mcp_behavior-prob_get_skill",
+        "read_file"
+      ]
+    },
+    {
+      "host": "Copilot",
+      "mode": "text",
+      "model": "gpt-6-sol",
+      "label": "after",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "copilot-text-v3-results.json",
+      "compactionVerified": true,
+      "tools": [
+        "read_file",
+        "tool_search",
+        "mcp_behavior-prob_get_skill",
+        "read_file"
+      ]
+    },
+    {
+      "host": "Copilot",
+      "mode": "text",
+      "model": "claude-sonnet-5",
+      "label": "before",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "copilot-text-v3-results.json",
+      "compactionVerified": false,
+      "tools": [
+        "read_file",
+        "tool_search",
+        "mcp_behavior-prob_get_skill",
+        "read_file"
+      ]
+    },
+    {
+      "host": "Copilot",
+      "mode": "text",
+      "model": "claude-sonnet-5",
+      "label": "after",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "copilot-text-v3-results.json",
+      "compactionVerified": true,
+      "tools": [
+        "tool_search",
+        "mcp_behavior-prob_get_skill",
+        "read_file"
+      ]
+    },
+    {
+      "host": "Copilot",
+      "mode": "wrapped",
+      "model": "gpt-6-sol",
+      "label": "before",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "copilot-wrapped-v3-results.json",
+      "compactionVerified": false,
+      "tools": [
+        "read_file",
+        "tool_search",
+        "mcp_behavior-prob_get_skill",
+        "read_file"
+      ]
+    },
+    {
+      "host": "Copilot",
+      "mode": "wrapped",
+      "model": "gpt-6-sol",
+      "label": "after",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "copilot-wrapped-v3-results.json",
+      "compactionVerified": true,
+      "tools": [
+        "read_file",
+        "tool_search",
+        "mcp_behavior-prob_get_skill",
+        "read_file"
+      ]
+    },
+    {
+      "host": "Copilot",
+      "mode": "wrapped",
+      "model": "claude-sonnet-5",
+      "label": "before",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "copilot-wrapped-v3-results.json",
+      "compactionVerified": false,
+      "tools": [
+        "read_file",
+        "tool_search",
+        "mcp_behavior-prob_get_skill",
+        "read_file"
+      ]
+    },
+    {
+      "host": "Copilot",
+      "mode": "wrapped",
+      "model": "claude-sonnet-5",
+      "label": "after",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "copilot-wrapped-v3-results.json",
+      "compactionVerified": true,
+      "tools": [
+        "read_file",
+        "tool_search",
+        "mcp_behavior-prob_get_skill",
+        "read_file"
+      ]
+    },
+    {
+      "host": "Claude Code",
+      "mode": "native",
+      "model": "claude-sonnet-5",
+      "label": "before",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "claude-summary.json",
+      "compactionVerified": false,
+      "tools": [
+        "Skill",
+        "Bash"
+      ]
+    },
+    {
+      "host": "Claude Code",
+      "mode": "native",
+      "model": "claude-sonnet-5",
+      "label": "after",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "claude-summary.json",
+      "compactionVerified": true,
+      "tools": [
+        "Skill"
+      ]
+    },
+    {
+      "host": "Claude Code",
+      "mode": "dynamic",
+      "model": "claude-sonnet-5",
+      "label": "before",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "claude-summary.json",
+      "compactionVerified": false,
+      "tools": [
+        "Skill"
+      ]
+    },
+    {
+      "host": "Claude Code",
+      "mode": "dynamic",
+      "model": "claude-sonnet-5",
+      "label": "after",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "claude-summary.json",
+      "compactionVerified": true,
+      "tools": [
+        "Skill"
+      ]
+    },
+    {
+      "host": "Claude Code",
+      "mode": "text",
+      "model": "claude-sonnet-5",
+      "label": "before",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "claude-text-retry-summary.json",
+      "tools": [
+        "Skill",
+        "mcp__behavior-probe__get_skill",
+        "Bash"
+      ]
+    },
+    {
+      "host": "Claude Code",
+      "mode": "text",
+      "model": "claude-sonnet-5",
+      "label": "after",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "claude-compact-retry-summary.json",
+      "compactionVerified": true,
+      "tools": [
+        "Skill",
+        "mcp__behavior-probe__get_skill"
+      ]
+    },
+    {
+      "host": "Codex",
+      "mode": "cli-native",
+      "model": "gpt-6-sol medium",
+      "label": "before",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "codex-cli-native-summary.json",
+      "tools": [
+        "command_execution"
+      ]
+    },
+    {
+      "host": "Codex",
+      "mode": "cli-native",
+      "model": "gpt-6-sol medium",
+      "label": "after",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "codex-cli-native-after.jsonl",
+      "compactionVerified": true
+    },
+    {
+      "host": "Codex",
+      "mode": "code-mode-native",
+      "model": "gpt-6-sol medium",
+      "label": "before",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "codex-code-mode-native-summary.json",
+      "tools": [
+        "error",
+        "command_execution"
+      ]
+    },
+    {
+      "host": "Codex",
+      "mode": "code-mode-native",
+      "model": "gpt-6-sol medium",
+      "label": "after",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "codex-code-mode-native-after.jsonl",
+      "compactionVerified": true
+    },
+    {
+      "host": "Codex",
+      "mode": "cli-text",
+      "model": "gpt-6-sol medium",
+      "label": "before",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "codex-cli-text-summary.json",
+      "tools": [
+        "command_execution",
+        "mcp_tool_call"
+      ]
+    },
+    {
+      "host": "Codex",
+      "mode": "cli-text",
+      "model": "gpt-6-sol medium",
+      "label": "after",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "codex-cli-text-after.jsonl",
+      "compactionVerified": true
+    },
+    {
+      "host": "Codex",
+      "mode": "code-mode-text",
+      "model": "gpt-6-sol medium",
+      "label": "before",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "codex-code-mode-text-summary.json",
+      "tools": [
+        "error",
+        "command_execution",
+        "mcp_tool_call"
+      ]
+    },
+    {
+      "host": "Codex",
+      "mode": "code-mode-text",
+      "model": "gpt-6-sol medium",
+      "label": "after",
+      "checks": {
+        "chronology": true,
+        "uncertain": true,
+        "conflicts": true,
+        "uniquePages": true,
+        "excluded": true,
+        "disposition": true
+      },
+      "passed": 6,
+      "total": 6,
+      "evidence": "codex-code-mode-text-after.jsonl",
+      "compactionVerified": true
+    }
+  ],
+  "totalCases": 30,
+  "passedCases": 30
+}

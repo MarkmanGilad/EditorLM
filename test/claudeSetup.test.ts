@@ -37,7 +37,7 @@ test("retained MCP runtime publishes once across hosts and preserves earlier ver
     }
     await fs.writeFile(join(extensionPath, "out", "src", "mcp", "server.js"), "// fixture runtime");
     await fs.mkdir(join(extensionPath, "out", "src", "integrations"));
-    for (const file of ["uninstall", "registrationInventory", "codexMcpOwnership", "codexMcpConfig", "claudeMcpRegistration", "claudeMcpConfig"]) {
+    for (const file of ["uninstall", "registrationInventory", "copilotImageCleanup", "copilotImageTransport", "codexMcpOwnership", "codexMcpConfig", "claudeMcpRegistration", "claudeMcpConfig"]) {
       await fs.writeFile(join(extensionPath, "out", "src", "integrations", `${file}.js`), "// fixture helper");
     }
     await fs.mkdir(join(extensionPath, "resources", "runtime-dependencies", "tiktoken"), { recursive: true });

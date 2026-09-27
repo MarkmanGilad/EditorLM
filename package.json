@@ -2,7 +2,7 @@
   "name": "editorlm",
   "displayName": "EditorLM",
   "description": "A source-grounded document-development environment for VS Code.",
-  "version": "2.5.25",
+  "version": "2.5.30",
   "publisher": "editorlm",
   "author": "Gilad Markman",
   "private": true,
@@ -27,6 +27,7 @@
     "editorlm.office-open-xml-viewer"
   ],
   "extensionPack": [
+    "VictorChen.email-reader",
     "pdconsec.vscode-print",
     "editorlm.rtf-markdown-editor"
   ],
@@ -91,6 +92,14 @@
       {
         "command": "editorlm.simplifyProjectStructure",
         "title": "EditorLM: Simplify Project Structure"
+      },
+      {
+        "command": "editorlm.enableCopilotTools",
+        "title": "EditorLM: Enable Copilot Tools (Experimental)"
+      },
+      {
+        "command": "editorlm.disableCopilotTools",
+        "title": "EditorLM: Disable Copilot Tools (Experimental)"
       }
     ],
     "menus": {
@@ -135,6 +144,12 @@
     "configuration": {
       "title": "EditorLM",
       "properties": {
+        "editorlm.installationProfileId": {
+          "scope": "machine",
+          "type": "string",
+          "default": "",
+          "description": "Installer-managed identity of the independent EditorLM profile. Used to scope automatic profile defaults."
+        },
         "editorlm.supabaseUrl": {
           "scope": "machine",
           "type": "string",
@@ -191,7 +206,13 @@
           "description": "PDF sidebar shown on load: restore, none, thumbnails, outline, attachments, or layers."
         }
       }
-    }
+    },
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "editorlm.copilot",
+        "label": "EditorLM"
+      }
+    ]
   },
   "scripts": {
     "prepackage:vsix": "node scripts/verify-capability-publication.cjs",

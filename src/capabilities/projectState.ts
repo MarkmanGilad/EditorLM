@@ -1,9 +1,10 @@
+import { agentHostIds, isAgentHostList, type AgentHost } from "../core/agentHosts.js";
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
 import { isCapabilityId, requireContract, versionParts } from "./contracts.js";
 import { atomicReplace } from "../shared/atomicReplace.js";
 
-export type AgentHost = "codex" | "claude-code";
+export type { AgentHost } from "../core/agentHosts.js";
 export interface ProjectCapabilities {
   schemaVersion: 1;
   hosts: AgentHost[];
@@ -15,8 +16,7 @@ export const medicalCapabilityId = "medical.il-disability";
 export function validateProjectCapabilities(value: unknown): ProjectCapabilities {
   const state = value as ProjectCapabilities;
   requireContract(state?.schemaVersion === 1, "capability_project_schema_unsupported");
-  requireContract(Array.isArray(state.hosts) && (state.hosts.length > 0 || state.pendingReload === true) && state.hosts.length <= 2 &&
-    state.hosts.every(host => host === "codex" || host === "claude-code") && new Set(state.hosts).size === state.hosts.length, "capability_provider_required");
+  requireContract(isAgentHostList(state.hosts, { allowEmpty: state.pendingReload === true, duplicates: "reject", maxLength: agentHostIds.length }), "capability_provider_required");
   requireContract(state.enabled && typeof state.enabled === "object" && !Array.isArray(state.enabled));
   for (const [id, release] of Object.entries(state.enabled)) {
     requireContract(isCapabilityId(id));

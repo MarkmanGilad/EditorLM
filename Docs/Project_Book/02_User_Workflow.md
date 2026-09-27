@@ -80,6 +80,19 @@ The panel is not a process manager. It does not show domain states, review queue
 
 ## 4. Define the Project Subject
 
+Document filenames under `work/` follow the **artifact language**, independently of the conversation language. `.editorlm/PROJECT_SETTINGS.md` lists the exact paths and per-document patterns; the Project Map uses those same paths. With Hebrew artifact language, use descriptive Hebrew document names and the mappings below. Format extensions remain unchanged; drafts and exports share a document name. English role filenames elsewhere in this book are the English-language examples, not mandatory names for Hebrew projects.
+
+| Role | Hebrew filename or pattern under `work/` |
+| --- | --- |
+| Project Subject | `נושא הפרויקט.md` |
+| Medical evidence / integrated summary | `ראיות רפואיות.md` / `סיכום רפואי.md` |
+| Evidence gaps / unclear pages | `פערי ראיות.md` / `עמודים להשלמה.md` |
+| Plan / verification | `<document-id>.תוכנית.md` / `<document-id>.אימות.md` |
+| Packet contents / delivery intermediate | `<packet-id>.תוכן עניינים.md` / `<document-id>.להפקה.md` |
+
+The agent substitutes a descriptive Hebrew document or packet name for the placeholder, for example `טיעון לוועדה.תוכנית.md`, `טיעון לוועדה.md` and `טיעון לוועדה.docx`. Configuring a path does not create the document or approve its work. This contract adds no migration or automatic file renaming.
+
+
 The recommended next step is a compact `work/PROJECT_SUBJECT.md`. It records the intended output, the main question or thesis, the audience or perspective, and how the sources should support the work. Its body is one paragraph, 3–5 sentences, no more than 120 words, without headings, lists, source summaries or detailed requirements; developed requirements belong in the original sources, the plan or another working artifact, and the subject is never expanded during later steps.
 
 The agent (`editorlm-project-subject`) drafts the file as soon as the direction is clear enough, opens it and asks the user to review it; it does not ask separately whether to create it. Approval defines direction only; it approves neither agent processing nor writing.
@@ -253,3 +266,9 @@ Reading aids for review: `editorlm_get_rendered_source_page` renders a page, reg
 
 [Chapter 4](04_Managed_Skills_and_Agent_Hosts.md) lists the 14 cores and eight references. [Chapter 5](05_VS_Code_Extension.md) and [Chapter 6](06_MCP_and_Local_Tools.md) describe desktop and tool implementation. Technical contracts live in MCP descriptions; the retired Tool Guide is not an active route.
 
+
+## Copilot candidate — not released
+
+On a new Windows setup Copilot is initially checked and can be deselected; existing host selections are preserved. Unselected agents receive best-effort local conversation-start guidance, while each EditorLM tool request with an unselected host identity is rejected with connection instructions.
+
+[Implementation status and evidence](../Copilot/04_Copilot_Implementation_Verification_HE.md).

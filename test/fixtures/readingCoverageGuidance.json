@@ -1,0 +1,14 @@
+{
+  "workflow/WORKFLOW.md": [
+    {
+      "before": "- Use EditorLM MCP tools for source-text reads and managed state reads or mutations; read the Corpus Map and summaries with normal file tools. Never directly run or edit an EditorLM-managed script, call the gateway, or read or edit internal managed state.",
+      "after": "- Use EditorLM MCP tools for source-text reads and managed state reads or mutations; read the Corpus Map and summaries with normal file tools. Never directly run or edit an EditorLM-managed script, call the gateway, or read or edit internal managed state.\n- If a read is truncated, retrieve the missing content needed for the task in bounded ranges before treating that scope as read."
+    }
+  ],
+  "skills/medical-committee-argument/SKILL.md": [
+    {
+      "before": "## Argument emphasis\n",
+      "after": "## Argument emphasis\n\n- When using medical classification or a summary, check each relevant impairment for material evidence omitted from the argument and justify any deliberate omission.\n"
+    }
+  ]
+}

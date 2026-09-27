@@ -1,3 +1,6 @@
+import { copilotAgentHost, initialProviderIds } from "../core/agentHosts.js";
+import { applyCopilotMcpRegistration, disableCopilotMcp, verifyCopilotDefinition } from "./copilotMcpProvider.js";
+import { agentHosts, agentHostIds, hostFromProviderId, isAgentHost, unhandledAgentHost } from "../core/agentHosts.js";
 import * as vscode from "vscode";
 import { registerMedicalSource } from "../capabilities/medicalSource.js";
 import * as fs from "node:fs/promises";
@@ -19,7 +22,7 @@ import { openProjectAgentExtension } from "./projectAgentExtension.js";
 import { waitForExtensionRegistration, type ExtensionRegistryView } from "./extensionRegistration.js";
 import { openAgentPanels } from "./agentPanels.js";
 import { activeSetupStates, createOncePerOperation, followSetupInBackground } from "./setupFollower.js";
-import { chatSettingOwnerKey, hideChatForInstalledAgents, type ChatSettingOwner } from "../ui/copilotDefault.js";
+import { installationProfileSetting, chatSettingOwnerKey, hideChatForInstalledAgents, enableChatForSelectedCopilot, type ChatSettingOwner } from "../ui/copilotDefault.js";
 import { projectLanguage, setupOcrLanguages, validateOcrLanguages } from "../core/languages.js";
 import { readProjectSettings } from "../core/projectSettings.js";
 import { readProjectCapabilities, writeProjectCapabilities, type AgentHost } from "../capabilities/projectState.js";
@@ -27,7 +30,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { CapabilityContractError, type CapabilityRelease } from "../capabilities/contracts.js";
 import { capabilityMessage, capabilityEffectMessage, hostConsentText, setupConfirmationText } from "../ui/capabilityMessages.js";
 import { verifyOcrLanguage } from "./ocrReadiness.js";
-import { trackRegistration, removeTrackedRegistration } from "./registrationInventory.js";
+import { hostMcpConfigPath, trackRegistration, removeTrackedRegistration } from "./registrationInventory.js";
 import { verifyInstalledHostSetup } from "./mcpSetupCheck.js";
 import { homedir } from "node:os";
 import { accessTokenSubject } from "../gateway/accountIdentity.js";
@@ -55,10 +58,11 @@ async function revealEditorLmSidebar(): Promise<void> {
 async function showInstalledAgents(context: vscode.ExtensionContext, hosts: AgentHost[]): Promise<void> {
   if (!hosts.length) return;
   try {
-    if (context.globalStorageUri.scheme === "file") {
+    if (!hosts.includes(copilotAgentHost) && context.globalStorageUri.scheme === "file") {
       const chat = vscode.workspace.getConfiguration("chat");
       await hideChatForInstalledAgents(context.globalStorageUri.fsPath, {
         agentInstalled: true,
+        profileId: vscode.workspace.getConfiguration().inspect<string>(installationProfileSetting)?.globalValue,
         globalValue: chat.inspect<boolean>("disableAIFeatures")?.globalValue,
         owner: context.globalState.get<ChatSettingOwner>(chatSettingOwnerKey),
         recordOwner: owner => context.globalState.update(chatSettingOwnerKey, owner),
@@ -69,7 +73,7 @@ async function showInstalledAgents(context: vscode.ExtensionContext, hosts: Agen
       });
     }
   } catch { /* Tab visibility must not change the completed installation result. */ }
-  await openAgentPanels(hosts, command => vscode.commands.executeCommand(command));
+  await openAgentPanels(hosts, (command, ...args) => vscode.commands.executeCommand(command, ...args));
 }
 export function revealCapabilitySetup(): boolean {
   if (!activeCapabilityPanel) return false;
@@ -155,35 +159,62 @@ export async function capabilityService(context: vscode.ExtensionContext, accoun
       return choice === label && current === subject;
     },
     isHostConfigured: async host => {
-      if (!await waitForExtensionRegistration(host === "codex" ? "openai.chatgpt" : "anthropic.claude-code", vscodeExtensionRegistry, 10_000)) throw Error(`setup_check:${host}:extension`);
+      if (!await waitForExtensionRegistration(agentHosts[host].extensionId, vscodeExtensionRegistry, 10_000)) throw Error(`setup_check:${host}:extension`);
       const command = await findSqliteCapableNodeRuntime({ includeCodexRuntime: host === "codex" }).catch(() => { throw Error(`setup_check:${host}:runtime`); });
       const server = join(context.globalStorageUri.fsPath, "mcp-runtimes", String(context.extension.packageJSON.version), "mcp", "server.js");
       const state = await readProjectCapabilities(project);
       await verifyInstalledHostSetup(host, { command, server, registry, project,
-        configPath: host === "codex" ? join(process.env.CODEX_HOME || join(homedir(), ".codex"), "config.toml") : join(project, ".mcp.json"),
-        medical: Boolean(state.enabled["medical.il-disability"]) });
+        configPath: hostMcpConfigPath(host, project, join(process.env.CODEX_HOME || join(homedir(), ".codex"), "config.toml")),
+        medical: Boolean(state.enabled["medical.il-disability"]),
+          verifyNativeRegistration: () => verifyCopilotDefinition(project, command, server, registry) });
       return true;
     },
     disableHost: async host => {
-      if (host === "claude-code") await removeTrackedRegistration("claude-code", JSON.stringify([context.globalStorageUri.fsPath, project]));
-      else await disableEditorLmMcp(context);
+      switch (host) {
+        case "claude-code": await removeTrackedRegistration(host, JSON.stringify([context.globalStorageUri.fsPath, project])); break;
+        case "codex": await disableEditorLmMcp(context); break;
+          case copilotAgentHost: await disableCopilotMcp(context, project); break;
+        default: unhandledAgentHost(host);
+      }
     },
     syncHosts: async () => {
-      if ((await readProjectCapabilities(project)).enabled["provider.codex"] && vscode.extensions.getExtension("openai.chatgpt")) await applyInstallationMcpRegistration(context, registry);
+      if ((await readProjectCapabilities(project)).enabled[agentHosts.codex.providerId] && vscode.extensions.getExtension(agentHosts.codex.extensionId)) await applyInstallationMcpRegistration(context, registry);
     },
     installHost: async host => {
       if ((await missingHostConsent([host])).length) throw new CapabilityContractError("capability_consent_required");
-      const extensionId = host === "codex" ? "openai.chatgpt" : "anthropic.claude-code";
+      const extensionId = agentHosts[host].extensionId;
       await installationStep(`${host}.extension`, async () => {
-        if (!vscode.extensions.getExtension(extensionId)) {
+        if (host === copilotAgentHost) {
+            const chat = vscode.workspace.getConfiguration("chat");
+            if (process.platform !== "win32") throw new CapabilityContractError("copilot_unavailable");
+            const enabled = await enableChatForSelectedCopilot({
+              globalValue: chat.inspect<boolean>("disableAIFeatures")?.globalValue,
+              effectiveDisabled: chat.get<boolean>("disableAIFeatures", false),
+              owner: context.globalState.get<ChatSettingOwner>(chatSettingOwnerKey),
+              recordOwner: owner => context.globalState.update(chatSettingOwnerKey, owner),
+              update: () => chat.update("disableAIFeatures", false, vscode.ConfigurationTarget.Global),
+              isDisabled: () => vscode.workspace.getConfiguration("chat").get<boolean>("disableAIFeatures", false),
+            });
+            if (!enabled) throw new CapabilityContractError("copilot_unavailable");
+            await context.globalState.update(agentChatHiddenKey, false);
+            // Restoring the owned Chat setting can register the built-in extension asynchronously.
+            // Never install or enable an independently disabled Copilot extension here.
+            if (!await waitForExtensionRegistration(extensionId, vscodeExtensionRegistry)) throw new CapabilityContractError("copilot_unavailable");
+            return;
+          }
+          if (!vscode.extensions.getExtension(extensionId)) {
           try { await vscode.commands.executeCommand("workbench.extensions.installExtension", extensionId); }
           catch (error) { throw new CapabilityContractError("provider_installation_pending", { cause: error }); }
         }
         // Registration in this extension host follows the install command asynchronously.
         if (!await waitForExtensionRegistration(extensionId, vscodeExtensionRegistry)) throw new CapabilityContractError("provider_installation_pending");
       });
-      if (host === "codex") { await enableEditorLmMcp(context, registry); return; }
-      await installationStep("claude-code.registration", () => applyClaudeMcpRegistration(context, registry, project, true));
+      switch (host) {
+        case "codex": await enableEditorLmMcp(context, registry); return;
+          case copilotAgentHost: await installationStep(`${host}.registration`, () => applyCopilotMcpRegistration(context, registry, project, true)); return;
+        case "claude-code": await installationStep(`${host}.registration`, () => applyClaudeMcpRegistration(context, registry, project, true)); return;
+        default: unhandledAgentHost(host);
+      }
     },
   });
   services.set(scope, service);
@@ -193,7 +224,7 @@ export async function capabilityService(context: vscode.ExtensionContext, accoun
 /** Reconcile Claude's project-local registration on install and every extension activation. */
 export async function applyClaudeMcpRegistration(context: vscode.ExtensionContext, registry: string, project: string, approvedInstall = false): Promise<boolean> {
   const state = await readProjectCapabilities(project);
-  if (!state.hosts.includes("claude-code") || !approvedInstall && !state.enabled["provider.claude-code"]) return false;
+  if (!state.hosts.includes("claude-code") || !approvedInstall && !state.enabled[agentHosts["claude-code"].providerId]) return false;
   const node = await findSqliteCapableNodeRuntime({ includeCodexRuntime: false });
   const runtime = await installMcpRuntime(context);
   const before = await fsReadOptional(join(project, ".mcp.json"));
@@ -295,7 +326,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
       if (!project) {
         if (reloadCatalog) catalog = await (await capabilityGateway(context, account, subject)).catalog();
         if (!catalog.some(release => release.category === "provider")) throw new CapabilityContractError("capability_catalog_unavailable");
-        defaults = { ids: draft?.ids ?? [], conversation: draft?.conversation, artifact: draft?.artifact,
+        defaults = { ids: draft?.ids ?? initialProviderIds(), conversation: draft?.conversation, artifact: draft?.artifact,
           maintenance: false, revision: createHash("sha256").update(`pre-project:${subject}`).digest("hex"), preProject: true };
       } else {
         const service = await capabilityService(context, account, project, registry);
@@ -314,7 +345,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
           ? await service.dispatch({ action: "catalog" }) as CapabilityRelease[]
           : catalog);
         defaults = model.defaults;
-        if (!model.defaults.ids.length && draft) defaults = { ...defaults, ids: draft.ids, conversation: draft.conversation, artifact: draft.artifact };
+        if (model.defaults.firstRun && draft) defaults = { ...defaults, ids: draft.ids, conversation: draft.conversation, artifact: draft.artifact };
         else if (draft) await context.globalState.update(pendingSetupKey, undefined);
         catalog = model.catalog;
       }
@@ -393,11 +424,11 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         busy = true;
         try {
         if (project || !chooseProject) throw new Error("capability_local_folder_required");
-        if (!Array.isArray(message.hosts) || !message.hosts.length || message.hosts.some((id: unknown) => id !== "provider.codex" && id !== "provider.claude-code")) throw new Error("capability_provider_required");
+        if (!Array.isArray(message.hosts) || !message.hosts.length || message.hosts.some((id: unknown) => !agentHostIds.some(host => agentHosts[host].providerId === id))) throw new Error("capability_provider_required");
         if (!Array.isArray(message.ids) || !message.ids.every((id: unknown) => typeof id === "string" && catalog.some(release => release.id === id))) throw new Error("capability_request_invalid");
         if (!message.hosts.every((id: string) => message.ids.includes(id))) throw new Error("capability_provider_required");
         const subject = accessTokenSubject(await account.getActiveAccessToken());
-        const hosts: AgentHost[] = [...new Set<string>(message.hosts)].map(id => id === "provider.codex" ? "codex" : "claude-code");
+        const hosts: AgentHost[] = [...new Set<string>(message.hosts)].map(id => hostFromProviderId(id, "capability_provider_required"));
         const draft: PendingCapabilitySetup = createPendingCapabilitySetup({ accountSubject: subject, locale,
           ids: [...new Set<string>(message.ids)], hosts, conversation: message.conversation, artifact: message.artifact });
         if (disposed) return;
@@ -431,7 +462,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
       if (message.action === "deselectHost") {
         if (!project) throw new Error("capability_local_folder_required");
         if (!operationId) throw Error("capability_no_operation");
-        if (message.host !== "codex" && message.host !== "claude-code") throw Error("capability_request_invalid");
+        if (!isAgentHost(message.host)) throw Error("capability_request_invalid");
         const service = await capabilityService(context, account, project, registry);
         const hosts = await service.hostStatus(operationId);
         if (hosts.find(item => item.host === message.host)?.pending) {
@@ -465,8 +496,8 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
       }
       if (message.action !== "install") return;
       if (!project) throw new Error("capability_local_folder_required");
-      if (!Array.isArray(message.hosts) || !message.hosts.length || message.hosts.some((id: unknown) => id !== "provider.codex" && id !== "provider.claude-code")) throw new Error("capability_provider_required");
-      const hosts: AgentHost[] = [...new Set<string>(message.hosts)].map(id => id === "provider.codex" ? "codex" : "claude-code");
+      if (!Array.isArray(message.hosts) || !message.hosts.length || message.hosts.some((id: unknown) => !agentHostIds.some(host => agentHosts[host].providerId === id))) throw new Error("capability_provider_required");
+      const hosts: AgentHost[] = [...new Set<string>(message.hosts)].map(id => hostFromProviderId(id, "capability_provider_required"));
       if (!Array.isArray(message.ids) || !message.ids.every((id: unknown) => typeof id === "string" && catalog.some(release => release.id === id))) throw new Error("capability_request_invalid");
       busy = true;
       try {

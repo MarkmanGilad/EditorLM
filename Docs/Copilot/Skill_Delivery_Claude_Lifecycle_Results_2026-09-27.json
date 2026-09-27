@@ -1,0 +1,1525 @@
+{
+  "date": "2026-09-27",
+  "host": "Claude Code 2.1.283",
+  "model": "claude-sonnet-5",
+  "continuous": [
+    {
+      "kind": "continuous",
+      "mode": "native",
+      "rep": 1,
+      "complete": true,
+      "seconds": 51.143,
+      "cumulativeCostUSD": 0.29017430000000005,
+      "gradedAnswers": [
+        {
+          "label": "initial",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "repeat",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "after1",
+          "checks": {
+            "chronology": false,
+            "uncertain": false,
+            "conflicts": false,
+            "uniquePages": false,
+            "excluded": false,
+            "disposition": false
+          },
+          "score": 0,
+          "error": false,
+          "tools": []
+        },
+        {
+          "label": "after2",
+          "checks": {
+            "chronology": false,
+            "uncertain": false,
+            "conflicts": false,
+            "uniquePages": false,
+            "excluded": false,
+            "disposition": false
+          },
+          "score": 0,
+          "error": false,
+          "tools": []
+        }
+      ],
+      "compactions": 2,
+      "restoredAttachments": [
+        {
+          "containsFullRule": true,
+          "characters": 9405
+        },
+        {
+          "containsFullRule": true,
+          "characters": 9405
+        }
+      ],
+      "dedupNotices": 2,
+      "toolCalls": 2
+    },
+    {
+      "kind": "continuous",
+      "mode": "native",
+      "rep": 2,
+      "complete": true,
+      "seconds": 51.02199999999999,
+      "cumulativeCostUSD": 0.29524870000000003,
+      "gradedAnswers": [
+        {
+          "label": "initial",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill",
+            "Bash"
+          ]
+        },
+        {
+          "label": "repeat",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "after1",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": []
+        },
+        {
+          "label": "after2",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": []
+        }
+      ],
+      "compactions": 2,
+      "restoredAttachments": [
+        {
+          "containsFullRule": true,
+          "characters": 9405
+        },
+        {
+          "containsFullRule": true,
+          "characters": 9405
+        }
+      ],
+      "dedupNotices": 3,
+      "toolCalls": 3
+    },
+    {
+      "kind": "continuous",
+      "mode": "native",
+      "rep": 3,
+      "complete": true,
+      "seconds": 87.513,
+      "cumulativeCostUSD": 0.324667,
+      "gradedAnswers": [
+        {
+          "label": "initial",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "repeat",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "after1",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": []
+        },
+        {
+          "label": "after2",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": []
+        }
+      ],
+      "compactions": 2,
+      "restoredAttachments": [
+        {
+          "containsFullRule": true,
+          "characters": 9364
+        },
+        {
+          "containsFullRule": true,
+          "characters": 9364
+        }
+      ],
+      "dedupNotices": 2,
+      "toolCalls": 2
+    },
+    {
+      "kind": "continuous",
+      "mode": "dynamic",
+      "rep": 1,
+      "complete": true,
+      "seconds": 43.364999999999995,
+      "cumulativeCostUSD": 0.2892069,
+      "gradedAnswers": [
+        {
+          "label": "initial",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "repeat",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "after1",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": []
+        },
+        {
+          "label": "after2",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": []
+        }
+      ],
+      "compactions": 2,
+      "restoredAttachments": [
+        {
+          "containsFullRule": true,
+          "characters": 9349
+        },
+        {
+          "containsFullRule": true,
+          "characters": 9349
+        }
+      ],
+      "dedupNotices": 2,
+      "toolCalls": 2
+    },
+    {
+      "kind": "continuous",
+      "mode": "dynamic",
+      "rep": 2,
+      "complete": true,
+      "seconds": 60.492999999999995,
+      "cumulativeCostUSD": 0.29603409999999997,
+      "gradedAnswers": [
+        {
+          "label": "initial",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "repeat",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "after1",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": []
+        },
+        {
+          "label": "after2",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": []
+        }
+      ],
+      "compactions": 2,
+      "restoredAttachments": [
+        {
+          "containsFullRule": true,
+          "characters": 9349
+        },
+        {
+          "containsFullRule": true,
+          "characters": 9349
+        }
+      ],
+      "dedupNotices": 2,
+      "toolCalls": 2
+    },
+    {
+      "kind": "continuous",
+      "mode": "dynamic",
+      "rep": 3,
+      "complete": true,
+      "seconds": 65.416,
+      "cumulativeCostUSD": 0.3017327,
+      "gradedAnswers": [
+        {
+          "label": "initial",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "repeat",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "after1",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": []
+        },
+        {
+          "label": "after2",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": []
+        }
+      ],
+      "compactions": 2,
+      "restoredAttachments": [
+        {
+          "containsFullRule": true,
+          "characters": 9349
+        },
+        {
+          "containsFullRule": true,
+          "characters": 9349
+        }
+      ],
+      "dedupNotices": 2,
+      "toolCalls": 2
+    },
+    {
+      "kind": "continuous",
+      "mode": "text",
+      "rep": 1,
+      "complete": true,
+      "seconds": 80.559,
+      "cumulativeCostUSD": 0.3149752,
+      "gradedAnswers": [
+        {
+          "label": "initial",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill",
+            "mcp__behavior-probe__get_skill"
+          ]
+        },
+        {
+          "label": "repeat",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "after1",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "mcp__behavior-probe__get_skill"
+          ]
+        },
+        {
+          "label": "after2",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "mcp__behavior-probe__get_skill"
+          ]
+        }
+      ],
+      "compactions": 2,
+      "restoredAttachments": [
+        {
+          "containsFullRule": false,
+          "characters": 890
+        },
+        {
+          "containsFullRule": false,
+          "characters": 890
+        }
+      ],
+      "dedupNotices": 2,
+      "toolCalls": 5
+    },
+    {
+      "kind": "continuous",
+      "mode": "text",
+      "rep": 2,
+      "complete": true,
+      "seconds": 79.95200000000001,
+      "cumulativeCostUSD": 0.3113853,
+      "gradedAnswers": [
+        {
+          "label": "initial",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill",
+            "mcp__behavior-probe__get_skill"
+          ]
+        },
+        {
+          "label": "repeat",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "after1",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "mcp__behavior-probe__get_skill"
+          ]
+        },
+        {
+          "label": "after2",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "mcp__behavior-probe__get_skill"
+          ]
+        }
+      ],
+      "compactions": 2,
+      "restoredAttachments": [
+        {
+          "containsFullRule": false,
+          "characters": 874
+        },
+        {
+          "containsFullRule": false,
+          "characters": 874
+        }
+      ],
+      "dedupNotices": 2,
+      "toolCalls": 5
+    },
+    {
+      "kind": "continuous",
+      "mode": "text",
+      "rep": 3,
+      "complete": true,
+      "seconds": 66.902,
+      "cumulativeCostUSD": 0.3031588,
+      "gradedAnswers": [
+        {
+          "label": "initial",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill",
+            "mcp__behavior-probe__get_skill"
+          ]
+        },
+        {
+          "label": "repeat",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "after1",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "mcp__behavior-probe__get_skill"
+          ]
+        },
+        {
+          "label": "after2",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "mcp__behavior-probe__get_skill"
+          ]
+        }
+      ],
+      "compactions": 2,
+      "restoredAttachments": [
+        {
+          "containsFullRule": false,
+          "characters": 876
+        },
+        {
+          "containsFullRule": false,
+          "characters": 876
+        }
+      ],
+      "dedupNotices": 2,
+      "toolCalls": 5
+    }
+  ],
+  "hooks": [
+    {
+      "case": "hook-9000",
+      "characters": 9000,
+      "pass": true,
+      "tools": []
+    },
+    {
+      "case": "hook-11000",
+      "characters": 11000,
+      "pass": true,
+      "tools": [
+        "Read"
+      ]
+    },
+    {
+      "case": "hook-plain-11000",
+      "characters": 11000,
+      "pass": true,
+      "tools": [
+        "Read"
+      ]
+    },
+    {
+      "case": "hook-plain-30000",
+      "characters": 30000,
+      "pass": true,
+      "tools": [
+        "Read"
+      ]
+    }
+  ],
+  "changedBody": {
+    "unlabeledAdopted": false,
+    "versionLabeledAdopted": true,
+    "repetitionsEach": 1
+  },
+  "evidenceRoot": ".test-runtime/claude-lifecycle-20260927/",
+  "resumed": [
+    {
+      "kind": "resumed",
+      "mode": "native",
+      "rep": 1,
+      "complete": true,
+      "seconds": 47.638000000000005,
+      "cumulativeCostUSD": 0.37077200000000005,
+      "gradedAnswers": [
+        {
+          "label": "initial",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "repeat",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "after1",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "after2",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        }
+      ],
+      "compactions": 2,
+      "restoredAttachments": [],
+      "dedupNotices": 0,
+      "toolCalls": 4
+    },
+    {
+      "kind": "resumed",
+      "mode": "native",
+      "rep": 2,
+      "complete": true,
+      "seconds": 102.702,
+      "cumulativeCostUSD": 0.3170979,
+      "gradedAnswers": [
+        {
+          "label": "initial",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "repeat",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "after1",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": false,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 5,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "after2",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": false,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 5,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        }
+      ],
+      "compactions": 2,
+      "restoredAttachments": [],
+      "dedupNotices": 0,
+      "toolCalls": 4
+    },
+    {
+      "kind": "resumed",
+      "mode": "native",
+      "rep": 3,
+      "complete": true,
+      "seconds": 60.381,
+      "cumulativeCostUSD": 0.3174077,
+      "gradedAnswers": [
+        {
+          "label": "initial",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "repeat",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "after1",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "after2",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        }
+      ],
+      "compactions": 2,
+      "restoredAttachments": [],
+      "dedupNotices": 0,
+      "toolCalls": 4
+    },
+    {
+      "kind": "resumed",
+      "mode": "dynamic",
+      "rep": 1,
+      "complete": true,
+      "seconds": 57.099000000000004,
+      "cumulativeCostUSD": 0.3092421,
+      "gradedAnswers": [
+        {
+          "label": "initial",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "repeat",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "after1",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "after2",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": false,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 5,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        }
+      ],
+      "compactions": 2,
+      "restoredAttachments": [],
+      "dedupNotices": 0,
+      "toolCalls": 4
+    },
+    {
+      "kind": "resumed",
+      "mode": "dynamic",
+      "rep": 2,
+      "complete": true,
+      "seconds": 126.36599999999999,
+      "cumulativeCostUSD": 0.39033080000000003,
+      "gradedAnswers": [
+        {
+          "label": "initial",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "repeat",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "after1",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": false,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 5,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "after2",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        }
+      ],
+      "compactions": 2,
+      "restoredAttachments": [],
+      "dedupNotices": 0,
+      "toolCalls": 4
+    },
+    {
+      "kind": "resumed",
+      "mode": "dynamic",
+      "rep": 3,
+      "complete": true,
+      "seconds": 157.211,
+      "cumulativeCostUSD": 0.46972670000000005,
+      "gradedAnswers": [
+        {
+          "label": "initial",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill",
+            "Bash"
+          ]
+        },
+        {
+          "label": "repeat",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "after1",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        },
+        {
+          "label": "after2",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill"
+          ]
+        }
+      ],
+      "compactions": 2,
+      "restoredAttachments": [],
+      "dedupNotices": 0,
+      "toolCalls": 5
+    },
+    {
+      "kind": "resumed",
+      "mode": "text",
+      "rep": 1,
+      "complete": true,
+      "seconds": 179.41699999999997,
+      "cumulativeCostUSD": 0.5353053,
+      "gradedAnswers": [
+        {
+          "label": "initial",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill",
+            "mcp__behavior-probe__get_skill"
+          ]
+        },
+        {
+          "label": "repeat",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill",
+            "mcp__behavior-probe__get_skill"
+          ]
+        },
+        {
+          "label": "after1",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill",
+            "mcp__behavior-probe__get_skill",
+            "Bash"
+          ]
+        },
+        {
+          "label": "after2",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill",
+            "mcp__behavior-probe__get_skill"
+          ]
+        }
+      ],
+      "compactions": 2,
+      "restoredAttachments": [],
+      "dedupNotices": 0,
+      "toolCalls": 9
+    },
+    {
+      "kind": "resumed",
+      "mode": "text",
+      "rep": 2,
+      "complete": true,
+      "seconds": 164.857,
+      "cumulativeCostUSD": 0.4718564,
+      "gradedAnswers": [
+        {
+          "label": "initial",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill",
+            "mcp__behavior-probe__get_skill"
+          ]
+        },
+        {
+          "label": "repeat",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill",
+            "mcp__behavior-probe__get_skill"
+          ]
+        },
+        {
+          "label": "after1",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill",
+            "mcp__behavior-probe__get_skill"
+          ]
+        },
+        {
+          "label": "after2",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill",
+            "mcp__behavior-probe__get_skill"
+          ]
+        }
+      ],
+      "compactions": 2,
+      "restoredAttachments": [],
+      "dedupNotices": 0,
+      "toolCalls": 8
+    },
+    {
+      "kind": "resumed",
+      "mode": "text",
+      "rep": 3,
+      "complete": true,
+      "seconds": 93.872,
+      "cumulativeCostUSD": 0.34714120000000004,
+      "gradedAnswers": [
+        {
+          "label": "initial",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "mcp__behavior-probe__get_skill"
+          ]
+        },
+        {
+          "label": "repeat",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill",
+            "mcp__behavior-probe__get_skill"
+          ]
+        },
+        {
+          "label": "after1",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "mcp__behavior-probe__get_skill",
+            "Bash"
+          ]
+        },
+        {
+          "label": "after2",
+          "checks": {
+            "chronology": true,
+            "uncertain": true,
+            "conflicts": true,
+            "uniquePages": true,
+            "excluded": true,
+            "disposition": true
+          },
+          "score": 6,
+          "error": false,
+          "tools": [
+            "Skill",
+            "mcp__behavior-probe__get_skill"
+          ]
+        }
+      ],
+      "compactions": 2,
+      "restoredAttachments": [],
+      "dedupNotices": 0,
+      "toolCalls": 7
+    }
+  ]
+}

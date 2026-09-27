@@ -13,9 +13,11 @@ const { prepareBetaReset, writeBetaReset, checkBetaReset, OLD_TABLES, OLD_FUNCTI
   createRequire(resolve("package.json"))("./scripts/prepare-accounts-beta-reset.cjs");
 
 async function fixture(action: (root: string) => Promise<void>): Promise<void> {
+  // The historical SQL still publishes five packages. The assembler also checks
+  // the separately pinned Copilot envelope as retained inventory, never reset SQL.
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm-baseline-"));
   try {
-    for (const item of ["gateway/supabase/baseline", "gateway/skill-service/capability-releases", "resources/capability-trust.json"]) {
+    for (const item of ["gateway/supabase/baseline", "resources/capability-trust.json", ...[...RELEASES, "provider.github-copilot"].map((id: string) => `gateway/skill-service/capability-releases/${id}`)]) {
       await fs.cp(item, join(root, item), { recursive: true });
     }
     await action(root);
@@ -23,7 +25,8 @@ async function fixture(action: (root: string) => Promise<void>): Promise<void> {
 }
 
 test("one reproducible deployment contains all modules and the five existing signed packages", async () => {
-  const first = await prepareBaseline(), second = await prepareBaseline();
+  await fixture(async root => {
+  const first = await prepareBaseline(root), second = await prepareBaseline(root);
   assert.deepEqual(first, second);
   assert.equal(first.manifest.modules.length, 8);
   assert.equal(first.manifest.releases.length, 5);
@@ -39,6 +42,7 @@ test("one reproducible deployment contains all modules and the five existing sig
     assert.equal(item.payloadSha256, envelope.sha256);
     assert.equal(item.envelopeSha256, hash(JSON.stringify(envelope)));
   }
+  });
 });
 
 test("offline deployment handoff refuses overwrite and detects modified SQL or metadata", async () => {
@@ -132,8 +136,9 @@ test("module line endings are portable, while a real source change invalidates t
 });
 
 test("one-time reset is reproducible, exactly scoped, and preserves publication timestamps", async () => {
-  const first = await prepareBetaReset();
-  assert.deepEqual(first, await prepareBetaReset());
+  await fixture(async root => {
+  const first = await prepareBetaReset(root);
+  assert.deepEqual(first, await prepareBetaReset(root));
   assert.equal(first.manifest.sqlSha256, hash(first.sql));
   assert.equal(first.manifest.projectRef, "kggaqypblwbpttlovtns");
   assert.equal(first.manifest.expectedInvites, 3);
@@ -146,7 +151,8 @@ test("one-time reset is reproducible, exactly scoped, and preserves publication 
   assert.ok(first.sql.indexOf("beta_reset_publication_changed") < first.sql.indexOf("drop trigger on_auth_user_created"));
   assert.equal((first.sql.match(/^from pg_temp.editorlm_reset_releases where capability_id=/gm) ?? []).length, 5);
   assert.ok(first.sql.indexOf("beta_reset_publication_not_preserved") < first.sql.lastIndexOf("commit;"));
-  assert.deepEqual(first.manifest.baseline, (await prepareBaseline()).manifest);
+  assert.deepEqual(first.manifest.baseline, (await prepareBaseline(root)).manifest);
+  });
 });
 
 test("one-time reset handoff detects overwrite, tampering and baseline source changes", async () => {

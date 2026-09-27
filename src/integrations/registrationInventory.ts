@@ -1,3 +1,6 @@
+import { removeOwnedCopilotImageTransport } from "./copilotImageCleanup.js";
+import { copilotAgentHost } from "../core/agentHosts.js";
+import { isAgentHost, unhandledAgentHost, type AgentHost } from "../core/agentHosts.js";
 import * as fs from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { basename, isAbsolute, join, resolve } from "node:path";
@@ -8,7 +11,7 @@ import { persistClaudeMcpRegistration } from "./claudeMcpRegistration.js";
 import { acquireOwnedFileLock } from "../shared/ownedFileLock.js";
 
 export interface RegistrationEntry {
-  host: "codex" | "claude-code";
+  host: AgentHost;
   owner: string;
   extensionPath: string;
   project: string;
@@ -23,7 +26,7 @@ const identity = (entry: Pick<RegistrationEntry, "host" | "owner">) => createHas
 const installationId = (root: string, extensionPath: string) => createHash("sha256")
   .update(JSON.stringify([resolve(root), basename(resolve(extensionPath)).replace(/-\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u, "").toLowerCase()])).digest("hex");
 function validate(entry: RegistrationEntry, stored = true): void {
-  if (!entry || !["codex", "claude-code"].includes(entry.host) || typeof entry.owner !== "string" || !entry.owner || entry.owner.length > 16384 ||
+  if (!entry || !isAgentHost(entry.host) || typeof entry.owner !== "string" || !entry.owner || entry.owner.length > 16384 ||
       typeof entry.extensionPath !== "string" || !isAbsolute(entry.extensionPath) || typeof entry.project !== "string" || !isAbsolute(entry.project) ||
       stored && (typeof entry.installationId !== "string" || !/^[a-f0-9]{64}$/.test(entry.installationId)) ||
       entry.host === "codex" && (typeof entry.configPath !== "string" || !isAbsolute(entry.configPath))) throw Error("registration_inventory_invalid");
@@ -70,15 +73,26 @@ export async function trackRegistration<T>(entry: RegistrationEntry, apply: () =
     return apply();
   });
 }
-async function removeEntry(state: Inventory, id: string): Promise<void> {
+async function removeEntry(state: Inventory, id: string, uninstall = false): Promise<void> {
   const entry = state.entries[id];
-  if (entry.host === "codex") await updateOwnedCodexRegistration(entry.configPath!, entry.owner);
-  else if (!Object.entries(state.entries).some(([otherId, other]) => otherId !== id && other.host === entry.host && resolve(other.project) === resolve(entry.project))) {
+  switch (entry.host) {
+  case "codex": await updateOwnedCodexRegistration(entry.configPath!, entry.owner); break;
+  case "claude-code": if (!Object.entries(state.entries).some(([otherId, other]) => otherId !== id && other.host === entry.host && resolve(other.project) === resolve(entry.project))) {
     // A missing project needs no cleanup; never recreate it during uninstall.
     try { await fs.lstat(entry.project); }
     catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") { delete state.entries[id]; return; } throw error; }
     const result = await persistClaudeMcpRegistration(entry.project);
     if (result.status === "not-owned") throw Error("claude_mcp_not_owned");
+  }
+    break;
+  case copilotAgentHost:
+    // Native provider stops with the extension; its project setting needs explicit cleanup.
+    if (uninstall && !Object.entries(state.entries).some(([otherId, other]) => otherId !== id
+      && other.host === entry.host && resolve(other.project) === resolve(entry.project))) {
+      await removeOwnedCopilotImageTransport(entry.project);
+    }
+    break;
+  default: unhandledAgentHost(entry.host);
   }
   delete state.entries[id];
 }
@@ -96,10 +110,20 @@ export async function cleanupInstallation(extensionPath: string, root = registra
     const result = { removed: 0, failures: [] as { id: string; error: string }[] };
     for (const [id, entry] of Object.entries(state.entries)) {
       if (entry.installationId !== installationId(root, extensionPath)) continue;
-      try { await removeEntry(state, id); await save(root, state); result.removed++; }
+      try { await removeEntry(state, id, true); await save(root, state); result.removed++; }
       catch (error) { result.failures.push({ id, error: error instanceof Error ? error.message : String(error) }); }
     }
     await atomicReplace(join(root, "cleanup-result.json"), JSON.stringify({ ...result, extensionPath, checkedAt: new Date().toISOString(), retry: "Run the retained uninstall helper with --extension-root and this exact extensionPath after resolving ownership or lock conflicts." }));
     return result;
   });
+}
+
+/** Shared path selection; keep native formats in their existing adapters. */
+export function hostMcpConfigPath(host: AgentHost, project: string, codexConfigPath: string): string {
+  switch (host) {
+    case "codex": return codexConfigPath;
+    case "claude-code": return join(project, ".mcp.json");
+    case copilotAgentHost: return join(project, ".editorlm", "state", "capabilities.json");
+    default: return unhandledAgentHost(host);
+  }
 }

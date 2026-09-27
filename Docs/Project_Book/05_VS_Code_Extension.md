@@ -508,3 +508,14 @@ Every file under `src/` appears exactly once (148 TypeScript files, including th
 - Every registry writer must run under `withRegistryLock`, take the per-source review lock before it when relevant, and go through `saveSourceRegistry`; status reads must stay non-writing.
 - Test multi-window, stale-session, interruption/recovery, watcher-batch and absence-window, identity-inquiry, path-collision, user-file collision and uninstall behaviour for cross-cutting changes.
 - Do not treat conflict copies, `out/`, or packaged VSIX contents as editable source.
+
+
+## Central agent-host registry
+
+`src/core/agentHosts.ts` owns the extension's host identities, provider mappings, extension/panel commands, native skill/router paths and MCP result policy. It is data-only and included in the retained runtime. Callers preserve their own list-validation options; native installation, registration and cleanup remain in explicit, exhaustive host adapters. The Python service shares its host Literal and smoke-loop identities through `agent_hosts.py`. An omitted MCP host flag retains Codex compatibility; malformed, unknown or repeated host flags fail explicitly. Copilot is not registered by this change.
+
+## Copilot candidate — not released
+
+copilotMcpProvider.ts implements the native MCP definition provider, selection/consent/trust checks and lifecycle cleanup. Copilot is initially selected only for a new Windows setup; changing user/policy settings or copying credentials is not part of setup. Native acceptance remains outstanding.
+
+[Implementation status and evidence](../Copilot/04_Copilot_Implementation_Verification_HE.md).

@@ -42,7 +42,7 @@ test("extension registration wait resolves on the registry change instead of req
 });
 
 test("completion opens every ready assistant panel with the verified commands and tolerates a failure", async () => {
-  assert.deepEqual(agentPanelCommands, { codex: "chatgpt.openSidebar", "claude-code": "claude-vscode.sidebar.open" });
+  assert.deepEqual(agentPanelCommands, { codex: "chatgpt.openSidebar", "claude-code": "claude-vscode.sidebar.open", "github-copilot": "workbench.action.chat.open" });
   const executed: string[] = [];
   const opened = await openAgentPanels(["claude-code", "codex", "codex"], async command => {
     executed.push(command);
@@ -56,11 +56,11 @@ test("completion opens every ready assistant panel with the verified commands an
 test("Chat is hidden once, only after an assistant exists, only in the EditorLM profile and never over a user's value", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-agent-chat-"));
   const registryPath = join(root, "User", "globalStorage", "storage.json");
-  const editorStorage = join(root, "User", "profiles", "editorlm-id", "globalStorage", "editorlm.editorlm");
+  const editorStorage = join(root, "User", "globalStorage", "editorlm.editorlm");
   let writes = 0, applied = 0;
   const owners: ChatSettingOwner[] = [];
   const editorLmFalse: ChatSettingOwner = { owned: true, value: false };
-  const base = { agentInstalled: true, globalValue: false as boolean | undefined, owner: editorLmFalse as ChatSettingOwner | undefined,
+  const base = { profileId: "editorlm-id", agentInstalled: true, globalValue: false as boolean | undefined, owner: editorLmFalse as ChatSettingOwner | undefined,
     applyToAllProfiles: [] as unknown, alreadyApplied: false,
     recordOwner: async (owner: ChatSettingOwner) => { owners.push(owner); },
     update: async () => { writes++; }, onApplied: async () => { applied++; } };
@@ -69,7 +69,7 @@ test("Chat is hidden once, only after an assistant exists, only in the EditorLM 
     await writeFile(registryPath, JSON.stringify({ userDataProfiles: [{ location: "editorlm-id", name: "EditorLM" }, { location: "other-id", name: "Work" }] }));
     assert.equal(await hideChatForInstalledAgents(editorStorage, { ...base, agentInstalled: false }), false);
     assert.equal(await hideChatForInstalledAgents(editorStorage, { ...base, alreadyApplied: true }), false);
-    for (const storage of [join(root, "User", "globalStorage", "editorlm.editorlm"), join(root, "User", "profiles", "other-id", "globalStorage", "editorlm.editorlm")]) {
+    for (const storage of [join(root, "OtherUser", "globalStorage", "editorlm.editorlm"), join(root, "User", "profiles", "other-id", "globalStorage", "editorlm.editorlm")]) {
       assert.equal(await hideChatForInstalledAgents(storage, base), false);
     }
     assert.equal(await hideChatForInstalledAgents(editorStorage, { ...base, applyToAllProfiles: ["chat.disableAIFeatures"] }), false);
@@ -77,6 +77,10 @@ test("Chat is hidden once, only after an assistant exists, only in the EditorLM 
     for (const owner of [undefined, { owned: false, value: false }, { owned: true, value: true }]) {
       assert.equal(await hideChatForInstalledAgents(editorStorage, { ...base, owner }), false);
     }
+    for (const profileId of [undefined, "", "other-id", "missing-id", "../editorlm-id"]) {
+      assert.equal(await hideChatForInstalledAgents(editorStorage, { ...base, profileId }), false);
+    }
+    assert.equal(await hideChatForInstalledAgents(editorStorage, { ...base, applyToAllProfiles: ["editorlm.installationProfileId"] }), false);
     assert.equal(writes, 0);
     assert.equal(applied, 0);
     // EditorLM's own false default is replaced once; ownership is recorded before the write.
@@ -171,7 +175,7 @@ test("Continue in background completes the setup and opens the agents without th
 
 test("activation, user edits and agent setup together decide who owns the Chat setting", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-chat-owner-flow-"));
-  const storage = join(root, "User", "profiles", "editorlm-id", "globalStorage", "editorlm.editorlm");
+  const storage = join(root, "User", "globalStorage", "editorlm.editorlm");
   try {
     await mkdir(join(root, "User", "globalStorage"), { recursive: true });
     await writeFile(join(root, "User", "globalStorage", "storage.json"), JSON.stringify({ userDataProfiles: [{ location: "editorlm-id", name: "EditorLM" }] }));
@@ -182,9 +186,9 @@ test("activation, user edits and agent setup together decide who owns the Chat s
       return {
         state,
         userSets: (value: boolean) => write(value),
-        activate: () => initializeEditorLmChatSetting(storage, { globalValue: state.value, applyToAllProfiles: [], migrateExisting: !state.migrated,
+        activate: () => initializeEditorLmChatSetting(storage, { profileId: "editorlm-id", globalValue: state.value, applyToAllProfiles: [], migrateExisting: !state.migrated,
           update: () => write(false), markMigrated: async () => { state.migrated = true; }, recordOwner: async owner => { state.owner = owner; } }),
-        completeAgentSetup: () => hideChatForInstalledAgents(storage, { agentInstalled: true, globalValue: state.value, owner: state.owner,
+        completeAgentSetup: () => hideChatForInstalledAgents(storage, { profileId: "editorlm-id", agentInstalled: true, globalValue: state.value, owner: state.owner,
           applyToAllProfiles: [], alreadyApplied: state.hidden, recordOwner: async owner => { state.owner = owner; },
           update: () => write(true), onApplied: async () => { state.hidden = true; } }),
       };

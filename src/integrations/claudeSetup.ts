@@ -1,4 +1,5 @@
-export const claudeCodeExtensionId = "anthropic.claude-code";
+import { agentHosts } from "../core/agentHosts.js";
+export const claudeCodeExtensionId = agentHosts["claude-code"].extensionId;
 
 export interface ClaudeSetupDependencies {
   trusted: boolean;

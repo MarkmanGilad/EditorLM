@@ -1,5 +1,7 @@
 /** Local, bounded diagnostics. Never persist arbitrary exception text, paths or credentials. */
 export const installationSteps = {
+  "github-copilot.extension": "GitHub Copilot — check availability in VS Code",
+  "github-copilot.registration": "GitHub Copilot — register local tools",
   "codex.extension": "Codex — install VS Code extension",
   "codex.runtime": "Codex — prepare local tool files",
   "codex.node": "Codex — find a Node.js runtime with SQLite support",

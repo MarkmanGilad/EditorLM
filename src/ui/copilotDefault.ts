@@ -2,24 +2,32 @@ import { readFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { editorLmProfileName } from "../core/editorLmProfile.js";
 
-/** True only for the installer's named, independently configured EditorLM profile. */
-export async function isEditorLmOwnedProfile(storagePath: string, applyToAllProfiles: unknown): Promise<boolean> {
-  if (!Array.isArray(applyToAllProfiles) || applyToAllProfiles.includes("chat.disableAIFeatures")) return false;
-  const globalStorage = dirname(storagePath), profileRoot = dirname(globalStorage);
-  if (basename(globalStorage) !== "globalStorage" || basename(dirname(profileRoot)) !== "profiles") return false;
+export const installationProfileSetting = "editorlm.installationProfileId";
+
+/**
+ * globalStorageUri is shared across profiles in VS Code. The installer places
+ * the profile id in that profile's own settings; inspect().globalValue supplies
+ * the active profile's value, never a workspace override or a default.
+ */
+export async function isEditorLmOwnedProfile(storagePath: string, applyToAllProfiles: unknown, profileId?: string): Promise<boolean> {
+  if (!profileId || !/^[a-zA-Z0-9_-]+$/.test(profileId)) return false;
+  if (!Array.isArray(applyToAllProfiles) || applyToAllProfiles.some(key =>
+    key === "chat.disableAIFeatures" || key === installationProfileSetting)) return false;
+  const globalStorage = dirname(storagePath);
+  if (basename(globalStorage) !== "globalStorage") return false;
   try {
-    const registry = JSON.parse(await readFile(join(dirname(dirname(profileRoot)), "globalStorage", "storage.json"), "utf8"));
+    const registry = JSON.parse(await readFile(join(globalStorage, "storage.json"), "utf8"));
     const matches = Array.isArray(registry.userDataProfiles)
-      ? registry.userDataProfiles.filter((profile: { location?: string; name?: string }) => profile.location === basename(profileRoot)) : [];
+      ? registry.userDataProfiles.filter((profile: { location?: string; name?: string }) => profile.location === profileId) : [];
     return matches.length === 1 && matches[0].name === editorLmProfileName && !matches[0].useDefaultFlags?.settings;
   } catch {
-    // Unknown profile metadata must not be treated as EditorLM-owned.
     return false;
   }
 }
 
 /** Restore the shared assistant surface only in the installer's named, independently configured profile. */
 export async function configureEditorLmCopilotDefault(storagePath: string, settings: {
+  profileId?: string;
   globalValue: boolean | undefined;
   applyToAllProfiles: unknown;
   update: () => PromiseLike<void>;
@@ -28,7 +36,7 @@ export async function configureEditorLmCopilotDefault(storagePath: string, setti
 }): Promise<boolean> {
   // Respect an explicit user choice, including re-enabling Copilot later.
   if (settings.globalValue !== undefined) return false;
-  if (!await isEditorLmOwnedProfile(storagePath, settings.applyToAllProfiles)) return false;
+  if (!await isEditorLmOwnedProfile(storagePath, settings.applyToAllProfiles, settings.profileId)) return false;
   try {
     if (settings.globalValue !== false) await settings.update();
     await settings.onConfigured?.();
@@ -56,6 +64,7 @@ export function reconcileChatSettingOwner(owner: ChatSettingOwner | undefined, g
  * value that was already present stays the user's.
  */
 export async function initializeEditorLmChatSetting(storagePath: string, settings: {
+  profileId?: string;
   globalValue: boolean | undefined;
   applyToAllProfiles: unknown;
   migrateExisting: boolean;
@@ -64,7 +73,7 @@ export async function initializeEditorLmChatSetting(storagePath: string, setting
   recordOwner: (owner: ChatSettingOwner) => PromiseLike<void>;
 }): Promise<boolean> {
   const wrote = await configureEditorLmCopilotDefault(storagePath, {
-    globalValue: settings.globalValue, applyToAllProfiles: settings.applyToAllProfiles,
+    profileId: settings.profileId, globalValue: settings.globalValue, applyToAllProfiles: settings.applyToAllProfiles,
     migrateExisting: settings.migrateExisting, update: settings.update, onConfigured: settings.markMigrated,
   });
   if (wrote) await settings.recordOwner({ owned: true, value: false });
@@ -81,6 +90,7 @@ export async function initializeEditorLmChatSetting(storagePath: string, setting
  */
 export async function hideChatForInstalledAgents(storagePath: string, settings: {
   agentInstalled: boolean;
+  profileId?: string;
   globalValue: boolean | undefined;
   owner: ChatSettingOwner | undefined;
   applyToAllProfiles: unknown;
@@ -93,7 +103,7 @@ export async function hideChatForInstalledAgents(storagePath: string, settings: 
   const editorLmValue = settings.globalValue === undefined
     || settings.owner?.owned === true && settings.owner.value === settings.globalValue;
   if (settings.globalValue !== true && !editorLmValue) return false;
-  if (!await isEditorLmOwnedProfile(storagePath, settings.applyToAllProfiles)) return false;
+  if (!await isEditorLmOwnedProfile(storagePath, settings.applyToAllProfiles, settings.profileId)) return false;
   try {
     if (settings.globalValue !== true) {
       // Record first, so the resulting configuration event is recognized as EditorLM's own.
@@ -104,6 +114,27 @@ export async function hideChatForInstalledAgents(storagePath: string, settings: 
     return settings.globalValue !== true;
   } catch {
     // A locked or policy-managed setting must not change the completed installation result.
+    return false;
+  }
+}
+
+/** Restore only the exact disabled value owned by EditorLM. Never override policy/user choices. */
+export async function enableChatForSelectedCopilot(settings: {
+  globalValue: boolean | undefined;
+  effectiveDisabled: boolean;
+  owner: ChatSettingOwner | undefined;
+  recordOwner: (owner: ChatSettingOwner) => PromiseLike<void>;
+  update: () => PromiseLike<void>;
+  isDisabled: () => boolean;
+}): Promise<boolean> {
+  if (!settings.effectiveDisabled) return true;
+  if (settings.globalValue !== true || !settings.owner?.owned || settings.owner.value !== true) return false;
+  try {
+    await settings.recordOwner({ owned: true, value: false });
+    await settings.update();
+    return !settings.isDisabled();
+  } catch {
+    await settings.recordOwner(settings.owner);
     return false;
   }
 }

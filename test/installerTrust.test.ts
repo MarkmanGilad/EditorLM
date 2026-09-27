@@ -1,3 +1,4 @@
+import * as agentHostRegistry from "../src/core/agentHosts.js";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
@@ -38,6 +39,7 @@ for (const hasHost of [false, true]) test(`installer activation gates Trust and 
   const commands: string[] = [];
   const approval = new Promise<void>(resolve => { approve = resolve; });
   const handle = runInNewContext(source.slice(start, end) + ";handlePendingInstallerActivation", {
+    agentHosts_js_1: agentHostRegistry,
     installerActivation_js_1: { readPendingInstallerActivationRequest: async () => ({}), writeInstallerActivationReceipt: async () => { receipts++; }, removePendingInstallerActivationRequest: async () => {} },
     installerTrust_js_1: { waitForInstallerTrust: () => approval },
     codexSidebar_js_1: { codexExtensionId: "openai.chatgpt" },

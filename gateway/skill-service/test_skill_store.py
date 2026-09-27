@@ -41,6 +41,17 @@ class SkillStoreTests(unittest.TestCase):
                 self.assertTrue(change["before"])
                 self.assertEqual(body.count(change["before"]), 1, relative)
                 body = body.replace(change["before"], change["after"])
+            filenames = json.loads((ROOT.parents[1] / "test/fixtures/hebrewWorkFilenamesGuidance.json").read_text(encoding="utf-8"))
+            for change in filenames.get(relative, []):
+                self.assertEqual(body.count(change["before"]), 1, relative)
+                body = body.replace(change["before"], change["after"])
+            # Owner-approved bounded reading and medical coverage amendment.
+            reading = json.loads((ROOT.parents[1] / "test/fixtures/readingCoverageGuidance.json").read_text(encoding="utf-8"))
+            for change in reading.get(relative, []):
+                self.assertEqual(body.count(change["before"]), 1, relative)
+                body = body.replace(change["before"], change["after"])
+            if relative == "skills/embedding/SKILL.md":
+                body = body.replace("\n## 4. Hand off", "\n3. If the results are insufficient, you may also use your host's own workspace search. Treat anything found that way as navigation only: map it to its registered source and location, re-read it with `editorlm_read_source_text`, and cite the original. Do not use a passage you cannot map.\n\n## 4. Hand off")
             return body
         for name, record in self.store.manifest["skills"].items():
             relative = f"skills/{record['directory']}/SKILL.md"
@@ -107,7 +118,13 @@ class SkillStoreTests(unittest.TestCase):
 
     def test_bootstrap_and_discovery_descriptions_match_approved_scope(self):
         shell = ROOT.parents[1] / "resources/project-shell"
-        self.assertEqual((shell / "AGENTS.md").read_bytes(), (self.proposal / "bootstrap/AGENTS.md").read_bytes())
+        router = (shell / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertTrue(router.startswith("<!-- editorlm-agent-connection: v1 -->"))
+        self.assertIn("once at the start of the first reply", router)
+        self.assertIn("Whenever an EditorLM request returns a connection rejection", router)
+        body = router.split("<!-- /editorlm-agent-connection -->\n\n", 1)[1]
+        expected_router = (self.proposal / "bootstrap/AGENTS.md").read_text(encoding="utf-8").replace("in Claude Code, use the available names and tool search when definitions are deferred.", "in Claude Code and other hosts, use the available names and native tool search when definitions are deferred.")
+        self.assertEqual(body, expected_router)
         for name, record in self.store.manifest["skills"].items():
             relative = f"{record['directory']}/SKILL.md"
             expected = (self.proposal / "bootstrap/skills" / relative).read_text(encoding="utf-8")

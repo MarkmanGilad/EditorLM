@@ -163,3 +163,9 @@ Repository development skills under `skills/` include `grill-me`, `plan-review`,
 5. Test installation ownership, authorization, reference recovery and native-agent behavior. Package and deploy only after the joint acceptance gates; verify the authenticated deployed service against the exact release.
 
 Never patch managed tools or skills inside a normal user project to change product behavior. Update the product and deliver managed assets through the release process.
+
+## Copilot candidate — not released
+
+Codex and Copilot share AGENTS.md and .agents/skills. Managed assets are grouped by physical destination so removing either host retains the other host’s assets. A notice-only router remains for unselected hosts; user-owned routers are preserved.
+
+[Implementation status and evidence](../Copilot/04_Copilot_Implementation_Verification_HE.md).

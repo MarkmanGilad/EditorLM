@@ -762,3 +762,19 @@ Current manual acceptance additions: `test/prepare06BehaviorAcceptance.cjs`, `te
 
 - `src/shared/localErrorLog.ts`: reusable append-only hidden project error log with owned-file locking, error IDs and non-masking write failures; initially connected to managed direct subprocess execution.
 - `test/localErrorLog.test.ts`: complete captured diagnostic retention, concurrent append, unsafe/unwritable paths and managed-process failure integration.
+
+`src/core/workDocumentPaths.ts` owns work-role filenames. `test/workDocumentPaths.test.ts` covers fresh project naming, opposite conversation/artifact languages, map links and current language edits. `test/fixtures/hebrewWorkFilenamesGuidance.json` records the exact approved guidance changes without altering archived baselines.
+
+
+## Agent-host registry files
+
+- `src/core/agentHosts.ts`: shared host metadata, parsers and caller-configured list validation.
+- `gateway/skill-service/agent_hosts.py`: Python host Literal and derived host list.
+- `test/agentHosts.test.ts`, `agentHostContracts.test.ts`, `agentHostBaseline.test.ts`, `agentHostRuntime.test.ts`, `agentHostDispatch.test.ts`, `agentHostParity.test.ts`, `agentHostSavedState.test.ts`: registry, baseline, retained-runtime, adapter, gateway-identity and parity checks.
+- `test/fixtures/agentHostBaseline.json`, `agentHostLiteralExceptions.json`, `agentHostSavedBaseline.json`: frozen pre-refactor outputs and narrow source-scan exceptions.
+
+## Copilot candidate — not released
+
+New implementation files: src/integrations/copilotMcpProvider.ts and src/project/agentConnectionNotice.ts. Focused coverage is in test/copilotMcpProvider.test.ts, test/copilotSetup.test.ts and test/copilotSharedAssets.test.ts. Docs/Copilot/04_Add_Copilot_Provider.sql is a separately approved operator action, not an automatic migration.
+
+[Implementation status and evidence](../Copilot/04_Copilot_Implementation_Verification_HE.md).

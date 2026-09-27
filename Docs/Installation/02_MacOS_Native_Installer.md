@@ -1,0 +1,59 @@
+# Native macOS installer preparation
+
+## Current boundary
+
+The native setup app and PKG builder are implemented in source. Windows regression checks passed; Swift/AppKit compilation, native UI, administrator prompts, clean installation, Developer ID signing and Apple notarization have not run on a Mac. The published 2.5.22 ZIP is unchanged. The local 2.5.23 work also contains separate coordinated client/service changes; this document does not authorize deploying those changes or claim that a new release is ready.
+
+## User experience
+
+The intended download is a PKG opened by Apple's Installer. It installs `EditorLM Setup.app` under `/Applications` and attempts to open it in the signed-in console user's session. The final Installer page clearly says to continue in that app; it does not claim that EditorLM's dependencies have finished installing. If no user session is available, the user can open EditorLM Setup from Applications.
+
+The setup app presents Install, the current step, a step-completion bar, an activity spinner, elapsed time, explicit approval prompts, a log-location button and the actual success/failure result. It runs the existing worker as the user without Terminal. The worker's Python/LibreOffice system operations use an AppleScript administrator dialog; credentials are never handled by EditorLM. The app prevents ordinary Close/Quit while the worker runs. Only the worker's successful exit completes the progress bar, after extension activation has been confirmed. This is installer UI, not an additional project or workflow panel.
+
+## Build and signing on the Mac
+
+First produce the matched Windows EXE/macOS ZIP/shared VSIX through the repository release process with an incremented version. The cross-platform ZIP now also carries `native/EditorLMSetup.swift`, `native/postinstall` and `native/build-native-macos-installer.py`. The native builder reads that exact ZIP and checks its embedded VSIX version. It builds both arm64 and x86_64 for macOS 13 or later and runs a native parser self-check before packaging. It checks the final PKG's expanded payload against the original shared VSIX bytes.
+
+Prerequisites on the Mac: Python 3, Xcode command-line tools including Swift, and (for distribution) both Developer ID Application and Developer ID Installer identities in Keychain. Do not install prerequisites automatically. No Apple password, certificate private key or app-specific password belongs in the repository or chat.
+
+Local unsigned test only, with actual paths substituted:
+
+```sh
+python3 native/build-native-macos-installer.py \
+  --bundle '/path/to/EditorLM-Setup-VERSION-macOS.zip' \
+  --output-dir '/path/to/native-test-output' --unsigned
+```
+
+After the signing identities and a `notarytool` Keychain profile have been configured on the Mac, explicit Apple submission is:
+
+```sh
+python3 native/build-native-macos-installer.py \
+  --bundle '/path/to/EditorLM-Setup-VERSION-macOS.zip' \
+  --output-dir '/path/to/signed-output' \
+  --app-identity 'Developer ID Application: NAME (TEAMID)' \
+  --installer-identity 'Developer ID Installer: NAME (TEAMID)' \
+  --notarize --keychain-profile 'editorlm-notary'
+```
+
+The builder uses hardened runtime and secure timestamps for app signing, signs the product PKG, checks both signatures, submits only when `--notarize` is explicitly given, requires Apple's Accepted response, staples and validates the ticket, and runs Gatekeeper assessment. It refuses to overwrite an existing PKG. The adjacent verification JSON records hashes and signing/notarization results while always leaving native installation acceptance false. Signing alone is not installation acceptance.
+
+## Acceptance and publication boundary
+
+Run a clean native installation with the resulting PKG. Check first launch, visible progress during quiet downloads, usage consent, administrator cancellation and retry, Python HTTPS, Pandoc, LibreOffice, exact bundled viewers, VS Code Trust, successful activation and failure-log visibility. Test Apple Silicon and Intel separately; a universal build is not native acceptance on both architectures. Repeat the Gatekeeper test with a downloaded/quarantined signed package.
+
+The native builder intentionally writes a separate PKG candidate. It does not replace or publish the existing matched EXE/ZIP/VSIX release set. The current promotion verifier still accepts the bootstrap ZIP format; switching the public macOS ZIP payload to the accepted PKG requires a coordinated publication-verifier update after native acceptance. Never promote an unsigned PKG or describe the source bundle as the finished graphical installer.
+
+## Local checks
+
+- `npm run compile`
+- `node --test out/test/installer*.test.js` — 31 tests passed.
+- `python scripts/test_native_macos_installer.py` — six tests passed, with simulated Apple tool boundaries and actual fixture ZIP construction/verification.
+- Git Bash `bash -n` for the worker and postinstall script.
+
+The simulated tests do not compile Swift, run AppleScript or execute Apple's packaging/signing tools.
+
+## Official references
+
+- [Apple: Packaging Mac software for distribution](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution)
+- [Apple: Customizing the notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)
+- [Apple: Distribution XML reference](https://developer.apple.com/library/archive/documentation/DeveloperTools/Reference/DistributionDefinitionRef/Chapters/Distribution_XML_Ref.html)

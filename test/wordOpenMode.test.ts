@@ -3,6 +3,7 @@ import test from "node:test";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { writeProjectSettings } from "../src/core/projectSettings.js";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
 
 test("Word finalization defaults to viewing, honors no-open, and rejects unknown modes", async (t) => {
@@ -38,4 +39,25 @@ test("Word finalization defaults to viewing, honors no-open, and rejects unknown
   await assert.rejects(service.finalizeWord("sources/templates/plain.docx", "work/copy.docx", undefined, "none", true, true));
   await assert.rejects(service.finalizeWord("sources/templates/plain.docx", "work/copy.docx", undefined, "none", false, "true"));
 
+});
+
+
+test("Hebrew delivery inputs keep their document name for Word and HTML and retain validation", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-word-hebrew-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, "work"));
+  await writeProjectSettings(root, { artifact: "Hebrew", conversation: "English", layoutVersion: 2 });
+  const source = "work/טיעון לוועדה.להפקה.md";
+  await writeFile(join(root, source), "# מסמך\nתוכן מאומת.\n");
+  const service = new ManagedToolService(root, async () => {});
+  const calls: Array<{ script: string; args: string[] }> = [];
+  Object.assign(service, { run: async (script: string, args: string[]) => { calls.push({ script, args }); return {}; } });
+  await service.finalizeWord(source, undefined, undefined, "none");
+  assert.equal(calls[0].args[calls[0].args.indexOf("--output") + 1], "work/טיעון לוועדה.docx");
+  await service.finalizeDocument(source, "work/טיעון לוועדה.html", "html");
+  assert.equal(calls[1].args[calls[1].args.indexOf("--source") + 1], source);
+  await assert.rejects(service.finalizeWord("work/טיעון לוועדה.md"));
+  await writeFile(join(root, source), '<!-- editorlm-source-versions: {"schemaVersion":1,"sources":{}} -->\n');
+  await assert.rejects(service.finalizeWord(source), (error: unknown) => (error as { code: string }).code === "invalid_delivery_input");
+  assert.equal(calls.length, 2);
 });

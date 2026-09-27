@@ -23,6 +23,8 @@ description: Embed selected current canonical text, check index readiness, and u
 1. Use `semantic_search_sources` with the smallest useful scope.
 2. Treat results as navigation only, never as evidence. Support claims from current source passages; if a current, relevant summary exists, use it under Workflow's evidence-use rule. Retain every returned coverage limitation.
 
+3. If the results are insufficient, you may also use your host's own workspace search. Treat anything found that way as navigation only: map it to its registered source and location, re-read it with `editorlm_read_source_text`, and cite the original. Do not use a passage you cannot map.
+
 ## 4. Hand off
 
 - If called by another skill, return to it before replying. Do not stop at an internal substep.

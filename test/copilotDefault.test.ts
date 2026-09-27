@@ -8,9 +8,9 @@ import { configureEditorLmCopilotDefault } from "../src/ui/copilotDefault.js";
 test("Copilot default is restricted to the named independent EditorLM profile", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-copilot-default-"));
   const registryPath = join(root, "User", "globalStorage", "storage.json");
-  const editorStorage = join(root, "User", "profiles", "editorlm-id", "globalStorage", "editorlm.editorlm");
+  const editorStorage = join(root, "User", "globalStorage", "editorlm.editorlm");
   let writes = 0;
-  const settings = { globalValue: undefined as boolean | undefined, applyToAllProfiles: [] as unknown,
+  const settings = { profileId: "editorlm-id", globalValue: undefined as boolean | undefined, applyToAllProfiles: [] as unknown,
     update: async () => { writes++; } };
   try {
     await mkdir(join(root, "User", "globalStorage"), { recursive: true });
@@ -20,7 +20,12 @@ test("Copilot default is restricted to the named independent EditorLM profile", 
     await writeFile(registryPath, JSON.stringify({ userDataProfiles: [{ location: "editorlm-id", name: "EditorLM" }, { location: "other-id", name: "Work" }] }));
     assert.equal(await configureEditorLmCopilotDefault(editorStorage, settings), true);
     assert.equal(writes, 1);
-    for (const storage of [join(root, "User", "globalStorage", "editorlm.editorlm"),
+    // Every window uses this shared path. Only an active, independent EditorLM
+    // profile marker permits the write; another profile's mere existence does not.
+    for (const profileId of [undefined, "", "other-id", "missing-id", "../editorlm-id"]) {
+      assert.equal(await configureEditorLmCopilotDefault(editorStorage, { ...settings, profileId }), false);
+    }
+    for (const storage of [join(root, "OtherUser", "globalStorage", "editorlm.editorlm"),
       join(root, "User", "profiles", "other-id", "globalStorage", "editorlm.editorlm"),
       join(root, "User", "profiles", "missing-id", "globalStorage", "editorlm.editorlm")]) {
       assert.equal(await configureEditorLmCopilotDefault(storage, settings), false);
@@ -28,7 +33,7 @@ test("Copilot default is restricted to the named independent EditorLM profile", 
     for (const globalValue of [false, true]) {
       assert.equal(await configureEditorLmCopilotDefault(editorStorage, { ...settings, globalValue }), false);
     }
-    for (const applyToAllProfiles of [["chat.disableAIFeatures"], "invalid"]) {
+    for (const applyToAllProfiles of [["chat.disableAIFeatures"], ["editorlm.installationProfileId"], "invalid"]) {
       assert.equal(await configureEditorLmCopilotDefault(editorStorage, { ...settings, applyToAllProfiles }), false);
     }
     for (const profiles of [[], [{ location: "editorlm-id", name: "EditorLM", useDefaultFlags: { settings: true } }],
@@ -58,9 +63,9 @@ test("explicit profile settings remain unchanged even without the startup marker
   try {
     await mkdir(join(root, "User/globalStorage"), { recursive: true });
     await writeFile(join(root, "User/globalStorage/storage.json"), JSON.stringify({ userDataProfiles: [{ location: "editorlm-id", name: "EditorLM" }] }));
-    const storage = join(root, "User/profiles/editorlm-id/globalStorage/editorlm.editorlm");
+    const storage = join(root, "User/globalStorage/editorlm.editorlm");
     let writes = 0, migrated = false;
-    const settings = { globalValue: true, applyToAllProfiles: [], migrateExisting: true,
+    const settings = { profileId: "editorlm-id", globalValue: true, applyToAllProfiles: [], migrateExisting: true,
       update: async () => { writes++; }, onConfigured: async () => { migrated = true; } };
     for (const globalValue of [true, false]) {
       assert.equal(await configureEditorLmCopilotDefault(storage, { ...settings, globalValue }), false);

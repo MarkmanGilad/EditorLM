@@ -1,0 +1,77 @@
+/** Host identities and metadata shared by the extension and retained MCP runtime.
+ * Keep this module data-only: no VS Code, capability-service or adapter imports. */
+export const agentHosts = {
+  codex: {
+    providerId: "provider.codex", label: "Codex", commandSuffix: "Codex",
+    extensionId: "openai.chatgpt", panelCommand: "chatgpt.openSidebar",
+    skillsDir: ".agents/skills", routerFile: "AGENTS.md", routerKind: "codex",
+    account: "ChatGPT", toolResult: "compact",
+  },
+  "claude-code": {
+    providerId: "provider.claude-code", label: "Claude Code", commandSuffix: "Claude",
+    extensionId: "anthropic.claude-code", panelCommand: "claude-vscode.sidebar.open",
+    skillsDir: ".claude/skills", routerFile: "CLAUDE.md", routerKind: "claude",
+    account: "Claude", toolResult: "full",
+  },
+  "github-copilot": {
+    providerId: "provider.github-copilot", label: "GitHub Copilot", commandSuffix: "Copilot",
+    extensionId: "GitHub.copilot-chat", panelCommand: "workbench.action.chat.open",
+    skillsDir: ".agents/skills", routerFile: "AGENTS.md", routerKind: "codex",
+    account: "GitHub", toolResult: "full",
+  },
+} as const;
+export type AgentHost = keyof typeof agentHosts;
+export const agentHostIds: readonly AgentHost[] = Object.freeze(Object.keys(agentHosts) as AgentHost[]);
+/** Existing Codex registrations deliberately omit --agent-host. */
+export const defaultAgentHost: AgentHost = "codex";
+export function isAgentHost(value: unknown): value is AgentHost {
+  return typeof value === "string" && Object.hasOwn(agentHosts, value);
+}
+export function parseAgentHost(value: unknown, error: string): AgentHost {
+  if (!isAgentHost(value)) throw new Error(error);
+  return value;
+}
+export function hostFromProviderId(id: unknown, error: string): AgentHost {
+  const host = agentHostIds.find(host => agentHosts[host].providerId === id);
+  if (host === undefined) throw new Error(error);
+  return host;
+}
+export function isAgentHostList(value: unknown, options: {
+  allowEmpty: boolean; duplicates: "reject" | "allow"; maxLength: number | null;
+}): value is AgentHost[] {
+  return Array.isArray(value) && (options.allowEmpty || value.length > 0)
+    && (options.maxLength === null || value.length <= options.maxLength)
+    && value.every(isAgentHost)
+    && (options.duplicates === "allow" || new Set(value).size === value.length);
+}
+/** Compile-time exhaustiveness and a runtime guard before host-specific actions. */
+export function unhandledAgentHost(host: never): never {
+  throw new Error("invalid_agent_host");
+}
+/** Only --agent-host changes parsing; every other server option retains its parser. */
+export function agentHostFromArguments(args: readonly string[]): AgentHost {
+  const positions = args.flatMap((value, index) => value === "--agent-host" ? [index] : []);
+  if (!positions.length) return defaultAgentHost;
+  const value = args[positions[0] + 1];
+  if (positions.length !== 1 || value === undefined || value.startsWith("--")) throw new Error("invalid_agent_host");
+  return parseAgentHost(value, "invalid_agent_host");
+}
+
+/** One owner per physical asset destination; removing a host keeps shared assets. */
+export function distinctAssetHosts(hosts: readonly AgentHost[], field: "skillsDir" | "routerFile"): AgentHost[] {
+  const seen = new Set<string>();
+  return hosts.filter(host => {
+    const destination = agentHosts[host][field];
+    if (seen.has(destination)) return false;
+    seen.add(destination);
+    return true;
+  });
+}
+
+export const copilotAgentHost = "github-copilot" as const satisfies AgentHost;
+export function hostAvailableOnPlatform(host: AgentHost, platform: string = process.platform): boolean {
+  return host !== copilotAgentHost || platform === "win32";
+}
+export function initialProviderIds(platform: string = process.platform): string[] {
+  return platform === "win32" ? [agentHosts[copilotAgentHost].providerId] : [];
+}

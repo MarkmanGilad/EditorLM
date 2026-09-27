@@ -1,4 +1,5 @@
-export const codexExtensionId = "openai.chatgpt";
+import { agentHosts } from "../core/agentHosts.js";
+export const codexExtensionId = agentHosts.codex.extensionId;
 
 export interface CodexExtension {
   activate(): PromiseLike<unknown>;

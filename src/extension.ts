@@ -1,3 +1,5 @@
+import { registerCopilotMcpProvider, applyCopilotMcpRegistration } from "./integrations/copilotMcpProvider.js";
+import { agentHostIds, agentHosts } from "./core/agentHosts.js";
 import { resumeAutomaticSourceWork } from "./sources/automaticSourceExtraction.js";
 import { SourceEmbeddingMaintenance } from "./embedding/sourceEmbeddingMaintenance.js";
 import { EditorLmEmbeddingService } from "./embedding/embeddingService.js";
@@ -53,7 +55,7 @@ import { accountPageHtml } from "./ui/accountPage.js";
 import { attachAccountUsage, isUsageStoragePath, startUsageBackground } from "./usage/usageService.js";
 import { SignInFormController } from "./ui/signInForm.js";
 import { closeMicrosoftWelcomeTabs, isMicrosoftWelcomeTab, suppressMicrosoftWelcome } from "./ui/microsoftWelcome.js";
-import { chatSettingOwnerKey, initializeEditorLmChatSetting, reconcileChatSettingOwner, type ChatSettingOwner } from "./ui/copilotDefault.js";
+import { installationProfileSetting, chatSettingOwnerKey, initializeEditorLmChatSetting, reconcileChatSettingOwner, type ChatSettingOwner } from "./ui/copilotDefault.js";
 import { EditorLmAccountService, type EditorLmAccountState } from "./gateway/accountService.js";
 import { EditorLmEmbeddingGatewayClient } from "./gateway/embeddingGatewayClient.js";
 import { localEmbeddingBridge, startEditorLmBridge } from "./integrations/editorLmBridge.js";
@@ -79,7 +81,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(startUsageBackground(getUsageWorkspaceRoot));
   const refreshHostAvailability = () => Promise.all([
     vscode.commands.executeCommand("setContext", "editorlm.codexAvailable", Boolean(vscode.extensions.getExtension(codexExtensionId))),
-    vscode.commands.executeCommand("setContext", "editorlm.claudeAvailable", Boolean(vscode.extensions.getExtension("anthropic.claude-code"))),
+    vscode.commands.executeCommand("setContext", "editorlm.claudeAvailable", Boolean(vscode.extensions.getExtension(agentHosts["claude-code"].extensionId))),
   ]);
   void refreshHostAvailability();
   context.subscriptions.push(vscode.extensions.onDidChange(() => void refreshHostAvailability()));
@@ -89,6 +91,7 @@ export function activate(context: vscode.ExtensionContext): void {
   if (context.globalStorageUri.scheme === "file") {
     const chat = vscode.workspace.getConfiguration("chat");
     void initializeEditorLmChatSetting(context.globalStorageUri.fsPath, {
+      profileId: vscode.workspace.getConfiguration().inspect<string>(installationProfileSetting)?.globalValue,
       globalValue: chat.inspect<boolean>("disableAIFeatures")?.globalValue,
       migrateExisting: !context.globalState.get<boolean>("editorlm.assistantPanelRestore.v2"),
       markMigrated: () => context.globalState.update("editorlm.assistantPanelRestore.v2", true),
@@ -113,6 +116,7 @@ export function activate(context: vscode.ExtensionContext): void {
     const query = new URLSearchParams({ path: sourcePath, page: String(page) }).toString();
     await openPdfAtPage(resolvePdfPageTarget(projectRoot, query), pdfViewerProvider);
   };
+  registerCopilotMcpProvider(context);
   const bridgePromise = startEditorLmBridge(context, accountService, openManagedSourcePage).then((bridge) => {
     context.subscriptions.push(bridge);
     return bridge;
@@ -126,9 +130,10 @@ export function activate(context: vscode.ExtensionContext): void {
     if (projectCapabilities.hosts.includes("codex") && vscode.extensions.getExtension(codexExtensionId)) {
       codexChanged = (await applyInstallationMcpRegistration(context, bridge.registryPath)).changed;
     }
-    if (projectCapabilities.hosts.includes("claude-code") && vscode.extensions.getExtension("anthropic.claude-code")) {
+    if (projectCapabilities.hosts.includes("claude-code") && vscode.extensions.getExtension(agentHosts["claude-code"].extensionId)) {
       await applyClaudeMcpRegistration(context, bridge.registryPath, root.fsPath);
     }
+    await applyCopilotMcpRegistration(context, bridge.registryPath, root.fsPath);
     try { await pruneUnreferencedMcpRuntimes(context); }
     catch (error) {
       // Runtime pruning is maintenance only. Another window may legitimately hold
@@ -382,12 +387,12 @@ export function activate(context: vscode.ExtensionContext): void {
       warn: message => { void vscode.window.showWarningMessage(message); },
     })),
     vscode.commands.registerCommand("editorlm.testEmbeddingGateway", () => testEmbeddingGateway(accountService)),
-    ...(["codex", "claude-code"] as const).flatMap(host => (["enable", "disable"] as const).map(action =>
-      vscode.commands.registerCommand(`editorlm.${action}${host === "codex" ? "Codex" : "Claude"}Tools`, async () => {
+    ...agentHostIds.flatMap(host => (["enable", "disable"] as const).map(action =>
+      vscode.commands.registerCommand(`editorlm.${action}${agentHosts[host].commandSuffix}Tools`, async () => {
         try {
           const root = requireWorkspaceRoot();
           const service = await capabilityService(context, accountService, root.fsPath, (await bridgePromise).registryPath);
-          const operation = await service.dispatch({ action, ids: [`provider.${host}`], idempotency_key: randomUUID() }) as { operationId: string };
+          const operation = await service.dispatch({ action, ids: [agentHosts[host].providerId], idempotency_key: randomUUID() }) as { operationId: string };
           await context.workspaceState.update("editorlm.capabilityOperation", operation.operationId);
           await openCapabilitySetup(context, accountService, (await bridgePromise).registryPath, openEditorLmProjectFolder);
         } catch (error) { void vscode.window.showErrorMessage(capabilityMessage(error, getInterfaceLocale())); }
@@ -468,7 +473,7 @@ async function handlePendingInstallerActivation(
     if (!installerActivation) return;
     // A fresh installation has no selected host yet. Close its initial Chat surface
     // without disabling AI or blocking later Codex/Claude open commands.
-    if (!vscode.extensions.getExtension(codexExtensionId) && !vscode.extensions.getExtension("anthropic.claude-code")) {
+    if (!agentHostIds.some(host => vscode.extensions.getExtension(agentHosts[host].extensionId))) {
       await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
     }
     await waitForInstallerTrust();

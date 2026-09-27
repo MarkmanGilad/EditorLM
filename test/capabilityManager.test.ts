@@ -4,7 +4,8 @@ import { spawn } from "node:child_process";
 import { readInstalledState } from "../src/capabilities/state.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { mock } from "node:test";
+import { createRequire } from "node:module";
 import { CapabilityManager } from "../src/capabilities/manager.js";
 import type { CapabilityRelease } from "../src/capabilities/contracts.js";
 
@@ -270,4 +271,45 @@ test("newer installed-state schema is preserved and blocks installation before c
     assert.equal(confirmed, false);
     await assert.rejects(readInstalledState(root), /schema_unsupported/);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+
+test("retry requested after a failed journal waits for the previous lock cleanup", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-retry-cleanup-"));
+  const lock = join(root, "installation.lock");
+  const mutableFs = createRequire(__filename)("node:fs/promises") as typeof import("node:fs/promises");
+  const originalRm = mutableFs.rm;
+  let unlock!: () => void, entered!: () => void;
+  const gate = new Promise<void>(resolve => { unlock = resolve; });
+  const cleaning = new Promise<void>(resolve => { entered = resolve; });
+  let hold = true, resolutions = 0, applied = 0;
+  const cleanup = mock.method(mutableFs, "rm", async (...args: Parameters<typeof rm>) => {
+    if (String(args[0]) === lock && hold) { hold = false; entered(); await gate; }
+    return originalRm(...args);
+  });
+  const manager = new CapabilityManager({ root, scope: "fixture", confirm: async () => true,
+    gateway: { resolve: async () => {
+      if (++resolutions === 1) throw Error("capability_skill_declaration_mismatch");
+      return { releases: [release], totalBytes: 0 };
+    }, authorize: async () => {}, asset: async () => new Response() },
+    handlers: new Map([["managed-data@1", { validate: async () => {}, apply: async () => { applied++; return {}; } }]]) });
+  let id: string | undefined;
+  try {
+    const operation = await manager.install([{ id: release.id }], "retry-cleanup");
+    id = operation.operationId;
+    await cleaning;
+    assert.equal((await manager.status(id)).state, "failed");
+    const retry = manager.resume(id);
+    await new Promise(resolve => setTimeout(resolve, 30));
+    unlock();
+    await retry;
+    assert.equal((await manager.settled(id)).state, "completed");
+    assert.equal(resolutions, 2);
+    assert.equal(applied, 1);
+  } finally {
+    unlock();
+    if (id) await manager.settled(id).catch(() => {});
+    cleanup.mock.restore();
+    await rm(root, { recursive: true, force: true });
+  }
 });

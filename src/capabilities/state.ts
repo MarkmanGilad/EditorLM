@@ -1,3 +1,4 @@
+import { isAgentHostList, type AgentHost } from "../core/agentHosts.js";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { lstat, mkdir, readFile, rename } from "node:fs/promises";
@@ -7,7 +8,7 @@ import { atomicReplace } from "../shared/atomicReplace.js";
 
 export interface InstalledCapabilityState {
   schemaVersion: 1;
-  profiles: Record<string, { releases: CapabilityRelease[]; pendingReload: boolean; lastOperationId?: string; pendingProviders?: ("codex" | "claude-code")[] }>;
+  profiles: Record<string, { releases: CapabilityRelease[]; pendingReload: boolean; lastOperationId?: string; pendingProviders?: AgentHost[] }>;
 }
 
 export async function readInstalledState(root: string): Promise<InstalledCapabilityState> {
@@ -25,14 +26,14 @@ export async function readInstalledState(root: string): Promise<InstalledCapabil
     record(profile);
     requireContract(Array.isArray(profile.releases) && typeof profile.pendingReload === "boolean");
     requireContract(profile.lastOperationId === undefined || typeof profile.lastOperationId === "string" && /^[a-f0-9]{64}$/.test(profile.lastOperationId));
-    requireContract(profile.pendingProviders === undefined || Array.isArray(profile.pendingProviders) && profile.pendingProviders.every(host => host === "codex" || host === "claude-code"));
+    requireContract(profile.pendingProviders === undefined || isAgentHostList(profile.pendingProviders, { allowEmpty: true, duplicates: "allow", maxLength: null }));
     for (const release of profile.releases) validateRelease(release);
   }
   return value as unknown as InstalledCapabilityState;
 }
 
 /** Caller holds the profile installation lock. Preserve other owners and versions. */
-export async function commitInstalledState(root: string, scope: string, releases: CapabilityRelease[], pendingReload: boolean, operationId?: string, pendingProviders: ("codex" | "claude-code")[] = []): Promise<void> {
+export async function commitInstalledState(root: string, scope: string, releases: CapabilityRelease[], pendingReload: boolean, operationId?: string, pendingProviders: AgentHost[] = []): Promise<void> {
   const state = await readInstalledState(root);
   const key = createHash("sha256").update(scope).digest("hex");
   const previous = state.profiles[key]?.releases ?? [];

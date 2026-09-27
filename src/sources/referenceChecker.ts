@@ -1,3 +1,5 @@
+import { readProjectSettings } from "../core/projectSettings.js";
+import { workDocumentPaths } from "../core/workDocumentPaths.js";
 import { withProjectPathCache } from "../shared/projectPaths.js";
 import { resolvePdfEvidenceLink } from "./pdfEvidenceLink.js";
 import * as fs from "node:fs/promises";
@@ -19,6 +21,7 @@ export async function checkReferences(root: string, documents: string[]) {
   return withProjectPathCache(async () => {
   if (!Array.isArray(documents) || !documents.length || documents.length > 50 || documents.some(d => typeof d !== "string" || !d)) throw new Error("Provide 1–50 project-relative document paths.");
   const registry = await readSourceRegistry(root);
+  const medicalEvidencePath = workDocumentPaths((await readProjectSettings(root))?.artifact).medicalEvidence;
   const findings: Finding[] = [];
   const cache = new Map<string, Promise<{source: string; version: SourceVersion; lines: number; map?: any; mapCurrent: boolean}>>();
   const snapshot = (source: string) => {
@@ -81,7 +84,7 @@ export async function checkReferences(root: string, documents: string[]) {
     // Progress supplies citation provenance, never a declaration of coverage.
     // Keep this fallback local to the medical index; do not mutate its markers.
     const progressVersions = new Map<string, SourceVersion>();
-    if (document === "work/MEDICAL_EVIDENCE.md") {
+    if (document === medicalEvidencePath) {
       const active = activeMarkdown(text);
       const scope = /^## Approved scope[^\S\r\n]*\r?\n[\s\S]*?(?=^#{1,2} |$(?![\s\S]))/m.exec(active);
       // activeMarkdown masks inline code, but scope paths are code spans.

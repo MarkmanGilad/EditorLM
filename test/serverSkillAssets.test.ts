@@ -40,6 +40,18 @@ test("approved production cores and references have one canonical file and no au
       assert.equal(body.split(change.before).length, 2, relative);
       body = body.replace(change.before, change.after);
     }
+    const filenameChanges = JSON.parse(await readFile("test/fixtures/hebrewWorkFilenamesGuidance.json", "utf8"));
+    for (const change of filenameChanges[relative] ?? []) {
+      assert.equal(body.split(change.before).length, 2, relative);
+      body = body.replace(change.before, change.after);
+    }
+    if (relative === "skills/embedding/SKILL.md") body = body.replace("\n## 4. Hand off",
+      "\n3. If the results are insufficient, you may also use your host's own workspace search. Treat anything found that way as navigation only: map it to its registered source and location, re-read it with `editorlm_read_source_text`, and cite the original. Do not use a passage you cannot map.\n\n## 4. Hand off");
+    const readingChanges = JSON.parse(await readFile("test/fixtures/readingCoverageGuidance.json", "utf8"));
+    for (const change of readingChanges[relative] ?? []) {
+      assert.equal(body.split(change.before).length - 1, 1, relative);
+      body = body.replace(change.before, change.after);
+    }
     return body;
   };
   assert.equal(await readFile("gateway/skill-service/workflow/WORKFLOW.md", "utf8"), await expectedBody("workflow/WORKFLOW.md"));

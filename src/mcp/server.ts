@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { agentHostFromArguments, agentHosts, isAgentHostList } from "../core/agentHosts.js";
 import * as path from "node:path";
 import * as readline from "node:readline";
 import * as fs from "node:fs";
@@ -36,7 +37,7 @@ if (!bridgePath) throw new Error("EditorLM MCP requires --bridge-registry <direc
 const registeredProjectRoot = argumentValue("--project-root");
 if (registeredProjectRoot && !path.isAbsolute(registeredProjectRoot)) throw new Error("EditorLM MCP project root must be absolute.");
 const defaultProjectRoot = registeredProjectRoot ? path.resolve(registeredProjectRoot) : findProjectRoot(process.cwd());
-const agentHost = argumentValue("--agent-host") === "claude-code" ? "claude-code" : "codex";
+const agentHost = agentHostFromArguments(process.argv.slice(2));
 const bridge = new LocalExtensionBridgeClient(path.resolve(bridgePath), agentHost);
 const editorLmClientVersion = clientVersion();
 const loadedSkillVersions = new Map<string, string>();
@@ -67,7 +68,7 @@ async function dispatch(method: string, params: unknown): Promise<unknown> {
   if (method === "ping") return {};
   if (method === "editorlm/setup-check") {
     const state = await bridge.projectCapabilities(defaultProjectRoot) as { hosts?: string[]; enabled?: Record<string, unknown> };
-    if (!state.hosts?.includes(agentHost) || !state.enabled?.[`provider.${agentHost}`]) throw Error("capability_provider_not_enabled");
+    if (!state.hosts?.includes(agentHost) || !state.enabled?.[agentHosts[agentHost].providerId]) throw Error("capability_provider_not_enabled");
     return { configured: true };
   }
   if (method === "tools/list") {
@@ -253,7 +254,7 @@ async function callTool(call: ToolCall): Promise<unknown> {
           structuredContent: {
             // Claude consumes structuredContent in preference to text blocks.
             // Keep the complete instructions on that route, not metadata alone.
-            ...(agentHost === "claude-code" ? { body: bodyWithDroppedCapabilityNotice(workflow.body, dropped) } : {}),
+            ...(agentHosts[agentHost].toolResult === "full" ? { body: bodyWithDroppedCapabilityNotice(workflow.body, dropped) } : {}),
             version: workflow.version,
             minimumClientVersion: workflow.minimumClientVersion,
             sha256: workflow.sha256,
@@ -277,7 +278,7 @@ async function callTool(call: ToolCall): Promise<unknown> {
           content: references.references.map(reference => ({ type: "text", text: reference.body })),
           structuredContent: {
             ...references,
-            references: references.references.map(reference => agentHost === "claude-code" ? reference : { id: reference.id, sha256: reference.sha256 }),
+            references: references.references.map(reference => agentHosts[agentHost].toolResult === "full" ? reference : { id: reference.id, sha256: reference.sha256 }),
           },
         };
       }
@@ -291,7 +292,7 @@ async function callTool(call: ToolCall): Promise<unknown> {
         return {
           content: [{ type: "text", text: skill.body }],
           structuredContent: {
-            ...(agentHost === "claude-code" ? { body: skill.body } : {}),
+            ...(agentHosts[agentHost].toolResult === "full" ? { body: skill.body } : {}),
             name: skill.name,
             version: skill.version,
             minimumClientVersion: skill.minimumClientVersion,
@@ -307,7 +308,7 @@ async function callTool(call: ToolCall): Promise<unknown> {
     // Codex exec can display the entire envelope; keep only one generic body.
     // Claude Code selects structuredContent, while text remains its fallback.
     return { content: [{ type: "text", text: JSON.stringify(result) }],
-      ...(agentHost === "claude-code" ? { structuredContent: result } : {}) };
+      ...(agentHosts[agentHost].toolResult === "full" ? { structuredContent: result } : {}) };
   } catch (error) {
     const failure = publicError(error, "tool_error");
     return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: failure.code, message: failure.message }) }] };
@@ -516,15 +517,15 @@ const tools = [
   tool("editorlm_build_evidence_pdf", "Build an evidence PDF from an approved page selection. Returns the PDF under work/ and provenance manifest under .editorlm/knowledge/evidence/, with structural order/link/bookmark checks and visualReview:not_performed. Source-content correspondence and visual review remain agent duties. No overwrite: evidence_output_exists requires a new outputPath; keep the working Markdown. duplicate_evidence_page means a repeated physical page within a topic, not detection of duplicate document content. Correct invalid_evidence_selection using this contract; refresh registration and reverify approved pages after evidence_source_changed. The builder renders stable page numbers, repeated headings, intact rows, topic-specific document links, bookmarks and return links; no separate finalization step.", {
     selection_path: { type: "string", minLength: 1, maxLength: 1000, description: "JSON under .editorlm/tmp/. Topic packets: {schemaVersion:5, outputPath:'work/<new-name>.pdf', index:{title}, sections:[{id,title,summary,pages,documents}]}. sections, pages and documents are nonempty. Section id is unique, uses Latin letters/digits/_/-, and is not flat. Each page is {sourcePath,pageNumber,reason}: registered original PDF under sources/ outside starter/examples/templates/excluded, positive physical 1-based pageNumber, nonempty reason. Preserve approved order; no repeated source page within a section, approved repeats across sections are allowed. Document fields: {id,title,date,dateType,summary,sourceLabel,occurrences,summaryBasis}. id: unique within section, Latin letters/digits/_/-, max80; title:max140; date:max80, actual precision/range or explicit unknown, never print date substituted for visit date; dateType:visit|test|interpretation|document|followup|updated|unknown; summary:max300, topic-relevant finding retaining suspicion, patient report, normal/contrary findings and uncertainty; sourceLabel:max100, readable name without paths; summaryBasis:max1000, exact source references or working evidence-index anchors, retained in manifest but not displayed. All strings nonempty. occurrences: nonempty unique positive 1-based positions in this section's pages, not source or output page numbers. Keep reading order, including [5,2]; sharing positions across documents is allowed. Each document uses one source; their union covers every section page. No firstOccurrence/lastOccurrence fields. Documents retain approved order; no sorting by positions. One row per document in both main contents grouped by topic and local contents; multi-page documents stay one row, different documents sharing a page stay separate. Agent orders documents chronologically and pages in original order; the builder never sorts dates. No kind or coverPdfPath field. Schema 4 is unsupported. Schema 3 accepts flat pages only, outputPath and optional index:{title}; sections require schema 5." },
   }, ["selection_path"]),
-  tool("editorlm_check_references", "Check references, versions and anchors in project Markdown documents. Checks local Markdown references, registered summary ranges, versions, explicit anchors and PDF page bounds from location maps. Reports missing, duplicate, contradictory or stale metadata as technical findings; never verifies claims, clinical coverage, actual link opening or external URLs. In work/MEDICAL_EVIDENCE.md use exact heading ## Approved scope, separate from ## Source summaries, with explicit decoded NFC evidence paths, each on its own '- ' line in a code span; no folders/globs. Immediately after that heading keep one in-progress marker per source: <!-- editorlm-medical-progress: {\"source\":\"sources/example.pdf\",\"version\":{\"sourceId\":\"<registered-source-id>\",\"versionId\":\"v1\",\"canonicalRevision\":0,\"sourceSha256\":\"<64hex>\",\"canonicalTextSha256\":\"<64hex>\"},\"throughLine\":0} -->, then the scope path list. Copy version unchanged from the managed read; hashes are lowercase 64hex, revision integer. throughLine starts at 0 and advances only through continuously read and classified ranges, never merely to the highest citation; it is provenance, not coverage approval. One <!-- editorlm-source-versions: {\"schemaVersion\":1,\"sources\":{...}} --> stores full source versions. In this evidence document, adding a source to that record also asserts full coverage: only after complete processing/classification and checks against originals, available summaries, chronology and duplicates; then remove its progress marker, including sources with no relevant findings. Never invent or refresh hashes without reading. Store available source-summary paths in hidden <!-- editorlm-source-summary: ... --> comments, not visible links; the checker ignores and does not validate these comments. The checker does not write documents or prove those agent completion duties.", {
+  tool("editorlm_check_references", "Check references, versions and anchors in project Markdown documents. Checks local Markdown references, registered summary ranges, versions, explicit anchors and PDF page bounds from location maps. Reports missing, duplicate, contradictory or stale metadata as technical findings; never verifies claims, clinical coverage, actual link opening or external URLs. In the Medical evidence path configured in PROJECT_SETTINGS.md use exact heading ## Approved scope, separate from ## Source summaries, with explicit decoded NFC evidence paths, each on its own '- ' line in a code span; no folders/globs. Immediately after that heading keep one in-progress marker per source: <!-- editorlm-medical-progress: {\"source\":\"sources/example.pdf\",\"version\":{\"sourceId\":\"<registered-source-id>\",\"versionId\":\"v1\",\"canonicalRevision\":0,\"sourceSha256\":\"<64hex>\",\"canonicalTextSha256\":\"<64hex>\"},\"throughLine\":0} -->, then the scope path list. Copy version unchanged from the managed read; hashes are lowercase 64hex, revision integer. throughLine starts at 0 and advances only through continuously read and classified ranges, never merely to the highest citation; it is provenance, not coverage approval. One <!-- editorlm-source-versions: {\"schemaVersion\":1,\"sources\":{...}} --> stores full source versions. In this evidence document, adding a source to that record also asserts full coverage: only after complete processing/classification and checks against originals, available summaries, chronology and duplicates; then remove its progress marker, including sources with no relevant findings. Never invent or refresh hashes without reading. Store available source-summary paths in hidden <!-- editorlm-source-summary: ... --> comments, not visible links; the checker ignores and does not validate these comments. The checker does not write documents or prove those agent completion duties.", {
     documents: {type: "array", minItems: 1, maxItems: 50, items: {type: "string", minLength: 1}}
   }, ["documents"]),
-  tool("editorlm_finalize_document", "Create or validate an HTML or PDF deliverable. Create HTML/PDF from prepared work/<document-id>.delivery.md, or validate an existing work/ HTML/PDF without rewriting it. Creation requires output and converted citations. Validation is structural only: it reports unchecked template, visual, external-reference, or evidence-support dimensions explicitly; not_checked is not a pass, and review images are not visual verification.", {
+  tool("editorlm_finalize_document", "Create or validate an HTML or PDF deliverable. Create HTML/PDF from the prepared Delivery intermediate path configured in PROJECT_SETTINGS.md, or validate an existing work/ HTML/PDF without rewriting it. Creation requires output and converted citations. Validation is structural only: it reports unchecked template, visual, external-reference, or evidence-support dimensions explicitly; not_checked is not a pass, and review images are not visual verification.", {
     source: { type: "string", minLength: 1, maxLength: 1000 }, output: { type: "string", minLength: 1, maxLength: 1000 }, format: { type: "string", enum: ["html", "pdf"] },
     mode: { type: "string", enum: ["create", "validate"], default: "create" },
   }, ["source", "format"]),
-  tool("editorlm_finalize_word", "Create, prepare or render a Word (DOCX) deliverable. For a template with multiple regions or no insertion marker, use prepare_template with source=original DOTX/DOCX and output=new work/ DOCX; inspect and edit the copy with native document tools, then validate/render it with render_only and the original template. Preparation is not a completed deliverable. Create a DOCX from a prepared work/<document-id>.delivery.md with converted citations and no internal version metadata. Use render_only for an existing DOCX without changing it. Returned structural or render results do not verify evidence support, template compliance, or visual quality unless that dimension is explicitly reported as passed.", {
-    source: { type: "string", minLength: 1, maxLength: 1000, description: "Prepared work/*.delivery.md; existing work/*.docx with render_only; or original project-relative DOTX/DOCX with prepare_template." }, output: { type: "string", minLength: 1, maxLength: 1000 }, template: { type: "string", minLength: 1, maxLength: 1000 },
+  tool("editorlm_finalize_word", "Create, prepare or render a Word (DOCX) deliverable. For a template with multiple regions or no insertion marker, use prepare_template with source=original DOTX/DOCX and output=new work/ DOCX; inspect and edit the copy with native document tools, then validate/render it with render_only and the original template. Preparation is not a completed deliverable. Create a DOCX from a the prepared Delivery intermediate path configured in PROJECT_SETTINGS.md with converted citations and no internal version metadata. Use render_only for an existing DOCX without changing it. Returned structural or render results do not verify evidence support, template compliance, or visual quality unless that dimension is explicitly reported as passed.", {
+    source: { type: "string", minLength: 1, maxLength: 1000, description: "Prepared Markdown at the configured Delivery intermediate path; existing work/*.docx with render_only; or original project-relative DOTX/DOCX with prepare_template." }, output: { type: "string", minLength: 1, maxLength: 1000 }, template: { type: "string", minLength: 1, maxLength: 1000 },
     open_in: { type: "string", enum: ["word", "none"], default: "word", description: "word: open the completed DOCX in local Word and leave it open. none: save without opening, when the user asks not to open it. Neither closes existing user Word windows." },
     prepare_template: { type: "boolean", default: false, description: "Create an editable copy of source DOTX/DOCX at output under work/. No markers required. No conversion of draft content or final verification. Do not combine with render_only or template." },
     render_only: { type: "boolean", default: false, description: "Validate and render an existing work/ DOCX without modifying it; omit output and optionally supply template for structural comparison. Otherwise creation also renders automatically. Read returned review.pages images using the native image viewer; ready_for_review is not visual verification." },
@@ -658,7 +659,7 @@ function readLocalCapabilityState(projectRoot: string): { hosts: string[] } {
   }
   try {
     const state = JSON.parse(raw) as { schemaVersion?: unknown; hosts?: unknown };
-    if (state.schemaVersion !== 1 || !Array.isArray(state.hosts) || state.hosts.length < 1 || state.hosts.some(host => host !== "codex" && host !== "claude-code")) throw new Error("invalid state");
+    if (state.schemaVersion !== 1 || !isAgentHostList(state.hosts, { allowEmpty: false, duplicates: "allow", maxLength: null })) throw new Error("invalid state");
     return state as { hosts: string[] };
   } catch {
     throw new EmbeddingBridgeError("capability_state_repair_required", "Capability state is invalid.");

@@ -1,3 +1,4 @@
+import { agentHosts, agentHostIds, isAgentHostList } from "../core/agentHosts.js";
 import { projectLanguage } from "../core/languages.js";
 import { isCapabilityId, requireContract } from "./contracts.js";
 import type { AgentHost } from "./projectState.js";
@@ -21,9 +22,8 @@ export function createPendingCapabilitySetup(input: Omit<PendingCapabilitySetup,
   requireContract(typeof input.accountSubject === "string" && input.accountSubject.length > 0 && input.accountSubject.length <= 500, "capability_account_unavailable");
   requireContract(input.locale === "en" || input.locale === "he", "capability_request_invalid");
   requireContract(Array.isArray(input.ids) && input.ids.length > 0 && input.ids.length <= 100 && input.ids.every(isCapabilityId), "capability_request_invalid");
-  requireContract(Array.isArray(input.hosts) && input.hosts.length > 0 && input.hosts.length <= 2 &&
-    input.hosts.every(host => host === "codex" || host === "claude-code") && new Set(input.hosts).size === input.hosts.length, "capability_provider_required");
-  requireContract(input.hosts.every(host => input.ids.includes(`provider.${host}`)), "capability_provider_required");
+  requireContract(isAgentHostList(input.hosts, { allowEmpty: false, duplicates: "reject", maxLength: agentHostIds.length }), "capability_provider_required");
+  requireContract(input.hosts.every(host => input.ids.includes(agentHosts[host].providerId)), "capability_provider_required");
   requireContract(Number.isFinite(now) && now >= 0, "capability_request_invalid");
   requireContract(input.targetProject === undefined || typeof input.targetProject === "string" && isAbsolute(input.targetProject), "capability_request_invalid");
   return { schemaVersion: 1, accountSubject: input.accountSubject, createdAt: now, locale: input.locale,

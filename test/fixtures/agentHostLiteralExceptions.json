@@ -1,0 +1,127 @@
+[
+  {
+    "file": "src/extension.ts",
+    "line": "vscode.commands.executeCommand(\"setContext\", \"editorlm.claudeAvailable\", Boolean(vscode.extensions.getExtension(agentHosts[\"claude-code\"].extensionId))),",
+    "reason": "Native extension activation and existing public Claude availability context."
+  },
+  {
+    "file": "src/extension.ts",
+    "line": "if (projectCapabilities.hosts.includes(\"codex\") && vscode.extensions.getExtension(codexExtensionId)) {",
+    "reason": "Native extension activation and existing public Claude availability context."
+  },
+  {
+    "file": "src/extension.ts",
+    "line": "if (projectCapabilities.hosts.includes(\"claude-code\") && vscode.extensions.getExtension(agentHosts[\"claude-code\"].extensionId)) {",
+    "reason": "Native extension activation and existing public Claude availability context."
+  },
+  {
+    "file": "src/integrations/capabilityIntegration.ts",
+    "line": "const command = await findSqliteCapableNodeRuntime({ includeCodexRuntime: host === \"codex\" }).catch(() => { throw Error(`setup_check:${host}:runtime`); });",
+    "reason": "Explicit native adapter selection, Codex runtime discovery, or Claude-only registration."
+  },
+  {
+    "file": "src/integrations/capabilityIntegration.ts",
+    "line": "case \"claude-code\": await removeTrackedRegistration(host, JSON.stringify([context.globalStorageUri.fsPath, project])); break;",
+    "reason": "Explicit native adapter selection, Codex runtime discovery, or Claude-only registration."
+  },
+  {
+    "file": "src/integrations/capabilityIntegration.ts",
+    "line": "case \"codex\": await disableEditorLmMcp(context); break;",
+    "reason": "Explicit native adapter selection, Codex runtime discovery, or Claude-only registration."
+  },
+  {
+    "file": "src/integrations/capabilityIntegration.ts",
+    "line": "case \"codex\": await enableEditorLmMcp(context, registry); return;",
+    "reason": "Explicit native adapter selection, Codex runtime discovery, or Claude-only registration."
+  },
+  {
+    "file": "src/integrations/capabilityIntegration.ts",
+    "line": "case \"claude-code\": await installationStep(`${host}.registration`, () => applyClaudeMcpRegistration(context, registry, project, true)); return;",
+    "reason": "Explicit native adapter selection, Codex runtime discovery, or Claude-only registration."
+  },
+  {
+    "file": "src/integrations/capabilityIntegration.ts",
+    "line": "if (!state.hosts.includes(\"claude-code\") || !approvedInstall && !state.enabled[agentHosts[\"claude-code\"].providerId]) return false;",
+    "reason": "Explicit native adapter selection, Codex runtime discovery, or Claude-only registration."
+  },
+  {
+    "file": "src/integrations/capabilityIntegration.ts",
+    "line": "await trackRegistration({ host: \"claude-code\", owner: JSON.stringify([context.globalStorageUri.fsPath, project]), extensionPath: context.extensionPath, project },",
+    "reason": "Explicit native adapter selection, Codex runtime discovery, or Claude-only registration."
+  },
+  {
+    "file": "src/integrations/claudeMcpConfig.ts",
+    "line": "return { type: \"stdio\", command, args: [server, \"--bridge-registry\", registry, \"--agent-host\", \"claude-code\", \"--project-root\", project] };",
+    "reason": "Claude adapter explicitly emits its host identity in the native registration."
+  },
+  {
+    "file": "src/integrations/claudeSetup.ts",
+    "line": "export const claudeCodeExtensionId = agentHosts[\"claude-code\"].extensionId;",
+    "reason": "Compatibility export for the existing Claude extension identity."
+  },
+  {
+    "file": "src/integrations/codexMcpRegistration.ts",
+    "line": "if ((await missingHostConsent([\"codex\"])).length) return { applied: false, changed: false };",
+    "reason": "Codex-specific consent, ownership and native registration adapter."
+  },
+  {
+    "file": "src/integrations/codexMcpRegistration.ts",
+    "line": "if (!await hasUsageConsent() || (await missingHostConsent([\"codex\"])).length) {",
+    "reason": "Codex-specific consent, ownership and native registration adapter."
+  },
+  {
+    "file": "src/integrations/codexMcpRegistration.ts",
+    "line": "if (!state.hosts.includes(\"codex\")) throw new Error(\"capability_provider_not_enabled\");",
+    "reason": "Codex-specific consent, ownership and native registration adapter."
+  },
+  {
+    "file": "src/integrations/codexMcpRegistration.ts",
+    "line": "const changed = await installationStep(\"codex.registration\", () => trackRegistration({ host: \"codex\", owner, extensionPath: context.extensionPath, project, configPath }, () => updateOwnedCodexRegistration(configPath, owner, {",
+    "reason": "Codex-specific consent, ownership and native registration adapter."
+  },
+  {
+    "file": "src/integrations/codexMcpRegistration.ts",
+    "line": "await removeTrackedRegistration(\"codex\", JSON.stringify([context.globalStorageUri.fsPath, selectedProject()]));",
+    "reason": "Codex-specific consent, ownership and native registration adapter."
+  },
+  {
+    "file": "src/integrations/mcpSetupCheck.ts",
+    "line": "case \"codex\": {",
+    "reason": "Exhaustive native-format verification dispatch; no fallback host."
+  },
+  {
+    "file": "src/integrations/mcpSetupCheck.ts",
+    "line": "case \"claude-code\": {",
+    "reason": "Exhaustive native-format verification dispatch; no fallback host."
+  },
+  {
+    "file": "src/integrations/registrationInventory.ts",
+    "line": "entry.host === \"codex\" && (typeof entry.configPath !== \"string\" || !isAbsolute(entry.configPath))) throw Error(\"registration_inventory_invalid\");",
+    "reason": "Codex-only config requirement or exhaustive cleanup/config-path dispatch."
+  },
+  {
+    "file": "src/integrations/registrationInventory.ts",
+    "line": "case \"codex\": await updateOwnedCodexRegistration(entry.configPath!, entry.owner); break;",
+    "reason": "Codex-only config requirement or exhaustive cleanup/config-path dispatch."
+  },
+  {
+    "file": "src/integrations/registrationInventory.ts",
+    "line": "case \"claude-code\": if (!Object.entries(state.entries).some(([otherId, other]) => otherId !== id && other.host === entry.host && resolve(other.project) === resolve(entry.project))) {",
+    "reason": "Codex-only config requirement or exhaustive cleanup/config-path dispatch."
+  },
+  {
+    "file": "src/integrations/registrationInventory.ts",
+    "line": "case \"codex\": return codexConfigPath;",
+    "reason": "Codex-only config requirement or exhaustive cleanup/config-path dispatch."
+  },
+  {
+    "file": "src/integrations/registrationInventory.ts",
+    "line": "case \"claude-code\": return join(project, \".mcp.json\");",
+    "reason": "Codex-only config requirement or exhaustive cleanup/config-path dispatch."
+  },
+  {
+    "file": "src/project/projectInitializer.ts",
+    "line": "if (!capabilities?.hosts.includes(\"codex\")) return;",
+    "reason": "Existing Codex-only legacy router handling; behavior preserved, no new migration."
+  }
+]

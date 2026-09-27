@@ -1,6 +1,8 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 
+import { workDocumentPaths, workFilenameRule } from "./workDocumentPaths.js";
+
 import type { ProjectLayoutVersion } from "./projectLayout.js";
 import { languageLocales, projectLanguage, validateOcrLanguages, type ProjectLanguage } from "./languages.js";
 
@@ -16,9 +18,7 @@ export const projectSettingsRelativePath = path.join(".editorlm", "PROJECT_SETTI
 export function buildProjectSettingsMarkdown(settings: EditorLmProjectSettings): string {
   const paths = settings.layoutVersion === 2
     ? {
-        subject: "work/PROJECT_SUBJECT.md",
-        plan: "work/PLAN.md",
-        verification: "work/VERIFICATION.md",
+        ...workDocumentPaths(settings.artifact),
         work: "work/",
         starter: "sources/starter/",
         examples: "sources/examples/",
@@ -51,11 +51,19 @@ ${responseRule}
 
 Create or substantially rewrite project artifacts in ${settings.artifact}. Preserve quotations and source-language text faithfully; translate only when requested.
 
+${workFilenameRule(settings.artifact)}
+
 ## Configured paths
 
 - Project Subject: \`${paths.subject}\`
 - Plan: \`${paths.plan}\`
 - Verification: \`${paths.verification}\`
+- Medical evidence: \`${workDocumentPaths(settings.artifact).medicalEvidence}\`
+- Medical summary: \`${workDocumentPaths(settings.artifact).medicalSummary}\`
+- Evidence gaps: \`${workDocumentPaths(settings.artifact).evidenceGaps}\`
+- Unclear source pages: \`${workDocumentPaths(settings.artifact).unreadablePages}\`
+- Packet contents: \`${workDocumentPaths(settings.artifact).contents}\`
+- Delivery intermediate: \`${workDocumentPaths(settings.artifact).delivery}\`
 - User-facing work: \`${paths.work}\`
 - Starter documents: \`${paths.starter}\`
 - Examples: \`${paths.examples}\`
@@ -94,6 +102,20 @@ export function updateProjectLanguageSettings(content: string, selection: Pick<E
     [`Write every response to the user in ${previous.conversation} unless the user explicitly asks to switch languages.`, `Write every response to the user in ${next.conversation} unless the user explicitly asks to switch languages.`],
     [`Create or substantially rewrite project artifacts in ${previous.artifact}. Preserve quotations and source-language text faithfully; translate only when requested.`, `Create or substantially rewrite project artifacts in ${next.artifact}. Preserve quotations and source-language text faithfully; translate only when requested.`],
   ];
+  if (previous.artifact !== next.artifact && previous.layoutVersion === 2) {
+    const oldPaths = workDocumentPaths(previous.artifact);
+    const newPaths = workDocumentPaths(next.artifact);
+    const labels: Record<keyof typeof oldPaths, string> = {
+      subject: "Project Subject", plan: "Plan", verification: "Verification",
+      medicalEvidence: "Medical evidence", medicalSummary: "Medical summary",
+      evidenceGaps: "Evidence gaps", unreadablePages: "Unclear source pages",
+      contents: "Packet contents", delivery: "Delivery intermediate",
+    };
+    for (const key of Object.keys(oldPaths) as Array<keyof typeof oldPaths>) {
+      changes.push([`- ${labels[key]}: \`${oldPaths[key]}\``, `- ${labels[key]}: \`${newPaths[key]}\``]);
+    }
+    changes.push([workFilenameRule(previous.artifact), workFilenameRule(next.artifact)]);
+  }
   let updated = content;
   for (const [before, after] of changes) {
     if (before === after) continue;

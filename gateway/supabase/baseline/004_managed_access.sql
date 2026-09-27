@@ -112,7 +112,7 @@ create trigger guard_editorlm_capability_release before update or delete on publ
 create trigger block_editorlm_capability_release_truncate before truncate on public.capability_releases
   for each statement execute function public.guard_editorlm_capability_release();
 insert into public.capability_catalog(capability_id, category) values
-  ('editorlm.core', 'core'), ('provider.codex', 'provider'), ('provider.claude-code', 'provider'),
+  ('editorlm.core', 'core'), ('provider.codex', 'provider'), ('provider.claude-code', 'provider'), ('provider.github-copilot', 'provider'),
   ('medical.il-disability', 'expertise'), ('ocr.eng', 'ocr-language'), ('ocr.heb', 'ocr-language'), ('ocr.fra', 'ocr-language');
 
 alter table public.capability_catalog enable row level security;

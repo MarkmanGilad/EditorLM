@@ -1,3 +1,4 @@
+import { initialProviderIds } from "../core/agentHosts.js";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
@@ -7,6 +8,7 @@ import { CapabilityContractError, type CapabilityRelease } from "./contracts.js"
 
 export interface CapabilitySetupDefaults {
   ids: string[];
+  firstRun: boolean;
   conversation?: string;
   artifact?: string;
   ocrLanguages?: string[];
@@ -46,7 +48,8 @@ export async function readCapabilitySetupDefaults(project: string, accountSubjec
     .update(JSON.stringify([accountSubject, project, state ?? null, settings ?? null]))
     .digest("hex");
   return {
-    ids: state ? [...new Set([...Object.keys(state.enabled), ...state.hosts.map(host => `provider.${host}`)])] : [],
+    firstRun: !state,
+    ids: state ? [...new Set([...Object.keys(state.enabled), ...state.hosts.map(host => `provider.${host}`)])] : initialProviderIds(),
     conversation: settings?.conversation,
     artifact: settings?.artifact,
     ocrLanguages: settings?.ocrLanguages,

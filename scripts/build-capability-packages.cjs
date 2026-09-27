@@ -26,7 +26,7 @@ function buildPackages(repository, output, keyId, version, { includeMacos = fals
   const coreDependency = [{ id: "editorlm.core", version }];
   const releases = [
     { ...common, id: "editorlm.core", category: "core", locales: { en: { title: "EditorLM", description: "Source-grounded document workflows" }, he: { title: "EditorLM", description: "כתיבת מסמכים מבוססי מקורות" } }, components: [{ type: "managed-skills", handlerVersion: 1, config: { skills: skills.filter(skill => !skill.name.startsWith("editorlm-medical-")) } }] },
-    ...["codex", "claude-code"].map(host => ({ ...common, id: `provider.${host}`, category: "provider", dependencies: coreDependency, locales: { en: { title: host === "codex" ? "Codex" : "Claude Code", description: "VS Code agent extension and EditorLM connection" } }, components: [{ type: "provider", handlerVersion: 1, config: { host } }] })),
+    ...["codex", "claude-code", "github-copilot"].map(host => ({ ...common, id: `provider.${host}`, category: "provider", minimumClientVersion: host === "github-copilot" ? "2.5.27" : common.minimumClientVersion, dependencies: coreDependency, locales: { en: { title: ({ codex: "Codex", "claude-code": "Claude Code", "github-copilot": "GitHub Copilot (Experimental)" })[host], description: "VS Code agent extension and EditorLM connection" } }, components: [{ type: "provider", handlerVersion: 1, config: { host } }] })),
     { ...common, id: "medical.il-disability", category: "expertise", dependencies: coreDependency, locales: { en: { title: "Disability and medical committees", description: "Israeli impairment schedule and medical document workflows" }, he: { title: "נכות וועדות רפואיות", description: "תקנות הנכות וסוגי מסמכים רפואיים" } }, components: [
       { type: "managed-skills", handlerVersion: 1, config: { skills: skills.filter(skill => skill.name.startsWith("editorlm-medical-")) } },
       { type: "project-assets", handlerVersion: 1, config: { asset: "DisabilityStatue.html", destination: "law/impairment-schedule/DisabilityStatue.html" } },
@@ -52,7 +52,7 @@ function buildPackages(repository, output, keyId, version, { includeMacos = fals
   // Keep Windows in the same release so exact core dependencies stay usable.
   // Medical/OCR packages retain their existing platform boundary.
   if (includeMacos) for (const release of releases) {
-    if (release.category !== "core" && release.category !== "provider") continue;
+    if (release.id === "provider.github-copilot" || release.category !== "core" && release.category !== "provider") continue;
     release.targets = [...release.targets, { os: "darwin", arch: "arm64" }, { os: "darwin", arch: "x64" }];
     if (compareVersions(release.minimumClientVersion, "2.5.4") < 0) release.minimumClientVersion = "2.5.4";
   }

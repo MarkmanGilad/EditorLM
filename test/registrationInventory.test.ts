@@ -4,7 +4,7 @@ import * as fs from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
-import { cleanupInstallation, trackRegistration, listTrackedRegistrations, type RegistrationEntry } from "../src/integrations/registrationInventory.js";
+import { cleanupInstallation, trackRegistration, removeTrackedRegistration, listTrackedRegistrations, type RegistrationEntry } from "../src/integrations/registrationInventory.js";
 import { updateOwnedCodexRegistration } from "../src/integrations/codexMcpOwnership.js";
 import { persistClaudeMcpRegistration } from "../src/integrations/claudeMcpRegistration.js";
 import { claudeMcpRegistration } from "../src/integrations/claudeMcpConfig.js";
@@ -166,5 +166,46 @@ test("failed registration keeps cleanup intent and an unknown installation never
     assert.equal((await cleanupInstallation(join(root, "other"), inventory)).removed, 0);
     assert.equal((await cleanupInstallation(entry.extensionPath, inventory)).removed, 1);
     await assert.rejects(fs.stat(entry.project), { code: "ENOENT" });
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("Copilot uninstall cleans only unchanged owned image settings after the final lease", async () => {
+  const { copilotImageTransportBlock } = await import("../src/integrations/copilotImageTransport.js");
+  const root = await fs.mkdtemp(join(tmpdir(), "editorlm-copilot-cleanup-"));
+  try {
+    const project = join(root, "project"), inventory = join(root, "inventory");
+    await fs.mkdir(join(project, ".vscode"), { recursive: true });
+    const file = join(project, ".vscode", "settings.json");
+    const original = '{\r\n  // user preference\r\n  "editor.fontSize": 17\r\n}\r\n';
+    const owned = original.replace('{', '{' + copilotImageTransportBlock);
+    const first: RegistrationEntry = { host: "github-copilot", owner: "first", project, extensionPath: join(root, "extension-a") };
+    const second = { ...first, owner: "second", extensionPath: join(root, "extension-b") };
+    await fs.writeFile(file, owned);
+    await trackRegistration(first, async () => {}, inventory);
+    await removeTrackedRegistration(first.host, first.owner, inventory);
+    assert.equal(await fs.readFile(file, "utf8"), owned, "Normal disable leaves file editing to the VS Code adapter");
+    for (const entry of [first, second]) await trackRegistration(entry, async () => {}, inventory);
+    assert.equal((await cleanupInstallation(first.extensionPath, inventory)).removed, 1);
+    assert.equal(await fs.readFile(file, "utf8"), owned);
+    assert.equal((await cleanupInstallation(second.extensionPath, inventory)).removed, 1);
+    assert.equal(await fs.readFile(file, "utf8"), original);
+    for (const changed of [owned.replace(': false,', ': true,'), '{"github.copilot.chat.imageUpload.enabled": false}']) {
+      await fs.writeFile(file, changed);
+      await trackRegistration(first, async () => {}, inventory);
+      assert.equal((await cleanupInstallation(first.extensionPath, inventory)).removed, 1);
+      assert.equal(await fs.readFile(file, "utf8"), changed, "User choices must survive uninstall");
+    }
+    await fs.writeFile(file, owned);
+    await trackRegistration(first, async () => {}, inventory);
+    const lock = await acquireOwnedFileLock(join(project, ".vscode/editorlm-image-transport.lock"), "test");
+    try {
+      const result = await cleanupInstallation(first.extensionPath, inventory);
+      assert.equal(result.removed, 0);
+      assert.equal(result.failures.length, 1);
+      assert.equal((await listTrackedRegistrations(inventory)).length, 1);
+      assert.equal(await fs.readFile(file, "utf8"), owned);
+    } finally { await lock.release(); }
+    assert.equal((await cleanupInstallation(first.extensionPath, inventory)).removed, 1);
+    assert.equal(await fs.readFile(file, "utf8"), original);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
