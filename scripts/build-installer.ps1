@@ -16,6 +16,8 @@ $rtfVsixPath = Join-Path $repositoryRoot "release\rtf-editor\editorlm-rtf-3.3.7.
 if (-not (Test-Path -LiteralPath $rtfVsixPath -PathType Leaf)) { throw "Build the bundled RTF editor first." }
 $officeVsixPath = Join-Path $repositoryRoot "release\office-viewer\editorlm-office-0.86.5.vsix"
 if (-not (Test-Path -LiteralPath $officeVsixPath -PathType Leaf)) { throw "Build the bundled Office viewer first." }
+$emailVsixPath = Join-Path $repositoryRoot "release\email-reader\editorlm-email-0.2.7.vsix"
+if (-not (Test-Path -LiteralPath $emailVsixPath -PathType Leaf)) { throw "Build the bundled email viewer first." }
 $installerDefinition = Join-Path $installerSource "EditorLM.iss"
 $powerShellInstaller = Join-Path $installerSource "Install-EditorLM.ps1"
 $setupFileName = "EditorLM-Setup-$Version.exe"

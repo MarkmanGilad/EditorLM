@@ -4,24 +4,30 @@ export const agentHosts = {
   codex: {
     providerId: "provider.codex", label: "Codex", commandSuffix: "Codex",
     extensionId: "openai.chatgpt", panelCommand: "chatgpt.openSidebar",
+    extensionDependencies: ["openai.codex-audio"],
     skillsDir: ".agents/skills", routerFile: "AGENTS.md", routerKind: "codex",
     account: "ChatGPT", toolResult: "compact",
   },
   "claude-code": {
     providerId: "provider.claude-code", label: "Claude Code", commandSuffix: "Claude",
     extensionId: "anthropic.claude-code", panelCommand: "claude-vscode.sidebar.open",
+    extensionDependencies: [],
     skillsDir: ".claude/skills", routerFile: "CLAUDE.md", routerKind: "claude",
     account: "Claude", toolResult: "full",
   },
   "github-copilot": {
     providerId: "provider.github-copilot", label: "GitHub Copilot", commandSuffix: "Copilot",
     extensionId: "GitHub.copilot-chat", panelCommand: "workbench.action.chat.open",
+    extensionDependencies: [],
     skillsDir: ".agents/skills", routerFile: "AGENTS.md", routerKind: "codex",
     account: "GitHub", toolResult: "full",
   },
 } as const;
 export type AgentHost = keyof typeof agentHosts;
 export const agentHostIds: readonly AgentHost[] = Object.freeze(Object.keys(agentHosts) as AgentHost[]);
+export function hostExtensionIds(host: AgentHost): readonly string[] {
+  return [...agentHosts[host].extensionDependencies, agentHosts[host].extensionId];
+}
 /** Existing Codex registrations deliberately omit --agent-host. */
 export const defaultAgentHost: AgentHost = "codex";
 export function isAgentHost(value: unknown): value is AgentHost {

@@ -1,0 +1,73 @@
+{
+  "name": "email-reader",
+  "displayName": "EditorLM Email Reader",
+  "description": "Preview EML and MSG email files in EditorLM (maintained distribution of VictorChen Email Reader 0.2.6 with Hebrew/RTL fixes)",
+  "version": "0.2.7",
+  "publisher": "editorlm",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.74.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "icon": "assets/icon.png",
+  "activationEvents": [
+    "onCustomEditor:editorlm-email-reader.eml",
+    "onCustomEditor:editorlm-email-reader.msg",
+    "onFileSystem:editorlm-eml",
+    "onFileSystem:editorlm-msg"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "configurationDefaults": {
+      "workbench.editorAssociations": {
+        "*.eml": "editorlm-email-reader.eml",
+        "*.msg": "editorlm-email-reader.msg"
+      }
+    },
+    "commands": [
+      {
+        "command": "editorlm-email-reader.reload",
+        "title": "Email Reader: Reload Email"
+      },
+      {
+        "command": "editorlm-email-reader.exportMarkdown",
+        "title": "Email Reader: Export Markdown"
+      }
+    ],
+    "customEditors": [
+      {
+        "viewType": "editorlm-email-reader.eml",
+        "displayName": "EditorLM Email Reader",
+        "selector": [
+          {
+            "filenamePattern": "*.eml"
+          }
+        ],
+        "priority": "default"
+      },
+      {
+        "viewType": "editorlm-email-reader.msg",
+        "displayName": "EditorLM Email Reader",
+        "selector": [
+          {
+            "filenamePattern": "*.msg"
+          }
+        ],
+        "priority": "default"
+      }
+    ]
+  },
+  "dependencies": {
+    "@kenjiuno/decompressrtf": "^0.1.4",
+    "@kenjiuno/msgreader": "^1.28.0",
+    "iconv-lite": "^0.7.2",
+    "mailparser": "^3.9.9",
+    "pretty-bytes": "^5.1.0",
+    "rtf-stream-parser": "^3.8.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

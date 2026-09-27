@@ -60,13 +60,16 @@ done
   assert.equal(result.status, 0, result.stderr || result.stdout);
 });
 
-test("installers request the latest MSG viewer and verify its presence", () => {
+test("installers install the bundled EditorLM MSG viewer, replace the Marketplace one and verify it", () => {
   const windows = readFileSync("installer/Install-EditorLM.ps1", "utf8");
   const mac = readFileSync("installer/macos/Install-EditorLM.command", "utf8");
-  assert.ok(windows.includes('Install-ProfileExtension $codeCommand "VictorChen.email-reader" "Email Reader" -Force'));
-  assert.ok(windows.includes('"victorchen.email-reader",'));
-  assert.ok(!windows.includes("email-reader@"));
-  assert.ok(mac.includes('install_profile_extension "$CODE_COMMAND" "VictorChen.email-reader" "Email Reader" force'));
-  assert.ok(mac.includes('"victorchen.email-reader" "editorlm.rtf-markdown-editor"'));
-  assert.ok(!mac.includes("email-reader@"));
+  assert.ok(windows.includes('$emailVsix = Join-Path $PSScriptRoot "editorlm-email-0.2.7.vsix"'));
+  assert.ok(windows.includes('Install-ProfileExtension $codeCommand $emailVsix "EditorLM Email Reader" -Force'));
+  assert.ok(windows.includes('Remove-LegacyProfileExtension $codeCommand "victorchen.email-reader"'));
+  assert.ok(windows.includes('"editorlm.email-reader",'));
+  assert.ok(!windows.includes('Install-ProfileExtension $codeCommand "VictorChen.email-reader"'));
+  assert.ok(mac.includes('install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-email-0.2.7.vsix" "EditorLM Email Reader" force'));
+  assert.ok(mac.includes('remove_legacy_profile_extension "$CODE_COMMAND" "victorchen.email-reader"'));
+  assert.ok(mac.includes('"editorlm.email-reader" "editorlm.rtf-markdown-editor"'));
+  assert.ok(readFileSync("installer/EditorLM.iss", "utf8").includes("release\\email-reader\\editorlm-email-0.2.7.vsix"));
 });

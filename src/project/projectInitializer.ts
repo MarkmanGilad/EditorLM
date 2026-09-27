@@ -316,11 +316,14 @@ async function writeWorkspaceSettings(rootPath: string, visibility: "clean" | "p
       "office-viewer.docx": "ooxmlViewer.docxEditor",
       "office-viewer.xlsx": "ooxmlViewer.xlsxEditor",
       "office-viewer.pptx": "ooxmlViewer.pptxEditor",
+      "emailReader.msg": "editorlm-email-reader.msg",
+      "emailReader.eml": "editorlm-email-reader.eml",
     };
     return [pattern, typeof editor === "string" ? replacements[editor] ?? editor : editor];
   }));
   const editorAssociations = {
-    "*.msg": "emailReader.msg",
+    "*.msg": "editorlm-email-reader.msg",
+    "*.eml": "editorlm-email-reader.eml",
     "*.md": "editorlm-rtf-markdown-editor.editor",
     "*.markdown": "editorlm-rtf-markdown-editor.editor",
     "*.pdf": "editorlm.pdfView",

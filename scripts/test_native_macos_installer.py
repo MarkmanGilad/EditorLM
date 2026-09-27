@@ -119,6 +119,7 @@ class NativeBuilderTests(unittest.TestCase):
             ("candidates", "editorlm-9.8.7.vsix", self.vsix),
             ("rtf-editor", "editorlm-rtf-3.3.7.vsix", b"rtf fixture"),
             ("office-viewer", "editorlm-office-0.86.5.vsix", b"office fixture"),
+            ("email-reader", "editorlm-email-0.2.7.vsix", b"email fixture"),
         ]:
             directory = fixture / "release" / folder
             directory.mkdir(parents=True, exist_ok=True)
@@ -133,6 +134,7 @@ class NativeBuilderTests(unittest.TestCase):
         builder.unpack_bundle(archive, self.root / "unpacked")
         command = (self.root / "unpacked/Install EditorLM.command").read_text()
         self.assertIn("editorlm-rtf-3.3.7.vsix", command)
+        self.assertIn("editorlm-email-0.2.7.vsix", command)
         self.assertNotIn("/usr/bin/sudo", command)
         self.assertIn('osascript "$SCRIPT_DIR/EditorLM-Admin.applescript" "$@"', command)
 

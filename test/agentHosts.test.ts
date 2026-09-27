@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { agentHosts, agentHostIds, isAgentHost, parseAgentHost, hostFromProviderId, isAgentHostList, agentHostFromArguments } from "../src/core/agentHosts.js";
+import { agentHosts, agentHostIds, isAgentHost, parseAgentHost, hostExtensionIds, hostFromProviderId, isAgentHostList, agentHostFromArguments } from "../src/core/agentHosts.js";
 
 test("registry rejects unknown, non-string and inherited identities", () => {
   for (const host of agentHostIds) { assert.equal(parseAgentHost(host, "fixture"), host); assert.equal(hostFromProviderId(agentHosts[host].providerId, "fixture"), host); }
@@ -8,6 +8,11 @@ test("registry rejects unknown, non-string and inherited identities", () => {
     assert.equal(isAgentHost(value), false); assert.throws(() => parseAgentHost(value, "fixture"), /^Error: fixture$/);
     assert.throws(() => hostFromProviderId(value, "fixture"), /^Error: fixture$/);
   }
+});
+test("host extension inventories install dependencies before the assistant", () => {
+  assert.deepEqual(hostExtensionIds("codex"), ["openai.codex-audio", "openai.chatgpt"]);
+  assert.deepEqual(hostExtensionIds("claude-code"), ["anthropic.claude-code"]);
+  assert.deepEqual(hostExtensionIds("github-copilot"), ["GitHub.copilot-chat"]);
 });
 test("list validation options are independent and preserve input order and duplicates", () => {
   for (const allowEmpty of [true, false]) for (const duplicates of ["allow", "reject"] as const) for (const maxLength of [null, 0, 1, 2]) {

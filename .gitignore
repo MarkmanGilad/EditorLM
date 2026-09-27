@@ -11,6 +11,8 @@ output/
 
 # TypeScript build output and local extension packages
 out/
+!vendor/email-reader/out/
+!vendor/email-reader/out/**
 vendor/office-viewer-build/extension/
 release/
 *.vsix

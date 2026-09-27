@@ -600,6 +600,26 @@ function Install-ProfileExtension([string]$CodeCommand, [string]$Extension, [str
   }
 }
 
+function Repair-ProfileAgentDependencies([string]$CodeCommand) {
+  $listResult = Invoke-VsCodeCliCapture $CodeCommand @("--profile", $editorLmProfile, "--list-extensions")
+  if ($listResult.ExitCode -ne 0) {
+    throw "Could not inspect assistant extension dependencies in the EditorLM profile."
+  }
+  $installedExtensions = @($listResult.Output)
+  foreach ($dependency in @(
+    @{ Parent = "openai.chatgpt"; Id = "openai.codex-audio"; Name = "Codex Audio" }
+  )) {
+    if ($dependency.Parent -in $installedExtensions -and $dependency.Id -notin $installedExtensions) {
+      Install-ProfileExtension $CodeCommand $dependency.Id $dependency.Name -Force
+      $refreshed = Invoke-VsCodeCliCapture $CodeCommand @("--profile", $editorLmProfile, "--list-extensions")
+      if ($refreshed.ExitCode -ne 0 -or $dependency.Id -notin $refreshed.Output) {
+        throw "Required dependency '$($dependency.Id)' for '$($dependency.Parent)' was not installed in the EditorLM profile."
+      }
+      $installedExtensions = @($refreshed.Output)
+    }
+  }
+}
+
 function Assert-ProfileExtensionVersion([string]$CodeCommand, [string]$Extension, [string]$Version) {
   $result = Invoke-VsCodeCliCapture $CodeCommand @("--profile", $editorLmProfile, "--list-extensions", "--show-versions")
   if ($result.ExitCode -ne 0 -or "$Extension@$Version" -notin $result.Output) {
@@ -718,6 +738,8 @@ $rtfVsix = Join-Path $PSScriptRoot "editorlm-rtf-3.3.7.vsix"
 if (-not (Test-Path -LiteralPath $rtfVsix -PathType Leaf)) { throw "Bundled RTF editor is missing." }
 $officeVsix = Join-Path $PSScriptRoot "editorlm-office-0.86.5.vsix"
 if (-not (Test-Path -LiteralPath $officeVsix -PathType Leaf)) { throw "Bundled Office viewer is missing." }
+$emailVsix = Join-Path $PSScriptRoot "editorlm-email-0.2.7.vsix"
+if (-not (Test-Path -LiteralPath $emailVsix -PathType Leaf)) { throw "Bundled email viewer is missing." }
 
 $codeCommand = $null
 $currentStepName = "Preparing your EditorLM workspace"
@@ -777,6 +799,9 @@ try {
     Ensure-EditorLmProfile $codeCommand
     Set-NewEditorLmProfileDefaults $codeCommand
   }
+  # Repair profile-scoped assistant dependencies before VS Code is opened. This
+  # prevents an already-installed Codex extension from activating incompletely.
+  Repair-ProfileAgentDependencies $codeCommand
 
 
   $currentStepName = "Installing supporting extensions"
@@ -791,7 +816,8 @@ try {
   )) {
     Install-ProfileExtension $codeCommand $dependency.Id $dependency.Name -Force
   }
-  Install-ProfileExtension $codeCommand "VictorChen.email-reader" "Email Reader" -Force
+  Install-ProfileExtension $codeCommand $emailVsix "EditorLM Email Reader" -Force
+  Remove-LegacyProfileExtension $codeCommand "victorchen.email-reader"
 
   Set-InstallerStep 9 13 'Installing document editor'
   Install-ProfileExtension $codeCommand $rtfVsix "EditorLM RTF Markdown Editor" -Force
@@ -822,7 +848,7 @@ try {
   }
   $installedExtensions = $listResult.Output
   # Agent extensions are chosen and verified later by capability setup.
-  foreach ($requiredExtension in @("editorlm.office-open-xml-viewer", "pdconsec.vscode-print", "victorchen.email-reader", "editorlm.rtf-markdown-editor", "editorlm.editorlm")) {
+  foreach ($requiredExtension in @("editorlm.office-open-xml-viewer", "pdconsec.vscode-print", "editorlm.email-reader", "editorlm.rtf-markdown-editor", "editorlm.editorlm")) {
     if ($requiredExtension -notin $installedExtensions) {
       throw "Required extension '$requiredExtension' was not verified in the EditorLM profile."
     }

@@ -56,6 +56,8 @@ def main() -> None:
         add_file(archive, f"{prefix}/{rtf.name}", rtf.read_bytes(), 0o100644)
         office = root / "release" / "office-viewer" / "editorlm-office-0.86.5.vsix"
         add_file(archive, f"{prefix}/{office.name}", office.read_bytes(), 0o100644)
+        email = root / "release" / "email-reader" / "editorlm-email-0.2.7.vsix"
+        add_file(archive, f"{prefix}/{email.name}", email.read_bytes(), 0o100644)
 
     print(f"Created unsigned macOS test candidate (not published): {output}")
 

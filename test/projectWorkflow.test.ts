@@ -495,7 +495,8 @@ test("project setup opens Office formats with the local OOXML Viewer by default"
       "ooxmlViewer.mcpServer.enabled": string;
     };
     assert.deepEqual(settings["workbench.editorAssociations"], {
-      "*.msg": "emailReader.msg",
+      "*.msg": "editorlm-email-reader.msg",
+      "*.eml": "editorlm-email-reader.eml",
       "*.md": "editorlm-rtf-markdown-editor.editor",
       "*.markdown": "editorlm-rtf-markdown-editor.editor",
       "*.pdf": "editorlm.pdfView",
@@ -525,6 +526,7 @@ test("project setup preserves existing workspace settings while enabling clean v
         "*.docx": "office-viewer.docx",
         "*.pptx": "user.custom-pptx",
         "*.msg": "user.custom-msg",
+        "*.eml": "emailReader.eml",
         "*.html": "default",
       },
       "editor.wordWrap": "on",
@@ -559,6 +561,7 @@ test("project setup preserves existing workspace settings while enabling clean v
     assert.equal(settings["workbench.editorAssociations"]["*.docx"], "ooxmlViewer.docxEditor");
     assert.equal(settings["workbench.editorAssociations"]["*.pptx"], "user.custom-pptx");
     assert.equal(settings["workbench.editorAssociations"]["*.msg"], "user.custom-msg");
+    assert.equal(settings["workbench.editorAssociations"]["*.eml"], "editorlm-email-reader.eml");
     assert.equal(settings["editor.wordWrap"], "on");
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -1962,7 +1965,8 @@ test("EditorLM contributes its setup and registration-status view in its own Act
   assert.ok(!manifest.extensionDependencies.includes("pdconsec.vscode-print"));
   assert.ok(!manifest.extensionDependencies.includes("editorlm.rtf-markdown-editor"));
   assert.ok(manifest.extensionPack.includes("pdconsec.vscode-print"));
-  assert.ok(manifest.extensionPack.includes("VictorChen.email-reader"));
+  assert.ok(manifest.extensionPack.includes("editorlm.email-reader"));
+  assert.ok(!manifest.extensionPack.includes("VictorChen.email-reader"));
   assert.ok(manifest.extensionPack.includes("editorlm.rtf-markdown-editor"));
   assert.deepEqual(manifest.contributes.customEditors, [{
     viewType: "editorlm.pdfView",
