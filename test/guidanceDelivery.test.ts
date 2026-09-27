@@ -207,3 +207,39 @@ test("Claude router rejects a changed or duplicated startup contract", () => {
   const line = "2. Call the MCP tool `get_project_workflow` to load the complete cloud-managed project workflow.";
   assert.throws(() => renderClaudeWorkflowRouter(line + "\n" + line), /claude_workflow_router_template_changed/);
 });
+
+
+test("Claude launchers upgrade only receipt-owned bytes and recover interrupted replacement", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm launcher update "));
+  const config = { mode: "native" as const, project: root, registry: join(root, "bridge"), node: process.execPath, loader: join(root, "loader.js") };
+  const receiptFile = join(root, ".editorlm/state/claude-guidance.json");
+  const launcher = join(root, ".editorlm/tools/claude-guidance.ps1");
+  const hash = (s: string) => createHash("sha256").update(s).digest("hex");
+  try {
+    await registerClaudeGuidance(root, config);
+    const current = await readFile(launcher, "utf8");
+    const receipt = JSON.parse(await readFile(receiptFile, "utf8"));
+    assert.deepEqual(receipt.launcherHashes["claude-guidance.ps1"], [hash(current)]);
+    const old = "# previous owned launcher\n";
+    await writeFile(launcher, old);
+    receipt.launcherHashes["claude-guidance.ps1"] = [hash(old)];
+    await writeFile(receiptFile, JSON.stringify(receipt));
+    assert.equal(await registerClaudeGuidance(root, config), true);
+    assert.equal(await readFile(launcher, "utf8"), current);
+    assert.equal(await registerClaudeGuidance(root, config), false);
+    // The receipt is committed before replacement: either old or new bytes can remain after interruption.
+    for (const remaining of [old, current]) {
+      receipt.launcherHashes["claude-guidance.ps1"] = [hash(old), hash(current)];
+      await writeFile(receiptFile, JSON.stringify(receipt)); await writeFile(launcher, remaining);
+      await registerClaudeGuidance(root, config);
+      assert.equal(await readFile(launcher, "utf8"), current);
+      assert.deepEqual(JSON.parse(await readFile(receiptFile, "utf8")).launcherHashes["claude-guidance.ps1"], [hash(current)]);
+    }
+    await registerClaudeGuidance(root);
+    await registerClaudeGuidance(root, config);
+    assert.equal(await readFile(launcher, "utf8"), current);
+    await writeFile(launcher, "# user edit");
+    await assert.rejects(registerClaudeGuidance(root, config), /claude_guidance_launcher_modified/);
+    assert.equal(await readFile(launcher, "utf8"), "# user edit");
+  } finally { await registerClaudeGuidance(root).catch(() => undefined); await rm(root, { recursive: true, force: true }); }
+});

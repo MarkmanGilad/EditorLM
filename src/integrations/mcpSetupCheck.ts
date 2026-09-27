@@ -1,4 +1,4 @@
-import { localGuidanceDirectory, portableGuidanceInvocation } from "./claudePortableLauncher.js";
+import { localGuidanceDirectory, portableGuidanceInvocation, windowsGuidanceLauncher, posixGuidanceLauncher } from "./claudePortableLauncher.js";
 import { readClaudeGuidanceConfig } from "./claudeGuidanceRegistration.js";
 import { copilotAgentHost } from "../core/agentHosts.js";
 import { unhandledAgentHost } from "../core/agentHosts.js";
@@ -24,7 +24,7 @@ export interface McpSetupCheck {
 /** Read back registration, then probe only the trusted EditorLM runtime. Never run a command read from config. */
 export async function verifyInstalledHostSetup(host: AgentHost, options: McpSetupCheck): Promise<void> {
   const fail = (reason: string) => Error(`setup_check:${host}:${reason}`);
-  let content = "";
+  let content = "", portableClaude = false;
   try {
     if (host !== copilotAgentHost) content = await fs.readFile(options.configPath, "utf8");
     switch (host) {
@@ -39,6 +39,10 @@ export async function verifyInstalledHostSetup(host: AgentHost, options: McpSetu
       const portable = await readClaudeGuidanceConfig(options.project);
       const expected = portable ? { type: "stdio" as const, ...portableGuidanceInvocation("mcp") } : claudeMcpRegistration(options.command, options.server, options.registry, options.project);
       if (portable) {
+        portableClaude = true;
+        const launcher = process.platform === "win32" ? "claude-guidance.ps1" : "claude-guidance.sh";
+        const expectedBody = process.platform === "win32" ? windowsGuidanceLauncher : posixGuidanceLauncher;
+        if (await fs.readFile(join(options.project, ".editorlm/tools", launcher), "utf8") !== expectedBody) throw fail("configuration");
         const binding = JSON.parse(await fs.readFile(join(localGuidanceDirectory(options.project), "binding.json"), "utf8"));
         if (binding.node !== options.command || join(binding.loader, "..", "server.js") !== options.server || binding.registry !== options.registry || binding.project !== options.project) throw fail("configuration");
       }
@@ -55,9 +59,9 @@ export async function verifyInstalledHostSetup(host: AgentHost, options: McpSetu
   } catch { throw fail("configuration"); }
   try { await fs.access(options.command); await fs.access(options.server); }
   catch { throw fail("runtime"); }
-  try { await probeMcpRuntime(host, options); }
+  try { await probeMcpRuntime(host, options, portableClaude); }
   catch (error) {
-    const reason = error instanceof Error && ["timeout", "bridge", "tools", "initialize"].includes(error.message) ? error.message : "runtime";
+    const reason = error instanceof Error && ["timeout", "bridge", "tools", "initialize", "launcher"].includes(error.message) ? error.message : "runtime";
     throw fail(reason);
   }
   // Refuse success if another installation edited the registration during the probe.
@@ -67,10 +71,12 @@ export async function verifyInstalledHostSetup(host: AgentHost, options: McpSetu
 }
 
 /** Local stdio only: no assistant login, provider request, tool execution, or readiness receipt. */
-export async function probeMcpRuntime(host: AgentHost, options: McpSetupCheck): Promise<void> {
+export async function probeMcpRuntime(host: AgentHost, options: McpSetupCheck, portableClaude = false): Promise<void> {
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(options.command, [options.server, "--bridge-registry", options.registry,
-      "--agent-host", host, "--project-root", options.project], { cwd: options.project, windowsHide: true, stdio: "pipe" });
+    const invocation = portableClaude ? portableGuidanceInvocation("mcp") : {
+      command: options.command, args: [options.server, "--bridge-registry", options.registry, "--agent-host", host, "--project-root", options.project],
+    };
+    const child = spawn(invocation.command, invocation.args.map(arg => arg.replace("${CLAUDE_PROJECT_DIR}", options.project)), { cwd: options.project, windowsHide: true, stdio: "pipe" });
     let finished = false, output = "", received = 0;
     let phase = 1;
     const finish = (error?: Error) => {
@@ -83,9 +89,9 @@ export async function probeMcpRuntime(host: AgentHost, options: McpSetupCheck): 
     };
     const timer = setTimeout(() => finish(Error("timeout")), options.timeoutMs ?? 15_000);
     const send = (id: number, method: string, params?: unknown) => child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
-    child.on("error", () => finish(Error("runtime")));
-    child.on("exit", () => { if (!finished) finish(Error("runtime")); });
-    child.stdin.on("error", () => finish(Error("runtime")));
+    child.on("error", () => finish(Error(portableClaude ? "launcher" : "runtime")));
+    child.on("exit", () => { if (!finished) finish(Error(portableClaude ? "launcher" : "runtime")); });
+    child.stdin.on("error", () => finish(Error(portableClaude ? "launcher" : "runtime")));
     child.stderr.on("data", () => {}); // Drain, but never expose paths, credentials or uncontrolled errors in the UI.
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => {

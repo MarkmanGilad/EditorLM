@@ -46,7 +46,8 @@ fi
 exec /bin/sh "$binding" "$project" "$@"
 `.replace("\\${", "${");
 export function portableGuidanceInvocation(kind: "workflow" | "skill" | "mcp", name?: string, platform = process.platform): { command: string; args: string[] } {
-  const prefix = "${CLAUDE_PROJECT_DIR}/.editorlm/tools/";
+  // Claude expands CLAUDE_PROJECT_DIR in hooks/skills, but not MCP args. Project MCP runs from the project cwd.
+  const prefix = kind === "mcp" ? "./.editorlm/tools/" : "${CLAUDE_PROJECT_DIR}/.editorlm/tools/";
   return platform === "win32"
     ? { command: "powershell.exe", args: ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", prefix + portableLauncherNames[0], "-Kind", kind, ...(name ? ["-Name", name] : [])] }
     : { command: "/bin/sh", args: [prefix + portableLauncherNames[1], kind, ...(name ? [name] : [])] };
@@ -70,14 +71,36 @@ export async function removeLocalGuidanceBinding(project: string, root?: string)
   const directory = localGuidanceDirectory(project, root);
   for (const name of ["binding.json", "launch.sh"]) await fs.rm(join(directory, name), { force: true });
 }
-export async function installPortableGuidanceLaunchers(project: string): Promise<void> {
+export type LauncherHashes = Partial<Record<typeof portableLauncherNames[number], string[]>>;
+/** Called under the guidance registration lock. Persist both digests before replacement so retries are safe. */
+export async function installPortableGuidanceLaunchers(project: string, hashes: LauncherHashes, save: (hashes: LauncherHashes) => Promise<void>): Promise<boolean> {
   const directory = join(project, ".editorlm", "tools");
   await fs.mkdir(directory, { recursive: true });
   if ((await fs.lstat(directory)).isSymbolicLink()) throw Error("claude_guidance_unsafe_path");
+  const digest = (body: string) => createHash("sha256").update(body, "utf8").digest("hex");
+  const entries = [];
+  // Validate both files before changing either; never overwrite an unrecognized user edit.
   for (const [i, body] of [windowsGuidanceLauncher, posixGuidanceLauncher].entries()) {
-    const file = join(directory, portableLauncherNames[i]);
-    const before = await fs.readFile(file, "utf8").catch(error => { if (error.code === "ENOENT") return undefined; throw error; });
-    if (before !== undefined && before !== body) throw Error("claude_guidance_launcher_modified");
-    if (before === undefined) await atomicReplace(file, body);
+    const name = portableLauncherNames[i], file = join(directory, name);
+    const stat = await fs.lstat(file).catch(error => { if (error.code === "ENOENT") return undefined; throw error; });
+    if (stat && (!stat.isFile() || stat.isSymbolicLink())) throw Error("claude_guidance_unsafe_file");
+    const before = stat ? await fs.readFile(file, "utf8") : undefined;
+    if (before !== undefined && before !== body && !hashes[name]?.includes(digest(before))) throw Error("claude_guidance_launcher_modified");
+    entries.push({ name, file, before, body, sha256: digest(body) });
   }
+  let changed = false;
+  for (const { name, file, before, body, sha256 } of entries) {
+    if (before !== body) {
+      const pending = { ...hashes, [name]: [...new Set([...(before === undefined ? [] : [digest(before)]), sha256])] };
+      await save(pending); Object.assign(hashes, pending);
+      const current = await fs.readFile(file, "utf8").catch(error => { if (error.code === "ENOENT") return undefined; throw error; });
+      if (current !== before) throw Error("claude_guidance_concurrent_edit");
+      await atomicReplace(file, body); changed = true;
+    }
+    if (JSON.stringify(hashes[name]) !== JSON.stringify([sha256])) {
+      const completed = { ...hashes, [name]: [sha256] };
+      await save(completed); Object.assign(hashes, completed); changed = true;
+    }
+  }
+  return changed;
 }

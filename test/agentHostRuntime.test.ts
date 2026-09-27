@@ -96,3 +96,27 @@ test("native setup verification selects only the matching registration format", 
     await assert.rejects(verifyInstalledHostSetup("unknown" as any, options), /configuration/);
   } finally { await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
 });
+
+
+test("Claude setup probes the portable launcher and rejects changed launcher bytes", { skip: process.platform !== "win32" }, async () => {
+  const { registerClaudeGuidance } = await import("../src/integrations/claudeGuidanceRegistration.js");
+  const { portableGuidanceInvocation } = await import("../src/integrations/claudePortableLauncher.js");
+  const root = await mkdtemp(join(tmpdir(), "editorlm portable probe "));
+  try {
+    const server = join(root, "server.js"), configPath = join(root, ".mcp.json");
+    assert.ok(!JSON.stringify(portableGuidanceInvocation("mcp")).includes("${CLAUDE_PROJECT_DIR}"));
+    const names = (await import("../src/integrations/codexMcpConfig.js")).editorLmMcpTools;
+    await writeFile(server, `require('node:readline').createInterface({input:process.stdin}).on('line', line => { const q=JSON.parse(line); if(!q.id)return; const result=q.id===1?{serverInfo:{name:'editorlm'},capabilities:{tools:{}}}:q.id===2?{tools:${JSON.stringify(names.map(name=>({name})))}}:{configured:true}; console.log(JSON.stringify({jsonrpc:'2.0',id:q.id,result})); });`);
+    await registerClaudeGuidance(root, { mode: "native", node: process.execPath, loader: join(root, "claudeGuidance.js"), registry: root, project: root });
+    await writeFile(configPath, JSON.stringify({ mcpServers: { editorlm: { type: "stdio", ...portableGuidanceInvocation("mcp") } } }));
+    const options = { command: process.execPath, server, project: root, registry: root, configPath, medical: false };
+    await verifyInstalledHostSetup("claude-code", options);
+    // A child startup failure must be identified as the launcher path, not a successful direct-Node probe.
+    await writeFile(server, "process.exit(1);");
+    await assert.rejects(verifyInstalledHostSetup("claude-code", options), /setup_check:claude-code:launcher/);
+    const message = (await import("../src/ui/capabilityMessages.js")).capabilityMessage("setup_check:claude-code:launcher", "en");
+    assert.match(message, /organizational PowerShell policy/); assert.match(message, /does not bypass/);
+    await writeFile(join(root, ".editorlm/tools/claude-guidance.ps1"), "# manually changed");
+    await assert.rejects(verifyInstalledHostSetup("claude-code", options), /configuration/);
+  } finally { await registerClaudeGuidance(root).catch(() => undefined); await rm(root, {recursive:true,force:true,maxRetries:5,retryDelay:100}); }
+});

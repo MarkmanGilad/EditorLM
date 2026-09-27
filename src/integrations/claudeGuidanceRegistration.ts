@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
-import { installPortableGuidanceLaunchers, portableGuidanceInvocation, writeLocalGuidanceBinding, removeLocalGuidanceBinding } from "./claudePortableLauncher.js";
+import { installPortableGuidanceLaunchers, portableGuidanceInvocation, writeLocalGuidanceBinding, removeLocalGuidanceBinding, type LauncherHashes } from "./claudePortableLauncher.js";
 import * as fs from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { acquireOwnedFileLock } from "../shared/ownedFileLock.js";
 import { atomicReplace } from "../shared/atomicReplace.js";
 
 export interface ClaudeGuidanceConfig { mode: "native" | "mcp"; node: string; loader: string; registry: string; project: string }
-interface Receipt { schemaVersion: 1; hook?: unknown; config?: Pick<ClaudeGuidanceConfig, "mode">; previousHook?: unknown }
+interface Receipt { schemaVersion: 1; hook?: unknown; config?: Pick<ClaudeGuidanceConfig, "mode">; previousHook?: unknown; launcherHashes?: LauncherHashes }
 const statePath = (project: string) => join(project, ".editorlm", "state", "claude-guidance.json");
 async function readOptional(file: string): Promise<string | undefined> {
   try { const stat = await fs.lstat(file); if (!stat.isFile() || stat.isSymbolicLink()) throw Error("claude_guidance_unsafe_file"); return await fs.readFile(file, "utf8"); }
@@ -58,13 +58,16 @@ export async function registerClaudeGuidance(project: string, config?: ClaudeGui
     const retained = entries.filter(entry => !(receipt.hook && same(entry, receipt.hook)) && !(receipt.previousHook && same(entry, receipt.previousHook)));
     if (receipt.hook && retained.length === entries.length && entries.some(entry => JSON.stringify(entry).match(/claudeGuidance\.js|claude-guidance\.(?:ps1|sh)/))) throw Error("claude_guidance_hook_modified");
     const localChanged = config ? await writeLocalGuidanceBinding(config, localRoot) : (await removeLocalGuidanceBinding(project, localRoot), false);
-    if (config) await installPortableGuidanceLaunchers(project);
+    const launcherHashes = receipt.launcherHashes ?? {};
+    const launchersChanged = config ? await installPortableGuidanceLaunchers(project, launcherHashes, async hashes => {
+      await atomicReplace(statePath(project), JSON.stringify({ ...receipt, launcherHashes: hashes }));
+    }) : false;
     const hook = config?.mode === "native" ? { matcher: "startup|resume|clear|compact", hooks: [{ type: "command", ...portableGuidanceInvocation("workflow"), timeout: 30, statusMessage: "Loading EditorLM guidance" }] } : undefined;
     if (hook && !retained.some(entry => same(entry, hook))) retained.push(hook);
     if (retained.length || settings.hooks?.SessionStart) settings.hooks = { ...settings.hooks, SessionStart: retained };
     const after = JSON.stringify(settings, null, 2) + "\n";
-    const receiptAfter = JSON.stringify({ schemaVersion: 1, ...(hook ? { hook } : {}), ...(config ? { config: { mode: config.mode } } : {}) });
-    if (after === before && receiptAfter === receiptText) return localChanged;
+    const receiptAfter = JSON.stringify({ schemaVersion: 1, launcherHashes, ...(hook ? { hook } : {}), ...(config ? { config: { mode: config.mode } } : {}) });
+    if (after === before && receiptAfter === receiptText) return localChanged || launchersChanged;
     if (await readOptional(file) !== before) throw Error("claude_guidance_concurrent_edit");
     // Receipt first allows safe retry after an interrupted settings write; exact matching is idempotent.
     await atomicReplace(statePath(project), JSON.stringify({ ...JSON.parse(receiptAfter), previousHook: receipt.previousHook ?? receipt.hook }));

@@ -70,11 +70,12 @@ const messages: Record<string, [string, string]> = {
 export function capabilityMessage(code: unknown, locale: string): string {
   const key = typeof code === "string" ? code : code instanceof Error ? code.message : "";
   if (key.includes("\n")) return [...new Set(key.split("\n").map(item => capabilityMessage(item, locale)))].join("\n\n");
-  const check = /^setup_check:([^:]+):(extension|configuration|runtime|timeout|initialize|tools|bridge)$/.exec(key);
+  const check = /^setup_check:([^:]+):(extension|configuration|runtime|timeout|initialize|tools|bridge|launcher)$/.exec(key);
   if (check && isAgentHost(check[1])) {
     const reason: Record<string, string> = {
       extension: "The VS Code extension is not installed or is not available in this window.",
       configuration: "The saved EditorLM MCP configuration is missing, changed, or does not match this installation. Existing settings were preserved.",
+      launcher: "The EditorLM launcher for Claude could not start or complete its connection. On Windows, organizational PowerShell policy or endpoint protection may block it. Ask your administrator to permit the EditorLM launcher; do not disable security controls. Switching skill delivery to MCP does not bypass this launcher.",
       runtime: "The local EditorLM MCP runtime could not start. Its executable or required files may be missing.",
       timeout: "The local MCP check did not respond within 15 seconds.",
       initialize: "The local MCP server did not return a valid initialization response.",
