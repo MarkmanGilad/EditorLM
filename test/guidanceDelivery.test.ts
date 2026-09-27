@@ -127,9 +127,13 @@ test("installed Claude envelopes inject natively and the router avoids duplicate
     const router = await readFile(join(root, "CLAUDE.md"), "utf8");
     assert.match(router, /Do not call get_project_workflow again when that body is present/);
     assert.match(router, /If it is missing or the hook failed/);
+    assert.match(router, /Activate EditorLM skills through Claude's native Skill tool/);
+    assert.match(router, /Do not bypass native activation with get_skill/);
+    assert.match(router, /do not silently switch delivery paths/);
     await registerClaudeGuidance(root, { ...config, mode: "mcp" }); await refreshManagedProjectAssets(root, 2);
     assert.doesNotMatch(await readFile(join(root, ".claude/skills/editorlm-draft/SKILL.md"), "utf8"), /!`/);
     assert.match(await readFile(join(root, "CLAUDE.md"), "utf8"), /2. Call the MCP tool/);
+    assert.doesNotMatch(await readFile(join(root, "CLAUDE.md"), "utf8"), /native Skill tool/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

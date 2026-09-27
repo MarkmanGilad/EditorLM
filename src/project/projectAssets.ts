@@ -351,5 +351,5 @@ function skillEnvelope(content: string, host: AgentHost, name: string, config?: 
 export function renderClaudeWorkflowRouter(router: string): string {
   const workflowStartup = "2. Call the MCP tool `get_project_workflow` to load the complete cloud-managed project workflow.";
   if (router.split(workflowStartup).length !== 2) throw Error("claude_workflow_router_template_changed");
-  return router.replace(workflowStartup, "2. Use the complete EditorLM workflow delivered by the current SessionStart hook. Do not call get_project_workflow again when that body is present. If it is missing or the hook failed, explicitly call get_project_workflow before work; report access failures accurately.");
+  return router.replace(workflowStartup, "2. Use the complete EditorLM workflow delivered by the current SessionStart hook. Do not call get_project_workflow again when that body is present. If it is missing or the hook failed, explicitly call get_project_workflow before work; report access failures accurately.\n3. Activate EditorLM skills through Claude's native Skill tool so their complete bodies are loaded by the managed envelopes. Do not bypass native activation with get_skill. If activation fails, report the failure; do not silently switch delivery paths.");
 }
